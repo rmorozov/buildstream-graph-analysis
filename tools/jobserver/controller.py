@@ -295,6 +295,7 @@ class PoolController:
     def _init_rule(self, psi_paths: dict, planned: dict) -> None:
         """UX-2140: own and target - patched, pool + 1 against capacity; else the live unpinned decision rows."""
         self.patched = bool(psi_paths.get("patched"))
+        self.lender = psi_paths.get("lender")  # UX-3182: with a farm alone
         self._decisions = psi_paths.get("decisions") or planned.get("decisions")
         self._proc_root = psi_paths.get("proc_root") or "/proc"
         self.own: Optional[int] = None
@@ -560,6 +561,8 @@ class PoolController:
         if self.memory_gate is not None:
             self.memory_gate.lacks_builds = False
         self._age_quiet(psi_mem_over)
+        # before the pool's own move
+        self._lending("tick", busy_cores, (self.capacity, self.pool), lambda: psi_mem_over or self._no_memory())
         spent = self._read_back()
         booked = self._spent(spent) if spent is not None else None
         self.own, self.target = self._own()  # after the booking
@@ -607,6 +610,7 @@ class PoolController:
         for gate in (self.memory_gate, self.gate_memory):
             if gate is not None:
                 gate.tick_table = None
+        row |= self._lent_out()
         _append_row(self.ledger_path, row)
         self._write_gate(row["cause"], psi_mem10)
         self._sample_vault()
@@ -657,13 +661,38 @@ class PoolController:
 
     def _note_surplus(self) -> None:
         """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
-        readable = _count_tokens(self.fd)
-        surplus = None if readable is None else readable - self.pool  # UX-1494: an uncounted vault names none
+        with self._loans() as beyond:
+            readable = _count_tokens(self.fd)
+            surplus = (
+                None if readable is None else readable - self.pool - beyond
+            )  # UX-1494: an uncounted vault names none
         if surplus is None or surplus <= self.surplus_max:
             return
         self.surplus_max = surplus
         if self.ledger_path:
             _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
+
+    @contextlib.contextmanager
+    def _loans(self):
+        """UX-3182: the tokens past `pool` that the lender put in, held still for the block; 0 without a farm."""
+        if self.lender is None:
+            yield 0
+            return
+        with self.lender.lock:
+            yield self.lender.beyond()
+
+    def _no_memory(self) -> bool:
+        """UX-3182: one more job does not fit now. Not `_scarce`: that outlives its shortage, and a deadlock with it."""
+        withheld = self.gate_memory.withhold(self.pool) if self.gate_memory else None
+        return withheld is not None and withheld[0] == "rss_over"
+
+    def _lending(self, step: str, *args):
+        """UX-3182: a step of the lender's; None without a farm."""
+        return None if self.lender is None else getattr(self.lender, step)(*args)
+
+    @property
+    def _lend_thread(self) -> Optional[threading.Thread]:
+        return None if self.lender is None else self.lender.thread
 
     cut_short = False  # UX-2654: a signal ended the build
     _unwitnessed = 0  # UX-2236: scheduler-key tokens whose refund the vault's count did not see land as reported
@@ -752,6 +781,8 @@ class PoolController:
             _thread_exits()
 
     def start(self) -> None:
+        if self.lender is not None:
+            self.lender.stopping = self._stop
         self._thread = threading.Thread(target=self._run, daemon=True)
         _quiet_start(self._thread)
         if not self.broker_owns_audit:
@@ -781,6 +812,7 @@ class PoolController:
             if self._audit_thread.is_alive():
                 self._audit_thread.join(timeout=2.0)
             self.stopped = self.stopped and not self._audit_thread.is_alive()
+        self.stopped = self._lending("ended", 2 * _STOP_GRACE_S) is not False and self.stopped
         if self._thread is None or not self._thread.is_alive():  # UX-2221: the one reader of the tickets left
             spent = self._read_back()
             if spent is not None:
@@ -790,6 +822,7 @@ class PoolController:
                 final=True
             )  # UX-1462: a holder killed after the last audit is refilled before the books close
             self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread
+            self._lending("settle", self.pool)  # after the audit: a dead relay's refund can be a lent token
         self._write_final()
 
     def _write_final(self) -> None:
@@ -807,7 +840,7 @@ class PoolController:
             row["tickets_booked"] = self.tickets_booked if self._ticketed else None
             unknown = _UNCOUNTED if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown
-            row |= {"balanced": None, "unknown": unknown, "t": time.time()}
+            row |= {"balanced": None, "unknown": unknown, "t": time.time()} | self._lent_out()
             _append_row(self.ledger_path, row | ({"unwitnessed": self._unwitnessed} if self._unwitnessed else {}))
             return
         # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
@@ -817,7 +850,8 @@ class PoolController:
             gone, unsure = _judged_at_read(holders, withheld)
         dead = {key: max(tokens, self._dead_unpaid.get(key, 0)) for key, tokens in gone.items()}
         debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid | dead)
-        surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
+        owes = self.pool + sum(self._lent_out().values())  # UX-3182: what the lender could not take back at the stop
+        surplus = max(self.surplus_max, vault - owes)  # UX-1512 review: a vault read above the pool is a mint
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         erased = {} if holders is None else _erased(self._holders, landed)  # a tail read short counts no erasure
         row = {
@@ -834,7 +868,7 @@ class PoolController:
             "surplus": surplus,
             "balanced": None
             if outstanding is None or self.broker_owns_audit or forgotten or erased or unsure
-            else vault + outstanding == self.pool and not surplus and not debt,
+            else vault + outstanding == owes and not surplus and not debt,
             "unknown": _BROKERS_VERDICT
             if self.broker_owns_audit
             else _FORGOTTEN
@@ -851,8 +885,18 @@ class PoolController:
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),
             "t": time.time(),
-        }
-        _append_row(self.ledger_path, row | self._unseen(row))
+        } | self._lent_out()
+        row |= self._unseen(row)
+        if self.lender is not None and self.lender.unread:
+            row |= {"balanced": None, "unknown": self.lender.unread}
+        _append_row(self.ledger_path, row)
+
+    def _lent_out(self) -> dict:
+        """UX-3182: `loans`, `extra` and `gone` for a final row; nothing where no farm was used."""
+        if self.lender is None or not self.lender.live:
+            return {}
+        with self.lender.lock:
+            return self.lender.counts()
 
     def _unseen(self, row: dict) -> dict:
         """UX-2236: an unwitnessed scheduler refund reads False, an uncountable one null; a loss under a latch not
@@ -864,7 +908,7 @@ class PoolController:
         if self.cut_short and not self._latches:
             return _cut_short(row)
         states = {latch[1] for latch in self._latches}
-        unseen = self.pool - row["vault"] - (row["outstanding"] or 0)
+        unseen = self.pool + sum(self._lent_out().values()) - row["vault"] - (row["outstanding"] or 0)
         if row["balanced"] is not False or not states - {"drained"} or unseen <= 0 or row["surplus"] or row["debt"]:
             return {}
         why = _UNARMED if "unarmed" in states and "killed" not in states else _UNSEEN

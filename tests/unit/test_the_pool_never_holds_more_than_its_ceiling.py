@@ -1742,6 +1742,7 @@ _SETUP = "setup: the test's thread, before any actor starts"
 _PATH = "a path string: no syscall"
 _UNPAUSED = "the virtual /proc answers it unpaused: another euid's process is the listing's `foreign` fault"
 _OWN = "the auditor's own identity: no actor moves it"
+_FARM = "with `--jobserver-farm` alone (UX-3182): test_a_compile_on_the_farm_lends_its_token.py runs it"
 _CLOSE = "patched to record the close: no token moves at one"
 
 #: Every syscall-shaped call in the actor modules - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
@@ -1818,6 +1819,16 @@ _SITES = {
     ("PoolController._init_rule", "os.set_blocking"): (1, _SETUP),
     ("PoolController._post", "os.write"): (1, "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it"),
     ("PoolController._await_token", "select.poll"): (1, "waits for a readable vault (UX-2666): the read is paused"),
+    ("Lender._consented", "os.read"): (1, _FARM),
+    ("Lender._start", "os.open"): (1, _FARM + ", and fails it"),
+    ("Lender._start", "os.replace"): (1, _FARM + ", and fails it"),
+    ("Lender._start", "os.unlink"): (1, _FARM),
+    ("Lender._hung_up", "select.poll"): (1, _FARM),
+    ("Lender._release", "os.close"): (1, _FARM),
+    ("Lender._refuse", "os.open"): (1, _FARM),
+    ("Lender._hang_up", "os.unlink"): (1, _FARM),
+    ("Lender._path", "os.path.join"): (1, _PATH),
+    ("Lender._serve", "select.poll"): (1, _FARM),
     ("PoolController._read_back", "os.read"): (
         1,
         "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it",

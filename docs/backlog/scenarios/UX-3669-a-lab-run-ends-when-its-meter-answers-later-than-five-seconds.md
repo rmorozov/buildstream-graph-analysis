@@ -1,6 +1,6 @@
 # UX-3669: a lab run ends in a traceback when its meter answers later than 5 s
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** CI on PR 545 (suite 2, job 159988540899, head `67d93f55c`), 2026-12-25 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** CI on PR 545 (suite 2, job 159988540899, head `67d93f55c`), 2026-12-25 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Flake:** `tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py`
 
@@ -38,3 +38,29 @@ A longer wait without the cause.
 ## Acceptance Test
 
 A meter stopped for longer than the wait: `Refused`, naming it. Mutation: the bare error (red).
+
+## Outcome
+
+**Gap.** Three times in two days on CI (last: PR 545, job 160007314526, `TestC5aOnRealRuns`): `TimeoutError: timed out` out of `Lab.execute`, so
+`judged`, which makes a refused run again (`UX-2289`), never saw the run.
+
+**Close.** `Meter.control` raises `Silent`, a `Refused`, after its 5 s. `run_one` refuses that run alone (`refused: ["meter"]`), once its cgroup is dead
+and its cache removed. `judged` reads such a run, which has no `harness`, and makes it again. The meter stopped by SIGSTOP as the capture ends, a
+0.5 s wait (`test_a_meter_that_answers_too_late...`):
+
+```text
+mark: the meter gave no answer in 0.5 s; state T, 0.04 s of CPU, then state T, 0.04 s of CPU
+```
+
+After SIGCONT the same meter's next run passes. 759 tests of the 20 files that name `vcpu` pass.
+
+| mutation | red |
+|---|---|
+| the bare `TimeoutError` | yes |
+| `run_one` does not catch `Silent` | yes |
+| raised before the run's cgroup is killed | yes |
+| the message without the meter's state | yes |
+| the silence dropped and the run judged | yes |
+
+**Deviation.** The cause is still not known: 5 s was kept, and CI's meter was not reproduced here (3 runs of the class, none silent). The refusal now
+carries what tells the causes apart: the meter's state and its CPU time before and after the wait.

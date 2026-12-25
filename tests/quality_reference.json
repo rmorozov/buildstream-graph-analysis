@@ -252,7 +252,7 @@
     "tools/vcpu/checks.py": {"duplicate_blocks": 0, "file_lines": 599, "longest_function": 56},
     "tools/vcpu/costs.py": {"duplicate_blocks": 0, "file_lines": 908, "longest_function": 44},
     "tools/vcpu/ident.py": {"duplicate_blocks": 0, "file_lines": 73, "longest_function": 10},
-    "tools/vcpu/lab.py": {"duplicate_blocks": 0, "file_lines": 1578, "longest_function": 62},
+    "tools/vcpu/lab.py": {"duplicate_blocks": 0, "file_lines": 1630, "longest_function": 62},
     "tools/vcpu/readers.py": {"duplicate_blocks": 0, "file_lines": 109, "longest_function": 0},
     "tools/vcpu/runcg.py": {"duplicate_blocks": 0, "file_lines": 332, "longest_function": 32},
     "tools/vcpu/smoke.py": {"duplicate_blocks": 0, "file_lines": 69, "longest_function": 25},

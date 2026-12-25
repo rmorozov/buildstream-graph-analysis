@@ -4,7 +4,8 @@ Run on 2026-12-25 on `claude/project-thread-34rr7a`, after round 313. The last r
 
 ```text
 closed        UX-3040 (the report says for how long memory kept the pool narrow, how low, and beside which job)
-filed         UX-3669 (a lab run ends in a traceback when its meter answers late, seen in CI); UX-3670..UX-3679 unused
+              UX-3669 (a lab run whose meter answers late is refused, not a traceback; red on CI three times in two days)
+filed         UX-3669; UX-3670..UX-3679 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -27,6 +28,7 @@ No pool move changes: 1,200 random scripts of 60 ticks give the parent's rows, b
 ## Breaker Lows
 
 - low · `tools/jobserver/client/token.c` · unrun-mode · a farm failure below a pinned make writes no `farm_fault` row · `make -j1 over $(MAKE) -j4, farm refused`
+- low · `tools/vcpu/runcg.py` · ordering · `spawn(ack_fd=25)` failed 1 run of 9 with `EBUSY` as another thread of the test's process opened a file; only the test passes `ack_fd` · `pytest -n 4 -k ack_lands`
 
 ## Agents
 

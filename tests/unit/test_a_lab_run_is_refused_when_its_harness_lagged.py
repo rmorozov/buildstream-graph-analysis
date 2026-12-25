@@ -11,6 +11,7 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -863,7 +864,9 @@ def judged(make, want=()):
         made = make(attempt)
         runs = made if isinstance(made, list) else [made]
         refused = {
-            r["id"]: {k: r["harness"].get(k) for k in r["refused"]} for r in runs if set(r["refused"]) - set(want)
+            r["id"]: {k: r.get("harness", {}).get(k, r.get("why")) for k in r["refused"]}
+            for r in runs
+            if set(r["refused"]) - set(want)
         }
         if not refused:
             return made
@@ -1009,6 +1012,34 @@ class TestARealRunThroughTheLab:
             and label.startswith("stalled: outlived by [")
             and label != "stalled: outlived by []"
         )
+
+    def test_a_meter_that_answers_too_late_refuses_the_run_and_the_next_one_passes(self, rig, monkeypatch):
+        """UX-3669: a silent meter ended the lab in a TimeoutError; its run is refused with the meter's state."""
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (0.5,))
+        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
+        lb = rig.make()
+        meter, held, step = self._meter(lb, rig), [], lb._step
+        left = []
+
+        def stop_it(name):
+            if name == "capture_exit" and not held:
+                os.kill(meter.pid, signal.SIGSTOP)
+                held.append(meter.pid)
+            if name == "cg_kill":
+                left.append(os.path.join(str(lb.cg), f"run-{lb.k - 1}"))
+            return step(name)
+
+        monkeypatch.setattr(lb, "_step", stop_it)
+        try:
+            run = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        finally:
+            os.kill(meter.pid, signal.SIGCONT)
+        assert (run["verdict"], run["refused"]) == ("refused", ["meter"]) and "costs" not in run
+        assert re.search(r"^mark: the meter gave no answer in 0\.5 s; .*, then state T, ", run["why"]), run["why"]
+        assert run["cache"] == "removed" and left and not os.path.exists(left[0])
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (lab.CONTROL_S,))
+        again = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")), ["C6"])
+        assert again["refused"] == []
 
     def test_the_meter_dir_says_modelled_and_the_sampler_stamps_are_not_in_lab_json(self, rig):
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "pass"]})

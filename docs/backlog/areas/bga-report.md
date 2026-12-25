@@ -4,8 +4,8 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-4](https://github.com/rmorozov/buildstream-graph-analysis/blob/c6c5adabb869cd6b5ce4f98b82006c0f14241184/docs/backlog/scenarios/UX-0004-attribution-category-next-step-hints.md) | analysis | `test_attribution_hints.py` · inferred r149 |
-| [UX-33](https://github.com/rmorozov/buildstream-graph-analysis/blob/c6c5adabb869cd6b5ce4f98b82006c0f14241184/docs/backlog/scenarios/UX-0033-text-report-withholds-critical-path-and-choke-point-names.md) | analysis | `test_critical_path_and_choke_point_naming.py` · inferred r149 |
-| [UX-36](https://github.com/rmorozov/buildstream-graph-analysis/blob/c6c5adabb869cd6b5ce4f98b82006c0f14241184/docs/backlog/scenarios/UX-0036-cpu-utilisation-block-reports-occupancy-not-cpu.md) | analysis | `test_occupancy_block_honesty.py`, `test_cli_subcommands.py` · inferred r149 |
+| [UX-4](https://github.com/rmorozov/buildstream-graph-analysis/blob/5ea9965a14afe01326984d88a2da0da80c9301c4/docs/backlog/scenarios/UX-0004-attribution-category-next-step-hints.md) | analysis | `test_attribution_hints.py` · inferred r149 |
+| [UX-33](https://github.com/rmorozov/buildstream-graph-analysis/blob/5ea9965a14afe01326984d88a2da0da80c9301c4/docs/backlog/scenarios/UX-0033-text-report-withholds-critical-path-and-choke-point-names.md) | analysis | `test_critical_path_and_choke_point_naming.py` · inferred r149 |
+| [UX-36](https://github.com/rmorozov/buildstream-graph-analysis/blob/5ea9965a14afe01326984d88a2da0da80c9301c4/docs/backlog/scenarios/UX-0036-cpu-utilisation-block-reports-occupancy-not-cpu.md) | analysis | `test_occupancy_block_honesty.py`, `test_cli_subcommands.py` · inferred r149 |
 
 covered 3 / 3 (none 0, inferred r149 3, no line 0)

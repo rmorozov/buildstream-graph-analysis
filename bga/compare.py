@@ -804,6 +804,18 @@ def reuse_hides(comparison, threshold_pct: Optional[float] = None, against_band:
     return most[1] / ratio / most[0] - 1
 
 
+def reuse_hides_line(comparison, threshold_pct: Optional[float] = None, against_band: bool = False) -> str:
+    """`UX-3621`: `reuse_hides` as every surface of the gate says it; empty where it rules a slowdown out."""
+    hidden = reuse_hides(comparison, threshold_pct, against_band)
+    if hidden is None:
+        return ""
+    apart = ", once the machine's part is taken out" if _gate_shift(comparison) else ""
+    return (
+        f"one run took stored output for elements the other built, so it cannot rule out a slowdown of up to "
+        f"{hidden * 100:.0f}%{apart}"
+    )
+
+
 def reused_line(comparison) -> Optional[str]:
     """`UX-3621`: the elements that one run took stored output for, for every surface that prints a total."""
     measured = (side.get('total_duration_us') for side in (comparison.baseline_metrics, comparison.candidate_metrics))
@@ -1969,7 +1981,7 @@ def _band_source(run_dir: Path) -> dict:
 
 
 def _band_sample(run_dir: Path, analyzer_kwargs: dict):
-    """One baseline run's `(run_mode, duration_us, elements that took stored output)`, as cheaply as it
+    """One baseline run's `(run_mode, duration_us, what it records of stored output)`, as cheaply as it
     can be had.
 
     `UX-296`. The band needs those two numbers and nothing else, and a
@@ -2002,14 +2014,13 @@ def _band_sample(run_dir: Path, analyzer_kwargs: dict):
         return (
             context.run_mode,
             context.wall_clock_us,
-            _reused.whole(_reused.recorded(context).get('reused_commands') or {}),
+            _reused.recorded(context),
         )
 
     analyzer = BuildEfficiencyAnalyzer(**analyzer_kwargs)
     analyzer.load(run_dir)
     result = analyzer.analyze()
-    found = (result.run_instance or {}).get('reused_commands') or {}
-    return (result.confidence or {}).get('run_mode'), result.total_duration_us, _reused.whole(found)
+    return (result.confidence or {}).get('run_mode'), result.total_duration_us, result.run_instance or {}
 
 
 def _side_argv(run_dir: Path, plane2: Optional[str], capacity, verbose) -> list[str]:
@@ -2263,7 +2274,7 @@ def compare_runs(
                     f"{candidate_mode} - a noise band may only be built from runs of "
                     "the same kind"
                 )
-            if reused != _reused.whole_of(baseline_result):
+            if not _reused.alike(reused, baseline_result.run_instance or {}):
                 left_out += 1
                 continue
             durations.append(duration)
@@ -2306,11 +2317,6 @@ def _gate_shift(comparison) -> Optional[tuple[float, float]]:
     if not (shift.get('judges_gate') and shift.get('ratio')):
         return None
     return shift['ratio'], shift.get('ratio_high') or shift['ratio']
-
-
-def gate_reads_the_machine(comparison) -> bool:
-    """`UX-3621`: a gate takes a ratio out of the total, so what it says of a slowdown is beyond that ratio."""
-    return _gate_shift(comparison) is not None
 
 
 def _hosts_differ(comparison) -> bool:

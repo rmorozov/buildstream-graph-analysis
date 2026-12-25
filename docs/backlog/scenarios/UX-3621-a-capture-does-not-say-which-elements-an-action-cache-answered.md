@@ -87,6 +87,10 @@ recorded schedule) each named a wrong direction, and on round 311's eight freede
 - Medium · unrun-mode - "no other element moved" where 18 did (m)
 - Low · identity - a malformed `answered_at` (m: traceback, exit 2)
 - Medium · unrun-mode - on a faster machine the warning said "up to -44%" where the gate's own scale gives 11% (Codex)
+- High · identity - baseline runs that reused a part of an element widened the band: 180 s to 230 s read as no change (Codex). A run is taken only
+  where the same commands were answered
+- High · unrun-mode - `--band-from-class` fell back to the 1% rule where reuse left it under three runs (Codex): it refuses, exit 8
+- Medium · unrun-mode - the CI comment's gate row said "within" without what it cannot rule out (Codex)
 
 After: 200 random graphs, reuse in either run, 98 real slowdowns: no wrong direction, 67 fail the gate, 31 pass with what cannot be ruled out, none silent.
 
@@ -117,7 +121,7 @@ toy     180 s to 212 s, one answered, another 70 s slower
 
 A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against the base: 0 of 204 differ.
 
-**Mutations**: 49, each red. Among them:
+**Mutations**: 56, each red. Among them:
 
 | mutation | red |
 |---|---|
@@ -125,7 +129,7 @@ A comparison without such elements is what it was: 34 pairs, four of them real, 
 | the saving not counted against a slowdown, or against a speedup | yes, each |
 | the gate on the worst end; silent on what it cannot rule out; read without its own limit | yes, each |
 | an unread log counted as read; positions not read; a nonsense record read | yes, each |
-| the noise band takes runs that reused other elements | yes |
+| the noise band takes runs that reused other elements, or other commands of one | yes, each |
 
 **Deviation from the Required Fix:** the total is not read as if both runs had built the elements. Two estimates of it were built and dropped (`## Attacks`): the
 most that can be said is a range, so a gate on a build that reuses much judges little and says so. On a build with a few answered elements it still judges.

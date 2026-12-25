@@ -192,6 +192,21 @@ class TestTheBandIsTheCandidatesOwnClass:
 
         assert code == EXIT_BAND_UNAVAILABLE, output
 
+    @pytest.mark.parametrize("reused, code", [(3, EXIT_BAND_UNAVAILABLE), (2, EXIT_OK)])
+    def test_too_few_runs_left_after_reuse_refuse_too(self, tmp_path, reused, code):
+        """`UX-3621`: +3 s is a regression under the fixed rule, which must not be what judges it."""
+        project, baseline, candidate = _store(tmp_path, _FIVE_REVIEW_RUNS, candidate_us=103 * SECOND)
+        for run in sorted(project.glob(".bga/runs/*/run/run-context.json"))[:reused]:
+            context = json.loads(run.read_text())
+            took = {"app.bst": {"answered": 1, "ran": 0, "answered_at": [0]}}
+            run.write_text(json.dumps({**context, "reused_commands": {"asked": True, "elements": took}}))
+
+        got, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression")
+
+        assert got == code, output
+        assert ("Band gate REFUSED: 3 runs" in output and "and 2 left" in output) == (reused == 3)
+        assert ("Verdict:" in output) == (reused == 2)
+
 
 class TestTheFlagSaysWhatItSelected:
     def test_the_window_is_the_flags_argument(self, tmp_path):

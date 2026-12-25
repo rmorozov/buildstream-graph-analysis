@@ -30,6 +30,7 @@ from ..compare import (
     gate_rule_line,
     gate_stop,
     regression_gate_failed,
+    reuse_hides_line,
 )
 from ..plural import plural
 from ._shared import low_confidence_sentence
@@ -215,6 +216,7 @@ def _judged_rows(comparison, args) -> list[dict]:
         failed = regression_gate_failed(comparison, threshold, against_band=against_band)
         # `UX-3424`: a total over the limit that passes is not within it.
         excused = gate_passed_by_shift(comparison, threshold, against_band=against_band)
+        hidden = "" if failed else reuse_hides_line(comparison, threshold, against_band)
         baseline_total, _, delta = reused.of(comparison)
         pct = (delta / baseline_total * 100) if (baseline_total and delta is not None) else None
         # The band itself is stated once, above the table. Repeating it
@@ -227,6 +229,7 @@ def _judged_rows(comparison, args) -> list[dict]:
                 'why': (f"{_signed_s(delta)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
                 + (" — outside " if failed else " — the total alone is outside " if excused else " — within ")
                 + _band_name(comparison)
+                + (f"; {hidden}" if hidden else "")
                 + (f"; {rule}" if (rule := gate_rule_line(comparison, failed)) else ""),
             }
         )

@@ -51,12 +51,11 @@ from .compare import (
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
     gate_passed_by_shift,
-    gate_reads_the_machine,
     gate_rule_line,
     gate_stop,
     judged_totals,
     regression_gate_failed,
-    reuse_hides,
+    reuse_hides_line,
 )
 from .exceptions import (
     EXIT_BAND_UNAVAILABLE,
@@ -1714,6 +1713,21 @@ EXIT_CODE_SIGNAL_UNAVAILABLE = EXIT_SIGNAL_UNAVAILABLE
 EXIT_CODE_BAND_UNAVAILABLE = EXIT_BAND_UNAVAILABLE
 
 
+def _band_lost_to_reuse(args: argparse.Namespace, comparison) -> bool:
+    """`UX-3621`: the class held enough runs, and too few of them took the stored output that the baseline took."""
+    shortfall = comparison.baseline_band_shortfall
+    if getattr(args, 'band_from_class', None) is None or not shortfall:
+        return False
+    print(
+        f"Band gate REFUSED: {plural(comparison.baseline_band_skipped_for_reuse, 'run')} of the candidate's class left out, "
+        f"as they did not take the stored output that the baseline took, and {shortfall['supplied']} left, below the "
+        f"{shortfall['required']} a measured band needs. This is a refusal to judge, not a verdict about the build. "
+        f"Widen the window, compare against a baseline built without `bga reuse`, or drop the flag to accept the fixed rule.",
+        file=sys.stderr,
+    )
+    return True
+
+
 def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
     """UX-899: fill `--baseline-run` from the candidate's own class.
 
@@ -2095,13 +2109,8 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_REGRESSION
 
-    if (hidden := reuse_hides(comparison, args.regression_threshold, against_band)) is not None:
-        apart = ", once the machine's part is taken out" if gate_reads_the_machine(comparison) else ""
-        print(
-            f"Regression gate passed, but one run took stored output for elements the other built, so it cannot "
-            f"rule out a slowdown of up to {hidden * 100:.0f}%{apart}.",
-            file=sys.stderr,
-        )
+    if hidden := reuse_hides_line(comparison, args.regression_threshold, against_band):
+        print(f"Regression gate passed, but {hidden}.", file=sys.stderr)
         return 0
     if gate_passed_by_shift(comparison, args.regression_threshold, against_band=against_band):
         print(
@@ -2171,6 +2180,9 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return EXIT_CODE_MISMATCHED_RUNS
+
+        if _band_lost_to_reuse(args, comparison):
+            return EXIT_CODE_BAND_UNAVAILABLE
 
         if args.output:
             output_path = Path(args.output)

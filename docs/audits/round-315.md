@@ -32,8 +32,9 @@ builds `before`, `repeat` and `after`: [meson](https://github.com/rmorozov/build
 - **Breaker**, three passes: the design, the built code, the fixes. The second found that `--store` failed 7 builds of 10 (gRPC's fork handler); the third
   that an estimated total names wrong directions, which ended the second design of it.
 - **Verifier**: held both rows, on guards that could not fail and two false sentences.
-- **Mutations**: 87, all red.
-- **Codex**: two Medium, a crashed rerun that kept the old entry and a warning on the wrong scale; both fixed.
+- **Mutations**: 94, all red.
+- **Codex**, two passes: a crashed rerun that kept the old entry, a warning on the wrong scale, runs reused in part inside the noise band, a class band that
+  fell back to the 1% rule, and a CI comment without the warning; all fixed.
 - **Not measured**: the owner's project, a cache shared by more than two machines, and what a year of review builds would save.
 
 ## Agents

@@ -43,8 +43,19 @@ def whole(found: dict[str, dict]) -> list[str]:
     return sorted(uid for uid, row in found.items() if not row['ran'])
 
 
-def whole_of(result) -> list[str]:
-    return whole(_of(result))
+def _what_ran(instance: dict) -> Optional[dict]:
+    """`{uid: which of its commands were answered}`, True for all of them; None where that is not known."""
+    if instance.get('reused_logs_unread'):
+        return None
+    found = instance.get('reused_commands') or {}
+    ran = {uid: not row['ran'] or sorted(row.get('answered_at') or ()) for uid, row in found.items()}
+    return ran if all(ran.values()) else None
+
+
+def alike(one: dict, other: dict) -> bool:
+    """Both `run_instance`s are known to have taken stored output for the same commands, so their times vary for other reasons."""
+    ran = _what_ran(one)
+    return ran is not None and ran == _what_ran(other)
 
 
 def logs_unread(*results) -> bool:

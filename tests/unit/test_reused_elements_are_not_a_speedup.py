@@ -282,6 +282,18 @@ class TestTheComparison:
         assert "180.0s → 210.0s" in said.out and "+30.0s (+16.7%)" in said.out
         assert "took stored output for 1 element that the candidate built: a.bst" in said.out
 
+    @pytest.mark.parametrize("slow, fails", [(50, False), (130, True)])
+    def test_the_comments_gate_says_what_it_cannot_rule_out(self, compared, slow, fails):
+        times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S, "e3.bst": slow * S}
+        flags = ("--fail-on-regression", "--format", "ci-comment")
+        *_, said = compared(times, {"a.bst": TOOK, "b.bst": TOOK}, flags=flags)
+        (row,) = (line for line in said.out.splitlines() if "Wall-clock regression" in line)
+        within = (
+            "within the fixed 1% rule; one run took stored output for elements the other built, so it cannot rule out"
+        )
+        assert ("FAIL" in row) == fails and (f"{within} a slowdown of up to 22%" in row) != fails
+        assert ("cannot rule out" in row) != fails
+
 
 class TestTheBand:
     def _judged(self, tmp_path, capsys, history, reused=None, **times):
@@ -308,11 +320,32 @@ class TestTheBand:
         assert document["verdict_kind"] == "regressed"
         assert "2 baseline runs left out" in text and "2 baseline runs left out" in comment
 
-    def test_a_run_answered_in_part_stays_in_it(self, tmp_path, capsys):
-        history = [(times, {"a.bst": PARTLY}) for (times,) in self.CLEAN]
-        document, text, _ = self._judged(tmp_path, capsys, history)
-        assert document["baseline_band"]["n"] == 4 and "left out" not in text
-        assert "baseline_band_skipped_for_reuse" not in document
+    def test_a_run_answered_in_part_does_not_widen_it(self, tmp_path, capsys):
+        """180 s to 230 s is a slowdown beside three full builds, whatever three partly answered ones took."""
+        partly = [({**BASE, "a.bst": 2 * S, "b.bst": 2 * S}, {"a.bst": PARTLY, "b.bst": PARTLY})] * 3
+        document, text, _ = self._judged(tmp_path, capsys, [*self.CLEAN[:3], *partly], **{"e3.bst": 70 * S})
+        assert document["baseline_band"]["n"] == 3 and document["verdict_kind"] == "regressed"
+        assert document["baseline_band_skipped_for_reuse"] == 3 and "3 baseline runs left out" in text
+
+    @pytest.mark.parametrize(
+        "base, sample, kept",
+        [
+            (PARTLY, PARTLY, True),
+            (PARTLY, {**PARTLY, "answered_at": [1]}, False),
+            (PARTLY, TOOK, False),
+            (TOOK, {"answered": 2, "ran": 0, "answered_at": [0, 1]}, True),
+            ({"answered": 1, "ran": 1}, {"answered": 1, "ran": 1}, False),  # which one it was is not recorded
+        ],
+    )
+    def test_it_takes_the_runs_that_reused_the_same_commands(self, tmp_path, base, sample, kept):
+        history = [({**BASE, "b.bst": (40 + at % 2) * S}, {"a.bst": sample}) for at in range(3)]
+        found = self._compared(tmp_path, (BASE, {"a.bst": base}), (BASE, {"a.bst": base}), history)
+        assert found.baseline_band_skipped_for_reuse == (0 if kept else 3) and bool(found.baseline_band) == kept
+
+    def test_a_run_with_an_unread_log_is_left_out(self, tmp_path):
+        pair = [_run(tmp_path, side, BASE) for side in ("base", "cand")]
+        runs = [_run(tmp_path, f"n{at}", BASE, {}, unread=at // 3) for at in range(4)]
+        assert compare.compare_runs(*pair, baseline_runs=runs).baseline_band_skipped_for_reuse == 1
 
     def _compared(self, tmp_path, base, cand, history):
         pair = [_run(tmp_path, "base", *base), _run(tmp_path, "cand", *cand, {"e3.bst": "new"})]

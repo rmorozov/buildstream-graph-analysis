@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 46, 2026-12-05 | **Serves:** a reader looking up a finding id in `cli.md` | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `tests/unit/test_docs_links_and_commands.py`'s `_declared_finding_ids` is the guard that misses them
+**Guard:** `tests/unit/test_docs_links_and_commands.py`
 
 ## Motivation
 
@@ -42,3 +42,24 @@ The other finding tables (`correlate`'s) and their own counts.
 ## Acceptance Test
 
 The guard reads 43 ids; deleting `upstream-exposure`'s row from `cli.md` reddens it naming that id.
+
+## Outcome
+
+**The gap and the close.** The old pattern had stopped matching anything in `bga/findings.py`; the ids it still returned came from three other modules.
+
+```text
+ids read from bga/findings.py    main 0    now 46
+missing from cli.md's table      main junction-cache-gap, pruning-edge, upstream-exposure    now none
+```
+
+The guard walks the syntax tree. `_low_cores_finding` hands its caller's id on, so two ids are read at its callers; an id built any other way
+is an error and not a skip. An id must now have a table row: a mention in a sentence no longer counts.
+
+**Mutations**
+
+| mutation | red |
+|---|---|
+| `upstream-exposure`'s row deleted; `jobs-starved`'s row deleted (a handed-on id) | 1 failed each |
+| an id renamed in `findings.py` | 1 failed |
+
+**Deviation from the Required Fix:** 46 ids and not 43; three were added since it was filed.

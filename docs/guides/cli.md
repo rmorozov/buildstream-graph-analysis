@@ -941,6 +941,7 @@ never silently folded into an unestimated blast.
 | `confidence` | varies | the confidence headline and any failed hard gates |
 | `run-mode-incremental` | info | this run was incremental, so its durations are not a cold-build baseline |
 | `cache-hit-ratio` | varies | how much of the project the cache reused, and for the requested target's own closure. On a caches-off run it reports the fact at `info` rather than banding it (`UX-86`) |
+| `junction-cache-gap` | medium | the elements behind one junction were reused far less than the top project's: 50 points or more below its cache hit share, over 5 elements or more. Incremental runs only (`UX-1327`) |
 | `cache-capacity` | varies | the local cache is at or past the low watermark it is configured with, or its quota is larger than the volume under it can give - so a rebuild here may be an evicted artifact rather than a moved cache key (`UX-896`) |
 | `artifact-weight` | info | which elements' artifacts are the heaviest in the local cache, walked per element from the CAS (`bga extract --artifact-weights`). Each figure is that artifact's whole weight, so the rows overlap where two artifacts share a blob; the finding says by how much (`UX-907`) |
 | `cache-transfer-cost` | medium | this build spent a notable share of wall-clock moving artifacts rather than making them |
@@ -961,6 +962,8 @@ never silently folded into an unestimated blast.
 | `fan-in-ranking` | info | the mirror: elements that *pull in* the most, ranked by upstream closure, with each count placed in the graph's own deciles |
 | `fan-in-structural` | info | a stack or a base image whose closure is the widest — it depends on everything on purpose, so the count is shape and not a task |
 | `fan-in-foundation` | info | a project-declared foundation element with the widest closure — the fan-in mirror of `blast-radius-foundation` (`UX-683`) |
+| `upstream-exposure` | info | the elements whose rebuild is dear and easy to trigger: own build time times the number of upstream elements that build, since a change to any of them rebuilds it. Up to three, over what this run built (`UX-1578`) |
+| `pruning-edge` | info | one build edge, the element it leads to and what else only that edge pulls in: how much of the replayed build goes when the edge does. A question for the recipe's author, since the need may be real; an edge whose files Plane 2 saw opened is set aside. Up to three edges, each over 2% of the replay (`UX-1401`) |
 | `criticality` | varies | elements most likely to be on the critical path under duration variance (needs `--diagnostics`) |
 | `optimization-horizon` | varies | what the build drops to after each of the next few fixes |
 | `joint-saving` | varies | whether the recommended set's savings add up or overlap; absent beside `slot-saving-ranking` |

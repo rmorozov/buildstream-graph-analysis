@@ -1746,28 +1746,33 @@ that together hold nine tenths of the time.
 
 An element whose commands an action cache answered ([`bga reuse`](#bga-reuse), or BuildStream's own remote execution) takes seconds,
 whatever it costs to build. Where that is so in one run and not in the other, its missing time would read as a speedup, and hide a slowdown
-elsewhere. Such an element is set aside (`UX-3621`): it has no delta and is not among the unchanged or the changed elements above. The total is
-read as if both runs had built it: the run that did is timed again, in the order it ran, with every other element at the other run's time. The
-verdict and every gate on the total read that:
+elsewhere. Such an element is set aside (`UX-3621`): it has no delta and is not among the unchanged or the changed elements above.
+
+What the build would have taken with those elements built was not measured, so `bga compare` gives a range and not a figure: at the least the
+measured time, and at the most that and what they took in the other run. A slowdown or a speedup is named only where the whole range says so, and
+`--fail-on-regression` fails only on such a slowdown:
 
 ```text
-Verdict: REGRESSED  (total duration +20.00s, +11.1%, 180.00s -> 200.00s)
-  the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst (80.0s in the baseline, 4.0s in the candidate), so the candidate's 124.0s is read as 200.0s, as if both had built them; a change under about 9% would not show
+Verdict: DIFFERENT WORK  (One run took stored output for elements that the other built, and what that saved is not known closely enough to name a direction)
+  the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst; with them built, the candidate's 144.0s would be up to 220.0s
 ```
 
-**The more was reused, the less the total can show.** What is left runs on an emptier machine and takes another time for that alone. On two
-freedesktop-sdk updates that changed nothing, elements took 0.6 to 2.1 times as long, and the total read here was off by 3% and 7% with 51% and 77% of the
-work set aside. So a change of less than a fifth of the share set aside names no direction, and the gate passes and says what it could not see. To judge
-the whole build, compare two runs without `bga reuse`. Time lost between elements is not in the read total.
+A gate that passes such a pair says on stderr what it cannot rule out: `Regression gate passed, but one run took stored output for elements the other
+built, so it cannot rule out a slowdown of up to 22%.` **The more was reused, the wider the range.** On two freedesktop-sdk updates with half and three
+quarters of the work reused, it named no direction. The changed elements' own times are still listed. To judge the whole build, compare two runs without
+`bga reuse`, or two that reused the same elements. The most is reached only where nothing ran beside the added work; elements that then share the
+machine with it can take longer than they did, which the range does not count.
 
-Where nothing else moved the verdict is `different work`. `--format json` has it as `reused`; `candidate.total_duration_us` stays what was measured.
-The floors, the attribution and `--min-efficiency` read each run as it was; `--fail-on-efficiency-regression` is not applied, and says so, since an
-answered element keeps no builder busy. A capture from before this was recorded says nothing of it.
+`--format json` has this as `reused`; `candidate.total_duration_us` stays what was measured. The floors, the attribution and `--min-efficiency` read each
+run as it was; `--fail-on-efficiency-regression` is not applied, and says so, since an answered element keeps no builder busy. A capture from before this
+was recorded says nothing of it.
 
-- **An element answered in part is judged.** BuildStream runs a dependency's integration commands before the element's own, so the first may be
-  answered and the second run. Its time is compared as it is, and a slowdown shows; only where it is more than a tenth faster is it set aside.
+- **An element answered in part keeps its row.** BuildStream runs a dependency's integration commands before the element's own, so the first may be
+  answered and the second run. How long the answered ones took is not recorded, so its whole time in the other run widens the range. It is set aside only
+  where the candidate skipped more and was over a tenth faster.
 - **Build logs that cannot be read** in a build that asked an action cache: the pair is `not comparable`, since an answer may be unseen.
-- **A baseline run in which elements were answered** is left out of the noise band, with the count (`baseline_band_skipped_for_reuse`).
+- **The noise band** takes only baseline runs that reused the same elements as the baseline, and says how many it left out
+  (`baseline_band_skipped_for_reuse`). A baseline that reused what the candidate built is judged without a band.
 
 ### CI Regression Gate (`--fail-on-regression`)
 

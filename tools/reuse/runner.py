@@ -240,6 +240,8 @@ class Told:
 
 
 def become(stock, argv) -> NoReturn:
+    for number in (signal.SIGPIPE, signal.SIGXFSZ):  # Python ignores both, and what is ignored stays so in the sandbox
+        signal.signal(number, signal.SIG_DFL)
     os.execv(stock, [stock, *argv])
 
 

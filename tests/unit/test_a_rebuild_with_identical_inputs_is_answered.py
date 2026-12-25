@@ -317,6 +317,13 @@ class TestAFault:
         assert bst.places["fork"].read_text() == f"{value or ''}\n"
         assert len(bst.store()["results"]) == 1
 
+    @pytest.mark.parametrize("store", [False, True])
+    def test_the_stock_runner_ignores_no_signal_that_it_would_not_alone(self, bst, store):
+        said = bst.dir / "ignored"
+        bst.stock.write_text(f"#!/bin/sh\ngrep SigIgn /proc/self/status > {said}\n")
+        bst.call(bst.wrapper(store=store))
+        assert int(said.read_text().split()[1], 16) & (1 << (signal.SIGPIPE - 1) | 1 << (signal.SIGXFSZ - 1)) == 0
+
     def test_a_lookup_is_bounded(self, stored):
         stored.store(waits=[])
         assert stored.call(stored.wrapper()) == 0
@@ -450,6 +457,25 @@ class TestTheCommand:
 
         monkeypatch.setattr(cli.subprocess, "Popen", late)
         assert cli.run(["sleep", "30"], dict(os.environ)) == -signal.SIGTERM
+
+    @pytest.mark.parametrize("name", ["HUP", "INT"])
+    def test_a_signal_that_the_caller_ignores_does_not_end_the_build(self, name):
+        """`nohup bga reuse`: the terminal closes and the build goes on."""
+        argv = [sys.executable, "-m", "tools.reuse.cli", "--", "sh", "-c", f"kill -{name} $PPID $$; echo survived"]
+        done = subprocess.run(
+            ["sh", "-c", f"trap '' {name}; exec \"$@\"", "sh", *argv], cwd=REPO, capture_output=True, timeout=60
+        )
+        assert (done.returncode, done.stdout) == (0, b"survived\n")
+
+    def test_the_summary_never_takes_the_builds_output(self):
+        argv = [sys.executable, "-m", "tools.reuse.cli", "--", "echo", "out"]
+        done = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", *argv], cwd=REPO, capture_output=True, timeout=60)
+        assert (done.returncode, done.stdout) == (0, b"out\n")
+
+    @pytest.mark.parametrize("name", ["*", "*.bst", "a/[bc].bst"])
+    def test_a_pattern_is_refused_and_not_read_as_all(self, name):
+        done = self._reuse("--rerun", name, "--", "true")
+        assert done.returncode == 2 and "a pattern is not an element" in done.stderr
 
     def test_a_signal_reaches_the_build(self):
         build = "trap 'exit 9' TERM; echo up; while :; do sleep 0.05; done"

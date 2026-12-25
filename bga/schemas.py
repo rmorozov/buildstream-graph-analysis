@@ -7134,28 +7134,33 @@ _COMPARE_HINTS = {
     ),
     "reused": {
         "description": "Elements that an action cache answered in one run and not in the other: set aside, and "
-        "the candidate's total read as if both runs had built them. Absent where there are none.",
+        "what that can have saved each run. Absent where there are none.",
         "properties": {
             "elements": {
                 "description": "Each such element, and which run took more stored output: `candidate` or `baseline`."
             },
-            "baseline_us": {QUANTITY: "duration_us", "description": "Their summed time in the baseline."},
-            "candidate_us": {QUANTITY: "duration_us", "description": "Their summed time in the candidate."},
+            "partly": {
+                "description": "Elements that ran a part of their commands in both runs, and which run took the more stored output. "
+                "They stay among the compared elements. Absent where there are none."
+            },
+            "baseline_us": {QUANTITY: "duration_us", "description": "The summed time of `elements` in the baseline."},
+            "candidate_us": {QUANTITY: "duration_us", "description": "The summed time of `elements` in the candidate."},
+            "baseline_saved_us": {
+                QUANTITY: "duration_us",
+                "description": "The most that stored output can have saved the baseline: the time of those elements in the other run.",
+            },
+            "candidate_saved_us": {QUANTITY: "duration_us", "description": "The same for the candidate."},
+            "read_baseline_us": {
+                QUANTITY: "duration_us",
+                "description": "The baseline's total that the verdict cites: with `baseline_saved_us` for `regressed`, as measured otherwise.",
+            },
             "read_total_us": {
                 QUANTITY: "duration_us",
-                "description": "The total that the verdict and the gates read: the run that built these elements, its schedule kept, "
-                "with every other element at the other run's time. `null` where no tasks were recorded, and then no gate reads the pair.",
+                "description": "The candidate's total that the verdict cites: with `candidate_saved_us` for `improved`, as measured "
+                "otherwise. A gate fails only what is a slowdown with `baseline_saved_us` in the baseline's.",
             },
-            "read_delta_us": {QUANTITY: "duration_us", "description": "`read_total_us` less the baseline's total."},
-            "read_delta_share": {QUANTITY: "share", "description": "`read_delta_us` over the baseline's total."},
-            "hidden_share": {
-                QUANTITY: "share",
-                "description": "The change that would not show, over the baseline's total: a fifth of the work set aside, as the "
-                "elements left run on an emptier machine.",
-            },
-            "settles": {
-                "description": "Whether the total moved by more than `hidden_share`. If not, no direction is named and no gate fails."
-            },
+            "read_delta_us": {QUANTITY: "duration_us", "description": "`read_total_us` less `read_baseline_us`."},
+            "read_delta_share": {QUANTITY: "share", "description": "`read_delta_us` over `read_baseline_us`."},
         },
     },
     "shift_discount": {

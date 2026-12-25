@@ -1,8 +1,8 @@
 """UX-3620: `bga reuse [options] -- CMD`: CMD's BuildStream takes a sandbox command's earlier output when its inputs are identical.
 
 It puts a `buildbox-run` first on PATH for CMD and everything CMD starts (`runner.py`, which decides per command), runs
-CMD, and says at the end how many commands were answered. The exit code is CMD's. Off unless called; nothing on disk
-changes but BuildStream's own action cache, and that only with `--store`.
+CMD, and says at the end how many commands were answered. The exit code is CMD's. Off unless called; nothing
+is stored without `--store`, but that casd keeps a copy of what a server answered.
 """
 
 import argparse
@@ -64,7 +64,9 @@ def run(cmd, env):
         if number != signal.SIGINT:
             child.send_signal(number) if child is not None else early.append(number)
 
-    before = {number: signal.signal(number, forward) for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    wanted = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    # One that the caller ignores (nohup) stays ignored, in CMD too.
+    before = {number: signal.signal(number, forward) for number in wanted if signal.getsignal(number) != signal.SIG_IGN}
     try:
         child = subprocess.Popen(cmd, env=env)
         for number in early:
@@ -159,6 +161,8 @@ def main(argv=None):
     cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
     if not cmd:
         ask.error("name the build after --, such as: bga reuse -- bst build app.bst")
+    if glob := next((name for name in args.rerun if set(name) & set("*?[")), None):
+        ask.error(f"--rerun {glob}: a pattern is not an element; name each one, or `all`")
     with tempfile.TemporaryDirectory(prefix="bga-reuse-") as folder:
         folder = os.path.abspath(folder)
         try:
@@ -172,9 +176,10 @@ def main(argv=None):
         except OSError as error:
             print(f"bga reuse: {cmd[0]}: {error.strerror}", file=sys.stderr)
             return 127
-        with contextlib.suppress(OSError):  # the exit code is the build's, whoever reads this
+        with contextlib.suppress(OSError, AttributeError):  # the exit code is the build's, whoever reads this
             for line in summary(rows(folder), args.store, args.rerun):
-                print(line, file=sys.stderr, flush=True)
+                sys.stderr.write(line + "\n")  # None where the caller closed it, and print would take stdout
+                sys.stderr.flush()
     return 128 - code if code < 0 else code
 
 

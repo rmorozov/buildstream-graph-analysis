@@ -94,6 +94,14 @@ The breaker's design pass, on BuildStream 2.8.2 and its own buildbox (`m`: measu
 - Low · identity - an interpreter path with a space, or past the kernel's `#!` limit
 - Low · capacity - a zero-length object after a crash passes for present (m); BuildStream's own artifacts share this
 
+The second pass, on what answered the first (all m):
+
+- High · signal - `nohup bga reuse -- bst build`: the hangup ended the build, exit 129. A signal that the caller ignores now stays ignored
+- Low · signal - without `--store` the sandbox ignored SIGXFSZ, which it does not in a plain build
+- Low · failed-write - a hit from a server leaves casd's own copy on this machine, without `--store`: the guide says so
+- Low · identity - `--rerun '*.bst'` ran every element and said that none ran: a pattern is refused
+- Low · failed-write - with stderr closed the summary went to the build's stdout
+
 ## Out of Scope
 
 Patching BuildStream. Running a cache server. Naming answered elements in a capture: `UX-3621`, which ships with this one.

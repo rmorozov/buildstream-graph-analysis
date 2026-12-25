@@ -81,7 +81,7 @@ const BAND = {
 
 /** `UX-1257`: the wall delta against the run before, published fields only; the decision panel's link. */
 export function compareDelta(comparison) {
-  const read = comparison?.reused;  // UX-3621: the total the verdict read
+  const read = comparison?.reused;  // UX-3621: the totals the verdict cites
   const share = read?.read_delta_share ?? comparison?.total_duration_delta_share;
   const delta = read?.read_delta_us ?? comparison?.deltas?.total_duration_us;
   if (typeof share !== "number" || typeof delta !== "number" || !BAND[comparison?.verdict_kind]) return null;
@@ -114,7 +114,7 @@ function changedBy({ n, ratio, ratio_high: high, moved }) {
 export function compareLead(comparison) {
   const delta = compareDelta(comparison);
   const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
-  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"} read as built` : "";
+  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"}` : "";
   return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}${read}.`;
 }
 

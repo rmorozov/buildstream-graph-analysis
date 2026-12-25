@@ -20,7 +20,7 @@ element's build log: `bga-reuse: answered 1be2abd5d815 in 0.01s`.
 
 | Option | What it does |
 |---|---|
-| `--store` | also stores the output of each command that ran and succeeded. Without it nothing is written |
+| `--store` | also stores the output of each command that ran and succeeded. Without it nothing is stored; a result that a server answered is still kept in this machine's cache, as BuildStream does |
 | `--rerun ELEMENT` | runs this element's commands whatever is stored; `all` for every element. With `--store` the new output replaces the old |
 | `--epoch NAME` | a separate set of stored outputs. A new name starts empty, for every machine that uses it |
 | `--wait SECONDS` | the longest one question to the cache may take before the command simply runs (10). Fetching an output that was found may take up to 5 minutes |
@@ -41,8 +41,8 @@ An element whose output differs each time (a date in a file) makes what uses it 
   `--rerun all`.
 - **Its times are a lookup's.** A reused element takes what BuildStream needs to stage it (about 3 s on freedesktop-sdk), whatever it costs to build. A capture names such elements, and
   [`bga compare`](cli.md#elements-one-build-reused) sets them aside; anything else that times builds sees a faster one.
-- **A regression gate sees less.** The more a review build reuses, the smaller the part of it that can be compared: with half of the work reused, a change of
-  under a tenth of the total does not show, and the gate says so. Keep some builds without `bga reuse` where the build time itself is judged.
+- **A regression gate sees less.** The more a review build reuses, the less its time says about the change. The gate fails only where the build is longer
+  in spite of what was reused, and says what slowdown it cannot rule out. Keep some builds without `bga reuse` where the build time itself is judged.
 - **A bad output stays until you replace it.** Deleting the artifact or changing a key no longer does. Use `--rerun ELEMENT --store`; if other machines
   may have taken the bad one, change `--epoch` for all.
 

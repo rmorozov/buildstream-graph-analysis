@@ -2094,10 +2094,10 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_REGRESSION
 
-    if (hidden := reuse_hides(comparison)) is not None:
+    if (hidden := reuse_hides(comparison, args.regression_threshold, against_band)) is not None:
         print(
-            f"Regression gate passed, but one run took stored output for elements the other built, which hides a change under about "
-            f"{hidden * 100:.0f}% of the total.",
+            f"Regression gate passed, but one run took stored output for elements the other built, so it cannot "
+            f"rule out a slowdown of up to {hidden * 100:.0f}%.",
             file=sys.stderr,
         )
         return 0

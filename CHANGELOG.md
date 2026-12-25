@@ -214,7 +214,7 @@ before it said what it opened: the pair is skipped, with the count (`UX-3292`).
 `bga reuse --store -- bst build app.bst` runs a build in which a command whose inputs came out identical takes its earlier outputs instead of
 running (`UX-3620`). It stores nothing without `--store`, and no other command uses it ([guide](docs/guides/reuse.md)). A capture names the elements it answered, as it does those that BuildStream's own remote
 execution took from its action cache, and `bga compare` sets an element answered in one run only aside: the verdict and the gates read the total
-as if both runs had built it, and say what change that cannot show, where the missing time read as a speedup (`UX-3621`).
+as a range, and say what slowdown they cannot rule out, where the missing time read as a speedup (`UX-3621`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and three commands. `bga cutoff`: which rebuilds came out identical under

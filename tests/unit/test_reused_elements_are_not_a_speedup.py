@@ -2,7 +2,6 @@
 
 import json
 import pathlib
-import re
 import subprocess
 from types import SimpleNamespace
 
@@ -94,42 +93,71 @@ def _row(document, uid):
 
 
 class TestTheComparison:
-    def test_a_slower_element_is_seen_behind_two_answered_ones(self, compared):
-        times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S, "e3.bst": 30 * S}
-        document, text, code, _ = compared(times, {"a.bst": TOOK, "b.bst": TOOK})
-        assert document["candidate"]["total_duration_us"] < document["baseline"]["total_duration_us"]
-        assert document["verdict_kind"] == "regressed" and code == 4
+    def test_what_was_saved_is_a_range_and_names_no_direction(self, compared):
+        """180 s to 144 s with 80 s of work answered: the build could have taken from 144 s to 220 s."""
+        times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S, "e3.bst": 50 * S}
+        document, text, code, said = compared(times, {"a.bst": TOOK, "b.bst": TOOK})
         assert document["reused"] == {
             "elements": {"a.bst": "candidate", "b.bst": "candidate"},
             "baseline_us": 80 * S,
             "candidate_us": 4 * S,
-            "read_total_us": 200 * S,
-            "read_delta_us": 20 * S,
-            "read_delta_share": pytest.approx(20 / 180),
-            "hidden_share": pytest.approx(0.2 * 80 / 200),
-            "settles": True,
+            "baseline_saved_us": 0,
+            "candidate_saved_us": 76 * S,
+            "read_baseline_us": 180 * S,
+            "read_total_us": 144 * S,
+            "read_delta_us": -36 * S,
+            "read_delta_share": pytest.approx(-0.2),
         }
+        assert document["verdict_kind"] == "different_work" and "IMPROVED" not in text
         assert "the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst" in text
-        assert "124.0s is read as 200.0s" in text
-        assert re.search(r"REGRESSED.*\+20\.\d+", text) and "(-" not in text.split("Certified Floors")[0]
-
-    def test_the_answered_elements_are_no_speedup(self, compared):
-        times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S}
-        document, text, code, _ = compared(times, {"a.bst": TOOK, "b.bst": TOOK})
-        assert document["verdict_kind"] == "different_work" and code == 0
-        assert document["reused"]["read_delta_us"] == 0
-        assert "IMPROVED" not in text
+        assert "with them built, the candidate's 144.0s would be up to 220.0s" in text
+        assert code == 0 and "cannot rule out a slowdown of up to 22%" in said.err
+        cited = [row["path"] for row in document["verdict_provenance"]["evidence"]]
+        assert {"reused.baseline_saved_us", "reused.candidate_saved_us"} < set(cited)
+        assert "not known closely enough" in document["verdict_provenance"]["rule"]["sentence"]
         for uid in ("a.bst", "b.bst"):
             row = _row(document, uid)
             assert (row["presence"], row["delta_us"], row["verdict_kind"]) == ("reused", None, "not_comparable")
         assert document["element_deltas"]["counts"]["reused"] == 2
         assert document["element_deltas"]["counts"]["shrank"] == 0
 
+    def test_longer_with_the_saving_against_it_is_a_slowdown(self, compared):
+        times = {**BASE, "a.bst": 2 * S, "e3.bst": 80 * S}
+        document, text, code, said = compared(times, {"a.bst": TOOK})
+        assert document["verdict_kind"] == "regressed" and code == 4 and "REGRESSED" in text
+        assert document["reused"]["read_delta_us"] == 32 * S
+        assert "once the machine's part" not in said.err
+
+    def test_a_faster_one_with_the_saving_put_back_is_a_speedup(self, compared):
+        quick = {uid: us if uid == "b.bst" else round(us / 2) for uid, us in BASE.items()}
+        document, *_ = compared({**quick, "a.bst": 2 * S}, {"a.bst": TOOK})
+        assert document["verdict_kind"] == "improved"
+        assert document["reused"]["read_total_us"] == 130 * S  # 92 s, and 38 s for a.bst
+        assert "with the time added" in document["verdict_provenance"]["rule"]["sentence"]
+
+    def test_a_saving_too_small_to_matter_hides_nothing(self, compared):
+        little = {"a.bst": round(0.5 * S)}
+        document, _, code, said = compared({**BASE, **little}, {"a.bst": TOOK}, {"a.bst": S})
+        assert document["verdict_kind"] == "no_significant_change" and code == 0
+        assert "cannot rule out" not in said.err
+
+    @pytest.mark.parametrize("limit, hides", [("20", True), ("50", False)])
+    def test_the_gates_own_limit_says_what_it_cannot_rule_out(self, compared, limit, hides):
+        slow = {**BASE, "a.bst": 2 * S, "e3.bst": 50 * S}
+        *_, code, said = compared(slow, {"a.bst": TOOK}, flags=("--regression-threshold", limit))
+        assert code == 0 and ("of up to 22%" in said.err) == hides
+
+    def test_a_baseline_that_reused_is_no_slowdown_until_all_it_saved_is_passed(self, compared):
+        took = {"a.bst": TOOK}
+        document, text, code, said = compared({**BASE, "e3.bst": 40 * S}, {}, {"a.bst": 2 * S}, took)
+        assert document["reused"]["read_delta_us"] == 30 * S and code == 4  # 142 + 38 s, to 210 s
+        assert "with them built, the baseline's 142.0s would be up to 180.0s" in text
+        assert "+16.7%" in document["verdict_provenance"]["rule"]["sentence"]
+
     def test_an_element_that_ran_again_is_no_slowdown(self, compared):
         """The baseline took it from the cache, the candidate built it."""
         document, _, code, _ = compared(dict(BASE), {}, {"a.bst": 2 * S}, {"a.bst": TOOK})
         assert document["reused"]["elements"] == {"a.bst": "baseline"}
-        assert document["reused"]["read_delta_us"] == 0
         assert document["verdict_kind"] == "different_work" and code == 0
 
     def test_answered_in_both_runs_is_an_ordinary_element(self, compared):
@@ -138,16 +166,47 @@ class TestTheComparison:
         assert "reused" not in document and _row(document, "a.bst")["presence"] == "both"
         assert document["verdict_kind"] == "no_significant_change" and code == 0
 
-    @pytest.mark.parametrize("taken", [{}, {"a.bst": PARTLY}])
-    def test_an_element_answered_in_part_is_judged(self, compared, taken):
-        document, _, code, _ = compared({**BASE, "a.bst": 100 * S}, {"a.bst": PARTLY}, taken=taken)
+    def test_the_same_part_answered_in_both_is_an_ordinary_element(self, compared):
+        document, _, code, _ = compared({**BASE, "a.bst": 100 * S}, {"a.bst": PARTLY}, taken={"a.bst": PARTLY})
         assert "reused" not in document and _row(document, "a.bst")["delta_us"] == 60 * S
         assert document["verdict_kind"] == "regressed" and code == 4
+
+    @pytest.mark.parametrize("took, code", [(100, 4), (37, 0)])
+    def test_an_element_answered_in_part_keeps_its_row_and_its_doubt(self, compared, took, code):
+        """40 s to 37 s, of which a cached integration command can be anything: the element's own work may have grown."""
+        document, text, got, said = compared({**BASE, "a.bst": took * S}, {"a.bst": PARTLY})
+        assert document["reused"]["elements"] == {} and document["reused"]["partly"] == {"a.bst": "candidate"}
+        assert document["reused"]["candidate_saved_us"] == 40 * S and got == code
+        assert _row(document, "a.bst")["delta_us"] == (took - 40) * S
+        assert "took stored output for some commands of 1 element that the baseline ran: a.bst" in text
+        assert ("cannot rule out a slowdown of up to 21%" in said.err) == (took == 37)
+        assert document["verdict_kind"] == ("regressed" if code else "different_work")
+
+    def test_a_command_that_only_the_baseline_skipped_is_no_slowdown(self, compared):
+        document, _, code, _ = compared(dict(BASE), {}, {"a.bst": 10 * S}, {"a.bst": PARTLY})
+        assert document["verdict_kind"] == "different_work" and code == 0
 
     def test_an_element_answered_in_part_is_no_speedup(self, compared):
         document, *_ = compared({**BASE, "a.bst": 5 * S}, {"a.bst": PARTLY})
         assert document["reused"]["elements"] == {"a.bst": "candidate"}
         assert document["verdict_kind"] == "different_work"
+
+    @pytest.mark.parametrize(
+        "was, now, before, after, most",
+        [
+            (None, TOOK, 40, 3, (0, 37)),
+            (TOOK, None, 3, 40, (37, 0)),
+            (TOOK, TOOK, 3, 9, (0, 0)),
+            (PARTLY, TOOK, 40, 3, (0, 37)),
+            (None, PARTLY, 40, 37, (0, 40)),
+            (PARTLY, None, 40, 37, (37, 0)),
+            (PARTLY, PARTLY, 40, 37, (0, 0)),
+            ({**PARTLY, "answered_at": [1]}, PARTLY, 40, 37, (37, 40)),
+            ({"answered": 1, "ran": 1}, {"answered": 1, "ran": 1}, 40, 37, (37, 40)),
+        ],
+    )
+    def test_the_most_that_one_element_can_have_saved(self, was, now, before, after, most):
+        assert reused._skipped(was, now, before, after) == most
 
     @pytest.mark.parametrize(
         "was, now, before, after, side",
@@ -164,42 +223,16 @@ class TestTheComparison:
     def test_the_same_number_answered_is_not_the_same_commands(self, was, now, before, after, side):
         assert reused._side(was, now, before, after) == side
 
-    def test_what_was_lost_between_elements_is_judged_by_neither(self, compared):
-        """The verdict and the gate agree: idle time is in no element, and the total alone cannot be read."""
+    def test_what_was_lost_between_elements_is_a_slowdown(self, compared):
+        """Fewer builders, a slow fetch, idle time: in no element, and the measured total has it."""
         document, _, code, _ = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, idle=8 * S)
-        assert document["verdict_kind"] == "different_work" and code == 0
-
-    @pytest.mark.parametrize("answered_in", ["candidate", "baseline"])
-    def test_a_movement_that_an_emptier_machine_makes_is_named_by_nobody(self, compared, answered_in):
-        """Two thirds answered, and what is left ran a fifth faster or slower: a freedesktop-sdk update that changed nothing."""
-        most = dict.fromkeys(("a.bst", "b.bst", "e0.bst", "e1.bst", "e2.bst", "e3.bst"), TOOK)
-        fast = {uid: 2 * S if uid in most else round(us * 0.8) for uid, us in BASE.items()}
-        if answered_in == "candidate":
-            document, text, code, said = compared(fast, most)
-        else:
-            document, text, code, said = compared(dict(BASE), {}, baseline=fast, taken=most, new=list(BASE))
-        assert document["reused"]["read_delta_us"] and not document["reused"]["settles"]
-        assert document["verdict_kind"] == "different_work" and code == 0
-        assert "would not show" in text and "hides a change under about" in said.err
-        assert "hides a change under about" in document["verdict_provenance"]["rule"]["sentence"]
-
-    def test_an_element_only_one_run_built_is_in_the_read_total(self, tmp_path):
-        old, new = {**BASE, "gone.bst": 6 * S}, {**BASE, "a.bst": 2 * S, "more.bst": 90 * S}
-        pair = [_run(tmp_path, "base", old), _run(tmp_path, "cand", new, {"a.bst": TOOK}, {"a.bst": "new"})]
-        assert compare.compare_runs(*pair).reused["read_total_us"] == 270 * S
-        pair = [_run(tmp_path, "b2", new, {"a.bst": TOOK}), _run(tmp_path, "c2", old, None, {"a.bst": "new"})]
-        assert compare.compare_runs(*pair).reused["read_delta_us"] == -84 * S
+        assert document["verdict_kind"] == "regressed" and code == 4
 
     def test_an_element_only_the_baseline_built_is_different_work(self, tmp_path):
-        old, new = {**BASE, "gone.bst": 60 * S}, {**BASE, "a.bst": 2 * S}
+        old, new = {**BASE, "gone.bst": 90 * S}, {**BASE, "a.bst": 2 * S}
         pair = [_run(tmp_path, "base", old), _run(tmp_path, "cand", new, {"a.bst": TOOK}, {"a.bst": "new"})]
         found = compare.compare_runs(*pair)
-        assert found.reused["settles"] and found.verdict_kind == "different_work"
-
-    def test_the_gate_names_the_machine_only_where_it_moved(self, compared):
-        times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S, "e3.bst": 40 * S}
-        *_, said = compared(times, {"a.bst": TOOK, "b.bst": TOOK})
-        assert "Regression gate FAILED" in said.err and "once the machine's part" not in said.err
+        assert found.verdict_kind == "different_work"
 
     def test_the_efficiency_of_other_work_is_not_gated(self, compared):
         flags = ("--fail-on-efficiency-regression",)
@@ -212,28 +245,18 @@ class TestTheComparison:
         *_, said = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, flags=flags)
         assert "their occupancy is not of the same work" in said.out
 
-    def test_the_verdicts_own_reason_cites_the_total_it_read(self, compared):
-        document, *_ = compared({**BASE, "a.bst": 2 * S, "e3.bst": 40 * S}, {"a.bst": TOOK})
-        cited = [row["path"] for row in document["verdict_provenance"]["evidence"]]
-        assert "reused.read_total_us" in cited
-        assert "+16.7%" in document["verdict_provenance"]["rule"]["sentence"]
-
-    def test_a_slower_element_beside_the_answered_one_made_the_build_no_longer(self, tmp_path):
-        """`e3` 10 to 30 s next to `a`, 40 s at baseline time: nothing on the wall."""
-        base = _run(tmp_path, "base", BASE, beside="e3.bst")
-        times = {**BASE, "a.bst": 2 * S, "e3.bst": 30 * S}
-        cand = _run(tmp_path, "cand", times, {"a.bst": TOOK}, {"a.bst": "new", "e3.bst": "new"}, beside="e3.bst")
-        found = compare.compare_runs(base, cand)
-        assert found.reused["read_delta_us"] == 0
-
     def test_the_machines_ratio_is_read_without_them(self, compared):
-        """The unchanged elements ran x1.2; the answered one is put back at x1.2 of its baseline, and nothing is left over."""
+        """The unchanged elements ran x1.2, and the answered one would have too."""
         times = {uid: round(us * 1.2) for uid, us in BASE.items()} | {"a.bst": 2 * S}
         document, _, code, _ = compared(times, {"a.bst": TOOK}, new=["a.bst", "b.bst"])
         assert document["shift_discount"]["same_key_max"] == pytest.approx(1.2)
         assert document["shift_discount"]["rekeyed"]["n"] == 1
-        assert document["reused"]["read_total_us"] == 216 * S
-        assert document["verdict_kind"] == "host_speed" and code == 0
+        assert document["reused"]["candidate_saved_us"] == 46 * S
+        assert document["verdict_kind"] == "different_work" and code == 0
+
+    def test_the_machines_ratio_is_read_without_one_answered_in_part(self, compared):
+        document, *_ = compared({**BASE, "a.bst": 37 * S}, {"a.bst": PARTLY}, new=["b.bst"])
+        assert document["shift_discount"]["same_key_n"] == 10
 
     def test_a_comparison_without_a_record_says_nothing_new(self, compared):
         document, text, code, _ = compared({**BASE, "e3.bst": 30 * S}, {})
@@ -242,20 +265,10 @@ class TestTheComparison:
         assert document["verdict_kind"] == "regressed" and code == 4
 
     def test_the_comment_reads_the_same_total(self, compared):
-        times = {**BASE, "a.bst": 2 * S, "e3.bst": 30 * S}
-        *_, said = compared(times, {"a.bst": TOOK}, flags=("--format", "ci-comment"))
-        assert "180.0s → 200.0s" in said.out and "+20.0s (+11.1%)" in said.out
-        assert "took stored output for 1 element that the baseline built: a.bst" in said.out
-
-
-def test_a_pair_whose_tasks_are_unread_is_read_by_no_gate(monkeypatch, compared):
-    attach = compare._attach_tasks
-    monkeypatch.setattr(
-        "bga.compare._attach_tasks", lambda result, one: (attach(result, one), delattr(result, "recorded"))
-    )
-    document, _, code, said = compared({**BASE, "a.bst": 2 * S, "e3.bst": 30 * S}, {"a.bst": TOOK})
-    assert document["verdict_kind"] == "not_comparable" and "reused" in document["low_confidence_reasons"]
-    assert code == 0 and "not applied" in said.err
+        times = {**BASE, "e3.bst": 40 * S}
+        *_, said = compared(times, {}, {"a.bst": 2 * S}, {"a.bst": TOOK}, flags=("--format", "ci-comment"))
+        assert "180.0s → 210.0s" in said.out and "+30.0s (+16.7%)" in said.out
+        assert "took stored output for 1 element that the candidate built: a.bst" in said.out
 
 
 class TestTheBand:
@@ -289,16 +302,34 @@ class TestTheBand:
         assert document["baseline_band"]["n"] == 4 and "left out" not in text
         assert "baseline_band_skipped_for_reuse" not in document
 
-    def test_the_gate_on_the_band_reads_the_same_total(self, tmp_path, capsys):
-        document, *_ = self._judged(tmp_path, capsys, self.CLEAN, {"a.bst": TOOK}, **{"a.bst": 2 * S})
-        assert document["candidate"]["total_duration_us"] == 192 * S and document["verdict_kind"] == "regressed"
-        assert document["reused"]["read_total_us"] == 230 * S
-        result = compare.compare_runs(
-            tmp_path / "base", tmp_path / "cand", baseline_runs=[tmp_path / f"n{at}" for at in range(4)]
+    def _compared(self, tmp_path, base, cand, history):
+        pair = [_run(tmp_path, "base", *base), _run(tmp_path, "cand", *cand, {"e3.bst": "new"})]
+        runs = [_run(tmp_path, f"n{at}", *run) for at, run in enumerate(history)]
+        return compare.compare_runs(*pair, baseline_runs=runs)
+
+    def test_the_gate_on_the_band_counts_the_saving_against_a_slowdown(self, tmp_path):
+        slow = {**BASE, "a.bst": 2 * S, "e3.bst": 40 * S}
+        found = self._compared(tmp_path, (BASE,), (slow, {"a.bst": TOOK}), self.CLEAN)
+        assert found.baseline_band and not compare.regression_gate_failed(found, None, True)
+        assert compare.reuse_hides(found, None, True) == pytest.approx(210 / 180 - 1)
+
+    def test_a_candidate_that_built_what_the_baseline_reused_is_read_without_a_band(self, tmp_path):
+        """142 s to 180 s, past a band of runs that reused it as the baseline did, and all of it a.bst."""
+        took, one = {**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}
+        found = self._compared(tmp_path, (took, one), (BASE, None), [(took, one)] * 4)
+        assert found.baseline_band is None and found.verdict_kind == "different_work"
+        assert not compare.regression_gate_failed(found, None, True)
+
+    def test_both_answered_alike_are_read_against_runs_answered_alike(self, tmp_path):
+        """142 s to 180 s: no change to a band of full builds, a slowdown to one of its own kind."""
+        took, slow = {**BASE, "a.bst": 2 * S}, {**BASE, "a.bst": 2 * S, "e3.bst": 48 * S}
+        one, own = (
+            {"a.bst": TOOK},
+            [({**BASE, "a.bst": 2 * S, "b.bst": (40 + at % 2) * S}, {"a.bst": TOOK}) for at in range(4)],
         )
-        for name in ("low_us", "high_us"):
-            result.baseline_band[name] = {"low_us": 150, "high_us": 210}[name] * S
-        assert compare.regression_gate_failed(result, None, against_band=True)
+        found = self._compared(tmp_path, (took, one), (slow, one), [*self.CLEAN, *own])
+        assert found.baseline_band["n"] == 4 and found.baseline_band_skipped_for_reuse == 4
+        assert found.verdict_kind == "regressed" and compare.regression_gate_failed(found, None, True)
 
 
 def test_every_line_on_the_total_reads_the_same_one():
@@ -307,7 +338,7 @@ def test_every_line_on_the_total_reads_the_same_one():
         baseline_metrics={"total_duration_us": 180 * S},
         candidate_metrics={"total_duration_us": 124 * S},
         deltas={"total_duration_us": -56 * S},
-        reused={"read_total_us": 200 * S, "read_delta_us": 20 * S},
+        reused={"read_baseline_us": 180 * S, "read_total_us": 200 * S},
         baseline_band=None,
         verdict_kind="host_speed",
         shift_discount={"ratio": 1.1, "ratio_low": 1.04, "ratio_high": 1.16},
@@ -340,11 +371,18 @@ def test_the_page_reads_the_same_total():
         ["node", "--input-type=module", "-e", script], cwd=REPO, capture_output=True, text=True, timeout=60
     )
     lead, value = done.stdout.splitlines()
-    assert lead.startswith("+11.1% (20.0 s slower)") and "1 reused element read as built" in lead
+    assert lead.startswith("+11.1% (20.0 s slower)") and "; 1 reused element." in lead
     assert int(value) == 200 * S
 
 
-@pytest.mark.parametrize("block", [["a.bst"], {"elements": ["a.bst"]}, {"elements": {"a.bst": 1, "b.bst": {"ran": 0}}}])
+@pytest.mark.parametrize(
+    "block",
+    [
+        ["a.bst"],
+        {"elements": ["a.bst"]},
+        {"elements": {"a.bst": 1, "b.bst": {"ran": 0}, "c.bst": {**TOOK, "answered_at": 5}}},
+    ],
+)
 def test_a_record_that_makes_no_sense_is_none(block):
     assert reused.recorded(SimpleNamespace(reused_commands=block)) == {}
 

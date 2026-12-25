@@ -213,7 +213,6 @@ _LOW_CONFIDENCE_CLAUSES = {
     'candidate_confidence': "the candidate run's confidence is below the 'high' band",
     'cross_host': "the two runs were measured on different hosts",
     'build_class': "the two runs declare different build classes",
-    'reused': reused.UNREAD,
     'reused_logs': reused.UNREAD_LOGS,
 }
 

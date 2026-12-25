@@ -41,23 +41,22 @@ Capture:   `run-context.json` gains `reused_commands: {elements: {uid: {answered
 Tracer:    an answered block names no sandbox, so its command digest attributes none. `commands_not_observed` lists an element all of whose commands
            were answered under `reused_elements` and not as a gap.
 Compare:   an element that ran nothing in one run only is set aside, and so is one that the candidate skipped more commands of and finished in under
-           0.9 of its baseline time. One answered in part (its dependencies' integration commands) is else judged as it ran. Set aside: no delta, `not_comparable`, not in the machine's ratio, not
-           among the changed elements. The total is read as if both runs had built them: the run that did is timed again, its recorded order and delays
-           kept (`UX-3601`), with every other element at the other run's time and an element only one run built at none. Nothing long goes into a short schedule.
-           The verdict, the band and the gate read that total; the measured one stays published beside it. Where nothing else moved: `different_work`.
-Hidden:    what is left runs on an emptier machine. A movement under a fifth of the share set aside names no direction and fails no gate, and both say so.
-Band:      a baseline run with an element that ran nothing is left out of the noise band, with the count.
-Unread:    no replay (no tasks) leaves the read total unknown: the pair is `low-confidence` by `reused`, so no gate reads it, and it says so.
-           A build log that could not be read in a run that asked a cache does the same, by `reused_logs`.
+           0.9 of its baseline time. Set aside: no delta, `not_comparable`, not in the machine's ratio, not among the changed elements.
+Range:     what the reusing run would have taken is not measured, so no figure stands for it. It is at least the measured total, and at most that and the
+           other run's time for each element (the difference where it ran nothing, all of it where which commands were skipped is all that is known).
+           The verdict is taken at both ends, the machine's ratio in it: `regressed` where the end with every saving against it is, `improved` where
+           the end with every saving for it is, the common verdict where they agree, else `different_work`. The gate reads the first end, at its own
+           limit, and where the other end would fail it says so.
+Band:      baseline runs whose wholly answered elements are the baseline's own; the count of the others is said. None where the baseline saved time.
+Unread:    a build log that could not be read in a run that asked a cache: `low-confidence` by `reused_logs`, and no gate reads the pair.
 Efficiency: `--fail-on-efficiency-regression` is not applied to a pair with elements set aside; `--min-efficiency` reads the candidate as it was.
 Files:     tools/reuse/log.py, tools/_run_context_common.py, tools/bst_extract_run.py, tools/bst_native_build_tracer.py, bga/analyzer.py, bga/ingest/,
            bga/reused.py, bga/compare.py, bga/report/, bga/schemas.py, bga/viewer/, tests/unit/test_reused_elements_are_not_a_speedup.py
 Mutation:  the answered element's time counted; the set-aside row left in the machine's ratio; the answered block's digest kept; an unread log read as "none"
 Class:     product
-Invariant: with no element answered, every document and exit code is byte for byte what it was. A slowdown in an element that ran is judged as it would be had
-           nothing been answered, and no element is called faster for a command that only the other run ran, beyond a tenth of its time
-Proof:     every task's time is a measurement of one of the two runs, and the schedule is the recorded one; what that leaves out is bounded by `Hidden`,
-           read on round 311's eight freedesktop-sdk pairs, in which no output moved
+Invariant: with no element answered, every document and exit code is byte for byte what it was. No direction is named, and no gate fails, for what only
+           an answer did; and a gate that passes a slowdown says that it could be one
+Proof:     the least end is a measurement. The most is every skipped second put on the wall, more than any schedule of the same tasks at the same times needs
 ```
 
 ## Attacks
@@ -70,12 +69,25 @@ The breaker's pass on the built code (`m`: reproduced), each answered in the Dec
 - High · identity - both runs answered the same number of commands, but not the same ones (m: 39 s to 4 s was `improved`)
 - High · identity - answered count equal, one side also ran a command (m: 2 s to 39 s, exit 4)
 - Medium · identity - a build script prints an answer (m). In a plain build a first output line that is one still counts: accepted, as both runs print it
-- Medium · unrun-mode - the total slows through fewer builders or idle time while one element is answered (m: `different work`, gate exit 4). Now neither
-  says it: time between elements is not in the read total, and the guide says so
+- Medium · unrun-mode - the total slows through fewer builders or idle time while one element is answered (m: `different work`, gate exit 4)
 - Medium · unrun-mode - the efficiency gates on a pair with answers (m: occupancy 98.8% to 32.4%, exit 5)
 - Medium · ordering - a first try runs 100 s and fails, the retry is answered (m: 242 s read as 182 s)
 - Low · failed-write - a malformed `reused_commands` (m: traceback, exit 2)
 - Low · unrun-mode - the failing gate names the machine where answers moved the total (m)
+
+The second pass, on what answered the first. Two designs that estimated the total (put back in the short run, then the long run timed again on its
+recorded schedule) each named a wrong direction, and on round 311's eight freedesktop-sdk pairs the estimate never settled anything: replaced by `Range`.
+
+- High · ordering - a slower element off the critical path, two answered: read +10.1%, exit 4, where the build was no longer (m; 8 of 320 random graphs)
+- High · unrun-mode - a 200 s fetch, or one builder for two: 180 s to 342 s passes, "hides a change under about 4%" (m)
+- High · identity - the baseline was answered and the band is of full builds: +73% read as inside the band (m)
+- High · unrun-mode - two hosts: the bound was read with the machine's ratio taken out, the gate without (m: +15% passes)
+- Medium · identity - an integration command answered hides, or makes, a slowdown in the element's own time (m: 40 s to 37 s; 10 s to 40 s)
+- Medium · capacity - the bound printed on the real pairs was smaller than what passed (m: +11.5% under "about 9%")
+- Medium · unrun-mode - "no other element moved" where 18 did (m)
+- Low · identity - a malformed `answered_at` (m: traceback, exit 2)
+
+After: 200 random graphs, reuse in either run, 98 real slowdowns: no wrong direction, 67 fail the gate, 31 pass with what cannot be ruled out, none silent.
 
 ## Out of Scope
 
@@ -83,5 +95,6 @@ The lookup itself (`UX-3620`).
 
 ## Acceptance Test
 
-Two captures of the toy project, the second with two elements answered and one made slower: the gate reads the slower one as slower and names the two as answered.
+Two captures of the toy project, the second with two elements answered and one made slower: the gate names the two as answered, and
+fails where the build is longer in spite of them; where it is not, the slower one is listed and the gate says what slowdown it cannot rule out.
 A mutation that counts an answered element's time reddens it.

@@ -2065,7 +2065,7 @@ def format_compare_text(comparison) -> str:
         )
     if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
         lines.append(
-            f"  {plural(left_out, 'baseline run')} left out of the noise band: elements of it took stored output"
+            f"  {plural(left_out, 'baseline run')} left out of the noise band: not the stored output that the baseline took"
         )
     if comparison.low_confidence:
         lines.append(f"  Caveat: {low_confidence_sentence(comparison)} - treat this comparison with caution.")

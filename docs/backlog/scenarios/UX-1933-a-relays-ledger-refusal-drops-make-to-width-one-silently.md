@@ -71,7 +71,7 @@ bga: make-relay: the ledger .../l.jsonl refuses rows (errno 28: No space left on
 
 ```text
 $ python3 -m pytest -q tests/unit/test_a_ledger_that_refuses_rows_is_named_once.py
-8 passed
+13 passed
 ```
 
 **Mutations**
@@ -81,7 +81,11 @@ $ python3 -m pytest -q tests/unit/test_a_ledger_that_refuses_rows_is_named_once.
 | the line removed | 3 failed |
 | said at every refusal | 3 failed |
 | the errno lost | 3 failed |
-| a full stderr not asked first | 2 failed |
+| a blocking write to stderr | 3 failed |
 | the vault as stderr not asked | 2 failed |
+| a socket written as a pipe / a file by a description of its own | 1 / 1 failed |
 
 **Deviation:** the line says the width now, not the width asked (attacks 3 and 4).
+
+**Codex on `69c7e8800` (P2):** another writer can fill the pipe between the poll and the write, and the relay hangs with its signals blocked. The write
+itself is non-blocking now. A writer that takes the last room as the line is put together: before, still there after 20 s; after, rc 0.

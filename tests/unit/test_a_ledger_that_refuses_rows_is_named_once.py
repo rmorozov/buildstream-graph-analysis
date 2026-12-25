@@ -6,12 +6,15 @@ one job at a time beside three idle tokens; each names the ledger and errno 28 o
 
 import json
 import os
+import pty
+import socket
 import subprocess
 
 import pytest
 
-from tests import jobserver_peak
+from tests import jobserver_peak, token_fault
 from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate, helper, makes  # noqa: F401
+from tools.native_trace import prebuilt
 
 pytestmark = pytest.mark.timeout(120)
 LINE = "the ledger {} refuses rows (errno 28: No space left on device)"
@@ -113,3 +116,76 @@ def test_a_ledger_that_takes_rows_is_not_named(tmp_path, pool, helper):  # noqa:
     argv = [helper, "relay", "4", "--", "/bin/sh", "-c", "sleep 0.2"]
     proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
     assert (proc.returncode, proc.stderr) == (0, "") and (tmp_path / "l").stat().st_size > 0, proc
+
+
+#: Another writer of the pipe: it takes the last room as the relay puts its line together, after any look at the pipe.
+LAST_ROOM = r"""
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+int __real_vsnprintf(char *, size_t, const char *, va_list);
+int __wrap_vsnprintf(char *to, size_t n, const char *fmt, va_list ap)
+{
+    if (strstr(fmt, "refuses rows")) {
+        int fd = open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK);
+        while (write(fd, "x", 1) == 1)
+            ;
+        close(fd);
+    }
+    return __real_vsnprintf(to, n, fmt, ap);
+}
+int __wrap_snprintf(char *to, size_t n, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int got = __wrap_vsnprintf(to, n, fmt, ap);
+    va_end(ap);
+    return got;
+}
+"""
+
+
+def test_a_pipe_another_writer_fills_first_holds_no_relay(tmp_path, pool):
+    path, fd = pool
+    (tmp_path / "room.c").write_text(LAST_ROOM)
+    flags = ["-U_FORTIFY_SOURCE", "-Wl,--wrap=vsnprintf", "-Wl,--wrap=snprintf", "-o", str(tmp_path / "relay")]
+    subprocess.run([*prebuilt.compiler()[0], str(token_fault.TOKEN_C), str(tmp_path / "room.c"), *flags], check=True)
+    env = jobserver_peak.clean_env([])
+    env.update(BST_TRACE_JOBSERVER_LEDGER=str(tmp_path / "gone/l"), MAKEFLAGS=f" --jobserver-auth=fifo:{path}")
+    argv = [str(tmp_path / "relay"), "relay", "4", "--", "/bin/sleep", "0.3"]
+    r, w = os.pipe()
+    proc = subprocess.Popen(argv, env=env, stderr=w)
+    try:
+        assert proc.wait(timeout=20) == 0
+        assert os.read(r, 1 << 20).strip(b"x") == b"" and os.get_blocking(w), "filled, and fd 2's own flags left alone"
+    finally:
+        proc.kill()
+        os.close(r)
+        os.close(w)
+    assert sorted(os.read(fd, 999)) == sorted(b"abc")
+
+
+@pytest.mark.parametrize("kind", ["pipe", "socket", "file", "terminal"])
+def test_the_line_reaches_each_kind_of_stderr(tmp_path, pool, helper, kind):  # noqa: F811
+    path, _ = pool
+    env = jobserver_peak.clean_env([])
+    env.update(BST_TRACE_JOBSERVER_LEDGER=str(tmp_path / "gone/l"), MAKEFLAGS=f" --jobserver-auth=fifo:{path}")
+    if kind == "file":
+        w = os.open(tmp_path / "err", os.O_RDWR | os.O_CREAT)
+        r = os.open(tmp_path / "err", os.O_RDONLY)
+    elif kind == "socket":
+        r, w = (end.detach() for end in socket.socketpair())
+    else:
+        r, w = os.pipe() if kind == "pipe" else pty.openpty()
+    try:
+        argv = [helper, "relay", "4", "--", "/bin/sh", "-c", "sleep 0.2; echo after >&2"]
+        assert subprocess.run(argv, env=env, stderr=w, timeout=20).returncode == 0
+        said = os.read(r, 9999).decode().splitlines()
+        assert len(said) == 2 and "refuses rows (errno 2" in said[0] and said[1] == "after", said
+        assert os.get_blocking(w)
+    finally:
+        os.close(r)
+        os.close(w)

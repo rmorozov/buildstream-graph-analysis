@@ -804,19 +804,36 @@ static void relay_give(struct relay *r)
     }
 }
 
+/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: a pipe or a terminal through a description
+ * of its own, since O_NONBLOCK on fd 2 is every other writer's too. */
+static ssize_t write_now(mode_t kind, const char *line, size_t n)
+{
+    if (S_ISSOCK(kind))
+        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (S_ISREG(kind))
+        return quiet_write(2, line, n);
+    int fd = open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    ssize_t w = quiet_write(fd, line, n);
+    close(fd);
+    return w;
+}
+
 /* UX-1933: said once a process: with no row no token is taken, so its tool stays as wide as what it already holds. Never
  * a stall, nor tokens: a stderr with no room is asked again at the next refusal, and one that is the vault never written. */
 static void say_refused(int why, int vault, long now)
 {
     static int said;
-    struct pollfd err = {.fd = 2, .events = POLLOUT};
     struct stat a, b;
-    if (said || !why || poll(&err, 1, 0) != 1 || !(err.revents & POLLOUT) || fstat(2, &a) != 0 ||
-        fstat(vault, &b) != 0 || (a.st_dev == b.st_dev && a.st_ino == b.st_ino))
+    char line[1024];
+    if (said || !why || fstat(2, &a) != 0 || fstat(vault, &b) != 0 || (a.st_dev == b.st_dev && a.st_ino == b.st_ino))
         return;
-    said = 1;
-    say("bga: %s: the ledger %.200s refuses rows (errno %d: %s), so no token is taken: %ld at once until it accepts one\n",
-        g_tool, g_ledger, why, strerror(why), now);
+    int n = snprintf(line, sizeof line,
+                     "bga: %s: the ledger %.200s refuses rows (errno %d: %s), so no token is taken: %ld at once until it accepts one\n",
+                     g_tool, g_ledger, why, strerror(why), now);
+    if (n > 0)
+        said = write_now(a.st_mode, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1) > 0;
 }
 
 /* One parent token: read, its `acquire` row, then a copy into the child pipe; a refused row sends it home. */

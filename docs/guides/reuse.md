@@ -23,13 +23,14 @@ element's build log: `bga-reuse: answered 1be2abd5d815 in 0.01s`.
 | `--store` | also stores the output of each command that ran and succeeded. Without it nothing is written |
 | `--rerun ELEMENT` | runs this element's commands whatever is stored; `all` for every element. With `--store` the new output replaces the old |
 | `--epoch NAME` | a separate set of stored outputs. A new name starts empty, for every machine that uses it |
-| `--wait SECONDS` | the longest one lookup may take before the command simply runs (10) |
+| `--wait SECONDS` | the longest one question to the cache may take before the command simply runs (10). Fetching an output that was found may take up to 5 minutes |
 
 ## What is never reused
 
 - a command that failed, or an output that is no longer whole;
 - `bst shell`, and any command with network, a directory of the host, or the cache's own socket (an element that uses recc);
 - a build under `bga capture` or `bga snapshot` and a plain one do not reuse each other's outputs, since the capture adds to the sandbox;
+- a build with another `--max-jobs`, where the command names the number (`MAKEFLAGS: -j8`): agents that share outputs need the same one;
 - `bst` with `execution-service` configured: BuildStream asks its own action cache there, and this has no part in it.
 
 An element whose output differs each time (a date in a file) makes what uses it run again. That is slower and never wrong.
@@ -38,7 +39,7 @@ An element whose output differs each time (a date in a file) makes what uses it 
 
 - **A reproducibility check must not use it.** A deleted artifact would come back from the cache and not from a build. Run it without `bga reuse`, or with
   `--rerun all`.
-- **Its times are a lookup's.** A reused element takes about three seconds, whatever it costs to build. A capture names such elements, and
+- **Its times are a lookup's.** A reused element takes what BuildStream needs to stage it (about 3 s on freedesktop-sdk), whatever it costs to build. A capture names such elements, and
   [`bga compare`](cli.md#elements-one-build-reused) sets them aside; anything else that times builds sees a faster one.
 - **A bad output stays until you replace it.** Deleting the artifact or changing a key no longer does. Use `--rerun ELEMENT --store`; if other machines
   may have taken the bad one, change `--epoch` for all.

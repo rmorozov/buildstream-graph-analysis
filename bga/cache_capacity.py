@@ -24,6 +24,7 @@ with no byte value rather than a quota of zero.
 """
 
 import os
+import re
 import shutil
 import time
 from collections.abc import Mapping
@@ -165,13 +166,14 @@ def default_cachedir(env: Optional[Mapping[str, str]] = None) -> str:
 
 
 def log_root(env: Optional[Mapping[str, str]] = None) -> Optional[str]:
-    """Where BuildStream writes its element logs: `logdir`, else `logs` in its cache."""
+    """Where BuildStream writes its element logs: `logdir`, else beside its default cache, wherever `cachedir` is."""
     config = read_config(env=env)
-    cachedir = config.get("cachedir") or default_cachedir(env)
     declared = config.get("logdir")
     if not isinstance(declared, str):
-        return os.path.join(cachedir, "logs")
-    return _expand(declared.replace("${cachedir}", cachedir), env)
+        return os.path.join(default_cachedir(env), "logs")
+    known = os.environ if env is None else env
+    declared = os.path.expanduser(declared.replace("${XDG_CACHE_HOME}/buildstream", default_cachedir(env)))
+    return _expand(re.sub(r"\$\{?(\w+)\}?", lambda name: known.get(name[1], name[0]), declared), env)
 
 
 def cas_size_bytes(cachedir: str, budget_s: float = WALK_BUDGET_S) -> tuple:

@@ -296,14 +296,14 @@ def add_artifact_outputs(run_context: dict, project_name: Optional[str], graph: 
         }
 
 
-def add_reused_commands(run_context: dict, trace_events: list) -> None:
+def add_reused_commands(run_context: dict, trace_events: list, log_path: Optional[str] = None) -> None:
     """UX-3621: which elements an action cache answered, from the build log each BUILD START line names."""
     from bga import cache_capacity
 
     try:
-        from .reuse.log import reused
+        from .reuse.log import asked, heading, reused
     except ImportError:  # invoked as a script rather than as a package module
-        from reuse.log import reused
+        from reuse.log import asked, heading, reused
 
     builds = []
     for event in trace_events:
@@ -313,7 +313,10 @@ def add_reused_commands(run_context: dict, trace_events: list) -> None:
             builds.append((args["element"], log))
     if builds:
         with contextlib.suppress(Exception):
-            run_context["reused_commands"] = reused(builds, cache_capacity.log_root())
+            root, remote = heading(log_path)
+            found = reused(builds, root or cache_capacity.log_root(), remote or asked())
+            if found["asked"]:
+                run_context["reused_commands"] = found
 
 
 #: `UX-898`/`UX-903`: the declaration flags, written once. Both

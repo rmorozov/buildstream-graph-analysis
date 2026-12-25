@@ -2,6 +2,7 @@
 
 import enum
 import json
+import os
 
 
 class StatusCode(enum.Enum):
@@ -9,12 +10,16 @@ class StatusCode(enum.Enum):
 
 
 class RpcError(Exception):
+    def details(self):
+        return "what the server said"
+
     def code(self):
         return StatusCode[self.args[0]]
 
 
 class Channel:
     def __init__(self, path):
+        assert os.environ.get("GRPC_ENABLE_FORK_SUPPORT") == "0", "gRPC's fork handler aborts a child now and then"
         self.path = path
 
     def call(self, name, instance):

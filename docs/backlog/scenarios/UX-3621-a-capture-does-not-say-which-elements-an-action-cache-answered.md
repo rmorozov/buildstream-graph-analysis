@@ -34,23 +34,45 @@ answered on one side aside from the time judgement and says how many and how muc
 ```text
 Source:    the build log of each element that Plane 1's BUILD START line names. `bga-reuse: answered DIGEST` and BuildStream's own
            `Action result found in action cache` are an answer; a `Running commands` block with neither is a command that ran.
-Capture:   `run-context.json` gains `reused_commands: {elements: {uid: {answered, ran}}, logs_read, logs_unread}`, elements with an answer only.
+           The answer is the first line after the command's text, and the wrapper's own `ran` overrules one that a script printed.
+Capture:   `run-context.json` gains `reused_commands: {elements: {uid: {answered, ran, answered_at}}, asked, logs_read, logs_unread}`, elements with
+           an answer only, and nothing at all where no cache was asked. The log tree is the one BuildStream's heading names.
            `run_instance` carries it into the analysis when an element has one. A capture without the field says nothing, as before.
 Tracer:    an answered block names no sandbox, so its command digest attributes none. `commands_not_observed` lists an element all of whose commands
            were answered under `reused_elements` and not as a gap.
-Compare:   an element whose number of answered commands differs between the runs is set aside: no delta, `not_comparable`, not in the machine's ratio, not
+Compare:   an element that ran nothing in one run only is set aside, and so is one that the candidate skipped more commands of and finished in under
+           0.9 of its baseline time. One answered in part (its dependencies' integration commands) is else judged as it ran. Set aside: no delta, `not_comparable`, not in the machine's ratio, not
            among the changed elements. The candidate's length is then read as if those elements had taken their baseline time at the machine's
            ratio: a replay of the candidate's own tasks with and without, the difference put on the measured total. The verdict, the band and the gate read that
            total; the measured one stays published beside it. Where nothing else moved, the verdict is `different_work`.
+Band:      a baseline run with an element that ran nothing is left out of the noise band, with the count.
 Unread:    no replay (no tasks) leaves the read total unknown: the pair is `low-confidence` by `reused`, so no gate reads it, and it says so.
+           A build log that could not be read in a run that asked a cache does the same, by `reused_logs`.
+Efficiency: `--fail-on-efficiency-regression` is not applied to a pair with elements set aside; `--min-efficiency` reads the candidate as it was.
 Files:     tools/reuse/log.py, tools/_run_context_common.py, tools/bst_extract_run.py, tools/bst_native_build_tracer.py, bga/analyzer.py, bga/ingest/,
            bga/reused.py, bga/compare.py, bga/report/, bga/schemas.py, bga/viewer/, tests/unit/test_reused_elements_are_not_a_speedup.py
 Mutation:  the answered element's time counted; the set-aside row left in the machine's ratio; the answered block's digest kept; an unread log read as "none"
 Class:     product
 Invariant: with no element answered, every document and exit code is byte for byte what it was. A slowdown in an element that ran is judged as it would be had
-           nothing been answered, and no answered element is ever called faster
+           nothing been answered, and no element is called faster for a command that only the other run ran, beyond a tenth of its time
 Proof:     the put-back time is the baseline's own measurement of the same element, placed by the same replay that `UX-3601` reads the changed elements with
 ```
+
+## Attacks
+
+The breaker's pass on the built code (`m`: reproduced), each answered in the Decision above unless it says otherwise:
+
+- High · identity - the integration command is answered and the build commands ran slower: the slowdown passes (m: 5 s to 15 s read as +1.6%)
+- High · failed-write - the build logs are elsewhere (`bst -c`, `cachedir`, `logdir: ~/x`), deleted or renamed (m: `IMPROVED -80.1%`)
+- High · scale - answered runs in the band's history, neither compared run answered (m: band -27 to 311 s, +50 s exits 0)
+- High · identity - both runs answered the same number of commands, but not the same ones (m: 39 s to 4 s was `improved`)
+- High · identity - answered count equal, one side also ran a command (m: 2 s to 39 s, exit 4)
+- Medium · identity - a build script prints an answer (m). In a plain build a first output line that is one still counts: accepted, as both runs print it
+- Medium · unrun-mode - the total slows through fewer builders or idle time while one element is answered (m: `different work`, gate exit 4)
+- Medium · unrun-mode - the efficiency gates on a pair with answers (m: occupancy 98.8% to 32.4%, exit 5)
+- Medium · ordering - a first try runs 100 s and fails, the retry is answered (m: 242 s read as 182 s)
+- Low · failed-write - a malformed `reused_commands` (m: traceback, exit 2)
+- Low · unrun-mode - the failing gate names the machine where answers moved the total (m)
 
 ## Out of Scope
 

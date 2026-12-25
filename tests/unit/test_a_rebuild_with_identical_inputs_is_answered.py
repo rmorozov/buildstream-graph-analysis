@@ -5,6 +5,7 @@ ones are in `TestOnBuildStream`, which skips without bst, bubblewrap and a stati
 """
 
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -20,11 +21,16 @@ from tools.reuse import cli
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FAKE = REPO / "tests/fixtures/fake_bst"
-OUT = {"path": "out", "root_directory_digest": {"hash": "aa"}}
+TREE = [{"files": ["f"]}, {"files": ["g"]}]
+OUT = {
+    "path": "out",
+    "root_directory_digest": {"hash": hashlib.sha256(json.dumps(TREE[0], sort_keys=True).encode()).hexdigest()},
+}
 
 #: What the stock runner does here: note its arguments, print, wait if told, leave a result.
 STOCK = """#!/bin/sh
 echo "$@" >> {ran}
+echo "$GRPC_ENABLE_FORK_SUPPORT" > {fork}
 echo built
 if [ -e {slow} ]; then echo $$ > {pid}; exec sleep 30; fi
 for word in "$@"; do case $word in --action-result=*) cat {result} > "${{word#*=}}" ;; esac; done
@@ -40,13 +46,13 @@ class Bst:
         self.log = tmp_path / "logs/toy/app/0a1b2c3d-build.20261225-060000.log"
         self.log.parent.mkdir(parents=True)
         (tmp_path / "sub/buildbox").mkdir(parents=True)
-        self.places = {name: tmp_path / name for name in ("ran", "slow", "pid", "result", "code")}
+        self.places = {name: tmp_path / name for name in ("ran", "slow", "pid", "result", "code", "fork")}
         self.stock = tmp_path / "sub/buildbox/buildbox-run"
         self.stock.write_text(STOCK.format(**self.places))
         self.stock.chmod(0o755)
         self.places["code"].write_text("0")
         self.leaves(exit_code=0)
-        self.store(calls=[], faults={}, results={}, gone=False, output_paths=["out"])
+        self.store(calls=[], faults={}, results={}, gone=False, output_paths=["out"], tree=TREE)
         self.count = 0
 
     def leaves(self, **fields):
@@ -70,7 +76,7 @@ class Bst:
         cli.install(str(folder), store, list(rerun), epoch, 10)
         return folder
 
-    def start(self, folder, *extra, action=None, stderr=None, env=None):
+    def start(self, folder, *extra, action=None, stdout=None, stderr=None, env=None):
         """The wrapper on PATH, started as BuildStream starts it, stdout and stderr in the element's log."""
         action = {
             "input_root_digest": "tree-1",
@@ -99,7 +105,11 @@ class Bst:
         call = "import subprocess, sys; sys.exit(subprocess.Popen(sys.argv[1:]).wait() % 256)"
         with open(self.log, "a") as log:
             return subprocess.Popen(
-                [sys.executable, "-c", call, *argv], env=env, stdout=log, stderr=stderr or log, start_new_session=True
+                [sys.executable, "-c", call, *argv],
+                env=env,
+                stdout=stdout or log,
+                stderr=stderr or log,
+                start_new_session=True,
             )
 
     def call(self, folder, *extra, **how):
@@ -154,10 +164,11 @@ class TestAnAnswer:
         assert len(stored.runs()) == 2
 
     def test_nothing_is_stored_under_the_name_another_client_asks_for(self, stored):
-        import hashlib
-
-        plain = hashlib.sha256((stored.dir / "action").read_bytes()).hexdigest()
+        action = {"do_not_cache": False, **json.loads((stored.dir / "action").read_text())}
+        plain = hashlib.sha256(json.dumps(action, sort_keys=True).encode()).hexdigest()
         assert plain not in stored.store()["results"]
+        salted = json.dumps({**action, "salt": "bga-reuse/1 1"}, sort_keys=True).encode()
+        assert list(stored.store()["results"]) == [hashlib.sha256(salted).hexdigest()]
 
 
 class TestWhatIsNoAnswer:
@@ -191,6 +202,11 @@ class TestWhatIsNoAnswer:
         assert stored.call(stored.wrapper(), "--instance=far") == 0
         assert len(stored.runs()) == 2
 
+    def test_an_output_that_is_not_the_one_here(self, stored):
+        stored.store(here={"exit_code": 0, "output_files": [], "output_directories": []})
+        assert stored.call(stored.wrapper(), "--instance=far") == 0
+        assert len(stored.runs()) == 2
+
     def test_a_failed_command_is_not_stored(self, bst):
         bst.leaves(exit_code=2)
         assert bst.call(bst.wrapper(store=True)) == 0
@@ -220,18 +236,23 @@ class TestWhatIsNotAsked:
         assert stored.call(stored.wrapper(store=True), action=action) == 0
         assert len(stored.runs()) == 2 and stored.store()["calls"] == []
 
-    def test_a_command_whose_output_goes_to_a_terminal_or_another_file(self, stored):
+    @pytest.mark.parametrize("stream", ["stdout", "stderr"])
+    def test_a_command_whose_output_goes_to_a_terminal_or_another_file(self, stored, stream):
         with open(stored.dir / "terminal", "w") as other:
-            assert stored.call(stored.wrapper(store=True), stderr=other) == 0
+            assert stored.call(stored.wrapper(store=True), **{stream: other}) == 0
         assert len(stored.runs()) == 2 and stored.store()["calls"] == []
 
-    def test_a_caller_that_is_no_python_gets_the_runner_beside_it(self, stored):
+    @pytest.mark.parametrize("ours_on_path", [False, True])
+    def test_a_caller_that_is_no_python_gets_the_runner_beside_it(self, stored, ours_on_path):
         """casd runs a nested action through the `buildbox-run` it found: ours."""
         casd = stored.stock.with_name("buildbox-casd")
         casd.write_text("")
         shutil.copy("/bin/sh", casd)
+        folder = stored.wrapper()
+        path = f"{folder}:/usr/bin:/bin" if ours_on_path else os.environ["PATH"]
         done = subprocess.run(
-            [casd, "-c", f"{stored.wrapper()}/buildbox-run --capabilities; exit $?"],
+            [casd, "-c", f"{folder}/buildbox-run --capabilities; exit $?"],
+            env={**os.environ, "PATH": path},
             capture_output=True,
             text=True,
             timeout=30,
@@ -269,6 +290,38 @@ class TestAFault:
         assert bst.call(bst.wrapper(store=True)) == 0
         assert "not-stored" in bst.log.read_text()
 
+    @pytest.mark.parametrize("fault, pauses", [("UNAVAILABLE", True), ("DEADLINE_EXCEEDED", True), ("UNKNOWN", False)])
+    def test_only_a_server_that_is_down_pauses_the_lookups_after_a_store(self, bst, fault, pauses):
+        bst.store(faults={"put": fault})
+        folder = bst.wrapper(store=True)
+        assert bst.call(folder) == 0
+        assert (folder / "paused").exists() is pauses
+        assert f"{fault}: what the server said" in bst.log.read_text()
+
+    def test_a_shared_server_gets_the_output_as_a_tree_too(self, bst):
+        """bazel-remote refuses a result without one."""
+        assert bst.call(bst.wrapper(store=True), "--instance=far") == 0
+        (tree,) = (json.loads(blob) for blob in bst.store()["blobs"].values())
+        assert tree == {"root": TREE[0], "children": [TREE[1]]}
+        assert bst.call(bst.wrapper(), "--instance=far") == 0
+        assert len(bst.runs()) == 1
+
+    def test_an_output_whose_tree_cannot_be_read_is_not_stored(self, bst):
+        bst.store(tree=TREE[1:])
+        assert bst.call(bst.wrapper(store=True), "--instance=far") == 0
+        assert bst.store()["results"] == {} and "not-stored" in bst.log.read_text()
+
+    @pytest.mark.parametrize("value", ["1", None])
+    def test_the_stock_runner_gets_the_callers_environment(self, bst, value):
+        assert bst.call(bst.wrapper(store=True), env={"GRPC_ENABLE_FORK_SUPPORT": value}) == 0
+        assert bst.places["fork"].read_text() == f"{value or ''}\n"
+        assert len(bst.store()["results"]) == 1
+
+    def test_a_lookup_is_bounded(self, stored):
+        stored.store(waits=[])
+        assert stored.call(stored.wrapper()) == 0
+        assert stored.store()["waits"] == [10]
+
     def test_a_bst_without_grpc_gets_the_stock_runner(self, stored):
         assert (
             stored.call(
@@ -303,7 +356,7 @@ class TestRunningAgain:
 
     def test_a_rerun_that_fails_takes_the_old_answer_away(self, stored):
         stored.leaves(exit_code=1)
-        assert stored.call(stored.wrapper(store=True, rerun=["all"])) == 0
+        assert stored.call(stored.wrapper(store=True, rerun=["*"])) == 0
         assert stored.call(stored.wrapper()) == 0
         assert len(stored.runs()) == 3
 
@@ -352,6 +405,21 @@ class TestSignals:
                 os.killpg(caller.pid, signal.SIGKILL)
         assert bst.store()["results"] == {}
 
+    def test_a_runner_that_ends_on_the_signal_decides_the_exit_code(self, bst):
+        """Forwarded, not killed behind it: the runner cleans up its sandbox."""
+        pid = bst.places["pid"]
+        bst.stock.write_text(f"#!/bin/sh\ntrap 'exit 5' TERM\necho $$ > {pid}\nwhile :; do sleep 0.05; done\n")
+        caller, _ = self._running(bst)
+        (wrapper,) = pathlib.Path(f"/proc/{caller.pid}/task/{caller.pid}/children").read_text().split()
+        os.kill(int(wrapper), signal.SIGTERM)
+        assert caller.wait(timeout=20) == 5
+
+    def test_a_killed_runner_is_told_as_killed(self, bst):
+        caller, runner = self._running(bst)
+        os.kill(runner, signal.SIGKILL)
+        assert caller.wait(timeout=20) == 256 - signal.SIGKILL
+        assert "Traceback" not in bst.log.read_text()
+
 
 class TestTheCommand:
     def _reuse(self, *argv, **env):
@@ -369,16 +437,50 @@ class TestTheCommand:
         assert self._reuse("--", "sh", "-c", "kill -TERM $$").returncode == 143
         assert self._reuse("--", "no-such-build").returncode == 127
         assert self._reuse().returncode == 2
+        said_nowhere = [sys.executable, "-m", "tools.reuse.cli", "--", "true"]
+        with open("/dev/full", "w") as full:
+            assert subprocess.run(said_nowhere, cwd=REPO, stderr=full, timeout=60).returncode == 0
+
+    def test_a_signal_reaches_the_build_even_before_it_has_started(self, monkeypatch):
+        start = subprocess.Popen
+
+        def late(*argv, **how):
+            os.kill(os.getpid(), signal.SIGTERM)
+            return start(*argv, **how)
+
+        monkeypatch.setattr(cli.subprocess, "Popen", late)
+        assert cli.run(["sleep", "30"], dict(os.environ)) == -signal.SIGTERM
+
+    def test_a_signal_reaches_the_build(self):
+        build = "trap 'exit 9' TERM; echo up; while :; do sleep 0.05; done"
+        argv = [sys.executable, "-m", "tools.reuse.cli", "--", "sh", "-c", build]
+        with subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as started:
+            assert started.stdout.readline() == "up\n"
+            started.send_signal(signal.SIGTERM)
+            assert started.wait(timeout=20) == 9
+
+    def test_the_options_reach_the_wrapper(self):
+        read = 'cat "$(dirname "$(command -v buildbox-run)")/bga-reuse.json"'
+        named = ("--rerun", "a/b.bst", "--rerun", "all", "--rerun", "all.bst")
+        done = self._reuse("--store", "--epoch", "n", "--wait", "3", *named, "--", "sh", "-c", read)
+        config = json.loads(done.stdout)
+        assert os.path.basename(config.pop("folder")).startswith("bga-reuse-")
+        assert config == {"store": True, "rerun": ["a-b", "*", "all"], "epoch": "n", "wait": 3.0}
+
+    def test_a_folder_that_lets_no_program_run_is_said(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(cli.os, "access", lambda *_: False)
+        with pytest.raises(cli.Unusable, match="noexec"):
+            cli.install(str(tmp_path), False, [], "1", 10)
 
     def test_the_wrapper_is_first_on_path_and_leaves_with_the_build(self):
         done = self._reuse("--", "sh", "-c", "command -v buildbox-run")
         found = pathlib.Path(done.stdout.strip())
         assert found.parent.name.startswith("bga-reuse-") and not found.parent.exists()
-        assert "no sandbox command reached the lookup" in done.stderr
+        assert "no sandbox command was looked up" in done.stderr
 
     def test_the_inner_of_two_runs_decides_and_neither_runs_the_other(self, stored):
         outer = stored.wrapper()
-        inner = stored.wrapper(rerun=["all"])
+        inner = stored.wrapper(rerun=["*"])
         path = os.pathsep.join([str(inner), str(outer), os.environ["PATH"]])
         assert stored.call(inner, env={"PATH": path}) == 0
         assert len(stored.runs()) == 2
@@ -439,7 +541,7 @@ class Toy:
     def header(self, abi):
         (self.project / "files/lib/include/lib.h").write_text(f"abi={abi}\n")
 
-    def bst(self, *argv, reuse=None, cache="cache"):
+    def bst(self, *argv, reuse=None, cache="cache", program=("bst", "--no-interactive")):
         env = {
             **os.environ,
             "XDG_CACHE_HOME": str(self.root / cache),
@@ -448,7 +550,7 @@ class Toy:
         }
         front = [] if reuse is None else [sys.executable, "-m", "tools.reuse.cli", *reuse, "--"]
         done = subprocess.run(
-            [*front, "bst", "--no-interactive", *argv],
+            [*front, *program, *argv],
             cwd=self.project,
             env=env,
             capture_output=True,
@@ -484,4 +586,22 @@ class TestOnBuildStream:
         toy.bst("build", "top.bst", cache="uncut")
         assert toy.top("last") == toy.top("full", cache="uncut") == "Bab\nabi=2\n"
         said = toy.bst("shell", "top.bst", "--", "cat", "/out/top", reuse=["--store"])
-        assert "no sandbox command reached the lookup" in said
+        assert "no sandbox command was looked up" in said
+
+    @pytest.mark.skipif(
+        not shutil.which("cc"), reason="bst/bwrap/cc not all found on PATH - see docs/spec/ingestion-pipeline.md"
+    )
+    def test_a_capture_names_what_was_answered(self, tmp_path):
+        toy = Toy(tmp_path)
+        (tmp_path / "conf/buildstream.conf").write_text(f"cachedir: {tmp_path}/elsewhere\n")
+        snapshot = {"program": (sys.executable, "-m", "tools.bga_snapshot", "--", "bst", "build"), "reuse": ["--store"]}
+        toy.bst("top.bst", **snapshot)
+        toy.tool("2", "s/a/A/")
+        assert "2 of 3 sandbox commands answered" in toy.bst("top.bst", **snapshot)
+        first, second = sorted((toy.project / ".bga/runs").iterdir())
+        assert json.loads((first / "run/run-context.json").read_text())["reused_commands"]["elements"] == {}
+        found = json.loads((second / "run/run-context.json").read_text())["reused_commands"]
+        took = {"answered": 1, "ran": 0, "answered_at": [0]}
+        assert found["elements"] == {"app.bst": took, "top.bst": took} and found["logs_unread"] == 0
+        report = json.loads((second / "plane2.json").read_text())
+        assert report["commands_not_observed"]["reused_elements"] == ["app.bst", "top.bst"]

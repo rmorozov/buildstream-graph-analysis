@@ -53,6 +53,7 @@ from .compare import (
     gate_passed_by_shift,
     gate_rule_line,
     gate_stop,
+    judged_totals,
     regression_gate_failed,
 )
 from .exceptions import (
@@ -2018,9 +2019,14 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         if signal['gates_not_applied']:
             runs = " and ".join(signal['missing_occupancy_in'])
+            why = (
+                "one run took stored output for elements that the other built, so their occupancy is not of the same work"
+                if signal.get('reused') and not runs
+                else f"the {runs} run has no `occupancy_share` signal"
+            )
             print(
                 f"Efficiency gate NOT APPLIED: {'/'.join(signal['gates_not_applied'])} "
-                f"was requested, but the {runs} run has no `occupancy_share` signal, "
+                f"was requested, but {why}, "
                 f"so there is nothing to gate on. This is not a pass - it is an "
                 f"unevaluated check (`efficiency_gate_evaluated: false` in --format "
                 f"json). Pass --require-efficiency-signal to treat this as a failure "
@@ -2077,7 +2083,8 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
             if args.regression_threshold is not None
             else "the default significance threshold"
         )
-        faster = (comparison.deltas.get('total_duration_us') or 0) <= 0
+        baseline_total, candidate_total = judged_totals(comparison)
+        faster = (candidate_total or 0) <= (baseline_total or 0)
         beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
             f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "

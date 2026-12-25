@@ -43,8 +43,11 @@ Asks:      only for a call whose stdout and stderr are one element's build log. 
 Answer:    a stored result with exit code 0, no output files, and exactly the output directories the Command names, each with a root digest. Through a server
            the outputs are fetched whole and then casd's own store is asked again, since casd remembers a fetch and not what was deleted after it.
 Passes:    straight to the stock runner, unasked and unstored: a bind mount, `network`, `remoteApisSocketPath`, `do_not_cache`, an unreadable Action.
+Stores:    through a server each output directory is stored as a Tree too, which bst does not ask for and bazel-remote requires. gRPC's fork handler is
+           off in the wrapper, since it aborts a started runner now and then; the runner gets the caller's environment.
 Bound:     the lookup waits `--wait` seconds (10), a fetch 300. Any fault but "not there" starts a pause: for 60 s this build asks nothing, stores nothing and
            runs the stock runner without its `--instance`, so it does not wait for that server either. NOT_FOUND and UNKNOWN (a blob gone) are misses.
+           A store that is refused is said and pauses nothing; one that finds the server down does.
 Removal:   `--rerun ELEMENT --store` runs the element's commands and stores the new result over the old; a run that fails there stores an exit code 1, which
            is no answer. That reaches this machine, the server, and machines that never took the old one. `--epoch` changes the name for all.
 Says:      one line per command in the element's build log (`bga-reuse: answered`, `ran`), one JSON line in the run's own record, and at the end how many of
@@ -82,6 +85,10 @@ The breaker's design pass, on BuildStream 2.8.2 and its own buildbox (`m`: measu
 - Medium · failed-write - a run while paused is not stored, since its outputs never reached the server (m)
 - Medium · unrun-mode - scratch on a noexec mount is said before the build (m: PATH skips it silently)
 - Medium · failed-write - the record's disk is full, or grpc does not import: the stock runner still runs
+- High · signal - gRPC's fork handler aborts the runner under `--store`: exit -6 (built code, m: 7 of 10 builds of 24 commands)
+- High · unrun-mode - bazel-remote refuses every result: `nil tree digest pointer`, and each refusal paused the cache (built code, m)
+- Medium · identity - agents with another `--max-jobs` share nothing where the command names it (built code, m): the guide says so
+- Medium · signal - the runner is killed with KILL: a traceback and exit 1 (built code, m)
 - Low · identity - `x/y.bst` and `x-y.bst` share a log directory: `--rerun` of either reruns both
 - Low · signal - INT in the lookup leaves no traceback in the log (m); a machine asleep in the lookup pauses it (m)
 - Low · identity - an interpreter path with a space, or past the kernel's `#!` limit

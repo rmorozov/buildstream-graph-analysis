@@ -2,8 +2,19 @@ import json
 from types import SimpleNamespace
 
 
+class Nested(SimpleNamespace):
+    def __getattr__(self, name):
+        if name != "tree_digest":
+            raise AttributeError(name)
+        self.tree_digest = Nested()
+        return self.tree_digest
+
+    def CopyFrom(self, other):
+        vars(self).update(vars(other))
+
+
 def _read(data):
-    return vars(json.loads(data, object_hook=lambda d: SimpleNamespace(**d)))
+    return vars(json.loads(data, object_hook=lambda d: Nested(**d)))
 
 
 class Message(SimpleNamespace):
@@ -38,8 +49,20 @@ class ActionResult(Message):
     defaults = {"exit_code": 0, "output_files": [], "output_directories": []}
 
 
+class Directory(Message):
+    pass
+
+
+class Tree(Message):
+    pass
+
+
 class Request(Message):
     pass
 
 
-GetActionResultRequest = UpdateActionResultRequest = BatchReadBlobsRequest = Request
+class BatchUpdateBlobsRequest(Request):
+    Request = Request
+
+
+GetActionResultRequest = UpdateActionResultRequest = BatchReadBlobsRequest = GetTreeRequest = Request

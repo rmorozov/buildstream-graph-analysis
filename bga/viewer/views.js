@@ -884,7 +884,7 @@ export function renderEvidence(payload) {
     rows.push(["Captured", instance.started_at, "run_instance.started_at"]);
   }
   const reused = Object.keys(instance.reused_commands ?? {}).length;
-  if (reused) rows.push(["Reused", `${tally(reused)} elements took stored output`, "run_instance.reused_commands"]);
+  if (reused) rows.push(["Reused", `${tally(reused)} element${reused === 1 ? "" : "s"} took stored output`, "run_instance.reused_commands"]);
   if (!rows.length && !reason) return null;
 
   const section = document.createElement("section");

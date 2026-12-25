@@ -8915,7 +8915,7 @@ def _all_reused(plane1_log_path: Optional[str], element_logs_dir: Optional[str])
     """UX-3621: the elements that ran no command, since an action cache answered each."""
     if not plane1_log_path or not os.path.exists(plane1_log_path):
         return []
-    found = reuse_log.reused(list(_build_logs(plane1_log_path)), element_logs_dir)["elements"]
+    found = reuse_log.reused(list(_build_logs(plane1_log_path)), element_logs_dir, True)["elements"]
     return [element for element, counts in found.items() if not counts["ran"]]
 
 
@@ -9783,21 +9783,23 @@ def _read_blocks(path: str) -> tuple[list[str], bool, bool]:
     """`read_build_log`'s answers, and whether the log ends inside a block, whose digest is then not known; a block an
     action cache answered ran in no sandbox, so it is none (UX-3621)."""
     blocks: list[list[str]] = []
-    inside = ended = latest = False
+    inside = ended = False
+    answered: list[str] = []
     with open(path, errors="replace") as handle:
         for line in handle:
             line = line.rstrip("\n")
             if _RUNNING_COMMANDS_RE.match(line):
                 blocks.append([])
-                inside = latest = True
+                inside, answered = True, []
             elif inside and (line.startswith("    ") or not line.strip()):
                 blocks[-1].append(line.strip())
             else:
+                if inside and reuse_log.ANSWERED.match(line):
+                    answered = blocks.pop()
+                elif answered and reuse_log.RAN.match(line):
+                    blocks.append(answered)  # the script printed the answer
+                    answered = []
                 inside = False
-                if latest and reuse_log.ANSWERED.match(line):
-                    blocks.pop()
-                    latest = False
-                latest = latest and not _STARTED_RE.match(line)
                 ended = ended or bool(_BUILD_END_RE.match(line))
     if inside:
         blocks.pop()  # cut mid-block: a partial block's digest names nothing, and nothing after it is known

@@ -166,7 +166,10 @@ def _judged_rows(comparison, args) -> list[dict]:
             {
                 'gate': 'Whole-build efficiency',
                 'status': 'not applied',
-                'why': f"the {runs} run has no `occupancy_share` signal, so there is "
+                'why': "one run took stored output for elements that the other built, so their occupancy is not of the "
+                "same work — an unevaluated check, not a pass"
+                if signal.get('reused') and not runs
+                else f"the {runs} run has no `occupancy_share` signal, so there is "
                 f"nothing to gate on — an unevaluated check, not a pass",
             }
         )
@@ -285,6 +288,8 @@ def _band_selection(comparison) -> str:
     skipped = (getattr(comparison, 'baseline_band_skipped_for_host', None) or {}).get('count') or 0
     if skipped:
         text += f" — {plural(skipped, 'run')} of this class skipped, measured on another host"
+    if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
+        text += f" — {plural(left_out, 'baseline run')} left out, elements of it took stored output"
     return text
 
 

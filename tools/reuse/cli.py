@@ -19,7 +19,7 @@ from collections import Counter
 
 from bga.plural import plural
 
-from .runner import MARK, NAME, folder_name
+from .runner import EVERY, MARK, NAME, folder_name
 
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")
 #: Under a Python, the caller is a bst: `runner.py` runs on that interpreter (its argv[0]), whatever venv it is in and
@@ -58,15 +58,17 @@ def install(folder, store, rerun, epoch, wait):
 
 def run(cmd, env):
     """CMD in our own process group, so the terminal's keys reach it; TERM and HUP to us go on to it."""
-    child = None
+    child, early = None, []
 
     def forward(number, _frame):
-        if child is not None and number != signal.SIGINT:
-            child.send_signal(number)
+        if number != signal.SIGINT:
+            child.send_signal(number) if child is not None else early.append(number)
 
     before = {number: signal.signal(number, forward) for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
         child = subprocess.Popen(cmd, env=env)
+        for number in early:
+            child.send_signal(number)
         return child.wait()
     finally:
         for number, handler in before.items():
@@ -88,7 +90,9 @@ def summary(record, store, rerun):
     did = Counter(row["did"] for row in record)
     asked = did["answered"] + did["ran"]
     if not asked:
-        return ["bga reuse: no sandbox command reached the lookup: nothing was built, or BuildStream ran it elsewhere"]
+        return [
+            "bga reuse: no sandbox command was looked up: nothing was built, nothing may be reused, or BuildStream ran it elsewhere"
+        ]
     lines = [
         f"bga reuse: {did['answered']} of {plural(asked, 'sandbox command')} answered from the cache, {did['ran']} ran"
     ]
@@ -159,7 +163,7 @@ def main(argv=None):
         folder = os.path.abspath(folder)
         try:
             install(
-                folder, args.store, ["all" if n == "all" else folder_name(n) for n in args.rerun], args.epoch, args.wait
+                folder, args.store, [EVERY if n == "all" else folder_name(n) for n in args.rerun], args.epoch, args.wait
             )
             code = run(cmd, {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ.get('PATH', os.defpath)}"})
         except Unusable as error:
@@ -168,8 +172,9 @@ def main(argv=None):
         except OSError as error:
             print(f"bga reuse: {cmd[0]}: {error.strerror}", file=sys.stderr)
             return 127
-        for line in summary(rows(folder), args.store, args.rerun):
-            print(line, file=sys.stderr)
+        with contextlib.suppress(OSError):  # the exit code is the build's, whoever reads this
+            for line in summary(rows(folder), args.store, args.rerun):
+                print(line, file=sys.stderr, flush=True)
     return 128 - code if code < 0 else code
 
 

@@ -1755,7 +1755,13 @@ Verdict: REGRESSED  (total duration +20.00s, +11.1%, 180.00s -> 200.00s)
 ```
 
 Where nothing else moved the verdict is `different work`. `--format json` has it as `reused`; `candidate.total_duration_us` stays what was measured.
-The floors, the attribution and the efficiency gates read each run as it was. A capture from before this was recorded says nothing of it.
+The floors, the attribution and `--min-efficiency` read each run as it was; `--fail-on-efficiency-regression` is not applied, and says so, since an
+answered element keeps no builder busy. A capture from before this was recorded says nothing of it.
+
+- **An element answered in part is judged.** BuildStream runs a dependency's integration commands before the element's own, so the first may be
+  answered and the second run. Its time is compared as it is, and a slowdown shows; only where it is more than a tenth faster is it set aside.
+- **Build logs that cannot be read** in a build that asked an action cache: the pair is `not comparable`, since an answer may be unseen.
+- **A baseline run in which elements were answered** is left out of the noise band, with the count (`baseline_band_skipped_for_reuse`).
 
 ### CI Regression Gate (`--fail-on-regression`)
 
@@ -1952,7 +1958,7 @@ bga reuse --store -- bst build app.bst
 ```
 
 `--store` keeps the outputs of what runs, `--rerun ELEMENT` runs an element whatever is stored, `--epoch NAME` starts a separate set, and
-`--wait SECONDS` bounds one lookup. The exit code is the build's.
+`--wait SECONDS` bounds one question to the cache. The exit code is the build's.
 
 ## `bga cutoff`
 

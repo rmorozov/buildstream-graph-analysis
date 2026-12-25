@@ -2063,6 +2063,10 @@ def format_compare_text(comparison) -> str:
             f"{shortfall['required'] - shortfall['supplied']} more of the same shape "
             f"would replace the fixed 1% significance rule used here"
         )
+    if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
+        lines.append(
+            f"  {plural(left_out, 'baseline run')} left out of the noise band: elements of it took stored output"
+        )
     if comparison.low_confidence:
         lines.append(f"  Caveat: {low_confidence_sentence(comparison)} - treat this comparison with caution.")
     if comparison.comparability_warning:

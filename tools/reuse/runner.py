@@ -19,15 +19,19 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from typing import NoReturn
 
 NAME = "buildbox-run"
 MARK = "bga-reuse.json"  # beside each wrapper of ours, and its configuration
 SALT = "bga-reuse/1"
+EVERY = "*"  # `--rerun all`; an element may be called all.bst
 FETCH_S, PAUSE_S, LOCAL_S = 300, 60, 30
 UNASKED = ("network", "remoteApisSocketPath")
 LOG = re.compile(r"/([^/]+)/([^/]+)/[0-9a-f]+-build\.[0-9-]+\.log")
 PR_SET_PDEATHSIG = 1
+MESSAGE_BYTES = 3 << 20  # under gRPC's 4 MiB
+DOWN = ("UNAVAILABLE", "DEADLINE_EXCEEDED")
 
 
 class NoAnswer(Exception):
@@ -86,6 +90,9 @@ class Cache:
     """One action's result in the action cache behind casd at `remote`."""
 
     def __init__(self, remote, instance, data, salt, wait):
+        # gRPC's own fork handler aborts the stock runner's process now and then: "epoll_wait error: Bad file descriptor".
+        before = os.environ.get("GRPC_ENABLE_FORK_SUPPORT")
+        os.environ["GRPC_ENABLE_FORK_SUPPORT"] = "0"
         import grpc
         from buildstream._protos.build.bazel.remote.execution.v2 import remote_execution_pb2 as reapi
         from buildstream._protos.build.bazel.remote.execution.v2 import remote_execution_pb2_grpc as services
@@ -94,7 +101,10 @@ class Cache:
         self.reapi, self.trees, self.wait, self.instance = reapi, local_cas_pb2, wait, instance
         self.error, self.absent = grpc.RpcError, (grpc.StatusCode.NOT_FOUND, grpc.StatusCode.UNKNOWN)
         self.action = reapi.Action.FromString(data)
-        channel = grpc.insecure_channel(remote)
+        self.channel = channel = grpc.insecure_channel(remote)  # it reads the variable once, here at the latest
+        os.environ.pop("GRPC_ENABLE_FORK_SUPPORT")
+        if before is not None:
+            os.environ["GRPC_ENABLE_FORK_SUPPORT"] = before
         self.actions = services.ActionCacheStub(channel)
         self.blobs = services.ContentAddressableStorageStub(channel)
         self.local = local_cas_pb2_grpc.LocalContentAddressableStorageStub(channel)
@@ -154,7 +164,50 @@ class Cache:
                 raise NoAnswer("its outputs are not all here")
         return result
 
+    def _upload(self, data):
+        digest = self.reapi.Digest(hash=hashlib.sha256(data).hexdigest(), size_bytes=len(data))
+        if len(data) <= MESSAGE_BYTES:
+            blob = self.reapi.BatchUpdateBlobsRequest.Request(digest=digest, data=data)
+            request = self.reapi.BatchUpdateBlobsRequest(instance_name=self.instance, requests=[blob])
+            (answer,) = self.blobs.BatchUpdateBlobs(request, timeout=self.wait).responses
+            if answer.status.code:
+                raise NoAnswer("the tree of its output was refused")
+            return digest
+        from buildstream._protos.google.bytestream import bytestream_pb2, bytestream_pb2_grpc
+
+        name = f"{self.instance}/uploads/{uuid.uuid4()}/blobs/{digest.hash}/{digest.size_bytes}".lstrip("/")
+        starts = range(0, len(data), MESSAGE_BYTES)
+        parts = (
+            bytestream_pb2.WriteRequest(
+                resource_name=name,
+                write_offset=at,
+                data=data[at : at + MESSAGE_BYTES],
+                finish_write=at + MESSAGE_BYTES >= len(data),
+            )
+            for at in starts
+        )
+        bytestream_pb2_grpc.ByteStreamStub(self.channel).Write(parts, timeout=FETCH_S)
+        return digest
+
+    def _with_trees(self, result):
+        """`result` with each output directory also as one Tree: bst asks for the directories alone, and a server that checks
+        its entries, bazel-remote for one, refuses a result without."""
+        for folder in result.output_directories:
+            root = folder.root_directory_digest
+            request = self.reapi.GetTreeRequest(instance_name=self.instance, root_digest=root)
+            found = {}
+            for page in self.blobs.GetTree(request, timeout=FETCH_S):
+                for directory in page.directories:
+                    found[hashlib.sha256(directory.SerializeToString(deterministic=True)).hexdigest()] = directory
+            if root.hash not in found:
+                raise NoAnswer("the tree of its output cannot be read")
+            tree = self.reapi.Tree(root=found.pop(root.hash), children=[found[name] for name in sorted(found)])
+            folder.tree_digest.CopyFrom(self._upload(tree.SerializeToString(deterministic=True)))
+        return result
+
     def put(self, result):
+        if self.instance:
+            result = self._with_trees(result)
         request = self.reapi.UpdateActionResultRequest(
             instance_name=self.instance, action_digest=self.digest, action_result=result
         )
@@ -219,7 +272,8 @@ def run_stock(stock, argv):
 def leave(code):
     """End as the child did, by the same signal where one ended it."""
     if code < 0:
-        signal.signal(-code, signal.SIG_DFL)
+        with contextlib.suppress(OSError):  # KILL has no handler to put back
+            signal.signal(-code, signal.SIG_DFL)
         os.kill(os.getpid(), -code)
     sys.exit(code)
 
@@ -236,6 +290,11 @@ def opened(argv, config):
     return Cache(option(argv, "remote"), option(argv, "instance"), data, salt, config["wait"])
 
 
+def named(error):
+    code = getattr(error, "code", None)
+    return str(code()).rpartition(".")[2] if callable(code) else type(error).__name__
+
+
 def lookup(cache, pause, result_file):
     """`(why not answered, whether the cache is paused)`; `("", False)` once the answer is in `result_file`."""
     try:
@@ -247,8 +306,7 @@ def lookup(cache, pause, result_file):
         return str(error), False
     except Exception as error:
         pause.start()
-        code = getattr(error, "code", None)
-        return f"the cache failed: {str(code()).rpartition('.')[2] if callable(code) else type(error).__name__}", True
+        return f"the cache failed: {named(error)}", True
 
 
 def store(cache, pause, result_file, rerun, told):
@@ -261,8 +319,11 @@ def store(cache, pause, result_file, rerun, told):
         elif rerun:
             cache.put(cache.reapi.ActionResult(exit_code=1))
     except Exception as error:
-        pause.start()
-        told.say("not-stored", type(error).__name__)
+        why = named(error)
+        if why in DOWN:  # a server that refused this one result still answers the next lookup
+            pause.start()
+        details = getattr(error, "details", None)
+        told.say("not-stored", " ".join(f"{why}: {(callable(details) and details()) or error}".split())[:200])
 
 
 def answer_or_run(stock, argv, config, log):
@@ -276,7 +337,7 @@ def answer_or_run(stock, argv, config, log):
     if unasked:
         become(stock, argv)
     pause, told.digest = Pause(config["folder"]), cache.digest.hash
-    rerun = "all" in config["rerun"] or log[1] in config["rerun"]
+    rerun = EVERY in config["rerun"] or log[1] in config["rerun"]
     paused = pause.holds()
     if paused:
         why = "the cache is paused after a fault"

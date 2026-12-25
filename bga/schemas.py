@@ -2115,6 +2115,8 @@ _COMPARE_OPTIONAL = {
     "reused": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
+    # `UX-3621`: baseline runs left out of the band, elements of which took stored output; absent where none was.
+    "baseline_band_skipped_for_reuse": "number",
 }
 
 _BLAST_REQUIRED = {
@@ -4452,8 +4454,15 @@ _RUN_INSTANCE_HINT = {
                 "properties": {
                     "answered": {QUANTITY: "count", "description": "Commands that took stored output."},
                     "ran": {QUANTITY: "count", "description": "Commands that ran."},
+                    "answered_at": {
+                        "description": "Which of its commands were answered, counted from 0 in the order they came."
+                    },
                 }
             },
+        },
+        "reused_logs_unread": {
+            QUANTITY: "count",
+            "description": "Build logs that could not be read in a run that asked an action cache; absent where all were read.",
         },
         # UX-851: additive, no version bump - absent for a capture older
         # than `bga capture --jobserver`.
@@ -7124,7 +7133,7 @@ _COMPARE_HINTS = {
         "band arithmetic ran behind it.",
     ),
     "reused": {
-        "description": "Elements whose commands an action cache answered in one run and not in the other: set aside, and "
+        "description": "Elements that an action cache answered in one run and not in the other: set aside, and "
         "the candidate's total read with their baseline time. Absent where there are none.",
         "properties": {
             "elements": {

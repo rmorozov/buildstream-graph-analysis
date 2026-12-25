@@ -325,6 +325,8 @@ class ComparisonResult:
     # `UX-1298`: set by the CLI from `--band-from-class`; `None` when the members were not selected by class.
     baseline_band_origin: Optional[dict] = None
     baseline_band_skipped_for_host: Optional[dict] = None
+    # `UX-3621`: baseline runs left out of the band, because an action cache answered elements there.
+    baseline_band_skipped_for_reuse: int = 0
     # UX-79: what this change added, removed or moved, and how much of
     # the added work landed on the critical path. The whole-build gate is
     # an average and dilutes with project size; these two are marginal.
@@ -420,6 +422,8 @@ class ComparisonResult:
         }
         if self.reused:
             document['reused'] = self.reused
+        if self.baseline_band_skipped_for_reuse:
+            document['baseline_band_skipped_for_reuse'] = self.baseline_band_skipped_for_reuse
         # `UX-610`: the chain behind the *verdict*, at the top level
         # where the verdict is. Resolved against the document above and
         # then inserted into it, so every `evidence[].path` walks the
@@ -705,7 +709,7 @@ def _beyond_shift(kind: str, raw: str) -> str:
     return "host_speed" if kind == "no_significant_change" and raw != kind else kind
 
 
-def _totals(comparison) -> tuple:
+def judged_totals(comparison) -> tuple:
     """`UX-3621`: `(baseline, candidate)` as the verdict and the gates read them."""
     return _reused.of(comparison)[:2]
 
@@ -724,7 +728,7 @@ def different_work_reason(comparison) -> str:
 
 
 def _total_ratio(comparison) -> str:
-    baseline_total, candidate_total = _totals(comparison)
+    baseline_total, candidate_total = judged_totals(comparison)
     return f"total x{candidate_total / baseline_total:.3f}"
 
 
@@ -735,7 +739,7 @@ def host_speed_line(comparison) -> str:
         'other-host': "the build moved with the host, not beyond it",
         'same-key': "the build moved with the machine, not beyond it",
     }.get(shift['basis'], "the build moved with that shift, not beyond it")
-    before, after = _totals(comparison)
+    before, after = judged_totals(comparison)
     if _straddles(before, after, shift, comparison.baseline_band):
         what = "the total does not show" if shift.get('rekeyed') else "nothing here shows"
         ran = f"the build ran {_shift.moved(after / before)}"
@@ -758,7 +762,7 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
     ran = f"the elements that kept their cache key ran x{gate[0]:.3f}"
     if failed:
         said = f"{ran}, and the gate reads what is beyond that"
-        base, total = _totals(comparison)
+        base, total = judged_totals(comparison)
         settled = _straddles(base, total, shift, comparison.baseline_band) and _shift.rekeyed_line(shift)
         return f"{said}; {settled}" if settled else said
     ran += f" ({span} with their scatter)" if (span := _shift.uncertain(shift)) else ""
@@ -768,7 +772,7 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
 def _hidden_change_line(comparison) -> Optional[str]:
     """`UX-3415`: where the range withholds a verdict, the size of change that could be behind it."""
     shift = comparison.shift_discount or {}
-    base, total = _totals(comparison)
+    base, total = judged_totals(comparison)
     band = comparison.baseline_band
     held = comparison.verdict_kind in ('host_speed', 'no_significant_change')
     # `UX-3425`: the re-keyed elements' own line says it, and closer.
@@ -800,7 +804,7 @@ def shift_share_line(comparison) -> Optional[str]:
         return hidden
     shift = comparison.shift_discount or {}
     ratio = (comparison.element_deltas or {}).get('even_shift_ratio')
-    baseline_total, candidate_total = _totals(comparison)
+    baseline_total, candidate_total = judged_totals(comparison)
     delta = candidate_total - baseline_total if candidate_total is not None and baseline_total is not None else None
     if comparison.verdict_kind not in ('improved', 'regressed') or shift.get('ratio') or not shift:
         return None
@@ -823,7 +827,7 @@ def shift_share_line(comparison) -> Optional[str]:
 def host_adjusted_line(comparison) -> Optional[str]:
     """An improved/regressed total beside the shift's prediction it was read against."""
     shift = comparison.shift_discount or {}
-    baseline_total, candidate_total = _totals(comparison)
+    baseline_total, candidate_total = judged_totals(comparison)
     if comparison.verdict_kind not in ('improved', 'regressed') or not shift.get('ratio'):
         return None
     if not baseline_total or candidate_total is None:
@@ -1760,9 +1764,13 @@ def _compare_results(
             candidate_total - longer(set(aside), shift_discount['ratio'] or 1) if longer and candidate_total else None
         )
     reused = _reused.read_total(aside, before, after, baseline_total, candidate_total)
+    logs_unread = _reused.logs_unread(baseline_result, candidate_result)
+    unread = _reused.UNREAD_LOGS if logs_unread else None
     if reused and reused['read_total_us'] is None:
+        unread = _reused.UNREAD
+    if unread:
         low_confidence = True
-        low_reasons.append('reused')
+        low_reasons.append('reused' if unread == _reused.UNREAD else 'reused_logs')
 
     if failed_run_details:
         # UX-156: before the duration arithmetic, not after it. Round 16
@@ -1773,8 +1781,8 @@ def _compare_results(
         # verdict, because that is the line a user reads.
         verdict = f"not comparable ({_describe_build_failures(failed_run_details)})"
         verdict_kind = "not_comparable"
-    elif reused and reused['read_total_us'] is None:
-        verdict, verdict_kind = f"not comparable ({_reused.UNREAD})", "not_comparable"
+    elif unread:
+        verdict, verdict_kind = f"not comparable ({unread})", "not_comparable"
     elif not baseline_total or baseline_total <= 0 or candidate_total is None:
         verdict = "not comparable (baseline has no measurable duration)"
         verdict_kind = "not_comparable"
@@ -1882,7 +1890,7 @@ def _band_source(run_dir: Path) -> dict:
 
 
 def _band_sample(run_dir: Path, analyzer_kwargs: dict):
-    """One baseline run's `(run_mode, duration_us)`, as cheaply as it
+    """One baseline run's `(run_mode, duration_us, elements that took stored output)`, as cheaply as it
     can be had.
 
     `UX-296`. The band needs those two numbers and nothing else, and a
@@ -1912,12 +1920,17 @@ def _band_sample(run_dir: Path, analyzer_kwargs: dict):
     except (OSError, ValueError):
         context = None
     if context is not None and context.wall_clock_us is not None:
-        return context.run_mode, context.wall_clock_us
+        return (
+            context.run_mode,
+            context.wall_clock_us,
+            _reused.whole(_reused.recorded(context).get('reused_commands') or {}),
+        )
 
     analyzer = BuildEfficiencyAnalyzer(**analyzer_kwargs)
     analyzer.load(run_dir)
     result = analyzer.analyze()
-    return (result.confidence or {}).get('run_mode'), result.total_duration_us
+    found = (result.run_instance or {}).get('reused_commands') or {}
+    return (result.confidence or {}).get('run_mode'), result.total_duration_us, _reused.whole(found)
 
 
 def _side_argv(run_dir: Path, plane2: Optional[str], capacity, verbose) -> list[str]:
@@ -2144,6 +2157,7 @@ def compare_runs(
     band = None
     band_shortfall = None
     band_sources: list = []
+    left_out = 0
     if baseline_runs:
         candidate_mode = (candidate_result.confidence or {}).get('run_mode')
         durations = []
@@ -2163,13 +2177,16 @@ def compare_runs(
             # skipped, because a band that silently dropped a sample
             # would narrow itself and report a tighter noise floor than
             # the store supports.
-            mode, duration = _band_sample(run_dir, analyzer_kwargs)
+            mode, duration, reused = _band_sample(run_dir, analyzer_kwargs)
             if candidate_mode not in (None, 'unknown') and mode not in (None, 'unknown') and mode != candidate_mode:
                 raise RunsNotComparableError(
                     f"baseline run {run_dir} is {'an' if mode == 'incremental' else 'a'} {mode} run but the candidate is "
                     f"{candidate_mode} - a noise band may only be built from runs of "
                     "the same kind"
                 )
+            if reused:
+                left_out += 1
+                continue
             durations.append(duration)
             band_sources.append(_band_source(run_dir))
         band = compute_band(durations, k=band_k)
@@ -2196,6 +2213,7 @@ def compare_runs(
         discount_shift=options.get('discount_shift'),
         settings=_settings_withhold(baseline_dir, candidate_dir),
     )
+    comparison.baseline_band_skipped_for_reuse = left_out
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)
     return comparison
@@ -2292,7 +2310,7 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
     itself uses in the *no-band* case - an explicit override lets a CI
     pipeline set its own, stricter or looser, bar.
     """
-    baseline_total, candidate_total = _totals(comparison)
+    baseline_total, candidate_total = judged_totals(comparison)
     if baseline_total is None or baseline_total <= 0 or candidate_total is None:
         return False
     delta_total = candidate_total - baseline_total
@@ -2328,7 +2346,7 @@ def regression_gate_failed(
     if _project_unchanged(comparison):
         return False
     if against_band and comparison.baseline_band:
-        baseline_total, candidate_total = _totals(comparison)
+        baseline_total, candidate_total = judged_totals(comparison)
         if comparison.verdict_kind == "not_comparable" or not baseline_total or candidate_total is None:
             return False
         # Not the shown verdict (UX-1323, UX-1579). What regressed at the range's high end did at the ratio too.
@@ -2407,7 +2425,9 @@ def efficiency_signal_status(
     not_applied = []
     if floor_gate_on and candidate is None:
         not_applied.append('--min-efficiency')
-    if drop_gate_on and (baseline is None or candidate is None):
+    # `UX-3621`: an element answered from a cache keeps no builder busy, so the drop is not the build's.
+    reused = drop_gate_on and bool(getattr(comparison, 'reused', None))
+    if reused or (drop_gate_on and (baseline is None or candidate is None)):
         not_applied.append('--fail-on-efficiency-regression')
 
     evaluated = None if not (drop_gate_on or floor_gate_on) else not not_applied
@@ -2415,6 +2435,7 @@ def efficiency_signal_status(
         'evaluated': evaluated,
         'missing_occupancy_in': missing,
         'gates_not_applied': not_applied,
+        **({'reused': True} if reused else {}),
     }
 
 

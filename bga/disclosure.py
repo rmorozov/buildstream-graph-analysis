@@ -563,6 +563,8 @@ POLICIES = {
         "artifact_outputs.elements.{A}.source": "B:artifact_output_source",
         "reused_commands.elements.{A}.answered": "C",
         "reused_commands.elements.{A}.ran": "C",
+        "reused_commands.elements.{A}.answered_at[]": "C",
+        "reused_commands.asked": "C",
         "reused_commands.logs_read": "C",
         "reused_commands.logs_unread": "C",
         "project_refs_provenance.path": "A",

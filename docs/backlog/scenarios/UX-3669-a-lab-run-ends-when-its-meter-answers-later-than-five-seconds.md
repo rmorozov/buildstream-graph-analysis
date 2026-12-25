@@ -62,5 +62,8 @@ After SIGCONT the same meter's next run passes. 759 tests of the 20 files that n
 | the message without the meter's state | yes |
 | the silence dropped and the run judged | yes |
 
+CI's ten repeats of the file then met an old race in its helper `alive`: the process went between the signal and the read of its `stat`. It answers
+"not alive" now (`test_a_process_reaped_between_the_two_looks...`; red with the old order).
+
 **Deviation.** The cause is still not known: 5 s was kept, and CI's meter was not reproduced here (3 runs of the class, none silent). The refusal now
 carries what tells the causes apart: the meter's state and its CPU time before and after the wait.

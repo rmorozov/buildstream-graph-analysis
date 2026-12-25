@@ -521,9 +521,16 @@ def cg(lab_cgroup):
 def alive(pid):
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (ProcessLookupError, FileNotFoundError):  # reaped before or after the signal, or as its stat was read
         return False
-    return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def test_a_process_reaped_between_the_two_looks_is_not_alive(monkeypatch):
+    done = subprocess.Popen(["true"])
+    done.wait()
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+    assert alive(done.pid) is False
 
 
 # Two sandboxes' pid 5; box A's process execs cc1 (same start) and is charged; box B's runs free; box A's pid 5 is

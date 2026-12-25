@@ -547,6 +547,16 @@ SMALL_TIER_BACKSTOP_1P_S = 2400.0  # the single-process step's timeout
 # divides the runner out before it looks at any file.
 
 LARGE = (
+    # `UX-3710`: nine more, each over the floor alone too. Seconds are CI's own record.
+    "tests/unit/test_a_capture_reports_its_own_build.py",  # 197.5s
+    "tests/unit/test_a_bst_a_script_runs_by_its_path_stops_cleanly.py",  # 173.7s
+    "tests/unit/test_a_stalled_reader_costs_a_stop_a_bound.py",  # 68.3s
+    "tests/unit/test_a_make_read_as_j1_runs_one_job.py",  # 50.1s
+    "tests/unit/test_the_changed_elements_are_judged_by_themselves.py",  # 44.9s
+    "tests/unit/test_a_wrapped_make_ends_as_it_does_with_no_pool.py",  # 29.8s
+    "tests/unit/test_a_python_builds_tools_join_the_pool.py",  # 26.9s
+    "tests/unit/test_blast_reads_the_files_where_bst_is_missing.py",  # 22.7s
+    "tests/unit/test_every_printed_next_step_runs.py",  # 22.2s
     # `UX-2757`: 33 files the small tier had taken by default. Seconds are CI's own record, `-n auto`.
     "tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py",  # 717.5s
     "tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py",  # 533.6s

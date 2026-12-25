@@ -103,22 +103,21 @@ def read_total(
     aside: dict[str, str],
     before: dict,
     after: dict,
-    baseline_total: Optional[float],
-    candidate_total: Optional[float],
-    longest: float,
+    totals: tuple[Optional[float], Optional[float], float],
     ratio: float,
 ) -> Optional[dict]:
-    """The published block; `candidate_total` is the one read with those elements as the run that built them had them, None where unread.
-    `longest` is the longer run as measured, whose time the emptier machine moved."""
+    """The published block. `totals`: the baseline's, the candidate's read with those elements as the run that built them had
+    them (None where unread), and the longer one as measured, whose time the emptier machine moved."""
     if not aside:
         return None
+    baseline_total, candidate_total, longest = totals
     delta = candidate_total - baseline_total if candidate_total is not None and baseline_total else None
     built = {uid: max(before[uid] or 0, after[uid] or 0) for uid in aside}
     others = sum(max(before.get(uid) or 0, after.get(uid) or 0) for uid in set(before) | set(after) if uid not in aside)
     hidden = (
         LOAD * sum(built.values()) / ((sum(built.values()) + others) or 1) * longest / (baseline_total or longest or 1)
     )
-    beyond = abs(candidate_total / ratio / baseline_total - 1) if delta is not None and baseline_total else 0
+    beyond = abs(candidate_total / ratio / baseline_total - 1) if candidate_total is not None and baseline_total else 0
     return {
         'elements': aside,
         'baseline_us': sum(before[uid] or 0 for uid in aside),

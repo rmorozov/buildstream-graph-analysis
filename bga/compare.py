@@ -667,8 +667,8 @@ def _read_total(sides: tuple, whole: int, aside: dict[str, str], baseline_total:
 
     That run is timed again with every other element as the other run had it, so nothing long is put into a short schedule.
     What was lost between elements is not in it."""
-    recorded = [getattr(result, 'recorded', None) for result in sides]
-    if not all(recorded):
+    recorded = [found for result in sides if (found := getattr(result, 'recorded', None))]
+    if len(recorded) < len(sides):
         return None
     tasks = [{str(t.task_key): t for t in one[0]} for one in recorded]
     built = [{t.task_key.element_uid for t in one.values() if t.task_key.task_kind == TaskKind.BUILD} for one in tasks]
@@ -1823,15 +1823,8 @@ def _compare_results(
         sides, ratio = (baseline_result, candidate_result), shift_discount['ratio'] or 1
         times = ((before[uid] or 0) - (after[uid] or 0) for uid in aside)
         candidate_total = _read_total(sides, 0 if sum(times) >= 0 else 1, aside, baseline_total or 0, ratio)
-    reused = _reused.read_total(
-        aside,
-        before,
-        after,
-        baseline_total,
-        candidate_total,
-        max(measured_total, baseline_total or 0),
-        shift_discount['ratio'] or 1,
-    )
+    totals = (baseline_total, candidate_total, max(measured_total, baseline_total or 0))
+    reused = _reused.read_total(aside, before, after, totals, shift_discount['ratio'] or 1)
     logs_unread = _reused.logs_unread(baseline_result, candidate_result)
     unread = _reused.UNREAD_LOGS if logs_unread else None
     if reused and reused['read_total_us'] is None:

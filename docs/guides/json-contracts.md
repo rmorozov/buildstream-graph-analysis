@@ -1015,7 +1015,30 @@ One row per element, from both planes:
 | | |
 | --- | --- |
 | Plane 1 | `on_critical_path`, `critical_path_share`, `potential_saving_us`, `saving_share`, `blast_radius`, `siblings` (`UX-1397`: the other BUILD spans overlapping this one - the wall-clock with at least one running and the three longest overlaps; absent when none overlapped or the join was given no tasks) |
-| Plane 2 | `cores_busy`, `cpu_coverage`, `requested_jobs` (the highest `-jN` the element's make or ninja argv carried, as observed: autotools' `make -j1 install` keeps it 1 at a granted 4 - `UX-1366`), `resolved_jobs` (`UX-894`: the width BuildStream resolved for the element, read from the run's graph document, where a non-parallel element is a width of one and not a missing value; a Plane 2 row named by its build root's last segment takes the width of the one uid whose basename it is, and an argv `-j1` no uid answers for reads "granted width unknown" in `native_findings`, not "pinned to one job" - `UX-1366`), `jobs_denominator` (which of the two widths the achieved ratio divided by, or absent when no ratio was computed), `peak_rss_bytes`, `dominant_binary`, `serial_binary`, `serial_stretch` (`UX-1358`: from the per-element CPU sampler, never a process count - the wall-clock of tick windows at or under 1.25 cores busy, a window's rate being the rise in its sandbox tree's utime+stime plus its reaped children's; a low window beside under one idle host core is contended, neither serial nor not, and the share is over the uncontended sampled time; the processes alive in those windows are named apart, because alive is not running; the three command signatures alive longest in them. Not known, with the reason, when there are no samples or under half the span is sampled or uncontended; absent from a report that predates it), `starved` (`UX-1397`: the wall-clock of sampled windows beside under one idle host core at a rate below the element's own free-core rate - the duration-weighted 75th percentile of its windows with a core idle - and what that gap cost, and of both the part another traced element was building in those windows, with which ones (null from a report with the aggregates alone: the cause is then not attributed); not known, with the reason, with no samples or under 30 s sampled with a core idle; absent from a report that predates it) |
+| Plane 2 | `cores_busy`, `cpu_coverage`, `requested_jobs` (the highest `-jN` the element's make or ninja argv carried, as observed: autotools' `make -j1 install` keeps it 1 at a granted 4 - `UX-1366`), `resolved_jobs` (`UX-894`: the width BuildStream resolved for the element, read from the run's graph document, where a non-parallel element is a width of one and not a missing value; a Plane 2 row named by its build root's last segment takes the width of the one uid whose basename it is, and an argv `-j1` no uid answers for reads "granted width unknown" in `native_findings`, not "pinned to one job" - `UX-1366`), `jobs_denominator` (which of the two widths the achieved ratio divided by, or absent when no ratio was computed), `peak_rss_bytes`, `dominant_binary`, `serial_binary`, `serial_stretch` (`UX-1358`: from the per-element CPU sampler, never a process count - the wall-clock of tick windows at or under 1.25 cores busy, a window's rate being the rise in its sandbox tree's utime+stime plus its reaped children's; a low window beside under one idle host core is contended, neither serial nor not, and the share is over the uncontended sampled time; the processes alive in those windows are named apart, because alive is not running; the three command signatures alive longest in them. Not known, with the reason, when there are no samples or under half the span is sampled or uncontended; absent from a report that predates it), `starved` (`UX-1397`: time it ran slower because other work held the cores; [defined below](#time-starved-of-cores)) |
+
+#### Time starved of cores
+
+`starved` answers how long an element ran below its own speed because something else had the cores (`UX-1397`, `UX-1571`).
+
+- **Its own speed**, `uncontended_cores`: the cores it kept busy while no other element was building. It is the 75th
+  percentile of that time, so one spike does not set it, and it needs 30 s of it.
+- **Starved time**, `wall_us`: the sampled time below that speed while other work held the cores it lacked. Held means at least half
+  a core and at least half of the gap; an element that leaves cores idle is slow by itself, not starved.
+- **What it cost**, `lost_us`: that time, times how far below its own speed it ran.
+- **Who had the cores**: `sibling_wall_us` and `siblings` for other traced elements, `unattributed_wall_us` where one may
+  have been building; the rest is load outside this build. `sibling_wall_us` is null where the report has only the totals.
+
+`reference` says how the speed was taken. `sibling_free` is the rule above. `null` is a Plane 2 report from before `UX-1571`:
+its speed is the 75th percentile over the time the host had a core free, and its starved time is any time below that with under one core idle.
+Do not compare a `null` figure with a `sibling_free` one.
+
+`known: false` carries a `reason`: no CPU samples, no process times to tell when it was alone, or under 30 s alone. A report from before `UX-1397` has no `starved` at all.
+
+Two keys of `plane2.json` sit beside it. `serial_wall_under_jobs_one_s`, on each `per_element_parallelism` row, is the part of the
+serial time spent under a `make` or `ninja` running with `-j1`; the join carries it as `serial_stretch.jobs_one_us`
+(`UX-1577`). `compile_cost_by_subtree` is each element's compiler CPU by source directory, heaviest first, one and two
+levels deep; `bga correlate`'s `split-candidate` line reads it (`UX-1573`).
 
 `bga analyze --plane2 PLANE2.json` now carries the same rows as
 `element_join`, from the same function — so the report and the command

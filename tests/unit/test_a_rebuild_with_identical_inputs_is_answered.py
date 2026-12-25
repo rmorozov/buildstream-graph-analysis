@@ -19,6 +19,8 @@ import pytest
 
 from tools.reuse import cli
 
+from ._bst_env import BST_XDG_CONFIG_HOME, isolated_bst_env
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FAKE = REPO / "tests/fixtures/fake_bst"
 TREE = [{"files": ["f"]}, {"files": ["g"]}]
@@ -540,8 +542,9 @@ class Toy:
     def __init__(self, root):
         self.root, self.project = root, root / "toy"
         files, elements = self.project / "files", self.project / "elements"
-        for folder in (files / "base/bin", files / "tool/bin", files / "lib/include", elements, root / "conf"):
+        for folder in (files / "base/bin", files / "tool/bin", files / "lib/include", elements, root / "home"):
             folder.mkdir(parents=True)
+        shutil.copytree(BST_XDG_CONFIG_HOME, root / "conf")
         shutil.copy(shutil.which("busybox"), files / "base/bin/busybox")
         for name in ("sh", "cat", "mkdir", "sed"):
             (files / "base/bin" / name).symlink_to("busybox")
@@ -569,12 +572,9 @@ class Toy:
         (self.project / "files/lib/include/lib.h").write_text(f"abi={abi}\n")
 
     def bst(self, *argv, reuse=None, cache="cache", program=("bst", "--no-interactive")):
-        env = {
-            **os.environ,
-            "XDG_CACHE_HOME": str(self.root / cache),
-            "XDG_CONFIG_HOME": str(self.root / "conf"),
-            "PYTHONPATH": str(REPO),
-        }
+        places = {"XDG_CACHE_HOME": str(self.root / cache), "XDG_CONFIG_HOME": str(self.root / "conf")}
+        env = isolated_bst_env(self.root / "home", **places)
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(REPO), env.get("PYTHONPATH"))))
         front = [] if reuse is None else [sys.executable, "-m", "tools.reuse.cli", *reuse, "--"]
         done = subprocess.run(
             [*front, *program, *argv],
@@ -620,7 +620,8 @@ class TestOnBuildStream:
     )
     def test_a_capture_names_what_was_answered(self, tmp_path):
         toy = Toy(tmp_path)
-        (tmp_path / "conf/buildstream.conf").write_text(f"cachedir: {tmp_path}/elsewhere\n")
+        for conf in (tmp_path / "conf").iterdir():
+            conf.write_text(f"{conf.read_text()}cachedir: {tmp_path}/elsewhere\n")
         snapshot = {"program": (sys.executable, "-m", "tools.bga_snapshot", "--", "bst", "build"), "reuse": ["--store"]}
         toy.bst("top.bst", **snapshot)
         toy.tool("2", "s/a/A/")

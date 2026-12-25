@@ -7155,15 +7155,21 @@ _COMPARE_HINTS = {
             },
             "read_baseline_us": {
                 QUANTITY: "duration_us",
-                "description": "The baseline's total that the verdict cites: with `baseline_saved_us` for `regressed`, as measured otherwise.",
+                "description": "The baseline's total that the verdict cites: with all that stored output can have saved it for `regressed`, as measured otherwise.",
             },
             "read_total_us": {
                 QUANTITY: "duration_us",
-                "description": "The candidate's total that the verdict cites: with `candidate_saved_us` for `improved`, as measured "
-                "otherwise. A gate fails only what is a slowdown with `baseline_saved_us` in the baseline's.",
+                "description": "The candidate's total that the verdict cites: with all that stored output can have saved it for `improved`, as measured "
+                "otherwise. A gate fails only what is a slowdown with that saving added to the baseline's.",
             },
-            "read_delta_us": {QUANTITY: "duration_us", "description": "`read_total_us` less `read_baseline_us`."},
-            "read_delta_share": {QUANTITY: "share", "description": "`read_delta_us` over `read_baseline_us`."},
+            "read_delta_us": {
+                QUANTITY: "duration_us",
+                "description": "How much longer the candidate took, between the two totals that the verdict cites.",
+            },
+            "read_delta_share": {
+                QUANTITY: "share",
+                "description": "That difference over the baseline's total that the verdict cites.",
+            },
         },
     },
     "shift_discount": {

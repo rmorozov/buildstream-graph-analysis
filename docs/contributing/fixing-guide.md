@@ -740,6 +740,7 @@ docs/spec/specification.md v9 spec, ground truth - use line ranges, never read w
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
 docs/design/directions.md    where the tool is going, decided · roles.md  who it answers to
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
+docs/design/early-cutoff.md  what stops a rebuild whose inputs came out identical: routes tried, order, cost
 docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
 docs/backlog/scenarios/closed/     every closed row, verbatim: chunks, then a file each; `closed_rows()`

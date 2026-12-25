@@ -69,7 +69,17 @@ tokens and posted cause equal the parent's.
 Again on the fix (`f3da9e7d8`): no High or Medium, the pool's rows the same again. Three Lows, fixed: a refused add named the largest job seen where its
 sum doubled the running one; a forged `pool: -5`; an empty name.
 
-The same pass over the farm and `UX-1849` joined filed `UX-3666`.
+The breaker on `f7c5968e6`. Pool decisions: 2,100 random scripts of 80 ticks equal main's in every field but the reason's text; the gate costs at most
+1 ms more a tick at 2,000 live elements.
+
+| | attack | answer |
+|---|---|---|
+| High | 600 s of memory pressure read as 2 s: at pool 0 the row's cause is `pool_floor` | that row is memory's while `psi_mem10` is over the bound |
+| Medium | a forged END line with a 4,300-digit peak made each patched tick raise | a peak of `2**62` or more is no peak |
+| Low | a 1 MB element name in each row; "0.0 GiB"; widths read as the whole time's | 512 characters; MiB below 1 GiB; "before the longest stretch" |
+| Low | the `withdraw` row that opens a stretch is lost with the disk full: no figure | not fixed; the guide says it |
+
+The earlier pass over the farm and `UX-1849` joined filed `UX-3666`.
 
 ## Outcome
 
@@ -80,7 +90,7 @@ report or on stderr says for how long.
 
 ```text
 "reason": "rss over width: llvm/giant.bst job 6442450944", "beside": "llvm/giant.bst", "job_bytes": 6442450944
-patched  bga: memory kept the pool narrow for 102 s: 15 tokens wide before, 4 at the lowest; the longest beside llvm/giant.bst (102 s), whose largest job held 6.0 GiB
+patched  bga: memory kept the pool narrow for 102 s: 15 tokens wide before the longest stretch, 4 at the lowest in it; the longest beside llvm/giant.bst (102 s), whose largest job held 6.0 GiB
 stock    the same for 108 s, 1 at the lowest
 ```
 
@@ -91,7 +101,7 @@ a withdraw with a memory cause   25 ledgers: a figure in each; 23 lines, 2 s to 
 none                             15 ledgers: no figure
 ```
 
-| mutation, `test_the_report_says_memory_kept_the_pool_narrow.py`, 16 tests | failed |
+| mutation, `test_the_report_says_memory_kept_the_pool_narrow.py`, 21 tests | failed |
 |---|---|
 | every tick counts / the spell never ends | 3 / 2 |
 | the gap uncapped / time that runs back taken off | 2 / 1 |
@@ -103,6 +113,8 @@ none                             15 ledgers: no figure
 | no pair for `rss_unsettled` / for a held token / for a refused add of a remembered shortage | 2 / 1 / 1 |
 | the pair of the last unsettled element / no pair for a running job doubled | 2 / 1 |
 | a width below zero / an empty name taken | 1 / 1 |
+| `pool_floor` never memory's / always | 2 / 1 |
+| peak uncapped / name uncut / no MiB | 1 / 1 / 1 |
 
 **Deviations.** The Required Fix says "under the builders": the ledger holds no builder count, so the bar is the width memory first took from.
 Pressure alone (`memory_psi`) names no element, since the kernel's figure is no sum over jobs.

@@ -57,8 +57,8 @@ def test_the_lull_gives_one_line_with_the_element_the_size_the_width_and_the_tim
     assert 99 <= said["seconds"] <= 110, said  # the 100 s memory refused, and the 10 s at most it took tokens in
     line = narrowed_line({"memory": {"narrowed": said}})
     assert (
-        f"for {said['seconds']:.0f} s: 15 tokens wide before, {world.pc.pool} at the lowest; the longest beside {GIANT}"
-        in line
+        f"for {said['seconds']:.0f} s: 15 tokens wide before the longest stretch, {world.pc.pool} at the "
+        f"lowest in it; the longest beside {GIANT}" in line
     )
     assert line.endswith("whose largest job held 6.0 GiB") and "\n" not in line
 
@@ -130,7 +130,7 @@ def test_pressure_alone_names_no_element(tmp_path):
     )
     assert (
         narrowed_line({"memory": {"narrowed": said}})
-        == "bga: memory kept the pool narrow for 7 s: 8 tokens wide before, 7 at the lowest"
+        == "bga: memory kept the pool narrow for 7 s: 8 tokens wide before the longest stretch, 7 at the lowest in it"
     )
 
 
@@ -234,3 +234,40 @@ def test_a_row_no_pool_wrote_ends_no_report(tmp_path, capsys):
     say_pool({"memory": {"narrowed": said}})
     err = capsys.readouterr().err
     assert err.count("\n") == 1 and "\x1b" not in err and r"a\n\x1b[31m.bst" in err
+
+
+@pytest.mark.parametrize("patched", [True, False])
+def test_pressure_that_holds_an_empty_pool_counts(tmp_path, clock, patched):
+    """The breaker: with no token left the row's cause is `pool_floor`, and 600 s of pressure read as 2 s."""
+    world = World(tmp_path, 8, 7, 2 * GB, patched=patched, unread=7)
+    for psi, ticks in ((45.0, 400), (0.0, 1)):
+        for _ in range(ticks):
+            clock[0] += 0.25
+            world.pc.tick(busy_cores=6.0, psi_some10=0.0, psi_mem10=psi)
+    said = summarize_narrowed(_ledger(tmp_path))
+    assert (said["seconds"], said["before"], said["narrowest"]) == (100.0, 7, 0), said
+
+
+def test_an_empty_pool_with_no_memory_pressure_adds_nothing(tmp_path):
+    said = _written(
+        tmp_path,
+        _row(1, 0, "withdraw", "memory_psi", psi_mem10=45.0),
+        *(_row(i, 0, "hold", "pool_floor", psi_mem10=psi) for i, psi in ((2, 10.0), (3, None), (4, "x"), (5, 0.0))),
+    )
+    assert said["seconds"] == 1.0
+
+
+def test_a_forged_peak_ends_no_tick_and_a_long_name_is_cut(tmp_path):
+    world = World(tmp_path, 16, 8, 1 * GB, unread=6)
+    world.build("a" * 5000, 100, 2 * GB, 2 * GB)
+    with open(world.log, "a") as log:
+        log.write(f"END pid=7 ppid=1 ts=1.0 element=a.bst maxrss_kb={'9' * 4300} cmd=cc1 x.c\n")
+    rows = [world.pc.tick(busy_cores=15.5, psi_some10=0.0) for _ in range(4)]
+    assert {(row["cause"], row["beside"], row["job_bytes"]) for row in rows} == {("rss_over_width", "a" * 512, 2 * GB)}
+    assert "a.bst" not in world.pc.memory_gate.finished_peak
+
+
+def test_a_job_under_a_gib_is_said_in_mib():
+    beside = [{"element": "hello.bst", "job_bytes": 30 * MB, "seconds": 50.0}]
+    line = narrowed_line({"memory": {"narrowed": {"seconds": 50.0, "before": 15, "narrowest": 14, "beside": beside}}})
+    assert line.endswith("hello.bst (50 s), whose largest job held 30 MiB")

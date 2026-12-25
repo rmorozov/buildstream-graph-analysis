@@ -140,11 +140,12 @@ one full build `bga analyze --plane2` prints the number, if not all its jobs fit
   ([why](#how-many-builders-under-the-patch)).
 
 When memory took a token and the pool then stood narrow for a second or more, the capture ends with one line, such as
-`bga: memory kept the pool narrow for 108 s: 15 tokens wide before, 1 at the lowest; the longest beside llvm/giant.bst (108 s), whose largest job held 6.0 GiB`.
+`bga: memory kept the pool narrow for 108 s: 15 tokens wide before the longest stretch, 1 at the lowest in it; the longest beside llvm/giant.bst (108 s), whose largest job held 6.0 GiB`.
 Only checks where memory itself refused to widen or took a token count, for the time and for the lowest width, so a pool that is narrow because the build
 wants no more adds nothing. CPU pressure may have taken some of the tokens between. The widths are those of the longest such stretch. The element is the one
 whose job the memory check was about: the largest seen, one that outgrew its own finished jobs, or the largest in a shortage of the last minute. The same figures are in the report, for up to
 five elements, as `jobserver_pool.memory.narrowed` (`null` when memory took nothing). Kernel pressure alone names no element.
+A pool that CPU pressure narrowed and memory then kept from widening has no line, and neither has one whose first memory row was lost to a full disk.
 
 For the reasons one by one, see `jobserver_pool.decisions.by_cause`. The pool
 writes one row per check, so a count of 40 is about 10 seconds. These four are the memory ones:

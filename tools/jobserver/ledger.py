@@ -24,7 +24,7 @@ from typing import Optional
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 from ._jsonl import decision_row, iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .bst_scheduler import TOOL as SCHEDULER_TOOL
-from .controller import MEMORY_CAUSES, REVERSAL_TICKS
+from .controller import JOBSERVER_POOL_MEMORY_PSI_BOUND, MEMORY_CAUSES, REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
 #: `UX-297`'s rule - the report carries reductions and the raw rows stay
@@ -1071,6 +1071,13 @@ def _whole(row: dict, key: str) -> int:
     return value if isinstance(value, int) and _count(value) and 0 <= value < 2**62 else -1
 
 
+def _memorys(row: dict) -> bool:
+    """Memory decided the row. At pool 0 its pressure has no token left to take, and the row says `pool_floor`."""
+    psi = row.get("psi_mem10")
+    pressed = isinstance(psi, (int, float)) and psi > JOBSERVER_POOL_MEMORY_PSI_BOUND
+    return row["cause"] in MEMORY_CAUSES or (row["cause"] == "pool_floor" and pressed)
+
+
 def _narrowing_rows(path: Optional[str]):
     """(action, pool, t_us, whether memory caused it, the element beside it or "", its job's bytes) per usable row."""
     for row in iter_jsonl_rows(path):
@@ -1084,7 +1091,7 @@ def _narrowing_rows(path: Optional[str]):
         )
         if pool >= 0 and t_us >= 0:
             named = element if isinstance(element, str) and size >= 0 else ""
-            yield row["action"], pool, t_us, row["cause"] in MEMORY_CAUSES, named, size
+            yield row["action"], pool, t_us, _memorys(row), named, size
 
 
 def summarize_narrowed(path: Optional[str]) -> Optional[dict]:
@@ -1130,12 +1137,13 @@ def narrowed_line(pool: Optional[dict]) -> Optional[str]:
     if not narrowed or narrowed["seconds"] < 1:
         return None
     line = (
-        f"bga: memory kept the pool narrow for {narrowed['seconds']:.0f} s: {narrowed['before']} tokens wide before, "
-        f"{narrowed['narrowest']} at the lowest"
+        f"bga: memory kept the pool narrow for {narrowed['seconds']:.0f} s: {narrowed['before']} tokens wide before the longest stretch, "
+        f"{narrowed['narrowest']} at the lowest in it"
     )
     for most in narrowed["beside"][:1]:
         line += f"; the longest beside {most['element']} ({most['seconds']:.0f} s), whose largest job held "
-        line += f"{most['job_bytes'] / 2**30:.1f} GiB"
+        size = most["job_bytes"]
+        line += f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
     return line
 
 

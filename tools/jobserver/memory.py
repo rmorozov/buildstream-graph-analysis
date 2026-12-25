@@ -149,7 +149,8 @@ def _end_fields(line: str) -> Optional[tuple[str, int]]:
     head = line.split(" cmd=", 1)[0]
     fields = dict(token.split("=", 1) for token in head.split(" ")[1:] if "=" in token)
     try:
-        return fields["element"], int(fields["maxrss_kb"]) * 1024
+        peak = int(fields["maxrss_kb"]) * 1024
+        return (fields["element"], peak) if peak < 2**62 else None  # a sandbox can write the line
     except (KeyError, ValueError):
         return None
 

@@ -511,7 +511,7 @@ class PoolController:
     def _beside(self, cause: str) -> dict:
         """UX-3040: the row's `beside` and `job_bytes`, on a row of the gate's own sums."""
         blamed = self.memory_gate and self.memory_gate.blamed.get(cause)
-        return {"beside": blamed[0], "job_bytes": blamed[1]} if blamed else {}
+        return {"beside": blamed[0][:512], "job_bytes": blamed[1]} if blamed else {}
 
     def _withdraw_over_width(self) -> Optional[bool]:
         """UX-1339: the width already out does not fit the memory - read one unread token back. UX-2660: under the

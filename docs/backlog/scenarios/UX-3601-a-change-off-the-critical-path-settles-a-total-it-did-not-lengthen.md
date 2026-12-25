@@ -53,6 +53,14 @@ another element and call that the change, and it dropped a recorded delay. So th
 computed apart: beside the chain or in it, slower, faster or the same, one task or a fetch too, pulled or gone, one element or three, one to four builders,
 noise each way or none. Every verdict and every second agree. `test_every_shape_of_change_settles_only_what_it_did_to_the_build` keeps 144 of them.
 
+**The recorded schedule was wrong once too**: with two builders, a task that came at 50 s beside a builder free from 10 s on moved when the other
+builder's task got shorter. A task now moves only with what it waited for. One that stood ready beside a free builder for over a second, the log's
+resolution, was held by something no run records, and its start stays; the saving is then smaller, and the gate reads as it did before `UX-3425`.
+20,000 random runs against a schedule computed apart, one to five tasks shortened: 9,973 without such holds, every second equal, before and now;
+10,027 with them, more saved than true in 3,681 before and 1,241 now. What is left is holds that ended while every builder was busy or a dependency
+ran, which no run shows: of 15,435 runs without those, 7,675 were over by more than a second before and 58 now, each a hold within a second of a task's end.
+Exit codes of `main` and of this on 1,296 pairs, seven ways each: none that failed passes.
+
 Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and now: +25% on 30 + 5 fails 78% and 71%, on 60 + 5 of ~3 s 51% and 43%, on
 290 + 10 29% and 28%. With nothing changed at most 5% of any cell's pairs fail by either.
 
@@ -60,4 +68,5 @@ Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and now: +25
 |---|---|
 | what is read | summed time again; the sign not asked; all of the total asked; no schedule for a published analysis |
 | which run | the runs swapped; faster elements read in the candidate; the ratio left out; every element's tasks changed |
+| what held a task | no hold read; a free builder not seen, or only the last one; an early start; no tolerance, or 3 s; the session's start; the dependency |
 | the schedule | the recorded delay dropped; dependencies not waited for; a builder not waited for; one builder count for all |

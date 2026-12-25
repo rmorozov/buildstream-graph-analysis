@@ -398,19 +398,23 @@ def test_only_the_tasks_that_changed_are_timed_again(before, after, added):
     assert longer({"y.bst"}, 1.0, added > 0) == 0
 
 
-def _dispatched(tasks, builders):
-    """`({key: start}, wall)` of `(key, us, the key it waits for)` in dispatch order: the first ready one takes a free builder."""
+def _dispatched(tasks, builders, holds=None):
+    """`({key: start}, wall)` of `(key, us, the key it waits for)` in dispatch order: the first ready one takes a free builder.
+
+    `holds` says before when a key does not start, for a reason that no run records."""
+    holds = holds or {}
     start, done, running, now, left = {}, {None: 0}, [], 0, list(tasks)
     while left or running:
         for task in list(left):
-            if len(running) < builders and done.get(task[2], math.inf) <= now:
+            if len(running) < builders and max(done.get(task[2], math.inf), holds.get(task[0], 0)) <= now:
                 start[task[0]] = now
                 running.append((now + task[1], task[0]))
                 left.remove(task)
-        now = min(running)[0]
+        wake = [holds[t[0]] for t in left if len(running) < builders and holds.get(t[0], 0) > now and t[2] in done]
+        now = min([end for end, _ in running] + wake)
         done |= {key: end for end, key in running if end == now}
         running = [one for one in running if one[0] != now]
-    return start, now
+    return start, max(us for us in done.values())
 
 
 CHAIN, STILL = [f"c{i}.bst" for i in range(12)], [f"s{i}.bst" for i in range(6)]
@@ -433,11 +437,14 @@ def _tasks(side, on_path, times, extra, changed):
     return tasks
 
 
-@pytest.mark.parametrize("extra", ["plain", "fetch", "pulled"])
+HELD = {f"{uid}|BUILD|BUILD|0": 30_000_000 + 4_000_000 * i for i, uid in enumerate(STILL)}
+
+
+@pytest.mark.parametrize("extra", ["plain", "fetch", "pulled", "held"])
 @pytest.mark.parametrize("on_path", [True, False])
 def test_every_shape_of_change_settles_only_what_it_did_to_the_build(tmp_path, monkeypatch, on_path, extra):
     """`UX-3601`: slower or faster, one or three, one to four builders, noise either way; a schedule made here is the truth."""
-    decided = collections.Counter()
+    decided, holds = collections.Counter(), HELD if extra == "held" else {}
     factors = (1.25, 0.8) if on_path else (2.0, 0.4)
     for cell in itertools.product(factors, (1, 3), (1, 2, 4), ((1.0, 1.16, 1.02, 1.14), (1.0, 0.86, 0.98, 0.88))):
         by, n, builders, noise = cell
@@ -458,7 +465,7 @@ def test_every_shape_of_change_settles_only_what_it_did_to_the_build(tmp_path, m
         runs = [_tasks(side, on_path, times, extra, changed) for side in (0, 1)]
         pair = _pair(where, times[1], base=base, kept=[*CHAIN, *STILL], settings=((builders,) * 2, (4, 4)))
         for run, tasks in zip(map(pathlib.Path, pair), runs):
-            start, wall = _dispatched(tasks, builders)
+            start, wall = _dispatched(tasks, builders, holds)
             order = [*CHAIN, *changed] if on_path else CHAIN
             for name, change in (
                 ("trace.json", {"spans": [_span(key, start[key], took) for key, took, _ in tasks]}),
@@ -471,18 +478,28 @@ def test_every_shape_of_change_settles_only_what_it_did_to_the_build(tmp_path, m
                 (run / name).write_text(json.dumps(json.loads((run / name).read_text()) | change))
         got = compare.compare_runs(*map(pathlib.Path, pair))
         block, group = got.shift_discount, got.shift_discount["rekeyed"]
-        before, after = (_dispatched(tasks, builders)[1] for tasks in runs)
-        if group is None or not group["moved"] or not compare._straddles(before, after, block, None):
+        before, after = (_dispatched(tasks, builders, holds)[1] for tasks in runs)
+        if group is None or not group["moved"]:
             continue
-        ratio, took = block["ratio"], {key: us for key, us, _ in runs[0]}
-        same = [(k, round(took[k] * ratio) if k[0] == "x" and k in took else us, dep) for k, us, dep in runs[1]]
-        made, needed = after - _dispatched(same, builders)[1], after - ratio * before
+        starts = [_dispatched(tasks, builders, holds)[0] for tasks in runs]
+        if any(start[key] != at for start in starts for key, at in holds.items()):
+            continue  # Its hold ended while every builder was busy, which no run shows.
+        # The run that is read: the slower one, with the changed tasks at the other's time.
+        slow, scale = (1, block["ratio"]) if by > 1 else (0, 1 / block["ratio"])
+        took = {key: us for key, us, _ in runs[1 - slow]}
+        same = [(k, round(took[k] * scale) if k[0] == "x" and k in took else us, dep) for k, us, dep in runs[slow]]
+        added = (before, after)[slow] - _dispatched(same, builders, holds)[1]
+        ratio = block["ratio"]
+        made, needed = added if slow else -added * ratio, after - ratio * before
+        assert group["wall_us"] == pytest.approx(made, abs=5), (cell, made, group)
+        decided["read"] += 1
+        if not compare._straddles(before, after, block, None):
+            continue
         kind = "regressed" if needed > 0 else "improved"
         theirs = made * needed > 0 and 2 * abs(made) >= abs(needed) >= 0.01 * ratio * before
         assert (got.verdict_kind == kind) is theirs, (cell, made, needed, group)
-        assert group["wall_us"] == pytest.approx(made, abs=5), (cell, made, group)
         decided[theirs] += 1
-    assert decided[on_path] >= (0 if on_path and extra == "pulled" else 8), decided
+    assert decided["read"] >= 8 and decided[on_path] >= (0 if holds or on_path and extra == "pulled" else 8), decided
 
 
 def _span(key, start, took):
@@ -500,16 +517,68 @@ def _recorded(*tasks, builders=2):
     return SimpleNamespace(recorded=(made, {"PROCESS": builders}))
 
 
-def test_a_delay_that_the_run_recorded_is_kept():
-    """A chain that began at 50 s for a reason no plane holds: an element that ended before it did lengthened nothing."""
-    before = _recorded(("x", 0, 11), ("a", 50, 20), ("b", 72, 20, "a"))
-    after = _recorded(("x", 0, 60), ("a", 50, 20), ("b", 72, 20, "a"))
+S = 1_000_000
+
+
+def test_a_start_that_the_shortened_task_did_not_hold_stays():
+    """What Codex found: 'c' came at 50 s beside a builder that was free from 10 s on, so 'x' did not hold it."""
+    before = _recorded(("x", 0, 1 * S), ("b", 0, 10 * S), ("c", 50 * S, 100 * S))
+    after = _recorded(("x", 0, 100 * S), ("b", 0, 10 * S), ("c", 50 * S, 100 * S))
     assert compare._wall_of(before, after)({"x"}, 1.0, True) == 0
-    assert compare._wall_of(before, _recorded(("x", 0, 99), ("a", 50, 20), ("b", 72, 20, "a")))({"x"}, 1.0, True) == 7
-    # 'b' waited 2 s after 'a' ended, and does again.
-    late = _recorded(("x", 0, 11), ("a", 50, 30), ("b", 82, 20, "a"))
-    assert compare._wall_of(before, late)({"a"}, 1.0, True) == 10
-    assert compare._wall_of(late, before)({"a"}, 1.0, False) == -10
+    assert compare._wall_of(after, before)({"x"}, 1.0, False) == 0
+    # 'd' takes the builder that 'x' gives up, but had not come while the other stood free until 50 s.
+    c_d = (("c", 50 * S, 100 * S), ("d", 100 * S, 60 * S))
+    before, after = (_recorded(("x", 0, took), ("b", 0, 10 * S), *c_d) for took in (1 * S, 100 * S))
+    assert compare._wall_of(before, after)({"x"}, 1.0, True) == 0
+
+
+def test_a_delay_within_the_logs_second_is_kept_and_a_longer_one_is_nobodys():
+    before, after = (_recorded(("a", 5 * S, took), ("b", 5 * S + took + S, 20 * S, "a")) for took in (20 * S, 30 * S))
+    assert compare._wall_of(before, after)({"a"}, 1.0, True) == 10 * S
+    assert compare._wall_of(after, before)({"a"}, 1.0, False) == -10 * S
+    before, after = (_recorded(("a", 5 * S, t), ("b", 7 * S + t, 20 * S, "a")) for t in (20 * S, 30 * S))
+    assert compare._wall_of(before, after)({"a"}, 1.0, True) == 0
+
+
+def test_a_start_before_what_the_order_says_it_waited_for_stays():
+    before, after = (_recorded(("a", 0, took), ("b", 30 * S, 40 * S, "a")) for took in (20 * S, 50 * S))
+    assert compare._wall_of(before, after)({"a"}, 1.0, True) == 0
+
+
+def test_no_random_schedule_saves_more_than_its_holds_let_it():
+    """Holds that ended beside a free builder, one to five tasks shortened; truth is each start in the recorded order."""
+    read = moved = 0
+    for seed in range(1500):
+        rng = random.Random(seed)
+        builders, held = rng.randint(1, 5), rng.random() < 0.7
+        keys = [f"t{i}.bst|BUILD|BUILD|0" for i in range(rng.randint(4, 24))]
+        tasks = [
+            (key, 60 * S * rng.randint(1, 10), rng.choice([None, *keys[:i]]) if i else None)
+            for i, key in enumerate(keys)
+        ]
+        # Each off the lengths' grid by its own seconds, so that a hold's end is never a task's.
+        holds = {
+            key: 60 * S * rng.randint(1, 30) + 2 * S * i
+            for i, key in enumerate(keys, 1)
+            if held and rng.random() < 0.15
+        }
+        start, wall = _dispatched(tasks, builders, holds)
+        if any(start[key] != at for key, at in holds.items()):
+            continue
+        cut = {key: round(took * rng.choice([0.02, 0.4, 0.8])) for key, took, _ in rng.sample(tasks, rng.randint(1, 4))}
+        ends, done = [0] * builders, {None: 0}
+        for key, took, dep in sorted(tasks, key=lambda t: (start[t[0]], start[t[0]] + t[1])):
+            done[key] = max(min(ends), done[dep], holds.get(key, 0)) + cut.get(key, took)
+            ends[ends.index(min(ends))] = done[key]
+        run = _recorded(
+            *((key.split("|")[0], start[key], took, *([dep.split("|")[0]] if dep else [])) for key, took, dep in tasks),
+            builders=builders,
+        )
+        saved = compare._shortened(run.recorded, cut)
+        assert 0 <= saved <= wall - max(done.values()), (seed, saved)
+        assert saved == wall - max(done.values()) or holds, (seed, saved)
+        read, moved = read + 1, moved + (saved > 0 and bool(holds))
+    assert read > 700 and moved > 50, (read, moved)
 
 
 def test_a_builder_that_all_waited_for_is_what_they_wait_for_again():
@@ -517,6 +586,9 @@ def test_a_builder_that_all_waited_for_is_what_they_wait_for_again():
     assert compare._wall_of(before, after)({"x"}, 1.0, True) == 3
     assert compare._wall_of(before, after)({"x"}, 1.2, True) == 2
     assert compare._wall_of(after, before)({"x"}, 1.0, False) == -3
+    # The time before the first task is the start of the session, not a builder that stood free.
+    before, after = (_recorded(("x", 9 * S, t), ("a", 9 * S + t, S), builders=1) for t in (5 * S, 8 * S))
+    assert compare._wall_of(before, after)({"x"}, 1.0, True) == 3 * S
 
 
 def test_no_schedule_says_nothing():

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 55, 2026-12-22 | **Serves:** an operator running `--jobserver auto` on a host or a capped agent the build can fill | **Topic:** docs | **Area:** tools/jobserver | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; no guard reads a guide's account of the memory gate
+**Guard:** `tests/unit/test_the_guide_says_how_the_pool_reacts_to_memory.py`
 
 ## Motivation
 
@@ -28,6 +28,11 @@ guards: none; `test_docs_links_and_commands.py` reads the links either adds
 gap: shipped behaviour with no sentence; the source is `jobserver-protocol.md`'s "The memory gate's sums" and `memory.py`
 track: judgement
 
+## Decision
+
+A section of its own, *When memory is short*, since the cost list and the patch section both need it. It says what a user sees
+and which four causes to count; the sums stay in the protocol page.
+
 ## Required Fix
 
 `cli.md`'s bullet names memory among the controller's inputs without `--plan`. `jobserver.md` says what a user sees: no
@@ -43,3 +48,28 @@ The gate's behaviour; `UX-2667`.
 
 `git grep -c "rss_over" -- docs/guides/jobserver.md` reads at least 1, `cli.md`'s bullet names the memory reading outside its
 `--plan` sentence, and `test_docs_links_and_commands.py` is green.
+
+## Outcome
+
+**The gap and the close**
+
+```text
+$ git grep -c "rss_over" -- docs/guides/jobserver.md      main: no match    now: 2
+$ python3 -m pytest -q tests/unit/test_the_guide_says_how_the_pool_reacts_to_memory.py
+4 passed
+```
+
+The section also says what the row did not ask for: `--jobserver-pool fixed` watches no memory, and the pool goes by the jobs it has seen, so
+several that outgrow them at once can still be killed.
+
+**Mutations**
+
+| mutation | red |
+|---|---|
+| the guide's `rss_over` row deleted; an action dropped from `memory_psi`'s | 1 failed each |
+| a fifth cause in `MEMORY_CAUSES` | 1 failed |
+| the pressure bound 10 to 20; a check every 0.5 s | 1 failed each |
+| `cli.md`'s memory clause removed | 1 failed |
+
+**Deviation from the Required Fix:** none. No build was run for this row: the behaviour is `UX-2610`'s and `UX-2660`..`UX-2670`'s, read from
+`controller.py` and `memory.py`.

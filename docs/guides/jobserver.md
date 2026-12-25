@@ -103,8 +103,8 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
 - **Host CPU +12% to +15%** for identical work (751s → 842s; 729s →
   841s at `max-jobs: 3`) — mostly the compiler running slower with 16
   jobs on the chip (`cc1` 454s → 540s).
-- **Peak host memory 448 MB → 1611 MB** on the `max-jobs: 3` pair. Check
-  it on memory-tight agents.
+- **Peak host memory 448 MB → 1611 MB** on the `max-jobs: 3` pair. The pool
+  narrows when memory runs short; [the next section](#when-memory-is-short) says how.
 - **About 2.3s fixed** per build: one `bst show` before the build starts
   (`UX-1011`) - unless it runs beside the build (`UX-2354`). It does when
   nothing bst reads can move `max-jobs` past bga's prediction: argv's last
@@ -113,6 +113,44 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
   bare `bst build`, `--plan` or `--bst-patch` keep it first. A
   show that reads another `max-jobs` prints a warning, and no sandbox
   joins. Each capture prints one line naming every step it paid first.
+
+## When memory is short
+
+The pool narrows itself when memory runs short. Four times a second it compares what the running jobs hold with
+what is free, and moves by at most one token. Free is what the host has available, or what is left under the tightest cgroup limit
+above the capture if that is less.
+
+- **It stops widening** while one more job, taken at the largest size seen, would not fit. It keeps one job's worth free besides.
+- **It narrows** when the jobs already allowed do not fit, or when the kernel reports memory pressure (`some avg10` of
+  `/proc/pressure/memory` above 10). It takes back a token nobody holds.
+- **It widens again** once cores are idle and another job fits.
+
+A narrower pool starts fewer new jobs; it never stops a running one. It goes by the jobs it has seen, so several jobs that
+grow far past those at the same time can still end in an out-of-memory kill. For a build you know has such jobs, set the
+width by hand: `bga analyze --plane2` prints the number after one full build ([below](#buildstreams-builders-through-the-patch)).
+
+`--bst-patch jobserver` changes two things. When every token is held, stock can only wait for one to be left unread; the patched pool
+asks for the next one that `bst` or a make gives back. And while memory is the limit, a freed token
+starts the next ready element in place of widening one that is building ([why](#how-many-builders-under-the-patch)).
+
+To see whether memory held your build back, count the reasons in the report, `jobserver_pool.decisions.by_cause`. The pool
+writes one row per check, so a count of 40 is about 10 seconds. These four are memory; every other cause is about CPU or the
+pool itself:
+
+| cause | action | what the pool did |
+|---|---|---|
+| `rss_over` | `hold` | wanted to widen; one more job would not fit |
+| `rss_unsettled` | `hold` | wanted to widen; a running job is already larger than any that finished in its element, so its size is not known yet |
+| `rss_over_width` | `withdraw`, `withdraw_held` | the jobs already allowed do not fit: took a token back; `withdraw_held`, only with the patch: asked for one |
+| `memory_psi` | `withdraw`, `withdraw_held` | the kernel reported pressure: took a token back; `withdraw_held`: every token was held |
+
+```sh
+jq '.jobserver_pool.decisions.by_cause' REPORT.json
+```
+
+Two modes differ. With `--jobserver-pool fixed` nothing watches memory. With `--plan` the sizes come from the planned run and not
+from the running jobs ([`cli.md`](cli.md)). The exact sums are in
+[the protocol page](../design/jobserver-protocol.md#the-memory-gates-sums).
 
 ## What not to do
 
@@ -375,7 +413,8 @@ the pool to it (`slot-memory`, `UX-3041`); `bga snapshot --jobserver-fit` sets t
 snapshots ([`cli.md`](cli.md#a-pool-sized-from-earlier-snapshots-ux-3042), `UX-3042`).
 
 Use it when `bst --builders N` and the pool's `max-jobs` multiply: unpatched, `N` builders each run `max-jobs`
-compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceiling.
+compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceiling, and lower
+[while memory is short](#when-memory-is-short).
 
 | What | Reading |
 |---|---|

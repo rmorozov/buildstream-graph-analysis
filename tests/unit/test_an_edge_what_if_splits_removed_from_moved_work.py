@@ -431,10 +431,17 @@ def test_a_plane_2_refusal_that_is_not_a_sentence_is_read_as_one(tmp_path, capsy
     assert refusal == str(sentence)
 
 
-@pytest.mark.parametrize("cores", [True, "8", -2])
-def test_a_core_count_that_is_not_a_positive_number_leaves_the_bound_open(tmp_path, capsys, cores):
-    refusal = unusable(tmp_path, capsys, per_element(), physical=cores)
-    assert refusal == f"the recorded core count {cores!r} is not a positive number"
+def test_a_core_count_that_is_not_a_positive_number_leaves_the_bound_open(tmp_path, capsys):
+    refusal = unusable(tmp_path, capsys, per_element(), physical=-2)
+    assert refusal == "the recorded core count -2 is not a positive number"
+
+
+@pytest.mark.parametrize("cores", [True, "8"])
+def test_a_core_count_that_is_no_number_is_refused_where_the_run_is_read(tmp_path, capsys, cores):
+    """`UX-3411`: the whole run is refused, not the bound alone."""
+    run = write_run(tmp_path, REORDER, REORDER_EDGES, physical=cores)
+    assert main(["whatif", str(run), "--drop-edge", "x.bst", "h.bst"]) == 2
+    assert f"host_physical_cores must be a number, not {json.dumps(cores)}" in capsys.readouterr().err
 
 
 def test_the_unresolved_bucket_is_checked_against_the_builds_it_is_spread_over(tmp_path, capsys):

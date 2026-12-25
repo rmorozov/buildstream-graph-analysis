@@ -478,10 +478,14 @@ was read and what it gave.
 
 A second capture on the same cache is incremental, and `bga compare`
 refuses to pair it with a full one. `--fresh-cache` sets
-`XDG_CACHE_HOME` to a new directory under `TMPDIR` for this capture
-alone, restores it afterwards, and prints `Fresh cache: PATH. It is
-kept; delete it when you are done.` — after a failed or interrupted
-build too. A capture that kept no snapshot removes the directory. Every
+`XDG_CACHE_HOME` to a new directory for this capture alone and prints its
+path and the space free there before the build. The directory is under
+`TMPDIR` where you set it (or `TEMP` or `TMP`). Otherwise it is under `/tmp`, or, where `/tmp` is
+kept in memory (a tmpfs), beside your own cache (`XDG_CACHE_HOME`,
+`~/.cache`) or under `/var/tmp`; with none of them on a disk the capture is
+refused before the build (`UX-3412`). Afterwards the variable is restored and
+`Fresh cache: PATH. It is kept; delete it when you are done.` printed, after a
+failed or interrupted build too. A capture that kept no snapshot removes the directory. Every
 source is fetched again. A remote artifact cache still serves the build,
 and a `cachedir` set in your `buildstream.conf`, or a wrapper script that
 clears its environment, wins over the flag. The `Next:` blocks of
@@ -2531,7 +2535,13 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when
   the terminal closed or a `SIGTERM` came, since nobody is there to answer;
-  under `bst --no-interactive` it never asks, and gets `SIGINT` as ever.
+  under `bst --no-interactive` it never asks, and gets `SIGINT` as ever. A
+  `bst` that a wrapper runs by its full path asks too: where a `SIGTERM` came bga
+  answers with a second `SIGINT`, which ends the build with its summary, and jobs
+  that an unanswered question left stopped are ended with the capture
+  (`UX-3232`). Off a terminal such a `bst build` is
+  told of a Ctrl-C under `timeout` or `set -m` too, where the wrapper's own
+  signal does not reach it (`UX-3231`).
 
 This table is `bga`'s own codes; `bga snapshot` does not map into it for
 the wrapped build's outcome (line 194 above) — a `bst` that dies at

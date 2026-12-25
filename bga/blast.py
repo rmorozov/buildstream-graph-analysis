@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import schemas
+from . import shown as qty
 from . import sources as sources_mod
 from . import whatif as whatif_mod
 from .graph.edg import build_element_graph, compute_element_durations, compute_rebuild_triggers, compute_rekeyed
@@ -878,7 +879,7 @@ def _junction_miss(junction: dict, resolved_as: str) -> str:
         )
     return (
         f"It is inside the checkout of junction {junction['name']}, read as {junction['identity']}, and no "
-        f"source stages it. If it is that project's configuration, `bga blast {junction['name']}` prices it."
+        f"source stages it. If it is that project's configuration, `{qty.command_line(['bga', 'blast', junction['name']])}` prices it."
     )
 
 

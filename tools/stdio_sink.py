@@ -25,7 +25,15 @@ _PTMX = os.makedev(5, 2)  # a pty's master: opened again, it is another pty
 _CHUNK = select.PIPE_BUF  # a pipe with room takes this much without blocking
 FOR_GOOD = -1  # no count of stops
 _NOBODY = types.SimpleNamespace(
-    stopping=False, building=False, first=None, presses=0, stops=0, hurried=False, stalled={}
+    stopping=False,
+    building=False,
+    first=None,
+    presses=0,
+    stops=0,
+    hurried=False,
+    stalled={},
+    owed=(),
+    ending=lambda: False,
 )
 
 
@@ -114,9 +122,9 @@ class Quiet(io.FileIO):
                     self._stalled(FOR_GOOD, unsignalled)
                 raise
             stuck = stuck or time.monotonic()
-            limit = (
-                STALL_S if owner.stopping or owner.hurried else REPORT_S if owner.first is not None else float("inf")
-            )
+            limit = REPORT_S if self.file in owner.owed else STALL_S
+            brief = owner.stopping or owner.hurried or owner.ending()
+            limit = STALL_S if brief else limit if owner.first is not None else float("inf")
             if unsignalled and owner.presses == before + 1 and not (owner.stopping or owner.building):
                 asked = asked or time.monotonic()
                 if time.monotonic() - max(stuck, asked) >= STALL_S:
@@ -168,6 +176,8 @@ def install(owner: Any = _NOBODY) -> tuple:
     """Both streams rebuilt; the two they replace, for `restore`."""
     before = sys.stdout, sys.stderr
     sys.stdout, sys.stderr = _rebuilt(sys.stdout, owner), _rebuilt(sys.stderr, owner)
+    quiet = _quiet(sys.stdout)
+    owner.owed = (quiet.file,) if quiet is not None else ()
     return before
 
 

@@ -367,9 +367,10 @@ def _price_the_pinned(analyzer, result) -> None:
     if pinned and getattr(result, 'slot_savings', None) is not None:
         from bga import slot_saving
 
+        dependencies = analyzer.graph.dependencies if analyzer.graph else ()
         result.slot_savings = {
             **result.slot_savings,
-            'pinned': slot_saving.replayed(analyzer.replay_scheduler, pinned),
+            'pinned': slot_saving.replayed(slot_saving.gated(analyzer.replay_scheduler, dependencies), pinned),
         }
 
 
@@ -2220,10 +2221,11 @@ def _whatif_examples(run: str, graph, result) -> list[str]:
     named = next((row['element_uid'] for row in heaviest_on_path(result)), None)
     if not named:
         return ["  Name one with --element ELEMENT, or a dependency with --drop-edge DEPENDENCY ELEMENT."]
-    lines = [f"  Name an element made instant: bga whatif {run} --element {named}"]
+    lines = [f"  Name an element made instant: {qty.command_line(['bga', 'whatif', run, '--element', named])}"]
     edge = next((d for d in graph.dependencies if d.dependency_type != 'runtime' and d.predecessor == named), None)
     if edge:
-        lines.append(f"  Or a dependency dropped: bga whatif {run} --drop-edge {named} {edge.successor}")
+        dropped = qty.command_line(['bga', 'whatif', run, '--drop-edge', named, edge.successor])
+        lines.append(f"  Or a dependency dropped: {dropped}")
     return lines
 
 
@@ -2527,7 +2529,7 @@ def cmd_blast(args: argparse.Namespace) -> int:
                 print(f"  {line}", file=sys.stderr)
             if not args.bst_target:
                 named = args.target if args.target.endswith('.bst') else 'ELEMENT'
-                again = f"bga blast {args.target} --no-cost --target {named}"
+                again = qty.command_line(['bga', 'blast', args.target, '--no-cost', '--target', named])
                 print(f"To read the graph from one element instead: {again}", file=sys.stderr)
             return 2
         return _emit_blast(args, answer, format_blast_json, format_blast_text)
@@ -2950,7 +2952,7 @@ def _bundle_export(args: argparse.Namespace, bundle_mod) -> int:
         # The switch says what it left out, and the manifest records it,
         # so `--load` can say so on the far machine too.
         print(f"  left out (--no-plane2): {', '.join(manifest['excluded'])}")
-    print(f"  load it with: bga bundle --load {os.path.basename(path)}")
+    print(f"  load it with: {qty.command_line(['bga', 'bundle', '--load', os.path.basename(path)])}")
     return 0
 
 
@@ -3004,7 +3006,11 @@ def _bundle_load(args: argparse.Namespace, bundle_mod) -> int:
     if project is None:
         print(
             "Error: no BuildStream project here to load into (no project.conf in this directory or any parent)."
-            + (f" It opens without one: bga analyze {args.load}" if bundle_mod.is_bundle(args.load) else ""),
+            + (
+                f" It opens without one: {qty.command_line(['bga', 'analyze', args.load])}"
+                if bundle_mod.is_bundle(args.load)
+                else ""
+            ),
             file=sys.stderr,
         )
         return 2
@@ -3014,7 +3020,8 @@ def _bundle_load(args: argparse.Namespace, bundle_mod) -> int:
         print(f"Loaded {plural(len(loaded), 'bundle')} from {args.load} into {run_store.runs_dir(project)}")
         for _target, manifest in loaded:
             print(f"  {manifest['stamp']}")
-        print(f"  read them with: bga snapshot --list, or in place: bga snapshot --list --bundles {args.load}")
+        in_place = qty.command_line(['bga', 'snapshot', '--list', '--bundles', args.load])
+        print(f"  read them with: bga snapshot --list, or in place: {in_place}")
         return 0
     target, manifest = bundle_mod.load(args.load, project)
     counts = bundle_mod.describe(manifest)

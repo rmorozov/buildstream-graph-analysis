@@ -5,12 +5,13 @@ Handles loading and parsing of trace data from various formats.
 Currently supports Chrome JSON trace format.
 """
 
+import functools
 import json
 import logging
 import re
 from dataclasses import replace
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union, get_args, get_origin, get_type_hints
 
 from ..exceptions import IngestionError
 from .models import (
@@ -29,6 +30,50 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 
+_KINDS = {int: 'a whole number', float: 'a number', str: 'text', dict: 'an object', list: 'a list'}
+
+
+@functools.lru_cache(maxsize=1)
+def _members() -> dict:
+    """The run context's members and the type `RunContext` declares for each."""
+    # `host` is text here and an object in Part 32.1, and nothing computes with it.
+    hints = {n: kind for n, kind in get_type_hints(RunContext).items() if n != 'host' and not n.startswith('wall_')}
+    kinds = {name: get_args(kind)[0] if get_origin(kind) is Union else kind for name, kind in hints.items()}
+    # A replay counts slots, so `max_jobs` is whole; any other number may be a fraction, as a CPU quota is.
+    return {'wall_clock': dict, **{n: float if kind is int and n != 'max_jobs' else kind for n, kind in kinds.items()}}
+
+
+def _misfit(name: str, value, kind) -> Optional[tuple]:
+    """`(member, value, type it must have)` for the first part of `value` that is not a `kind`."""
+    outer, held = get_origin(kind) or kind, get_args(kind)
+    if not isinstance(value, (int, float) if outer is float else outer) or isinstance(value, bool):
+        return name, value, outer
+    if not held:
+        return None
+    parts = (
+        [(f'{name}.{key}', v) for key, v in value.items()]
+        if outer is dict
+        else [(f'{name}[{i}]', v) for i, v in enumerate(value)]
+    )
+    return next((found for part, v in parts if (found := _misfit(part, v, held[-1]))), None)
+
+
+def _refuse_wrong_types(data: dict, path: Path) -> None:
+    """UX-3411: a member of another type than `RunContext` declares is refused by name."""
+    found = next(
+        (bad for name, kind in _members().items() if name in data and (bad := _misfit(name, data[name], kind))), None
+    )
+    clock = {} if found else data.get('wall_clock') or {}
+    for end in ('start_us', 'end_us'):
+        if not found and clock.get(end) is not None:
+            found = _misfit(f'wall_clock.{end}', clock[end], float)
+    if found:
+        name, value, kind = found
+        shown = json.dumps(value)
+        shown = shown if len(shown) <= 40 else f"{shown[:37]}..."
+        raise IngestionError(f"Run context file {path}: {name} must be {_KINDS[kind]}, not {shown}")
+
+
 def load_run_context(path: Path) -> RunContext:
     """
     Load run context from a JSON file.
@@ -42,6 +87,9 @@ def load_run_context(path: Path) -> RunContext:
         raise IngestionError(f"Malformed JSON in run context file {path}: {e}") from e
     if not isinstance(data, dict):
         raise IngestionError(f"Run context file {path} is not a JSON object")
+    # A null reads as absent, and so does the `{}` that Part 32.1 draws where a value goes.
+    data = {name: v for name, v in data.items() if v is not None and (v != {} or _members().get(name) is dict)}
+    _refuse_wrong_types(data, path)
 
     wall_clock = data.get('wall_clock', {})
 

@@ -33,7 +33,6 @@ numbers behind the sentence, so a consumer never has to parse `title`.
 import collections
 import math
 import os
-import shlex
 import statistics
 from types import SimpleNamespace
 from typing import Optional
@@ -452,7 +451,7 @@ def _finding(
 
 def _step(text: str, command: Optional[list[str]] = None) -> dict:
     """What to do about a finding, and the command line where one exists."""
-    return {'text': text, 'command': ' '.join(command)} if command else {'text': text}
+    return {'text': text, 'command': qty.command_line(command)} if command else {'text': text}
 
 
 def _none(why: str) -> dict:
@@ -4293,7 +4292,8 @@ def finding_copy_text(finding: dict, result, next_steps=None) -> str:
     # UX-2929: the card's own step, so what is pasted says what the page said.
     step = finding.get('step') or {}
     command = step.get('command') or next(
-        (shlex.join(s.get('argv') or []) for s in next_steps or [] if s.get('follows_from') == finding.get('id')), None
+        (qty.command_line(s.get('argv') or []) for s in next_steps or [] if s.get('follows_from') == finding.get('id')),
+        None,
     )
     if step.get('text') or command:
         lines.append(f"  Next: {step.get('text') or command}")

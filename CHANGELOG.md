@@ -146,11 +146,24 @@ counted, not a traceback with no report (`UX-3087`). A script's build whose wrap
 A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`): they go once a build has
 begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
 thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
-One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
+One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`, `UX-3434`).
 Where a project sets its own `build-root`, a sandbox whose element's START line `bst` printed a second late keeps its element (`UX-3426`).
+
+A capture of a script that runs `bst` by its full path stops cleanly. With its output in a file or a pipe, under `timeout` or `set -m`
+that `bst` now hears it and prints its summary, where it was killed after the whole grace, 300 s by default (`UX-3231`). On a terminal a
+Ctrl-C is BuildStream's own question, as before. No job stays frozen after it, and a `SIGTERM` ends the build at once with its summary,
+that question answered by bga (`UX-3232`). A stderr that nobody reads holds a stop for seconds, not for ever (`UX-3230`). A build that had
+finished keeps exit 0 when its recorder is killed just after (`UX-2962`), and a Ctrl-C that Python drops, in a rare moment, is raised
+again (`UX-3432`).
 
 Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
 (`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
+
+A command that bga shows or copies runs as it is pasted: a path or name with a space, a quote or a `$` is quoted (`UX-3410`).
+`bga snapshot --fresh-cache` no longer puts the cache in memory where `/tmp` is a tmpfs, and prints the path before the build
+(`UX-3412`). A `run-context.json` with a member of the wrong type is refused by the file's and the member's name (`UX-3411`). On a
+run whose builders set its length, `bga whatif` and `bga analyze` replay the runtime edges too, so one page no longer starts
+the same build from two figures (`UX-3413`).
 
 A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
 no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by

@@ -690,8 +690,10 @@ def test_a_signal_during_a_stuck_write_ends_it(monkeypatch):
     monkeypatch.setattr(stdio_sink, "REPORT_S", 0.5)
     reader, writer = os.pipe()
     owner = types.SimpleNamespace(
-        stopping=False, building=True, first=None, presses=0, stops=0, hurried=False, stalled={}
+        stopping=False, building=True, first=None, presses=0, stops=0, hurried=False, stalled={}, ending=lambda: False
     )
+    info = os.fstat(writer)
+    owner.owed = ((info.st_dev, info.st_ino),)
     quiet, beside = stdio_sink.Quiet(writer, owner), stdio_sink.Quiet(writer, owner)
     threading.Timer(0.5, lambda: owner.__dict__.update(first=INT, presses=1)).start()
     began = time.monotonic()

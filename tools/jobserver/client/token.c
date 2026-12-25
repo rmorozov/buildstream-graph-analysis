@@ -43,6 +43,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <sys/un.h>
@@ -819,8 +820,10 @@ static void relay_give(struct relay *r)
 
 /* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
  * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
-static ssize_t write_now(mode_t kind, const char *line, size_t n)
+static ssize_t write_now(const struct stat *to, const char *line, size_t n)
 {
+    mode_t kind = to->st_mode;
+    int master = S_ISCHR(kind) && to->st_rdev == makedev(5, 2); /* a pty's: a second open is another pty */
     if (S_ISSOCK(kind))
         return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
     if (S_ISREG(kind))
@@ -828,7 +831,7 @@ static ssize_t write_now(mode_t kind, const char *line, size_t n)
     ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
     if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
         return w;
-    int fd = open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     struct pollfd err = {.fd = 2, .events = POLLOUT};
     if (fd < 0) /* another user's terminal, as under su: asked first, and a reader drains it */
         return S_ISCHR(kind) && poll(&err, 1, 0) == 1 && (err.revents & POLLOUT) ? quiet_write(2, line, n) : -1;
@@ -850,7 +853,7 @@ static void say_refused(int why, int vault, long now)
                      "bga: %s: the ledger %.200s refuses rows (errno %d: %s), so no token is taken: %ld at once until it accepts one\n",
                      g_tool, g_ledger, why, strerror(why), now);
     if (n > 0)
-        said = write_now(a.st_mode, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1) > 0;
+        said = write_now(&a, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1) > 0;
 }
 
 /* One parent token: read, its `acquire` row, then a copy into the child pipe; a refused row sends it home. */

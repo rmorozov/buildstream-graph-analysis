@@ -44,7 +44,6 @@ All under `--jobserver` only. A build with no pool is untouched.
 - low · `tools/jobserver/client/wrappers/_common.sh` · unrun-mode · on 4.2.1 the auth ahead of the environment's own width lets `make MAKEFLAGS=-j1` run that width · `MAKEFLAGS='--jobserver-auth=fifo:V -j8'`
 - low · `tools/jobserver/client/wrappers/_common.sh` · identity · a pair a recipe closed and opened again on its own FIFO is read as the pool · `make -j4 on fds of another FIFO, below make -j1`
 - low · `tools/jobserver/client/wrappers/_common.sh` · scale · 5,000 escaped `--jobserver-auth=` spellings in one value cost a `-j1` make 1.5 s in dash, 4.8 s in bash · `X=--jobserver-auth=q\ ...`
-- low · `tools/jobserver/client/token.c` · identity · a stderr that is a pty's master gets no refusal line: its second open is a new pty · `openpty(), the master as fd 2`
 
 ## Agents
 

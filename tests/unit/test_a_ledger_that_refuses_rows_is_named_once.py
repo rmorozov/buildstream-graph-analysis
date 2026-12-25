@@ -10,6 +10,7 @@ import pty
 import socket
 import subprocess
 import tempfile
+import tty
 
 import pytest
 
@@ -172,7 +173,7 @@ def test_a_pipe_another_writer_fills_first_holds_no_relay(tmp_path, pool, kernel
     assert sorted(os.read(fd, 999)) == sorted(b"abc")
 
 
-@pytest.mark.parametrize("kind", ["pipe", "socket", "file", "terminal"])
+@pytest.mark.parametrize("kind", ["pipe", "socket", "file", "terminal", "a terminal's master"])
 def test_the_line_reaches_each_kind_of_stderr(tmp_path, pool, helper, kind):  # noqa: F811
     path, _ = pool
     env = jobserver_peak.clean_env([])
@@ -184,6 +185,8 @@ def test_the_line_reaches_each_kind_of_stderr(tmp_path, pool, helper, kind):  # 
         r, w = (end.detach() for end in socket.socketpair())
     else:
         r, w = os.pipe() if kind == "pipe" else pty.openpty()
+        r, w = (w, r) if "master" in kind else (r, w)
+        "master" in kind and tty.setraw(r)
     try:
         argv = [helper, "relay", "4", "--", "/bin/sh", "-c", "sleep 0.2; echo after >&2"]
         assert subprocess.run(argv, env=env, stderr=w, timeout=20).returncode == 0

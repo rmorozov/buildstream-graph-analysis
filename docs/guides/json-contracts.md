@@ -1016,7 +1016,8 @@ What stdout holds when a command asked for `--format json` exits non-zero and ha
 
 A refusal that is itself an answer stays in the command's own document (`whatif`'s `refusals`, `store-aggregate/v1`'s
 `refusal`), and a gate that fails prints its `compare/v2`. Nothing is added with `-o`, where stdout is not the document,
-with a build command, whose stdout it is, or when a signal ends the command.
+with a build command, whose stdout it is (`wrap`, `reuse` and `capture run` have no `--format`, and print none), when a
+signal ends the command, or when stdout is a pipe or a terminal that has no room for it: then the exit code alone says it.
 
 ### The two-plane join, published (`UX-215`)
 

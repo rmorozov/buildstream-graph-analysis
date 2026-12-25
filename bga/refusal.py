@@ -4,10 +4,17 @@ One place for every command: what stderr said is the reason, so the two cannot d
 """
 
 import contextlib
+import fcntl
 import io
 import json
+import os
 import re
+import select
+import stat
+import struct
 import sys
+import termios
+import types
 
 from . import schemas
 from .exceptions import EXIT_CODES
@@ -47,10 +54,11 @@ def _runs_a_command(argv: list) -> bool:
     try:
         parser = _import_tool(TOOL_ALIASES["snapshot"][0]).create_parser()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            command = parser.parse_args(argv[1:]).cmd
+            args = parser.parse_args(argv[1:])
     except (ImportError, SystemExit):
         return False  # said by the command itself
-    return bool(command) and command[0] != "prune"
+    reads = args.list or args.aggregate or args.capacity is not None or args.bundles or args.prune
+    return bool(args.cmd) and not reads and args.cmd[0] != "prune"
 
 
 def _spells(word: str, flag: str) -> bool:
@@ -126,22 +134,59 @@ def _print(code, out, said: list) -> None:
     # `raise SystemExit("why")` says why on stderr after this, and exits 1.
     why, number = ("".join(said), code) if isinstance(code, int) else (str(code), 1)
     if number > 128:
-        return  # a signal ended it: the status says so, and a reader that had stopped reading would hold this write
+        return  # a signal ended it, and the status says so
     # A reader that left ends an answer with exit 0; a refusal keeps its own code.
     refused = "general_error" if _USAGE.search(why) else CODES.get(number, "error")
     out.keep_quiet()
+    text = json.dumps(document(refused, _reason(why), number), indent=2) + "\n"
     try:
-        print(json.dumps(document(refused, _reason(why), number), indent=2))
-        out.flush()
-    except BrokenPipeError as error:
-        out.refused = error
+        if not _handed_over(out, text):
+            out.write(text)
+            out.flush()
+    except (BrokenPipeError, KeyboardInterrupt) as error:
+        out.refused = error  # a reader that left, or that nobody waits for any longer
+
+
+#: `tools/stdio_sink.py` takes this for a capture that is ending: a reader that stopped gets 2 s and no more.
+_ENDING = {"stopping": False, "building": False, "first": 0, "presses": 0, "stops": 0, "hurried": True, "owed": ()}
+
+
+def _handed_over(out, text: str) -> bool:
+    """Whether stdout is a pipe or a terminal, which got `text` or, with no room for it now, nothing: the code is enough."""
+    try:
+        fd = out.beneath.fileno()
+        pipe = stat.S_ISFIFO(os.fstat(fd).st_mode)
+        if not pipe and not os.isatty(fd):
+            return False
+    except (AttributeError, OSError, ValueError):
+        return False
+    poll = select.poll()
+    poll.register(fd, select.POLLOUT)
+    if not poll.poll(0) or (pipe and _crowded(fd, len(text))):
+        return True
+    owner = types.SimpleNamespace(**_ENDING, stalled={}, ending=lambda: True)
+    sink = _import_tool("tools.stdio_sink").Quiet(fd, owner)
+    try:
+        sink.write(text.encode())
+    finally:
+        sink.release()
+    return True
+
+
+def _crowded(fd: int, size: int) -> bool:
+    """A pipe that holds something unread beside which `size` bytes do not fit."""
+    held = struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, bytes(4)))[0]
+    room = fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ) - held
+    return held > 0 and size + select.PIPE_BUF > room
 
 
 def _say_what_was_cut(out, err, closed) -> None:
     why = out.refused.strerror
-    print(f"bga: standard output refused a write ({why}): what is printed there is cut short.", file=sys.stderr)
-    if err.refused is not None:
-        closed(sys.stderr)  # one file with stdout, which refuses the exit flush too
+    with contextlib.suppress(OSError):
+        print(f"bga: standard output refused a write ({why}): what is printed there is cut short.", file=sys.stderr)
+    failed = err.refused or err.met
+    if failed and not isinstance(failed, BlockingIOError):
+        closed(sys.stderr)  # one file with stdout, or a reader that left: it would fail the exit flush too
 
 
 def run(argv: list, command, closed) -> int:
@@ -150,8 +195,9 @@ def run(argv: list, command, closed) -> int:
         return command()
     said: list = []
     # `doctor`'s exit code is its answer, so it survives a reader that left; the others exit 0 then (`UX-575`).
-    out = _Watched(sys.stdout, verdict=argv[:1] == ["doctor"], quiet=argv[0] in TOOL_ALIASES)
-    err = _Watched(sys.stderr, said)
+    # A closed stream is `None`, and `print` would send what is for one to the other.
+    out = _Watched(sys.stdout or io.StringIO(), verdict=argv[:1] == ["doctor"], quiet=argv[0] in TOOL_ALIASES)
+    err = _Watched(sys.stderr or io.StringIO(), said)
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             code = command()
@@ -172,7 +218,7 @@ def run(argv: list, command, closed) -> int:
         if out.refused is None:
             return code
         closed()
-        if isinstance(out.refused, BrokenPipeError):
+        if isinstance(out.refused, (BrokenPipeError, KeyboardInterrupt)):
             return code
         _say_what_was_cut(out, err, closed)
         return code or EXIT_CODES["general error"]

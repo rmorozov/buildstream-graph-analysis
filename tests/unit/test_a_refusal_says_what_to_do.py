@@ -1,6 +1,7 @@
 """UX-3702, UX-3703: an unknown command lists every command, and `--format json` never fails with an empty stdout."""
 
 import contextlib
+import io
 import json
 import os
 import pathlib
@@ -8,6 +9,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -250,6 +252,11 @@ class TestTheStreamStaysWhatItWas:
             (["snapshot", "--format", "json", "--no-such-flag"], True),
             (["snapshot", "--format", "json"], True),
             (["snapshot", "--list", "--format", "json"], True),
+            (["snapshot", "--list", "--format", "json", "extra"], True),
+            (["snapshot", "--aggregate", "--format", "json", "extra"], True),
+            (["snapshot", "--capacity", "1", "--format", "json", "extra"], True),
+            (["snapshot", "--prune", "--format", "json", "extra"], True),
+            (["snapshot", "--bundles", "d", "--format", "json", "extra"], True),
         ],
         ids=lambda value: " ".join(value) if isinstance(value, list) else "",
     )
@@ -266,6 +273,124 @@ class TestTheStreamStaysWhatItWas:
         env = {**os.environ, "PYTHONPATH": str(REPO)}
         done = subprocess.run([sys.executable, "-c", program], cwd=tmp_path, env=env, capture_output=True, timeout=60)
         assert (done.returncode, done.stdout, done.stderr) == (2, b"{}\n", b"no\n")
+
+
+SAYS_NO = ["snapshot", "--list", "--project", GONE]
+PAIR = [str(REPO / "tests/fixtures/cutoff_pair" / name) for name in ("before", "comment")]
+
+
+class TestEveryPairOfStreams:
+    """The breaker's second pass: the exit code is the command's own, and a good answer arrives, whatever either stream is."""
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _stream(kind):
+        """What a command is given as one stream; `None` is a closed one."""
+        if kind in ("closed", "/dev/full", "/dev/null"):
+            with contextlib.nullcontext() if kind == "closed" else open(kind, "wb") as there:
+                yield there
+            return
+        reader, writer = os.pipe()
+        if kind == "no reader":
+            os.close(reader)
+        else:
+            os.set_blocking(writer, False)
+            with contextlib.suppress(BlockingIOError):
+                while True:
+                    os.write(writer, b"#" * 4096)
+            os.set_blocking(writer, True)
+        yield writer
+        os.close(writer)
+        if kind != "no reader":
+            os.close(reader)
+
+    def _left(self, words, stdout, stderr, unbuffered=""):
+        def close():
+            for fd, given in ((1, stdout), (2, stderr)):
+                if given is None:
+                    os.close(fd)
+
+        words = [sys.executable, "-m", "bga.cli", *words, "--format", "json"]
+        env = {**os.environ, "PYTHONPATH": str(REPO), "PYTHONUNBUFFERED": unbuffered}
+        return subprocess.run(words, env=env, stdout=stdout, stderr=stderr, preexec_fn=close, timeout=30).returncode
+
+    @pytest.mark.parametrize("err", ["/dev/null", "closed", "/dev/full", "no reader"])
+    @pytest.mark.parametrize("out", ["/dev/null", "/dev/full", "nobody reads", "no reader"])
+    def test_a_refusal_keeps_its_code_and_waits_for_nobody(self, out, err):
+        with self._stream(out) as stdout, self._stream(err) as stderr:
+            assert [self._left(SAYS_NO, stdout, stderr, unbuffered) for unbuffered in ("", "1")] == [2, 2]
+
+    @pytest.mark.parametrize("out", ["/dev/full", "nobody reads", "no reader"])
+    def test_so_does_one_with_both_on_one_file(self, out):
+        """A native command too; there a stderr nobody reads holds it as it holds text."""
+        with self._stream(out) as both:
+            if out != "nobody reads":
+                assert self._left(SAYS_NO, both, both) == 2
+            if out == "/dev/full":
+                assert self._left(["compare", *PAIR], both, both) == 6
+
+    # Buffered, a full disk under stderr fails the interpreter's own flush at exit: 120, as for text.
+    @pytest.mark.parametrize("err, unbuffered", [("closed", ""), ("closed", "1"), ("/dev/full", "1")])
+    def test_a_good_answer_outlives_its_stderr(self, tmp_path, err, unbuffered):
+        with self._stream(err) as stderr, open(tmp_path / "answer", "wb") as answer:
+            assert self._left(["analyze", MACRO], answer, stderr, unbuffered) == 0
+        assert json.loads((tmp_path / "answer").read_bytes())["schema"] == schemas.ANALYZE
+
+    @pytest.mark.parametrize(
+        "held, size, arrives", [(0, 300, 1), (0, 300_000, 1), (9, 300, 1), (9, 70_000, 0), (65_536, 300, 0)]
+    )
+    def test_a_document_that_does_not_fit_beside_unread_bytes_is_given_up_at_once(self, held, size, arrives):
+        reader, writer = os.pipe()
+        os.write(writer, b"#" * held)
+        got = []
+
+        def read():
+            time.sleep(0.5)  # a reader that is only slow
+            while chunk := os.read(reader, 65_536):
+                got.append(chunk)
+
+        slow = threading.Thread(target=read)
+        slow.start()
+        with os.fdopen(writer, "w") as stream:
+            start = time.monotonic()
+            assert refusal._handed_over(refusal._Watched(stream), "d" * size)
+            assert arrives or time.monotonic() - start < 0.4
+        slow.join()
+        os.close(reader)
+        assert b"".join(got) == b"#" * held + b"d" * size * arrives
+
+    def test_so_is_one_for_a_terminal_that_nobody_reads(self):
+        reader, writer = os.openpty()
+        os.set_blocking(writer, False)
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                os.write(writer, b"#" * 512)
+        os.set_blocking(writer, True)
+        with os.fdopen(writer, "w") as stream:
+            start = time.monotonic()
+            assert refusal._handed_over(refusal._Watched(stream), "d" * 300) and time.monotonic() - start < 0.4
+        os.close(reader)
+
+    def test_an_interrupt_during_the_document_leaves_the_commands_own_code(self, monkeypatch, capsys):
+        def interrupted(*_):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(refusal, "_handed_over", interrupted)
+        dropped = []
+        assert refusal.run(["analyze", "--format", "json"], lambda: 2, lambda: dropped.append(1)) == 2 and dropped
+
+    def test_a_stderr_that_was_only_full_for_a_moment_is_kept(self, monkeypatch):
+        class Full(io.StringIO):
+            def write(self, _text):
+                raise BlockingIOError
+
+        err = refusal._Watched(Full())
+        monkeypatch.setattr(sys, "stderr", err)
+        dropped = []
+        out = refusal._Watched(io.StringIO())
+        out.refused = OSError(28, "No space left on device")
+        refusal._say_what_was_cut(out, err, lambda *stream: dropped.append(stream))
+        assert isinstance(err.refused, BlockingIOError) and not dropped
 
 
 def test_the_guide_names_each_code():

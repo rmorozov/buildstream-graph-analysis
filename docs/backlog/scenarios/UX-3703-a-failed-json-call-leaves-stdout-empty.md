@@ -63,6 +63,13 @@ with 600 snapshots, its stdout and stderr one pipe that nobody reads, hung on Ct
 a full terminal hung, and one during a build waited 60.5 s. The guide says a signal gets no document, and now none is printed. It also found exit 120 for 2
 on one full disk under both streams, and a document after the output of a build spelled without `--`. Its scripts give the text form's codes now.
 
+**Its second pass** found three more: with stderr closed a good `analyze` exited 1 with nothing on stdout; a refusal with a full disk under stdout and no
+reader of stderr exited 0; one on a pipe that nobody read waited, where main leaves at once. Now all pairs are measured against main `5ea9965a1`, text and JSON:
+each stream open, closed, a full disk, a pipe nobody reads, a pipe without a reader, or both one file; buffered or not; seven commands (two that answer, three
+that refuse, two stopped by Ctrl-C). In 376 of 406 cells the exit code and the wait are main's. In 24 JSON now leaves with
+the command's own code where main hangs (6) or leaves with 0, 1 or 120 for the stream's fault (18), and in 4 with 2 for a full disk under stdout. In the last 2
+stderr is a full disk and nobody reads stdout: main ends on stderr's error, JSON waits for the reader of its answer, as with a good stderr.
+
 | # | mutation | reddened |
 |---|---|---|
 | M1 | the layer stays out | `test_an_interrupt_ends_a_wait_for_a_reader_that_stopped`, 3 of 3 |
@@ -71,3 +78,7 @@ on one full disk under both streams, and a document after the output of a build 
 | M4 | the layer's watch keeps its own count | `test_a_capture_that_printed_its_answer_gets_no_second_document` |
 | M5 | stderr's refused bytes kept | `test_one_full_disk_under_both_streams_leaves_the_code` |
 | M6 | a build with no `--` not looked for; each clause of that, 4 | `test_a_build_spelled_without_a_dash_dash_keeps_its_stdout`, 5; 1 each |
+| M7 | a closed stderr is not replaced; its error ends the refusal; a reader that left it not dropped, 3 | `TestEveryPairOfStreams`, 1 to 4 each |
+| M8 | the document written past `_handed_over`; no look for room, 2; its size not compared, 3 | the same, 1 to 4 each |
+| M9 | an interrupt during the document, or a stderr full for a moment, taken for a fault, 3 | the same, 1 each |
+| M10 | a read of stored captures with a stray word taken for a build, 6 | M6's test, 1 to 5 each |

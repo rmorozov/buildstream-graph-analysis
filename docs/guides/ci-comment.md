@@ -93,7 +93,7 @@ bga compare "$BASELINE" "$CANDIDATE" --band-from-class \
 ```
 
 **Which gate to reach for.** `--fail-on-regression` asks "did the change
-make it slower" (what unchanged elements show the machine did is taken out, `UX-3424`), which a growing project fails legitimately.
+make it slower" (what unchanged elements show the machine did is taken out, `UX-3424`, and the elements the change re-keyed are judged by themselves, `UX-3425`), which a growing project fails legitimately.
 `--fail-on-efficiency-regression` asks "did it get *worse*", and
 `--fail-on-inefficient-additions` asks it of the diff alone — the one
 that stays sensitive as the project grows, since dispatch occupancy is a
@@ -211,6 +211,11 @@ a build took 12% longer, and refusing on it would make the check noise.
 # A farm of uniform runners opts in once, deliberately:
 bga compare baseline/run candidate/run --fail-on-regression --allow-cross-host
 ```
+
+The flag accepts the hosts and the low confidence that follows from them, so the gates run (`UX-3560`); a second reason for low
+confidence, such as a run's own, still fails open. If the runners turn out not to be uniform, `--fail-on-regression` takes out what
+five or more unchanged elements measured, as on one host; with fewer, a slower runner fails. `--blend` does the same for two build classes. A gate that did not
+read the pair says `refused` (exit 6) or `not applied` (exit 0) in its row, or `FAIL` where `--fail-on-low-confidence` was passed.
 
 Durations are **not** normalised across hosts. That would be a model
 dressed as a measurement, which is the `UX-129` lesson; refusal and

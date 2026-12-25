@@ -52,6 +52,7 @@ from .compare import (
     efficiency_signal_status,
     gate_passed_by_shift,
     gate_rule_line,
+    gate_stop,
     regression_gate_failed,
 )
 from .exceptions import (
@@ -1855,7 +1856,12 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
     # freedesktop-sdk capture in which all four attempted elements failed
     # scored an Efficiency Score of 1.00 at confidence 0.14, so the old
     # order would have failed open and reported green.
-    if comparison.failed_runs:
+    stop = gate_stop(
+        comparison,
+        allow_cross_host=getattr(args, 'allow_cross_host', False),
+        blend=getattr(args, 'blend', False),
+    )
+    if stop == 'failed-build':
         # UX-156: exit 6, not 4. `UX-54` made this fail closed, which was
         # right, but it borrowed "your build got slower" to say it - and
         # a build that did not finish has not been measured at all, which
@@ -1883,8 +1889,8 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
     # refusal (exit 6, the not-comparable code) rather than a regression.
     # The comparison itself still printed, with its caveat: looking is
     # fine, gating is not.
-    host_comparison = getattr(comparison, 'host_comparison', None) or {}
-    if host_comparison.get('status') == 'different' and not getattr(args, 'allow_cross_host', False):
+    if stop == 'cross-host':
+        host_comparison = comparison.host_comparison
         differing = ", ".join(host_comparison.get('differing') or []) or "host"
         print(
             f"Cross-host gate FAILED: baseline and candidate were measured on "
@@ -1905,8 +1911,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
     # spelling: the store aggregate has meant "I take the mixed claim
     # myself" by that word since UX-234, and one word for one act is
     # worth more than symmetry with the flag above.
-    class_comparison = getattr(comparison, 'build_class_comparison', None) or {}
-    if class_comparison.get('status') == 'different' and not getattr(args, 'blend', False):
+    if stop == 'build-class':
         baseline_class = (getattr(comparison, 'baseline_run_instance', None) or {}).get('build_class')
         candidate_class = (getattr(comparison, 'candidate_run_instance', None) or {}).get('build_class')
         from .buildclass import label as _class_label
@@ -1923,7 +1928,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_MISMATCHED_RUNS
 
-    if comparison.low_confidence:
+    if stop == 'low-confidence':
         # UX-40: failing open is the right default (do not block a
         # pipeline on a signal you do not trust), but a gate that
         # silently stops gating reports green while checking nothing, so
@@ -3954,7 +3959,7 @@ def _add_compare_subcommand(subparsers) -> None:
     compare_parser.add_argument(
         '--allow-cross-host',
         action='store_true',
-        help='UX-186: let the CI gates pass on runs measured on different '
+        help='UX-186: let the CI gates judge runs measured on different '
         'machines. For a farm of uniform runners, opted into once.',
     )
     compare_parser.add_argument(
@@ -3968,7 +3973,7 @@ def _add_compare_subcommand(subparsers) -> None:
     compare_parser.add_argument(
         '--blend',
         action='store_true',
-        help='UX-898/UX-903: let the CI gates pass on runs declaring '
+        help='UX-898/UX-903: let the CI gates judge runs declaring '
         'different build types or variants. The same word `bga '
         'snapshot --aggregate` already uses for taking a mixed claim '
         'yourself.',

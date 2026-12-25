@@ -141,7 +141,7 @@ BEYOND_FROZEN = {
     "test_a_make_named_for_its_argv_width_accounts_its_whole_subtree",
     "test_a_cut_argv_reports_no_bare_j",
     "test_a_reused_pid_is_another_make_and_the_residue_list_is_bounded",
-    "test_the_preflight_still_labels_a_j1_append_from_its_text",
+    "test_the_preflight_reads_a_j1_beside_an_append_from_its_text",
 }
 
 

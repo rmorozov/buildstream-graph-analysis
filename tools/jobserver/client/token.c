@@ -43,6 +43,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -75,6 +76,12 @@
 #ifndef SYS_close_range
 #define SYS_close_range 436
 #endif
+#ifndef SYS_pwritev2
+#define SYS_pwritev2 -1
+#endif
+#ifndef WRITE_NOWAIT
+#define WRITE_NOWAIT 0x8 /* RWF_NOWAIT: pipes take it from Linux 6.5 */
+#endif
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
 static const char *g_tool = "";
@@ -88,12 +95,13 @@ static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wa
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
-static ssize_t quiet_write(int fd, const void *buf, size_t n)
+static ssize_t quiet_pwrite(int fd, const void *buf, size_t n, int flags)
 {
     sigset_t before, own;
     sigemptyset(&before);
     sigpending(&before);
-    ssize_t w = write(fd, buf, n);
+    struct iovec part = {(void *)buf, n};
+    ssize_t w = flags ? syscall(SYS_pwritev2, fd, &part, 1L, -1L, -1L, flags) : write(fd, buf, n);
     int e = errno, s = w < 0 && e == EPIPE ? SIGPIPE : w < 0 && e == EFBIG ? SIGXFSZ : 0;
     if (s && !sigismember(&before, s)) {
         struct timespec zero = {0, 0};
@@ -103,6 +111,11 @@ static ssize_t quiet_write(int fd, const void *buf, size_t n)
     }
     errno = e;
     return w;
+}
+
+static ssize_t quiet_write(int fd, const void *buf, size_t n)
+{
+    return quiet_pwrite(fd, buf, n, 0);
 }
 
 static void say(const char *fmt, ...)
@@ -159,7 +172,8 @@ static void count_acquire(void)
 }
 
 /* One row framed `\n{...}\n`, one O_APPEND write: 0 when it landed through its `}` (or there is no ledger),
- * -1 when it was refused. A shorter write is a prefix no reader parses; the next row's `\n` isolates it. */
+ * -1 and errno when it was refused. A shorter write (errno 0: its cause is the next row's to name) is a prefix no
+ * reader parses; the next row's `\n` isolates it. */
 static int ledger_row(const char *kind, long tokens)
 {
     if (!g_ledger || !*g_ledger)
@@ -216,8 +230,10 @@ static int ledger_row(const char *kind, long tokens)
     } else {
         put(row, &n, "\"}\n");
     }
-    if (n >= ROW_MAX - 1)
+    if (n >= ROW_MAX - 1) {
+        errno = E2BIG;
         return -1;
+    }
     /* A link is followed (the ledger may be one), but only to a regular file: a FIFO the sandbox linked here is
      * the vault or no reader at all, and a row written into it mints tokens or blocks (UX-1528 review 3). */
     int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0666);
@@ -226,12 +242,16 @@ static int ledger_row(const char *kind, long tokens)
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
         close(fd);
+        errno = EINVAL;
         return -1;
     }
     ssize_t w = quiet_write(fd, row, n);
+    int why = w < 0 ? errno : 0;
     close(fd);
-    if (w < (ssize_t)n - 1)
+    if (w < (ssize_t)n - 1) {
+        errno = why;
         return -1;
+    }
     if (strcmp(kind, "acquire") == 0)
         count_acquire();
     return 0;
@@ -797,6 +817,44 @@ static void relay_give(struct relay *r)
     }
 }
 
+/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
+ * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
+static ssize_t write_now(const struct stat *to, const char *line, size_t n)
+{
+    mode_t kind = to->st_mode;
+    int master = S_ISCHR(kind) && to->st_rdev == makedev(5, 2); /* a pty's: a second open is another pty */
+    if (S_ISSOCK(kind))
+        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (S_ISREG(kind))
+        return quiet_write(2, line, n);
+    ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
+    if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
+        return w;
+    int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    struct pollfd err = {.fd = 2, .events = POLLOUT};
+    if (fd < 0) /* another user's terminal, as under su: asked first, and a reader drains it */
+        return S_ISCHR(kind) && poll(&err, 1, 0) == 1 && (err.revents & POLLOUT) ? quiet_write(2, line, n) : -1;
+    w = quiet_write(fd, line, n);
+    close(fd);
+    return w;
+}
+
+/* UX-1933: said once a process: with no row no token is taken, so its tool stays as wide as what it already holds. Never
+ * a stall, nor tokens: a stderr with no room is asked again at the next refusal, and one that is the vault never written. */
+static void say_refused(int why, int vault, long now)
+{
+    static int said;
+    struct stat a, b;
+    char line[1024];
+    if (said || !why || fstat(2, &a) != 0 || fstat(vault, &b) != 0 || (a.st_dev == b.st_dev && a.st_ino == b.st_ino))
+        return;
+    int n = snprintf(line, sizeof line,
+                     "bga: %s: the ledger %.200s refuses rows (errno %d: %s), so no token is taken: %ld at once until it accepts one\n",
+                     g_tool, g_ledger, why, strerror(why), now);
+    if (n > 0)
+        said = write_now(&a, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1) > 0;
+}
+
 /* One parent token: read, its `acquire` row, then a copy into the child pipe; a refused row sends it home. */
 static void relay_take(struct relay *r)
 {
@@ -811,8 +869,10 @@ static void relay_take(struct relay *r)
     g_wait_ns = mono_ns() - r->want_since;
     r->refused = ledger_row("acquire", 1) != 0;
     if (r->refused) { /* the token went home: the demand is still unmet, its wait runs on */
+        int why = errno;
         if (give_back(r->vault, &c, 1) != 0)
             say("bga: %s: 1 token could not be written back\n", g_tool);
+        say_refused(why, r->vault, r->held + 1);
         return;
     }
     r->want_since = 0;
@@ -2065,8 +2125,10 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                 r.bytes[r.held++] = c;
                 want_since = 0;
             } else { /* no row, no holder: the byte goes home and the demand waits a tick */
+                int why = errno;
                 if (give_back(r.vault, &c, 1) != 0)
                     say("bga: dtlto: 1 token could not be written back\n");
+                say_refused(why, r.vault, slots + r.held);
                 backoff = 1;
             }
             continue;

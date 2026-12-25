@@ -7142,6 +7142,33 @@ _COMPARE_HINTS = {
                 "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift` (under `always`); `null` when "
                 "something was."
             },
+            "rekeyed": {
+                "description": "The timed elements whose cache key moved, judged by themselves against `same-key` elements. "
+                "`null` where those cannot measure the machine, or none was re-keyed.",
+                "properties": {
+                    "n": {QUANTITY: "count", "description": "How many timed elements have a new cache key."},
+                    "ratio": {
+                        QUANTITY: "ratio",
+                        "description": "Their summed candidate time over what the same-key elements predict for it.",
+                    },
+                    "ratio_low": {QUANTITY: "ratio", "description": "The low end of what noise leaves that ratio."},
+                    "ratio_high": {QUANTITY: "ratio", "description": "The high end of the same range."},
+                    "beyond_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Their summed time beyond that prediction, negative where they ran faster.",
+                    },
+                    "wall_us": {
+                        QUANTITY: "duration_us",
+                        "description": "How much longer those elements made the build: the recorded schedule, its order and its delays kept, with them at the other run's time; "
+                        "0 where they held nothing up, `null` where `moved` is.",
+                    },
+                    "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},
+                    "settles": {
+                        "description": "True on one host class where `moved` is named. The verdict and the gate then take its direction "
+                        "where the same-key elements' range leaves theirs open and what they did to the build is half of what the total moved or more."
+                    },
+                },
+            },
             "same_key_ratio": {
                 QUANTITY: "ratio",
                 "description": "The median over timed elements with the same cache key in both runs; `null` under five.",

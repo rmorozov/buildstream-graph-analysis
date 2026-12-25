@@ -415,7 +415,7 @@ def test_widen_drops_the_width_and_off_leaves_it(tmp_path, helper, make44):
 def test_j1_stays_a_pin_and_a_bare_j_joins_the_parent(tmp_path, helper, make44, jargs, top):
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, jargs, jobs=8)
     assert _relayed(rows) == [] and len(vault) == len(SEED) and peak <= top, (peak, rows, stderr)
-    assert ("forced in submake" in stderr) == (jargs == ["-j1"]), stderr
+    assert "forced in submake" not in stderr, stderr  # UX-1849: a pin is handed no pool to reset
 
 
 def test_a_recursive_make_comes_back_through_the_wrapper(tmp_path, helper, make44):

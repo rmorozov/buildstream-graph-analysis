@@ -127,6 +127,11 @@ step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode repl
 A `cargo` element with `CARGO_BUILD_JOBS=1` runs one `rustc` at a time again (`UX-3362`). Where a project's own `build-root` gives every
 element one name, as in freedesktop-sdk, each sandbox's own make version decides its auth, not the first one's (`UX-3360`).
 
+Under `--jobserver`, `make -j1 'MAKEFLAGS+=-k'` runs one job again (`UX-1849`): it ran every ready job at once on make 4.3 and
+later, and `make MAKEFLAGS=-j1` stopped a make before 4.4. A `$(MAKE) -jN` below a `-j1` make now takes its jobs from the pool, not
+beside it. The prebuilt wheel's gate no longer crashes programs in a musl sandbox such as Alpine's (`UX-2045`). A build whose token
+ledger is on a full disk says why its makes run one job at a time (`UX-1933`).
+
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names
@@ -315,8 +320,13 @@ where no change rebuilds another element, `top_blast_radius` and `blast_radius_r
 `bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
 show (`UX-3415`): fewer verdicts on short builds. `--fail-on-regression` now takes the machine's part out too, where five or more
 unchanged elements measured it (`UX-3424`): a build whose change did nothing no longer exits 4 on a slower host, a regression that a
-faster host hid now does, and real changes of a few percent of the total often pass that failed before, on short elements most;
-`--discount-shift=never` gates the total alone. The worth of removing `notparallel` stops at
+faster host hid now does; `--discount-shift=never` gates the total alone. The elements with a new cache key are judged by themselves
+beside the total, in a line under the verdict and `shift_discount.rekeyed` (`UX-3425`), and settle the verdict and the gate where the unchanged
+elements leave the total's direction open and the recorded schedule shows that they made half of its movement (`UX-3601`): in simulation +25% on five elements of 35 fails the default gate in 71% of pairs, where that range
+left 32%, and a build whose change did nothing still does not. **For a pipeline that passes `--allow-cross-host` or
+`--blend`:** its gates now run, where they passed every such pair with a warning (`UX-3560`), so builds can start to exit 4 or 5. The CI comment's
+rows say `refused` or `not applied` where no gate read the pair, and two hosts are read against five or more unchanged elements before the median; its cache line counts the keys that moved, where it
+called rebuilds with an unchanged key changed ones (`UX-3600`). The worth of removing `notparallel` stops at
 the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
 --drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
 

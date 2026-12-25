@@ -611,11 +611,11 @@ def _common_rows(
     ]
 
 
-def _shortened(result: AnalysisResult, took: dict[str, int]) -> int:
+def _shortened(recorded: tuple, took: dict[str, int]) -> int:
     """How much shorter the recorded run is with its tasks at `took`: same order, and each task as late after what it waited for.
 
     What it waited for is its dependencies and a free builder; an order kept is one that a time cannot turn round (`UX-3601`)."""
-    tasks, capacities = result.recorded
+    tasks, capacities = recorded
     done, held, free = ({}, {}), (defaultdict(list), defaultdict(list)), [0, 0]
     for task in sorted(tasks, key=lambda t: (t.start_us, t.finish_us)):
         key, uses = str(task.task_key), {r.value for r in task.resources or [task.primary_resource] if r} or {'PROCESS'}
@@ -637,16 +637,17 @@ def _wall_of(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Ca
 
     Slower ones are shortened in the candidate and faster ones in the baseline, for a run that grows would need a dispatcher.
     Task by task, as an element's time is its longest one's; a task that one run did not have keeps its time."""
-    if not (getattr(baseline, 'recorded', None) and getattr(candidate, 'recorded', None)):
+    before, after = (getattr(result, 'recorded', None) for result in (baseline, candidate))
+    if not (before and after):
         return None
 
-    def times(result, uids, by):
-        return {str(t.task_key): round(t.dur_us * by) for t in result.recorded[0] if t.task_key.element_uid in uids}
+    def times(recorded, uids, by):
+        return {str(t.task_key): round(t.dur_us * by) for t in recorded[0] if t.task_key.element_uid in uids}
 
     def longer(uids: set[str], ratio: float, slower: bool) -> int:
         if slower:
-            return _shortened(candidate, times(baseline, uids, ratio))
-        return -round(_shortened(baseline, times(candidate, uids, 1 / ratio)) * ratio)
+            return _shortened(after, times(before, uids, ratio))
+        return -round(_shortened(before, times(after, uids, 1 / ratio)) * ratio)
 
     return longer
 

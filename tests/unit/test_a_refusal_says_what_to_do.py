@@ -1,10 +1,14 @@
 """UX-3702, UX-3703: an unknown command lists every command, and `--format json` never fails with an empty stdout."""
 
+import contextlib
 import json
 import os
 import pathlib
+import select
+import signal
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -173,6 +177,95 @@ class TestTheStreamStaysWhatItWas:
             done = _shell([*argv, "--format", "json"], full, unbuffered)
         assert done.returncode == code
         assert b"standard output refused a write" in done.stderr and b"Traceback" not in done.stderr
+
+    @pytest.mark.parametrize("listed, apart", [(600, False), (600, True), (0, False)])
+    def test_an_interrupt_ends_a_wait_for_a_reader_that_stopped(self, tmp_path, listed, apart):
+        """Codex on PR 550: 600 runs fill the pipe with the list; with none, stderr fills it and nothing follows it."""
+        (tmp_path / "project.conf").write_text("name: x\n")
+        for at in range(listed):
+            (tmp_path / f".bga/runs/20260101T{at // 60:04d}{at % 60:02d}Z/run").mkdir(parents=True)
+        words = ["snapshot", "--list", "--format", "json"]
+        loud = (
+            "" if listed else "import tools.bga_snapshot as s; s.why_the_project_is_not_one = lambda *_: 'x' * 99999;"
+        )
+        program = f"import sys; from bga.cli import main; {loud} sys.exit(main({words}))"
+        reader, writer = os.pipe()
+        try:
+            run = subprocess.Popen(
+                [sys.executable, "-c", program],
+                cwd=tmp_path,
+                env={**os.environ, "PYTHONPATH": str(REPO)},
+                stdout=writer,
+                stderr=subprocess.PIPE if apart else writer,
+            )
+            try:
+                poll = select.poll()
+                poll.register(writer, select.POLLOUT)
+                end = time.monotonic() + 30
+                while poll.poll(0) and time.monotonic() < end:
+                    time.sleep(0.05)
+                assert not poll.poll(0) and run.poll() is None, "the pipe never filled"
+                run.send_signal(signal.SIGINT)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    run.wait(4)  # past the second in which a further signal is dropped
+                run.send_signal(signal.SIGINT)
+                assert run.wait(5) == 130
+                assert not apart or b"(its reader stopped reading)" in run.stderr.read()
+            finally:
+                run.kill()
+                run.wait()
+        finally:
+            os.close(reader)
+            os.close(writer)
+
+    def test_a_signal_gets_no_document(self, tmp_path):
+        """The guide says so, and a write after the capture gave its signals back could hang or end in a traceback."""
+        (tmp_path / "project.conf").write_text("name: x\n")
+        loud = "import os, signal, time, tools.bga_snapshot as s; s.why_the_project_is_not_one = lambda *_: os.kill(os.getpid(), signal.SIGINT) or time.sleep(9)"
+        program = (
+            f"import sys; from bga.cli import main; {loud}; sys.exit(main(['snapshot', '--list', '--format', 'json']))"
+        )
+        env = {**os.environ, "PYTHONPATH": str(REPO)}
+        done = subprocess.run([sys.executable, "-c", program], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+        assert (done.returncode, done.stdout) == (130, b"") and b"Traceback" not in done.stderr
+
+    def test_one_full_disk_under_both_streams_leaves_the_code(self, tmp_path):
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONUNBUFFERED"}
+        words = [sys.executable, "-m", "bga.cli", "snapshot", "--list", "--project", GONE, "--format", "json"]
+        with open("/dev/full", "wb") as full:
+            done = subprocess.run(
+                words, cwd=tmp_path, env={**env, "PYTHONPATH": str(REPO)}, stdout=full, stderr=full, timeout=60
+            )
+        assert done.returncode == 2
+
+    @pytest.mark.parametrize(
+        "argv, said",
+        [
+            (["snapshot", "--format", "json", "sh", "-c", "exit 3"], False),
+            (["snapshot", "sh", "--format", "json"], False),
+            (["wrap", "sh", "--format", "json"], False),
+            (["reuse", "sh", "--format", "json"], False),
+            (["capture", "run", "sh", "--format", "json"], False),
+            (["snapshot", "--format", "json", "prune"], True),
+            (["snapshot", "--format", "json", "--no-such-flag"], True),
+            (["snapshot", "--format", "json"], True),
+            (["snapshot", "--list", "--format", "json"], True),
+        ],
+        ids=lambda value: " ".join(value) if isinstance(value, list) else "",
+    )
+    def test_a_build_spelled_without_a_dash_dash_keeps_its_stdout(self, argv, said, capsys):
+        assert refusal.asked(argv) == said and capsys.readouterr() == ("", "")
+
+    def test_a_capture_that_printed_its_answer_gets_no_second_document(self, tmp_path):
+        """The watch sees what goes through the capture's layer: here an answer, then exit 2."""
+        (tmp_path / "project.conf").write_text("name: x\n")
+        loud = "import tools.bga_snapshot as s; s.why_the_project_is_not_one = lambda *_: print('{}') or 'no'"
+        program = (
+            f"import sys; from bga.cli import main; {loud}; sys.exit(main(['snapshot', '--list', '--format', 'json']))"
+        )
+        env = {**os.environ, "PYTHONPATH": str(REPO)}
+        done = subprocess.run([sys.executable, "-c", program], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+        assert (done.returncode, done.stdout, done.stderr) == (2, b"{}\n", b"no\n")
 
 
 def test_the_guide_names_each_code():

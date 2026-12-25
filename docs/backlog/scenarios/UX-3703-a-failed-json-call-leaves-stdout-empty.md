@@ -55,3 +55,19 @@ usage error is `general_error` whichever code it leaves with, because the tools 
 
 **Codex and CI on PR 550**: with Python's default buffering, a refusal to a reader that had left exited 0. The container sets `PYTHONUNBUFFERED=1`, so
 the check had passed here. The failed write is remembered now, and the cells run both ways, usage errors included (4 failed with the old code).
+
+**Codex on PR 550, the joined head**: under JSON the watch kept a capture's signal-aware layer (`tools/stdio_sink.py`) out. `bga snapshot --list --format json`
+with 600 snapshots, its stdout and stderr one pipe that nobody reads, hung on Ctrl-C; as text it exits 130 after 2.3 s. The layer now goes under the watch.
+
+**The breaker on that fix** found the refusal after an interrupt written once the signals were given back: a second signal ended in a traceback, one Ctrl-C at
+a full terminal hung, and one during a build waited 60.5 s. The guide says a signal gets no document, and now none is printed. It also found exit 120 for 2
+on one full disk under both streams, and a document after the output of a build spelled without `--`. Its scripts give the text form's codes now.
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | the layer stays out | `test_an_interrupt_ends_a_wait_for_a_reader_that_stopped`, 3 of 3 |
+| M2 | `_quiet` does not look under the watch | the same, 1; `test_a_full_disk_is_named`, 2 |
+| M3 | a document after a signal | `test_a_signal_gets_no_document`; M1's, 1 |
+| M4 | the layer's watch keeps its own count | `test_a_capture_that_printed_its_answer_gets_no_second_document` |
+| M5 | stderr's refused bytes kept | `test_one_full_disk_under_both_streams_leaves_the_code` |
+| M6 | a build with no `--` not looked for; each clause of that, 4 | `test_a_build_spelled_without_a_dash_dash_keeps_its_stdout`, 5; 1 each |

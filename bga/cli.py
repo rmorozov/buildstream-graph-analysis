@@ -4926,8 +4926,8 @@ def _command_emitting(contract: str) -> Optional[str]:
     return None
 
 
-def _stop_writing_to_stdout() -> None:
-    """Point stdout's descriptor at /dev/null after a broken pipe.
+def _stop_writing_to_stdout(stream=None) -> None:
+    """Point stdout's (or `stream`'s) descriptor at /dev/null after a broken pipe.
 
     UX-575: catching the error is not the whole handler - every later
     write raises again, including the interpreter's own flush at exit,
@@ -4936,7 +4936,7 @@ def _stop_writing_to_stdout() -> None:
     test).
     """
     try:
-        fd = sys.stdout.fileno()
+        fd = (stream or sys.stdout).fileno()
     except (AttributeError, ValueError, OSError):
         return
     devnull = os.open(os.devnull, os.O_WRONLY)

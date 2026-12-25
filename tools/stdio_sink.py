@@ -146,12 +146,15 @@ class Quiet(io.FileIO):
 
 
 def _quiet(stream) -> Optional[Quiet]:
-    under = getattr(stream, "buffer", None)
+    under = getattr(getattr(stream, "beneath", stream), "buffer", None)
     under = getattr(under, "raw", under)
     return under if isinstance(under, Quiet) else None
 
 
 def _rebuilt(stream, owner):
+    if hasattr(stream, "around"):  # a watch on what is printed (`bga/refusal.py`) stays above
+        under = _rebuilt(stream.beneath, owner)
+        return stream if under is stream.beneath else stream.around(under)
     try:
         raw = getattr(stream.buffer, "raw", stream.buffer)
         if isinstance(raw, Quiet) or not isinstance(raw, io.FileIO):

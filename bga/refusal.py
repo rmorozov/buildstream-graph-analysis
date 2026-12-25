@@ -4,13 +4,14 @@ One place for every command: what stderr said is the reason, so the two cannot d
 """
 
 import contextlib
+import io
 import json
 import re
 import sys
 
 from . import schemas
 from .exceptions import EXIT_CODES
-from .tools_dispatch import TOOL_ALIASES
+from .tools_dispatch import TOOL_ALIASES, _import_tool
 
 #: Exit code -> the reason code, where the command names none of its own.
 CODES = {code: name.replace(" ", "_") for name, code in EXIT_CODES.items() if code}
@@ -29,11 +30,27 @@ def asked(argv: list) -> bool:
     words = list(argv)
     if "--" in words or any(_spells(word, "--output") or re.match(r"-o", word) for word in words):
         return False
-    return any(
+    wanted = any(
         (_spells(word, "--format") or re.fullmatch(r"-[A-Za-z]*f(=?json)?", word))
         and (word.endswith("json") or ("=" not in word and value == "json"))
         for word, value in zip(words, [*words[1:], ""])
     )
+    return wanted and not _runs_a_command(words)
+
+
+def _runs_a_command(argv: list) -> bool:
+    """Whether `argv` runs a build it spelled without a `--`: what follows it is that build's, and so is stdout."""
+    if argv[:1] in (["wrap"], ["reuse"]) or argv[:2] == ["capture", "run"]:
+        return True
+    if argv[:1] != ["snapshot"]:
+        return False
+    try:
+        parser = _import_tool(TOOL_ALIASES["snapshot"][0]).create_parser()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            command = parser.parse_args(argv[1:]).cmd
+    except (ImportError, SystemExit):
+        return False  # said by the command itself
+    return bool(command) and command[0] != "prune"
 
 
 def _spells(word: str, flag: str) -> bool:
@@ -45,15 +62,22 @@ def _spells(word: str, flag: str) -> bool:
 class _Watched:
     """A stream that knows whether it was written to; one whose descriptor was taken counts as written.
 
-    It has no `buffer`, so `tools/stdio_sink.py` leaves it in place instead of writing past it, and like that
-    layer it goes quiet once its disk refuses (`quiet`): `refused` holds the error. A reader that left raises, unless
+    `tools/stdio_sink.py` puts its layer under it (`around`), so what a capture prints is seen here and still waits
+    for no reader that a signal gave up on. Where that layer is not in use this goes quiet as it does once its disk refuses (`quiet`): `refused` holds the error. A reader that left raises, unless
     `verdict`. A command that has no such layer sees the error itself, in `met`, and answers it as it does in text.
     """
 
     def __init__(self, stream, said=None, verdict=False, quiet=True):
         self._verdict, self._quiet = verdict, quiet
-        self._stream, self._said, self.wrote, self.refused = stream, said, False, None
+        self.beneath, self._said, self.wrote, self.refused = stream, said, False, None
         self.met = None
+        self._head = self
+
+    def around(self, stream):
+        """The same watch over `stream`, a layer that owns this one's descriptor for a while."""
+        over = _Watched(stream, self._said, self._verdict, self._quiet)
+        over._head = self._head
+        return over
 
     def _quietly(self, act, *args):
         if self.refused is None:
@@ -69,8 +93,8 @@ class _Watched:
     def write(self, text):
         if self._said is not None:
             self._said.append(text)
-        self.wrote = self.wrote or bool(text)
-        self._quietly(self._stream.write, text)
+        self._head.wrote = self._head.wrote or bool(text)
+        self._quietly(self.beneath.write, text)
         return len(text)
 
     def keep_quiet(self):
@@ -81,14 +105,14 @@ class _Watched:
             self.write(line)
 
     def flush(self):
-        self._quietly(self._stream.flush)
+        self._quietly(self.beneath.flush)
 
     def __getattr__(self, name):
         if name in ("buffer", "detach"):
             raise AttributeError(name)
         if name == "fileno":
-            self.wrote = True
-        return getattr(self._stream, name)
+            self._head.wrote = True
+        return getattr(self.beneath, name)
 
 
 def _reason(said: str) -> str:
@@ -101,6 +125,8 @@ def _reason(said: str) -> str:
 def _print(code, out, said: list) -> None:
     # `raise SystemExit("why")` says why on stderr after this, and exits 1.
     why, number = ("".join(said), code) if isinstance(code, int) else (str(code), 1)
+    if number > 128:
+        return  # a signal ended it: the status says so, and a reader that had stopped reading would hold this write
     # A reader that left ends an answer with exit 0; a refusal keeps its own code.
     refused = "general_error" if _USAGE.search(why) else CODES.get(number, "error")
     out.keep_quiet()
@@ -109,6 +135,13 @@ def _print(code, out, said: list) -> None:
         out.flush()
     except BrokenPipeError as error:
         out.refused = error
+
+
+def _say_what_was_cut(out, err, closed) -> None:
+    why = out.refused.strerror
+    print(f"bga: standard output refused a write ({why}): what is printed there is cut short.", file=sys.stderr)
+    if err.refused is not None:
+        closed(sys.stderr)  # one file with stdout, which refuses the exit flush too
 
 
 def run(argv: list, command, closed) -> int:
@@ -141,6 +174,5 @@ def run(argv: list, command, closed) -> int:
         closed()
         if isinstance(out.refused, BrokenPipeError):
             return code
-        why = out.refused.strerror
-        print(f"bga: standard output refused a write ({why}): what is printed there is cut short.", file=sys.stderr)
+        _say_what_was_cut(out, err, closed)
         return code or EXIT_CODES["general error"]

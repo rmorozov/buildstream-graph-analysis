@@ -1,8 +1,11 @@
 """UX-1579: across host classes the total is read against the median element ratio, not against 1.0."""
 
 import json
+import pathlib
 import subprocess
 import sys
+
+import pytest
 
 HOST_A = {"schema": "host/v2", "cpu_model": "Xeon A", "cpu_count": 16, "memory_bytes": 64 << 30}
 HOST_B = {"schema": "host/v2", "cpu_model": "EPYC B", "cpu_count": 16, "memory_bytes": 64 << 30}
@@ -174,3 +177,62 @@ def test_the_same_host_explanation_is_unchanged(tmp_path):
     doc, why = _why(tmp_path, _scaled(0.88), HOST_A)
     assert doc["verdict_kind"] == "improved"
     assert "median" not in why and "6 elements present in both runs shrank" in why
+
+
+# UX-1754: the guide beside what `bga compare` prints and exits with on the pairs it names.
+GUIDES = pathlib.Path(__file__).resolve().parents[2] / "docs/guides"
+CLI = (GUIDES / "cli.md").read_text(encoding="utf-8")
+SECTION = CLI.partition("#### The verdict can differ from the total's sign\n")[2].partition("\n`--band-k K`")[0]
+WORDS = " ".join(SECTION.split())
+SAME_TOTAL = _scaled(0.88, **dict.fromkeys(UIDS[:2], round(BASE[UIDS[0]] * 1.24)))
+SLOWER_HOST = _scaled(1.15)
+
+
+def _gated(tmp_path, candidate, *flags):
+    runs = _run(tmp_path, "base", BASE, HOST_A), _run(tmp_path, "cand", candidate, HOST_B)
+    command = [sys.executable, "-m", "bga.cli", "compare", *runs, "--fail-on-regression", "--allow-cross-host", *flags]
+    return subprocess.run(command, capture_output=True, text=True)
+
+
+def test_the_example_is_what_compare_prints(tmp_path):
+    example = SECTION.partition("```text\n")[2].partition("```")[0]
+    assert example.startswith("Verdict: REGRESSED\n") and example in _gated(tmp_path, SAME_TOTAL).stdout
+    assert "four elements of six ran in 0.88 of their time and two took 1.24" in WORDS
+
+
+@pytest.mark.parametrize(
+    "candidate, flags, code, verdict",
+    [
+        (SAME_TOTAL, (), 0, "REGRESSED"),
+        (SLOWER_HOST, (), 4, "NO CHANGE BEYOND HOST SPEED"),
+        (SAME_TOTAL, ("--discount-shift=proven",), 4, "REGRESSED"),
+        (SLOWER_HOST, ("--discount-shift=proven",), 0, "NO CHANGE BEYOND HOST SPEED"),
+    ],
+)
+def test_the_gate_leaves_the_median_in_unless_the_switch_is_passed(tmp_path, candidate, flags, code, verdict):
+    out = _gated(tmp_path, candidate, *flags)
+    assert (out.returncode, f"Verdict: {verdict}\n" in out.stdout) == (code, True), out.stderr
+    for said in (
+        "does not take the median out unless `--discount-shift` is passed",
+        "With `--allow-cross-host` alone, the pair above passes the gate, and a build that is only 15% slower throughout "
+        "fails it under `no change beyond host speed`",
+        "With `--discount-shift=proven` beside it the gate follows the verdict in both",
+    ):
+        assert said in WORDS
+
+
+@pytest.mark.parametrize("kept, basis", [(4, "other-host"), (5, "same-key")])
+def test_the_median_stands_in_below_five_elements_with_their_key(kept, basis):
+    from bga import shift
+
+    rows = [
+        {"uid": uid, "presence": "both", "baseline_us": us, "candidate_us": 2 * us, "same_key": i < kept}
+        for i, (uid, us) in enumerate(BASE.items())
+    ]
+    assert shift.decide(None, rows, hosts_differ=True, settings=None, k=3)["basis"] == basis
+    assert "is the median element's (`UX-1579`), unless five or more elements kept their cache key" in WORDS
+
+
+@pytest.mark.parametrize("guide", ["ci-comment.md", "json-contracts.md"])
+def test_the_other_guides_lead_here(guide):
+    assert "cli.md#the-verdict-can-differ-from-the-totals-sign" in (GUIDES / guide).read_text(encoding="utf-8")

@@ -163,7 +163,7 @@ from .jobserver import (
     report_block,
     sandbox_children,
     sandbox_tree,
-    say_farm,
+    say_pool,
     subpool_fd,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
@@ -14119,7 +14119,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                         }
                     )
                 )
-                say_farm(report["jobserver_pool"])  # UX-3182
+                say_pool(report["jobserver_pool"])  # UX-3182, UX-3040
                 if odd := read_decision_rows(jobserver_decisions_path)[1]:  # UX-3087
                     report["unreadable"] = {**_NOTHING_UNREAD, **report.get("unreadable", {}), "decision_rows": odd}
                 # UX-842: the project's own `max-jobs`, and each sandbox's

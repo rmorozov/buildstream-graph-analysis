@@ -11,10 +11,12 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -520,9 +522,16 @@ def cg(lab_cgroup):
 def alive(pid):
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (ProcessLookupError, FileNotFoundError):  # reaped before or after the signal, or as its stat was read
         return False
-    return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def test_a_process_reaped_between_the_two_looks_is_not_alive(monkeypatch):
+    done = subprocess.Popen(["true"])
+    done.wait()
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+    assert alive(done.pid) is False
 
 
 # Two sandboxes' pid 5; box A's process execs cc1 (same start) and is charged; box B's runs free; box A's pid 5 is
@@ -652,6 +661,41 @@ class TestTheRunsCgroup:
         with pytest.raises(lab.Refused, match=r"kept live members \[4242\]"):
             driver.mark("next")
         driver.unreaped = []
+        driver.mark("next")
+
+    def _listener(self, meter):
+        short = tempfile.mkdtemp(prefix="d-")
+        assert meter.control(f"listen {short} {meter.manifest['nonce']}").startswith("ok ")
+        return short
+
+    def test_the_mark_after_a_silent_meter_drops_the_listener_it_still_holds(self, driver, monkeypatch):
+        """Codex on PR 549: one late answer refused every later run on that meter, `err live`."""
+        short = self._listener(driver.meter)
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (0.3,))
+        os.kill(driver.meter.pid, signal.SIGSTOP)
+        try:
+            assert isinstance(driver.unheard(), lab.Silent)
+            with pytest.raises(lab.Silent):
+                driver.mark("still silent")
+        finally:
+            os.kill(driver.meter.pid, signal.SIGCONT)
+            monkeypatch.setattr(lab.Meter.control, "__defaults__", (lab.CONTROL_S,))
+        driver.mark("next")
+        driver.mark("and the one after")
+        shutil.rmtree(short, ignore_errors=True)
+
+    def test_a_listener_made_by_a_meter_that_answered_late_is_dropped_before_the_next_mark(self, driver, tmp_path):
+        ended, real = [], driver.meter
+
+        def late(line):
+            real.control(line)
+            raise lab.Silent("listen: late")
+
+        box = lab.Lab.__new__(lab.Lab)
+        box.driver, box.ctl, box.end_run = driver, tempfile.gettempdir(), lambda cg, proc: ended.append((cg, proc))
+        with pytest.raises(lab.Silent):
+            box.listen(types.SimpleNamespace(control=late, manifest=real.manifest), "cg")
+        assert ended == [("cg", None)]
         driver.mark("next")
 
     def test_a_shim_whose_join_fails_is_refused_shim_join_though_the_capture_was_expected_to_exit_1(self, cg):
@@ -863,7 +907,9 @@ def judged(make, want=()):
         made = make(attempt)
         runs = made if isinstance(made, list) else [made]
         refused = {
-            r["id"]: {k: r["harness"].get(k) for k in r["refused"]} for r in runs if set(r["refused"]) - set(want)
+            r["id"]: {k: r.get("harness", {}).get(k, r.get("why")) for k in r["refused"]}
+            for r in runs
+            if set(r["refused"]) - set(want)
         }
         if not refused:
             return made
@@ -1009,6 +1055,34 @@ class TestARealRunThroughTheLab:
             and label.startswith("stalled: outlived by [")
             and label != "stalled: outlived by []"
         )
+
+    def test_a_meter_that_answers_too_late_refuses_the_run_and_the_next_one_passes(self, rig, monkeypatch):
+        """UX-3669: a silent meter ended the lab in a TimeoutError; its run is refused with the meter's state."""
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (0.5,))
+        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
+        lb = rig.make()
+        meter, held, step = self._meter(lb, rig), [], lb._step
+        left = []
+
+        def stop_it(name):
+            if name == "capture_exit" and not held:
+                os.kill(meter.pid, signal.SIGSTOP)
+                held.append(meter.pid)
+            if name == "cg_kill":
+                left.append(os.path.join(str(lb.cg), f"run-{lb.k - 1}"))
+            return step(name)
+
+        monkeypatch.setattr(lb, "_step", stop_it)
+        try:
+            run = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        finally:
+            os.kill(meter.pid, signal.SIGCONT)
+        assert (run["verdict"], run["refused"]) == ("refused", ["meter"]) and "costs" not in run
+        assert re.search(r"^mark: the meter gave no answer in 0\.5 s; .*, then state T, ", run["why"]), run["why"]
+        assert run["cache"] == "removed" and left and not os.path.exists(left[0])
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (lab.CONTROL_S,))
+        again = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")), ["C6"])
+        assert again["refused"] == []
 
     def test_the_meter_dir_says_modelled_and_the_sampler_stamps_are_not_in_lab_json(self, rig):
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "pass"]})

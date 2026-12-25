@@ -391,6 +391,9 @@ _JOBSERVER = {
     **_counts("jobserver_pool.token_seconds", ("idle_token_s", "vault_empty_s", "sampled_s")),
     "jobserver_pool.token_seconds.proxy_empty_s.{A}": "C",
     **_counts("jobserver_pool.memory", ("withheld", "psi_memory_present", "psi_memory_withdraws", "rss_withheld")),
+    **_counts("jobserver_pool.memory.narrowed", ("seconds", "before", "narrowest")),
+    "jobserver_pool.memory.narrowed.beside[].element": "A",
+    **_counts("jobserver_pool.memory.narrowed.beside[]", ("job_bytes", "seconds")),
     "jobserver_pool.broker.plan": "F",
     **_counts("jobserver_pool.broker", _BROKER),
     **_counts(

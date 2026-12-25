@@ -188,6 +188,7 @@ def _capture(argv: list[str]) -> dict:
     instead of the generic "printed nothing", so a caller that *does*
     want them (an explicit `--compare`) still gets them, once.
     """
+    from bga import schemas
     from bga.cli import main
 
     out, err = io.StringIO(), io.StringIO()
@@ -197,11 +198,13 @@ def _capture(argv: list[str]) -> dict:
         except SystemExit as exit_code:  # argparse's own exits
             code = exit_code.code
     text = out.getvalue()
-    if not text.strip():
+    document = json.loads(text) if text.strip() else None
+    # `UX-3703`: a refusal is a document too, and not the one asked for.
+    if document is None or (isinstance(document, dict) and document.get("schema") == schemas.REFUSAL):
         printed = err.getvalue().strip()
         reason = printed.splitlines()[-1].removeprefix("Error: ") if printed else None
         raise RuntimeError(reason or f"`bga {' '.join(argv)}` printed nothing (exit {code})")
-    return json.loads(text)
+    return document
 
 
 def history(run: str) -> list[str]:
@@ -641,6 +644,7 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     """
     import pathlib
 
+    from bga import next_steps
     from bga.analyzer import BuildEfficiencyAnalyzer
     from bga.edge_whatif import answer, native_report_beside
 
@@ -649,7 +653,9 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     analyzer.load(directory)
     known = [element.uid for element in getattr(analyzer.graph, "elements", ())]
     report = native_report_beside(directory, known) if edges else None
-    return answer(analyzer, analyzer.analyze(directory), list(elements), list(edges), report)
+    result = analyzer.analyze(directory)
+    document = answer(analyzer, result, list(elements), list(edges), report)
+    return next_steps.publish(document, next_steps.whatif_steps(document, run, result.run_instance))
 
 
 def blast_answer(run: str, target: str) -> dict:
@@ -661,7 +667,7 @@ def blast_answer(run: str, target: str) -> dict:
     document out, so the served answer and `bga blast --format json`
     cannot diverge.
     """
-    from bga import run_store, schemas
+    from bga import next_steps, run_store, schemas
     from bga.blast import blast
 
     project = run_store.project_root(os.path.abspath(run))
@@ -669,7 +675,10 @@ def blast_answer(run: str, target: str) -> dict:
     # and the measured half is the whole UX-168/169 pipeline. The
     # payload says `measured: false`, which is the honest answer, and
     # `bga blast` on the command line still measures by default.
-    return schemas.stamp(blast(run, target, project_dir=project, measure=False), schemas.BLAST)
+    document = blast(run, target, project_dir=project, measure=False)
+    return schemas.stamp(
+        next_steps.publish(document, next_steps.blast_steps(document, run, project or ".")), schemas.BLAST
+    )
 
 
 def has_timeline(run: str) -> bool:

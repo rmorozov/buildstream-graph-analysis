@@ -20,6 +20,7 @@ import threading
 import time
 from typing import NamedTuple, Optional
 
+from bga import needs
 from bga.plural import plural
 
 from .bst_run_wrapped import is_bst_command
@@ -233,7 +234,7 @@ class Watch:
             print(
                 f"Warning: nothing compiles: {plural(reccs, 'compile')} waited {waited:.0f} s for the cache at "
                 f"{' and '.join(self.addresses)}, or for a server behind it.\n"
-                "  -> docs/guides/shared-recc-cache.md, \"When a server is lost\"",
+                f"  -> {needs.DOCS}guides/shared-recc-cache.md, \"When a server is lost\"",
                 file=sys.stderr,
                 flush=True,
             )  # fmt: skip

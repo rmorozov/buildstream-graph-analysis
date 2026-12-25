@@ -263,6 +263,9 @@ CONTRACT_RUNS = {
     "tail/v1": None,
 }
 
+#: `UX-3703`: a contract whose only number is a code, which no unit describes and no page draws.
+CODES_ONLY = {"refusal/v1": ["exit_code"]}
+
 #: What the `neither` bag is allowed to hold outside `analyze/v6`, and
 #: why. Both entries are `UNDECLARABLE`'s own case reached by a path a
 #: comparison publishes it under - a rule object whose `observed_path`
@@ -404,9 +407,17 @@ class TestTheCensusReachesEveryContract:
         """
         from bga import schemas
 
-        assert sorted(CONTRACT_RUNS) == sorted(schemas.names()), (
+        assert sorted([*CONTRACT_RUNS, *CODES_ONLY]) == sorted(schemas.names()), (
             f"censused: {sorted(CONTRACT_RUNS)}; emitted: {sorted(schemas.names())}"
         )
+
+    @pytest.mark.parametrize("contract", CODES_ONLY)
+    def test_a_contract_left_out_holds_only_codes(self, contract):
+        from bga import schemas
+
+        properties = schemas.schema(contract)["properties"]
+        not_text = [key for key, declared in properties.items() if "string" not in declared.get("type", "string")]
+        assert not_text == CODES_ONLY[contract]
 
     @pytest.mark.parametrize("contract", sorted(CONTRACT_RUNS))
     def test_nothing_renders_from_a_guess(self, contract):

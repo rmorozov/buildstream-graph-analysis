@@ -19,6 +19,7 @@ Examples:
 """
 
 import argparse
+import difflib
 import json
 import logging
 import os
@@ -28,7 +29,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, needs, next_steps, producer, run_store, schemas
+from . import __version__, contracts, hostinfo, needs, next_steps, producer, refusal, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -79,12 +80,12 @@ from .report import (
     SWEEP_CAPACITY_MODEL_CAVEAT,
     format_compare_text,
     format_csv,
-    format_json,
     format_sweep_text,
     format_text,
 )
 from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
+from .report.json import build_document
 from .run_store import (
     StoreError,
     as_typed,
@@ -978,7 +979,10 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
         # UX-187: the caps are a *text-rendering* concern. The machine
         # format never truncates - a consumer that asked for JSON asked
         # for all of it, and there is a guard.
-        return format_json(result, section=section, by_kind=by_kind)
+        document = build_document(result, section=section, by_kind=by_kind)
+        if section == 'floors':
+            next_steps.publish(document, _floors_steps(args, result))
+        return json.dumps(document, indent=2, default=str)
     elif args.format == 'csv':
         return format_csv(result)
     text = format_text(
@@ -991,8 +995,11 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
     text = _with_builder_pool_text(text, result)
     if section != 'floors':
         return text
-    steps = next_steps.floors_steps(result.builder_pool_recommendation, args.directory, result.run_instance)
-    return next_steps.appended(text, steps)
+    return next_steps.appended(text, _floors_steps(args, result))
+
+
+def _floors_steps(args: argparse.Namespace, result) -> list:
+    return next_steps.floors_steps(result.builder_pool_recommendation, args.directory, result.run_instance)
 
 
 def _with_builder_pool_text(text: str, result) -> str:
@@ -1364,6 +1371,15 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
             entry.pop('contention_model', None)
         sweep_result.monotonicity_violations = []
 
+    knee = (sweep_result.knee_points or {}).get('PROCESS')
+    line = _sweep_builders_line(args, run_dir, analyzer, holder) if knee else ()
+    steps = next_steps.sweep_steps(
+        sweep_result.knee_points,
+        str(run_dir),
+        getattr(analyzer.run_context, 'run_identity', None) or {},
+        sweep_result.binding_constraints,
+        (memory_envelope, line),
+    )
     if args.format == 'json':
         return json.dumps(
             {
@@ -1381,6 +1397,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
                 # a measured peak RSS per element and a host memory total.
                 'memory_knee_points': sweep_result.memory_knee_points,
                 'binding_constraints': sweep_result.binding_constraints,
+                'next_steps': steps,
             },
             indent=2,
             default=str,
@@ -1393,18 +1410,8 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         memory_envelope=memory_envelope,
     )
     text = text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
-    identity = getattr(analyzer.run_context, 'run_identity', None) or {}
-    knee = (sweep_result.knee_points or {}).get('PROCESS')
-    line = _sweep_builders_line(args, run_dir, analyzer, holder) if knee else ()
     if kept := next_steps.builders_kept(knee, line):
         text = re.sub(r"(?m)^Knee point \(PROCESS\).*$", lambda found: f"{found[0]}\n  {kept}", text, count=1)
-    steps = next_steps.sweep_steps(
-        sweep_result.knee_points,
-        str(run_dir),
-        identity,
-        sweep_result.binding_constraints,
-        (memory_envelope, line),
-    )
     return next_steps.appended(text, steps)
 
 
@@ -1520,7 +1527,8 @@ def _produce_compare_output(args: argparse.Namespace):
     comparison.baseline_band_skipped_for_host = getattr(args, 'band_skipped_for_host', None)
 
     if args.format == 'json':
-        output = json.dumps(schemas.stamp(comparison.to_dict(), schemas.COMPARE), indent=2, default=str)
+        document = next_steps.publish(comparison.to_dict(), _compare_steps(args, comparison))
+        output = json.dumps(schemas.stamp(document, schemas.COMPARE), indent=2, default=str)
     elif args.format == 'ci-comment':
         # UX-115: render-only. Everything it prints was computed above;
         # the gate verdicts come from the same predicates
@@ -1532,10 +1540,13 @@ def _produce_compare_output(args: argparse.Namespace):
             native_report=_load_native_report(getattr(args, 'native_report', None)),
         )
     else:
-        report = getattr(args, 'candidate_plane2', None) or getattr(args, 'native_report', None)
-        steps = next_steps.compare_steps(comparison, args.candidate, report)
-        output = next_steps.appended(format_compare_text(comparison), steps)
+        output = next_steps.appended(format_compare_text(comparison), _compare_steps(args, comparison))
     return output, comparison
+
+
+def _compare_steps(args: argparse.Namespace, comparison) -> list:
+    report = getattr(args, 'candidate_plane2', None) or getattr(args, 'native_report', None)
+    return next_steps.compare_steps(comparison, args.candidate, report)
 
 
 def _load_native_report(path: Optional[str]) -> Optional[dict]:
@@ -1597,8 +1608,7 @@ def _print_missing_input_hint(run_dir: Path) -> None:
         print(f"  {filename}: {tool_hint}", file=sys.stderr)
     print(
         "  (or run `bga extract <project_dir> <log> <run_dir>` to produce all three "
-        "from one project + log in a single step - see "
-        "docs/spec/ingestion-pipeline.md)",
+        "from one project + log in a single step)",
         file=sys.stderr,
     )
 
@@ -1832,9 +1842,7 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
             f"build: falling back to the fixed 1% rule is exactly the "
             f"cries-wolf comparison --band-from-class exists to replace. "
             f"Capture more runs of this class, widen the window, or drop the "
-            f"flag to accept the fixed rule. "
-            f"See docs/backlog/scenarios/"
-            f"UX-0899-the-seconds-slower-gate-needs-a-band-not-a-pair.md.",
+            f"flag to accept the fixed rule.",
             file=sys.stderr,
         )
         return EXIT_CODE_BAND_UNAVAILABLE
@@ -1894,8 +1902,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         print(
             f"Build failure gate FAILED: {named}. That build did not complete, "
             "so no scheduling verdict is meaningful for it - this is a refusal "
-            "to compare, not a regression, and fails closed rather than open. "
-            "See docs/backlog/scenarios/UX-0054-a-failed-build-scores-perfectly.md.",
+            "to compare, not a regression, and fails closed rather than open.",
             file=sys.stderr,
         )
         return EXIT_CODE_MISMATCHED_RUNS
@@ -1954,8 +1961,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             print(
                 f"Confidence gate FAILED: {low_confidence_sentence(comparison)} "
                 "and --fail-on-low-confidence was requested, so "
-                "this comparison is treated as a failure rather than failing open. "
-                "See docs/backlog/scenarios/UX-0040-real-runs-systematically-fail-the-confidence-gate.md.",
+                "this comparison is treated as a failure rather than failing open.",
                 file=sys.stderr,
             )
             return EXIT_CODE_REGRESSION
@@ -1977,8 +1983,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             f"Warning: {'/'.join(requested)} not applied - "
             f"{low_confidence_sentence(comparison)}, so this comparison is not "
             "reliable enough to gate a pipeline on (failing open, exit 0). "
-            "Pass --fail-on-low-confidence to treat this as a failure instead. "
-            "See docs/backlog/scenarios/UX-0003-ci-regression-gate.md.",
+            "Pass --fail-on-low-confidence to treat this as a failure instead.",
             file=sys.stderr,
         )
         return 0
@@ -2008,8 +2013,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
                 f"the critical path (stretch {marginal['stretch']:.2f} > {limit:.2f}); "
                 f"on the path: {on_path}. Adding work is allowed; adding it "
                 f"serialized is what this gate exists to catch, and unlike the "
-                f"whole-build efficiency gate it does not weaken as the project grows. "
-                f"See docs/backlog/scenarios/UX-0079-efficiency-gate-dilutes-with-project-size.md.",
+                f"whole-build efficiency gate it does not weaken as the project grows.",
                 file=sys.stderr,
             )
             return EXIT_CODE_EFFICIENCY_REGRESSION
@@ -2046,8 +2050,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
                 f"so there is nothing to gate on. This is not a pass - it is an "
                 f"unevaluated check (`efficiency_gate_evaluated: false` in --format "
                 f"json). Pass --require-efficiency-signal to treat this as a failure "
-                f"instead. See docs/backlog/scenarios/"
-                f"UX-0087-efficiency-gates-silently-no-op-when-occupancy-is-missing.md.",
+                f"instead.",
                 file=sys.stderr,
             )
             if getattr(args, 'require_efficiency_signal', False):
@@ -2340,10 +2343,10 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         lines = _split_lines(args, analyzer, document, native_report)
     if not args.element and not args.drop_edge and args.split is None:
         lines += _whatif_examples(args.run, analyzer.graph, result)
+    steps = next_steps.whatif_steps(document, run_dir, result.run_instance)
     if args.format == 'json':
-        output = json.dumps(document, indent=2, default=str)
+        output = json.dumps(next_steps.publish(document, steps), indent=2, default=str)
     else:
-        steps = next_steps.whatif_steps(document, run_dir, result.run_instance)
         output = next_steps.appended("\n".join(lines), steps)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
@@ -2621,14 +2624,14 @@ def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
 def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
     from bga.blast import unresolved
 
+    steps = []
+    if priced:
+        run_dir, project, durations = priced
+        steps = next_steps.blast_steps(answer, run_dir, project, args.project, durations)
     if args.format == 'json':
-        output = format_blast_json(answer)
+        output = format_blast_json(next_steps.publish(answer, steps))
     else:
-        output = format_blast_text(answer)
-        if priced:
-            run_dir, project, durations = priced
-            steps = next_steps.blast_steps(answer, run_dir, project, args.project, durations)
-            output = next_steps.appended(output, steps)
+        output = next_steps.appended(format_blast_text(answer), steps)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")
@@ -2685,7 +2688,7 @@ def _refuse_without_plane2(args: argparse.Namespace) -> int:
         f"or point this at a snapshot captured with Plane 2 (`bga correlate @last`)."
     )
     if args.format == 'json':
-        print(json.dumps({"refused": "no_plane2_report", "reason": reason}, indent=2))
+        print(json.dumps(refusal.document("no_plane2_report", reason, EXIT_INGESTION), indent=2))
     print(f"Error: {reason}", file=sys.stderr)
     return 2
 
@@ -2774,11 +2777,6 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             dependencies=getattr(getattr(analyzer, 'graph', None), 'dependencies', None),
         )
         _warn_unjoined(args.native_report, joined)
-        if args.format == 'json':
-            # UX-215: stamped, so the document says what it is - the
-            # same treatment the other four outputs have had since
-            # UX-190, and what makes `bga view` able to serve it.
-            return json.dumps(schemas.stamp(joined, schemas.CORRELATE), indent=2)
         from bga.graph.edg import compute_element_durations
 
         durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', None) or [])
@@ -2789,6 +2787,11 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             getattr(analyzer, 'graph', None),
             getattr(analyzer, 'replay_scheduler', None),
         )
+        if args.format == 'json':
+            # UX-215: stamped, so the document says what it is - the
+            # same treatment the other four outputs have had since
+            # UX-190, and what makes `bga view` able to serve it.
+            return json.dumps(schemas.stamp(next_steps.publish(joined, steps), schemas.CORRELATE), indent=2)
         priced = any(step['id'] == next_steps.PRICE_THE_RESTRUCTURING for step in steps)
         edges = joined['restructuring'][0]['edges'] if priced else []
         return next_steps.appended(format_correlation({**joined, 'priced_edges': edges}), steps)
@@ -3354,15 +3357,31 @@ def _command_completer(prefix, parsed_args, **_kwargs):
     that omitted half the tool would be worse than none.
     """
     try:
-        from .tools_dispatch import TOOL_ALIASES
-
-        names = set(TOOL_ALIASES)
-        for action in create_parser()._actions:
-            if getattr(action, "choices", None) and hasattr(action.choices, "keys"):
-                names |= set(action.choices)
-        return sorted(name for name in names if name.startswith(prefix))
+        return [name for name in _command_names(create_parser()) if name.startswith(prefix)]
     except Exception:
         return []
+
+
+def _command_names(parser) -> list[str]:
+    from .tools_dispatch import TOOL_ALIASES
+
+    names = set(TOOL_ALIASES)
+    for action in parser._actions:
+        if getattr(action, "choices", None) and hasattr(action.choices, "keys"):
+            names |= set(action.choices)
+    return sorted(names)
+
+
+def _refuse_unknown_command(parser, argv: list) -> None:
+    """UX-3702: argparse's own refusal lists the native subparsers alone, so `snapshot` was missing from it."""
+    if not argv or argv[0].startswith("-") or argv[0] in (names := _command_names(parser)):
+        return
+    names = [name for name in names if name not in needs.RENAMED]
+    near = [f"`bga {name}`" for name in difflib.get_close_matches(argv[0], names, n=2)]
+    meant = f" Did you mean {' or '.join(near)}?" if near else ""
+    parser.error(
+        f"no command {argv[0]!r}.{meant}\nCommands: {', '.join(names)}\n`bga --help` says what each one answers and needs."
+    )
 
 
 def _add_analyze_subcommand(subparsers) -> None:
@@ -3517,7 +3536,7 @@ def _add_correlate_subcommand(subparsers) -> None:
         description='Join this run\'s whole-project analysis with a native (Plane 2) trace report '
         'of the same build, on element UID. Answers what neither plane can alone: '
         'whether the elements dominating the critical path are genuinely compute-bound '
-        'or just badly parallelized (docs/backlog/scenarios/UX-51 - not spec-mandated).',
+        'or just badly parallelized.',
     )
     # `directory` (Plane 1) comes from _add_common_arguments; only the
     # Plane 2 artifact is specific to this command.
@@ -3909,8 +3928,8 @@ def _add_cache_trend_subcommand(subparsers) -> None:
         description='Read a chronological series of run directories and report the '
         'cache reading of each - hit ratio, transfer seconds, churn '
         'against its predecessor - plus a finding when the newest run '
-        'leaves the band its trailing window describes '
-        '(docs/backlog/scenarios/UX-0103 - not spec-mandated). In CI the '
+        'leaves the band its trailing window describes. '
+        'In CI the '
         'series comes from `bga baseline`. The noise model is the one '
         '`bga compare --baseline-run` uses; there is deliberately not a '
         'second one.',
@@ -3945,7 +3964,7 @@ def _add_compare_subcommand(subparsers) -> None:
         help='Compare two runs and report a verdict.',
         description='Compare a baseline run against a candidate run: signed deltas in certified floors, '
         'efficiency score, and attribution, plus an improved/regressed/no-significant-change '
-        'verdict gated on confidence and graph comparability (docs/backlog/scenarios/UX-01 - not spec-mandated).',
+        'verdict gated on confidence and graph comparability.',
     )
     compare_parser.add_argument(
         'baseline', type=str, help='The run before: `@prev`, a run or snapshot folder, or a bundle file.'
@@ -4233,8 +4252,8 @@ def create_parser() -> argparse.ArgumentParser:
 
     parser.epilog = (
         f"{format_tool_help(listed)}\n"
-        "A name in tools/ is a program of its own: `python3 -m <module>`. Each command's --help opens with\n"
-        "what it needs; docs/guides/cli.md has the whole table, examples and workflows."
+        f"What each needs opens its --help; tools/ names also run alone (`python3 -m MODULE`). Guide, with examples:\n"
+        f"{needs.DOCS}guides/cli.md"
     )
 
     # UX-191: after every subparser exists, so the walk sees all of them.
@@ -4295,6 +4314,8 @@ _SCHEMA_BY_COMMAND = {
     # new exception; three emitters were added without being enrolled,
     # which is why the guard over this table is structural now rather
     # than a second list somebody has to remember.
+    # UX-3703: no command of its own; any of them may print it.
+    "refusal": schemas.REFUSAL,
     "whatif": schemas.WHATIF,
     "variant-cost": schemas.JUNCTION_COST,
     "junction-cost": schemas.JUNCTION_COST,
@@ -4814,7 +4835,7 @@ def _asks_capture_run_help(argv: list) -> bool:
 
 def capture_run_epilog() -> str:
     """The lines `bga capture run --help` appends after the tracer's own."""
-    lines = ["\nbga's own flags, resolved before the tracer parses (docs/guides/cli.md):"]
+    lines = ["\nbga's own flags, resolved before the tracer parses:"]
     lines += [f'  {flag} {text}' for flag, text in CAPTURE_RUN_BGA_FLAGS.items()]
     return '\n'.join(lines)
 
@@ -4905,8 +4926,8 @@ def _command_emitting(contract: str) -> Optional[str]:
     return None
 
 
-def _stop_writing_to_stdout() -> None:
-    """Point stdout's descriptor at /dev/null after a broken pipe.
+def _stop_writing_to_stdout(stream=None) -> None:
+    """Point stdout's (or `stream`'s) descriptor at /dev/null after a broken pipe.
 
     UX-575: catching the error is not the whole handler - every later
     write raises again, including the interpreter's own flush at exit,
@@ -4915,7 +4936,7 @@ def _stop_writing_to_stdout() -> None:
     test).
     """
     try:
-        fd = sys.stdout.fileno()
+        fd = (stream or sys.stdout).fileno()
     except (AttributeError, ValueError, OSError):
         return
     devnull = os.open(os.devnull, os.O_WRONLY)
@@ -4935,7 +4956,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     """
     try:
         try:
-            code = _run(argv)
+            asked = sys.argv[1:] if argv is None else argv
+            code = refusal.run(asked, lambda: _run(argv), _stop_writing_to_stdout)
         finally:
             # In the `finally` because argparse's own SystemExit (--help,
             # --version) leaves by the same door and owes the same flush.
@@ -5008,15 +5030,16 @@ def _run(argv: Optional[list[str]] = None) -> int:
         return tool_exit
 
     parser = create_parser()
+    _refuse_unknown_command(parser, raw_argv)
     args = parser.parse_args(argv)
 
     if args.command is None:
         parser.print_help()
         return 0
 
-    refusal = _resolve_run_aliases(args)
-    if refusal is not None:
-        print(f"Error: {refusal}", file=sys.stderr)
+    refused = _resolve_run_aliases(args)
+    if refused is not None:
+        print(f"Error: {refused}", file=sys.stderr)
         return 2
 
     return args.func(args)

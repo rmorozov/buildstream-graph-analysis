@@ -592,7 +592,7 @@ def _check_project_refs_strict(project_dir: str):
             f"--strict requires ref-storage: project.refs in {project_dir}/project.conf "
             f"(found: {ref_storage!r}) - a project using the default inline ref-storage "
             "has no single file this mechanism can hash/compare, so --strict cannot "
-            "provide a real guarantee for it. See docs/backlog/tasks/P4-13-strict-mode-project-refs-consistency.md."
+            "provide a real guarantee for it."
         )
 
     project_refs_path = Path(project_dir) / "project.refs"

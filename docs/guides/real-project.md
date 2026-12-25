@@ -307,7 +307,7 @@ x86_64 and aarch64) the wheel is tagged `manylinux_2_17` and `musllinux_1_1`
 and its hook loads in either sandbox. Built on a newer glibc, its headers
 set the floor, and the musl tag is dropped when the hook names a symbol musl
 lacks (`__isoc23_strtol` from glibc 2.38's headers). A capture preloads it as
-`LD_PRELOAD="hook.so libdl.so.2"`: glibc before 2.34 keeps `dlsym` there, and
+`LD_PRELOAD="hook.so libdl.so.2"`, with the jobserver's gate after the hook where there is one (`UX-2045`): glibc before 2.34 keeps `dlsym` there, and
 musl reads the name as its own libc, so it must come after the hook.
 
 `--single-branch` because this repository doubles as the capture archive

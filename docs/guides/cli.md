@@ -99,6 +99,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga cache-trend` | two or more finished captures, oldest first |
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
+| `bga snapshot --capacity N,RATE` | three or more finished captures from one class of host |
 | **with no capture (no build)** | |
 | `bga doctor` | nothing, or a project to check too; it says what can be done here |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |
@@ -108,7 +109,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
 | `bga gen-synthetic` | nothing; it writes made-up captures to learn on |
 | **take a capture (runs your build)** | |
-| `bga snapshot` | a project and `bst`; --list, --aggregate and --prune run no build |
+| `bga snapshot` | a project and `bst`; --list, --aggregate, --capacity and --prune run no build |
 | `bga capture` | a project, `bst` and bubblewrap; it runs a build |
 | `bga reuse` | a project, `bst` and bubblewrap; it runs the build you give it, and takes no capture |
 | **one step at a time (the pieces `snapshot` runs, and format converters)** | |
@@ -1899,6 +1900,10 @@ bga correlate RUN_DIRECTORY NATIVE_REPORT.json --format json
 
 Joins this run's whole-project analysis (Plane 1) with a native trace report of the *same build* (Plane 2, from `tools/bst_native_build_tracer.py run`) on **element UID** — the only contract between the planes.
 
+On a run captured without Plane 2 it exits `2`; with `--format json` stdout is then a `refusal/v1` whose `refused` is
+`no_plane2_report`. On a capture that recorded no opened files it says that never-read dependencies were not measured,
+and the command that records them (`UX-3701`; `reads_unmeasured` in JSON).
+
 It answers what neither plane can alone. Plane 1 knows an element dominates the critical path; Plane 2 knows what happened inside it; only the join says what to do:
 
 ```text
@@ -2126,7 +2131,7 @@ Plane 2 trace to Chrome Trace JSON (`tools.native_trace_to_chrome_trace`); every
 
 ## `bga cache-logs`
 
-Plane 3: mine BuildStream's own element logs (`tools.bst_cache_logs`); every flag is in `bga cache-logs --help`. Beyond the prose [above](#what-each-flag-does-in-full):
+What past builds rebuilt, how often and at what cost, from BuildStream's own logs, Plane 3 (`tools.bst_cache_logs`); every flag is in `bga cache-logs --help`. Beyond the prose [above](#what-each-flag-does-in-full):
 
 - `--project NAME` — only this project's logs.
 - `bga cache-logs PROJECT_DIR` reads every junction's log tree too (`UX-1325`), resolving each junction's project name from its local checkout's `project.conf`, recursively; element names carry the junction prefix. A junction whose name it cannot resolve is named in one line, with `--project` as the way to add it.
@@ -2506,8 +2511,9 @@ bga analyze @last --diagnostics --format json | \
 
 ## The `Next:` block (`UX-2900`)
 
-The text output of these commands ends in up to a few commands to run next; `--format json` carries none. A step the
-tool cannot spell exactly is left out, so a command may end in no block at all.
+The text output of these commands ends in up to a few commands to run next; `--format json` carries the same list as
+`next_steps`, each step with its `reason` and its `argv` (`UX-2906`). A step the tool cannot spell exactly is left out,
+so a command may end in no block at all, and `next_steps` is then `[]`.
 
 | command | steps |
 |---|---|
@@ -2564,6 +2570,9 @@ share of the chain, and — separately — what fixing it would actually recover
 graph is a much smaller number than its share suggests.
 
 ## Exit Codes
+
+With `--format json` a command that exits non-zero without a document of its own prints a `refusal/v1` one on stdout:
+[`refused`, `reason` and `exit_code`](json-contracts.md#refusalv1) (`UX-3703`). stderr says the same as in text.
 
 Every code below is `bga/exceptions.py`'s `EXIT_CODES`; the two are compared
 by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.

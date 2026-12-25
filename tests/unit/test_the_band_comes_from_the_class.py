@@ -221,6 +221,11 @@ class TestTheBandIsTheCandidatesOwnClass:
 
         assert code == EXIT_BAND_UNAVAILABLE, output
         assert "Band gate REFUSED: 5 runs" in output and "and 0 left" in output and "Verdict" not in output
+        # `UX-3703`: under `--format json` the same refusal is a document, with the code unchanged.
+        code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression", "--format", "json")
+        said = json.loads(output[output.index("{\n") :])
+        assert (said["refused"], said["exit_code"], code) == ("band_unavailable", *[EXIT_BAND_UNAVAILABLE] * 2), said
+        assert "Band gate REFUSED: 5 runs" in said["reason"]
         listed = [f"--baseline-run={run}" for run in sorted(project.glob(".bga/runs/2026090*/run"))]
         code, output = _compare(baseline, candidate, *listed, *extra)
         assert code == EXIT_OK and "baseline 0 runs usable, 3 required" in output

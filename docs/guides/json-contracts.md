@@ -11,7 +11,7 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Thirty-three ids, and what writes each:
+contracts. Thirty-four ids, and what writes each:
 
 | document | written by |
 |---|---|
@@ -29,6 +29,7 @@ contracts. Thirty-three ids, and what writes each:
 | `store-aggregate/v1` | `bga snapshot --aggregate --format json` — the store as a distribution, per host class (`UX-234`) |
 | `capacity-model/v1` | `bga snapshot --capacity N,RATE --format json` — a builder count and an arrival rate as a queue: utilization, the wait before a build starts and the number waiting, per host class, each figure carrying the assumptions its own arithmetic used (`UX-613`) |
 | `sweep/v1` | `bga sweep --format json` — what more capacity would buy, the knee past which it buys little, and where the model contradicted itself (`UX-339`) |
+| `refusal/v1` | any command with `--format json` that has no answer to print — `refused`, a code to branch on; `reason`, what stderr says; `exit_code` (`UX-3703`) |
 | `tail/v1` | `bga snapshot`, at `tail.json` beside each snapshot — what the tool itself cost after the build: each phase's wall and peak RSS, and the build's own wall (`UX-1078`) |
 | `host/v2` | `bga.hostinfo`, inside every `run-context.json` — which machine measured this run, and what makes two runs comparable |
 | `sources/v1` | `bga extract`, at `sources.json` in a run directory — every element's sources, and how each one is keyed |
@@ -55,7 +56,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fourteen
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fifteen
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -185,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **836 keys** today, and
+its own nine buckets are not. The surface is **839 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -240,7 +241,7 @@ can look one up.
 | `element_duration_distribution` | How this run's element durations are spread — the answer to "is 40s slow *here*?". Nearest-rank percentiles. |
 | `blast_radius_distribution` | How many elements sit downstream of each, across this graph. "753 downstream" is p99.9 in 1,202 elements and unremarkable in 40,000. |
 | `fan_in_distribution` | Its mirror: how many elements each *pulls in*, across this graph. "8 upstream" is unremarkable in a 40,000-element run and p99 in a graph of forty. |
-| `element_join_coverage` | How far the two-plane join reaches: `joined_elements`, each plane's count, and the elements only one plane saw. |
+| `element_join_coverage` | How far the two-plane join reaches: `joined_elements`, each plane's count, and the elements only one plane saw. `joined_elements` is `0` where the Plane 2 report shares no element with the run, and none of the report is then used (`UX-1999`). |
 | `attribution_hints` | One sentence per wait category saying what reduces it — the advice that belongs with `attribution`, not a second copy of it. |
 | `latent_heavies` | Heavy elements not on the path today. They cost nothing now and become the constraint once what is above them is fixed. |
 | `task_durations_us` | `UX-1194`: each task's own duration, start to finish, keyed by task uid like `wall_clock_share_us` beside it - a duration, where the share is the window that task alone held. |
@@ -284,7 +285,7 @@ can look one up.
 | `risk_score`, `is_foundation` | A row of `elements.blast_radius`, beside `downstream_count` and `weighted_duration_us` above: `risk_score` is downstream work weighted by duration, a ranking comparable within a run and not across; `is_foundation` (shared with the `fan_in` row above) is whether the project declared this element foundation — excluded from the ranking on that declaration, not a kind guess. |
 | `probability`, `slack_us` | A row of `elements.criticality_probability`: how often this element lands on the critical path under the run's own perturbation — 1.0 is always — and how long it could have been delayed before it would, zero meaning it is already on the chain. |
 | `median_us`, `p75_us`, `p95_us`, `coefficient_of_variation`, `high_variability` | A row of `elements.duration_variability`, beside `mean_us`, `samples` and `host_class`: how steady this element's duration is across the store's earlier runs on the same host class — the middle of the series, the slow side at three runs in four and at the slow end, the spread over the mean (Part 29), and whether that spread crosses the threshold the ranking warning applies at. |
-| `assessed_dependencies`, `dependency_read_share` | A row of `element_join`: how many of this element's dependencies Plane 2 could judge — the ones it saw opened plus the ones it saw nothing from — and how many of those were read. What `unused_dependencies` is a list *of*. A dependency with no observed opens at all is uncovered and in neither, so the share is absent rather than 1.0; so is one whose opened paths the log cuts short, or could (`UX-1611`), and it has no `unused_dependencies`. Where a process of the element ended without saying what it opened, as a killed one does, the dependencies nobody was seen to open are in neither (`UX-3292`), so its share reads 1.0 over the ones that were read. |
+| `assessed_dependencies`, `dependency_read_share` | A row of `element_join`: how many of this element's dependencies Plane 2 could judge — the ones it saw opened plus the ones it saw nothing from — and how many of those were read. What `unused_dependencies` is a list *of*. A dependency with no observed opens at all is uncovered and in neither, so the share is absent rather than 1.0; so is one whose opened paths the log cuts short, or could (`UX-1611`), and it has no `unused_dependencies`. Where a process of the element ended without saying what it opened, as a killed one does, the dependencies nobody was seen to open are in neither (`UX-3292`), so its share reads 1.0 over the ones that were read. An element that may own a sandbox nothing names has no `unused_dependencies` either (`UX-3430`). |
 | `phase`, `elapsed_us` | A row of `pipeline_overhead`: the named stage of the run, and the wall-clock it spanned. |
 | `finding_id` | In a `headline.top_actions` row, the finding the action's reasoning is in — so the headline's advice can be read back to the evidence that chose it. |
 | `top_question` | `UX-2848`: in `headline`, one build edge worth more than every `top_actions` row, as a question for the recipe's author with its `predecessor` and `removed_us`; absent when none is. |
@@ -362,6 +363,7 @@ can look one up.
 | `note` | What the join is and what it refuses: the key it joined on, why an element may appear in one plane only, and that the two timelines are not merged. |
 | `attribution_unreliable` | The producer's own note, when it says its element names are fiction. Set, the join is refused rather than rendered (`UX-56`). |
 | `attribution_partial` | The same note when the names are real but do not cover every process. The join is rendered with its coverage stated (`UX-66`). |
+| `reads_unmeasured` | Why no element names a dependency it never reads: which files were opened was not recorded, or not compared for want of the project. `null` when it was (`UX-3701`). |
 | `granularity` | Elements paying more sandbox tax than they spend building. |
 | `cached_shape` | The cached-build verdict (`UX-684`): the share of `--cache-logs`'s recorded changes whose element's weighted blast is at or under the graph's own median, and which elements dominate the expected cost. Each dominant element carries `height`/`weight_us` and an `advice` naming which one leads its own dominant peers - "split the tall chain" when height leads, "isolate the heavy element" when weight leads or the two tie (`advice` is never absent). The `sentence` states height and weight as two figures every time, and adds that the named element is "also the tallest" when it leads both. Absent, not a hedged verdict, without a change history or below `MIN_CO_REBUILDS` recorded changes. |
 | `process_count_distribution` | How many processes each element ran, across this capture. Heavy-tailed: one element with 40,000 processes is the finding. |
@@ -1001,6 +1003,21 @@ record, because the action is already a reference to that finding.
 *Why the candidate looks like this* block, so a reviewer asking "why do
 you say that" gets the answer in the comment rather than in another
 command's output.
+
+### `refusal/v1`
+
+What stdout holds when a command asked for `--format json` exits non-zero and has printed no document (`UX-3703`):
+
+| key | what it is |
+|---|---|
+| `refused` | A code to branch on. `general_error` for a usage error, whatever its exit code (1, or 2 from a capture tool such as `snapshot`). Otherwise the exit code's name: `general_error` (1: a wrong path, an unknown command), `ingestion_failure` (2), `analysis_failure` (3), `regression` (4), `efficiency_regression` (5), `mismatched_runs` (6), `signal_unavailable` (7), `band_unavailable` (8). Or a sharper one: `no_plane2_report`, from `bga correlate` on a run captured without Plane 2. |
+| `reason` | What stderr says, without the usage lines and the warnings above it. Its end is cut, with ` ...`, where the document would pass 4096 bytes. |
+| `exit_code` | The code the command leaves with. |
+
+A refusal that is itself an answer stays in the command's own document (`whatif`'s `refusals`, `store-aggregate/v1`'s
+`refusal`), and a gate that fails prints its `compare/v2`. Nothing is added with `-o`, where stdout is not the document,
+with a build command, whose stdout it is (`wrap`, `reuse` and `capture run` have no `--format`, and print none), when a
+signal ends the command, or when stdout has no room for it because nobody reads it: then the exit code alone says it.
 
 ### The two-plane join, published (`UX-215`)
 

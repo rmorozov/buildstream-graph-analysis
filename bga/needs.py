@@ -5,6 +5,9 @@
 
 from typing import Optional
 
+#: Where the documents are read: the installed package holds none.
+DOCS = "https://github.com/rmorozov/buildstream-graph-analysis/blob/main/docs/"
+
 #: What "a finished capture" may be, said once; `run_store.resolve` is what makes it true.
 CAPTURE = "one finished capture: @last, a snapshot or run folder, or a bundle file"
 
@@ -49,7 +52,7 @@ NEEDS: dict[str, tuple[str, str]] = {
     "cache-logs": (BEFORE, "the logs BuildStream kept of past builds on this machine"),
     "jobserver": (BEFORE, "nothing; it checks the shell or sandbox it runs in"),
     "gen-synthetic": (BEFORE, "nothing; it writes made-up captures to learn on"),
-    "snapshot": (TAKE, "a project and `bst`; --list, --aggregate and --prune run no build"),
+    "snapshot": (TAKE, "a project and `bst`; --list, --aggregate, --capacity and --prune run no build"),
     "capture": (TAKE, "a project, `bst` and bubblewrap; it runs a build"),
     "reuse": (TAKE, "a project, `bst` and bubblewrap; it runs the build you give it, and takes no capture"),
     "wrap": (PIECES, "a project and `bst`; it runs the command you give it"),
@@ -61,6 +64,15 @@ NEEDS: dict[str, tuple[str, str]] = {
     "native-to-chrome": (PIECES, "a raw Plane 2 log, or a finished capture"),
     "checkout-cost": (PIECES, "the log of a `bst` checkout"),
     "release-notes": (MAINTAIN, "this repository's own checkout"),
+}
+
+#: Switches that make a command answer another group's question: name -> (group, help, need).
+SWITCHES: dict[str, tuple[str, str, str]] = {
+    "snapshot --capacity N,RATE": (
+        COMPARE,
+        "How long do builds wait for N machines at RATE builds a day?",
+        "three or more finished captures from one class of host",
+    ),
 }
 
 #: Subcommands that need less than their command does.
@@ -82,13 +94,14 @@ def line(command: str, sub: Optional[str] = None) -> str:
 
 
 def listing(described: dict[str, str]) -> str:
-    """The commands in `described` (name -> what to print), each group under its heading."""
+    """The commands in `described` (name -> what to print), each group under its heading, its switches last."""
     width = max(map(len, described), default=0)
     lines = []
     for group, heading in GROUPS.items():
         names = [name for name, (g, _need) in NEEDS.items() if g == group and name in described]
         if names:
             lines += [heading, *(f"  {name:<{width}}  {described[name]}" for name in names)]
+            lines += [f"  {name}  {said}" for name, (g, said, _need) in SWITCHES.items() if g == group]
     return "\n".join(lines)
 
 
@@ -98,4 +111,5 @@ def table() -> str:
     for group, heading in GROUPS.items():
         rows.append(f"| **{heading.rstrip(':')}** | |")
         rows += [f"| `bga {name}` | {need} |" for name, (g, need) in NEEDS.items() if g == group]
+        rows += [f"| `bga {name}` | {need} |" for name, (g, _said, need) in SWITCHES.items() if g == group]
     return "\n".join(rows)

@@ -78,11 +78,13 @@ def totals(document: dict) -> tuple:
 def of(comparison) -> tuple:
     """`totals` of a `ComparisonResult`, and the difference between them."""
     block = getattr(comparison, 'reused', None) or {}
-    pair = {'baseline': comparison.baseline_metrics, 'candidate': comparison.candidate_metrics, 'reused': block}
+    baseline = comparison.baseline_metrics.get('total_duration_us')
     delta = block.get('read_delta_us')
     if delta is None:
         delta = (getattr(comparison, 'deltas', None) or {}).get('total_duration_us')
-    return (*totals(pair), delta)
+    if delta is None:
+        return baseline, (getattr(comparison, 'candidate_metrics', None) or {}).get('total_duration_us'), None
+    return baseline, None if baseline is None else baseline + delta, delta
 
 
 def line(block: Optional[dict], measured_us: Optional[float]) -> Optional[str]:

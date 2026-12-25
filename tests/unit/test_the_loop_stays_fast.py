@@ -246,7 +246,8 @@ class TestTheSelectorStillSelects:
     # `UX-3410` and `UX-3411` add two naming `bga.cli`: max 292 over 1292.
     # `UX-1999`, `UX-2193` and `UX-2907` add three naming `bga.cli`: max 295 over 1300.
     # `UX-3425` and `UX-3560` add two that compare two runs: p90 86, max 297 over 1307.
-    CEILING = {"median": 48, "p90": 86, "max": 297}
+    # `UX-3621` adds one that compares two runs: median 49, p90 87, max 298 over 1311.
+    CEILING = {"median": 49, "p90": 87, "max": 298}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

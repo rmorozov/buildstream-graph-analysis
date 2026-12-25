@@ -1,6 +1,6 @@
 # UX-2193: blast and whatif exit 0 on an element they refuse
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 10, finding 3 (2026-12-15) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 10, finding 3 (2026-12-15) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_refused_element_exits_nonzero.py`
 

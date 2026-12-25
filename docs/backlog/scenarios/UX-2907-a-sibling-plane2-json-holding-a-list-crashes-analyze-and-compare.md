@@ -1,6 +1,6 @@
 # UX-2907: a sibling plane2.json holding a JSON list crashes `analyze` and `compare`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2900 | **Found by:** round 265's verifier, 2026-12-23 | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2900 | **Found by:** round 265's verifier, 2026-12-23 | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_report_that_is_no_object_is_said_not_crashed_on.py`
 

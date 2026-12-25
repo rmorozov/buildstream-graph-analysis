@@ -1,6 +1,6 @@
 # UX-2630: a write-heavy element is told it waits, when its `buildbox-fuse` is computing for it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2440 | **Found by:** UX-2440's design readings, 2026-12-22 | **Serves:** R1, R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2440 | **Found by:** UX-2440's design readings, 2026-12-22 | **Serves:** R1, R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_a_write_heavy_element_is_not_called_waiting.py`
 

@@ -190,7 +190,7 @@ class TestTheIntegrationIsInert:
             text=True,
             cwd=os.getcwd(),
         )
-        assert len(result.stdout.splitlines()) <= 46  # UX-3312's "Needs:" line is the 46th
+        assert len(result.stdout.splitlines()) <= 47  # UX-3705's `json-brief` is the 47th
 
     def test_the_command_still_runs_without_the_shell_hook(self):
         result = subprocess.run(

@@ -85,7 +85,7 @@ from .report import (
 )
 from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
-from .report.json import build_document
+from .report.json import BRIEF, build_document
 from .run_store import (
     StoreError,
     as_typed,
@@ -983,7 +983,9 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
         if section == 'floors':
             next_steps.publish(document, _floors_steps(args, result))
         return json.dumps(document, indent=2, default=str)
-    elif args.format == 'csv':
+    if args.format == 'json-brief':
+        return json.dumps(build_document(result, section=BRIEF), indent=2, default=str)
+    if args.format == 'csv':
         return format_csv(result)
     text = format_text(
         result,
@@ -1546,7 +1548,10 @@ def _produce_compare_output(args: argparse.Namespace):
 
 def _compare_steps(args: argparse.Namespace, comparison) -> list:
     report = getattr(args, 'candidate_plane2', None) or getattr(args, 'native_report', None)
-    return next_steps.compare_steps(comparison, args.candidate, report)
+    if comparison.mismatches and not getattr(args, 'allow_mismatch', False):
+        return []  # refused below, with its own block
+    steps = next_steps.compare_steps(comparison, args.candidate, report)
+    return steps + next_steps.cutoff_steps(comparison.sides, args.baseline, args.candidate)
 
 
 def _load_native_report(path: Optional[str]) -> Optional[dict]:
@@ -2124,6 +2129,25 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
     return 0
 
 
+def _say_the_pair_does_not_compare(args: argparse.Namespace, comparison) -> None:
+    checks = ", ".join(m['check'] for m in comparison.mismatches)
+    print(
+        f"Refusing to compare these runs ({checks}):",
+        file=sys.stderr,
+    )
+    for mismatch in comparison.mismatches:
+        print(f"  - {mismatch['message']}", file=sys.stderr)
+        if mismatch.get('next'):
+            print(f"    Next: {mismatch['next']}", file=sys.stderr)
+    print(
+        "Pass --allow-mismatch to compare anyway (the comparison is then printed with the warning above).",
+        file=sys.stderr,
+    )
+    # UX-3706: a full build and the rebuild after an edit do not compare, and are the pair `cutoff` reads.
+    steps = next_steps.cutoff_steps(comparison.sides, args.baseline, args.candidate)
+    sys.stderr.writelines(f"{line}\n" for line in next_steps.render(steps))
+
+
 def _execute_compare_and_write(args: argparse.Namespace) -> int:
     """Directory validation, logging setup, output writing, and
     exception-to-exit-code mapping for `bga compare` - a separate
@@ -2169,19 +2193,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
         # correct and meaningless, and printing them beside a refusal
         # would leave a reader to decide which to believe.
         if comparison.mismatches and not getattr(args, 'allow_mismatch', False):
-            checks = ", ".join(m['check'] for m in comparison.mismatches)
-            print(
-                f"Refusing to compare these runs ({checks}):",
-                file=sys.stderr,
-            )
-            for mismatch in comparison.mismatches:
-                print(f"  - {mismatch['message']}", file=sys.stderr)
-                if mismatch.get('next'):
-                    print(f"    Next: {mismatch['next']}", file=sys.stderr)
-            print(
-                "Pass --allow-mismatch to compare anyway (the comparison is then printed with the warning above).",
-                file=sys.stderr,
-            )
+            _say_the_pair_does_not_compare(args, comparison)
             return EXIT_CODE_MISMATCHED_RUNS
 
         if _band_lost_to_reuse(args, comparison):
@@ -3126,6 +3138,7 @@ def _add_common_arguments(
     include_replay: bool = False,
     include_diagnostics: bool = False,
     include_cold: bool = False,
+    include_brief: bool = False,
 ) -> None:
     """
     Add the argument set shared by every subcommand (directory, format,
@@ -3164,9 +3177,11 @@ def _add_common_arguments(
         '-f',
         '--format',
         type=str,
-        choices=['text', 'json', 'csv'],
+        choices=['text', 'json', *(['json-brief'] if include_brief else []), 'csv'],
         default='text',
-        help='Output format: text (human-readable), json (machine-readable), csv (attribution data). Default: text.',
+        help='Output format: text (human-readable), json (machine-readable),'
+        + (' json-brief (its conclusions),' if include_brief else '')
+        + ' csv (attribution data). Default: text.',
     )
 
     subparser.add_argument('-o', '--output', type=str, help='Write output to PATH instead of stdout.')
@@ -3392,7 +3407,9 @@ def _add_analyze_subcommand(subparsers) -> None:
         help='Full analysis report.',
         description='Analyze a directory containing BuildStream run artifacts (run-context/v9, graph/v9, trace/v9) and report every section.',
     )
-    _add_common_arguments(analyze_parser, include_replay=True, include_diagnostics=True, include_cold=True)
+    _add_common_arguments(
+        analyze_parser, include_replay=True, include_diagnostics=True, include_cold=True, include_brief=True
+    )
     analyze_parser.set_defaults(func=cmd_analyze)
 
 
@@ -4252,10 +4269,16 @@ def create_parser() -> argparse.ArgumentParser:
 
     parser.epilog = (
         f"{format_tool_help(listed)}\n"
-        f"What each needs opens its --help; tools/ names also run alone (`python3 -m MODULE`). Guide, with examples:\n"
+        f"What each needs opens its --help; --schema prints its JSON's shape; tools/ names also run alone "
+        f"(`python3 -m MODULE`). Guide, with examples:\n"
         f"{needs.DOCS}guides/cli.md"
     )
 
+    for name, subparser in subparsers.choices.items():
+        if name in _SCHEMA_BY_COMMAND:
+            for action in subparser._actions:
+                if '--format' in action.option_strings:
+                    action.help = f"{action.help} `--schema` alone prints its shape."
     # UX-191: after every subparser exists, so the walk sees all of them.
     _attach_run_completers(parser)
     return parser

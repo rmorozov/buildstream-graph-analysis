@@ -324,5 +324,26 @@ class TestTheSchemasThemselves:
         assert list(stamped)[0] == "schema"
 
 
+@needs_jsonschema
+@pytest.mark.parametrize("run", ["golden/mixed_task_kinds", "macro_micro/run"])
+def test_the_short_document_is_the_long_ones_own_values(run, capsys):
+    """`UX-3705`: `json-brief` leaves out and changes nothing, and stays `analyze/v7`."""
+    from bga import cli
+
+    said, where = [], os.path.join(os.path.dirname(__file__), "..", "fixtures", run)
+    for form in ("json", "json-brief"):
+        assert cli.main(["analyze", where, "--format", form]) == 0
+        said.append(json.loads(capsys.readouterr().out))
+    whole, brief = said
+    jsonschema.validate(brief, schemas.schema(schemas.ANALYZE))
+    header = {"schema", "run_id", "total_duration_us", "section", "run_instance", "producer"}
+    assert set(brief) - header == {"headline", "findings", "floors", "next_steps", "confidence", "violations"}
+    assert brief.pop("section") == "brief"
+    for finding in whole["findings"]:
+        for page_only in ("copy_text", "trace_query", "trace_queries"):
+            finding.pop(page_only, None)
+    assert brief == {key: whole[key] for key in brief}
+
+
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-v"]))

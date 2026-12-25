@@ -1674,7 +1674,7 @@ key:
 
 | output | schema | printed by |
 |---|---|---|
-| `bga analyze --format json` (and every section subcommand) | `analyze/v7` | `bga analyze --schema` |
+| `bga analyze --format json` (`json-brief`, and every section subcommand) | `analyze/v7` | `bga analyze --schema` |
 | `bga compare --format json` | `compare/v2` | `bga compare --schema` |
 | `bga blast --format json` | `blast/v2` | `bga blast --schema` |
 | `bga correlate --format json` | `correlate/v2` | `bga correlate --schema` |

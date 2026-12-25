@@ -598,7 +598,8 @@ Closing that gap is the goal, and splitting is only one way:
 
 `bga` supplies the evidence: how often keys change (`bga churn`), what it
 costs, how much a rebuild that changed nothing could have saved
-(`bga cutoff`), and which change to make first (`bga moves`). [`graph-narrowing.md`](graph-narrowing.md) has the full study.
+(`bga cutoff`), and which change to make first (`bga moves`). [`graph-narrowing.md`](graph-narrowing.md) has the full study,
+and [`early-cutoff.md`](early-cutoff.md) says how to collect the unchanged ones.
 
 **Not doing.** Writing recipes, plugins or changes to BuildStream itself.
 Those belong to the graph's owner.

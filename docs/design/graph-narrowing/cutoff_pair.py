@@ -5,6 +5,7 @@
 
 Each arm writes REF into FILE's `ref:` line and rebuilds, from source, every element of the targets' closure
 that the arms key differently. An arm with an earlier arm's REF is that build again: it shows what never repeats.
+`--cutoff` builds every arm with early_cutoff_run.py in front of the sandbox and records what it answered.
 OUT gets one run directory per arm for `bga cutoff`, and `differences.json`: per element, the files that moved.
 """
 
@@ -12,10 +13,12 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -108,6 +111,32 @@ def differ(old, new):
     return {"files": len(x), "changed": files}
 
 
+def install_cutoff(out):
+    """Put early_cutoff_run.py first on PATH as `buildbox-run`, under this interpreter, which has BuildStream."""
+    folder = out / "bin"
+    folder.mkdir(exist_ok=True)
+    source = Path(__file__).with_name("early_cutoff_run.py").read_text()
+    (folder / "buildbox-run").write_text(source.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
+    (folder / "buildbox-run").chmod(0o755)
+    os.environ["EARLY_CUTOFF_SIZES"] = "1"
+    os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+
+def answers(since):
+    """`{element: [[hit, ran or holds, seconds or MB], ...]}`, from the build logs written after `since`."""
+    logs = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "buildstream" / "logs"
+    found = {}
+    for path in sorted(logs.glob("*/*/*-build.*.log")):
+        if path.stat().st_mtime >= since:
+            rows = re.findall(
+                r"^early-cutoff: (hit|ran|holds) (?:\w+ in )?([\d.]+|\{.*\})(?:s| MB)$",
+                path.read_text(errors="replace"),
+                re.M,
+            )
+            found[path.parent.name] = [[what, json.loads(value)] for what, value in rows]
+    return found
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("project", type=Path)
@@ -117,6 +146,7 @@ def main():
     ask.add_argument("--arm", action="append", required=True)
     ask.add_argument("--stragglers", type=int, default=8)
     ask.add_argument("--no-pull", action="store_true")
+    ask.add_argument("--cutoff", action="store_true")
     ask.add_argument("--builders", default="4")
     ask.add_argument("--max-jobs", default="4")
     asked = ask.parse_args()
@@ -142,6 +172,8 @@ def main():
     if len(beyond) > asked.stragglers:
         raise SystemExit("too many: the capture would build the base from source")
 
+    if asked.cutoff:
+        install_cutoff(out)
     trees = {}
     for name, ref in arms:
         print(f"::group::arm {name}: {ref}", flush=True)
@@ -155,9 +187,13 @@ def main():
         build = ["bst", "--no-interactive", "--builders", asked.builders, "--max-jobs", asked.max_jobs, "build"]
         build += ["--ignore-project-artifact-remotes", "--ignore-project-source-remotes", *targets]
         log = str(arm / "build.log")
+        began = time.time()
         failed = subprocess.run(
             [sys.executable, "-m", "tools.bst_run_wrapped", str(project), log, "--", *build]
         ).returncode
+        if asked.cutoff:
+            (arm / "answers.json").write_text(json.dumps(answers(began), indent=1))
+            print(f"arm {name}: {time.time() - began:.0f} s", flush=True)
         extract = [
             sys.executable,
             "-m",

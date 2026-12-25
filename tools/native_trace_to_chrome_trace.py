@@ -72,8 +72,7 @@ HELP = """Chrome Trace Event JSON for Plane 2, standalone or combined with Plane
 the process lanes sit under the element that produced them.
 
 Open the result with Perfetto (https://ui.perfetto.dev) or
-chrome://tracing. Design record: this module's own docstring, and
-docs/spec/ingestion-pipeline.md.
+chrome://tracing.
 """
 import argparse
 import json

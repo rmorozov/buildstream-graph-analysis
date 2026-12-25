@@ -28,6 +28,17 @@ A command not starting with `bst` (a wrapper script) runs with a `bst` shim
 first on its PATH, which records its first `bst build` the same way (UX-1322).
 """
 
+HELP = """Run a command and write its output to a log, each line stamped with the time.
+
+BuildStream's own log times each task from that task's start; these stamps are
+one clock for the whole build, which `bga extract --format wrapped` needs.
+
+  bga wrap PROJECT_DIR build.log -- bst build TARGET
+
+A command that is a script gets a `bst` shim first on its PATH, so its first
+`bst build` is recorded the same way.
+"""
+
 import argparse
 import contextlib
 import errno
@@ -1666,7 +1677,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
 
 @capture_owner.owned
 def main(argv: Optional[list] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("project_dir", help="Path to the BuildStream project directory (cwd for the command).")
     parser.add_argument("output_log", help="Path to write the wrapped-format log to.")
     parser.add_argument(

@@ -105,6 +105,10 @@ def test_a_bundle_is_read_as_the_folder_it_was_packed_from(captures, elsewhere):
     documents = [
         json.loads(_run(["whatif", captures[f]["P"], "--element", "core.bst", "-f", "json"])[1]) for f in FORMS
     ]
+    # A step names the capture as it was typed (`UX-2906`).
+    for form, document in zip(FORMS, documents):
+        [step] = document.pop("next_steps")
+        assert step["argv"] == ["bga", "blast", "core.bst", captures["run" if form == "folder" else form]["P"]]
     assert documents[0] == documents[1] == documents[2]
 
 

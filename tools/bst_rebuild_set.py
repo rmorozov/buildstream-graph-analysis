@@ -51,9 +51,6 @@ element only when its own artifact is missing, so a cached dependent never
 asks for its dependencies at all. A key covers the build dependencies and
 their runtime closure, so a rebuild reaches an element along any path whose
 last edge is a build edge.
-
-Why this exists, and the captures it produced: this module's own
-docstring, and docs/audits/round-11.md.
 """
 import argparse
 import json

@@ -60,7 +60,8 @@ A BuildStream log records one START/SUCCESS pair per element, so a
 `bst` command with an LD_PRELOAD hook and a PATH-shadowed `bwrap` shim and
 reports the per-process picture: who ran, for how long, at what concurrency.
 
-Full background: docs/backlog/scenarios/UX-0011-native-build-system-profiler-tool.md
+Full background:
+https://github.com/rmorozov/buildstream-graph-analysis/blob/main/docs/guides/real-project.md
 """
 import argparse
 import array

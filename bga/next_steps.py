@@ -39,6 +39,12 @@ def appended(text: str, steps: list) -> str:
     return "\n".join([text, "", *block]) if block else text
 
 
+def publish(document: dict, steps: list) -> dict:
+    """`UX-2906`: `document` with the steps its text ends in; `[]` where the text prints no `Next:`."""
+    document['next_steps'] = steps
+    return document
+
+
 def _store(run_dir: str) -> tuple[str, bool]:
     """`_store_paths` with the project absolute, or `''` outside a store."""
     project, in_store = _store_paths(run_dir)

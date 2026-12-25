@@ -334,6 +334,7 @@ renderers are built against, so nothing here is a second copy to drift.
 | `junction-cost/v1` | N variant builds against one junctioned invocation (`UX-904`): the elements shared by cache key, the pipeline paid N times against once, the union floor and a lower bound on one invocation - a projection whose figures cite their assumptions, junction staging among them, unmeasured | `bga variant-cost --format json` |
 | `cutoff/v1` | two builds of one project (`UX-1807`): per re-keyed element whether its output moved, what re-keyed it, whether an ideal early cutoff would have skipped it, and the build time saved, each skipped element counted once | `bga cutoff --format json` |
 | `sweep/v1` | what more capacity would buy: one makespan per capacity tried, the knee past which it buys little, and where the replay model contradicted itself (`UX-339`) | `bga sweep --format json` |
+| `refusal/v1` | why a command asked for JSON printed no document of its own (`UX-3703`): `refused`, a code to branch on, `reason`, what stderr says, and `exit_code` | `bga refusal --schema` |
 | `tail/v1` | what bga itself cost after the build (`UX-1078`): one row per phase with its wall, peak RSS and `stage` (`before` or `after` the build; only `after` rows sum into the tail) and, on the `Plane 2 report` row, its named `parts` (`UX-1438`), and the build's own wall; rewritten after every phase, `complete: false` when interrupted. No total is stored - `store/v1` rows carry the sum as `bga_tail_us` beside `build_wall_us` | at `tail.json` beside a snapshot |
 | `host/v2` | the machine a capture was taken on; written into every run context and read by the cross-host refusal | inside `run-context.json` |
 | `sources/v1` | every element's source resources and how each is keyed - the on-disk shape `bga blast` reads | inside `sources.json` |
@@ -437,6 +438,20 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-25 (after `UX-3709`), covering two changes to this
+document, the second this entry itself. The two branches that added
+`bga reuse` and `refusal/v1` met; the table and the list hold both. No
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**34 emitted ids**.
+
+Updated 2026-12-25 (after `UX-3703`), covering two changes to this
+document, the second this entry itself. The contract table gains `refusal/v1`,
+what a command asked for JSON prints when it cannot answer. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**34 emitted ids**.
 
 Updated 2026-12-25 (after `UX-3620`), covering two changes to this
 document, the second this entry itself. The list of `tools/` programs

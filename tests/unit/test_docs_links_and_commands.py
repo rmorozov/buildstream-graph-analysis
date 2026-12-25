@@ -140,7 +140,10 @@ def test_the_navigational_documents_exist(required):
 
 def _names_passed(tree, helper):
     """Every literal a call of `helper` names its finding by; one that hands on its own first parameter is read at its
-    callers, and any other form is an error, so an id the table needs is never skipped (`UX-1753`)."""
+    callers, and any other form is an error, so no call is skipped (`UX-1753`)."""
+    named = sum(isinstance(node, ast.Name) and node.id == helper for node in ast.walk(tree))
+    called = sum(isinstance(node, ast.Call) and getattr(node.func, "id", None) == helper for node in ast.walk(tree))
+    assert named == called, f"{helper} is handed on under another name: its ids are out of sight"
     ids = set()
     inside = {
         id(call): function
@@ -185,6 +188,8 @@ def test_an_id_a_helper_hands_on_is_read_at_its_callers():
     assert _names_passed(tree, "_finding") == {"a-b", "c-d"}
     with pytest.raises(AssertionError, match="line 1"):
         _names_passed(ast.parse("_finding('a' + tail, 1)"), "_finding")
+    with pytest.raises(AssertionError, match="another name"):
+        _names_passed(ast.parse("make = _finding\nmake('a', 1)"), "_finding")
 
 
 def test_every_finding_id_appears_in_the_published_table():
@@ -199,6 +204,10 @@ def test_every_finding_id_appears_in_the_published_table():
     """
     published = (REPO / "docs/guides/cli.md").read_text(encoding="utf-8")
     missing = sorted(i for i in _declared_finding_ids() if f"| `{i}` |" not in published)
+    # correlate's own table repeats some of these ids, so analyze's are looked for in analyze's.
+    table = published.split("all defined in `bga/findings.py`", 1)[1].split("`bga correlate --format json`", 1)[0]
+    analyze = _names_passed(ast.parse((REPO / "bga/findings.py").read_text(encoding="utf-8")), "_finding")
+    missing += sorted(i for i in analyze if f"\n| `{i}` |" not in table)
     assert missing == [], f"finding id(s) declared in code but absent from the table in docs/guides/cli.md: {missing}"
 
 

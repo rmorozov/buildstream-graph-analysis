@@ -45,15 +45,16 @@ def test_the_section_states_the_quantile_and_the_seconds():
     assert f"it needs {needed} of it" in section and f"under {needed} alone" in section
 
 
-def test_a_core_left_idle_is_not_starved_time_and_a_core_taken_is():
-    """The section's rule, run: the same slow 20 s, with the other three cores idle or taken."""
-    assert "an element that leaves cores idle is slow by itself" in re.sub(r"\s+", " ", _section())
-    assert _starved((1.0, 3.0, 4.0))["starved_wall_s"] == 0
-    taken = _starved((1.0, 0.0, 4.0))
-    assert (taken["starved_wall_s"], round(taken["starved_lost_s"], 6)) == (20.0, round(20 * (1 - 1 / 3), 6))
-    assert (tracer.STARVED_TAKEN_FLOOR, tracer.STARVED_TAKEN_SHARE) == (0.5, 0.5), (
-        "restate `half a core`, `half of the gap`"
-    )
+def test_starved_time_is_what_other_work_used_whatever_else_stood_idle():
+    """The section's rule and its worked figure, run: slow alone, slow beside other work, and beside work on a big host."""
+    section = re.sub(r"\s+", " ", _section())
+    assert "at least half a core and at least half of the gap, whether or not more cores stood idle" in section
+    assert (tracer.STARVED_TAKEN_FLOOR, tracer.STARVED_TAKEN_SHARE) == (0.5, 0.5)
+    assert _starved((1.5, 2.5, 4.0))["starved_wall_s"] == 0, "nothing else ran"
+    for host in (4.0, 64.0):
+        taken = _starved((1.5, host - 3.0, host))
+        assert (taken["starved_wall_s"], taken["starved_lost_s"]) == (20.0, 10.0), host
+    assert "20 s at half speed cost 10 s" in section
 
 
 def test_the_two_plane2_keys_beside_it_are_named():

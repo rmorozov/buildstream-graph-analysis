@@ -1,6 +1,6 @@
 # UX-1755: `json-contracts.md` defines `starved` by the free-core rate, and `UX-1571` takes the reference where no sibling element ran and publishes `starved.reference`
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 46, 2026-12-05 | **Serves:** a reader of `plane2.json`'s per-element `starved` block | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 46, 2026-12-05 | **Serves:** a reader of `plane2.json`'s per-element `starved` block | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_contract_defines_starved_as_it_is_measured.py`
 
@@ -52,8 +52,8 @@ $ python3 -m pytest -q tests/unit/test_the_contract_defines_starved_as_it_is_mea
 4 passed
 ```
 
-The old clause was wrong on a second point: a slow window counts only when other work held the cores it lacked. The guard runs that rule on
-the same slow 20 s, with the other cores idle (0 s starved) and taken (20 s).
+The old clause was wrong on a second point: a slow window counts only when other work used the cores. The guard runs that rule on
+the same slow 20 s: alone (0 s starved), beside other work on 4 cores (20 s, 10 s lost), and the same on 64 cores.
 
 **Mutations**
 
@@ -61,9 +61,12 @@ the same slow 20 s, with the other cores idle (0 s starved) and taken (20 s).
 |---|---|
 | `STARVED_REFERENCE_KIND` renamed; the clause's `sibling_free` sentence reverted | 1 failed each |
 | the quantile 0.75 to 0.9; 30 s to 35 s | 1 failed each |
-| idle cores counted as starved time | 1 failed |
+| any slow window counted; a host with idle cores exempt | 1 failed each |
 | `compile_cost_by_subtree` unnamed | 1 failed |
 
 The reverted sentence passed at first: `sibling_free` stood in a second sentence. The guard now reads the sentence.
+
+**Verifier: HOLD, answered.** The first text exempted an element that left cores idle, and the code does not. It also named the siblings as having had the cores, where the code
+compares times only. The section moved below the two paragraphs it had cut off.
 
 **Deviation from the Required Fix:** the measuring code is in `tools/bst_native_build_tracer.py` and not `bga/plane2.py`, as the row had it.

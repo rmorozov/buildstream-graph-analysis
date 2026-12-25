@@ -1,6 +1,6 @@
 # UX-2655: no guide says the pool holds or narrows for memory, or what `--bst-patch` changes in that
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 55, 2026-12-22 | **Serves:** an operator running `--jobserver auto` on a host or a capped agent the build can fill | **Topic:** docs | **Area:** tools/jobserver | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 55, 2026-12-22 | **Serves:** an operator running `--jobserver auto` on a host or a capped agent the build can fill | **Topic:** docs | **Area:** tools/jobserver | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_guide_says_how_the_pool_reacts_to_memory.py`
 
@@ -56,7 +56,7 @@ The gate's behaviour; `UX-2667`.
 ```text
 $ git grep -c "rss_over" -- docs/guides/jobserver.md      main: no match    now: 2
 $ python3 -m pytest -q tests/unit/test_the_guide_says_how_the_pool_reacts_to_memory.py
-4 passed
+12 passed
 ```
 
 The section also says what the row did not ask for: `--jobserver-pool fixed` watches no memory, and the pool goes by the jobs it has seen, so
@@ -70,6 +70,13 @@ several that outgrow them at once can still be killed.
 | a fifth cause in `MEMORY_CAUSES` | 1 failed |
 | the pressure bound 10 to 20; a check every 0.5 s | 1 failed each |
 | `cli.md`'s memory clause removed | 1 failed |
+| the controller given no memory gate | 3 failed |
+| a verdict given on an unsettled job; the 4 GiB slot cap off | 1 failed each |
+| "It narrows" to "It never narrows" | 1 failed |
+
+**Verifier: HOLD, answered.** The first text was true for stock without `--plan` only. With `--plan` the pool measures no running job; stock does not narrow
+while a job is larger than any finished one; the patched pool counts a slot at 4 GiB at most. Each is now said, and the guard runs eight of the section's
+sentences through `PoolController.tick`.
 
 **Deviation from the Required Fix:** none. No build was run for this row: the behaviour is `UX-2610`'s and `UX-2660`..`UX-2670`'s, read from
 `controller.py` and `memory.py`.

@@ -116,31 +116,36 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
 
 ## When memory is short
 
-The pool narrows itself when memory runs short. Four times a second it compares what the running jobs hold with
-what is free, and moves by at most one token. Free is what the host has available, or what is left under the tightest cgroup limit
-above the capture if that is less.
+Without `--plan`, the pool narrows itself when memory runs short. Four times a second it compares what the running jobs hold
+with what is free, and moves by at most one token. Free is what the host has available, or what is left under the tightest
+cgroup limit above the capture if that is less.
 
-- **It stops widening** while one more job, taken at the largest size seen, would not fit. It keeps one job's worth free besides.
+- **It stops widening** while one more job of the largest size seen would not fit, with one job's worth kept free besides.
 - **It narrows** when the jobs already allowed do not fit, or when the kernel reports memory pressure (`some avg10` of
   `/proc/pressure/memory` above 10). It takes back a token nobody holds.
-- **It widens again** once cores are idle and another job fits.
+- **It waits before it judges.** While a running job is larger than any that finished in its element, its full size is not known.
+  The pool then stays as wide as it is, and only pressure narrows it.
+- **It widens again** when another job fits and the build has a use for it.
 
-A narrower pool starts fewer new jobs; it never stops a running one. It goes by the jobs it has seen, so several jobs that
-grow far past those at the same time can still end in an out-of-memory kill. For a build you know has such jobs, set the
-width by hand: `bga analyze --plane2` prints the number after one full build ([below](#buildstreams-builders-through-the-patch)).
+A narrower pool starts fewer new jobs; it never stops a running one. So the first wave of large jobs, or several that outgrow
+all before them at once, can still end in an out-of-memory kill. For a build you know has such jobs, set the width by hand: after
+one full build `bga analyze --plane2` prints the number, if not all its jobs fit ([below](#buildstreams-builders-through-the-patch)).
 
-`--bst-patch jobserver` changes two things. When every token is held, stock can only wait for one to be left unread; the patched pool
-asks for the next one that `bst` or a make gives back. And while memory is the limit, a freed token
-starts the next ready element in place of widening one that is building ([why](#how-many-builders-under-the-patch)).
+`--bst-patch jobserver` does this differently in three ways:
+
+- When every token is held, stock waits for one to be left unread. The patched pool asks for the next one that `bst` or a make gives back.
+- It counts a slot at 4 GiB at most (`--jobserver-slot-memory`), with room for one job of the largest size seen. So one huge job that has ended
+  does not keep the pool narrow, and jobs above that size are a risk.
+- While memory is the limit, a freed token starts the next ready element in place of widening one that is building
+  ([why](#how-many-builders-under-the-patch)).
 
 To see whether memory held your build back, count the reasons in the report, `jobserver_pool.decisions.by_cause`. The pool
-writes one row per check, so a count of 40 is about 10 seconds. These four are memory; every other cause is about CPU or the
-pool itself:
+writes one row per check, so a count of 40 is about 10 seconds. These four are the memory ones:
 
 | cause | action | what the pool did |
 |---|---|---|
 | `rss_over` | `hold` | wanted to widen; one more job would not fit |
-| `rss_unsettled` | `hold` | wanted to widen; a running job is already larger than any that finished in its element, so its size is not known yet |
+| `rss_unsettled` | `hold` | wanted to widen; a running job's full size is not known yet |
 | `rss_over_width` | `withdraw`, `withdraw_held` | the jobs already allowed do not fit: took a token back; `withdraw_held`, only with the patch: asked for one |
 | `memory_psi` | `withdraw`, `withdraw_held` | the kernel reported pressure: took a token back; `withdraw_held`: every token was held |
 
@@ -148,9 +153,9 @@ pool itself:
 jq '.jobserver_pool.decisions.by_cause' REPORT.json
 ```
 
-Two modes differ. With `--jobserver-pool fixed` nothing watches memory. With `--plan` the sizes come from the planned run and not
-from the running jobs ([`cli.md`](cli.md)). The exact sums are in
-[the protocol page](../design/jobserver-protocol.md#the-memory-gates-sums).
+**With `--plan`** the pool does not measure the running jobs, and of the four only `memory_psi` appears. An element gets no token that its planned
+peak leaves no room for; the report counts those in `jobserver_pool.memory.withheld` ([`cli.md`](cli.md)). **With `--jobserver-pool fixed`** the pool never
+changes its width, for memory or anything else. The exact sums are in [the protocol page](../design/jobserver-protocol.md#the-memory-gates-sums).
 
 ## What not to do
 
@@ -313,7 +318,7 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 
 The wrapper finds the `-jN` among make's own arguments and in a `MAKEFLAGS=` or `+=` word there. It leaves to make a width in
 a `GNUMAKEFLAGS=` word, and one make must work out itself (`MAKEFLAGS=-j$(N)`). Make then opens a pool of its own, which the
-gate feeds from ours like one a Makefile sets (below).
+gate feeds from ours as it does for one a Makefile sets; where the gate cannot load, that pool is reported (both below).
 
 Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
 --bga-jsgate-probe` answered by `jsgate.so` itself) is handed its own argv instead, `-jN` and every MAKEFLAGS

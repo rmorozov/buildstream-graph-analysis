@@ -1,6 +1,6 @@
 # UX-1753: `cli.md`'s findings table says its set is test-enforced, and the guard sees 8 of the 43 ids the code emits; `upstream-exposure` is one of three missing
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 46, 2026-12-05 | **Serves:** a reader looking up a finding id in `cli.md` | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 46, 2026-12-05 | **Serves:** a reader looking up a finding id in `cli.md` | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_docs_links_and_commands.py`
 
@@ -60,6 +60,10 @@ is an error and not a skip. An id must now have a table row: a mention in a sent
 | mutation | red |
 |---|---|
 | `upstream-exposure`'s row deleted; `jobs-starved`'s row deleted (a handed-on id) | 1 failed each |
-| an id renamed in `findings.py` | 1 failed |
+| an id renamed in `findings.py`; `_finding` called under another name | 1 failed each |
+| analyze's `serial-stretch` row deleted, correlate's kept | 1 failed |
+
+**Verifier: HOLD, answered.** `pruning-edge`'s row had the edge backwards: the dependency leaves, not its dependent. The guard looked in the whole page, where correlate's
+table repeats three ids.
 
 **Deviation from the Required Fix:** 46 ids and not 43; three were added since it was filed.

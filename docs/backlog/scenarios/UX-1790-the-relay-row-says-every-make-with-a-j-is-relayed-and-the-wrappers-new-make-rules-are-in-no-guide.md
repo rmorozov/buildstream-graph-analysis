@@ -1,6 +1,6 @@
 # UX-1790: `jobserver-protocol.md` says every `make -jN` beside a trusted auth is relayed, and three of round 203's `make` rules are in no guide
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** R4, a reader of the `make` wrapper's behaviour in a sandbox | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** R4, a reader of the `make` wrapper's behaviour in a sandbox | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`, `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py`
 

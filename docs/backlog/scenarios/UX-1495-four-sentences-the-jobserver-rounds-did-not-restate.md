@@ -1,6 +1,6 @@
 # UX-1495: four sentences the jobserver rounds and review 41 did not restate: the wrapper's trap, the package's imports, the run figures, the architecture log's date
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** review 42 (2026-12-01) | **Serves:** an operator writing a wrapper from the contract, and a session reading `CLAUDE.md` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** review 42 (2026-12-01) | **Serves:** an operator writing a wrapper from the contract, and a session reading `CLAUDE.md` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_jobserver_package_stands_alone.py`
 
@@ -87,6 +87,8 @@ $ git grep -n "stdlib and" -- docs/design/areas/tools-native_trace.md
 main   imports stdlib and `tools/native_trace/bwrap_shim.py` only
 now    imports the stdlib and itself only (`UX-1466`)
 ```
+
+Under `--bst-patch` the package also reaches BuildStream, by name at run time, and the sentence says so.
 
 The sentence is read beside the clause that scans the package's imports.
 

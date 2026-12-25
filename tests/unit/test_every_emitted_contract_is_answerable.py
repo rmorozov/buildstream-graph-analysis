@@ -74,7 +74,7 @@ PLANE2 = REPO / "tests/fixtures/macro_micro/plane2.json"
 EMITTERS = {
     "analyze": ["analyze", str(RUN), "--format", "json"],
     "compare": ["compare", str(RUN), str(_RUN_TWIN), "--format", "json"],
-    "blast": ["blast", "toolchain.bst", str(RUN), "--format", "json"],
+    "blast": ["blast", "base.bst", str(RUN), "--format", "json"],
     "churn": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "moves": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "interface-churn": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],

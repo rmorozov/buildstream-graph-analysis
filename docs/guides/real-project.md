@@ -1036,8 +1036,8 @@ ceiling on what the work can be worth, and then do what the rest of this
 step says: re-capture, and let `bga compare` say what actually happened.
 
 A selection naming an element this run does not know is **refused by
-name** rather than projected, and the refusal still exits 0 — it is the
-answer, not a failure:
+name** rather than projected, and the command exits `2`, so a script
+does not read a typo as an answer (`UX-2193`):
 
 ```text
 $ bga whatif tests/fixtures/macro_micro/run --element nope.bst
@@ -1156,7 +1156,8 @@ bga blast components/lib-a         # what a commit to one directory does
 bga blast lib-a.bst                # and what a change to one element re-keys
 ```
 
-`bga blast` is a question, not a gate: it always exits 0, and it says
+`bga blast` is a question, not a gate: it exits 0 however much rebuilds, and `2`
+only on a name it cannot find (`UX-2193`). It says
 which reading of the target it used (url, then path, then element).
 
 ### The four patterns, and what each costs
@@ -1200,7 +1201,8 @@ rules:
   takes an element reads the full name. A short name is the top
   project's, and when a junction ships the same name `blast` and
   `whatif` say so (`UX-2188`); a short name only a junction ships is
-  refused with its full name offered (`UX-1330`).
+  refused with its full name offered (`UX-1330`), and exits `2`
+  (`UX-2193`).
 - **A jobserver glob or annotation names the element inside its own
   project**, without the junction prefix. An annotation applies to its
   own project's element only (`UX-2187`); a `--jobserver-auth-override`
@@ -1239,7 +1241,7 @@ wall-clock gate cannot tell that apart from a regression — so the only
 remedy is raising the threshold, which blinds it to everything else.
 Measured on a real project:
 
-The same three configurations, gated: a duration gate fires on all of them including pure noise, and the efficiency gate fires on the two that are real. The measured table is in [`cli.md`](cli.md#ci-efficiency-gate---fail-on-efficiency-regression---min-efficiency).
+The same three configurations, gated: a duration gate fired on all of them, pure noise included (a repeat with every cache key kept passes since `UX-3424`), and the efficiency gate fires on the two that are real. The measured table is in [`cli.md`](cli.md#ci-efficiency-gate---fail-on-efficiency-regression---min-efficiency).
 
 A third gate exists for the case those two cannot express, and it is the
 one a growing project wants. Occupancy is a whole-build average, so the

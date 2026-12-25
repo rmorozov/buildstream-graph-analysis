@@ -168,6 +168,7 @@ class TestTheCensusCanBeToldAboutARunOutsideTheTree:
             "configure-share",
             "jobs-waiting",
             "jobs-starved",
+            "jobs-on-files",
             "slot-memory",
             "serial-stretch",
             "host-saturated",

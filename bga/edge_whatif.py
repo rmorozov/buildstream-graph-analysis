@@ -46,7 +46,9 @@ def refusals(graph, edges) -> list[dict]:
             continue
         if predecessor in known and successor in known:
             near = [p for p, s in present if s == successor]
-            hint = f" {successor} depends on: {', '.join(_nearest(predecessor, near) or sorted(near)[:3])}."
+            hint = (
+                f" {successor} depends on: {', '.join(_nearest(predecessor, near) or sorted(near)[:3]) or 'nothing'}."
+            )
         else:
             hint = "".join(
                 f" Nearest to {name}: {', '.join(_nearest(name, known)) or 'none'}."
@@ -765,16 +767,17 @@ def _best_first(found, parent, before, removed, bound) -> tuple[dict, bool]:
     return priced, False
 
 
-def native_report_beside(run_dir) -> Optional[dict]:
+def native_report_beside(run_dir, elements=()) -> Optional[dict]:
     """The Plane 2 report beside `run_dir`, read: the snapshot's `plane2.json`, else a published `native-report.json`.
 
-    One over `plane2.VIEW_MAX_BYTES`, unreadable, not JSON, or not an object is not used: `{"plane2_refusal": sentence}`.
+    One over `plane2.VIEW_MAX_BYTES`, unreadable, not JSON, or not an object is not used, nor one that shares none
+    of `elements`, the run's names (UX-1999): `{"plane2_refusal": sentence}`.
     """
     import json
     import os
 
     from . import run_store
-    from .plane2 import VIEW_MAX_BYTES
+    from .plane2 import VIEW_MAX_BYTES, other_build
 
     here = os.path.abspath(str(run_dir))
     path = run_store.sibling_plane2(here) or run_store.nearby_native_report(here)
@@ -795,7 +798,8 @@ def native_report_beside(run_dir) -> Optional[dict]:
         return {"plane2_refusal": f"Plane 2 is not valid JSON: {error}"}
     if not isinstance(report, dict):
         return {"plane2_refusal": f"Plane 2 is a JSON {type(report).__name__}, not an object, so it is not read here"}
-    return report
+    other = other_build(report, elements)
+    return {"plane2_refusal": other.rstrip(".")} if other else report
 
 
 def _standing(rows, chosen, selected) -> str:
@@ -847,6 +851,16 @@ def _price_at_builders(document: dict, result, scheduler, dependencies) -> None:
             return
         document["projected"]["at_builders"] = at_builders
         document["convention"] = CONVENTION_AT_BUILDERS
+
+
+#: UX-2193: the refusals that say an element or an edge asked about is not in the run, against those that say why one has no price.
+_UNRESOLVED = ("unknown_element", "unknown_edge")
+
+
+def unresolved(document: dict) -> bool:
+    """Whether any part of the question named what this run does not hold; the rest may still be answered."""
+    parts = (document, document.get("edges") or {}, document.get("split") or {})
+    return any(refusal["check"] in _UNRESOLVED for part in parts for refusal in part.get("refusals") or ())
 
 
 def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:

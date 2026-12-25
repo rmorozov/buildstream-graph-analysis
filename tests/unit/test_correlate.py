@@ -532,7 +532,7 @@ def test_a_name_that_is_not_a_declared_element_never_enters_the_join():
         "sensitivity": {"top_opportunities": [], "critical_path_us": 50_000_000},
     }
     native = _native(unused=[{"element": "flit_core.bst", "dependency": "d.bst"}])
-    native["by_element"]["flit_core.bst"] = 5
+    native["by_element"] |= {"flit_core.bst": 5, "real.bst": 1}
 
     result = correlate(analysis, native)
 

@@ -446,7 +446,8 @@ class TestTheCommand:
         assert self._reuse().returncode == 2
         said_nowhere = [sys.executable, "-m", "tools.reuse.cli", "--", "true"]
         with open("/dev/full", "w") as full:
-            assert subprocess.run(said_nowhere, cwd=REPO, stderr=full, timeout=60).returncode == 0
+            buffered = {name: value for name, value in os.environ.items() if name != "PYTHONUNBUFFERED"}
+            assert subprocess.run(said_nowhere, cwd=REPO, stderr=full, timeout=60, env=buffered).returncode == 0
 
     def test_a_signal_reaches_the_build_even_before_it_has_started(self, monkeypatch):
         start = subprocess.Popen

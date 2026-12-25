@@ -125,10 +125,12 @@ made, and the review gate could pass a real slowdown behind it. So the capture h
 
 ## 5. The order, and what it costs
 
+Steps 1 and 2 were built in [round 315](../audits/round-315.md): `bga reuse`.
+
 | Step | What | Cost |
 |---|---|---|
 | **1** | [`UX-3620`](../backlog/scenarios/UX-3620-a-rebuild-whose-inputs-came-out-identical-still-runs.md): the wrapper as a separate tool behind bga's boundary | one round with step 2, attacked as systems code |
-| **2** | [`UX-3621`](../backlog/scenarios/UX-3621-a-capture-does-not-say-which-elements-an-action-cache-answered.md): the capture, the report and the gate name answered elements and keep them out of time comparisons | the same round |
+| **2** | [`UX-3621`](../backlog/scenarios/UX-3621-a-capture-does-not-say-which-elements-an-action-cache-answered.md): the capture, the report and the gate name answered elements, and a comparison gives a range where one run reused | the same round |
 | **3** | `bga cutoff` on Ruslan's own project: two builds around one update, no wrapper. It says whether outputs repeat, and what share of the build time a cutoff would save | his host, two builds |
 | **4** | the python3 update, before and after, as its test: the largest one not read | two free runner jobs, about 340 min of build work an arm |
 | **5** | offer the lookup to BuildStream. The configuration for it exists already; accepted, it replaces the wrapper | a public message, so only on Ruslan's yes |

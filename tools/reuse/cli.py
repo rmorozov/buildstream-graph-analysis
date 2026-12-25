@@ -176,10 +176,11 @@ def main(argv=None):
         except OSError as error:
             print(f"bga reuse: {cmd[0]}: {error.strerror}", file=sys.stderr)
             return 127
-        with contextlib.suppress(OSError, AttributeError):  # the exit code is the build's, whoever reads this
-            for line in summary(rows(folder), args.store, args.rerun):
-                sys.stderr.write(line + "\n")  # None where the caller closed it, and print would take stdout
-                sys.stderr.flush()
+        said = "".join(f"{line}\n" for line in summary(rows(folder), args.store, args.rerun))
+        # The exit code is the build's, whoever reads this: past Python's buffer, which fails again at exit where the disk is
+        # full, and not to stdout where the caller closed stderr (None).
+        with contextlib.suppress(OSError, AttributeError):
+            os.write(sys.stderr.fileno(), said.encode())
     return 128 - code if code < 0 else code
 
 

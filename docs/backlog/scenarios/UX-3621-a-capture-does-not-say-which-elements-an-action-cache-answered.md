@@ -1,6 +1,6 @@
 # UX-3621: a capture does not say which elements an action cache answered
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-3620`, `UX-3425` | **Found by:** round 311's design, 2026-12-25 ([early-cutoff.md](../../design/early-cutoff.md)) | **Serves:** R3, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-3620`, `UX-3425` | **Found by:** round 311's design, 2026-12-25 ([early-cutoff.md](../../design/early-cutoff.md)) | **Serves:** R3, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_reused_elements_are_not_a_speedup.py
 
@@ -98,3 +98,33 @@ The lookup itself (`UX-3620`).
 Two captures of the toy project, the second with two elements answered and one made slower: the gate names the two as answered, and
 fails where the build is longer in spite of them; where it is not, the slower one is listed and the gate says what slowdown it cannot rule out.
 A mutation that counts an answered element's time reddens it.
+
+## Outcome
+
+**The gap and the close.** The two updates of [`UX-3620`](UX-3620-a-rebuild-whose-inputs-came-out-identical-still-runs.md)'s Outcome, before and after, where no
+output moved but the updated tool's:
+
+```text
+                                  main                          now
+meson   1018 s to 338 s           IMPROVED                      DIFFERENT WORK: 42 elements reused, 338 s would be up to 2602 s
+expat   1310 s to 959 s           IMPROVED                      DIFFERENT WORK: 33 elements reused, 959 s would be up to 2857 s
+toy     180 s to 144 s, one element 40 s slower behind two answered
+                                  IMPROVED, gate silent         DIFFERENT WORK, "cannot rule out a slowdown of up to 22%"
+toy     180 s to 212 s, one answered, another 70 s slower
+                                  regressed, exit 4             regressed, exit 4
+```
+
+A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against the base: 0 of 204 differ.
+
+**Mutations**: 47, each red. Among them:
+
+| mutation | red |
+|---|---|
+| the answered element's time counted; its row left in the machine's ratio | 17 failed, 6 failed |
+| the saving not counted against a slowdown, or against a speedup | yes, each |
+| the gate on the worst end; silent on what it cannot rule out; read without its own limit | yes, each |
+| an unread log counted as read; positions not read; a nonsense record read | yes, each |
+| the noise band takes runs that reused other elements | yes |
+
+**Deviation from the Required Fix:** the total is not read as if both runs had built the elements. Two estimates of it were built and dropped (`## Attacks`): the
+most that can be said is a range, so a gate on a build that reuses much judges little and says so. On a build with a few answered elements it still judges.

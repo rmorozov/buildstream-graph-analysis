@@ -1,6 +1,6 @@
 # UX-3620: a rebuild whose inputs came out identical still runs
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 311's design, 2026-12-25 ([early-cutoff.md](../../design/early-cutoff.md)); Ruslan chose this route on 2026-12-25 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 311's design, 2026-12-25 ([early-cutoff.md](../../design/early-cutoff.md)); Ruslan chose this route on 2026-12-25 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py
 
@@ -100,7 +100,8 @@ The second pass, on what answered the first (all m):
 - Low · signal - without `--store` the sandbox ignored SIGXFSZ, which it does not in a plain build
 - Low · failed-write - a hit from a server leaves casd's own copy on this machine, without `--store`: the guide says so
 - Low · identity - `--rerun '*.bst'` ran every element and said that none ran: a pattern is refused
-- Low · failed-write - with stderr closed the summary went to the build's stdout
+- Low · failed-write - with stderr closed the summary went to the build's stdout; with stderr on a full disk a successful build exited 120 (CI's find: this
+  container's `PYTHONUNBUFFERED` hid it)
 
 ## Out of Scope
 
@@ -112,3 +113,38 @@ On the toy project of `docs/audits/data/round-311-cutoff/mechanisms.sh` a tool c
 element. With no server answering the build succeeds; a server that dies under the
 stock runner fails it as it does without bga. On freedesktop-sdk's expat update every output equals, byte for byte, that of
 the same update built without the wrapper. A mutation that leaves the input tree out of the lookup's key reddens it.
+
+## Outcome
+
+**The gap and the close.** `bga reuse --store` in front of three builds each of two freedesktop-sdk updates, on GitHub's 4-vCPU runner, list A and the refs of
+[round 303](../../audits/round-303.md#the-inputs-to-run-it-again) ([meson](https://github.com/rmorozov/buildstream-graph-analysis/actions/runs/51749838378), [expat](https://github.com/rmorozov/buildstream-graph-analysis/actions/runs/51749908347), at `6e67d3212`):
+
+```text
+                 before the update     built again          the update
+meson            1018 s   0 of 64      40 s   64 of 64      338 s   45 of 64 commands answered
+expat            1310 s   0 of 69      48 s   69 of 69      959 s   36 of 69
+```
+
+`bga cutoff` puts 60 of 63 and 67 of 69 outputs identical, as in round 303. Against round 303's builds without the wrapper, 210 of 211 `artifact_outputs`
+are equal in each of the six builds, files and public data; the last, the bootstrap's binary seed, was not in this runner's cache to read (`ref_absent`, the
+same key, not built here).
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py
+71 passed        (two of them build the toy project with BuildStream 2.8.2)
+```
+
+**Mutations**: 36, each red. Among them:
+
+| mutation | red |
+|---|---|
+| the input tree left out of the key | yes |
+| a failed command, a missing directory or an output that is gone is answered | yes, each |
+| a bind mount, network or the cache's socket is asked for | yes, each |
+| `--store` on by default; the traced build's salt dropped | yes, each |
+| no pause after a fault; a refused store pauses | yes, each |
+| TERM not forwarded; the runner outlives a killed wrapper; gRPC's fork handler on | yes, each |
+| an ignored HUP taken; a pattern read as `all`; the summary on the build's stdout | yes, each |
+
+**Deviation from the Required Fix:** none. Read by hand and not guarded: a directory listing above 3 MiB sent to a shared server by ByteStream (36,013 files,
+stored on bazel-remote and answered on a second cache). The runs above predate the last fixes, which touch signals, `--rerun` patterns and the summary.

@@ -298,8 +298,11 @@ where no change rebuilds another element, `top_blast_radius` and `blast_radius_r
 `bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
 show (`UX-3415`): fewer verdicts on short builds. `--fail-on-regression` now takes the machine's part out too, where five or more
 unchanged elements measured it (`UX-3424`): a build whose change did nothing no longer exits 4 on a slower host, a regression that a
-faster host hid now does, and real changes of a few percent of the total often pass that failed before, on short elements most;
-`--discount-shift=never` gates the total alone. The worth of removing `notparallel` stops at
+faster host hid now does; `--discount-shift=never` gates the total alone. The elements with a new cache key are judged by themselves
+beside the total, in a line under the verdict and `shift_discount.rekeyed` (`UX-3425`), and settle the verdict and the gate where the unchanged
+elements leave the total's direction open, so most small slowdowns that range hid fail again. **For a pipeline that passes `--allow-cross-host` or
+`--blend`:** its gates now run, where they passed every such pair with a warning (`UX-3560`), so builds can start to exit 4 or 5. The CI comment's
+rows say `refused` or `not applied` where no gate read the pair, and two hosts are read against five or more unchanged elements before the median. The worth of removing `notparallel` stops at
 the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
 --drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
 

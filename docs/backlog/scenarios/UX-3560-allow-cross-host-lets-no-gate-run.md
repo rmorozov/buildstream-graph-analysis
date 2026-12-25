@@ -29,9 +29,20 @@ gap: the flag that accepts the hosts does not accept what follows from them
 With `--allow-cross-host`, `cross_host` alone does not make the gates fail open, and the comment's row and the exit code agree. Read
 `--blend` and `build_class` for the same fault. It changes exit codes, so it is the owner's call.
 
+## Decision
+
+Files: bga/shift.py, bga/compare.py, bga/cli.py, bga/report/ci_comment.py, docs/guides/cli.md, docs/guides/ci-comment.md, tests/unit/test_the_flag_that_accepts_two_hosts_lets_the_gates_run.py
+Guard: `tests/unit/test_the_flag_that_accepts_two_hosts_lets_the_gates_run.py`
+Mutation: the exemption dropped; the comment's row not asking; two hosts read by the median alone
+
+- One predicate, `gate_stop`, says why no gate reads a pair; the exit code and the comment both ask it, so they cannot part.
+- `--allow-cross-host` accepts `cross_host` and `--blend` accepts `build_class`, for `--fail-on-low-confidence` too. Any other reason still counts.
+- **Two hosts are read against the unchanged elements first**, the median only where those are too few. Without it the flag would fail
+  every build on a slower runner, which `UX-3424` ended on one host.
+
 ## Out of Scope
 
-What the gate reads across hosts (`UX-3424`).
+Normalising two hosts by anything but their unchanged elements.
 
 ## Acceptance Test
 

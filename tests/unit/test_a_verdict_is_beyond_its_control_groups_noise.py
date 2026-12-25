@@ -75,7 +75,7 @@ def test_a_total_inside_what_unchanged_work_did_claims_no_direction(tmp_path, ca
     text = _compare(capsys, *flags)[0]
     line = next(line for line in text.splitlines() if said in line)
     assert (
-        line.endswith("so nothing here shows what the change did") and line.count(" x1.") + line.count(" x0.") == 1
+        line.endswith("so the total does not show what the change did") and line.count(" x1.") + line.count(" x0.") == 1
     ), line
     comment = _compare(capsys, *flags, "--format", "ci-comment")[0]
     assert said in comment and doc["verdict_provenance"]["rule"]["sentence"] in comment
@@ -228,6 +228,13 @@ def test_the_gate_passes_a_total_its_verdict_holds_back(tmp_path, capsys, kept, 
     assert (said in comment) is (code == 0) is ("| pass | +" in comment and "the total alone is outside" in comment)
 
 
+@pytest.fixture
+def no_timed_element_rekeyed(monkeypatch):
+    """`UX-3425`: with none, only the total can say how large a change would show."""
+    monkeypatch.setattr(shift, "rekeyed", lambda *_: None)
+
+
+@pytest.mark.usefixtures("no_timed_element_rekeyed")
 @pytest.mark.parametrize("banded", [True, False])
 def test_a_withheld_verdict_says_how_large_a_change_could_hide(tmp_path, capsys, banded):
     pair = _pair(tmp_path, _candidate(ONE_WAY), kept=KEPT)
@@ -242,6 +249,7 @@ def test_a_withheld_verdict_says_how_large_a_change_could_hide(tmp_path, capsys,
     assert line.strip() in _compare(capsys, *flags, "--format", "ci-comment")[0]
 
 
+@pytest.mark.usefixtures("no_timed_element_rekeyed")
 @pytest.mark.parametrize("over, kind", [(-0.02, "host_speed"), (0.02, "regressed")])
 def test_the_size_named_is_the_size_that_shows(tmp_path, capsys, over, kind):
     pair = _pair(tmp_path, _candidate(ONE_WAY), kept=KEPT)
@@ -257,6 +265,7 @@ def test_the_size_named_is_the_size_that_shows(tmp_path, capsys, over, kind):
     assert _doc(capsys, *planted)["verdict_kind"] == kind
 
 
+@pytest.mark.usefixtures("no_timed_element_rekeyed")
 def test_a_band_the_baseline_sits_high_in_asks_more_of_a_faster_change(tmp_path, capsys):
     """Four earlier runs at x0.93: a change for the better has further to go than one for the worse."""
     flags = [*_pair(tmp_path, _candidate(ONE_WAY), kept=KEPT), *_band(tmp_path, (0.93,) * 4)]
@@ -268,6 +277,7 @@ def test_a_band_the_baseline_sits_high_in_asks_more_of_a_faster_change(tmp_path,
     assert f"a change under about {faster * 100:.0f}% would not show" in _compare(capsys, *flags)[0]
 
 
+@pytest.mark.usefixtures("no_timed_element_rekeyed")
 def test_the_size_named_covers_the_baseline_runs_own_range(tmp_path, capsys):
     """One earlier run far past the band: a total inside that run's reach gets no direction, so the size says so."""
     flags = [*_pair(tmp_path, _candidate(ONE_WAY), kept=KEPT), *_band(tmp_path, (1.0, 1.0, 1.0, 1.0, 1.3))]
@@ -302,7 +312,7 @@ def test_the_why_of_a_withheld_verdict_is_short(tmp_path, capsys):
     [
         ({"kept": KEPT}, HOST_A, "--discount-shift=never"),
         ({"kept": KEPT}, HOST_A, "--discount-shift=always"),
-        ({"kept": KEPT}, HOST_B, "--discount-shift=proven"),
+        ({"kept": KEPT[:4]}, HOST_B, "--discount-shift=proven"),
         ({"kept": KEPT[:4]}, HOST_A, None),
         ({"kept": list(BASE)}, HOST_A, None),
         ({"kept": KEPT, "settings": ((2, 3), (4, 4))}, HOST_A, None),

@@ -985,12 +985,15 @@ def test_an_ended_link_waits_for_no_submission(rig):
 
 def test_a_link_ends_after_its_directory_is_gone(rig):
     r = rig()
-    link = r.link(1, FARM_S="0.6")
+    _clang_first(r, f"until [ -e {r.tmp}/go ]; do sleep 0.05; done")
+    link = r.link(1)
     assert until(lambda: r.leftover() and r.calls("submit"))
     with open(f"/proc/{link.pid}/task/{link.pid}/children") as said:
         [janitor] = [pid for pid in map(int, said.read().split()) if os.getsid(pid) == pid]
     os.kill(janitor, signal.SIGSTOP)
-    time.sleep(1.5)
+    (r.tmp / "go").touch()
+    assert until(r.objects)
+    time.sleep(0.5)
     assert link.poll() is None and r.leftover() and r.objects() == expected(1)
     os.kill(janitor, signal.SIGCONT)
     assert link.wait(30) == 0 and not r.leftover() and seats_closed(r)

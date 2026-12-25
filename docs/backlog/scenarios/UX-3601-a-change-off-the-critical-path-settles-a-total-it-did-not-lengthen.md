@@ -40,8 +40,8 @@ The pair above exits 0 and still names the element; the same element on the crit
 
 ## Outcome (round 309, 2026-12-25)
 
-Codex reproduced it on PR 540, so it closes with the row that made it. The candidate is replayed as it ran and with the changed elements at the time the
-unchanged ones predict; the difference is `shift_discount.rekeyed.wall_us`, and `_rekeyed_settle` reads it where it read their summed time.
+Codex reproduced it on PR 540, so it closes with the row that made it. The candidate is replayed as it ran and with each task of the changed elements at the time the
+unchanged ones predict from its baseline; the difference is `shift_discount.rekeyed.wall_us`, and `_rekeyed_settle` reads it where it read their summed time.
 
 Seventeen elements, sixteen unchanged in a chain, one re-keyed: beside the chain at 21 s, 0 s added, `no change beyond host speed`, exit 0, and still named;
 at the end of the chain at 15 s, exit 4. The same where the candidate's analysis was published and not run again.
@@ -54,5 +54,9 @@ Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and the repl
 | summed time read again / the sign not asked / all of the total asked | red / red / red |
 | no replay for a published analysis / the baseline replayed / one builder count for all | red / red / red |
 | the two replays swapped / the times not changed / the machine's ratio left out of them | red / red / red |
+| each task's baseline read from the candidate / every element's tasks changed | red / red |
+
+Codex read the first version too: a share of the element's longest task was put on all its tasks, so an unchanged 40 s fetch beside a build grown by 50 s
+read as 70 s added. `test_the_replay_changes_only_the_tasks_that_changed` holds that at 50 s.
 
 A replay not run on two hosts reddened nothing, since nothing settles there; the condition is gone and the figure is given there too.

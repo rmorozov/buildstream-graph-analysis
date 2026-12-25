@@ -609,14 +609,17 @@ def _common_rows(
     ]
 
 
-def _replay(result: AnalysisResult) -> Optional[Callable]:
-    """`UX-3601`: how much longer this build was than with some elements at a share of their time, in the order it ran them."""
-    scheduler = getattr(result, 'replay_scheduler', None)
-    if scheduler is None:
-        return None
+def _replay(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Callable]:
+    """`UX-3601`: how much longer the candidate was than with some elements at `ratio` times their baseline, in the order it ran.
 
-    def longer(shares: dict[str, float]) -> int:
-        took = {str(t.task_key): round(t.dur_us * shares.get(t.task_key.element_uid, 1)) for t in scheduler.tasks}
+    Task by task, for an element's time is its longest one's; a task the baseline did not run keeps the time it took."""
+    before, scheduler = (getattr(result, 'replay_scheduler', None) for result in (baseline, candidate))
+    if before is None or scheduler is None:
+        return None
+    ran = {str(t.task_key): t for t in before.tasks}
+
+    def longer(uids: set[str], ratio: float) -> int:
+        took = {key: round(t.dur_us * ratio) for key, t in ran.items() if t.task_key.element_uid in uids}
         with_them, without = (scheduler.replay(priority_rule='fifo', duration_overrides=o) for o in (None, took))
         return with_them.makespan_us - without.makespan_us
 
@@ -1703,7 +1706,7 @@ def _compare_results(
         settings=settings,
         k=DEFAULT_BAND_K,
     )
-    shift_discount = _shift.on_the_wall(shift_discount, common, _replay(candidate_result))
+    shift_discount = _shift.on_the_wall(shift_discount, common, _replay(baseline_result, candidate_result))
 
     if failed_run_details:
         # UX-156: before the duration arithmetic, not after it. Round 16

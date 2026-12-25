@@ -49,8 +49,8 @@ unchanged + re-keyed    change           total alone   round 306   now
 - **Verifier**: held the rows with ten findings. Whole-second rounding named up to 14% of short elements that did not change; a failed build was told that its
   elements got faster; a small change was blamed for others' noise. Nine fixed, one filed as `UX-3601`.
 - **Codex** found that one again on PR 540, so it is fixed here: the changed elements settle a total only by what a replay says they added
-  to the build. Its price in the first table's rows is 78 to 71, 51 to 43 and 29 to 28.
-- **Mutations**: 57, all red but two: conditions that nothing needed, removed.
+  to the build. It then found the replay scaling an unchanged fetch with the build, fixed too. Its price in the first table's rows is 78 to 71, 51 to 43 and 29 to 28.
+- **Mutations**: 59, all red but two: conditions that nothing needed, removed.
 - **Not measured**: real captures; the pairs are simulated.
 
 ## Agents

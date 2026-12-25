@@ -79,7 +79,12 @@ def pair(rng, mix, host, planted, noise):
     timed = [r for r in shift._timed(rows) if r["candidate_us"] > 0]
     groups = [r for r in timed if r["same_key"]], [r for r in timed if not r["same_key"]]
     walls = wall([before[i] for i in order]), wall([after[i] for i in order])
-    return rows, groups, walls, lambda shares: walls[1] - wall([after[i] * shares.get(i, 1) for i in order])
+    return (
+        rows,
+        groups,
+        walls,
+        lambda uids, ratio: walls[1] - wall([ratio * before[i] if i in uids else after[i] for i in order]),
+    )
 
 
 def main(trials, only=""):

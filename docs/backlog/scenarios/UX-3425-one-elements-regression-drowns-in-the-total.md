@@ -73,7 +73,7 @@ unchanged + re-keyed, noise   change   named by themselves   gate: total  range 
 On a host 15% slower `now` reads the same within 6 points; the total alone fails every pair there. Over all 80 cells with nothing changed, at most 4% are
 named and at most 5% fail. The row's own ten of 300: the gate fails 28%, since the build got 1% longer in 36%; the line under the verdict names it in all.
 
-`python3 -m pytest -q tests/unit/test_the_changed_elements_are_judged_by_themselves.py`: 52 passed.
+`python3 -m pytest -q tests/unit/test_the_changed_elements_are_judged_by_themselves.py`: 56 passed.
 
 | mutation | failed |
 |---|---|

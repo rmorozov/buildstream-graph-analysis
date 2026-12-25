@@ -18,6 +18,8 @@ from test_a_verdict_is_beyond_its_control_groups_noise import HALF, NOISY, ONE_W
 from test_a_verdict_is_beyond_its_control_groups_noise import _graph_holds_every_element as _graph_holds_every_element
 
 from bga import cli, compare, shift
+from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
+from bga.replay.scheduler import ReplayScheduler
 
 MANY = {"kept": 290, "changed": 10}
 
@@ -41,8 +43,8 @@ def _pairs(host=1.0, planted=0.0, kept=30, changed=5, middle=2.7, noise=0.02, he
         yield [before[i] for i in order], [after[i] for i in order], [same[i] for i in order]
 
 
-def _longer(after, shares):
-    return _wall(after) - _wall([took * shares.get(i, 1) for i, took in enumerate(after)])
+def _longer(before, after, uids, ratio):
+    return _wall(after) - _wall([ratio * before[i] if i in uids else took for i, took in enumerate(after)])
 
 
 def _judged(pairs, alone=True):
@@ -54,7 +56,7 @@ def _judged(pairs, alone=True):
                 {"uid": i, "presence": "both", "baseline_us": b, "candidate_us": c, "same_key": k, "new_key": not k}
                 for i, (b, c, k) in enumerate(zip(before, after, same))
             ]
-            replay = functools.partial(_longer, after)
+            replay = functools.partial(_longer, before, after)
             decided = shift.decide(None, rows, False, None, compare.DEFAULT_BAND_K)
             pair.shift_discount = shift.on_the_wall(decided, rows, replay)
         yield pair
@@ -366,3 +368,30 @@ def test_a_change_that_did_not_lengthen_the_build_is_named_and_fails_nothing(
         "the one timed element with a new cache key took"
         in _compare(capsys, *pair, "--fail-on-regression", code=code)[0]
     )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "added"),
+    [
+        ({"FETCH": 40, "BUILD": 50}, {"FETCH": 40, "BUILD": 100}, 50),
+        ({"FETCH": 40, "BUILD": 30}, {"FETCH": 40, "BUILD": 60}, 30),
+        ({"FETCH": 90, "BUILD": 40}, {"FETCH": 10, "BUILD": 40}, -80),
+        ({"BUILD": 50}, {"FETCH": 40, "BUILD": 100}, 50),
+    ],
+    ids=["the-build", "the-longest-is-another", "the-fetch", "a-task-of-one-run"],
+)
+def test_the_replay_changes_only_the_tasks_that_changed(before, after, added):
+    """An element's time is its longest task's, and a share of that is not a share of the others."""
+
+    def run(times):
+        tasks, at = [], 0
+        for kind, took in times.items():
+            key = TaskKey("x.bst", TaskKind(kind), kind)
+            needs = [str(tasks[-1].task_key)] if tasks else []
+            tasks.append(NormalizedTask(key, at, at, at + took * 1_000_000, needs))
+            at += took * 1_000_000
+        return SimpleNamespace(replay_scheduler=ReplayScheduler(tasks))
+
+    longer = compare._replay(run(before), run(after))
+    assert longer({"x.bst"}, 1.0) == added * 1_000_000
+    assert longer({"y.bst"}, 1.0) == 0

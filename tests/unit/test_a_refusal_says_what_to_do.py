@@ -162,22 +162,24 @@ class TestTheStreamStaysWhatItWas:
             os.close(write)
         assert asked == text
 
-    def test_a_taken_descriptor_counts_as_written(self):
-        """A command that hands stdout's descriptor to a child is not followed by a second document."""
-        with open(os.devnull, "w") as sink:
-            stream = refusal._Watched(sink)
-            assert not stream.wrote
-            stream.fileno()
-            assert stream.wrote
+    def test_a_look_at_the_descriptor_is_no_answer(self, capfd, monkeypatch):
+        """Python 3.14's argparse asks each stream's descriptor whether to colour, so every refusal lost its document."""
+
+        def looks():
+            return sys.stdout.fileno() and 2
+
+        assert refusal.run(["analyze", "--format", "json"], looks, lambda: None) == 2
+        assert json.loads(capfd.readouterr().out)["exit_code"] == 2
 
     @pytest.mark.parametrize("unbuffered", ["", "1"])
     def test_a_full_disk_leaves_the_code_text_leaves(self, unbuffered):
-        """The answer is larger than the stream's buffer, so the command itself meets the error."""
+        """The answer is larger than the stream's buffer, so the command itself meets the error; 3.14's holds the text."""
         codes = []
         for form in ("text", "json"):
             with open("/dev/full", "wb") as full:
                 codes.append(_shell(["analyze", MACRO, "--format", form], full, unbuffered).returncode)
-        assert codes == [2, 2]
+        held = not unbuffered and io.DEFAULT_BUFFER_SIZE > 65_536
+        assert codes == [120 if held else 2, 2]
 
     @pytest.mark.parametrize("unbuffered", ["", "1"])
     @pytest.mark.parametrize("argv, code", [(["whatif", GOLDEN], 1), (["snapshot", "--list", "--project", GONE], 2)])
@@ -343,19 +345,22 @@ class TestEveryPairOfStreams:
             assert self._left(["analyze", MACRO], answer, stderr, unbuffered) == 0
         assert json.loads((tmp_path / "answer").read_bytes())["schema"] == schemas.ANALYZE
 
-    @pytest.mark.parametrize("unread, arrives", [(0, True), (9, True), (65_536, False)])
+    @pytest.mark.parametrize("unread, arrives", [(0, True), (9, True), (None, False)])
     @pytest.mark.parametrize("kind", ["pipe", "socket", "terminal"])
     def test_it_waits_for_nobody_and_arrives_whole_or_not_at_all(self, kind, unread, arrives):
         if kind == "socket":
             near, far = (end.detach() for end in socket.socketpair())
         else:
             near, far = os.pipe() if kind == "pipe" else os.openpty()
-        before = b"#" * unread
         os.set_blocking(far, False)
-        with contextlib.suppress(BlockingIOError):
-            while unread and not arrives:
-                os.write(far, before[:512])
-            os.write(far, before)
+        if arrives:
+            os.write(far, b"#" * unread)
+        else:
+            room = select.poll()
+            room.register(far, select.POLLOUT)
+            while room.poll(300):  # the kernel makes room in a terminal again a moment after it was full
+                with contextlib.suppress(BlockingIOError):
+                    os.write(far, b"#" * 512)
         os.set_blocking(far, True)
         with os.fdopen(far, "w") as stream:
             out, start = refusal._Watched(stream), time.monotonic()

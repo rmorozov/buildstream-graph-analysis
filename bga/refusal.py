@@ -62,7 +62,7 @@ def _spells(word: str, flag: str) -> bool:
 
 
 class _Watched:
-    """A stream that knows whether it was written to; one whose descriptor was taken counts as written.
+    """A stream that knows whether it was written to. Who takes its descriptor says nothing: 3.14's argparse does.
 
     `tools/stdio_sink.py` puts its layer under it (`around`), so what a capture prints is seen here and still waits
     for no reader that a signal gave up on. Where that layer is not in use this goes quiet as it does once its disk
@@ -113,8 +113,6 @@ class _Watched:
     def __getattr__(self, name):
         if name in ("buffer", "detach"):
             raise AttributeError(name)
-        if name == "fileno":
-            self._head.wrote = True
         return getattr(self.beneath, name)
 
 

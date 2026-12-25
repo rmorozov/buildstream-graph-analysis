@@ -78,6 +78,10 @@ found six Lows: a Ctrl-C while it polls, and text a caller had not flushed, are 
 **Codex on that fix**: `bga analyze --format json -- /nope` got no document, because every `--` was read as a build's. Only a command that runs a build is
 left out now, and only the options before the `--` count.
 
+**Python 3.14** printed no document at all: its argparse asks stdout's descriptor whether to colour, and a descriptor asked for counted as an answer. Pull
+requests run 3.11 and 3.12, so CI had not said so; Codex's note on a 3.14 buffer led there. No command hands stdout's descriptor on, so that rule is gone. The
+755 tests of the 11 files changed pass on 3.13 and 3.14 (14 failed on 3.14 before), and the 406 cells read the same on both.
+
 | # | mutation | reddened |
 |---|---|---|
 | M1 | the layer stays out | `test_an_interrupt_ends_a_wait_for_a_reader_that_stopped`, 3 of 3 |
@@ -92,3 +96,4 @@ left out now, and only the options before the `--` count.
 | M10 | a read of stored captures with a stray word taken for a build, 6 | M6's test, 1 to 5 each |
 | M11 | every `--` a build's; the options after it counted; a bare `--`, or `-- prune`, misread, 4 | `test_when_stdout_is_a_json_document`, 1 to 4 each |
 | M12 | no flush before the look for room; an interrupt during that look not caught, 2 | `test_what_a_caller_printed_before_it_takes_its_room`, `test_an_interrupt_during_the_document_…`, a hang each |
+| M13 | a descriptor asked for counts as an answer | `test_a_look_at_the_descriptor_is_no_answer`; on 3.14 fourteen more |

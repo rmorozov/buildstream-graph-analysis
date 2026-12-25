@@ -23,6 +23,10 @@ the wheel's gate in a musl sandbox                      signal 11 on a file open
 
 All under `--jobserver` only. A build with no pool is untouched.
 
+## Budgets raised, for the owner's veto
+
+- The selector's median 48 to 49: the round's new guards name the token client and its wrappers (`tests/unit/test_the_loop_stays_fast.py`).
+
 ## Checks
 
 - **Breaker**, two passes: two Highs in the first `-j1` form, both in how it rewrote MAKEFLAGS; that form was replaced, and the second pass found none.

@@ -2058,7 +2058,6 @@ struct backend {
     enum { HERE, BOTH, SUBMIT, AWAY, CANCEL } at;
     int seat, said;
     int64_t until; /* when it is ended, or 0 */
-    int beside;    /* a process of the farm's lived at its start, the janitor at least */
     char *op;
 };
 
@@ -2615,7 +2614,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                 farm_close();
                 sent = farm = 0;
             }
-            struct backend b = {.job = -1, .at = HERE, .seat = -1, .said = -1, .beside = sent};
+            struct backend b = {.job = -1, .at = sent ? BOTH : HERE, .seat = -1, .said = -1};
             if (next < queued) {
                 b.job = queue[next++];
                 if (j.jobs[b.job].done)
@@ -2717,8 +2716,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                 int good = !job->done && ok && (b.at == HERE || (farm_take(&j, &b, 0) && farm_take(&j, &b, 1)));
                 if (good) {
                     job->done = 1;
-                } else if (!job->done && !stop && b.beside && (b.at == BOTH || WIFEXITED(status))) {
-                    /* the farm's processes may have had what it lacked; one that a signal ended may have left a compiler, in no group */
+                } else if (!job->done && !stop && b.at == BOTH) { /* the farm's processes may have had what it lacked */
                     farm_quit();
                     queue[--next] = b.job;
                 } else if (!job->done) {

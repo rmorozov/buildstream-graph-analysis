@@ -463,7 +463,7 @@ What it needs beside the list above:
 | The farm fails a backend, cancels it, loses it or returns an empty object | it is compiled here, and the link sends no more |
 | A submission with no answer in 30 s | the same. It holds a slot for that long |
 | A farm that takes backends and ends none | once nothing is left to start, each free slot compiles one of them here, the last one sent first; the first good result is used and the other is cancelled |
-| A compile here fails, or a process of the link cannot start, while the link has a process of the farm's (their threads count in the same `pids.max` and `ulimit -u`; one that a signal ended is the link's failure, as with no farm, unless it was a copy) | not yet the link's failure: it cancels what it sent, sends no more, and tries that backend once more when none of its clients is left; stderr says so. An error in the code is so compiled twice |
+| A compile here fails, or a process of the link cannot start, while the link has a process of the farm's (their threads count in the same `pids.max` and `ulimit -u`, and their memory in the same limit) | not yet the link's failure: it cancels what it sent, sends no more, and tries that backend once more when none of its clients is left; stderr says so. An error in the code is so compiled twice |
 | A copy here that ignores a TERM | gets a KILL 2 s after the farm's result is in or the link is ended |
 | A cancellation that cannot start, or an operation whose name is over 131059 bytes | the farm runs that backend to its end, and stderr says that it is not cancelled |
 | A host with few descriptors left (`ulimit -n`) | fewer backends are sent; the rest are compiled here |

@@ -125,7 +125,7 @@ def token():
     return helper
 
 
-#: `NO_FORK=3,4,`: the distributor's third and fourth fork fail, as at pids.max; `DIES`: it is KILLed just after it reaped a copy
+#: `NO_FORK=,3,4,`: the distributor's third and fourth fork fail, as at pids.max; `DIES`: it is KILLed just after it reaped a copy
 FAULTS = """#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -138,7 +138,7 @@ int __real_kill(pid_t, int);
 pid_t __wrap_fork(void) {
     static int nth;
     char one[16];
-    snprintf(one, sizeof one, "%d,", ++nth);
+    snprintf(one, sizeof one, ",%d,", ++nth);
     if (!getenv("NO_FORK") || !strstr(getenv("NO_FORK"), one)) return __real_fork();
     errno = EAGAIN;
     return -1;
@@ -721,12 +721,17 @@ def test_a_real_error_ends_the_link_before_what_came_back_is_compiled(rig):
     assert not r.leftover() and seats_closed(r)
 
 
-def test_a_backend_that_a_signal_ended_is_not_started_beside_what_it_left(rig):
-    """It is in no group: the compiler under its script may live, and write."""
+def test_a_backend_that_a_signal_ended_runs_again_and_nothing_it_left_writes(rig):
+    """The memory the farm's clients hold may be why: with all seats out too, it is in a group, and that ends with it."""
     r = rig(farm=1)
     r.take(3)
-    assert r.link(2, FARM_S="60", HERE_S="0.3", ONCE="KILL").wait(30) == 1
-    assert len(r.compiled("here")) == 1
+    late = r.tmp / "late"
+    _clang_first(
+        r,
+        f'if [ -z "$ON" ] && mkdir {r.tmp}/first 2>/dev/null; then (sleep 1; : >{late}; : >"$out") & kill -KILL $$; fi',
+    )
+    assert r.link(4, FARM_S="60", HERE_S="0.6").wait(30) == 0, r.err()
+    assert r.objects() == expected(4) and not late.exists() and len(r.compiled("here")) == 5
     r.give(3)
     assert not r.leftover() and seats_closed(r)
 
@@ -767,7 +772,7 @@ def test_a_term_while_the_link_leaves_the_farm_gives_a_copy_its_time(rig):
 
 @pytest.mark.parametrize(
     ("nth", "jobs", "here"),
-    [("3,", 1, 1), ("4,", 1, 1), ("4,", 2, 2), ("2,", 1, 1), ("5,", 1, 1)],
+    [(",3,", 1, 1), (",4,", 1, 1), (",4,", 2, 2), (",2,", 1, 1), (",5,", 1, 1)],
     ids=["the wait", "the copy", "a submission", "the first submission", "a cancellation"],
 )
 def test_a_fork_that_fails_beside_the_farms_processes_does_not_end_the_link(rig, faulty, nth, jobs, here):
@@ -778,7 +783,7 @@ def test_a_fork_that_fails_beside_the_farms_processes_does_not_end_the_link(rig,
     assert r.link(jobs, NO_FORK=nth, FARM_S="60").wait(30) == 0, r.err()
     assert r.err().count("cannot fork") == 1 and r.objects() == expected(jobs) and len(r.compiled("here")) == here
     lost = r.err().count("is not cancelled")
-    assert lost == (nth == "5,") and len(r.calls("cancelled")) == len(r.calls("submit")) - lost
+    assert lost == (nth == ",5,") and len(r.calls("cancelled")) == len(r.calls("submit")) - lost
     r.give(3)
     assert not r.leftover() and seats_closed(r)
 
@@ -786,7 +791,7 @@ def test_a_fork_that_fails_beside_the_farms_processes_does_not_end_the_link(rig,
 def test_a_fork_that_fails_with_nothing_of_the_farms_left_ends_the_link(rig, faulty):
     r = rig()
     r.token = faulty
-    assert r.link(1, NO_FORK="2,3,").wait(30) == 1
+    assert r.link(1, NO_FORK=",2,3,").wait(30) == 1
     assert r.err().count("cannot fork") == 2 and not r.leftover() and seats_closed(r)
 
 

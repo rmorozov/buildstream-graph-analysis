@@ -16,3 +16,4 @@
 | 319 | implementer | opus-5-6 | UX-3180 | 921k | 67 | 73.2 m | $7.40 | the second attack's five findings and the janitor's window closed | mutation runs of a minute each; a 20-minute touching selection |
 | 319 | breaker | opus-5-6 | UX-3180 | 138k | 20 | 10.9 m | $1.77 | the fixes of the fixes: no High, 5 Mediums, 3 Lows | a failure by exact pids.max needs a stand-in with a fixed count of processes |
 | 319 | session | opus-5-6 | UX-3180, UX-3392, UX-3393 | 750k | 159 | 521.8 m | $11.45 | a link's backends run on the farm, off by default; four Mediums of the last attack closed here | two designs dropped, three attacks on the built code |
+| 319 | breaker | opus-5-6 | UX-3180 | 126k | 24 | 38.2 m | $1.55 | the session's fixes: no High, 1 Medium, 1 Low | a fork's number was matched as a part of another's |

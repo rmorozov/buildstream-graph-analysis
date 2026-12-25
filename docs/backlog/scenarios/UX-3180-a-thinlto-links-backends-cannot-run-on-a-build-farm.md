@@ -169,7 +169,6 @@ Third pass, on the built code after the first attack on it (`f082156f9`); number
 - low · `tools/jobserver/client/token.c` · identity · the janitor of a KILLed link may end a group whose leader died in the same ms (reasoned) · `KILL of the link as its copy ends`
 - low · `tools/jobserver/client/token.c` · ordering · a stop of the link's group does not stop the copies, which are in groups of their own (reasoned, not run) · `Ctrl-Z in bst shell`
 - low · `tools/jobserver/client/token.c` · capacity · an output in another btrfs subvolume passes the rename asked and is a bad end later (reasoned, not run) · `-o sub/x.so, sub a subvolume`
-- low · `tools/jobserver/client/token.c` · identity · a backend that never went to the farm is still ended by its pid, as with no farm (read in the code) · `TERM of the link, a script as compiler`
 
 Fourth pass, on the third's fixes alone (`e04487433`). 19 to 22 closed, 23 known; each run on stand-ins.
 
@@ -183,6 +182,13 @@ Fourth pass, on the third's fixes alone (`e04487433`). 19 to 22 closed, 23 known
 
 - low · `tools/jobserver/client/token.c` · ordering · a submission that ends late in the quit's 2 s has its cancel KILLed, so the farm runs that action for nobody · `SUBMIT_S a little under 2 s, a copy that fails`
 - low · `tools/jobserver/client/token.c` · scale · the quit waits for the longest copy: 3 of 4 slots idle for 14.5 s, 7 backends queued (16.9 s against 15.8 without the wait) · `one copy of 15 s, another that fails`
+
+Fifth pass, on what closed 19 to 22 (`96c391f89`). Closed.
+
+24. Medium, capacity. A backend that a signal ended was not tried again (20's first fix), so a memory limit that only the farm's clients exceed failed
+    the link: 170 MB, a compiler of 150: rc 1, 0 with no farm.
+
+- low · `tools/jobserver/client/token.c` · signal · a copy whose wrapper is a dash with job control on, on a terminal, stops itself; with no good result of the farm's the link waits · `set -m in the wrapper, a farm that fails`
 
 ## Outcome
 
@@ -259,7 +265,8 @@ with 0 and plain lld's x.so. The 326-file link in turn with `f082156f9`'s: 37.8 
 18  255 bytes 1, a cut name used 1, one past 131059 bytes (trexe's longest argument) unsaid 1
 ```
 
-**The fourth pass.** 19: what comes back goes below the one that failed. 20: a backend outside a group that a signal ended is not tried again, as with no farm. 21: a copy ignores
-SIGTTOU. 22: the janitor counts as a process of the farm's. A TERM in the quit leaves a copy its 2 s. Each undone reddens its test, 1. 318 random links and ends, 189 of
+**The fourth pass.** 19: what comes back goes below the one that failed. 20, 24: every backend here is in a group of its own while the link
+has a process of the farm's, so its second try starts beside nothing. 21: a copy ignores
+SIGTTOU. 22: the janitor counts as a process of the farm's. A TERM in the quit leaves a copy its 2 s. Each undone reddens its test, 1, and 20's 4. 259 random links and ends, 121 of
 them leaving the farm: no hang, wrong byte, process or token left. 177 tests, 26 s on three processes. The PR's review: `RECC_CAS_DIGEST_FUNCTION` read one entry past `FARM_SET`; a bounds trap
 in the tests' build reddens 1. Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.

@@ -5,8 +5,8 @@ chose a test with questions first, then to fix what failed in it.
 
 ```text
 closed        UX-3700 (help by what is answered), UX-3701 (reads not measured), UX-3702 (unknown command), UX-3703 (refusal/v1),
-              UX-3704 (addresses in help), UX-2906 (next_steps in six contracts), UX-1900 and UX-1792 (correlate's refusal)
-filed         UX-3700..UX-3704, all closed here; UX-3708 (the hand-over cell, red on main), open; UX-3705..UX-3707 are the next pull request's
+              UX-3704 (addresses in help), UX-2906 (next_steps in six contracts), UX-1900 and UX-1792 (correlate's refusal), UX-3709 (reuse's address)
+filed         UX-3700..UX-3704 and UX-3709, all closed here; UX-3708 (the hand-over cell, red on main), open; UX-3705..UX-3707 are the next pull request's
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

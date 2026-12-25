@@ -17,6 +17,7 @@ import sys
 import tempfile
 from collections import Counter
 
+from bga.needs import DOCS
 from bga.plural import plural
 
 from .runner import EVERY, MARK, NAME, STAYS, folder_name
@@ -126,8 +127,9 @@ def seconds(text):
 
 def parser():
     ask = argparse.ArgumentParser(
-        description="Run a BuildStream build that reuses a sandbox command's earlier output when its inputs are identical.",
-        epilog="Read docs/guides/reuse.md before a shared cache or a build whose times you compare.",
+        description="Run a BuildStream build that reuses a sandbox command's earlier output\nwhen its inputs are identical.",
+        epilog=f"Before a shared cache or a build whose times you compare, read\n{DOCS}guides/reuse.md",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
     ask.add_argument(

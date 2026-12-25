@@ -439,6 +439,13 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-25 (after `UX-3709`), covering two changes to this
+document, the second this entry itself. The two branches that added
+`bga reuse` and `refusal/v1` met; the table and the list hold both. No
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**34 emitted ids**.
+
 Updated 2026-12-25 (after `UX-3703`), covering two changes to this
 document, the second this entry itself. The contract table gains `refusal/v1`,
 what a command asked for JSON prints when it cannot answer. The figures are

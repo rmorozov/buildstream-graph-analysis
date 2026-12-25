@@ -7,6 +7,7 @@ import re
 import pytest
 
 from bga import needs
+from tools.reuse import cli as reuse_cli
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 #: The maintainer's own tools run in a checkout.
@@ -77,3 +78,9 @@ def test_the_reading_tells_them_apart(text, dead):
 def test_the_address_is_the_projects_own():
     urls = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert f'Documentation = "{needs.DOCS}guides/cli.md"' in urls
+
+
+def test_reuse_prints_its_address_whole(monkeypatch):
+    """`UX-3709`: argparse breaks a long line at a hyphen, and the project's name has two."""
+    monkeypatch.setenv("COLUMNS", "80")
+    assert needs.DOCS + "guides/reuse.md\n" in reuse_cli.parser().format_help()

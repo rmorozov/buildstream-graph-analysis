@@ -36,6 +36,16 @@ folded into `closed/0015.md`; body from `bga release-notes --from 1622 --to 2017
 `test_a_shadowed_checkout_warns_at_startup.py` at `0.9.0`. The head is new and short, the upgrade note a list of what a script or a gate must check, and
 the Unreleased paragraphs stand unchanged under "In detail".
 
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_a_release_records_a_contract_state.py   (on 7b52d852f, before the tag)
+FAILED tests/unit/test_a_release_records_a_contract_state.py::TestEveryVersionedReleaseIsTagged::test_every_versioned_release_has_its_tag
+FAILED tests/unit/test_a_release_records_a_contract_state.py::TestEveryVersionedReleaseIsTagged::test_every_tag_names_the_commit_that_set_its_version
+FAILED tests/unit/test_a_release_records_a_contract_state.py::TestEveryVersionedReleaseIsTagged::test_every_release_tag_is_reachable_from_here
+======================== 3 failed, 48 passed in 19.16s =========================
+```
+
+The three wait for the tag; the other clauses, the derivation, the frozen digest, the review and the walk among them, pass.
+
 review: review 69 at marker 2006. walk: seed 12, 2026-12-25, `UX-3721`..`UX-3724` filed and named in the head. The
 `TestEveryVersionedReleaseIsTagged` clauses red until `v0.9.0` is tagged on this commit (Ruslan's).
 

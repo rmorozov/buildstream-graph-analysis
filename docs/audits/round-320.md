@@ -21,6 +21,8 @@ The Unreleased section had grown to about 290 lines, and its contract delta coun
 that sentence: the derivation reads the state block, which was right. The release opens with six points, a delta counted from the two states, and the
 upgrade note as a list of what a script or a gate must check. The Unreleased paragraphs follow unchanged under "In detail".
 
+**Codex** on `7b52d852f`: one finding, the guard's output described and not pasted; it is in `UX-3720`'s Outcome now.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |

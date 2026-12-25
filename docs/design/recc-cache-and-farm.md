@@ -39,7 +39,7 @@ the agents' own network and the question does not arise.
 |---|---|---|---|---|
 | **bazel-remote** 2.6.4 | yes, read here | no | one binary, Apache-2.0; S3, GCS or disk behind it; password, LDAP and mTLS, reads can be left open; counts hits | no farm; not BuildStream's artifact cache (its asset API is experimental) |
 | buildbox-casd | yes, read here | a stand-in only | already in BuildStream's wheel | its own options name no TLS or login for clients |
-| BuildGrid 0.9.9 with buildbox-worker | not run | yes | Apache-2.0, released 2026-12-21; its worker runs through buildbox-run, which knows the platform property a compile names its toolchain by | a scheduler to operate |
+| BuildGrid 0.9.9 with buildbox-worker | not run alone | yes, read here (section 5) | Apache-2.0, released 2026-12-21; its worker runs through buildbox-run, which knows the platform property a compile names its toolchain by | a scheduler to operate |
 | Buildbarn | not run | yes | Apache-2.0; BuildStream documents its storage as an artifact cache | nothing read here says its worker knows that property |
 | NativeLink | not run | yes | one binary for both | FSL-1.1: source-available, Apache-2.0 only after two years |
 
@@ -125,7 +125,21 @@ the books.
 the next build builds it again. A plain make that is KILLed loses the tokens it held, and the books say so; it is the same with no farm.
 With no flag, or no farm in BuildStream's configuration, a build is the same as before the flag existed: the same environments, files,
 report keys and ledger rows ([read](../audits/data/round-297-recc/farm/off.txt)). The design was attacked three times and the build three times (35 findings on the design, each answered
-in the row). A real farm and a real network are `UX-3275`.
+in the row).
+
+**Against a real scheduler** (`UX-3275`, [lines](../audits/data/round-316-grid/grid.txt)): BuildGrid 0.9.9 with a buildbox-worker of 1.4.32, on the same host, three
+repeats an arm, every finished build's books balanced.
+
+| | wall, s | |
+|---|---|---|
+| no farm | 52 | |
+| 24 farm tokens | 70 to 75 | 28 reccs at once, 3 compilers here; each action waits 1 s more, on the same cores |
+| the same, a worker that runs 2 at once | 312 to 316 | a full farm is slower than none: nothing sends its queue back here |
+| one of two workers KILLed | 101 | BuildGrid gave it up after 30 s; after its default of 600 s, 674 |
+| no worker at all | no end | with a queue limit of 20 s in BuildGrid each compile came back and ran here, 362 |
+
+So whether the farm is a gain is decided by the farm: how many it runs at once, and how soon its scheduler admits that a worker is gone. Two real hosts
+and a real network are still open in that row, and `UX-3391` is to say on the terminal that nothing comes back.
 
 ThinLTO backends (`UX-3180`) use the same lend: the distributor holds a token a backend, and lends it the same way.
 

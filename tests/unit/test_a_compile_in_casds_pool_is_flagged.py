@@ -121,9 +121,44 @@ def _farm(lent=3, lent_nothing=(), whole=(), **more):
     return {'jobserver_pool': {'mode': 'auto', 'farm': farm}}
 
 
-def test_without_a_farm_the_finding_has_the_keys_it_had():
-    (finding,) = _found({'a.bst': _block(1, misses=1, remote=1)})
-    assert sorted(finding['evidence']) == ['bounded', 'counted', 'escaped']
+def test_without_a_farm_the_finding_is_the_one_it_was():
+    counted = _found({'a.bst': _block(2, misses=2, remote=2)})
+    bounded = _found({'a.bst': _block(2, metrics=False, reason='off')})
+    assert counted == [
+        {
+            'id': 'recc-compiled-elsewhere',
+            'severity': 'medium',
+            'title': "2 compiles in 1 element ran in buildbox-casd's execution pool, outside the sandbox Plane 2 hooks",
+            'detail': [
+                "    a.bst: 2 compiles ran in casd's execution pool (recc's execute_remote); -M-only runs that were not hits: 2"
+            ],
+            'elements': ['a.bst'],
+            'evidence': {
+                'escaped': 2,
+                'counted': {'a.bst': {'execute_remote': 2, 'm_only_not_hits': 2}},
+                'bounded': {},
+            },
+            'step': {
+                'text': 'Set RECC_CACHE_ONLY and RECC_CACHE_UPLOAD_LOCAL_BUILD so recc compiles in the sandbox, '
+                'where Plane 2 reads it.'
+            },
+        }
+    ]
+    assert bounded == [
+        {
+            'id': 'recc-compiled-elsewhere',
+            'severity': 'info',
+            'title': "1 element may have compiled in buildbox-casd's execution pool: up to 2 compiles, hit or escaped",
+            'detail': ['    a.bst: up to 2 compiles, hit or escaped (no count: RECC_ENABLE_METRICS is unset: set it)'],
+            'elements': ['a.bst'],
+            'evidence': {
+                'escaped': None,
+                'counted': {},
+                'bounded': {'a.bst': {'up_to': 2, 'metrics_reason': 'off'}},
+            },
+            'step': {'text': "Read recc's metrics: the process tree shows a hit and an escaped compile alike."},
+        }
+    ]
 
 
 def test_a_lent_compile_ran_on_the_farm_and_there_is_no_advice():

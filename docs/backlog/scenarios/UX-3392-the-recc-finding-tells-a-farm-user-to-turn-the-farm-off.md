@@ -49,7 +49,7 @@ Beside an element that did not lend, the title, the count and the advice are tha
 
 ```text
 $ python3 -m pytest -q tests/unit/test_a_compile_in_casds_pool_is_flagged.py
-28 passed
+29 passed
 ```
 
 | mutation | failed |
@@ -59,7 +59,7 @@ $ python3 -m pytest -q tests/unit/test_a_compile_in_casds_pool_is_flagged.py
 | a farm that lent nothing counts | 2 |
 | an element whose compiles were all hits is told so too | 1 |
 | the farm's compiles join the advice's count | 1 |
-| `evidence.farm` in every finding | 1 |
+| `evidence.farm` in every finding; a word of the title or the step without a farm | 1; 1 each |
 | `seats_alone` is not read; it names an element that lent too | 2; 1 |
 
 **Deviation:** an element that is on the farm without a loan (`make -j1`, recc by its full path) still gets the old advice, as the row asks.

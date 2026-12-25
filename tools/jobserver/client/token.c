@@ -2343,6 +2343,9 @@ static int farm_open(const struct json *j)
         why = farm_file(&j->jobs[k]);
     for (long k = 0; !why && k < j->common.in.n; k++)
         why = strchr(j->common.in.v[k], ':') ? j->common.in.v[k] : NULL;
+    siginfo_t si;
+    if (!why && waitid(P_ALL, 0, &si, WEXITED | WNOHANG | WNOWAIT) != 0 && errno != ECHILD)
+        why = "waitid is refused here"; /* the janitor would not hear which groups have ended */
     if (!why && ((platform && !farm_word(&g_farm.link, platform)) || !farm_directory(j->njobs)))
         why = "no directory for the farm's files here";
     if (why)
@@ -2489,7 +2492,7 @@ static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_
         if (beside && setpgid(0, 0) == 0)
             farm_tell(getpid());
         if (beside)
-            signal(SIGTTOU, SIG_IGN); /* a group of its own is a terminal's background: `tostop` would stop it */
+            signal(SIGTTOU, SIG_IGN), signal(SIGTTIN, SIG_IGN); /* a group of its own is a terminal's background */
         for (char **a = args + common->n; beside && *a; a++)
             if (farm_output(&j->jobs[k], *a) >= 0 && !(*a = farm_beside(k, farm_output(&j->jobs[k], *a))))
                 _exit(127);

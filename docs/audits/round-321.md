@@ -29,7 +29,7 @@ An outside opinion between the second and the third asked for the reading above 
 ## Checks
 
 - **Not measured**: a real scheduler under a link, a network, two hosts.
-- Built code attacked four times: one High (a copy's compiler outlived its link) and nine Mediums, closed but for one: two links under one tight `pids.max`,
+- Built code attacked five times: one High (a copy's compiler outlived its link) and eleven Mediums, closed but for one: two links under one tight `pids.max`,
   where a link cannot see the other's clients. It and the Lows left are in UX-3180's file.
 - The commit that adds this document set `BGA_SKIP_SELECTOR=1`: its dateline's test reads the date of that same commit. Nothing else was red before it.
 
@@ -51,4 +51,5 @@ An outside opinion between the second and the third asked for the reading above 
 | implementer | opus-5-6 | high | UX-3180 | the second attack's five findings and the janitor's window closed | 921k | 67 | 73.2 m | $7.40 |
 | breaker | opus-5-6 | high | UX-3180 | the fixes of the fixes: no High, 5 Mediums, 3 Lows | 138k | 20 | 10.9 m | $1.77 |
 | breaker | opus-5-6 | high | UX-3180 | the session's fixes: no High, 1 Medium, 1 Low | 126k | 24 | 38.2 m | $1.55 |
+| breaker | opus-5-6 | high | UX-3180 | the joined head: no High, 2 Mediums, 1 Low | 111k | 24 | 91.4 m | $1.38 |
 | session | opus-5-6 | unknown | UX-3180, UX-3392, UX-3393 | a link's backends run on the farm, off by default; four Mediums of the last attack closed here | 750k | 159 | 521.8 m | $11.45 |

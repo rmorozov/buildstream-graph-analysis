@@ -459,7 +459,7 @@ What it needs beside the list above:
 | What | Reading |
 |---|---|
 | A setting of recc's that trexe has no option for (`RECC_CACHE_ONLY`, `RECC_REMOTE_ENV_*`, `RECC_PREFIX_MAP` and every name not known), a `recc.conf`, a flag that lld does not write itself (`-gsplit-dwarf`), an `LD_PRELOAD` that is not bga's, an output with an absolute path or `..` or on another filesystem than the link's directory, an input or a build directory with `:` in its path | the whole link is compiled here, and stderr says once why |
-| A variable that is not UTF-8, is over 128 KiB, or is there twice | the same |
+| A variable that is not UTF-8, is over 128 KiB, or is there twice; a sandbox that refuses `waitid` | the same |
 | The farm fails a backend, cancels it, loses it or returns an empty object | it is compiled here, and the link sends no more |
 | A submission with no answer in 30 s | the same. It holds a slot for that long |
 | A farm that takes backends and ends none | once nothing is left to start, each free slot compiles one of them here, the last one sent first; the first good result is used and the other is cancelled |

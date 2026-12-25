@@ -132,9 +132,15 @@ FAULTS = """#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 pid_t __real_fork(void), __real_waitpid(pid_t, int *, int);
-int __real_kill(pid_t, int);
+int __real_kill(pid_t, int), __real_waitid(idtype_t, id_t, siginfo_t *, int);
+int __wrap_waitid(idtype_t type, id_t id, siginfo_t *info, int options) {
+    if (!getenv("NO_WAITID")) return __real_waitid(type, id, info, options);
+    errno = EPERM;
+    return -1;
+}
 pid_t __wrap_fork(void) {
     static int nth;
     char one[16];
@@ -158,11 +164,11 @@ pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
 
 @pytest.fixture(scope="module")
 def faulty(tmp_path_factory):
-    """This tree's client with three of libc's calls behind `FAULTS`, as no limit on processes binds root, and a trap on a read
+    """This tree's client with four of libc's calls behind `FAULTS`, as no limit on processes binds root, and a trap on a read
     past a table."""
     at = tmp_path_factory.mktemp("faulty")
     (at / "faults.c").write_text(FAULTS)
-    wrap = [f"-Wl,--wrap={name}" for name in ("fork", "kill", "waitpid")]
+    wrap = [f"-Wl,--wrap={name}" for name in ("fork", "kill", "waitpid", "waitid")]
     argv = [*prebuilt.token_argv(prebuilt.compiler()[0], str(at / "bga-token")), str(at / "faults.c"), *wrap]
     argv += ["-fsanitize=bounds", "-fsanitize-undefined-trap-on-error"]
     assert subprocess.run(argv).returncode == 0
@@ -736,8 +742,18 @@ def test_a_backend_that_a_signal_ended_runs_again_and_nothing_it_left_writes(rig
     assert not r.leftover() and seats_closed(r)
 
 
-def test_a_terminal_does_not_stop_a_copy_that_writes_to_it(rig):
+def test_a_sandbox_that_refuses_waitid_keeps_the_link_here(rig, faulty):
+    """The janitor would hear of no group's end, and KILL whoever has the pid later."""
     r = rig()
+    r.token = faulty
+    _stays_with_noise(r, "waitid is refused here", {"NO_WAITID": "1"})
+
+
+@pytest.mark.parametrize("what", ["writes to", "reads"])
+def test_a_terminal_does_not_stop_a_copy_that_uses_it(rig, what):
+    r = rig()
+    if what == "reads":  # its first try
+        _clang_first(r, f'[ -n "$ON" ] || [ -e {r.tmp}/read ] || {{ : >{r.tmp}/read; read x </dev/tty || exit 1; }}')
     env = r.env(RECC_SERVER="http://farm:1", RECC_FALLBACK_TO_LOCAL="1", TALKS="1", FARM_S="60")
     script = f"stty tostop; {r.token} dtlto --slots=1 {r.job_file(1)}"
     ours, its = pty.openpty()

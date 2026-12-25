@@ -17,3 +17,4 @@
 | 321 | breaker | opus-5-6 | UX-3180 | 138k | 20 | 10.9 m | $1.77 | the fixes of the fixes: no High, 5 Mediums, 3 Lows | a failure by exact pids.max needs a stand-in with a fixed count of processes |
 | 321 | session | opus-5-6 | UX-3180, UX-3392, UX-3393 | 750k | 159 | 521.8 m | $11.45 | a link's backends run on the farm, off by default; four Mediums of the last attack closed here | two designs dropped, three attacks on the built code |
 | 321 | breaker | opus-5-6 | UX-3180 | 126k | 24 | 38.2 m | $1.55 | the session's fixes: no High, 1 Medium, 1 Low | a fork's number was matched as a part of another's |
+| 321 | breaker | opus-5-6 | UX-3180 | 111k | 24 | 91.4 m | $1.38 | the joined head: no High, 2 Mediums, 1 Low | pids come round only after some 16,000 backends |

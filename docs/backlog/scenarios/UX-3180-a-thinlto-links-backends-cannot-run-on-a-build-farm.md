@@ -188,7 +188,15 @@ Fifth pass, on what closed 19 to 22 (`96c391f89`). Closed.
 24. Medium, capacity. A backend that a signal ended was not tried again (20's first fix), so a memory limit that only the farm's clients exceed failed
     the link: 170 MB, a compiler of 150: rc 1, 0 with no farm.
 
+Sixth pass, on what closed 24 (`25bf3bf77`). Closed.
+
+25. Medium, identity. Where a sandbox refuses `waitid` the janitor hears of no group's end: after 16,000 backends it KILLed 32 of 318 groups that were not
+    the link's, one a pid that came round.
+26. Medium, signal. A backend here that reads the terminal was stopped (SIGTTIN), and the link hung.
+
 - low · `tools/jobserver/client/token.c` · signal · a copy whose wrapper is a dash with job control on, on a terminal, stops itself; with no good result of the farm's the link waits · `set -m in the wrapper, a farm that fails`
+- low · `tools/jobserver/client/token.c` · identity · a compiler wrapper that starts `setsid` leaves its first try beside its second: 8 compiles for 4 jobs, right objects · `exec setsid in the wrapper`
+- low · `tools/jobserver/client/token.c` · ordering · a janitor with no CPU for some 139 backends may miss that a group ended (measured on the socket, not seen) · `278 messages unread`
 
 ## Outcome
 
@@ -266,7 +274,7 @@ with 0 and plain lld's x.so. The 326-file link in turn with `f082156f9`'s: 37.8 
 ```
 
 **The fourth pass.** 19: what comes back goes below the one that failed. 20, 24: every backend here is in a group of its own while the link
-has a process of the farm's, so its second try starts beside nothing. 21: a copy ignores
-SIGTTOU. 22: the janitor counts as a process of the farm's. A TERM in the quit leaves a copy its 2 s. Each undone reddens its test, 1, and 20's 4. 259 random links and ends, 121 of
-them leaving the farm: no hang, wrong byte, process or token left. 177 tests, 26 s on three processes. The PR's review: `RECC_CAS_DIGEST_FUNCTION` read one entry past `FARM_SET`; a bounds trap
+has a process of the farm's, so its second try starts beside nothing. 21, 26: a copy ignores
+SIGTTOU and SIGTTIN. 25: such a link stays here. 22: the janitor counts as a process of the farm's. A TERM in the quit leaves a copy its 2 s. Each undone reddens its test, 1, and 20's 4. 259 random links and ends, 121 of
+them leaving the farm: no hang, wrong byte, process or token left. 179 tests, 26 s on three processes. The PR's review: `RECC_CAS_DIGEST_FUNCTION` read one entry past `FARM_SET`; a bounds trap
 in the tests' build reddens 1. Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.

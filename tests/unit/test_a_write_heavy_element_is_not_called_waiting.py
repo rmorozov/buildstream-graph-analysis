@@ -123,7 +123,7 @@ def test_a_fuse_reading_that_is_no_number_is_no_reading():
 def test_a_builder_slot_is_priced_with_its_file_view():
     alone, priced = _recommended(None), _recommended(_fuse(1.5))
     assert (alone["recommended_builders"], priced["recommended_builders"]) == (4, 2)
-    assert "1.75 cores per concurrent element, 1.50 of them buildbox-fuse" in priced["constraints"][0]["reason"]
+    assert "1.75 cores per concurrent element, 0.75 of them buildbox-fuse" in priced["constraints"][0]["reason"]
     assert "drew 1.75 cores, its buildbox-fuse included" in priced["verdict"]
     assert priced["cores_busy"] == alone["cores_busy"] == pytest.approx(2.0)
     assert "fuse" not in json.dumps(alone)

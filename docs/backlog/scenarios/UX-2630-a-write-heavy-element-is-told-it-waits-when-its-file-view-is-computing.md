@@ -61,6 +61,9 @@ no daemon reading: both lines are main's, byte for byte
 
 A cut at 1.25 cores in `file_view_cores` survived its mutation: both callers ask only about elements under that line. It is removed.
 
+Codex, on PR 542: the ceiling's reason put the whole run's fuse cores beside one element's figure ("1.75 cores per concurrent element, 1.50 of them"). Both are per
+element now (0.75); the guard had held the mixed line and reddens on it.
+
 **Not measured:** a fresh capture. This container has no BuildStream, so the storm is `UX-2440`'s recorded figures.
 
 The verifier held this row: where the slot drew more than the host has, the ceiling was 0, was dropped, and 1 builder became 8. It is 1 at least now. A fuse

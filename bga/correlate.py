@@ -1903,8 +1903,8 @@ def compute_capacity_recommendation(
             'allows': cpu_allows,
             'reason': (
                 f"{drawn:.2f} of {hostinfo.core_denominators(host_cores, (plane2_capacity or {}).get('host_physical_cores'))} "
-                f"core{'' if host_cores == 1 else 's'} busy at builders={builders}, i.e. {drawn / builders:.2f} cores "
-                f"per concurrent element" + (f", {view:.2f} of them buildbox-fuse serving files" if view else "")
+                f"core{'' if host_cores == 1 else 's'} busy at builders={builders}, i.e. {drawn / builders:.2f} cores per "
+                "concurrent element" + (f", {view / builders:.2f} of them buildbox-fuse serving files" if view else "")
             ),
         }
         if clamped_from:

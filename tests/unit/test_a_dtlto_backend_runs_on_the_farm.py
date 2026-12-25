@@ -13,12 +13,15 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 import pytest
 
+from bga import disclosure
 from tests import token_fault
 from tests.unit.test_a_compile_on_the_farm_lends_its_token import (
+    WRAPPER,
     Rig,
     _asks,
     _bench,
@@ -81,7 +84,7 @@ if "cancel" in told:
     time.sleep(float(env.get("CANCEL_S", "0")))
     say("cancelled", op=op)
     sys.exit(0)
-say("wait", op=op)
+say("wait", op=op, told=told)
 time.sleep(float(env.get("FARM_S", "0")))
 sys.exit(run(op) or int(env.get("WAIT_CODE", "0")))
 """
@@ -97,8 +100,11 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+[ -n "$ON" ] || case $DEAF in child) (trap '' TERM; exec sleep "$HERE_S") & ;; itself) trap : TERM ;; esac
 [ -n "$ON" ] || [ "${{HERE_S:-0}}" = 0 ] || sleep "$HERE_S"
-if [ -n "$LATE" ] && [ -z "$ON" ]; then (trap '' TERM; sleep 0.6; echo late >"$out") & fi
+if [ -n "$LATE" ] && [ -z "$ON" ]; then setsid sh -c 'sleep 0.6; echo late >"$0"' "$out" & fi
+if [ -n "$ONCE" ] && [ -z "$ON" ] && mkdir {log}.once 2>/dev/null; then kill -"$ONCE" $$; exit 1; fi
+[ -z "$TALKS" ] || echo compiling
 [ -n "$ON" ] && [ -n "$EMPTY" ] && : >"$out" || {{ cat "$in"; echo "$flags|$CCC_OVERRIDE_OPTIONS|$EXTRA_CFLAGS|$ODD"; }} >"$out"
 echo "$$ ${{ON:-here}} end $(date +%s%N)" >>{log}.cc
 [ -z "$ON" ] || exit "${{FARM_CC:-0}}"
@@ -140,7 +146,16 @@ class Link(Rig):
         }
         return {name: value for name, value in env.items() if name in kept}
 
-    def job_file(self, jobs, args=("-c", "-O2"), clang=None, **more):
+    def left(self):
+        """What the link started and is still there, whoever its parent is: its environment names this test."""
+        mine = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as said:
+                if f"HOME={self.tmp}".encode() in said.read().split(b"\0"):
+                    mine.append(int(pid))
+        return mine
+
+    def job_file(self, jobs, args=("-c", "-O2"), clang=None, common=(), **more):
         self.build.mkdir(exist_ok=True)
         (self.build / "sub").mkdir(exist_ok=True)
         rows = []
@@ -148,7 +163,8 @@ class Link(Rig):
             (self.build / f"m{k}.bc").write_text(f"module {k}\n")
             out = [f"sub/x.{k}.o"]
             rows.append({"args": [f"m{k}.bc", "-o", *out], "inputs": [f"m{k}.bc"], "outputs": out} | more)
-        common = {"linker_output": "x.so", "args": [clang or str(self.tmp / "bin" / "clang"), *args], "inputs": []}
+        args = [clang or str(self.tmp / "bin" / "clang"), *args]
+        common = {"linker_output": "x.so", "args": args, "inputs": [], **dict(common)}
         path = self.tmp / "jobs.json"
         path.write_text(json.dumps({"common": common, "jobs": rows}))
         return str(path)
@@ -219,14 +235,51 @@ def test_each_backend_runs_on_the_farm_and_the_link_reads_what_it_would_have_mad
     assert seats_closed(r)
 
 
-def test_a_result_the_farm_had_needs_no_wait(rig):
+@pytest.mark.parametrize("talks", ["", "1"])
+def test_a_result_the_farm_had_needs_no_wait(rig, talks):
+    """trexe hands on what a cached action printed, where it would name an operation."""
     r = rig()
-    assert r.link(3, CACHED="1").wait(30) == 0
+    assert r.link(3, CACHED="1", TALKS=talks).wait(30) == 0
     assert r.objects() == expected(3) and not r.calls("wait", "cancel") and not r.compiled("here")
     assert seats_closed(r)
 
 
+def test_a_seat_ends_with_its_backend_and_not_with_the_link(rig):
+    r = rig(farm=1)
+    r.take(3)
+    assert r.link(8, FARM_S="0.05", HERE_S="0.4").wait(30) == 0
+    assert len(r.rows("seat")) >= 2, "one seat, used again"
+    r.give(3)
+    assert seats_closed(r)
+
+
 # What the farm is told
+
+
+def test_every_input_is_sent_from_where_lld_names_it(rig):
+    r = rig()
+    file = r.job_file(1, common={"inputs": ["all.idx"]}.items(), inputs=["m0.bc", str(r.tmp / "far.idx")])
+    for path in (r.build / "all.idx", r.tmp / "far.idx"):
+        path.write_text("index\n")
+    assert r.link(1, file=file, CACHED="1").wait(30) == 0 and not r.err()
+    [sent] = r.calls("submit")
+    here = [f"{r.build}/all.idx", f"{r.build}/m0.bc", f"{r.tmp}/far.idx"]
+    names = ["all.idx", "m0.bc", f"{r.tmp}/far.idx"]
+    assert sent["told"]["input-path"] == [f"{name}:{path}" for name, path in zip(names, here, strict=True)]
+
+
+def test_bgas_own_recc_is_passed_by(rig):
+    r = rig()
+    assert r.link(1, CACHED="1", PATH=f"{WRAPPER.parent}:{r.tmp}/bin:/usr/bin:/bin").wait(30) == 0
+    assert len(r.calls("submit")) == 1 and not r.err()
+
+
+def test_a_wait_is_not_bounded_by_what_bounds_one_answer(rig):
+    r = rig()
+    assert r.link(1, FARM_S="0.1", HERE_S="9", RECC_REQUEST_TIMEOUT="5", RECC_RETRY_LIMIT="3").wait(30) == 0
+    [sent], [waited] = r.calls("submit"), r.calls("wait")
+    assert sent["told"]["request-timeout"] == ["5"] and "request-timeout" not in waited["told"]
+    assert waited["told"]["retry-limit"] == ["3"]
 
 
 @pytest.mark.parametrize(
@@ -290,10 +343,10 @@ def _words(text):
 
 #: every name of recc's that the link may go with, and what trexe is told
 TOLD = {
-    "SERVER": ["--remote=v"],
+    "SERVER": ["--remote=http://v"],
     "INSTANCE": ["--instance=v"],
-    "CAS_SERVER": ["--cas-remote=v", "--ac-remote=v"],
-    "ACTION_CACHE_SERVER": ["--ac-remote=v", "--cas-remote=v"],
+    "CAS_SERVER": ["--cas-remote=http://v", "--ac-remote=http://v"],
+    "ACTION_CACHE_SERVER": ["--ac-remote=http://v", "--cas-remote=http://v"],
     "CAS_INSTANCE": ["--cas-instance=v", "--ac-instance=v"],
     "ACTION_CACHE_INSTANCE": ["--ac-instance=v", "--cas-instance=v"],
     "SERVER_CERT": ["--server-cert=v"],
@@ -319,7 +372,7 @@ def _options(sent):
                   if name not in ("env", "d", "no-wait", "working-dir", "input-path", "output-path"))  # fmt: skip
 
 
-@pytest.mark.parametrize("name", [*TOLD, "quiet", "pairs", "properties", "empty"])
+@pytest.mark.parametrize("name", [*TOLD, "quiet", "pairs", "properties", "empty", "schemes"])
 def test_a_setting_of_reccs_is_trexes_option(rig, name):
     more, told = {name: "v"}, ["--remote=http://farm:1", *TOLD.get(name, [])]
     if name == "SERVER":
@@ -328,13 +381,16 @@ def test_a_setting_of_reccs_is_trexes_option(rig, name):
         more = dict.fromkeys(QUIET, "v")
     elif name == "pairs":  # each names its own
         more = {"CAS_SERVER": "a", "ACTION_CACHE_SERVER": "b", "CAS_INSTANCE": "c", "ACTION_CACHE_INSTANCE": "d"}
-        told += ["--cas-remote=a", "--ac-remote=b", "--cas-instance=c", "--ac-instance=d"]
+        told += ["--cas-remote=http://a", "--ac-remote=http://b", "--cas-instance=c", "--ac-instance=d"]
     elif name == "properties":
         more = {"REMOTE_PLATFORM_ISA": "x=1", "REMOTE_PLATFORM_OS": ""}
         told += ["--platform-properties=ISA=x=1,OS="]
     elif name == "empty":  # off, whatever it is
         more = {"CACHE_ONLY": "", "INSTANCE": "", "SKIP_CACHE": "", "ACTION_CACHE_SERVER": "", "CAS_SERVER": "a"}
-        told += ["--cas-remote=a", "--ac-remote=a"]
+        told += ["--cas-remote=http://a", "--ac-remote=http://a"]
+    elif name == "schemes":  # recc adds one where there is none of its three
+        more = {"SERVER": "h:1", "CAS_SERVER": "https://a", "ACTION_CACHE_SERVER": "unix:/b"}
+        told = ["--remote=http://h:1", "--cas-remote=https://a", "--ac-remote=unix:/b"]
     r = rig()
     assert r.link(1, CACHED="1", **{f"RECC_{one}": value for one, value in more.items()}).wait(30) == 0
     [sent] = r.calls("submit")
@@ -428,6 +484,30 @@ def test_a_file_trexe_cannot_be_told_keeps_the_link_here(rig, more, why):
     _stays(r, why, file=r.job_file(3, **more))
 
 
+def test_a_colon_in_what_every_backend_reads_keeps_the_link_here(rig):
+    r = rig()
+    _stays(r, "a:b", file=r.job_file(3, common={"inputs": ["a:b"]}.items()))
+
+
+def test_a_colon_in_the_build_directory_keeps_the_link_here(rig):
+    r = rig()
+    r.build = r.tmp / "a:b"
+    _stays(r, "no directory for the farm's files here", file=r.job_file(3))
+
+
+def test_an_output_on_another_filesystem_keeps_the_link_here(rig):
+    """A file is lld's by a rename, and that one would fail."""
+    r = rig()
+    file = r.job_file(3)
+    home = os.stat(r.build).st_dev
+    there = next(path for path in ("/dev/shm", "/run", "/tmp", "/var/tmp") if os.stat(path).st_dev != home)
+    with tempfile.TemporaryDirectory(dir=there) as far:
+        (r.build / "sub").rmdir()
+        (r.build / "sub").symlink_to(far)
+        _stays(r, "sub/x.0.o is on another filesystem", file=file)
+        assert r.objects() == expected(3)
+
+
 @pytest.mark.parametrize("lacks", ["recc", "trexe", "RECC_SERVER", "RECC_FALLBACK_TO_LOCAL", "another preload"])
 def test_a_link_without_what_the_farm_needs_is_compiled_here(rig, lacks):
     r = rig()
@@ -490,6 +570,52 @@ def test_a_backend_that_fails_here_too_fails_the_link(rig):
     assert not r.leftover() and seats_closed(r)
 
 
+@pytest.mark.parametrize("how", ["KILL", "0"], ids=["killed", "exit 1"])
+def test_a_copy_that_fails_ends_the_farms_wait_and_is_compiled_here_once_more(rig, how):
+    """Not the farm's bad end, and not the link's: the host's memory, or its disk."""
+    r = rig()
+    began = time.monotonic()
+    assert r.link(3, ONCE=how, FARM_S="60").wait(30) == 0, r.err()
+    assert time.monotonic() - began < 20 and r.objects() == expected(3) and len(r.compiled("here")) == 4
+    assert "no good result" not in r.err() and not [row for row in r.rows("seat_end") if row.get("bad")]
+    assert {row["op"] for row in r.calls("cancelled")} == {row["op"] for row in r.calls("submit")}
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_a_backend_whose_copy_fails_too_fails_the_link(rig):
+    r = rig()
+    clang = r.tmp / "bin" / "clang"
+    clang.write_text(clang.read_text().replace("flags=\n", '[ -n "$ON" ] || exit 1\nflags=\n', 1))
+    assert r.link(1, FARM_S="60").wait(30) == 1
+    assert len(r.compiled("here")) == 2 and not r.leftover() and seats_closed(r)
+
+
+def test_a_submission_with_no_file_for_its_answer_is_no_bad_end(rig):
+    """This host's fault: that backend is compiled here, and the link sends the next ones."""
+    r = rig()
+    r.take(3)
+    link = r.link(6, FARM_S="0.3", SUBMIT_S="0.5")
+    assert until(lambda: r.calls("submit"))
+    (r.build / r.leftover()[0]).rename(r.tmp / "gone")
+    assert link.wait(30) == 0, r.err()
+    assert r.objects() == expected(6) and "no good result" not in r.err() and len(r.compiled("here")) >= 5
+    r.give(3)
+    assert seats_closed(r)
+
+
+@pytest.mark.parametrize(("limit", "jobs"), [(12, 9), (16, 20)])
+def test_seats_leave_descriptors_for_the_books(rig, limit, jobs):
+    """A release that no row can name keeps its token, and the link ends with 1."""
+    r = rig()
+    env = {"RECC_SERVER": "http://farm:1", "RECC_FALLBACK_TO_LOCAL": "1", "SUBMIT_S": "0.2", "FARM_S": "3"}
+    env = r.env(**env, BST_TRACE_JOBSERVER_AUDITED="1", HERE_S="0.1")
+    argv = [f'ulimit -n {limit}; exec "$@"', "sh", r.token, "dtlto", "--slots=1", r.job_file(jobs)]
+    done = subprocess.run(["/bin/sh", "-c", *argv], env=env, cwd=r.build, stderr=subprocess.PIPE, timeout=60)
+    assert (done.returncode, done.stderr) == (0, b"") and r.objects() == expected(jobs)
+    assert r.rows("acquire") and len(r.rows("acquire")) == len(r.rows("release"))
+    assert bool(r.calls("submit")) is (limit == 16) and seats_closed(r)
+
+
 def test_a_submission_that_freezes_is_ended_and_the_link_goes_on_here(rig):
     r = rig()
     began = time.monotonic()
@@ -541,12 +667,36 @@ def test_one_good_result_is_put_in_place_once(rig, late):
     assert until(lambda: not r.leftover()) and seats_closed(r)
 
 
-def test_a_copy_that_lost_is_ended(rig):
+@pytest.mark.parametrize("deaf", ["", "child", "itself"])
+def test_a_copy_that_lost_is_ended(rig, deaf):
+    """With what it started, whichever of them ignores TERM: its slot is used again."""
     r = rig()
     began = time.monotonic()
-    assert r.link(1, FARM_S="1", HERE_S="40").wait(30) == 0 and time.monotonic() - began < 15
-    [here] = r.compiled("here")
-    assert _gone(int(here)) and r.objects() == expected(1) and seats_closed(r)
+    assert r.link(1, FARM_S="1", HERE_S="40", DEAF=deaf).wait(30) == 0 and time.monotonic() - began < 15
+    assert len(r.compiled("here")) == 1 and until(lambda: not r.left(), 5), r.left()
+    assert r.objects() == expected(1) and seats_closed(r)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGKILL])
+def test_an_ended_link_ends_its_copies_with_all_they_started(rig, sig):
+    """A group of its own is out of reach of whoever ends the link's: the distributor passes a TERM on, the janitor sees a KILL."""
+    r = rig()
+    link = r.link(1, FARM_S="60", HERE_S="60")
+    assert until(lambda: r.compiled("here"))
+    time.sleep(0.2)
+    os.killpg(link.pid, sig)
+    assert link.wait(30) == -sig
+    assert until(lambda: not r.left(), 5), r.left()
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_the_last_one_sent_is_taken_back_first(rig):
+    r = rig()
+    r.take(3)
+    assert r.link(3, FARM_S="60", HERE_S="0.3").wait(30) == 0
+    assert r.calls("cancel")[0]["op"] == r.calls("submit")[-1]["op"]
+    r.give(3)
+    assert seats_closed(r)
 
 
 @pytest.mark.parametrize(("cancel_s", "least", "most"), [("0.5", 0.5, 1.9), ("60", 1.9, 4)])
@@ -578,6 +728,17 @@ def test_an_ended_link_cancels_what_it_sent_and_leaves_nothing(rig, at, sig):
     if sig == signal.SIGTERM:
         assert {row["op"] for row in r.calls("cancelled")} == {row["op"] for row in r.calls("submit")}
     assert until(lambda: r.unread() == 3), "a seat moves no token"
+    assert seats_closed(r)
+
+
+def test_a_cancellation_ends_by_itself(rig):
+    r = rig()
+    link = r.link(4, FARM_S="60", HERE_S="60", CANCEL_S="60")
+    assert until(lambda: len(r.calls("wait")) >= 2)
+    link.terminate()
+    assert until(lambda: r.calls("cancel"))
+    link.kill()
+    assert until(lambda: all(_gone(row["pid"]) for row in r.calls("cancel")), 6), "whoever would have ended it is gone"
     assert seats_closed(r)
 
 
@@ -696,6 +857,16 @@ def test_a_connection_has_one_seat_or_one_loan(tmp_path):
     assert there.recv(1) == b"n"
 
 
+def test_a_bad_end_without_a_seat_is_nobodys(tmp_path):
+    one = _bench(tmp_path)
+    there = _asks(one, b"B\t")
+    there.send(b"T\t")
+    one._hear(*one._conns, None)
+    there.close()
+    _hang_up(one, there)
+    assert "bad" not in _rows(tmp_path / "ledger")[-1]
+
+
 def test_a_ledger_that_refuses_the_row_gives_no_seat(tmp_path, monkeypatch):
     one = _bench(tmp_path)
     monkeypatch.setattr(lender, "_append_row", lambda *_: False)
@@ -728,6 +899,11 @@ def test_the_report_counts_the_seats(tmp_path):
     ]
     (tmp_path / "ledger").write_text("\n".join(map(json.dumps, rows)) + "\n")
     farm = summarize_farm(str(tmp_path / "ledger"))
+    assert farm["seats_alone"] == ["x.bst"], "its own compiles lent nothing (UX-3392)"
+    assert disclosure.gaps("plane2.json", "plane2/v4", [{"jobserver_pool": {"farm": farm}}]) == []
+    lent = (tmp_path / "ledger").read_text() + json.dumps({"event": "lent", "element": "x.bst", "out": 1})
+    (tmp_path / "ledger").write_text(lent)
+    assert summarize_farm(str(tmp_path / "ledger"))["seats_alone"] == []
     assert (farm["seats"], farm["seats_bad"], farm["most_out"], farm["lent_nothing"]) == (2, 1, 2, ["y.bst"])
     assert "2 link backends were sent there and their elements' CPU here lacks them, 1 ran again here" in farm_line(
         {"farm": farm}
@@ -749,6 +925,16 @@ def test_a_farm_with_no_link_sent_reports_as_before(rig):
     farm = summarize_farm(r.ledger)
     assert list(farm) == FARM_KEYS and "link backends" not in farm_line({"farm": farm})
     assert balanced(final) and not r.rows("seat", "seat_end")
+
+
+@pytest.mark.parametrize("value", [None, "x", {}, [1], [None], True, 7], ids=repr)
+@pytest.mark.parametrize("name", ["inputs", "outputs"])
+def test_with_no_farm_the_lists_of_files_are_nobodys(rig, name, value):
+    r = rig()
+    for lend in (None, ""):
+        file = r.job_file(1, common={name: value}.items(), **{name: value})
+        assert r.link(1, file=file, BGA_LEND=lend).wait(30) == 0, r.err()
+    assert not r.err() and r.objects() == expected(1)
 
 
 @pytest.mark.parametrize("farm", [None, 24], ids=["no farm", "a farm nobody was given"])

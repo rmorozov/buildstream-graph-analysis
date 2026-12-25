@@ -143,7 +143,7 @@ and a real network are still open in that row, and `UX-3391` is to say on the te
 
 **ThinLTO backends** (`UX-3180`) lend nothing. A loan a backend broke the pool's width when the link was killed, and a link whose backends all waited held
 the host's tokens for them. So a backend holds a *seat*: one of the N with no token in it. Its submission runs on a slot or token of
-the link, which is free again after some 30 ms, and its wait costs a process that sleeps. Three designs were attacked in turn; the row has what broke
+the link, which is free again after some 30 ms (read against a farm on the same host: a network adds the time to send its files), and its wait costs a process that sleeps. Three designs were attacked in turn; the row has what broke
 each. recc is not used for it: it sends a list of variables, reads files of its own and holds its slot; `trexe`, of the same release, does what it
 is told. The action carries the element's whole environment, secrets too: [the guide](../guides/jobserver.md#a-thinlto-links-backends-on-the-farm)
 says so, with the readings.

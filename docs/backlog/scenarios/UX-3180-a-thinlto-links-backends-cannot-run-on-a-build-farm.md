@@ -205,3 +205,27 @@ command does not name its outputs, or a path is absolute, holds `..` or, for an 
 
 **Not covered.** No real farm and no network. A KILLed distributor cancels nothing on the farm (attack 11), nor does a submission
 ended before it said its operation. Attack 12's threads of lld are as they were.
+
+**The attack on the built code.** One High, seven more, and guards that no mutation reddened. On real links of 12 modules with a compiler that is a
+shell script, a stand-in farm of 2 and one slot: a KILL of the copy ended the link with 1, now 0; a copy that lost still wrote after its
+link's directory was gone, now nothing is left; `-o` on another filesystem stays here and says so. x.so is plain lld's in each, 9115cd810104.
+
+```text
+the copy here was ended by its pid, not with its children   a group of its own, TERM, then KILL of the rest; the janitor after a KILL
+a copy that fails failed the link                           the farm's wait is ended, one more try here, no bad end of the farm
+an output on another filesystem                             asked by a rename that cannot succeed; the link stays here
+`inputs`, `outputs` were read with no farm                  only where BGA_LEND is set
+a cached action's stdout was taken for an operation         the outputs first
+a cancel outlived a KILLed distributor                      an alarm of 2 s
+RECC_SERVER as host:port; RECC_REQUEST_TIMEOUT on a wait    http:// as recc adds; not told to the wait
+seats took the last descriptors                             8 are kept; no file for the answer is no bad end
+```
+
+**Its mutations**, as above; the first two and the headroom were green until their test was made to see them, and all are red now: TERM to the leader alone 1,
+no group 3, no KILL of the rest 1, no janitor's KILL 1, a failed copy fails the link 4, its wait goes on 3, it is a bad end 3, no rename asked 1, lists read with no farm 16,
+stdout first 1, no alarm 1, no `http://` 6, the timeout told 1, no headroom 2, no file is a bad end 1, a seat never closed 1, `farm/recc` not skipped 6, `common.inputs` not
+sent 1, the oldest taken back 1, an absolute input under the cwd 1, `:` in a common input 1 or the cwd 1, `B` with no seat 1, each `seats` key undisclosed 1.
+
+- low · `tools/jobserver/client/token.c` · ordering · a stop of the link's group does not stop the copies, which are in groups of their own (reasoned, not run) · `Ctrl-Z in bst shell`
+- low · `tools/jobserver/client/token.c` · capacity · an output in another btrfs subvolume passes the rename asked and is a bad end later (reasoned, not run) · `-o sub/x.so, sub a subvolume`
+- low · `tools/jobserver/client/token.c` · identity · a backend that never went to the farm is still ended by its pid, as with no farm (read in the code) · `TERM of the link, a script as compiler`

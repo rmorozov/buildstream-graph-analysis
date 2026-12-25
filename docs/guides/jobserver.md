@@ -423,7 +423,7 @@ starts from nothing each time, since BuildStream goes on from the last build it 
 | What | Reading |
 |---|---|
 | An element of another architecture | this host cannot build it, so it goes to the farm whole, as BuildStream does today; `jobserver_pool.farm.whole` names it and why |
-| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
+| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it, or `seats_alone` where its link sent backends. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
 | A link, `recc cc --version`, a configure check that runs `sh -c` | runs as without the flag: only a compile with `-c` lends |
 | `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY`, set in the environment or a `recc.conf` | that compile runs here, so it lends nothing. The client reads the files that recc reads, in its order: `/etc/recc/recc.conf` for a recc in `/usr/bin` (`<prefix>/../etc/recc` for any other), `~/.recc`, `$RECC_CONFIG_DIRECTORY`, `./recc` (`UX-3393`). A recc built with a prefix that is not where it is installed, or with `RECC_CONFIG_PREFIX_DIR`, reads one more place that cannot be seen from outside: set these in the environment there |
 | A recipe's own `make -jN` | lends too, through the relay |
@@ -458,19 +458,22 @@ What it needs beside the list above:
 
 | What | Reading |
 |---|---|
-| A setting of recc's that trexe has no option for (`RECC_CACHE_ONLY`, `RECC_REMOTE_ENV_*`, `RECC_PREFIX_MAP` and every name not known), a `recc.conf`, a flag that lld does not write itself (`-gsplit-dwarf`), an output with an absolute path or `..` | the whole link is compiled here, and stderr says once why |
+| A setting of recc's that trexe has no option for (`RECC_CACHE_ONLY`, `RECC_REMOTE_ENV_*`, `RECC_PREFIX_MAP` and every name not known), a `recc.conf`, a flag that lld does not write itself (`-gsplit-dwarf`), an `LD_PRELOAD` that is not bga's, an output with an absolute path or `..` or on another filesystem than the link's directory | the whole link is compiled here, and stderr says once why |
 | A variable that is not UTF-8, is over 128 KiB, or is there twice | the same |
 | The farm fails a backend, cancels it, loses it or returns an empty object | it is compiled here, and the link sends no more |
 | A submission with no answer in 30 s | the same. It holds a slot for that long |
 | A farm that takes backends and ends none | once nothing is left to start, each free slot compiles one of them here, the last one sent first; the first good result is used and the other is cancelled |
+| The copy here fails or is killed for want of memory | the farm's wait for that backend ends too, and it is compiled here once more, as any other |
+| A host with few descriptors left (`ulimit -n`) | fewer backends are sent; the rest are compiled here |
 | A link that fails or gets a TERM | what it sent is cancelled, in 2 s at most |
-| A link that gets a KILL | cannot cancel: the farm runs what it had. Its directory `bga-dtlto-*` in the build directory goes all the same |
+| A link that gets a KILL | cannot cancel: the farm runs what it had. Its directory `bga-dtlto-*` in the build directory goes all the same, and so do the copies that ran here beside the farm's |
 
 The report counts `seats` (backends sent) and `seats_bad` (those compiled again here) in `jobserver_pool.farm`, only where a link sent one, and stderr
-says that the CPU of these elements lacks what the farm spent.
+says that the CPU of these elements lacks what the farm spent. `seats_alone` names the elements whose link sent backends while no compile lent.
 
-What it is worth, on one link of 326 bitcode files of LLVM 22, with four cores split between the build and a stand-in farm. **There was no network
-in these readings**: on a real one each backend also carries its bitcode and its imports there and the object back. The output was the same,
+What it is worth, on one link of 326 bitcode files of LLVM 22, with four cores split between the build and a stand-in farm. **Links have met only
+this: a stand-in on the same host, with no real scheduler and no network.** On a real one each backend also carries its bitcode and its imports
+there and the object back, and waits for a scheduler. The output was the same,
 byte for byte, in every arm.
 
 | the build has | alone | with a farm of | |

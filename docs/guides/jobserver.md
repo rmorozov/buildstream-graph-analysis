@@ -311,6 +311,10 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 | `widen` | the `-jN` dropped: make joins the pool uncapped | a `-jN` known to be a habit |
 | `off` | the `-jN` stands: a pool of its own beside ours | comparing against the unwrapped build |
 
+The wrapper finds the `-jN` among make's own arguments and in a `MAKEFLAGS=` or `+=` word there. It leaves to make a width in
+a `GNUMAKEFLAGS=` word, and one make must work out itself (`MAKEFLAGS=-j$(N)`). Make then opens a pool of its own, which the
+gate feeds from ours like one a Makefile sets (below).
+
 Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
 --bga-jsgate-probe` answered by `jsgate.so` itself) is handed its own argv instead, `-jN` and every MAKEFLAGS
 assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`). Make's own `-jN forced in submake:

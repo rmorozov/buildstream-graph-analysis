@@ -21,7 +21,6 @@ from test_a_verdict_is_beyond_its_control_groups_noise import _graph_holds_every
 
 from bga import cli, compare, shift
 from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
-from bga.replay.scheduler import ReplayScheduler
 
 MANY = {"kept": 290, "changed": 10}
 
@@ -45,7 +44,7 @@ def _pairs(host=1.0, planted=0.0, kept=30, changed=5, middle=2.7, noise=0.02, he
         yield [before[i] for i in order], [after[i] for i in order], [same[i] for i in order]
 
 
-def _longer(before, after, uids, ratio):
+def _longer(before, after, uids, ratio, slower):
     return _wall(after) - _wall([ratio * before[i] if i in uids else took for i, took in enumerate(after)])
 
 
@@ -382,7 +381,7 @@ def test_a_change_that_did_not_lengthen_the_build_is_named_and_fails_nothing(
     ],
     ids=["the-build", "the-longest-is-another", "the-fetch", "a-task-of-one-run"],
 )
-def test_the_replay_changes_only_the_tasks_that_changed(before, after, added):
+def test_only_the_tasks_that_changed_are_timed_again(before, after, added):
     """An element's time is its longest task's, and a share of that is not a share of the others."""
 
     def run(times):
@@ -392,11 +391,11 @@ def test_the_replay_changes_only_the_tasks_that_changed(before, after, added):
             needs = [str(tasks[-1].task_key)] if tasks else []
             tasks.append(NormalizedTask(key, at, at, at + took * 1_000_000, needs))
             at += took * 1_000_000
-        return SimpleNamespace(replay_scheduler=ReplayScheduler(tasks))
+        return SimpleNamespace(recorded=(tasks, {"PROCESS": 4}))
 
-    longer = compare._replay(run(before), run(after))
-    assert longer({"x.bst"}, 1.0) == added * 1_000_000
-    assert longer({"y.bst"}, 1.0) == 0
+    longer = compare._wall_of(run(before), run(after))
+    assert longer({"x.bst"}, 1.0, added > 0) == added * 1_000_000
+    assert longer({"y.bst"}, 1.0, added > 0) == 0
 
 
 def _dispatched(tasks, builders):
@@ -481,7 +480,7 @@ def test_every_shape_of_change_settles_only_what_it_did_to_the_build(tmp_path, m
         kind = "regressed" if needed > 0 else "improved"
         theirs = made * needed > 0 and 2 * abs(made) >= abs(needed) >= 0.01 * ratio * before
         assert (got.verdict_kind == kind) is theirs, (cell, made, needed, group)
-        assert by < 1 or group["wall_us"] == pytest.approx(made, abs=5), (cell, made, group)
+        assert group["wall_us"] == pytest.approx(made, abs=5), (cell, made, group)
         decided[theirs] += 1
     assert decided[on_path] >= (0 if on_path and extra == "pulled" else 8), decided
 
@@ -490,15 +489,36 @@ def _span(key, start, took):
     return {"task_key": key, "ts_us": start, "dur_us": took, "resources": ["PROCESS"], "primary_resource": "PROCESS"}
 
 
-@pytest.mark.parametrize(
-    ("added", "said"), [((5, 3, 9), 3), ((-5, -3, -9), -3), ((5, -1, 9), 0), ((-5, 1, -9), 0), ((5, 0, 9), 0)]
-)
-def test_the_replay_says_what_every_dispatch_order_agrees_on(added, said):
-    """`added`: how much longer each order makes the build with the changed times."""
-    by_rule = dict(zip(compare._ORDERS, added))
+def _recorded(*tasks, builders=2):
+    """A run of `(uid, start, seconds, what it waits for)`."""
+    made = [
+        NormalizedTask(
+            TaskKey(uid, TaskKind.BUILD, "BUILD"), at, at, at + took, [f"{dep}|BUILD|BUILD|0" for dep in needs]
+        )
+        for uid, at, took, *needs in tasks
+    ]
+    return SimpleNamespace(recorded=(made, {"PROCESS": builders}))
 
-    def replay(priority_rule, duration_overrides):
-        return SimpleNamespace(makespan_us=100 + (by_rule[priority_rule] if duration_overrides is None else 0))
 
-    run = SimpleNamespace(replay_scheduler=SimpleNamespace(tasks=[], replay=replay))
-    assert compare._replay(run, run)(set(), 1.0) == said
+def test_a_delay_that_the_run_recorded_is_kept():
+    """A chain that began at 50 s for a reason no plane holds: an element that ended before it did lengthened nothing."""
+    before = _recorded(("x", 0, 11), ("a", 50, 20), ("b", 72, 20, "a"))
+    after = _recorded(("x", 0, 60), ("a", 50, 20), ("b", 72, 20, "a"))
+    assert compare._wall_of(before, after)({"x"}, 1.0, True) == 0
+    assert compare._wall_of(before, _recorded(("x", 0, 99), ("a", 50, 20), ("b", 72, 20, "a")))({"x"}, 1.0, True) == 7
+    # 'b' waited 2 s after 'a' ended, and does again.
+    late = _recorded(("x", 0, 11), ("a", 50, 30), ("b", 82, 20, "a"))
+    assert compare._wall_of(before, late)({"a"}, 1.0, True) == 10
+    assert compare._wall_of(late, before)({"a"}, 1.0, False) == -10
+
+
+def test_a_builder_that_all_waited_for_is_what_they_wait_for_again():
+    before, after = _recorded(("x", 0, 5), ("a", 5, 9), builders=1), _recorded(("x", 0, 8), ("a", 8, 9), builders=1)
+    assert compare._wall_of(before, after)({"x"}, 1.0, True) == 3
+    assert compare._wall_of(before, after)({"x"}, 1.2, True) == 2
+    assert compare._wall_of(after, before)({"x"}, 1.0, False) == -3
+
+
+def test_no_schedule_says_nothing():
+    assert compare._wall_of(SimpleNamespace(), _recorded(("x", 0, 5))) is None
+    assert compare._wall_of(_recorded(("x", 0, 5)), SimpleNamespace(recorded=None)) is None

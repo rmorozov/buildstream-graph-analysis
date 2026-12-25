@@ -40,33 +40,24 @@ The pair above exits 0 and still names the element; the same element on the crit
 
 ## Outcome (round 309, 2026-12-25)
 
-Codex reproduced it on PR 540, so it closes with the row that made it. The candidate is replayed as it ran and with each task of the changed elements at the time the
-unchanged ones predict from its baseline; the difference is `shift_discount.rekeyed.wall_us`, and `_rekeyed_settle` reads it where it read their summed time.
+Codex reproduced it on PR 540, so it closes with the row that made it. `shift_discount.rekeyed.wall_us` is what the changed elements did to the build's
+length, and `_rekeyed_settle` reads it where it read their summed time. It is read on the recorded schedule: each task keeps its place in the order and its
+delay after what it waited for, its dependencies and a free builder, and the changed elements' tasks take the other run's time at the machine's ratio.
+Slower elements are shortened in the candidate and faster ones in the baseline, so a run only ever shrinks and no dispatcher has to be guessed.
 
 Seventeen elements, sixteen unchanged in a chain, one re-keyed: beside the chain at 21 s, 0 s added, `no change beyond host speed`, exit 0, and still named;
 at the end of the chain at 15 s, exit 4. The same where the candidate's analysis was published and not run again.
 
-Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and the replay: +25% on 30 + 5 fails 78% and 70%, on 60 + 5 of ~3 s 51% and 37%, on
+**A replay came first and was wrong three times** (the Required Fix asked for one): it scaled an unchanged fetch with its build, it could hand a builder to
+another element and call that the change, and it dropped a recorded delay. So the rule was read over every combination, 432 pairs against a schedule
+computed apart: beside the chain or in it, slower, faster or the same, one task or a fetch too, pulled or gone, one element or three, one to four builders,
+noise each way or none. Every verdict and every second agree. `test_every_shape_of_change_settles_only_what_it_did_to_the_build` keeps 144 of them.
+
+Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and now: +25% on 30 + 5 fails 78% and 71%, on 60 + 5 of ~3 s 51% and 43%, on
 290 + 10 29% and 28%. With nothing changed at most 5% of any cell's pairs fail by either.
 
-| mutation | failed |
+| mutation, each red | |
 |---|---|
-| summed time read again / the sign not asked / all of the total asked | red / red / red |
-| no replay for a published analysis / the baseline replayed / one builder count for all | red / red / red |
-| the two replays swapped / the times not changed / the machine's ratio left out of them | red / red / red |
-| each task's baseline read from the candidate / every element's tasks changed | red / red |
-
-Codex read the first version too: a share of the element's longest task was put on all its tasks, so an unchanged 40 s fetch beside a build grown by 50 s
-read as 70 s added. `test_the_replay_changes_only_the_tasks_that_changed` holds that at 50 s.
-
-Then every combination at once, 432 pairs against a schedule computed apart: beside the chain or in it, slower, faster or the same, one task or a fetch too,
-pulled or gone, one element or three, one to four builders, noise each way or none. A faster element beside the chain let the replay hand a builder to
-another element first, and four pairs were called improved by it. The figure is now the least that three dispatch orders say, 0 where two disagree on the way:
-every verdict is right, and the seconds differ from the schedule in 6 pairs, all faster elements. `test_every_shape_of_change_settles_only_what_it_did_to_the_build`
-keeps 144 of them.
-
-| mutation | failed |
-|---|---|
-| one dispatch order / the most that any order says / an order that disagrees not heard | red / red / red |
-
-A replay not run on two hosts reddened nothing, since nothing settles there; the condition is gone and the figure is given there too.
+| what is read | summed time again; the sign not asked; all of the total asked; no schedule for a published analysis |
+| which run | the runs swapped; faster elements read in the candidate; the ratio left out; every element's tasks changed |
+| the schedule | the recorded delay dropped; dependencies not waited for; a builder not waited for; one builder count for all |

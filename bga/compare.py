@@ -10,10 +10,12 @@ verdict, gated on confidence and on whether the two runs' graphs are
 even the same project.
 """
 
+import heapq
 import json
 import logging
 import os
 import statistics
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -24,9 +26,9 @@ from . import shift as _shift
 from . import shown as qty
 from .analyzer import BuildEfficiencyAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_churn
+from .floors.capacity import compute_default_capacities
 from .ingest.models import AnalysisResult, Element
 from .plural import plural
-from .replay.scheduler import ReplayScheduler
 from .report.text import _CONFIDENCE_HIGH
 from .units import US_PER_S
 
@@ -609,27 +611,42 @@ def _common_rows(
     ]
 
 
-#: A replay with other times can pick another element for a free builder, and that is not what the change did.
-_ORDERS = ('fifo', 'depth', 'lpt')
+def _shortened(result: AnalysisResult, took: dict[str, int]) -> int:
+    """How much shorter the recorded run is with its tasks at `took`: same order, and each task as late after what it waited for.
+
+    What it waited for is its dependencies and a free builder; an order kept is one that a time cannot turn round (`UX-3601`)."""
+    tasks, capacities = result.recorded
+    done, held, free = ({}, {}), (defaultdict(list), defaultdict(list)), [0, 0]
+    for task in sorted(tasks, key=lambda t: (t.start_us, t.finish_us)):
+        key, uses = str(task.task_key), {r.value for r in task.resources or [task.primary_resource] if r} or {'PROCESS'}
+        for side in (0, 1):
+            free[side] = max((done[side].get(str(dep), 0) for dep in task.dependencies), default=0)
+            for name in uses:
+                if len(held[side][name]) >= capacities.get(name, 1):
+                    free[side] = max(free[side], heapq.heappop(held[side][name]))
+        start = free[1] + task.start_us - free[0]
+        done[0][key], done[1][key] = task.finish_us, start + took.get(key, task.dur_us)
+        for side in (0, 1):
+            for name in uses:
+                heapq.heappush(held[side][name], done[side][key])
+    return max(done[0].values(), default=0) - max(done[1].values(), default=0)
 
 
-def _replay(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Callable]:
-    """`UX-3601`: how much longer the candidate was than with some elements at `ratio` times their baseline, in any order.
+def _wall_of(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Callable]:
+    """How much longer some elements made the candidate than at `ratio` times their baseline, read on a recorded run.
 
-    Task by task, for an element's time is its longest one's; a task the baseline did not run keeps the time it took."""
-    before, scheduler = (getattr(result, 'replay_scheduler', None) for result in (baseline, candidate))
-    if before is None or scheduler is None:
+    Slower ones are shortened in the candidate and faster ones in the baseline, for a run that grows would need a dispatcher.
+    Task by task, as an element's time is its longest one's; a task that one run did not have keeps its time."""
+    if not (getattr(baseline, 'recorded', None) and getattr(candidate, 'recorded', None)):
         return None
-    ran = {str(t.task_key): t for t in before.tasks}
 
-    def longer(uids: set[str], ratio: float) -> int:
-        took = {key: round(t.dur_us * ratio) for key, t in ran.items() if t.task_key.element_uid in uids}
-        added = []
-        for rule in _ORDERS:
-            with_them, without = (scheduler.replay(priority_rule=rule, duration_overrides=o) for o in (None, took))
-            added.append(with_them.makespan_us - without.makespan_us)
-        # The least that every order says, and nothing where two disagree on the way.
-        return max(min(added), 0) or min(max(added), 0)
+    def times(result, uids, by):
+        return {str(t.task_key): round(t.dur_us * by) for t in result.recorded[0] if t.task_key.element_uid in uids}
+
+    def longer(uids: set[str], ratio: float, slower: bool) -> int:
+        if slower:
+            return _shortened(candidate, times(baseline, uids, ratio))
+        return -round(_shortened(baseline, times(candidate, uids, 1 / ratio)) * ratio)
 
     return longer
 
@@ -1714,7 +1731,7 @@ def _compare_results(
         settings=settings,
         k=DEFAULT_BAND_K,
     )
-    shift_discount = _shift.on_the_wall(shift_discount, common, _replay(baseline_result, candidate_result))
+    shift_discount = _shift.on_the_wall(shift_discount, common, _wall_of(baseline_result, candidate_result))
 
     if failed_run_details:
         # UX-156: before the duration arithmetic, not after it. Round 16
@@ -1921,10 +1938,10 @@ def _loaded(run_dir: Path) -> BuildEfficiencyAnalyzer:
 
 
 def _attach_tasks(result, analyzer) -> None:
-    """What `compare` reads of the tasks: the elements built, and a replay of them."""
+    """What `compare` reads of the tasks: the elements built, and the schedule as recorded."""
     tasks = getattr(analyzer, 'normalized_tasks', None)
     vars(result)['built_elements'] = built_elements(tasks)
-    vars(result)['replay_scheduler'] = ReplayScheduler(tasks, analyzer.run_context) if tasks else None
+    vars(result)['recorded'] = (tasks, compute_default_capacities(analyzer.run_context)) if tasks else None
 
 
 def _analyze_side(

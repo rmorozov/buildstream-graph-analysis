@@ -7159,13 +7159,13 @@ _COMPARE_HINTS = {
                     },
                     "wall_us": {
                         QUANTITY: "duration_us",
-                        "description": "How much longer the candidate took than a replay of it with those elements at the predicted time, the least of three dispatch orders; "
+                        "description": "How much longer those elements made the build: the recorded schedule, its order and its delays kept, with them at the other run's time; "
                         "0 where they held nothing up, `null` where `moved` is.",
                     },
                     "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},
                     "settles": {
                         "description": "True on one host class where `moved` is named. The verdict and the gate then take its direction "
-                        "where the same-key elements' range leaves theirs open and the replay's part is half of what the total moved or more."
+                        "where the same-key elements' range leaves theirs open and what they did to the build is half of what the total moved or more."
                     },
                 },
             },

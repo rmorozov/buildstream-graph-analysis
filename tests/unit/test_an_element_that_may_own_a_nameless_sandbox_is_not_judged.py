@@ -148,3 +148,17 @@ def test_an_untagged_sandbox_is_asked_what_it_opened(tmp_path, monkeypatch):
     change = _second(commands_digest=None, dir_tag=None)
     judged, uncovered = _verdict(tmp_path, monkeypatch, change, tags={"b.bst": "unknown"})
     assert judged & set(ELEMENTS) == {"a.bst", "c.bst"} and "a.bst" not in uncovered
+
+
+def test_that_sandbox_seen_in_part_withholds_them_in_the_report_too(tmp_path, monkeypatch):
+    seen = {"unknown": {"processes": 4, "opens_covered": 3, "spine_only": 1, "opens_coverage": 0.75}}
+    monkeypatch.setattr(tracer._ElementOpensCoverage, "finish", lambda _self: seen)
+    change = _second(commands_digest=None, dir_tag=None)
+    judged, uncovered = _verdict(tmp_path, monkeypatch, change, tags={"b.bst": "unknown"})
+    assert not judged & set(ELEMENTS) and {"a.bst", "c.bst"} <= set(uncovered)
+
+
+def test_a_reused_pid_is_the_reason_only_when_each_sandbox_has_one():
+    rows = [{"invocation_id": "7.1"}, {"invocation_id": "8"}]
+    assert "same process id" in tracer._why_nameless(rows[:1], {"7"})
+    assert "same process id" not in tracer._why_nameless(rows, {"7"})

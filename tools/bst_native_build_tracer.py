@@ -9617,14 +9617,15 @@ def build_spans_from_wrapped_log(path: str) -> list[dict]:
             if not prefix or (ts := converter.parse_timestamp(prefix.group(1))) is None:
                 continue
             match = BST_LOG_RE.search(prefix.group(2))
-            if crash := _BUILD_CRASH_RE.search(prefix.group(2)):
+            own = line.strip()[: prefix.start(2)].endswith(": ")  # a failed element's own log is printed further in
+            if own and (crash := _BUILD_CRASH_RE.search(prefix.group(2))):
                 _end_the_build(building, spans, crash.group(1).strip(), ts / 1e6)
             if not match or match.group(3).strip() != "build":
                 continue
             _elapsed, _hash, _action, element, status, message = match.groups()
             element = element.strip()
             seconds = ts / 1e6
-            if line.strip()[: prefix.start(2)].endswith(": "):  # a failed element's own log is printed further in
+            if own:
                 _follow_the_build(building, element, status, message.strip(), seconds)
             if status == "START":
                 open_starts[element] = seconds
@@ -9797,7 +9798,8 @@ class ElementLogs(NamedTuple):
         """UX-3427: an element with no end line is settled too when its logs are read and end outside a block: `bst` writes
         and flushes a block before its sandbox starts, so those are all it had run."""
         still = {span["element"] for span in spans if span["end"] == math.inf}
-        return self._replace(settled=self.settled | (still - self.missing - self.cut_inside))
+        read = self.without | self.unended
+        return self._replace(settled=self.settled | ((still & read) - self.missing - self.cut_inside))
 
 
 def element_command_digests(plane1_log_path: str, element_logs_dir: Optional[str]) -> ElementLogs:

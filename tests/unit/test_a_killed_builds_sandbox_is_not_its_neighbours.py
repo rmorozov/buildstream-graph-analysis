@@ -91,6 +91,8 @@ def test_an_element_named_in_a_failed_elements_printed_log_is_not_building(tmp_p
     inner = _began(2, "inner.bst").replace("INFO: ", "INFO:     ")
     lines = _began(1, "a.bst"), inner, _line(3, "a.bst", "FAILURE", "exit 1")
     assert "inner.bst" not in _spans(tmp_path, *lines)
+    crash = _line(3, "b.bst", "BUG", "exit 1").replace("INFO: ", "INFO:     ")
+    assert _spans(tmp_path, _began(1, "a.bst"), _began(2, "b.bst"), crash)["b.bst"] == (2, INF)
 
 
 def test_a_failure_whose_start_was_silenced_leaves_nothing_open(tmp_path):
@@ -204,6 +206,9 @@ def test_a_sandbox_that_outlasts_the_late_line_is_still_both(tmp_path):
 
 
 def test_an_element_is_open_only_while_plane_1_says_so():
-    logs = ElementLogs({}, {"m.bst"}, set(), set(), set(), {"b.bst"}, {"c.bst"})
-    spans = [{"element": el, "start": 0.0, "end": end} for el, end in (("a.bst", INF), ("m.bst", INF), ("c.bst", INF))]
+    logs = ElementLogs({}, {"m.bst"}, {"c.bst", "m.bst"}, {"a.bst", "d.bst"}, set(), {"b.bst"}, {"c.bst"})
+    spans = [
+        {"element": el, "start": 0.0, "end": end}
+        for el, end in (("a.bst", INF), ("m.bst", INF), ("c.bst", INF), ("e.bst", INF))
+    ]  # e.bst's START was cut: no log
     assert logs.with_open([*spans, {"element": "d.bst", "start": 0.0, "end": 9.0}]).settled == {"a.bst", "b.bst"}

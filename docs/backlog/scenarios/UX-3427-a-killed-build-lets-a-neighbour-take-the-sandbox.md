@@ -29,7 +29,8 @@ is `settled` too, and holds only sandboxes of its own commands; without this, 11
 `Mutation:` drop the open element; end it at its last closed step; read a log cut inside a block as settled; drop `with_open`
 `Class:` product
 `Invariant:` a sandbox is named after an element only when every other element that was building beside it is known not to have run its commands
-`Proof:` 36 real captures' finished builds give the same spans; three real captures stopped at 59 instants each name no sandbox wrongly
+`Proof:` 36 real captures' finished builds give the same spans; three real captures stopped at 59 instants each name no sandbox wrongly. The names they keep are an upper bound: a kill inside a
+block's own lines, which the cut captures do not have, makes that element's sandbox ambiguous
 
 ## Attacks
 
@@ -38,6 +39,7 @@ is `settled` too, and holds only sandboxes of its own commands; without this, 11
 - Medium: `bst` prints a failed element's log, indented, and its lines may name another element as building. Taken: an indented line opens nothing.
 - Medium: a silenced step prints its FAILURE alone, and two steps can share a name. Taken: both are guarded, and a retry's
   log line starts the steps again.
+- Low: a log's name cut in half in the START line left an element settled with no log read, and a printed log's `BUG` line ended a neighbour. Taken: both.
 - Low: `bst` is killed before it prints a START line; the sandbox's element is in no span and a neighbour with the same commands takes it. Not taken: it
   needs the kill within one tick of the start and equal commands. It stands under round 310's Breaker Lows.
 

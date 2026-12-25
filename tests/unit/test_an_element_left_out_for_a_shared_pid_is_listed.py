@@ -31,7 +31,9 @@ def _verdict_of(tmp_path, monkeypatch, trace, named, element_projects=None):
     with open(trace, "w") as out:
         out.write(text)
     monkeypatch.setattr(tracer, "read_declared_build_deps", lambda _dir, names: {name: ["dep.bst"] for name in names})
-    monkeypatch.setattr(tracer, "read_artifact_contents", lambda _dir, deps: {dep: {"/usr/none"} for dep in deps})
+    monkeypatch.setattr(
+        tracer, "read_artifact_contents", lambda _dir, deps: {dep: {f"/usr/none{n}" for n in range(9)} for dep in deps}
+    )
     monkeypatch.setattr(tracer, "read_element_kinds", lambda _dir: {})
     monkeypatch.setattr(tracer, "discover_element_names", lambda _dir: [])
     named |= {"project_dir": str(tmp_path), "element_projects": element_projects}

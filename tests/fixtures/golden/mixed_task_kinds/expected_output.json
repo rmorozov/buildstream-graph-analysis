@@ -1260,10 +1260,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 862,
+        "leaves": 864,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 441,
-        "deeper_than_three_share": 0.511600928074246
+        "deeper_than_three": 442,
+        "deeper_than_three_share": 0.5115740740740741
     }
 }

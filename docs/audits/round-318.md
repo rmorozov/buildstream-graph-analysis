@@ -26,13 +26,16 @@ and there is no evidence that it helps elsewhere. A `bga guide` command that pri
 
 After the test, the verifier's findings changed three texts it had read: what `--capacity` needs, the line on never-read dependencies, and `cross-check --help`.
 
+## Architecture review 69
+
+Due at 29 rows closed since review 68. It filed none and added four missing statements ([the log](architecture-review.md)).
+
 ## Checks
 
 - **Verifier**: held four rows, right on each. The first version broke its own schema on 57 words of `argv`, and told a reader who had recorded opened files to
   record them again.
 - **Mutations**: 43, one green at first (a path in an f-string), which the guard now reads.
 - **Old against new**: exit codes compared for every command that fails, with a reader that left and with a full disk.
-- **Not run here**: the tests that need `/usr/bin/time`; CI has it.
 
 ## Agents
 

@@ -148,7 +148,6 @@ class TestTheStreamStaysWhatItWas:
             stream.fileno()
             assert stream.wrote
 
-    @pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
     @pytest.mark.parametrize("command", ["analyze", "sweep"])
     def test_a_full_disk_leaves_the_code_text_leaves(self, command):
         """The answer is larger than the stream's buffer, so the command itself meets the error."""
@@ -158,7 +157,6 @@ class TestTheStreamStaysWhatItWas:
                 codes.append(_shell([command, MACRO, "--format", form], full).returncode)
         assert codes == [2, 2]
 
-    @pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
     @pytest.mark.parametrize("argv, code", [(["whatif", GOLDEN], 1), (["snapshot", "--list", "--project", GONE], 2)])
     def test_a_full_disk_is_named(self, argv, code):
         with open("/dev/full", "wb") as full:

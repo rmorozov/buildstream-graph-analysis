@@ -242,6 +242,7 @@ bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py
 
 ```text
 bga/compare.py         two runs, the noise band, the verdict, the culprits
+bga/refusal.py         what a command asked for JSON prints when it cannot answer (UX-3703)
 bga/next_steps.py      the `Next:` block the analysis commands end in, by command (UX-2900)
 bga/shift.py           what of a changed total the machine did: same-key elements as the control group
 bga/blast.py           what rebuilds if one resource changes

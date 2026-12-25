@@ -190,6 +190,12 @@ class TestTheComparison:
         pair = [_run(tmp_path, "b2", new, {"a.bst": TOOK}), _run(tmp_path, "c2", old, None, {"a.bst": "new"})]
         assert compare.compare_runs(*pair).reused["read_delta_us"] == -84 * S
 
+    def test_an_element_only_the_baseline_built_is_different_work(self, tmp_path):
+        old, new = {**BASE, "gone.bst": 60 * S}, {**BASE, "a.bst": 2 * S}
+        pair = [_run(tmp_path, "base", old), _run(tmp_path, "cand", new, {"a.bst": TOOK}, {"a.bst": "new"})]
+        found = compare.compare_runs(*pair)
+        assert found.reused["settles"] and found.verdict_kind == "different_work"
+
     def test_the_gate_names_the_machine_only_where_it_moved(self, compared):
         times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S, "e3.bst": 40 * S}
         *_, said = compared(times, {"a.bst": TOOK, "b.bst": TOOK})
@@ -243,7 +249,10 @@ class TestTheComparison:
 
 
 def test_a_pair_whose_tasks_are_unread_is_read_by_no_gate(monkeypatch, compared):
-    monkeypatch.setattr("bga.compare._read_total", lambda *_: None)
+    attach = compare._attach_tasks
+    monkeypatch.setattr(
+        "bga.compare._attach_tasks", lambda result, one: (attach(result, one), delattr(result, "recorded"))
+    )
     document, _, code, said = compared({**BASE, "a.bst": 2 * S, "e3.bst": 30 * S}, {"a.bst": TOOK})
     assert document["verdict_kind"] == "not_comparable" and "reused" in document["low_confidence_reasons"]
     assert code == 0 and "not applied" in said.err

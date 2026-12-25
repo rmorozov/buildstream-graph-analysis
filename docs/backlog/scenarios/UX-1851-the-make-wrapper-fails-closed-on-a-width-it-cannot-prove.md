@@ -1,6 +1,6 @@
 # UX-1851: the make wrapper fails closed on a width it cannot prove
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's wrappers lane, reverted after the steward's breaker pass 4 on 03327d6b (brk-c15, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass4/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's wrappers lane, reverted after the steward's breaker pass 4 on 03327d6b (brk-c15, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass4/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -17,6 +17,9 @@ regressions in it, so it was reverted and lands here as one row:
 - R2: dropping a literal -j adds make's first-word `-` before make expands the word. `'GNUMAKEFLAGS=$(J) -j8' J=-n`
   reads as `--n`, so the dry run is lost and 8 recipes run. The MAKEFLAGS spelling is `UX-1852`, on main too.
 - L1b: the notice says `relayed at -j8` under `widen`, and with no BGA_TOKEN, where no relay runs.
+
+**Priority, 2026-12-25:** High until the gate; Ruslan lowered it to Medium. `jsgate.so` feeds the pool such a make mints (`UX-1854`), so this is left
+where the gate does not load: a static make, or a musl or older glibc sandbox (`UX-2045`).
 
 ## Decomposition
 

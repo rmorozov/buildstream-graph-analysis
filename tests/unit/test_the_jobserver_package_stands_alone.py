@@ -192,7 +192,7 @@ def test_the_pool_is_split_with_no_facade():
 
 
 #: leaf helpers pre-dating the split: the harness patches the names an actor binds from them, never inside
-HELPERS = frozenset({"_jsonl", "memory", "shim_policy"})
+HELPERS = frozenset({"_jsonl", "fdlimit", "memory", "shim_policy"})
 
 
 def _siblings(module: str) -> set:

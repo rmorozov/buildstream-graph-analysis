@@ -18,6 +18,7 @@ import pytest
 from tests import jobserver_harness
 from tools.jobserver import _io, controller
 from tools.jobserver import broker as broker_mod
+from tools.jobserver import lender as lender_mod
 
 CEILING = 4  # the vault holds CEILING - 1
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -202,6 +203,24 @@ def broker_home(tmp_path, monkeypatch):
     assert errors == [None, None]
 
 
+def lender_grant(tmp_path, monkeypatch):
+    """UX-3182: a loan whose token the vault refused is closed at once, and the next one lands."""
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.touch()
+    lend = lender_mod.Lender((vault, -1), CEILING, CEILING, str(tmp_path), str(ledger))
+    _one_then_eio(monkeypatch, vault)
+    seen = []
+    for fd in (901, 902, 903):  # no connection: an answer to one that left is dropped
+        lend._want.append((fd, {"element": "a.bst"}, 0.0))
+        lend._grant()
+        seen.append((_n(vault), lend.counts()["loans"]))
+    assert seen == [(CEILING, 1), (CEILING, 1), (CEILING + 1, 2)], "a loan is out only with its token in the vault"
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line]
+    assert [(row["event"], row["loan"]) for row in rows] == [("lent", 1), ("lent", 2), ("returned", 2), ("lent", 3)]
+    assert rows[2]["refused"] is True
+
+
 #: One row per `_put_tokens` call in the actor modules: (the function holding it, its fd argument) -> its scenarios.
 SITES = [
     (("open_jobserver", "fd"), [seed]),
@@ -213,6 +232,7 @@ SITES = [
     (("Broker._audit_wrapper_leaks", "self.global_fd"), [broker_audit_global]),
     (("Broker.tick", "self.proxy_fds[element]"), [broker_grant]),
     (("_send_home", "owner.global_fd"), [broker_home]),
+    (("Lender._grant", "self.vault"), [lender_grant]),
 ]
 
 

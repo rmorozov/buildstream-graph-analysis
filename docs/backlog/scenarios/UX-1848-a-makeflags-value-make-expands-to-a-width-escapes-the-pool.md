@@ -1,6 +1,6 @@
 # UX-1848: a MAKEFLAGS value make expands to a width escapes the pool
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -13,6 +13,9 @@ cannot drop its -j, and make reads the expansion's -j over the pool's auth and r
 same shape: with `-j3 'MAKE$(E)FLAGS=-j8'`, the relay's make expands the name and resets to 8 (breaker pass 3, M1;
 main the same). Depth: `make 'GNUMAKEFLAGS=$(J)'` whose recipe runs `J=-j8 $(MAKE)` in a subdirectory resets the
 sub-make to 8 (2/2, 4.4.1 and 4.3, head and main): the assignment reaches it in MAKEFLAGS past `--`, not in its argv.
+
+**Priority, 2026-12-25:** High until the gate; Ruslan lowered it to Medium. `jsgate.so` feeds the pool such a make mints (`UX-1854`), so this is left
+where the gate does not load: a static make, or a musl or older glibc sandbox (`UX-2045`).
 
 ## Decomposition
 

@@ -323,9 +323,51 @@ Plane 2 cannot tell the last row from a hit by the process tree and reports it a
 compiles than the host has slots (13 on 4, `UX-3181`), so a sandbox in the pool gets it empty, which is off. The capture
 leaves every other `RECC_*` variable alone unless `--recc-metrics redirect` is given (`UX-1808`; default `off`).
 
-BuildStream with an `execution-service` builds whole elements on the farm, where this host's pool has no part; an element
-built here cannot send its compiles there (`UX-3182`, designed in
-[recc-cache-and-farm.md](../design/recc-cache-and-farm.md)).
+BuildStream with an `execution-service` builds whole elements on the farm, where this host's pool has no part. To keep the
+elements here and send their compiles there, see [Compiles on a farm](#compiles-on-a-farm).
+
+## Compiles on a farm
+
+`bga capture run --jobserver auto --bst-patch jobserver --jobserver-farm N ... -- bst ...` (`UX-3182`) builds each element on this host and
+lets recc send compiles to BuildStream's own `execution-service`, up to N plus the pool's width at once, except for a while after compiles
+are killed or one is let go (both below). While a compile runs there, its make's token goes back to the pool, so another job uses the core;
+the token comes back before the compile ends, unless that one is let go. There is no default N: it is how many tokens the farm lends this
+host. A compile that finds none left waits for the farm on its own slot, hence the pool's width on top.
+
+What it needs, all of it:
+
+- in `buildstream.conf`, a `remote-execution` block with a `storage-service`, an `execution-service` **and** an `action-cache-service`. Without the last
+  recc sends nothing. With either of the last two missing, one line says so and the build is what it is without the flag;
+- elements set up for recc as in [examples/19](../../examples/19-recc-cache-only/elements/giant.bst), without `RECC_CACHE_ONLY`, and with the
+  toolchain's tree named: `digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest` on the toolchain dependency. The farm is sent
+  that tree before the element runs (once: later elements find it there);
+- `RECC_FALLBACK_TO_LOCAL: '1'` on the element, if a farm that refuses or stops should end in a local compile. Without it the
+  element fails.
+
+An element with a `remote-apis-socket` that fails is **never kept in the cache as failed**, whoever is at fault: nothing a sandbox says is
+proof that it was not the farm. The message begins with the element's own, "Command failed" most often, and adds "a compile sent to the farm failed under
+build root ..." where bga's wrapper heard of one, else "not kept in the cache, because this build's compiles go to a farm". The price: an
+element with an error of its own is built again by the next `bst build`, and there is no failed build tree to open with
+`bst shell --build --use-buildtree`. Build it once without the flag to get one. An element with an open workspace whose first builds fail
+starts from nothing each time, since BuildStream goes on from the last build it kept. A failure that was cached before the flag stays:
+`--retry-failed` builds the element again, and if that fails too the next build reads the old one.
+
+| What | Reading |
+|---|---|
+| An element of another architecture | this host cannot build it, so it goes to the farm whole, as BuildStream does today; `jobserver_pool.farm.whole` names it and why |
+| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
+| A link, `recc cc --version`, a configure check that runs `sh -c` | runs as without the flag: only a compile with `-c` lends |
+| `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY` | that compile runs here, so it lends nothing |
+| A recipe's own `make -jN` | lends too, through the relay |
+| ninja before 1.13 | fixes its width at the tokens it had, so it gains none; other elements use what it lends |
+| A killed compile | its loan is closed at once. The token it lent stays with the job that has it until the pool is over-full, so other jobs can run past the width for that long (17 here on a pool of 4 after 12 of one make's compiles were killed) |
+| A killed make | its loans are closed, but the pool's tokens the make itself held are lost, as without a farm; the books say so |
+| A finished compile that no token comes back for | is let go, or tools that keep their tokens until they exit (ninja before 1.13) would wait for each other for ever: once no loan was paid for 0.5 s, and 4 s for each one more while its token is not back. While the host is busy or cannot be read, or memory has no room, 4 s, and twice as long for each one more, so a build of long compiles stays near its width (11 at once, not 6, after an hour in a model). Each is one job past the pool's width until a token lies unread (5 at once of 4 in a model where the farm stops) |
+
+The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, `owed`, `faults`, `most_out`, `waited_s` (what finished compiles waited
+for a token), and stderr says the same in one line. The rows are in [the protocol](../design/jobserver-protocol.md#event-rows).
+What it was measured on, and what is not known yet about a real farm:
+[recc-cache-and-farm.md](../design/recc-cache-and-farm.md#5-the-farm-single-compiles).
 
 ## Where the pool's own numbers are
 
@@ -343,7 +385,7 @@ not be read whole (`UX-1641`).
 | `jobserver_seed` | the tokens the pool opened with; under `--bst-patch` `max(0, capped_width(ceiling, share) - 1)`, whatever `--builders` says | `null`: the mode was off |
 | `jobserver_seed_bound` | what bounded the seed: `max_jobs`, `cores`, `typed` or `cgroup` | `null`: the mode was not `auto` |
 | `jobserver_auth` | the `--jobserver-auth` style handed to `make` | `null`: the mode was off |
-| `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
+| `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds`, and `farm` with [a farm](#compiles-on-a-farm) ([cli.md](cli.md)) | `null`: the mode was off |
 | `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran; always so in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
 | `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim; keyed by build directory to its full name, with the shim's own spelling in `dir_tag`, and `element` null plus the owners in `candidates` when several share one (`UX-2187`); a row a sandbox wrote in another shape is left out and counted in `unreadable.decision_rows` | `[]`: no decisions file |
@@ -437,7 +479,7 @@ Read, in this order: the peak of concurrent compile jobs (off can reach `N x max
 ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one
 reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
 
-What the patch does not cover yet: an element on a remote execution service still takes a local token and under-uses it.
+What the patch does not cover yet: an element that goes whole to a remote execution service still takes a local token and under-uses it.
 
 ## Before the first capture
 

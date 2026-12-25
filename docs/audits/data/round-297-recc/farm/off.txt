@@ -1,0 +1,18 @@
+read of base: {'exit': 1, "bst's environment": 256, 'the sandbox': 42, 'report': 373, 'ledger': 2, 'hashed': 1, 'most threads of bga': 1, 'said of a farm': 0} hashed 29
+here        exit                 the same
+here        bst's environment    the same
+here        the sandbox          the same
+here        report               the same
+here        ledger               the same
+here        hashed               the same
+here        most threads of bga  the same
+here        said of a farm       the same
+here-cache  exit                 the same
+here-cache  bst's environment    the same
+here-cache  the sandbox          the same
+here-cache  report               the same
+here-cache  ledger               the same
+here-cache  hashed               the same
+here-cache  most threads of bga  the same
+here-cache  said of a farm       differs
++bga: --jobserver-farm does nothing: OUT/here-cache/xdg/buildstream.conf has no execution-service under remote-execution

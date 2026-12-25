@@ -55,11 +55,12 @@ from tools.jobserver import broker as _broker
 from tools.jobserver import bst_scheduler as _bst_scheduler
 from tools.jobserver import controller as _controller
 from tools.jobserver import ledger as _ledger
+from tools.jobserver import lender as _lender
 from tools.jobserver import memory as _memory
 from tools.jobserver import shutdown as _shutdown
 
 #: UX-1519: every module an actor runs in; a seam is patched in each module that binds its name.
-ACTORS = (_io, _audit, _controller, _broker, _shutdown)
+ACTORS = (_io, _audit, _controller, _broker, _lender, _shutdown)
 ACTOR_FILES = frozenset(module.__file__ for module in ACTORS)
 
 

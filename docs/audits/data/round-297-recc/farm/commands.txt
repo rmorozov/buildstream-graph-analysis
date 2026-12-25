@@ -1,0 +1,51 @@
+UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a container of 4 vCPUs, one run an arm. From the repository's root, once:
+
+  bash examples/stage_cpp_toolchain.sh; apt-get install bubblewrap
+  export PATH=$PATH:<a venv: buildstream==2.8.2 buildstream-plugins setuptools<78 zstandard>/bin
+
+1. The arms over a real bst, pool, controller, relay and lender -> farm.txt, a line an arm
+
+  python3 examples/19-recc-cache-only/farm.py OUT loan busy one kill make makeoff stop fault refuse cacheonly noflag aarch64
+
+   compilers here  most cc1 processes outside the farm at 20 Hz; the pool is 4: 3 tokens and bst's own slot
+   reccs           most real reccs at once; "farm ran" counts the actions the farm started, failed ones too
+   fault           two lines: the build the farm fails, then the same build again with the farm up
+   make, makeoff   a plain make that is KILLed loses the tokens it held, with a farm and with none
+
+2. No farm: this tree against main without the lane -> off.txt
+
+  mkdir BASE; git archive 6f3dd45ff | tar x -C BASE
+  python3 docs/audits/data/round-297-recc/farm/off.py OUT BASE
+
+3. What bst keeps of a failed element, and a farm's casd ended in the middle of a compile -> faults.txt
+
+  python3 docs/audits/data/round-297-recc/farm/faults.py OUT fault shared own noflag cached tolerant TERM KILL
+
+   an element's line: how it ended, its state in `bst show` after the build, what bst said of it. `failed` is a failure the cache keeps
+   link            its RECC_LINK=1 did not go to the farm, so it did not fail
+   nodir           fails under plain gcc; recc makes the directory
+
+4. Compiles that fall back as a farm stops, on an idle host -> forgive.txt; at 34562a454 the same three read 16, 12 and 13 compilers here
+
+  for a in "24 0.5 60 1" "24 0.5 60 1 psi" "8 2 60 3"; do python3 docs/audits/data/round-297-recc/farm/forgive.py $a; done
+
+5. What a killed make leaves, and tools that keep their tokens on a calm, busy or short host -> stuck.txt, this tree and the rules before (TREE: 5214e70b0, ceffae040)
+
+  python3 docs/audits/data/round-297-recc/farm/stuck.py makes makes-off clients hold hold-off make-psi ninja2 ninja4 ninja8 ninja2-psi ninja4-psi ninja8-psi ninja3-burn; -off
+  TREE=BASE LIMIT=300 python3 docs/audits/data/round-297-recc/farm/stuck.py ninja3-burn ninja2 ...
+
+   s null          not ended in LIMIT, 600 s
+   vault, pool     what is left of the pool once all have ended; ninja's vault holds what `extra` is about to take back
+
+6. Compiles here that hold every token for a minute or two while loans wait, on a virtual clock -> hold.txt (TREE: 5214e70b0, ceffae040)
+
+  for a in "10 .5" "10 .9" "60 .9" "60 .8 scarce"; do python3 docs/audits/data/round-297-recc/farm/hold.py $a; done
+
+7. CI's own arm and check, five times, then once with every hand-back let go at once in a copy of the tree -> loans.txt
+
+  python3 examples/19-recc-cache-only/farm.py OUT stop | tee arm.txt
+  python3 examples/check_shape_property.py farm-loans OUT/stop/plane2-0.json.jobserver_ledger.jsonl OUT/stop/farm/actions 24 4 arm.txt
+
+8. The mutations, in a copy of the tree -> mutations.txt
+
+  mkdir COPY; git ls-files | grep -v '^examples/' | tar cf - -T - | tar xf - -C COPY; M=COPY python3 docs/audits/data/round-297-recc/farm/mutate.py

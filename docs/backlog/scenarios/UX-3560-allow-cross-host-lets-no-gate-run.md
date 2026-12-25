@@ -1,6 +1,6 @@
 # UX-3560: `--allow-cross-host` opens the gates on two hosts, and then none of them runs
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** round 306 while guarding `UX-3424`, 2026-12-24 | **Serves:** R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** round 306 while guarding `UX-3424`, 2026-12-24 | **Serves:** R3 | **Topic:** cli | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

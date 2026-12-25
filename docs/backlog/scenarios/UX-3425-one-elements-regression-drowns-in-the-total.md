@@ -1,6 +1,6 @@
 # UX-3425: a regression in a few elements drowns in the build's total
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the advisor's review of PR 531, 2026-12-24 | **Serves:** R1, R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the advisor's review of PR 531, 2026-12-24 | **Serves:** R1, R3 | **Topic:** cli | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

@@ -7143,8 +7143,8 @@ _COMPARE_HINTS = {
                 "something was."
             },
             "rekeyed": {
-                "description": "The timed elements whose cache key moved, judged by themselves against `same-key` elements "
-                "(`UX-3425`). `null` where those cannot measure the machine, or none was re-keyed.",
+                "description": "The timed elements whose cache key moved, judged by themselves against `same-key` elements. "
+                "`null` where those cannot measure the machine, or none was re-keyed.",
                 "properties": {
                     "n": {QUANTITY: "count", "description": "How many timed elements have a new cache key."},
                     "ratio": {

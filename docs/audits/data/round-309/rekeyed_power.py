@@ -5,7 +5,7 @@ grows with an element's time, `root` with its root, `taken` is `shift.rekeyed`, 
 `gate`: the share that fails at a threshold. `total`: the total alone. `range`: round 306, the total at the ratio and over 1% at
 the range's high end. `now`: that, or the total at the ratio with the re-keyed elements named slower. `known`: the host's true
 speed taken out, which no gate can know. Noise is `normal`; `heavy`, Student's t on 3 degrees; or `jitter`, half a second more.
-Run from the repository: PYTHONPATH=. python3 docs/audits/data/round-308/rekeyed_power.py TRIALS [part of a mix's name]
+Run from the repository: PYTHONPATH=. python3 docs/audits/data/round-309/rekeyed_power.py TRIALS [part of a mix's name]
 """
 
 import collections

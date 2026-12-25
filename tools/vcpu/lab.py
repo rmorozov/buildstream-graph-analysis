@@ -880,6 +880,7 @@ class Driver:
         self.quiet_wait, self.quiet_t = quiet_wait, quiet_t
         self.meter: Optional[Meter] = None
         self.unreaped: list = []
+        self.uncleared = False  # a silent meter may still hold the last run's listener
 
     def adopt(self, meter: Meter) -> None:
         self.meter = meter
@@ -908,6 +909,9 @@ class Driver:
             raise Refused(
                 f"mark {label}: host not quiet (T's 1 s mean stayed >= {self.quiet_t} for {self.quiet_wait} s)"
             )
+        if self.uncleared:
+            self.drop_listeners()
+            self.uncleared = False
         answer = self.live.control(f"mark {label}")
         if answer != "ok":
             raise Refused(f"mark {label}: the meter says {answer!r}")
@@ -926,6 +930,7 @@ class Driver:
         try:
             self.drop_listeners()
         except Silent as why:
+            self.uncleared = True
             return why
         return None
 
@@ -1240,6 +1245,7 @@ class Lab:
         try:
             meter.control(f"listen {short} {meter.manifest['nonce']}")
         except Silent:
+            self.driver.uncleared = True
             self.end_run(cg, None)
             shutil.rmtree(short, ignore_errors=True)
             raise

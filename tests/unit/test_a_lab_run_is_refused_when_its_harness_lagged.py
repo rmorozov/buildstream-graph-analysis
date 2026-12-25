@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -660,6 +661,41 @@ class TestTheRunsCgroup:
         with pytest.raises(lab.Refused, match=r"kept live members \[4242\]"):
             driver.mark("next")
         driver.unreaped = []
+        driver.mark("next")
+
+    def _listener(self, meter):
+        short = tempfile.mkdtemp(prefix="d-")
+        assert meter.control(f"listen {short} {meter.manifest['nonce']}").startswith("ok ")
+        return short
+
+    def test_the_mark_after_a_silent_meter_drops_the_listener_it_still_holds(self, driver, monkeypatch):
+        """Codex on PR 549: one late answer refused every later run on that meter, `err live`."""
+        short = self._listener(driver.meter)
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (0.3,))
+        os.kill(driver.meter.pid, signal.SIGSTOP)
+        try:
+            assert isinstance(driver.unheard(), lab.Silent)
+            with pytest.raises(lab.Silent):
+                driver.mark("still silent")
+        finally:
+            os.kill(driver.meter.pid, signal.SIGCONT)
+            monkeypatch.setattr(lab.Meter.control, "__defaults__", (lab.CONTROL_S,))
+        driver.mark("next")
+        driver.mark("and the one after")
+        shutil.rmtree(short, ignore_errors=True)
+
+    def test_a_listener_made_by_a_meter_that_answered_late_is_dropped_before_the_next_mark(self, driver, tmp_path):
+        ended, real = [], driver.meter
+
+        def late(line):
+            real.control(line)
+            raise lab.Silent("listen: late")
+
+        box = lab.Lab.__new__(lab.Lab)
+        box.driver, box.ctl, box.end_run = driver, tempfile.gettempdir(), lambda cg, proc: ended.append((cg, proc))
+        with pytest.raises(lab.Silent):
+            box.listen(types.SimpleNamespace(control=late, manifest=real.manifest), "cg")
+        assert ended == [("cg", None)]
         driver.mark("next")
 
     def test_a_shim_whose_join_fails_is_refused_shim_join_though_the_capture_was_expected_to_exit_1(self, cg):

@@ -127,6 +127,11 @@ step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode repl
 A `cargo` element with `CARGO_BUILD_JOBS=1` runs one `rustc` at a time again (`UX-3362`). Where a project's own `build-root` gives every
 element one name, as in freedesktop-sdk, each sandbox's own make version decides its auth, not the first one's (`UX-3360`).
 
+Under `--jobserver`, `make -j1 'MAKEFLAGS+=-k'` runs one job again (`UX-1849`): it ran every ready job at once on make 4.3 and
+later, and `make MAKEFLAGS=-j1` stopped a make before 4.4. A `$(MAKE) -jN` below a `-j1` make now takes its jobs from the pool, not
+beside it. The prebuilt wheel's gate no longer crashes programs in a musl sandbox such as Alpine's (`UX-2045`). A build whose token
+ledger is on a full disk says why its makes run one job at a time (`UX-1933`).
+
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names

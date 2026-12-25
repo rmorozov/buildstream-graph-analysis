@@ -37,7 +37,7 @@ HOST = {
     "bound_by": "meminfo",
 }
 EXPECTED = {
-    "abs-make": ("jobserver-abs-make", "UX-2045", "--jobserver-auth-override fd:abs-make.bst"),
+    "abs-make": ("jobserver-abs-make", "UX-3660", "--jobserver-auth-override fd:abs-make.bst"),
     "makeflags-reset": ("jobserver-makeflags-reset", "UX-1844", "--jobserver-auth-override off:makeflags-reset.bst"),
     "gnumakeflags": ("jobserver-gnumakeflags", "UX-1845", "--jobserver-auth-override off:gnumakeflags.bst"),
     "eval": ("jobserver-eval", "UX-1846", "--jobserver-auth-override off:eval.bst"),
@@ -220,6 +220,14 @@ def test_a_gnumakeflags_in_the_environment_or_a_recipe_is_named():
 @pytest.mark.parametrize("command", ["make --eval=x", "make -E x", "make -kE x", "make -j2 -Ex", "make --ev x"])
 def test_an_eval_option_is_retired_now_the_gate_feeds_the_pool_it_mints(command):
     assert ids(run([element([command])])) == []  # UX-1856: jobserver-eval retired
+
+
+@pytest.mark.parametrize(
+    "command", ["make -j1 MAKEFLAGS+=-k", "make MAKEFLAGS+=-j1", "make MAKEFLAGS=-j1 MAKEFLAGS+=-k"]
+)
+def test_an_append_beside_a_j1_is_retired_now_the_wrapper_pins_it(command):
+    assert "jobserver-makeflags-append" not in ids(run([element([command])]))  # UX-1849: jobserver-j1-append retired
+    assert "jobserver-makeflags-append" in ids(run([element([command.replace("-j1", "-j4")])]))
 
 
 def test_the_absolute_make_hazard_names_the_residual_the_gate_leaves():

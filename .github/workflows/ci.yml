@@ -1323,18 +1323,20 @@ jobs:
           unzip -p dist-portable/*.whl '*native_trace/prebuilt/stamp.json'
           # A preload naming one symbol outside prebuilt.MUSL_SYMBOLS loses the musllinux tag (the stamp's musl_lacks), and this line reds.
           ls "dist-portable/"*"-py3-none-manylinux_2_17_${ARCH}.musllinux_1_1_${ARCH}.whl"
-          mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
+          mkdir portable
+          for so in hook jsgate; do unzip -p dist-portable/*.whl "*native_trace/prebuilt/$so.so" > "portable/$so.so"; done
 
-      - name: The wheel's hook records a fork, its exec and its opens under musl 1.1, 1.2 and glibc 2.17 to 2.39
+      - name: The wheel's hook, beside the gate, records a fork, its exec and its opens under musl 1.1, 1.2 and glibc 2.17 to 2.39
         run: |
           set -euo pipefail
           # glibc's ld.so says "cannot be preloaded" and exits 0 for a hook it cannot load, musl exits 127 or
           # skips it, so every leg reads its START and END rows; -z now fails a missing symbol at load. The opened
           # path is read too: an exec row is written whoever binds open(), an OPENS path only through the hook's.
+          # UX-2045: the gate rides along, as in a capture; under musl it once crashed every program that opened a file.
           # Alma 8's cat is coreutils' multicall binary, so its argv reads `--coreutils-prog-shebang=cat /usr/bin/cat`.
           for image in alpine:3.12 alpine:3.20 centos:7 almalinux:8 ubuntu:20.04 ubuntu:24.04; do
             rm -f portable/trace.log portable/stderr.txt
-            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
+            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so /p/jsgate.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
               -e BST_TRACE_OPENS=1 "$image" sh -c '(cat /etc/hostname >/dev/null) & wait' 2>portable/stderr.txt || { cat portable/stderr.txt; exit 1; }
             if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)|symbol lookup error' portable/stderr.txt; then
               echo "$image"; cat portable/stderr.txt; exit 1

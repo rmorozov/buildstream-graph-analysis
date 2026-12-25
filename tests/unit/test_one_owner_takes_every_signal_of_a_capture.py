@@ -705,8 +705,14 @@ def test_the_shows_child_blocks_none_of_them(tmp_path):
     with Cell(tmp_path, mode="slowshow", plan=False) as cell:
         cell.start()
         cell.built()
-        shows = [pid for pid, line in capture_cells.tagged(cell.tag).items() if " show " in line and "bst" in line]
-        assert shows and all(blocked == set() for pid in shows for blocked in _threads(pid).values()), shows
+
+        def free():
+            shows = [pid for pid, line in capture_cells.tagged(cell.tag).items() if " show " in line and "bst" in line]
+            held = [_threads(pid) for pid in shows]
+            return held and all(threads and not any(threads.values()) for threads in held)
+
+        # the build's mark is up while the show beside it, with bst's argv already, may still have to give the block up
+        capture_cells.until(free, 20)
 
 
 def test_a_child_of_such_a_thread_is_as_one_of_the_main_threads():

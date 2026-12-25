@@ -45,6 +45,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -104,6 +105,13 @@ static int g_armed;     /* make's stop has run: its pool reads are counted, neve
 static long g_counted;  /* `+` the counted reads gave back */
 static char g_make[80]; /* UX-1856: `BGA_JSGATE_MAKE=pid:start:t`, "" when the start was unread */
 
+/* UX-2045: musl 1.2.4 answers no dlsym for the LFS names, whose plain ones are 64-bit there */
+static void *next64(const char *name, const char *plain)
+{
+    void *at = dlsym(RTLD_NEXT, name);
+    return at ? at : dlsym(RTLD_NEXT, plain);
+}
+
 static void resolve(void)
 {
     r_write = (ssize_t(*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
@@ -114,13 +122,14 @@ static void resolve(void)
     r_pipe = (int (*)(int[2]))dlsym(RTLD_NEXT, "pipe");
     r_pipe2 = (int (*)(int[2], int))dlsym(RTLD_NEXT, "pipe2");
     r_mkfifo = (int (*)(const char *, mode_t))dlsym(RTLD_NEXT, "mkfifo");
-    r_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
-    r_openat = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
+    r_open = (int (*)(const char *, int, ...))next64("open64", "open");
+    r_openat = (int (*)(int, const char *, int, ...))next64("openat64", "openat");
     r_dup = (int (*)(int))dlsym(RTLD_NEXT, "dup");
     r_signal = (void (*(*)(int, void (*)(int)))(int))dlsym(RTLD_NEXT, "signal");
     r_fputs = (int (*)(const char *, FILE *))dlsym(RTLD_NEXT, "fputs");
     r_open_2 = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open64_2");
     r_openat_2 = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "__openat64_2");
+    dlerror(); /* the names musl lacks: their message is no failure of the program's own next dlsym */
 }
 
 /* The value of the last `--jobserver-auth=`/`--jobserver-fds=` word before `--`, as token.c's last_auth reads it; with
@@ -368,7 +377,7 @@ static const char *long_entry(const char *name, size_t len)
 }
 
 /* 1 when make's own options (cmdline's last argc-1 words: a loader-run make's leads with ld.so's) set a width, by
- * make 4.4.1's getopt; 2 for an unread or cut cmdline, or any word in doubt. */
+ * make 4.4.1's getopt; 2 for an unread or cut cmdline, or any word in doubt. argc -1 (UX-2045): all but the first. */
 static int may_set_width(int argc)
 {
     char *buf = malloc(ARGS_MAX);
@@ -378,9 +387,10 @@ static int may_set_width(int argc)
         n += k;
     if (fd >= 0)
         syscall(SYS_close, fd);
-    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || argc < 1 ? 2 : 0;
+    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || !argc ? 2 : 0;
     for (long i = 0; !width && i < n; i++)
         words += !buf[i];
+    argc = argc < 0 ? words : argc;
     width = width ? width : argc > words ? 2 : 0;
     const char *w = buf;
     for (int skip = words - argc + 1; !width && skip > 0; skip--)
@@ -530,6 +540,17 @@ static void stamp(void)
 
 static void jsgate_body(int argc);
 
+/* 1 when the one word past argv[0] is PROBE; with no argv (argc -1), when cmdline's last one is. */
+#define PROBE "--bga-jsgate-probe"
+static int probed(int argc, char **argv)
+{
+    char line[4096];
+    if (argc >= 0)
+        return argc == 2 && !strcmp(argv[1], PROBE);
+    long n = read_self("/proc/self/cmdline", line, sizeof line), at = n - (long)sizeof PROBE;
+    return at > 0 && n < (long)sizeof line - 1 && !line[at - 1] && !strcmp(line + at, PROBE);
+}
+
 /* UX-1859: the prober's own child, by ppid, argv and a write-only FIFO, gets `g` when this image is a gated GNU make, `l`
  * (UX-2393) when it is one with no pool to gate: jsgate still lifts and fills there. */
 static void probe(int argc, char **argv, const char *var)
@@ -537,7 +558,7 @@ static void probe(int argc, char **argv, const char *var)
     long long fd = number(&var, ':'), pid = fd < 0 ? -1 : number(&var, 0); /* strtol is 2.38's __isoc23 here */
     struct stat st;
     int image = 0;
-    if (argc != 2 || strcmp(argv[1], "--bga-jsgate-probe") || getppid() != pid || fd < 0 || fd > INT_MAX ||
+    if (!probed(argc, argv) || getppid() != pid || fd < 0 || fd > INT_MAX ||
         fstat((int)fd, &st) || !S_ISFIFO(st.st_mode) || (r_fcntl((int)fd, F_GETFL) & O_ACCMODE) != O_WRONLY)
         return;
     dl_iterate_phdr(image_scan, &image);
@@ -551,7 +572,8 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
     const char *name = program_invocation_short_name, *var = getenv("BGA_JSGATE_PROBE");
     char mine[64] = "";
     int made = name && (!strcmp(name, "make") || !strcmp(name, "gmake"));
-    (void)envp;
+    if (argc < 0 || (uintptr_t)envp != (uintptr_t)argv + ((size_t)argc + 1) * sizeof *argv)
+        argc = -1, argv = NULL; /* musl passes a constructor nothing */
     if (made && var) { /* a `#!` pin's shell passes it on to its make */
         snprintf(mine, sizeof mine, "%s", var);
         unsetenv("BGA_JSGATE_PROBE");

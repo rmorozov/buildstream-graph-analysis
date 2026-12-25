@@ -1,5 +1,32 @@
 # Agent instructions
 
+Two readers: an agent **using** `bga` on a BuildStream project, and one **changing** this repository.
+
+## Using bga
+
+`bga --help` lists every command by what it needs, and `bga COMMAND --help` opens with it.
+Paste this into the `AGENTS.md` or `CLAUDE.md` of a project you build with BuildStream:
+
+```markdown
+## Build performance: bga
+
+- Start with `bga doctor .`: it says what can be answered here, and needs no build.
+- Read a capture you have before you build: `bga analyze @last --format json-brief` holds the headline,
+  the findings, the floors and the next steps. `bga analyze @last` is the same as text.
+- Before you edit an element, `bga blast ELEMENT` says what the edit rebuilds and `bga whatif --element ELEMENT`
+  what making it faster could save.
+- `bga snapshot -- bst build TARGET` runs that build and captures it. Ask before a long one.
+- For a verdict on a change, capture the build before and after it with `bga snapshot --fresh-cache -- bst build TARGET`,
+  then `bga compare @prev @last`; do not compare totals yourself. It refuses a full build beside a rebuild, and says so.
+- An answer may end in `Next:` (`next_steps` in JSON): commands spelled in full, each with the measurement that chose it.
+- A command that cannot answer says why; with `--format json` that is a `refusal/v1` document on stdout.
+```
+
+Guides: [the commands](docs/guides/cli.md), [a real project from capture to proof](docs/guides/real-project.md),
+[the JSON contracts](docs/guides/json-contracts.md).
+
+## Changing bga
+
 Read [CLAUDE.md](CLAUDE.md) for the project map and commands, then
 [the rules card](docs/contributing/rules.md). These rules apply to all
 coding agents; provider-specific model names in CLAUDE.md apply only

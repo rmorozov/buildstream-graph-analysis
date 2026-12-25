@@ -10,6 +10,7 @@ Start here: find the job, open the one page beside it.
 | **build a junctioned target** — which name to type where, and what a remote junction cannot do | [`guides/real-project.md#working-with-junctions`](guides/real-project.md#working-with-junctions) |
 | **run a pilot in CI** — the script, and every switch in one table | [`guides/pilot.md`](guides/pilot.md) |
 | **gate pull requests** — baselines, the noise band, the PR comment | [`guides/ci-comment.md`](guides/ci-comment.md) |
+| **have a coding agent use `bga`** on your project — a block to paste into its `AGENTS.md` | [`AGENTS.md`](../AGENTS.md#using-bga) |
 | **share a capture** with another machine, or a pseudonymised one with an outside reader | [`guides/sharing-a-capture.md`](guides/sharing-a-capture.md) |
 | **read the report**, and know when to drop into Perfetto | [`guides/what-the-viewer-answers.md`](guides/what-the-viewer-answers.md) |
 | **own the graph** — from a capture to a structural decision: width, floors, blast, churn, moves, what-if, `variant-cost` (formerly `junction-cost`), `cutoff`, `cache-trend` | [`guides/graph-owner.md`](guides/graph-owner.md) |

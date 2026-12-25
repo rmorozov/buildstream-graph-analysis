@@ -221,7 +221,8 @@ promise:
 A section subcommand (`bga floors`, `bga graph`, …) emits the same
 `analyze/v7` document restricted to its own keys, with a `section` key
 naming the restriction — so a missing key can be told from a removed
-one.
+one. `bga analyze --format json-brief` does the same with `section: "brief"`:
+[what it holds](cli.md#the-short-json---format-json-brief) (`UX-3705`).
 
 ### Every published key, by contract (`UX-636`)
 

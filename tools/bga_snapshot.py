@@ -853,7 +853,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--format",
         choices=("text", "json"),
         default="text",
-        help="JSON for --list/--aggregate instead of text.",
+        help="JSON for --list/--aggregate; --schema prints its shape.",
     )
     stored.add_argument(
         "--bundles",

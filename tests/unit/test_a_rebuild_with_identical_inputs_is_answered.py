@@ -78,7 +78,7 @@ class Bst:
         cli.install(str(folder), store, list(rerun), epoch, 10)
         return folder
 
-    def start(self, folder, *extra, action=None, stdout=None, stderr=None, env=None):
+    def start(self, folder, *extra, action=None, stdout=None, stderr=None, env=None, umask=0o022):
         """The wrapper on PATH, started as BuildStream starts it, stdout and stderr in the element's log."""
         action = {
             "input_root_digest": "tree-1",
@@ -112,6 +112,7 @@ class Bst:
                 stdout=stdout or log,
                 stderr=stderr or log,
                 start_new_session=True,
+                umask=umask,
             )
 
     def call(self, folder, *extra, **how):
@@ -165,11 +166,31 @@ class TestAnAnswer:
         assert stored.call(stored.wrapper(), env=traced) == 0
         assert len(stored.runs()) == 2
 
+    def test_an_epoch_named_as_a_traced_build_is_not_one(self, stored):
+        assert stored.call(stored.wrapper(epoch="1 traced", store=True)) == 0
+        assert stored.call(stored.wrapper(), env={"BST_TRACE_BIND_SRC": "/x"}) == 0
+        assert len(stored.runs()) == 3
+
+    def test_another_umask_runs(self, stored):
+        """The sandbox takes it over, and it is in every file that a command packs."""
+        assert stored.call(stored.wrapper(store=True), umask=0o077) == 0
+        assert len(stored.runs()) == 2
+        assert stored.call(stored.wrapper(), umask=0o077) == 0
+        assert len(stored.runs()) == 2
+
+    def test_another_runner_runs(self, stored):
+        """One first on PATH that adds a folder of the host, say: bst's arguments do not name it."""
+        stored.stock.write_text(stored.stock.read_text() + "# another\n")
+        assert stored.call(stored.wrapper()) == 0
+        assert len(stored.runs()) == 2
+
     def test_nothing_is_stored_under_the_name_another_client_asks_for(self, stored):
         action = {"do_not_cache": False, **json.loads((stored.dir / "action").read_text())}
         plain = hashlib.sha256(json.dumps(action, sort_keys=True).encode()).hexdigest()
         assert plain not in stored.store()["results"]
-        salted = json.dumps({**action, "salt": "bga-reuse/1 1"}, sort_keys=True).encode()
+        runner = hashlib.sha256(stored.stock.read_bytes()).hexdigest()
+        salt = json.dumps(["bga-reuse/2", "1", False, "022", runner])
+        salted = json.dumps({**action, "salt": salt}, sort_keys=True).encode()
         assert list(stored.store()["results"]) == [hashlib.sha256(salted).hexdigest()]
 
 
@@ -237,6 +258,13 @@ class TestWhatIsNotAsked:
     def test_a_command_that_reaches_outside_its_inputs(self, stored, action):
         assert stored.call(stored.wrapper(store=True), action=action) == 0
         assert len(stored.runs()) == 2 and stored.store()["calls"] == []
+
+    @pytest.mark.parametrize("name", ["JOBSERVER", "JOBSERVER_AUTH", "WRAPPER_DIR", "WRAPPER_DIR_OVERRIDE"])
+    def test_a_capture_that_puts_other_tools_into_the_sandbox(self, stored, name):
+        env = {"BST_TRACE_BIND_SRC": "/x", f"BST_TRACE_{name}": "/y"}
+        assert stored.call(stored.wrapper(store=True), env=env) == 0
+        assert len(stored.runs()) == 2 and stored.store()["calls"] == []
+        assert "not asked under a job server or a wrapper folder" in stored.log.read_text()
 
     @pytest.mark.parametrize("stream", ["stdout", "stderr"])
     def test_a_command_whose_output_goes_to_a_terminal_or_another_file(self, stored, stream):
@@ -380,6 +408,30 @@ class TestRunningAgain:
         stored.leaves()
         assert stored.call(stored.wrapper()) == 0
         assert len(stored.runs()) == 3
+
+    def test_a_rerun_replaces_its_result_while_the_lookups_are_paused(self, stored):
+        folder = stored.wrapper(store=True, rerun=["app"])
+        (folder / "paused").write_text(str(time.monotonic()))
+        stored.leaves(output_directories=[{"path": "out", "root_directory_digest": {"hash": "bb"}}])
+        assert stored.call(folder) == 0
+        assert stored.call(stored.wrapper()) == 0
+        assert len(stored.runs()) == 2
+        assert stored.answer()["output_directories"][0]["root_directory_digest"]["hash"] == "bb"
+
+    def test_a_rerun_that_cannot_store_its_result_takes_the_old_one_away(self, stored):
+        stored.store(tree=TREE[1:])  # its tree cannot be read, so a shared server gets nothing whole
+        assert stored.call(stored.wrapper(store=True, rerun=["app"]), "--instance=far") == 0
+        assert "not-stored" in stored.log.read_text() and "stays" not in stored.log.read_text()
+        assert stored.call(stored.wrapper()) == 0
+        assert len(stored.runs()) == 3
+
+    def test_a_rerun_that_leaves_the_old_result_says_so(self, stored):
+        stored.store(faults={"put": "UNAVAILABLE"})
+        folder = stored.wrapper(store=True, rerun=["app"])
+        assert stored.call(folder) == 0
+        assert "(the earlier result stays; UNAVAILABLE: " in stored.log.read_text()
+        said = "\n".join(cli.summary(cli.rows(folder), True, []))
+        assert "--rerun could not replace 1 earlier result: later builds may still take it" in said
 
     def test_a_runner_that_fails_unasked_leaves_the_store_alone(self, stored):
         held = stored.store()["results"]

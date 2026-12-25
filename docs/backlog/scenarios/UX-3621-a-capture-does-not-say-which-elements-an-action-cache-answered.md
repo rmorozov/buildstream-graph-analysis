@@ -111,6 +111,9 @@ slower by over 2%            682          339                    673
 What still fails wrongly is the order that several builders took, which a full build has too. Of the 341 slowdowns that only the full build failed, 2 passed
 without the warning, both of 3%.
 
+- Low · unrun-mode - the page opened "What changed since last time?" without a word on the total where no direction is named: it says why now, on round 315's
+  meson pair "this run's 5.6 min would be up to 43.4 min"
+
 ## Out of Scope
 
 The lookup itself (`UX-3620`).
@@ -138,7 +141,7 @@ toy     180 s to 212 s, one answered, another 70 s slower
 
 A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against main `c6c5adabb`: 0 of 204 differ.
 
-**Mutations**: 65, each red. Among them:
+**Mutations**: 67, each red. Among them:
 
 | mutation | red |
 |---|---|

@@ -110,8 +110,18 @@ function changedBy({ n, ratio, ratio_high: high, moved }) {
       : `within ${noise}% of what the unchanged ones predict, which is noise`);
 }
 
+/** `UX-3621`: why no direction is named where one run reused what the other built. */
+function reuseRange(comparison) {
+  const said = [["baseline", "the run before's"], ["candidate", "this run's"]].flatMap(([side, whose]) => {
+    const total = comparison[side]?.total_duration_us, saved = comparison.reused?.[`${side}_saved_us`];
+    return total && saved ? [`${whose} ${duration(total)} would be up to ${duration(total + saved)}`] : [];
+  });
+  return said.length ? `No direction is named: with the reused elements built, ${said.join(" and ")}.` : null;
+}
+
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
 export function compareLead(comparison) {
+  if (comparison?.verdict_kind === "different_work") return reuseRange(comparison);
   const delta = compareDelta(comparison);
   const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
   const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"}` : "";

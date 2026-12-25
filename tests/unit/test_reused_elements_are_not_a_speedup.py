@@ -459,6 +459,24 @@ def test_the_page_reads_the_same_total():
     assert int(value) == 200 * S
 
 
+@pytest.mark.parametrize("side, whose", [("candidate", "this run's 2.1 min"), ("baseline", "the run before's 3.0 min")])
+def test_the_page_says_why_it_names_no_direction(side, whose):
+    saved = {"baseline_saved_us": 0, "candidate_saved_us": 0, f"{side}_saved_us": 180 * S}
+    totals = {"baseline": {"total_duration_us": 180 * S}, "candidate": {"total_duration_us": 124 * S}}
+    comparison = {"verdict_kind": "different_work", **totals, "reused": {"elements": {"a.bst": side}, **saved}}
+    script = (
+        "import {compareLead} from './bga/viewer/chapters.js';"
+        f"const c = {json.dumps(comparison)}; console.log(compareLead(c)); delete c.reused; console.log(compareLead(c))"
+    )
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", script], cwd=REPO, capture_output=True, text=True, timeout=60
+    )
+    lead, without = done.stdout.splitlines()
+    most = {"candidate": "5.1 min", "baseline": "6.0 min"}[side]
+    assert lead == f"No direction is named: with the reused elements built, {whose} would be up to {most}."
+    assert without == "null"
+
+
 @pytest.mark.parametrize(
     "block",
     [

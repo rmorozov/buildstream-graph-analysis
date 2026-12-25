@@ -19,7 +19,7 @@ from collections import Counter
 
 from bga.plural import plural
 
-from .runner import EVERY, MARK, NAME, folder_name
+from .runner import EVERY, MARK, NAME, STAYS, folder_name
 
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")
 #: Under a Python, the caller is a bst: `runner.py` runs on that interpreter (its argv[0]), whatever venv it is in and
@@ -102,6 +102,10 @@ def summary(record, store, rerun):
     lines += [f"bga reuse: {plural(count, 'command')} ran because {why}" for why, count in faults.most_common()]
     if did["not-stored"]:
         lines.append(f"bga reuse: {plural(did['not-stored'], 'result')} could not be stored")
+    if stays := sum(row.get("why", "").startswith(STAYS.strip()) for row in record):
+        lines.append(
+            f"bga reuse: --rerun could not replace {plural(stays, 'earlier result')}: later builds may still take it"
+        )
     if not store and did["ran"]:
         lines.append("bga reuse: nothing was stored for the next build; --store does that")
     seen = {row["element"] for row in record}

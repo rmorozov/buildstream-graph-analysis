@@ -104,6 +104,19 @@ The second pass, on what answered the first (all m):
   container's `PYTHONUNBUFFERED` hid it)
 - Medium · failed-write - a rerun whose runner exits nonzero left the bad entry in the store (Codex): it is replaced there too
 
+The pass on the finished code, on real BuildStream 2.8.2 (all m):
+
+- High · identity - every capture shared one key: an output made under `--wrapper-dir` or `--jobserver` answered a build without them, or with a changed
+  wrapper. Under these nothing is looked up or stored now
+- Medium · identity - an output packed under umask 077 answered a build under 022: the umask is in the key
+- Medium · identity - a `buildbox-run` that adds a folder of the host answered the stock one: the runner's own bytes are in the key
+- Medium · ordering - `--rerun --store` kept the bad entry while the lookups were paused, and said nothing: it stores all the same, a failure takes the
+  entry's place where that is refused, and where that fails too it is said
+- Low · ordering - a machine that may only read replaces only its own copy: the guide says so
+- Low · identity - `--epoch "1 traced"` was a capture's key: the parts are kept apart
+- Low · failed-write - a file in casd's store with wrong content of the right size is handed on (m); BuildStream's own artifacts share this
+- Held: TERM, INT and KILL at any point, blobs deleted or altered on the server, two builders storing at once, and modes, links and empty folders
+
 ## Out of Scope
 
 Patching BuildStream. Running a cache server. Naming answered elements in a capture: `UX-3621`, which ships with this one.
@@ -135,7 +148,7 @@ $ python3 -m pytest -q tests/unit/test_a_rebuild_with_identical_inputs_is_answer
 74 passed        (two of them build the toy project with BuildStream 2.8.2)
 ```
 
-**Mutations**: 38, each red. Among them:
+**Mutations**: 48, each red. Among them:
 
 | mutation | red |
 |---|---|
@@ -145,6 +158,8 @@ $ python3 -m pytest -q tests/unit/test_a_rebuild_with_identical_inputs_is_answer
 | `--store` on by default; the traced build's salt dropped | yes, each |
 | no pause after a fault; a refused store pauses | yes, each |
 | TERM not forwarded; the runner outlives a killed wrapper; gRPC's fork handler on | yes, each |
+| umask, the runner or the capture left out of the key; asked under a job server or a wrapper folder | yes, each |
+| a rerun not stored while paused; the old entry left and not said | yes, each |
 | an ignored HUP taken; a pattern read as `all`; the summary on the build's stdout | yes, each |
 
 **Deviation from the Required Fix:** none. Read by hand and not guarded: a directory listing above 3 MiB sent to a shared server by ByteStream (36,013 files,

@@ -31,8 +31,10 @@ builds `before`, `repeat` and `after`: [meson](https://github.com/rmorozov/build
 
 - **Breaker**, three passes: the design, the built code, the fixes. The second found that `--store` failed 7 builds of 10 (gRPC's fork handler); the third
   that an estimated total names wrong directions, which ended the second design of it.
+- **Breaker**, on the finished code (`af736ba9a`): an output made under `--wrapper-dir` or `--jobserver` answered a build without them. Such a build asks and stores
+  nothing now; the umask and the runner itself are in the key; a rerun that cannot replace an entry says so.
 - **Verifier**: held both rows, on guards that could not fail and two false sentences.
-- **Mutations**: 103, all red.
+- **Mutations**: 115, all red.
 - **Codex**, five passes, the last without a find: a crashed rerun that kept the old entry, a warning on the wrong scale, runs reused in part inside the noise band,
   lookups read as the machine's speed, a class band that
   fell back to the 1% rule, a CI comment without the warning, and an efficiency gate that failed while it said that it was not applied; all fixed.
@@ -48,4 +50,5 @@ builds `before`, `repeat` and `after`: [meson](https://github.com/rmorozov/build
 | breaker | opus-5-6 | high | UX-3620, UX-3621 | the built code: eleven finds, two of them failed builds | 207k | 60 | 20.1 m | $2.82 |
 | verifier | sonnet-5-6 | high | UX-3620, UX-3621 | HOLD on both, answered | 219k | 66 | 25.8 m | $2.09 |
 | breaker | opus-5-6 | high | UX-3620, UX-3621 | the fixes: five High, answered | 169k | 40 | 11.4 m | $2.28 |
+| breaker | opus-5-6 | high | UX-3620 | the finished code: one High, three Medium, answered | 161k | 42 | 15.2 m | unread |
 | session | opus-5-6 | unknown | UX-3620, UX-3621 | built, corrected, measured, closed | 1267k | 353 | 222.6 m | $28.10 |

@@ -24,13 +24,16 @@ from typing import NoReturn
 
 NAME = "buildbox-run"
 MARK = "bga-reuse.json"  # beside each wrapper of ours, and its configuration
-SALT = "bga-reuse/1"
+SALT = "bga-reuse/2"
 EVERY = "*"  # `--rerun all`; an element may be called all.bst
 FETCH_S, PAUSE_S, LOCAL_S = 300, 60, 30
 UNASKED = ("network", "remoteApisSocketPath")
+#: `bga capture --jobserver` and `--wrapper-dir` mount programs of the host that no Action names.
+CHANGED = ("BST_TRACE_JOBSERVER", "BST_TRACE_JOBSERVER_AUTH", "BST_TRACE_WRAPPER_DIR", "BST_TRACE_WRAPPER_DIR_OVERRIDE")
 LOG = re.compile(r"/([^/]+)/([^/]+)/[0-9a-f]+-build\.[0-9-]+\.log")
 PR_SET_PDEATHSIG = 1
 MESSAGE_BYTES = 3 << 20  # under gRPC's 4 MiB
+STAYS = "the earlier result stays; "
 DOWN = ("UNAVAILABLE", "DEADLINE_EXCEEDED")
 
 
@@ -284,11 +287,21 @@ def without_server(argv):
     return [word for word in argv if not word.startswith("--instance=")]
 
 
-def opened(argv, config):
+def salted(stock, epoch):
+    """What gives the output beside the Action: the runner itself, the umask that the sandbox takes over, and whether it is traced."""
+    umask = os.umask(0o022)
+    os.umask(umask)
+    with open(stock, "rb") as handle:
+        runner = hashlib.sha256(handle.read()).hexdigest()
+    traced = bool(os.environ.get("BST_TRACE_BIND_SRC"))
+    return json.dumps([SALT, epoch, traced, f"{umask:03o}", runner])
+
+
+def opened(stock, argv, config):
     """The cache as this call asks it. Raises where BuildStream's modules or the action cannot be read."""
     with open(option(argv, "action"), "rb") as handle:
         data = handle.read()
-    salt = f"{SALT} {config['epoch']}" + (" traced" if os.environ.get("BST_TRACE_BIND_SRC") else "")
+    salt = salted(stock, config["epoch"])
     return Cache(option(argv, "remote"), option(argv, "instance"), data, salt, config["wait"])
 
 
@@ -311,8 +324,17 @@ def lookup(cache, pause, result_file):
         return f"the cache failed: {named(error)}", True
 
 
+def emptied(cache):
+    """Whether a failure took the earlier result's place, so that no build takes it."""
+    try:
+        cache.put(cache.reapi.ActionResult(exit_code=1))
+        return True
+    except Exception:
+        return False
+
+
 def store(cache, pause, result_file, rerun, told):
-    """Store what the stock runner made, no file where it failed. Where a rerun made nothing whole, a failure takes the old result's place."""
+    """Store what the stock runner made, no file where it failed. Where a rerun stored nothing whole, a failure takes the old result's place."""
     try:
         result = None
         if result_file:
@@ -327,13 +349,17 @@ def store(cache, pause, result_file, rerun, told):
         if why in DOWN:  # a server that refused this one result still answers the next lookup
             pause.start()
         details = getattr(error, "details", None)
-        told.say("not-stored", " ".join(f"{why}: {(callable(details) and details()) or error}".split())[:200])
+        stays = STAYS if rerun and not emptied(cache) else ""
+        told.say("not-stored", " ".join(f"{stays}{why}: {(callable(details) and details()) or error}".split())[:200])
 
 
 def answer_or_run(stock, argv, config, log):
     told, result_file = Told(config, log), option(argv, "action-result")
+    if any(os.environ.get(name) for name in CHANGED):
+        told.say("ran", "the cache is not asked under a job server or a wrapper folder")
+        become(stock, argv)
     try:
-        cache = opened(argv, config)
+        cache = opened(stock, argv, config)
         unasked = cache.unasked()
     except Exception as error:  # another BuildStream's protos, say: heard, or every build would silently ask nothing
         told.say("ran", f"the cache cannot be asked: {type(error).__name__}: {error}")
@@ -343,20 +369,20 @@ def answer_or_run(stock, argv, config, log):
     pause, told.digest = Pause(config["folder"]), cache.digest.hash
     rerun = EVERY in config["rerun"] or log[1] in config["rerun"]
     paused = pause.holds()
-    if paused:
-        why = "the cache is paused after a fault"
-    elif rerun:
+    if rerun:
         why = "asked to run again"
+    elif paused:
+        why = "the cache is paused after a fault"
     else:
         why, paused = lookup(cache, pause, result_file)
         if not why:
             told.say("answered")
             return 0
-    if paused or not config["store"]:
+    if not config["store"] or (paused and not rerun):
         told.say("ran", why)
         argv = without_server(argv) if paused else argv
         become(stock, argv)
-    code = run_stock(stock, argv)
+    code = run_stock(stock, without_server(argv) if paused else argv)
     told.say("ran", why)
     if code == 0 or rerun:
         store(cache, pause, result_file if code == 0 else None, rerun, told)

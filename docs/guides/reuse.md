@@ -21,7 +21,7 @@ element's build log: `bga-reuse: answered 1be2abd5d815 in 0.01s`.
 | Option | What it does |
 |---|---|
 | `--store` | also stores the output of each command that ran and succeeded. Without it nothing is stored; a result that a server answered is still kept in this machine's cache, as BuildStream does |
-| `--rerun ELEMENT` | runs this element's commands whatever is stored; `all` for every element. With `--store` the new output replaces the old |
+| `--rerun ELEMENT` | runs this element's commands whatever is stored; `all` for every element. With `--store` the new output replaces the old, or the build says that it could not |
 | `--epoch NAME` | a separate set of stored outputs. A new name starts empty, for every machine that uses it |
 | `--wait SECONDS` | the longest one question to the cache may take before the command simply runs (10). Fetching an output that was found may take up to 5 minutes |
 
@@ -30,6 +30,8 @@ element's build log: `bga-reuse: answered 1be2abd5d815 in 0.01s`.
 - a command that failed, or an output that is no longer whole;
 - `bst shell`, and any command with network, a directory of the host, or the cache's own socket (an element that uses recc);
 - a build under `bga capture` or `bga snapshot` and a plain one do not reuse each other's outputs, since the capture adds to the sandbox;
+- anything under `bga capture --jobserver` or `--wrapper-dir`: these put programs of the host into the sandbox, so nothing is looked up or stored;
+- the output of a build with another umask, or with another `buildbox-run` (a machine with another BuildStream version may have one);
 - a build with another `--max-jobs`, where the command names the number (`MAKEFLAGS: -j8`): agents that share outputs need the same one;
 - `bst` with `execution-service` configured: BuildStream asks its own action cache there, and this has no part in it.
 
@@ -44,7 +46,9 @@ An element whose output differs each time (a date in a file) makes what uses it 
 - **A regression gate sees less.** The more a review build reuses, the less its time says about the change. The gate fails only where the build is longer
   in spite of what was reused, and says what slowdown it cannot rule out. A new element that was reused counts as a lookup (`UX-3622`). Keep some builds without `bga reuse` where the build time itself is judged.
 - **A bad output stays until you replace it.** Deleting the artifact or changing a key no longer does. Use `--rerun ELEMENT --store`; if other machines
-  may have taken the bad one, change `--epoch` for all.
+  may have taken the bad one, change `--epoch` for all. A machine that may only read the shared server replaces its own copy, not the server's.
+- **It knows what BuildStream tells the runner.** A `buildbox-run` or `bwrap` of your own that adds a folder of the host is not seen to change when that
+  folder does, and a command can read the machine's CPU count and limits. BuildStream's cache keys leave out the same things.
 
 ## Several machines
 

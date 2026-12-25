@@ -416,7 +416,7 @@ starts from nothing each time, since BuildStream goes on from the last build it 
 | An element of another architecture | this host cannot build it, so it goes to the farm whole, as BuildStream does today; `jobserver_pool.farm.whole` names it and why |
 | An element with no recc | builds here and gains nothing itself; `lent_nothing` names it. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
 | A link, `recc cc --version`, a configure check that runs `sh -c` | runs as without the flag: only a compile with `-c` lends |
-| `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY` | that compile runs here, so it lends nothing |
+| `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY`, set in the environment or a `recc.conf` | that compile runs here, so it lends nothing. The client reads the files that recc reads, in its order: `/etc/recc/recc.conf` for a recc in `/usr/bin` (`<prefix>/../etc/recc` for any other), `~/.recc`, `$RECC_CONFIG_DIRECTORY`, `./recc` (`UX-3393`). A recc built with a prefix that is not where it is installed, or with `RECC_CONFIG_PREFIX_DIR`, reads one more place that cannot be seen from outside: set these in the environment there |
 | A recipe's own `make -jN` | lends too, through the relay |
 | ninja before 1.13 | fixes its width at the tokens it had, so it gains none; other elements use what it lends |
 | A killed compile | its loan is closed at once. The token it lent stays with the job that has it until the pool is over-full, so other jobs can run past the width for that long (17 here on a pool of 4 after 12 of one make's compiles were killed) |

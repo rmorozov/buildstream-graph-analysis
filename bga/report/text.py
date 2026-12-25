@@ -2056,16 +2056,21 @@ def format_compare_text(comparison) -> str:
     # pipeline that asked for one got the fixed rule it was trying to
     # replace and no way to know. Name the shortfall and what closes it.
     shortfall = getattr(comparison, 'baseline_band_shortfall', None)
-    if shortfall:
+    left_out = getattr(comparison, 'baseline_band_skipped_for_reuse', 0)
+    if shortfall and left_out:
+        lines.append(
+            f"  No noise band: baseline {plural(shortfall['supplied'], 'run')} usable, {shortfall['required']} required"
+        )
+    elif shortfall:
         lines.append(
             f"  No noise band: baseline {plural(shortfall['supplied'], 'run')} supplied, "
             f"{shortfall['required']} required - "
             f"{shortfall['required'] - shortfall['supplied']} more of the same shape "
             f"would replace the fixed 1% significance rule used here"
         )
-    if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
+    if left_out:
         lines.append(
-            f"  {plural(left_out, 'baseline run')} left out of the noise band: not the stored output that the baseline took"
+            f"  {plural(left_out, 'baseline run')} left out of the noise band: they, the baseline and the candidate did not all take the same stored output"
         )
     if comparison.low_confidence:
         lines.append(f"  Caveat: {low_confidence_sentence(comparison)} - treat this comparison with caution.")

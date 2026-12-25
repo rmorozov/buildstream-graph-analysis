@@ -250,9 +250,10 @@ def _band_reason(comparison) -> str:
     if not band:
         shortfall = getattr(comparison, 'baseline_band_shortfall', None)
         if shortfall:
+            had = 'usable' if getattr(comparison, 'baseline_band_skipped_for_reuse', 0) else 'supplied'
             return (
                 f"judged against the fixed 1% rule — "
-                f"baseline {plural(shortfall['supplied'], 'run')} supplied, "
+                f"baseline {plural(shortfall['supplied'], 'run')} {had}, "
                 f"{shortfall['required']} required for a measured band"
             )
         return "judged against the fixed 1% rule (no baseline set supplied)"
@@ -294,7 +295,7 @@ def _band_selection(comparison) -> str:
     if skipped:
         text += f" — {plural(skipped, 'run')} of this class skipped, measured on another host"
     if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
-        text += f" — {plural(left_out, 'baseline run')} left out: not the stored output that the baseline took"
+        text += f" — {plural(left_out, 'baseline run')} left out: they, the baseline and the candidate did not all take the same stored output"
     return text
 
 

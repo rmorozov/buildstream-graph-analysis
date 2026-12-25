@@ -277,6 +277,21 @@ class TestTheComparison:
         assert document["reused"]["candidate_saved_us"] == 46 * S
         assert document["verdict_kind"] == "different_work" and code == 0
 
+    def test_a_lookup_in_both_runs_says_nothing_of_the_machine(self, compared):
+        """180 s to 320 s: ten lookups took twice as long, and so did the one build, which is what the change did."""
+        small = [f"e{at}.bst" for at in range(10)]
+        lookups = {uid: {**TOOK} for uid in small}
+        times = {**BASE, **dict.fromkeys(small, 6 * S), "a.bst": 200 * S}
+        before = {**dict.fromkeys(small, 3 * S), "a.bst": 100 * S}
+        document, _, code, _ = compared(times, lookups, before, lookups, new=["a.bst"])
+        assert document["shift_discount"]["ratio"] is None and document["shift_discount"]["same_key_n"] == 1
+        assert (
+            document["element_deltas"]["median_ratio"] is None
+            and document["element_deltas"]["even_shift_ratio"] is None
+        )
+        assert document["verdict_kind"] == "regressed" and code == 4
+        assert _row(document, "e0.bst")["delta_us"] == 3 * S and "reused" not in document
+
     def test_the_machines_ratio_is_read_without_one_answered_in_part(self, compared):
         document, *_ = compared({**BASE, "a.bst": 37 * S}, {"a.bst": PARTLY}, new=["b.bst"])
         assert document["shift_discount"]["same_key_n"] == 10
@@ -375,6 +390,9 @@ class TestTheBand:
         found = self._compared(tmp_path, (took, one), (BASE, None), [(took, one)] * 4)
         assert found.baseline_band is None and found.verdict_kind == "different_work"
         assert not compare.regression_gate_failed(found, None, True)
+        assert found.baseline_band_skipped_for_reuse == 4 and found.baseline_band_sources == []
+        assert found.baseline_band_shortfall == {"supplied": 0, "required": 3}
+        assert "0 baseline runs were usable" in compare._band_rule(None, found.baseline_band_shortfall, True)[2]
 
     def test_both_answered_alike_are_read_against_runs_answered_alike(self, tmp_path):
         """142 s to 180 s: no change to a band of full builds, a slowdown to one of its own kind."""

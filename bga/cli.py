@@ -1720,7 +1720,7 @@ def _band_lost_to_reuse(args: argparse.Namespace, comparison) -> bool:
         return False
     print(
         f"Band gate REFUSED: {plural(comparison.baseline_band_skipped_for_reuse, 'run')} of the candidate's class left out, "
-        f"as they did not take the stored output that the baseline took, and {shortfall['supplied']} left, below the "
+        f"because they, the baseline and the candidate did not all take the same stored output, and {shortfall['supplied']} left, below the "
         f"{shortfall['required']} a measured band needs. This is a refusal to judge, not a verdict about the build. "
         f"Widen the window, compare against a baseline built without `bga reuse`, or drop the flag to accept the fixed rule.",
         file=sys.stderr,

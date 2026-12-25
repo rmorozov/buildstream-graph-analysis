@@ -948,6 +948,7 @@ def _element_deltas(
     candidate_result: AnalysisResult,
     run_verdict_kind: Optional[str],
     aside: dict[str, str],
+    untimed: set[str],
 ) -> dict:
     """Which elements changed, and by how much (`UX-221`).
 
@@ -1034,11 +1035,12 @@ def _element_deltas(
         )
     )
     # `UX-1400`: what each element moved beyond the median ratio - an outlier against a uniform host drift.
-    median_ratio, median_ratio_n = _shift.median_ratio(rows)
+    of_the_machine = [row for row in rows if row['element_uid'] not in untimed]
+    median_ratio, median_ratio_n = _shift.median_ratio(of_the_machine)
     for row in rows:
         both = row['presence'] == 'both' and median_ratio is not None
         row['residual_us'] = round(row['candidate_us'] - median_ratio * row['baseline_us']) if both else None
-    even_shift_ratio, even_shift_n = _shift.even_shift(rows)
+    even_shift_ratio, even_shift_n = _shift.even_shift(of_the_machine)
     counts: dict[str, int] = dict.fromkeys(('grew', 'shrank', 'unchanged', 'appeared', 'disappeared'), 0)
     if aside:
         counts[_reused.PRESENCE] = 0
@@ -1402,7 +1404,7 @@ def _shift_basis(document: dict) -> tuple[str, str]:
     return _SHIFT_BASIS[(document.get('shift_discount') or {}).get('basis') or 'other-host']
 
 
-def _band_rule(band: Optional[dict], shortfall: Optional[dict]) -> tuple:
+def _band_rule(band: Optional[dict], shortfall: Optional[dict], left_out: bool = False) -> tuple:
     """`(constant, value, what the total was held against)` for the run's band, or the fixed percentage."""
     if band and not band.get('widened_to_fixed_pct'):
         name, threshold = 'DEFAULT_BAND_K', band.get('k')
@@ -1418,7 +1420,7 @@ def _band_rule(band: Optional[dict], shortfall: Optional[dict]) -> tuple:
         name, threshold = '_SIGNIFICANCE_PCT', _SIGNIFICANCE_PCT
         why = (
             f"{plural(shortfall['supplied'], 'baseline run')} {'was' if shortfall['supplied'] == 1 else 'were'} "
-            f"supplied and a measured band needs {shortfall['required']}"
+            f"{'usable' if left_out else 'supplied'} and a measured band needs {shortfall['required']}"
             if shortfall
             else "no baseline set was supplied, so no measured band was derived"
         )
@@ -1463,7 +1465,9 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         if pct is not None
         else f"The candidate is compared against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
     )
-    name, threshold, where = _band_rule(band, document.get('baseline_band_shortfall'))
+    name, threshold, where = _band_rule(
+        band, document.get('baseline_band_shortfall'), bool(document.get('baseline_band_skipped_for_reuse'))
+    )
     shift = document.get('shift_discount') or {}
     ratio = shift.get('ratio')
     span = _shift.uncertain(shift)
@@ -1854,7 +1858,8 @@ def _compare_results(
     before, after = _element_durations(baseline_result), _element_durations(candidate_result)
     aside = _reused.set_aside(baseline_result, candidate_result, before, after)
     touched = set(aside) | set(_reused.skipped(baseline_result, candidate_result, before, after, 1))
-    common = _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements, touched)
+    untimed = _reused.untimed(baseline_result, candidate_result, before, after) | touched
+    common = _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements, untimed)
     shift_discount = _shift.decide(
         discount_shift,
         common,
@@ -1866,8 +1871,11 @@ def _compare_results(
     ratio = shift_discount['ratio']
     saved = _reused.skipped(baseline_result, candidate_result, before, after, ratio or 1)
     reused = _reused.block(aside, saved, before, after)
-    if reused and reused['baseline_saved_us']:
-        baseline_band = None  # its runs are on the measured baseline's scale, not on that of a baseline that built them
+    skipped_for_reuse, sources = 0, list(baseline_band_sources or [])
+    if reused and reused['baseline_saved_us'] and sources:
+        # Its runs are on the measured baseline's scale, not on that of a baseline that built them.
+        baseline_band, skipped_for_reuse, sources = None, len(sources), []
+        baseline_band_shortfall = {'supplied': 0, 'required': MIN_BASELINE_RUNS}
     unread = _reused.UNREAD_LOGS if _reused.logs_unread(baseline_result, candidate_result) else None
     if unread:
         low_confidence = True
@@ -1907,7 +1915,7 @@ def _compare_results(
     # UX-221: computed after the run verdict, because a row inside the
     # run's own noise inherits it rather than being coloured as a
     # regression on its own.
-    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, aside)
+    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, aside, untimed)
 
     return ComparisonResult(
         candidate_diagnosis=_candidate_diagnosis(candidate_result),
@@ -1933,7 +1941,8 @@ def _compare_results(
         failed_run_details=failed_run_details,
         baseline_band=baseline_band,
         baseline_band_shortfall=baseline_band_shortfall,
-        baseline_band_sources=list(baseline_band_sources or []),
+        baseline_band_sources=sources,
+        baseline_band_skipped_for_reuse=skipped_for_reuse,
         element_diff=element_diff,
         element_deltas=element_deltas,
         shift_discount=shift_discount,
@@ -2303,7 +2312,7 @@ def compare_runs(
         discount_shift=options.get('discount_shift'),
         settings=_settings_withhold(baseline_dir, candidate_dir),
     )
-    comparison.baseline_band_skipped_for_reuse = left_out
+    comparison.baseline_band_skipped_for_reuse += left_out
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)
     return comparison

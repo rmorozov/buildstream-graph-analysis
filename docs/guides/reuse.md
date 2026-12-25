@@ -42,7 +42,7 @@ An element whose output differs each time (a date in a file) makes what uses it 
 - **Its times are a lookup's.** A reused element takes what BuildStream needs to stage it (about 3 s on freedesktop-sdk), whatever it costs to build. A capture names such elements, and
   [`bga compare`](cli.md#elements-one-build-reused) sets them aside; anything else that times builds sees a faster one.
 - **A regression gate sees less.** The more a review build reuses, the less its time says about the change. The gate fails only where the build is longer
-  in spite of what was reused, and says what slowdown it cannot rule out. Keep some builds without `bga reuse` where the build time itself is judged.
+  in spite of what was reused, and says what slowdown it cannot rule out. A new element that was reused counts as a lookup (`UX-3622`). Keep some builds without `bga reuse` where the build time itself is judged.
 - **A bad output stays until you replace it.** Deleting the artifact or changing a key no longer does. Use `--rerun ELEMENT --store`; if other machines
   may have taken the bad one, change `--epoch` for all.
 

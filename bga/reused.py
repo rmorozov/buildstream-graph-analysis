@@ -129,6 +129,12 @@ def skipped(baseline, candidate, before: dict, after: dict, ratio: float) -> dic
     return found
 
 
+def untimed(baseline, candidate, before: dict, after: dict) -> set[str]:
+    """The elements whose two times say nothing of the machine: a lookup's in either run, or of different commands."""
+    looked_up = {uid for result in (baseline, candidate) for uid in whole(_of(result))}
+    return looked_up | set(skipped(baseline, candidate, before, after, 1))
+
+
 def without(times: dict, left_out) -> dict:
     return {uid: us for uid, us in times.items() if uid not in left_out}
 

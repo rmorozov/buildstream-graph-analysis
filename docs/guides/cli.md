@@ -1773,7 +1773,8 @@ was recorded says nothing of it.
   where the candidate skipped more and was over a tenth faster.
 - **Build logs that cannot be read** in a build that asked an action cache: the pair is `not comparable`, since an answer may be unseen.
 - **The noise band** takes only baseline runs that reused the same commands as the baseline, and says how many it left out
-  (`baseline_band_skipped_for_reuse`). Where that leaves `--band-from-class` fewer than three, it refuses (exit 8). A baseline that reused what the candidate built is judged without a band.
+  (`baseline_band_skipped_for_reuse`). Where that leaves `--band-from-class` fewer than three, it refuses (exit 8). A baseline that reused what the candidate built is judged without a band,
+  and `--band-from-class` refuses that too. Elements that either run reused say nothing of the machine's speed.
 
 ### CI Regression Gate (`--fail-on-regression`)
 

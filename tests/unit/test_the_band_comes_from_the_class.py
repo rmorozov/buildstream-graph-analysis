@@ -207,6 +207,25 @@ class TestTheBandIsTheCandidatesOwnClass:
         assert ("Band gate REFUSED: 3 runs" in output and "and 2 left" in output) == (reused == 3)
         assert ("Verdict:" in output) == (reused == 2)
 
+    @pytest.mark.parametrize("extra", [(), ("--format", "ci-comment")])
+    def test_a_baseline_that_reused_what_the_candidate_built_refuses_too(self, tmp_path, extra):
+        """`UX-3621`: all five runs reused it as the baseline did, and none says what a build of it takes."""
+        project, baseline, candidate = _store(tmp_path, _FIVE_REVIEW_RUNS, candidate_us=130 * SECOND)
+        for run in sorted(project.glob(".bga/runs/*/run/run-context.json"))[:-1]:
+            took = {"app.bst": {"answered": 1, "ran": 0, "answered_at": [0]}}
+            run.write_text(
+                json.dumps({**json.loads(run.read_text()), "reused_commands": {"asked": True, "elements": took}})
+            )
+
+        code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression", *extra)
+
+        assert code == EXIT_BAND_UNAVAILABLE, output
+        assert "Band gate REFUSED: 5 runs" in output and "and 0 left" in output and "Verdict" not in output
+        listed = [f"--baseline-run={run}" for run in sorted(project.glob(".bga/runs/2026090*/run"))]
+        code, output = _compare(baseline, candidate, *listed, *extra)
+        assert code == EXIT_OK and "baseline 0 runs usable, 3 required" in output
+        assert "5 baseline runs left out" in output and "no baseline set" not in output
+
 
 class TestTheFlagSaysWhatItSelected:
     def test_the_window_is_the_flags_argument(self, tmp_path):

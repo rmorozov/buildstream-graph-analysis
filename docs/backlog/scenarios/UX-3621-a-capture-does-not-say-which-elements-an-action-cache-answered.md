@@ -92,6 +92,8 @@ recorded schedule) each named a wrong direction, and on round 311's eight freede
 - High · unrun-mode - `--band-from-class` fell back to the 1% rule where reuse left it under three runs (Codex): it refuses, exit 8
 - Medium · unrun-mode - `--fail-on-efficiency-regression` said "not applied" and failed all the same, exit 5; beside it the comment hid a failed
   `--min-efficiency` (Codex, and the check of its find)
+- High · identity - elements reused in both runs were read as the machine's speed: lookups at twice the time hid a build at twice its time (Codex)
+- Medium · unrun-mode - a baseline that reused what the candidate built dropped the band without a refusal, and "no baseline set supplied" (Codex)
 - Medium · unrun-mode - the CI comment's gate row said "within" without what it cannot rule out (Codex)
 
 After: 200 random graphs, reuse in either run, 98 real slowdowns: no wrong direction, 67 fail the gate, 31 pass with what cannot be ruled out, none silent.
@@ -123,7 +125,7 @@ toy     180 s to 212 s, one answered, another 70 s slower
 
 A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against the base: 0 of 204 differ.
 
-**Mutations**: 58, each red. Among them:
+**Mutations**: 62, each red. Among them:
 
 | mutation | red |
 |---|---|

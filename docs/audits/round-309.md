@@ -26,9 +26,9 @@ default 1%, equal hosts (`docs/audits/data/round-309/rekeyed_power.py`, 300 pair
 ```text
 unchanged + re-keyed    change           total alone   round 306   now
 30 + 5, ~15 s           none             25%           0           0
-                        +25% on five     75%           32%         71%
+                        +25% on five     75%           32%         70%
 60 + 5, ~3 s            none             32%           0           0
-                        +25% on five     66%           2%          43%
+                        +25% on five     66%           2%          37%
 290 + 10, ~15 s         none             0             0           0
                         +25% on ten      36%           11%         28%, and named in 100%
 ```
@@ -45,12 +45,13 @@ unchanged + re-keyed    change           total alone   round 306   now
 
 ## Checks
 
-- **Noise rules compared**: three over 80 cells with nothing changed; the one taken names at most 4% and fails at most 5%.
+- **Noise rules compared**: three over 80 cells with nothing changed; the one taken names at most 6% and fails at most 5%.
 - **Verifier**: held the rows with ten findings. Whole-second rounding named up to 14% of short elements that did not change; a failed build was told that its
   elements got faster; a small change was blamed for others' noise. Nine fixed, one filed as `UX-3601`.
 - **Codex** found that one again on PR 540, so it is fixed here: the changed elements settle a total only by what a replay says they added
-  to the build. It then found the replay scaling an unchanged fetch with the build, fixed too. Its price in the first table's rows is 78 to 71, 51 to 43 and 29 to 28.
-- **Mutations**: 59, all red but two: conditions that nothing needed, removed.
+  to the build. It then found the replay scaling an unchanged fetch with the build, fixed too. A table of 432 pairs over place, direction, tasks, count, builders and
+  noise then found the third: a faster element could reorder the replay's queue. Three dispatch orders now have to agree. Its price in the first table's rows is 78 to 70, 51 to 37 and 29 to 28.
+- **Mutations**: 62, all red but two: conditions that nothing needed, removed.
 - **Not measured**: real captures; the pairs are simulated.
 
 ## Agents

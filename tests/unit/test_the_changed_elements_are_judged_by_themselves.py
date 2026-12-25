@@ -1,6 +1,8 @@
 """UX-3425: what a change did to the elements it reached is said, and gated on, where the build's total drowns it."""
 
+import collections
 import functools
+import itertools
 import json
 import math
 import pathlib
@@ -395,3 +397,108 @@ def test_the_replay_changes_only_the_tasks_that_changed(before, after, added):
     longer = compare._replay(run(before), run(after))
     assert longer({"x.bst"}, 1.0) == added * 1_000_000
     assert longer({"y.bst"}, 1.0) == 0
+
+
+def _dispatched(tasks, builders):
+    """`({key: start}, wall)` of `(key, us, the key it waits for)` in dispatch order: the first ready one takes a free builder."""
+    start, done, running, now, left = {}, {None: 0}, [], 0, list(tasks)
+    while left or running:
+        for task in list(left):
+            if len(running) < builders and done.get(task[2], math.inf) <= now:
+                start[task[0]] = now
+                running.append((now + task[1], task[0]))
+                left.remove(task)
+        now = min(running)[0]
+        done |= {key: end for end, key in running if end == now}
+        running = [one for one in running if one[0] != now]
+    return start, now
+
+
+CHAIN, STILL = [f"c{i}.bst" for i in range(12)], [f"s{i}.bst" for i in range(6)]
+
+
+def _tasks(side, on_path, times, extra, changed):
+    """One run: a chain of twelve, six that stand still beside it, and the changed ones, first and beside it or at its end."""
+    tasks, last = [], {}
+    order = [*CHAIN, *changed] if on_path else CHAIN
+    waits = dict(zip(order[1:], order))
+    for uid in [*CHAIN, *STILL, *changed] if on_path else [*changed, *CHAIN, *STILL]:
+        steps = {"BUILD": times[side][uid]}
+        if uid in changed:
+            steps = {"FETCH": 4_000_000, **steps} if extra == "fetch" else steps
+            steps = {"PULL": 2_000_000} if side and extra == "pulled" else steps
+        for kind, took in steps.items():
+            key = f"{uid}|{kind}|{kind}|0"
+            tasks.append((key, took, last.get(uid) or last.get(waits.get(uid))))
+            last[uid] = key
+    return tasks
+
+
+@pytest.mark.parametrize("extra", ["plain", "fetch", "pulled"])
+@pytest.mark.parametrize("on_path", [True, False])
+def test_every_shape_of_change_settles_only_what_it_did_to_the_build(tmp_path, monkeypatch, on_path, extra):
+    """`UX-3601`: slower or faster, one or three, one to four builders, noise either way; a schedule made here is the truth."""
+    decided = collections.Counter()
+    factors = (1.25, 0.8) if on_path else (2.0, 0.4)
+    for cell in itertools.product(factors, (1, 3), (1, 2, 4), ((1.0, 1.16, 1.02, 1.14), (1.0, 0.86, 0.98, 0.88))):
+        by, n, builders, noise = cell
+        changed = [f"x{i}.bst" for i in range(n)]
+        base = {uid: 1_500_000 + 1_000_000 * (i % 4) for i, uid in enumerate(CHAIN)}
+        base |= dict.fromkeys(STILL, 2_500_000) | dict.fromkeys(changed, 6_500_000)
+        times = (
+            base,
+            {
+                **base,
+                **{uid: round(base[uid] * noise[i % 4]) for i, uid in enumerate(CHAIN)},
+                **dict.fromkeys(changed, round(6_500_000 * by)),
+            },
+        )
+        monkeypatch.setattr("test_a_cross_host_verdict_reads_against_the_median_ratio.UIDS", [*CHAIN, *STILL, *changed])
+        where = tmp_path / "-".join(map(str, (by, n, builders, noise[1])))
+        where.mkdir()
+        runs = [_tasks(side, on_path, times, extra, changed) for side in (0, 1)]
+        pair = _pair(where, times[1], base=base, kept=[*CHAIN, *STILL], settings=((builders,) * 2, (4, 4)))
+        for run, tasks in zip(map(pathlib.Path, pair), runs):
+            start, wall = _dispatched(tasks, builders)
+            order = [*CHAIN, *changed] if on_path else CHAIN
+            for name, change in (
+                ("trace.json", {"spans": [_span(key, start[key], took) for key, took, _ in tasks]}),
+                (
+                    "graph.json",
+                    {"dependencies": [{"predecessor": a, "successor": b} for a, b in zip(order, order[1:])]},
+                ),
+                ("run-context.json", {"wall_clock": {"start_us": 0, "end_us": wall}}),
+            ):
+                (run / name).write_text(json.dumps(json.loads((run / name).read_text()) | change))
+        got = compare.compare_runs(*map(pathlib.Path, pair))
+        block, group = got.shift_discount, got.shift_discount["rekeyed"]
+        before, after = (_dispatched(tasks, builders)[1] for tasks in runs)
+        if group is None or not group["moved"] or not compare._straddles(before, after, block, None):
+            continue
+        ratio, took = block["ratio"], {key: us for key, us, _ in runs[0]}
+        same = [(k, round(took[k] * ratio) if k[0] == "x" and k in took else us, dep) for k, us, dep in runs[1]]
+        made, needed = after - _dispatched(same, builders)[1], after - ratio * before
+        kind = "regressed" if needed > 0 else "improved"
+        theirs = made * needed > 0 and 2 * abs(made) >= abs(needed) >= 0.01 * ratio * before
+        assert (got.verdict_kind == kind) is theirs, (cell, made, needed, group)
+        assert by < 1 or group["wall_us"] == pytest.approx(made, abs=5), (cell, made, group)
+        decided[theirs] += 1
+    assert decided[on_path] >= (0 if on_path and extra == "pulled" else 8), decided
+
+
+def _span(key, start, took):
+    return {"task_key": key, "ts_us": start, "dur_us": took, "resources": ["PROCESS"], "primary_resource": "PROCESS"}
+
+
+@pytest.mark.parametrize(
+    ("added", "said"), [((5, 3, 9), 3), ((-5, -3, -9), -3), ((5, -1, 9), 0), ((-5, 1, -9), 0), ((5, 0, 9), 0)]
+)
+def test_the_replay_says_what_every_dispatch_order_agrees_on(added, said):
+    """`added`: how much longer each order makes the build with the changed times."""
+    by_rule = dict(zip(compare._ORDERS, added))
+
+    def replay(priority_rule, duration_overrides):
+        return SimpleNamespace(makespan_us=100 + (by_rule[priority_rule] if duration_overrides is None else 0))
+
+    run = SimpleNamespace(replay_scheduler=SimpleNamespace(tasks=[], replay=replay))
+    assert compare._replay(run, run)(set(), 1.0) == said

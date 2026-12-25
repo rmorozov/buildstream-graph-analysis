@@ -46,7 +46,7 @@ unchanged ones predict from its baseline; the difference is `shift_discount.reke
 Seventeen elements, sixteen unchanged in a chain, one re-keyed: beside the chain at 21 s, 0 s added, `no change beyond host speed`, exit 0, and still named;
 at the end of the chain at 15 s, exit 4. The same where the candidate's analysis was published and not run again.
 
-Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and the replay: +25% on 30 + 5 fails 78% and 71%, on 60 + 5 of ~3 s 51% and 43%, on
+Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and the replay: +25% on 30 + 5 fails 78% and 70%, on 60 + 5 of ~3 s 51% and 37%, on
 290 + 10 29% and 28%. With nothing changed at most 5% of any cell's pairs fail by either.
 
 | mutation | failed |
@@ -58,5 +58,15 @@ Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and the repl
 
 Codex read the first version too: a share of the element's longest task was put on all its tasks, so an unchanged 40 s fetch beside a build grown by 50 s
 read as 70 s added. `test_the_replay_changes_only_the_tasks_that_changed` holds that at 50 s.
+
+Then every combination at once, 432 pairs against a schedule computed apart: beside the chain or in it, slower, faster or the same, one task or a fetch too,
+pulled or gone, one element or three, one to four builders, noise each way or none. A faster element beside the chain let the replay hand a builder to
+another element first, and four pairs were called improved by it. The figure is now the least that three dispatch orders say, 0 where two disagree on the way:
+every verdict is right, and the seconds differ from the schedule in 6 pairs, all faster elements. `test_every_shape_of_change_settles_only_what_it_did_to_the_build`
+keeps 144 of them.
+
+| mutation | failed |
+|---|---|
+| one dispatch order / the most that any order says / an order that disagrees not heard | red / red / red |
 
 A replay not run on two hosts reddened nothing, since nothing settles there; the condition is gone and the figure is given there too.

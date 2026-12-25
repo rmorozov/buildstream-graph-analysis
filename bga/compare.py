@@ -609,8 +609,12 @@ def _common_rows(
     ]
 
 
+#: A replay with other times can pick another element for a free builder, and that is not what the change did.
+_ORDERS = ('fifo', 'depth', 'lpt')
+
+
 def _replay(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Callable]:
-    """`UX-3601`: how much longer the candidate was than with some elements at `ratio` times their baseline, in the order it ran.
+    """`UX-3601`: how much longer the candidate was than with some elements at `ratio` times their baseline, in any order.
 
     Task by task, for an element's time is its longest one's; a task the baseline did not run keeps the time it took."""
     before, scheduler = (getattr(result, 'replay_scheduler', None) for result in (baseline, candidate))
@@ -620,8 +624,12 @@ def _replay(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Cal
 
     def longer(uids: set[str], ratio: float) -> int:
         took = {key: round(t.dur_us * ratio) for key, t in ran.items() if t.task_key.element_uid in uids}
-        with_them, without = (scheduler.replay(priority_rule='fifo', duration_overrides=o) for o in (None, took))
-        return with_them.makespan_us - without.makespan_us
+        added = []
+        for rule in _ORDERS:
+            with_them, without = (scheduler.replay(priority_rule=rule, duration_overrides=o) for o in (None, took))
+            added.append(with_them.makespan_us - without.makespan_us)
+        # The least that every order says, and nothing where two disagree on the way.
+        return max(min(added), 0) or min(max(added), 0)
 
     return longer
 

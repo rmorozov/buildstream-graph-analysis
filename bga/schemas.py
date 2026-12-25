@@ -7159,7 +7159,7 @@ _COMPARE_HINTS = {
                     },
                     "wall_us": {
                         QUANTITY: "duration_us",
-                        "description": "How much longer the candidate took than a replay of it with those elements at the predicted time; "
+                        "description": "How much longer the candidate took than a replay of it with those elements at the predicted time, the least of three dispatch orders; "
                         "0 where they held nothing up, `null` where `moved` is.",
                     },
                     "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},

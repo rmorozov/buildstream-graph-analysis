@@ -1713,7 +1713,7 @@ the 3 timed elements with a new cache key took 4% longer than the unchanged ones
 
 The noise is the unchanged elements' scatter carried to the changed ones' lengths, or what whole-second times round off if that is more,
 3 standard errors, wider where few measured it; a movement under 1% is never named. Where the total's two ends disagree, the changed elements
-settle it: named on the side that the total with R taken out is on, and with a replay of the candidate saying that they made at least half of its movement, they
+settle it: named on the side that the total with R taken out is on, and with a replay of the candidate, in each of three dispatch orders, saying that they made at least half of its movement, they
 make that side the verdict; an element that grew beside the critical path and held nothing up does not (`UX-3601`). They do not where the runs are from two hosts, for unlike processors slow one kind of element more than another. A change that slowed ten elements of 300 is so named under a verdict of no
 significant change: the build did not get longer. Elements that only one run built are not in it.
 
@@ -1730,9 +1730,9 @@ limit alone it says so on stderr, with the range. The even shift of `always` rea
 `--discount-shift=never` gates the total alone.
 
 Of 300 simulated pairs whose change did nothing, on a host 15% slower, none fails at a threshold of 5%; the total alone failed all 300.
-At the default 1%, on equal hosts, by the total alone and now: +25% on five elements of 35 failed in 75% and 71% of pairs, on five of 65 that
-take about 3 s in 66% and 43%, and builds whose change did nothing in 25% and none. The price is what is left inside the noise: with 2% of it per element
-+10% on the five of 35 failed in 57% and 32%, and with 5% and far outliers +25% in 63% and 34%. One unchanged element that swings widely widens the
+At the default 1%, on equal hosts, by the total alone and now: +25% on five elements of 35 failed in 75% and 70% of pairs, on five of 65 that
+take about 3 s in 66% and 37%, and builds whose change did nothing in 25% and none. The price is what is left inside the noise: with 2% of it per element
++10% on the five of 35 failed in 57% and 27%, and with 5% and far outliers +25% in 63% and 33%. One unchanged element that swings widely widens the
 range and hides more.
 `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the gate takes it out too), `basis`
 (`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only),

@@ -13,8 +13,11 @@ import collections
 import math
 import random
 import sys
+from types import SimpleNamespace
 
 from bga import compare, shift
+from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
+from bga.replay.scheduler import ReplayScheduler
 
 K = compare.DEFAULT_BAND_K
 #: Elements unchanged and re-keyed, and the log-normal's middle.
@@ -33,6 +36,12 @@ def wall(times):
     for took in times:
         free[free.index(min(free))] += took
     return max(free)
+
+
+def run(times):
+    """What `compare` replays: one task an element, in dispatch order, on four builders."""
+    tasks = [NormalizedTask(TaskKey(i, TaskKind.BUILD, "BUILD"), 0, at, at + us) for at, (i, us) in enumerate(times)]
+    return SimpleNamespace(replay_scheduler=ReplayScheduler(tasks))
 
 
 def read(us, rng):
@@ -79,12 +88,7 @@ def pair(rng, mix, host, planted, noise):
     timed = [r for r in shift._timed(rows) if r["candidate_us"] > 0]
     groups = [r for r in timed if r["same_key"]], [r for r in timed if not r["same_key"]]
     walls = wall([before[i] for i in order]), wall([after[i] for i in order])
-    return (
-        rows,
-        groups,
-        walls,
-        lambda uids, ratio: walls[1] - wall([ratio * before[i] if i in uids else after[i] for i in order]),
-    )
+    return rows, groups, walls, compare._replay(*(run([(i, side[i]) for i in order]) for side in (before, after)))
 
 
 def main(trials, only=""):

@@ -582,6 +582,13 @@ def test_a_copy_that_fails_ends_the_farms_wait_and_is_compiled_here_once_more(ri
     assert not r.leftover() and seats_closed(r)
 
 
+def test_a_copy_that_fails_after_the_farm_did_is_compiled_here_once_more(rig):
+    r = rig()
+    assert r.link(1, FARM_S="0.3", FARM_CC="1", HERE_S="1.5", ONCE="KILL").wait(30) == 0, r.err()
+    assert r.objects() == expected(1) and len(r.compiled("here")) == 2
+    assert r.err().count("with no good result") == 1 and not r.leftover() and seats_closed(r)
+
+
 def test_a_backend_whose_copy_fails_too_fails_the_link(rig):
     r = rig()
     clang = r.tmp / "bin" / "clang"

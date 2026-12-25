@@ -175,7 +175,7 @@ alone, 1 core                      88.0 s                            506a0f9ae3f
 
 Pool books `balanced: true` in all six.
 
-**Mutations** (count: tests reddened; most ran on 133 tests, before the environment cases were merged from 27 to 9; now 118, 32.9 s
+**Mutations** (count: tests reddened; most ran on 133 tests, before the environment cases were merged from 27 to 9; 118 before the attack below, 32.9 s
 in one process):
 
 ```text
@@ -199,9 +199,9 @@ lent_nothing names a link that sent 1
 link's own directory; the distributor renames one good result. A cancel has 2 s and the seat waits for it. A child in its own session removes the directory
 after a KILL too. A variable that is not UTF-8, is over 128 KiB, has no name or is there twice keeps the link here.
 
-**Deviations.** 1. 452 lines of code in the three files, not about 390 (comments and blanks not counted). 2. The prototype refused
-any LD_PRELOAD list, so no captured build would have sent a backend; bga's own list now passes. 3. A backend also stays here when its
-command does not name its outputs, or a path is absolute, holds `..` or, for an input, `:`.
+**Deviations.** 1. 452 lines of code in the three files before the attack below, not about 390 (comments and blanks not counted). 2. The prototype refused
+any LD_PRELOAD list, so no captured build would have sent a backend; bga's own list now passes. 3. The link also stays here when a
+backend's command does not name its outputs, an output is absolute or holds `..`, or an input holds `:`.
 
 **Not covered.** No real farm and no network. A KILLed distributor cancels nothing on the farm (attack 11), nor does a submission
 ended before it said its operation. Attack 12's threads of lld are as they were.
@@ -224,7 +224,7 @@ seats took the last descriptors                             8 are kept; no file 
 **Its mutations**, as above; the first two and the headroom were green until their test was made to see them, and all are red now: TERM to the leader alone 1,
 no group 3, no KILL of the rest 1, no janitor's KILL 1, a failed copy fails the link 4, its wait goes on 3, it is a bad end 3, no rename asked 1, lists read with no farm 16,
 stdout first 1, no alarm 1, no `http://` 6, the timeout told 1, no headroom 2, no file is a bad end 1, a seat never closed 1, `farm/recc` not skipped 6, `common.inputs` not
-sent 1, the oldest taken back 1, an absolute input under the cwd 1, `:` in a common input 1 or the cwd 1, `B` with no seat 1, each `seats` key undisclosed 1.
+sent 1, the oldest taken back 1, an absolute input under the cwd 1, `:` in a common input 1 or the cwd 1, `B` with no seat 1, each `seats` key undisclosed 1, no second try when the farm failed first 1.
 
 - low · `tools/jobserver/client/token.c` · ordering · a stop of the link's group does not stop the copies, which are in groups of their own (reasoned, not run) · `Ctrl-Z in bst shell`
 - low · `tools/jobserver/client/token.c` · capacity · an output in another btrfs subvolume passes the rename asked and is a bad end later (reasoned, not run) · `-o sub/x.so, sub a subvolume`

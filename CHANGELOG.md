@@ -155,7 +155,7 @@ Without the flag nothing changes.
 With `--jobserver-farm N` and `--jobserver-lto dtlto` together the backends of a ThinLTO link run on the farm too (`UX-3180`), by the `trexe`
 beside the project's recc: a link of 326 files took 31 to 33 s on 2 cores and a farm of 2 where it took 44 s alone, with no network between them.
 **The element's whole environment goes with each backend, secrets too.** What the farm does not do well is compiled here.
-`jobserver_pool.farm` counts them in `seats` and `seats_bad`, and `seats_alone` names an element that sent nothing else. With one of the two flags alone nothing changes.
+`jobserver_pool.farm` counts them in `seats` and `seats_bad`, and `seats_alone` names an element whose compiles lent none. With one of the two flags alone nothing changes.
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times

@@ -1,4 +1,4 @@
-UX-3180's `## Worth`, round 319, 2026-12-25: a real ThinLTO link with the farm on cores of its own -> arms.txt. One container of 4 vCPUs, no network.
+UX-3180's `## Worth`, round 321, 2026-12-25: a real ThinLTO link with the farm on cores of its own -> arms.txt. One container of 4 vCPUs, no network.
 
 The link: LLVM 22.1.8's lib/{Support,IR,BinaryFormat,TargetParser,Demangle,Remarks,Bitstream,Bitcode/Reader,ProfileData}, each .cpp and .c of them compiled by the
 pinned clang 22.1.8 with cmake's own Release flags, X86 alone, and `-flto=thin -w` (the arms named g- also `-g`); without BLAKE3, whose

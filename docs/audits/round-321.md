@@ -1,6 +1,6 @@
-# Round 319 - a ThinLTO link's backends run on the build farm
+# Round 321 - a ThinLTO link's backends run on the build farm
 
-Run on 2026-12-25 on `claude/project-thread-65p2b3`, base main `11d939933`. Stage five, the last, of the recc design (rounds 287, 293, 297, 308, 316).
+Run on 2026-12-25 on `claude/project-thread-65p2b3`, base main `0e8e0747d`. Stage five, the last, of the recc design (rounds 287, 293, 297, 308, 316).
 Off by default: it takes `--jobserver-farm N` and `--jobserver-lto dtlto` together, and with one of them alone nothing changes.
 
 ```text
@@ -13,7 +13,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## What it says
 
 The backends pay on a small host. LLVM 22's 326 bitcode files, one link, the farm a stand-in on cores of its own, no network
-([lines](data/round-319-links/arms.txt), [how](data/round-319-links/commands.txt)):
+([lines](data/round-321-links/arms.txt), [how](data/round-321-links/commands.txt)):
 
 ```text
 the build has       alone       with a farm        the same cores all here

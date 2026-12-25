@@ -6,7 +6,8 @@ Run on 2026-12-25 on `claude/project-thread-34rr7a`, base main `c46c1e50e`. Thre
 closed        UX-1849 (-j1 beside MAKEFLAGS+= runs one job), UX-1933 (a refused ledger is said), UX-2045 (the gate in a musl sandbox)
 filed         UX-3660 (a make by path the gate cannot reach), UX-3661 (a relayed make splits a value that spells a switch),
               UX-3662 (a Makefile's own width below a -j1 make),
-              UX-3663, UX-3664 and UX-3665 (second sightings of three Lows); UX-3666..UX-3679 unused
+              UX-3663, UX-3664 and UX-3665 (second sightings of three Lows), UX-3666 (a full ledger disk fails a make that built all),
+              UX-3667 (an open missing from the log once, seen on another pull request); UX-3668..UX-3679 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

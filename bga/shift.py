@@ -3,11 +3,13 @@
 An even slowdown is a slower machine or a change that reaches every element; durations alone cannot tell them apart.
 An element with the same cache key in both runs had the same inputs, so what it moved the change did not do. Such
 elements are the control group: `proven` discounts what they show, `always` the shift all elements share, `never` nothing.
-What the group shows is a range, its time-weighted ratio +/- k standard errors, rounding counted (`UX-3415`).
+What the group shows is a range, its time-weighted ratio +/- k standard errors, rounding counted (`UX-3415`). The re-keyed
+elements are then judged by themselves against that ratio (`UX-3425`).
 """
 
 import math
 import statistics
+from collections.abc import Callable
 from typing import Optional
 
 from .units import US_PER_S
@@ -83,18 +85,51 @@ def _spread(kept: list[dict]) -> tuple[float, float]:
     return ratio, math.hypot(scatter, min(US_PER_S * math.sqrt(sides / 12) / before, abs(ratio - 1)))
 
 
-def _unfit(kept: list[dict], timed: list[dict], settings: Optional[str]) -> Optional[str]:
+def rekeyed(kept: list[dict], changed: list[dict], k: float, settles: bool = True) -> Optional[dict]:
+    """`UX-3425`: the re-keyed elements' summed time over what the unchanged elements' ratio predicts for it.
+
+    Their own noise is priced from the unchanged elements' scatter, the wider of two ways to carry it to other lengths: growing
+    with an element's time, or with its root, and never under what whole-second times round off. n/(n-1) widens the range where
+    few elements measured the scatter. `settles`: whether a named movement may decide a verdict."""
+    if len(kept) < MIN_N or not changed:
+        return None
+    ratio, sigma = _spread(kept)
+    n, before = len(kept), sum(r['baseline_us'] for r in changed)
+    squares = sum((r['candidate_us'] - ratio * r['baseline_us']) ** 2 for r in kept) * n / (n - 1)
+    by_time = sum(r['baseline_us'] ** 2 for r in changed) / sum(r['baseline_us'] ** 2 for r in kept)
+    by_root = before / sum(r['baseline_us'] for r in kept)
+    # Start and end are each read in whole seconds, so p(1 - p) of a second squared by where it falls: 1/6 on average.
+    rounded = US_PER_S**2 / 6 * sum(_whole(r['candidate_us']) + _whole(r['baseline_us']) * ratio**2 for r in changed)
+    own = max(squares * max(by_time, by_root), rounded)
+    predicted = ratio * before
+    noise = k * n / (n - 1) * math.hypot(math.sqrt(own), sigma * before) / predicted
+    beyond = sum(r['candidate_us'] for r in changed) / predicted
+    clear = abs(beyond - 1) > noise and abs(beyond - 1) * 100 >= STILL_PCT
+    return {
+        'n': len(changed),
+        'ratio': beyond,
+        'ratio_low': max(beyond - noise, 0.0),
+        'ratio_high': beyond + noise,
+        'beyond_us': round((beyond - 1) * predicted),
+        'moved': ('slower' if beyond > 1 else 'faster') if clear else None,
+        'wall_us': None,
+        'settles': clear and settles,
+    }
+
+
+def _unfit(kept: list[dict], timed: list[dict], settings: Optional[str], hosts_differ: bool) -> Optional[str]:
     """Why the same-key elements cannot speak for the machine, before any of them is read."""
     if settings:
         return settings
-    if timed and len(kept) == len(timed):
+    # Two hosts are two machines, so there every element may measure them.
+    if timed and len(kept) == len(timed) and not hosts_differ:
         return 'nothing-rekeyed'
     return 'few-same-key' if len(kept) < MIN_N else None
 
 
-def _control(kept: list[dict], timed: list[dict], settings: Optional[str], k: float) -> tuple:
+def _control(kept: list[dict], unfit: Optional[str], k: float) -> tuple:
     """`(ratio, (low, high), None)` where same-key elements measured the machine, else `(None, None, why not)`."""
-    if unfit := _unfit(kept, timed, settings):
+    if unfit:
         return None, None, unfit
     ratio, sigma = _spread(kept)
     # A ratio of 0 or less would read as "nothing to take out".
@@ -109,10 +144,11 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
     # One that took no time in the candidate did not run there, so it says nothing of that machine.
     timed = [r for r in _timed(rows) if r['candidate_us'] > 0]
     kept = [r for r in timed if r.get('same_key')]
-    basis, ratio, span, withheld = None, None, None, None
+    basis, ratio, span, withheld, changed = None, None, None, None, None
+    unfit = _unfit(kept, timed, settings, hosts_differ)
     if mode == 'never':
         withheld = 'asked-never'
-    elif hosts_differ:
+    elif hosts_differ and (unfit or mode == 'always'):
         basis, ratio = 'other-host', median_ratio(rows)[0]
         withheld = None if ratio is not None else 'few-timed'
     elif mode == 'always':
@@ -120,7 +156,9 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
         withheld = None if ratio is not None else 'no-shared-shift'
     else:
         basis = 'same-key'
-        ratio, span, withheld = _control(kept, timed, settings, k)
+        ratio, span, withheld = _control(kept, unfit, k)
+        # Two unlike machines slow one kind of element more than another, so there the line is said and decides nothing.
+        changed = None if unfit else rekeyed(kept, [r for r in timed if r.get('new_key')], k, not hosts_differ)
     measured = [r['candidate_us'] / r['baseline_us'] for r in kept] if len(kept) >= MIN_N else []
     return {
         'mode': mode or 'proven',
@@ -131,12 +169,27 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
         'ratio_low': span[0] if span else None,
         'ratio_high': span[1] if span else None,
         'withheld': withheld,
+        'rekeyed': changed,
         'same_key_ratio': statistics.median(measured) if measured else None,
         'same_key_min': min(measured, default=None),
         'same_key_max': max(measured, default=None),
         'same_key_n': len(kept),
         'timed_n': len(timed),
     }
+
+
+def on_the_wall(decided: dict, rows: list[dict], replay: Optional[Callable]) -> dict:
+    """`UX-3601`: `decided` with what a named movement of the re-keyed elements added to the build's length.
+
+    `replay` takes their uids and the machine's ratio, and says how much longer the build was than with their baseline times at it."""
+    group = decided['rekeyed']
+    if not group or not group['moved'] or replay is None:
+        return decided
+    changed = [r for r in _timed(rows) if r['candidate_us'] > 0 and r.get('new_key')]
+    predicted = sum(r['candidate_us'] for r in changed) - group['beyond_us']
+    ratio = predicted / sum(r['baseline_us'] for r in changed)
+    wall_us = replay({r['uid'] for r in changed}, ratio)
+    return {**decided, 'rekeyed': {**group, 'wall_us': wall_us}}
 
 
 def uncertain(shift: dict) -> Optional[str]:
@@ -177,6 +230,24 @@ def lead(shift: dict, total: str) -> str:
     if shift['basis'] == 'all-elements':
         return f"--discount-shift=always; {total}, the shift the slowest elements share x{ratio:.3f}"
     return f"the hosts differ; {total}, median element x{ratio:.3f}"
+
+
+def rekeyed_line(shift: dict) -> Optional[str]:
+    """`UX-3425`: what the elements with a new cache key did beyond the unchanged ones, or how much could not be told."""
+    group = shift.get('rekeyed')
+    if not group:
+        return None
+    one = group['n'] == 1
+    who = f"the {'one timed element' if one else str(group['n']) + ' timed elements'} with a new cache key took"
+    against = "than the unchanged ones predict"
+    if group['moved']:
+        size = spread(group['ratio_low'], group['ratio_high'])
+        return f"{who} {moved(group['ratio'])} {against} ({size} with noise), {abs(group['beyond_us']) / US_PER_S:.1f}s in all"
+    noise = max(round((group['ratio_high'] - group['ratio']) * 100), 1)
+    took = (
+        f"{moved(group['ratio'])} {against}" if round((group['ratio'] - 1) * 100) else "what the unchanged ones predict"
+    )
+    return f"{who} {took}, inside {'its' if one else 'their'} noise: a change under about {noise}% would not show in {'it' if one else 'them'}"
 
 
 def undecided(shift: dict) -> str:

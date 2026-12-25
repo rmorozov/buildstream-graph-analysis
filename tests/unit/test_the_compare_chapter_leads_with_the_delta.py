@@ -97,12 +97,39 @@ _CONSTRUCTED = (
         "-6.1% (1.1 s faster) than the run before, no change beyond host speed: the elements that did not change ran "
         "from 22% shorter to 7% longer, and a change smaller than that does not show.",
     ),
+    # `UX-3425`: what the re-keyed elements did by themselves, in place of that.
+    (
+        {
+            "total_duration_delta_share": 0.02,
+            "deltas": {"total_duration_us": 1.1e6},
+            "verdict_kind": "no_significant_change",
+            "shift_discount": {"rekeyed": {"n": 10, "ratio": 1.25, "ratio_high": 1.32, "moved": "slower"}},
+        },
+        "+2.0% (1.1 s slower) than the run before, inside the noise band; the 10 elements with a new cache key ran 25% "
+        "longer than the unchanged ones predict.",
+    ),
+    (
+        {
+            "total_duration_delta_share": -0.061,
+            "deltas": {"total_duration_us": -1.1e6},
+            "verdict_kind": "host_speed",
+            "shift_discount": {
+                "ratio_low": 0.784,
+                "ratio_high": 1.073,
+                "rekeyed": {"n": 1, "ratio": 0.97, "ratio_high": 1.06, "moved": None},
+            },
+        },
+        "-6.1% (1.1 s faster) than the run before, no change beyond host speed; the one element with a new cache key ran "
+        "within 9% of what the unchanged ones predict, which is noise.",
+    ),
 )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize(
-    "comparison,sentence", _CONSTRUCTED, ids=["slower-regressed", "faster-inside", "host-speed", "host-speed-ranged"]
+    "comparison,sentence",
+    _CONSTRUCTED,
+    ids=["slower-regressed", "faster-inside", "host-speed", "host-speed-ranged", "rekeyed-named", "rekeyed-noise"],
 )
 def test_the_sign_and_the_verdict_word_are_the_comparisons(comparison, sentence):
     source = (

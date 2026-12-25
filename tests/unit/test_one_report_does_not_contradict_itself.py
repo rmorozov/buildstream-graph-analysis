@@ -179,14 +179,18 @@ class TestEveryReasonIsRecordedAndLabelled:
 class TestTheGateMessagesNameTheCause:
     def _exit(self, capsys, **flags):
         args = argparse.Namespace(fail_on_regression=True, allow_cross_host=True, **flags)
-        code = _compare_exit_code(args, _compare(HOST_A, HOST_B))
+        comparison = _compare(HOST_A, HOST_B)
+        # `UX-3560`: the flag accepts the hosts, so a second reason is what stops the gates.
+        comparison.low_confidence_reasons.append('build_class')
+        code = _compare_exit_code(args, comparison)
         return code, capsys.readouterr().err
 
     def test_the_failing_gate_names_the_cause(self, capsys):
         code, err = self._exit(capsys, fail_on_low_confidence=True)
         assert code != 0
         assert (
-            "Confidence gate FAILED: the two runs were measured on different hosts and --fail-on-low-confidence" in err
+            "Confidence gate FAILED: the two runs were measured on different hosts and the two runs declare different "
+            "build classes and --fail-on-low-confidence" in err
         )
         assert "below the 'high' band" not in err
 
@@ -194,7 +198,7 @@ class TestTheGateMessagesNameTheCause:
         code, err = self._exit(capsys, fail_on_low_confidence=False)
         assert code == 0
         assert (
-            "--fail-on-regression not applied - the two runs were measured on different hosts, so this comparison"
-            in err
+            "--fail-on-regression not applied - the two runs were measured on different hosts and the two runs declare "
+            "different build classes, so this comparison" in err
         )
         assert "below the 'high' band" not in err

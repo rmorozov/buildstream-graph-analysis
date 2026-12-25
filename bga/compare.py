@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import statistics
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
@@ -26,6 +26,7 @@ from .analyzer import BuildEfficiencyAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_churn
 from .ingest.models import AnalysisResult, Element
 from .plural import plural
+from .replay.scheduler import ReplayScheduler
 from .report.text import _CONFIDENCE_HIGH
 from .units import US_PER_S
 
@@ -597,13 +598,32 @@ def _common_rows(
     keys, wanted = _cache_keys(baseline_elements), _cache_keys(candidate_elements)
     return [
         {
+            'uid': uid,
             'presence': 'both',
             'baseline_us': before[uid],
             'candidate_us': after[uid] or 0,
             'same_key': bool(keys.get(uid)) and keys.get(uid) == wanted.get(uid),
+            'new_key': bool(keys.get(uid) and wanted.get(uid)) and keys[uid] != wanted[uid],
         }
         for uid in sorted(set(before) & set(after))
     ]
+
+
+def _replay(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Callable]:
+    """`UX-3601`: how much longer the candidate was than with some elements at `ratio` times their baseline, in the order it ran.
+
+    Task by task, for an element's time is its longest one's; a task the baseline did not run keeps the time it took."""
+    before, scheduler = (getattr(result, 'replay_scheduler', None) for result in (baseline, candidate))
+    if before is None or scheduler is None:
+        return None
+    ran = {str(t.task_key): t for t in before.tasks}
+
+    def longer(uids: set[str], ratio: float) -> int:
+        took = {key: round(t.dur_us * ratio) for key, t in ran.items() if t.task_key.element_uid in uids}
+        with_them, without = (scheduler.replay(priority_rule='fifo', duration_overrides=o) for o in (None, took))
+        return with_them.makespan_us - without.makespan_us
+
+    return longer
 
 
 def _settings(run_dir: Path) -> tuple:
@@ -655,6 +675,18 @@ def _straddles(
     return low != high
 
 
+def _rekeyed_settle(kind: str, shift: dict, baseline_total_us: float, candidate_total_us: float) -> bool:
+    """`UX-3425`: the re-keyed elements by themselves moved the way that the total at the ratio says, and made half of it at least.
+
+    Read on the build's length, not their summed time (`UX-3601`). Less than half and the unchanged elements' noise made it move."""
+    group = shift.get('rekeyed') or {}
+    if not group.get('settles') or group['moved'] != {'regressed': 'slower', 'improved': 'faster'}.get(kind):
+        return False
+    ratio = shift.get('ratio') or 1
+    made, needed = (group.get('wall_us') or 0) / ratio, candidate_total_us / ratio - baseline_total_us
+    return made * needed > 0 and abs(made) * 2 >= abs(needed)
+
+
 def _beyond_shift(kind: str, raw: str) -> str:
     """`UX-1579`: a total that moved, and that the machine's ratio brings back into place, moved with the host."""
     return "host_speed" if kind == "no_significant_change" and raw != kind else kind
@@ -674,7 +706,9 @@ def host_speed_line(comparison) -> str:
     }.get(shift['basis'], "the build moved with that shift, not beyond it")
     before, after = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
     if _straddles(before, after, shift, comparison.baseline_band):
-        return f"{_shift.lead(shift, f'the build ran {_shift.moved(after / before)}')}, so nothing here shows what the change did"
+        what = "the total does not show" if shift.get('rekeyed') else "nothing here shows"
+        ran = f"the build ran {_shift.moved(after / before)}"
+        return f"{_shift.lead(shift, ran)}, so {what} what the change did"
     return f"{_shift.lead(shift, _total_ratio(comparison))} - {tail}"
 
 
@@ -692,7 +726,10 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
         return f"the gate reads what is beyond the x{gate[0]:.3f} shift, as --discount-shift={shift['mode']} asks"
     ran = f"the elements that kept their cache key ran x{gate[0]:.3f}"
     if failed:
-        return f"{ran}, and the gate reads what is beyond that"
+        said = f"{ran}, and the gate reads what is beyond that"
+        base, total = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
+        settled = _straddles(base, total, shift, comparison.baseline_band) and _shift.rekeyed_line(shift)
+        return f"{said}; {settled}" if settled else said
     ran += f" ({span} with their scatter)" if (span := _shift.uncertain(shift)) else ""
     return f"{ran}, and the gate fails only what is beyond that; {offer}"
 
@@ -703,7 +740,8 @@ def _hidden_change_line(comparison) -> Optional[str]:
     base, total = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
     band = comparison.baseline_band
     held = comparison.verdict_kind in ('host_speed', 'no_significant_change')
-    if not (held and base and _straddles(base, total, shift, band)):
+    # `UX-3425`: the re-keyed elements' own line says it, and closer.
+    if not (held and base and _straddles(base, total, shift, band)) or shift.get('rekeyed'):
         return None
     edge = base * _SIGNIFICANCE_PCT / 100
     high, low = (band['high_us'], band['low_us']) if band else (base + edge, base - edge)
@@ -714,6 +752,13 @@ def _hidden_change_line(comparison) -> Optional[str]:
         high * shift['ratio_high'] / shift['ratio'] / base - 1, 1 - low * shift['ratio_low'] / shift['ratio'] / base
     )
     return f"a change under about {size * 100:.0f}% would not show in these two runs"
+
+
+def rekeyed_line(comparison) -> Optional[str]:
+    """`UX-3425`: what the re-keyed elements did by themselves, for every surface that prints a verdict of the durations."""
+    if comparison.verdict_kind == 'not_comparable':
+        return None
+    return _shift.rekeyed_line(getattr(comparison, 'shift_discount', None) or {})
 
 
 def shift_share_line(comparison) -> Optional[str]:
@@ -1326,6 +1371,11 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         else:
             tail = f"No single element ran {side} than that ratio predicts"
         both = f" (uncertain from {span}, and both ends give {kind})" if span else ""
+        if _straddles(
+            document['baseline']['total_duration_us'], document['candidate']['total_duration_us'], shift, band
+        ):
+            alone = _shift.rekeyed_line(shift)
+            both = f" (uncertain from {span}, whose ends differ, so the changed elements decide: {alone})"
         sentence = (
             f"{against}, but {_shift_basis(document)[0]}, so the total is read against {_shift_basis(document)[1]} "
             f"x{median:.3f}{both}, which predicts {median * baseline_s:.2f}s from the baseline's {baseline_s:.2f}s; "
@@ -1356,6 +1406,16 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         'sentence': sentence,
         'module': VERDICT_RULE_MODULE,
     }
+
+
+def _shift_paths(kind: str, shift: dict) -> list[str]:
+    """The control group's range and the re-keyed elements' own reading, where the verdict asked them."""
+    paths = []
+    if kind in ('host_speed', 'improved', 'regressed') and _shift.uncertain(shift):
+        paths += ['shift_discount.ratio_low', 'shift_discount.ratio_high']
+    if shift.get('rekeyed'):
+        paths += ['shift_discount.rekeyed.ratio', 'shift_discount.rekeyed.beyond_us']
+    return paths
 
 
 def verdict_provenance(comparison, document: Optional[dict] = None) -> Optional[dict]:
@@ -1397,8 +1457,7 @@ def verdict_provenance(comparison, document: Optional[dict] = None) -> Optional[
         paths += ['element_deltas.counts.appeared', 'element_deltas.counts.disappeared']
     if kind == 'host_speed':
         paths.append(ratio_path)
-    if kind in ('host_speed', 'improved', 'regressed') and _shift.uncertain(document.get('shift_discount') or {}):
-        paths += ['shift_discount.ratio_low', 'shift_discount.ratio_high']
+    paths += _shift_paths(kind, document.get('shift_discount') or {})
     median = _host_adjusted(kind, document)
     if median is not None:
         paths.append(ratio_path)
@@ -1647,6 +1706,7 @@ def _compare_results(
         settings=settings,
         k=DEFAULT_BAND_K,
     )
+    shift_discount = _shift.on_the_wall(shift_discount, common, _replay(baseline_result, candidate_result))
 
     if failed_run_details:
         # UX-156: before the duration arithmetic, not after it. Round 16
@@ -1670,7 +1730,9 @@ def _compare_results(
             baseline_result, candidate_result, baseline_total, baseline_band, ratio
         ):
             verdict_kind = "different_work"
-        elif _straddles(baseline_total, candidate_total, shift_discount, baseline_band):
+        elif _straddles(baseline_total, candidate_total, shift_discount, baseline_band) and not _rekeyed_settle(
+            verdict_kind, shift_discount, baseline_total, candidate_total
+        ):
             verdict_kind = "no_significant_change"
         verdict_kind = _beyond_shift(verdict_kind, _total_kind(baseline_total, candidate_total, None, baseline_band))
         verdict = VERDICT_SENTENCES[verdict_kind]
@@ -1842,12 +1904,19 @@ def _from_document(document: dict):
     )
 
 
-def _built_of(run_dir: Path) -> set[str]:
-    """BUILD-task elements of a run whose analysis was read, not re-run: load and normalize only."""
+def _loaded(run_dir: Path) -> BuildEfficiencyAnalyzer:
+    """A run whose analysis was read, not re-run: load and normalize only."""
     analyzer = BuildEfficiencyAnalyzer()
     analyzer.load(Path(run_dir))
     analyzer.normalize()
-    return built_elements(analyzer.normalized_tasks)
+    return analyzer
+
+
+def _attach_tasks(result, analyzer) -> None:
+    """What `compare` reads of the tasks: the elements built, and a replay of them."""
+    tasks = getattr(analyzer, 'normalized_tasks', None)
+    vars(result)['built_elements'] = built_elements(tasks)
+    vars(result)['replay_scheduler'] = ReplayScheduler(tasks, analyzer.run_context) if tasks else None
 
 
 def _analyze_side(
@@ -1867,10 +1936,10 @@ def _analyze_side(
         if document is not None and wanted is not None and document.get(fingerprint.KEY) == wanted:
             graph = load_graph(Path(run_dir) / 'graph.json')
             published = _from_document(document)
-            published.built_elements = _built_of(run_dir)
+            _attach_tasks(published, _loaded(run_dir))
             return published, graph.elements, graph.dependencies
     analyzer, result = analyzed_with_analyzer(args)
-    vars(result)['built_elements'] = built_elements(getattr(analyzer, 'normalized_tasks', None))
+    _attach_tasks(result, analyzer)
     graph = analyzer.graph
     if graph is None:
         raise ValueError(f"{run_dir}: the analysis loaded no graph")
@@ -2079,12 +2148,37 @@ def _gate_shift(comparison) -> Optional[tuple[float, float]]:
     return shift['ratio'], shift.get('ratio_high') or shift['ratio']
 
 
+def _hosts_differ(comparison) -> bool:
+    return (getattr(comparison, 'host_comparison', None) or {}).get('status') == 'different'
+
+
+def _same_key_judged(shift: dict) -> bool:
+    return shift.get('basis') == 'same-key' or shift.get('withheld') == 'machine-still'
+
+
+def gate_stop(comparison, allow_cross_host: bool = False, blend: bool = False) -> Optional[str]:
+    """Why no gate reads this pair, `None` where they all do; the exit code and the CI comment both ask it.
+
+    `UX-3560`: a flag that accepts two hosts, or two build classes, accepts the low confidence that follows from them."""
+    if comparison.failed_runs:
+        return 'failed-build'
+    if _hosts_differ(comparison) and not allow_cross_host:
+        return 'cross-host'
+    if (getattr(comparison, 'build_class_comparison', None) or {}).get('status') == 'different' and not blend:
+        return 'build-class'
+    accepted = {name for name, on in (('cross_host', allow_cross_host), ('build_class', blend)) if on}
+    reasons = set(getattr(comparison, 'low_confidence_reasons', None) or [])
+    return 'low-confidence' if comparison.low_confidence and not (reasons and reasons <= accepted) else None
+
+
 def _project_unchanged(comparison) -> bool:
-    """`UX-3424`: every element has one known key in both runs, five or more were timed, and the candidate built no more."""
+    """`UX-3424`: every element has one known key in both runs, five or more were timed, and the candidate built no more.
+
+    On two hosts the same elements measure the machine, so `withheld` is not `nothing-rekeyed` there."""
     shift = getattr(comparison, 'shift_discount', None) or {}
     deltas = getattr(comparison, 'element_deltas', None) or {}
     return (
-        shift.get('withheld') == 'nothing-rekeyed'
+        (shift.get('withheld') == 'nothing-rekeyed' or (_hosts_differ(comparison) and _same_key_judged(shift)))
         and shift['same_key_n'] >= _shift.MIN_N
         and bool(getattr(comparison, 'nothing_rekeyed', False))
         and not (deltas.get('counts') or {}).get('appeared')
@@ -2128,7 +2222,8 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
 
     **Beyond the machine** (`UX-3424`): where `_gate_shift` gives a range,
     the total has to be over the threshold with the ratio taken out, and
-    still over 1%, or a smaller threshold, with the high end taken out.
+    still over 1%, or a smaller threshold, with the high end taken out -
+    or the re-keyed elements by themselves ran slower (`UX-3425`).
 
     threshold_pct defaults to the same _SIGNIFICANCE_PCT `verdict`
     itself uses in the *no-band* case - an explicit override lets a CI
@@ -2145,7 +2240,9 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
         delta = (baseline_total + delta_total) / taken_out - baseline_total
         return delta > 0 and delta * 100 >= baseline_total * bar
 
-    return over(ratio, pct) and over(high, min(pct, _SIGNIFICANCE_PCT))
+    shift = getattr(comparison, 'shift_discount', None) or {}
+    slower = _rekeyed_settle('regressed', shift, baseline_total, baseline_total + delta_total)
+    return over(ratio, pct) and (slower or over(high, min(pct, _SIGNIFICANCE_PCT)))
 
 
 def regression_gate_failed(
@@ -2173,11 +2270,10 @@ def regression_gate_failed(
         if comparison.verdict_kind == "not_comparable" or not baseline_total or candidate_total is None:
             return False
         # Not the shown verdict (UX-1323, UX-1579). What regressed at the range's high end did at the ratio too.
-        band = comparison.baseline_band
-        return (
-            _total_kind(baseline_total, candidate_total, (_gate_shift(comparison) or (None, None))[1], band)
-            == "regressed"
-        )
+        ratio, high = _gate_shift(comparison) or (None, None)
+        shift = getattr(comparison, 'shift_discount', None) or {}
+        read_at = ratio if _rekeyed_settle('regressed', shift, baseline_total, candidate_total) else high
+        return _total_kind(baseline_total, candidate_total, read_at, comparison.baseline_band) == "regressed"
     return regression_exceeds_threshold(comparison, threshold_pct)
 
 

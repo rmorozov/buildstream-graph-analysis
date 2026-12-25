@@ -51,6 +51,7 @@ freedesktop-sdk (107 sandboxes, 103 elements, one `build-root`) withholds none, 
   Its cost: an integration sandbox that nothing names and that ran the static `ldconfig` withholds each element building then. `ldconfig` reads the
   libraries it indexes, so that is right.
 - Medium: a sandbox no log describes is named after the one element beside it whose log was cut. `UX-1399`'s rule, so not this row's: filed as `UX-3581`.
+- High: a short tag that is one element's whole name and the tail of another's names the first. Older than this row: filed as `UX-3582`.
 - High: a sandbox that is named and left no trace record, or left records and no row. Not this row's: filed as `UX-3580`.
 
 ## Required Fix

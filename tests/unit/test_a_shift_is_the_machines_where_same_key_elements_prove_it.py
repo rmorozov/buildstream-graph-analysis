@@ -279,7 +279,8 @@ def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(
     """The same change on a faster or slower machine gets the verdict it gets on the baseline's own."""
     factor, in_band, alone = CHANGES[change]
     candidate = _sized(_scaled(machine, e11=machine * factor), size)
-    pair = _pair(tmp_path, candidate, base=_sized(BASE, size), kept=KEPT)
+    # The fixture runs one element at a time, so it had one builder.
+    pair = _pair(tmp_path, candidate, base=_sized(BASE, size), kept=KEPT, settings=((1, 1), (4, 4)))
     flags = [*pair, *(spreads[size] if banded else []), "--format", "json"]
 
     def kind(*more):

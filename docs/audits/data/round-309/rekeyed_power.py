@@ -3,7 +3,8 @@
 `named`: the share of pairs where the re-keyed sum is called slower or faster, by how that sum's own noise is priced: `time`
 grows with an element's time, `root` with its root, `taken` is `shift.rekeyed`, the wider of both widened by n/(n-1).
 `gate`: the share that fails at a threshold. `total`: the total alone. `range`: round 306, the total at the ratio and over 1% at
-the range's high end. `now`: that, or the total at the ratio with the re-keyed elements named slower. `known`: the host's true
+the range's high end. `now`: that, or the total at the ratio where the re-keyed elements, named slower, made half of its movement
+by a replay. `summed`: the same with no replay. `known`: the host's true
 speed taken out, which no gate can know. Noise is `normal`; `heavy`, Student's t on 3 degrees; or `jitter`, half a second more.
 Run from the repository: PYTHONPATH=. python3 docs/audits/data/round-309/rekeyed_power.py TRIALS [part of a mix's name]
 """
@@ -72,12 +73,13 @@ def pair(rng, mix, host, planted, noise):
     before = [read(wobble(us, *noise, rng), rng) for us in true]
     after = [read(host * wobble(us, *noise, rng) * (1 + planted * (i >= kept)), rng) for i, us in enumerate(true)]
     rows = [
-        {"presence": "both", "baseline_us": b, "candidate_us": c, "same_key": i < kept, "new_key": i >= kept}
+        {"uid": i, "presence": "both", "baseline_us": b, "candidate_us": c, "same_key": i < kept, "new_key": i >= kept}
         for i, (b, c) in enumerate(zip(before, after))
     ]
     timed = [r for r in shift._timed(rows) if r["candidate_us"] > 0]
     groups = [r for r in timed if r["same_key"]], [r for r in timed if not r["same_key"]]
-    return rows, groups, (wall([before[i] for i in order]), wall([after[i] for i in order]))
+    walls = wall([before[i] for i in order]), wall([after[i] for i in order])
+    return rows, groups, walls, lambda shares: walls[1] - wall([after[i] * shares.get(i, 1) for i in order])
 
 
 def main(trials, only=""):
@@ -89,19 +91,22 @@ def main(trials, only=""):
                 for planted in (0, 0.1, 0.25):
                     seen = collections.Counter()
                     for seed in range(trials):
-                        rows, (kept, changed), walls = pair(random.Random(seed), mix, host, planted, noise)
+                        rows, (kept, changed), walls, replay = pair(random.Random(seed), mix, host, planted, noise)
                         if len(kept) < shift.MIN_N or not changed:
                             continue
                         said = {m: named(kept, changed, m) for m in ("time", "root", "taken")}
                         for m, way in said.items():
                             seen["named", m] += way != 0
-                        got = shift.decide(None, rows, False, None, K)
+                        got = shift.decide(None, rows, False, None, K, replay)
                         ratio, high = got["ratio"] or 1, got["ratio_high"] or 1
                         for pct in (1, 5):
                             gate, ranged = f"gate at {pct}%", over(*walls, ratio, pct) and over(*walls, high, 1)
                             seen[gate, "total"] += over(*walls, 1, pct)
                             seen[gate, "range"] += ranged
-                            seen[gate, "now"] += ranged or (over(*walls, ratio, pct) and said["taken"] > 0)
+                            seen[gate, "now"] += ranged or (
+                                over(*walls, ratio, pct) and compare._rekeyed_settle("regressed", got, *walls)
+                            )
+                            seen[gate, "summed"] += ranged or (over(*walls, ratio, pct) and said["taken"] > 0)
                             seen[gate, "known"] += over(*walls, host, pct)
                     line = "; ".join(
                         f"{k} " + ", ".join(f"{m} {c * 100 / trials:.0f}" for (g, m), c in seen.items() if g == k)

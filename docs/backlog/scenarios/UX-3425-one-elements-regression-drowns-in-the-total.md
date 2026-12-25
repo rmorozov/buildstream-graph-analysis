@@ -58,22 +58,22 @@ the total alone, `range` round 306, `known` the total with the host's true speed
 unchanged + re-keyed, noise   change   named by themselves   gate: total  range  now  known
 290 + 10, ~15 s, 2%           none                   0               0      0    0      0
                               +10%                  98               7      2    3      7
-                              +25%                 100              36     11   29     36
+                              +25%                 100              36     11   28     36
 290 + 10, 5% and far outliers none                   0              19      0    0     19
-                              +25%                  80              38      1   30     38
+                              +25%                  80              38      1   27     38
 30 + 5, ~15 s, 2%             none                   0              25      0    0     25
-                              +10%                  73              57      9   42     57
-                              +25%                  99              75     32   78     75
+                              +10%                  73              57      9   32     57
+                              +25%                  99              75     32   71     75
 60 + 5, ~3 s, 2%              none                   0              32      0    0     32
-                              +25%                  58              66      2   51     66
+                              +25%                  58              66      2   43     66
 6 + 5, ~15 s, 2%              none                   1              36      1    1     36
-                              +25%                  99              83     57   84     83
+                              +25%                  99              83     57   77     83
 ```
 
-On a host 15% slower `now` reads the same within 4 points; the total alone fails every pair there. Over all 80 cells with nothing changed, at most 4% are
-named and at most 4% fail. The row's own ten of 300: the gate fails 29%, since the build got 1% longer in 36%; the line under the verdict names it in all.
+On a host 15% slower `now` reads the same within 6 points; the total alone fails every pair there. Over all 80 cells with nothing changed, at most 4% are
+named and at most 5% fail. The row's own ten of 300: the gate fails 28%, since the build got 1% longer in 36%; the line under the verdict names it in all.
 
-`python3 -m pytest -q tests/unit/test_the_changed_elements_are_judged_by_themselves.py`: 48 passed.
+`python3 -m pytest -q tests/unit/test_the_changed_elements_are_judged_by_themselves.py`: 52 passed.
 
 | mutation | failed |
 |---|---|
@@ -91,4 +91,4 @@ sentence, a small change was blamed for the noise of others, and two unlike host
 Changed on purpose in older guards: `UX-3415`'s "nothing here shows what the change did" is said of the total only, and `UX-2850`'s table loses two cells
 that a machine shift hid and the changed element now settles.
 
-Not fixed: an element that grew beside the critical path can settle a total it did not lengthen: `UX-3601`. Real captures were not read.
+An element that grew beside the critical path settled a total it did not lengthen until `UX-3601`, which `now` includes. Real captures were not read.

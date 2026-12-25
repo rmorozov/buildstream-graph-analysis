@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import statistics
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
@@ -26,6 +26,7 @@ from .analyzer import BuildEfficiencyAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_churn
 from .ingest.models import AnalysisResult, Element
 from .plural import plural
+from .replay.scheduler import ReplayScheduler
 from .report.text import _CONFIDENCE_HIGH
 from .units import US_PER_S
 
@@ -597,6 +598,7 @@ def _common_rows(
     keys, wanted = _cache_keys(baseline_elements), _cache_keys(candidate_elements)
     return [
         {
+            'uid': uid,
             'presence': 'both',
             'baseline_us': before[uid],
             'candidate_us': after[uid] or 0,
@@ -605,6 +607,20 @@ def _common_rows(
         }
         for uid in sorted(set(before) & set(after))
     ]
+
+
+def _replay(result: AnalysisResult) -> Optional[Callable]:
+    """`UX-3601`: how much longer this build was than with some elements at a share of their time, in the order it ran them."""
+    scheduler = getattr(result, 'replay_scheduler', None)
+    if scheduler is None:
+        return None
+
+    def longer(shares: dict[str, float]) -> int:
+        took = {str(t.task_key): round(t.dur_us * shares.get(t.task_key.element_uid, 1)) for t in scheduler.tasks}
+        with_them, without = (scheduler.replay(priority_rule='fifo', duration_overrides=o) for o in (None, took))
+        return with_them.makespan_us - without.makespan_us
+
+    return longer
 
 
 def _settings(run_dir: Path) -> tuple:
@@ -657,14 +673,15 @@ def _straddles(
 
 
 def _rekeyed_settle(kind: str, shift: dict, baseline_total_us: float, candidate_total_us: float) -> bool:
-    """`UX-3425`: the re-keyed elements by themselves moved the way that the total at the ratio says, and by half as much at least.
+    """`UX-3425`: the re-keyed elements by themselves moved the way that the total at the ratio says, and made half of it at least.
 
-    Less than that and the unchanged elements' noise made the total move, whatever the change did."""
+    Read on the build's length, not their summed time (`UX-3601`). Less than half and the unchanged elements' noise made it move."""
     group = shift.get('rekeyed') or {}
     if not group.get('settles') or group['moved'] != {'regressed': 'slower', 'improved': 'faster'}.get(kind):
         return False
     ratio = shift.get('ratio') or 1
-    return abs(group['beyond_us'] / ratio) * 2 >= abs(candidate_total_us / ratio - baseline_total_us)
+    made, needed = (group.get('wall_us') or 0) / ratio, candidate_total_us / ratio - baseline_total_us
+    return made * needed > 0 and abs(made) * 2 >= abs(needed)
 
 
 def _beyond_shift(kind: str, raw: str) -> str:
@@ -1685,6 +1702,7 @@ def _compare_results(
         hosts_differ=host_comparison['status'] == 'different',
         settings=settings,
         k=DEFAULT_BAND_K,
+        replay=_replay(candidate_result),
     )
 
     if failed_run_details:
@@ -1883,12 +1901,19 @@ def _from_document(document: dict):
     )
 
 
-def _built_of(run_dir: Path) -> set[str]:
-    """BUILD-task elements of a run whose analysis was read, not re-run: load and normalize only."""
+def _loaded(run_dir: Path) -> BuildEfficiencyAnalyzer:
+    """A run whose analysis was read, not re-run: load and normalize only."""
     analyzer = BuildEfficiencyAnalyzer()
     analyzer.load(Path(run_dir))
     analyzer.normalize()
-    return built_elements(analyzer.normalized_tasks)
+    return analyzer
+
+
+def _attach_tasks(result, analyzer) -> None:
+    """What `compare` reads of the tasks: the elements built, and a replay of them."""
+    tasks = getattr(analyzer, 'normalized_tasks', None)
+    vars(result)['built_elements'] = built_elements(tasks)
+    vars(result)['replay_scheduler'] = ReplayScheduler(tasks, analyzer.run_context) if tasks else None
 
 
 def _analyze_side(
@@ -1908,10 +1933,10 @@ def _analyze_side(
         if document is not None and wanted is not None and document.get(fingerprint.KEY) == wanted:
             graph = load_graph(Path(run_dir) / 'graph.json')
             published = _from_document(document)
-            published.built_elements = _built_of(run_dir)
+            _attach_tasks(published, _loaded(run_dir))
             return published, graph.elements, graph.dependencies
     analyzer, result = analyzed_with_analyzer(args)
-    vars(result)['built_elements'] = built_elements(getattr(analyzer, 'normalized_tasks', None))
+    _attach_tasks(result, analyzer)
     graph = analyzer.graph
     if graph is None:
         raise ValueError(f"{run_dir}: the analysis loaded no graph")

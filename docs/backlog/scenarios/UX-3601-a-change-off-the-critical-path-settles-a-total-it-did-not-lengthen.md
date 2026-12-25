@@ -1,8 +1,8 @@
 # UX-3601: a change beside the critical path settles a total that it did not lengthen
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Found by:** round 309's verifier, 2026-12-25 | **Serves:** R1, R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Found by:** round 309's verifier, 2026-12-25 | **Serves:** R1, R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_changed_elements_are_judged_by_themselves.py`
 
 ## Motivation
 
@@ -37,3 +37,22 @@ The line that names their own movement, which is right as it is.
 ## Acceptance Test
 
 The pair above exits 0 and still names the element; the same element on the critical path exits 4; the summed time read again reddens it.
+
+## Outcome (round 309, 2026-12-25)
+
+Codex reproduced it on PR 540, so it closes with the row that made it. The candidate is replayed as it ran and with the changed elements at the time the
+unchanged ones predict; the difference is `shift_discount.rekeyed.wall_us`, and `_rekeyed_settle` reads it where it read their summed time.
+
+Seventeen elements, sixteen unchanged in a chain, one re-keyed: beside the chain at 21 s, 0 s added, `no change beyond host speed`, exit 0, and still named;
+at the end of the chain at 15 s, exit 4. The same where the candidate's analysis was published and not run again.
+
+Price, `rekeyed_power.py 300`, equal hosts, default 1%, summed time and the replay: +25% on 30 + 5 fails 78% and 71%, on 60 + 5 of ~3 s 51% and 43%, on
+290 + 10 29% and 28%. With nothing changed at most 5% of any cell's pairs fail by either.
+
+| mutation | failed |
+|---|---|
+| summed time read again / the sign not asked / all of the total asked | red / red / red |
+| no replay for a published analysis / the baseline replayed / one builder count for all | red / red / red |
+| the two replays swapped / the times not changed / the machine's ratio left out of them | red / red / red |
+
+A replay not run on two hosts reddened nothing, since nothing settles there; the condition is gone and the figure is given there too.

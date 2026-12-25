@@ -1,5 +1,6 @@
 """UX-3425: what a change did to the elements it reached is said, and gated on, where the build's total drowns it."""
 
+import functools
 import json
 import math
 import pathlib
@@ -11,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_a_cross_host_verdict_reads_against_the_median_ratio import HOST_A, HOST_B
-from test_a_gate_does_not_fail_what_only_the_host_did import TRIALS, _comparison, _failed, _read
+from test_a_gate_does_not_fail_what_only_the_host_did import TRIALS, _comparison, _failed, _read, _wall
 from test_a_shift_is_the_machines_where_same_key_elements_prove_it import KEPT
 from test_a_verdict_is_beyond_its_control_groups_noise import HALF, NOISY, ONE_WAY, _candidate, _compare, _doc, _pair
 from test_a_verdict_is_beyond_its_control_groups_noise import _graph_holds_every_element as _graph_holds_every_element
@@ -40,16 +41,21 @@ def _pairs(host=1.0, planted=0.0, kept=30, changed=5, middle=2.7, noise=0.02, he
         yield [before[i] for i in order], [after[i] for i in order], [same[i] for i in order]
 
 
+def _longer(after, shares):
+    return _wall(after) - _wall([took * shares.get(i, 1) for i, took in enumerate(after)])
+
+
 def _judged(pairs, alone=True):
     """`alone`: the re-keyed elements are told apart, so they are judged by themselves."""
     for before, after, same in pairs:
         pair = _comparison(before, after, same)
         if alone:
             rows = [
-                {"presence": "both", "baseline_us": b, "candidate_us": c, "same_key": k, "new_key": not k}
-                for b, c, k in zip(before, after, same)
+                {"uid": i, "presence": "both", "baseline_us": b, "candidate_us": c, "same_key": k, "new_key": not k}
+                for i, (b, c, k) in enumerate(zip(before, after, same))
             ]
-            pair.shift_discount = shift.decide(None, rows, False, None, compare.DEFAULT_BAND_K)
+            replay = functools.partial(_longer, after)
+            pair.shift_discount = shift.decide(None, rows, False, None, compare.DEFAULT_BAND_K, replay)
         yield pair
 
 
@@ -82,7 +88,7 @@ def test_the_gate_finds_a_quarter_more_on_five_of_thirty_five_again(host):
     """The total alone found 76 on equal hosts and failed every slower one; the total and its range find a third."""
     pairs = list(_pairs(host, 0.25))
     assert _failed(_judged(pairs, alone=False), None) <= 45
-    assert _failed(_judged(pairs), None) >= 65
+    assert _failed(_judged(pairs), None) >= 60
 
 
 def test_the_gate_still_asks_that_the_build_took_longer():
@@ -157,11 +163,13 @@ def test_an_element_whose_key_a_run_does_not_know_is_not_called_changed(tmp_path
 
 #: Unchanged elements whose range the totals below sit inside, so by them alone no direction is claimed.
 SETTLED = (1.02, 1.05, 1.03, 1.06, 1.03, 1.05)
+#: The fixture runs its elements one at a time, so one builder replays them.
+SERIAL = ((1, 1), (4, 4))
 
 
 @pytest.mark.parametrize("rest, kind, code", [(1.08, "regressed", 4), (1.01, "improved", 0), (1.06, "host_speed", 0)])
 def test_the_changed_elements_settle_what_the_total_cannot(tmp_path, capsys, monkeypatch, rest, kind, code):
-    pair = _pair(tmp_path, _candidate(SETTLED, rest=rest), kept=KEPT)
+    pair = _pair(tmp_path, _candidate(SETTLED, rest=rest), kept=KEPT, settings=SERIAL)
     doc = _doc(capsys, *pair)
     block = doc["shift_discount"]
     totals = doc["baseline"]["total_duration_us"], doc["candidate"]["total_duration_us"]
@@ -190,7 +198,7 @@ def test_a_gate_on_the_band_reads_the_changed_elements_too():
             "ratio_high": 1.16,
             "judges_gate": True,
             "basis": "same-key",
-            "rekeyed": {"moved": moved, "settles": True, "beyond_us": 20_000_000},
+            "rekeyed": {"moved": moved, "settles": True, "wall_us": 20_000_000},
         }
         pair = SimpleNamespace(
             baseline_metrics={"total_duration_us": 100_000_000},
@@ -206,8 +214,8 @@ def test_a_gate_on_the_band_reads_the_changed_elements_too():
 def test_a_group_settles_only_its_own_way_on_one_host_and_a_total_it_accounts_for():
     """Total 100 s to 121 s at x1.1: 10 s beyond the machine, so 5 s of that machine's 5.5 s are half of it."""
 
-    def settled(moved, beyond_us, settles=True, total=121_000_000):
-        block = {"ratio": 1.1, "rekeyed": {"moved": moved, "settles": settles, "beyond_us": beyond_us}}
+    def settled(moved, wall_us, settles=True, total=121_000_000):
+        block = {"ratio": 1.1, "rekeyed": {"moved": moved, "settles": settles, "wall_us": wall_us, "beyond_us": 10**9}}
         kinds = compare.VERDICT_SENTENCES
         return {kind for kind in kinds if compare._rekeyed_settle(kind, block, 100_000_000, total)}
 
@@ -215,6 +223,8 @@ def test_a_group_settles_only_its_own_way_on_one_host_and_a_total_it_accounts_fo
     assert settled("slower", 5_400_000) == set()
     assert settled("faster", -5_600_000, total=99_000_000) == {"improved"}
     assert settled("faster", -5_400_000, total=99_000_000) == set()
+    # Slower elements that made the build shorter, or that no replay read.
+    assert settled("slower", -5_600_000) == settled("slower", 0) == settled("slower", None) == set()
     assert settled("slower", 5_600_000, settles=False) == settled(None, 5_600_000, settles=False) == set()
 
 
@@ -233,7 +243,7 @@ def test_two_hosts_say_the_line_and_settle_nothing(tmp_path, capsys):
     (tmp_path / "one").mkdir()
     kinds = []
     for where, host in ((tmp_path / "one", HOST_A), (tmp_path, HOST_B)):
-        pair = _pair(where, _candidate(SETTLED, rest=1.08), host=host, kept=KEPT)
+        pair = _pair(where, _candidate(SETTLED, rest=1.08), host=host, kept=KEPT, settings=SERIAL)
         doc = _doc(capsys, *pair)
         assert doc["shift_discount"]["rekeyed"]["moved"] == "slower"
         assert "took 4% longer than the unchanged ones predict" in _compare(capsys, *pair)[0]
@@ -300,6 +310,58 @@ def test_the_line_says_the_movement_or_how_much_would_not_show(group, said):
 
 
 def test_the_exit_code_is_the_cli_s(tmp_path, capsys):
-    pair = _pair(tmp_path, _candidate(SETTLED, rest=1.08), kept=KEPT)
+    pair = _pair(tmp_path, _candidate(SETTLED, rest=1.08), kept=KEPT, settings=SERIAL)
     assert cli.main(["compare", *pair, "--fail-on-regression"]) == cli.EXIT_CODE_REGRESSION
     capsys.readouterr()
+
+
+def _with_a_chain(tmp_path, beside, took_us):
+    """Sixteen unchanged elements in a chain, 1.5 s to 4.5 s, and `x.bst`, re-keyed and slower, beside it or at its end."""
+    chain = [f"c{i}.bst" for i in range(16)]
+    base = {uid: 1_500_000 + 1_000_000 * (i % 4) for i, uid in enumerate(chain)} | {"x.bst": 10_500_000}
+    noisy = {
+        uid: round(us * (1.0, 1.16, 1.02, 1.14)[i // 4]) for i, (uid, us) in enumerate(base.items()) if uid in chain
+    }
+    pair = _pair(tmp_path, noisy | {"x.bst": took_us}, base=base, kept=chain)
+    for run in map(pathlib.Path, pair):
+        graph, trace = (json.loads((run / name).read_text()) for name in ("graph.json", "trace.json"))
+        order = chain if beside else [*chain, "x.bst"]
+        graph["dependencies"] = [
+            {"predecessor": a, "successor": b, "dependency_type": "build"} for a, b in zip(order, order[1:])
+        ]
+        if beside:
+            next(s for s in trace["spans"] if s["task_key"].startswith("x.bst"))["ts_us"] = 0
+        context = json.loads((run / "run-context.json").read_text())
+        context["wall_clock"]["end_us"] = max(s["ts_us"] + s["dur_us"] for s in trace["spans"])
+        for name, document in (("graph.json", graph), ("trace.json", trace), ("run-context.json", context)):
+            (run / name).write_text(json.dumps(document))
+    return pair
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize(
+    ("beside", "took_us", "kind", "code"), [(True, 21_000_000, "host_speed", 0), (False, 15_000_000, "regressed", 4)]
+)
+def test_a_change_that_did_not_lengthen_the_build_is_named_and_fails_nothing(
+    tmp_path, capsys, monkeypatch, beside, took_us, kind, code, published
+):
+    """`UX-3601`: one slower element beside the chain or in it, in a run read again and in one whose analysis was published."""
+    monkeypatch.setattr(
+        "test_a_cross_host_verdict_reads_against_the_median_ratio.UIDS", [*(f"c{i}.bst" for i in range(16)), "x.bst"]
+    )
+    pair = _with_a_chain(tmp_path, beside, took_us)
+    if published:
+        assert cli.main(["analyze", pair[1], "--format", "json"]) == 0
+        (tmp_path / "analyze.json").write_text(capsys.readouterr()[0])
+        assert compare._analyze_side(pathlib.Path(pair[1]), None, False)[0].published_document
+    doc = _doc(capsys, *pair)
+    group = doc["shift_discount"]["rekeyed"]
+    totals = doc["baseline"]["total_duration_us"], doc["candidate"]["total_duration_us"]
+    assert compare._straddles(*totals, doc["shift_discount"], None), doc["shift_discount"]
+    assert group["moved"] == "slower" and group["settles"]
+    assert group["wall_us"] == (0 if beside else pytest.approx(group["beyond_us"], abs=1))
+    assert doc["verdict_kind"] == kind
+    assert (
+        "the one timed element with a new cache key took"
+        in _compare(capsys, *pair, "--fail-on-regression", code=code)[0]
+    )

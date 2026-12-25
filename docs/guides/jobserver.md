@@ -344,6 +344,15 @@ What it needs, all of it:
 - `RECC_FALLBACK_TO_LOCAL: '1'` on the element, if a farm that refuses or stops should end in a local compile. Without it the
   element fails.
 
+The farm itself, as read with BuildGrid 0.9.9 and buildbox-worker ([`UX-3275`](../backlog/scenarios/UX-3275-the-farm-route-has-only-met-a-stand-in.md)):
+
+- its scheduler accepts the property `chrootRootDigest` (BuildGrid: in `wildcard-property-keys`), and its workers are of buildbox 1.4.12 or newer.
+  1.4.7 ends at its first compile;
+- **N is no more than the farm gives this host.** A worker that ran 2 at once under N = 24 took 312 s where no farm took 52;
+- the scheduler gives up soon on what does not come back, since recc waits without end: `bot-session-keepalive-timeout`, by default 600 s,
+  for a lost worker, and `queue-timeout-job-max-age` for a compile that no worker takes. With the second and `RECC_FALLBACK_TO_LOCAL` a farm
+  with no worker ends in local compiles; without it the build stands still.
+
 An element with a `remote-apis-socket` that fails is **never kept in the cache as failed**, whoever is at fault: nothing a sandbox says is
 proof that it was not the farm. The message begins with the element's own, "Command failed" most often, and adds "a compile sent to the farm failed under
 build root ..." where bga's wrapper heard of one, else "not kept in the cache, because this build's compiles go to a farm". The price: an

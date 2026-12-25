@@ -1,0 +1,32 @@
+UX-3275's container half, round 316, 2026-12-25. BuildStream 2.8.2, recc 1.4.7 in the sandbox, BuildGrid 0.9.9 on PostgreSQL 16, buildbox-worker
+1.4.32, a container of 4 vCPUs, all of it on one host. From the repository's root, as root, once:
+
+  bash examples/stage_cpp_toolchain.sh; apt-get install bubblewrap postgresql
+  python3 -m venv BG; BG/bin/pip install buildgrid==0.9.9
+  python3 -m tools.nix_closure BB --root /nix/store/sjbp74m4bbnwrbxiixfmy79j2c5crh8k-buildbox-1.4.32
+  export BGD=$PWD/BG/bin/bgd WORKER=$PWD/BB PATH=$PATH:<a venv: buildstream==2.8.2 buildstream-plugins setuptools<78 zstandard>/bin
+
+1. The arms, three times each -> grid.txt, a line an arm: the repeat, the arm, what farm.py prints
+
+  python3 docs/audits/data/round-316-grid/grid.py OUT cacheonly loan one full lost stop kill none noflag
+  QUEUE=20 LIMIT=600 python3 docs/audits/data/round-316-grid/grid.py OUT2 none        and full: the arms ending in -queue20
+  KEEP=600 python3 docs/audits/data/round-316-grid/grid.py OUT3 lost                  lost-keep600, once
+
+   farm ran        the actions the workers began, repeats after a lost worker or a failure too
+   none            has no "balanced": a capture ended by ctrl-C does not judge its books
+   noflag          the first repeat's BuildGrid did not list the property remoteApisSocketPath and refused; in the other two it did, and the
+                   worker's casd had no execution or action-cache service for the element's own recc. No reading of whole elements on this farm
+
+2. A worker of buildbox 1.4.7, the version recc is pinned at (WORKER unset): it ends at its first lease, and the build waits
+
+  Metadata key 'partial-execution-metadata-/<uuid>-bin' is invalid: INTERNAL: Illegal header key
+
+   the lease's name holds a "/" and buildboxworker_botsessionutils.cpp put all of it in the header; at 1.4.10 it still does, at 1.4.12 it does not
+
+3. An action on the worker, from the staging of its tree to its end, less the 1 s, in the three loan arms' worker0.log: those begun before the first
+   ended (a cold tree), then the rest
+
+  repeat   cold: n, median, max      warm: n, median, max
+  1            27  2.76 s  3.17 s       359  1.37 s  2.26 s
+  2            26  2.82 s  3.52 s       360  1.05 s  1.87 s
+  3             3  1.53 s  1.83 s       383  1.13 s  2.17 s

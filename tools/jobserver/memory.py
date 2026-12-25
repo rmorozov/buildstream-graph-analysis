@@ -185,6 +185,10 @@ def _descendants(root: int, children: dict[int, list[int]]) -> list[int]:
     return found
 
 
+def _largest_live(live: dict[str, list[int]]) -> tuple[str, int]:
+    return max(((element, rss[0]) for element, rss in live.items()), key=lambda item: item[1], default=("", 0))
+
+
 class MemoryGate:
     """`withhold(pool)` is `None` when one more token fits, else the
     `(cause, reason)` (`rss ...`) it is held for. `patched` (UX-2610): a build's pool token is its make's implicit
@@ -218,13 +222,18 @@ class MemoryGate:
         self._roots_last = b""  # the last bytes consumed, ending at `_roots_offset`
         self.tick_table: Optional[dict] = None  # UX-2140: the controller's one scan this tick, when it made one
         self.tick_starts: dict[int, int] = {}  # that scan's starttimes
-        self._recent: collections.deque = collections.deque()  # UX-2660: `(at, sizes, bytes besides)` of the short ones
+        self._recent: collections.deque = (
+            collections.deque()
+        )  # UX-2660: `(at, sizes, bytes besides, largest)` of the short ones
         self._width: tuple[int, float] = (-1, 0.0)  # UX-2664: the pool last asked about, and since when
         self._widest = opened  # UX-2664: the widest it has been, from the width it opened at
         self._pressed: frozenset = frozenset()  # UX-2670: of the elements live at the last memory pressure, those still
         self._tight = False  # the pool's jobs, each the largest seen, do not fit
         self._wide = False  # UX-2667: nor at `slot_bytes` at most
         self.lacks_builds = False  # UX-2658: `_may_return` waits for `pool + 1` builds alone, and over half of them run
+        self.blamed: dict[
+            str, tuple[str, int]
+        ] = {}  # UX-3040: by cause, the element and job this tick's sum was made of
         self._builds = 0  # UX-2664: the most sandboxes live at one tick since it is this wide
 
     def _read_finished(self) -> None:
@@ -307,7 +316,10 @@ class MemoryGate:
             finished = self.finished_peak.get(element, 0)
             seen[element] = max(rss[0], finished)
             if rss[0] > finished:
+                if not self._unsettled:
+                    self.blamed["rss_unsettled"] = element, rss[0]
                 self._unsettled = self._unsettled or f"rss unsettled {element} live {rss[0]}>finished {finished}"
+        self.blamed["rss_over"] = self.blamed["rss_over_width"] = max(seen.items(), key=lambda item: item[1])
         available = self.mem_available()
         return None if available is None else (live, seen, available)
 
@@ -329,7 +341,8 @@ class MemoryGate:
         Patched, that sum is for an "unread" token only, which costs no build; a "held" one goes for a short tick."""
         if self.patched:
             live, _seen, available = self._reading(pool)
-            if self._short(live, available, pool):
+            if short := self._short(live, available, pool):
+                self.blamed["rss_over_width"] = short
                 return "held"
             return "unread" if self._wide and not self._unsettled else False
         measured = self._measure()
@@ -348,7 +361,10 @@ class MemoryGate:
         spare = min(max((rss[0] for rss in live.values()), default=0), ORDINARY_JOB_BYTES) * MEMORY_RESERVE_JOBS
         if available is not None and available < spare:
             sizes = heapq.nlargest(pool + 1, itertools.chain.from_iterable(live.values()))
-            self._recent.append((now, sizes, _total(live) - sum(sizes) + spare))  # the rest leaves with no token
+            largest = _largest_live(live)
+            self._recent.append(
+                (now, sizes, _total(live) - sum(sizes) + spare, largest)
+            )  # the rest leaves with no token
         if self._width[0] != pool:
             self._width, self._widest, self._builds = (pool, now), max(pool, self._widest), 0
         self._builds = max(self._builds, len(live))
@@ -376,11 +392,14 @@ class MemoryGate:
         past = sorted(rss - slot for rss in itertools.chain.from_iterable(live.values()) if rss > slot)
         return min(slot * jobs + (largest - slot) + sum(past[:-1]), largest * jobs)
 
-    def _short(self, live, available: Optional[int], pool: int) -> bool:
+    def _short(self, live, available: Optional[int], pool: int) -> Optional[tuple[str, int]]:
         """UX-2660: a tick of the last minute was short, and with only its `pool + 1` largest jobs it would be so again in
-        the memory there is now. So a shortage someone else made is that tick's, and RSS alone never makes one."""
+        the memory there is now. So a shortage someone else made is that tick's, and RSS alone never makes one. That tick's largest running job."""
         budget = None if available is None else available + _total(live)
-        return budget is not None and any(sum(sizes[: pool + 1]) + rest > budget for _at, sizes, rest in self._recent)
+        short = (
+            big for _, sizes, rest, big in self._recent if budget is not None and sum(sizes[: pool + 1]) + rest > budget
+        )
+        return next(short, None)
 
     def _withhold_patched(self, pool: int) -> Optional[tuple[str, str]]:
         """UX-2610: a build's token is its make's implicit slot, so `pool + 1` jobs run, not a further one per element."""
@@ -397,10 +416,14 @@ class MemoryGate:
         """The add's sum: `(cause, reason)` when one more token's job does not fit, else `None`."""
         jobs, held = pool + 2 + MEMORY_RESERVE_JOBS, _total(live)
         largest = max(seen.values(), default=0)
-        next_job = max(min(largest, self.slot_bytes), max((rss[0] for rss in live.values()), default=0))
+        running = _largest_live(live)
+        next_job = max(min(largest, self.slot_bytes), running[1])
         if next_job * (1 + MEMORY_RESERVE_JOBS) > available:
+            if running[1] == next_job:
+                self.blamed["rss_over"] = running
             return "rss_over", f"rss {next_job}x{1 + MEMORY_RESERVE_JOBS}>{available}"
-        if self._short(live, available, pool + 1):
+        if short := self._short(live, available, pool + 1):
+            self.blamed["rss_over"] = short
             return "rss_over", f"rss short in the last {RECENT_S:.0f} s at {pool + 2} jobs"
         if (need := self._need(live, seen, jobs)) > available + held:
             return "rss_over", f"rss {-(-need // jobs)}x{jobs}>{available}+{held}"

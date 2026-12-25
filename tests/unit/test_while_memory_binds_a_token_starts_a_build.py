@@ -178,7 +178,7 @@ def test_the_time_a_return_waits_for_more_than_builds_does_not_count(joined, why
     said = []
     for now[0] in range(20, 400, 20):
         if why == "a withdraw is held":
-            both.world.gate._recent.append((now[0], [10 * GB] * 16, 0))
+            both.world.gate._recent.append((now[0], [10 * GB] * 16, 0, ("giant.bst", 10 * GB)))
         both.world.pc.pool = 13
         said.append(both.tick()[1])
     assert set(said) == {b"1"}, said.index(b"0")
@@ -203,7 +203,7 @@ def test_the_byte_is_on_while_memory_takes_from_a_pool_wider_than_the_capacity(j
     both = joined(available=10 * GB, unread=1)
     both.world.pc.capacity = 8
     both.world.build("e1.bst", 100, 10 * MB, 10 * MB)
-    both.world.gate._recent.append((0.0, [10 * GB] * 16, 0))
+    both.world.gate._recent.append((0.0, [10 * GB] * 16, 0, ("giant.bst", 10 * GB)))
     _clock(both.world)
     assert both.tick(busy=7.5) == ("rss_over_width", b"1")
 

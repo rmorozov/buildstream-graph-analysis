@@ -166,11 +166,23 @@ Third pass, on the built code after the first attack on it (`f082156f9`); number
 18. Low, farm. An operation's name was cut at 255 bytes: neither waited for nor cancelled, nothing said.
 
 - low · `tools/jobserver/client/token.c` · capacity · a trexe that cannot start a thread can hang its 30 s, so such a link is late, not wrong (32.9 s) · `pids.max 82, N=12`
-- low · `tools/jobserver/client/token.c` · signal · a copy stopped by a terminal beside a farm that ends nothing holds the link until Ctrl-C (reasoned) · `stty tostop, FARM_S=60`
 - low · `tools/jobserver/client/token.c` · identity · the janitor of a KILLed link may end a group whose leader died in the same ms (reasoned) · `KILL of the link as its copy ends`
 - low · `tools/jobserver/client/token.c` · ordering · a stop of the link's group does not stop the copies, which are in groups of their own (reasoned, not run) · `Ctrl-Z in bst shell`
 - low · `tools/jobserver/client/token.c` · capacity · an output in another btrfs subvolume passes the rename asked and is a bad end later (reasoned, not run) · `-o sub/x.so, sub a subvolume`
 - low · `tools/jobserver/client/token.c` · identity · a backend that never went to the farm is still ended by its pid, as with no farm (read in the code) · `TERM of the link, a script as compiler`
+
+Fourth pass, on the third's fixes alone (`e04487433`). 19 to 22 closed, 23 known; each run on stand-ins.
+
+19. Medium, ordering. A real error had its second try after every backend that came back: 12 jobs, 11.4 s to fail against 2.4.
+20. Medium, identity. A backend that never went to the farm is in no group. A KILL of its script alone left the compiler writing beside the
+    second try: rc 0 with an empty object, from a compiler that writes in place.
+21. Medium, signal. Attack 15 again: a stopped copy, and another copy that failed: the link hung though the farm would have answered.
+22. Medium, narrow. A link that got no seat failed at the one `pids.max` where its janitor was the process too many.
+23. Medium, capacity. Two links under one `pids.max`: one with no client of its own fails beside the other's (76 and 78 of 70 to 80, N=4). A link cannot
+    see another's clients.
+
+- low · `tools/jobserver/client/token.c` · ordering · a submission that ends late in the quit's 2 s has its cancel KILLed, so the farm runs that action for nobody · `SUBMIT_S a little under 2 s, a copy that fails`
+- low · `tools/jobserver/client/token.c` · scale · the quit waits for the longest copy: 3 of 4 slots idle for 14.5 s, 7 backends queued (16.9 s against 15.8 without the wait) · `one copy of 15 s, another that fails`
 
 ## Outcome
 
@@ -189,9 +201,7 @@ alone, 1 core                      88.0 s                            506a0f9ae3f
 1 core + a farm of 3, N=12         39.9 s   218 seats, 0 bad         506a0f9ae3f5
 ```
 
-Pool books `balanced: true` in all six.
-
-**Mutations** (count: tests reddened, most of 133 tests):
+Books balanced in all. **Mutations** (count: tests reddened, most of 133 tests):
 
 ```text
 free the place before the submission ends 8   keep it while the farm works 14       grant past N 3
@@ -243,10 +253,12 @@ runs that backend once more. It ends as the link alone does at `pids.max` 2 to 8
 with 0 and plain lld's x.so. The 326-file link in turn with `f082156f9`'s: 37.8 s and 36.8, 120 seats and 106, 506a0f9ae3f5 both. 246 random links and ends: 0 bad. Mutations:
 
 ```text
-14  beside a client 8, a client at its start unseen 8, a later one 1, no client and tried again 2, a fork 4, tried for ever 1, starts beside
+14  beside a client 8, no process of the farm's and tried again 2, a fork 4, tried for ever 1, starts beside
     clients 7, waits go on 8, the janitor stays 2, the other copies end too 1, a wait's fork 1, a cancel's 1, unsaid 1, a bad end of the farm's 2
 15  no KILL 1, no TERM on a stop 2       16  after the reap 5, no KILL 1, the janitor not told 5       17  left blocked 1
 18  255 bytes 1, a cut name used 1, one past 131059 bytes (trexe's longest argument) unsaid 1
 ```
 
-Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.
+**The fourth pass.** 19: what comes back goes below the one that failed. 20: a backend outside a group that a signal ended is not tried again, as with no farm. 21: a copy ignores
+SIGTTOU. 22: the janitor counts as a process of the farm's. A TERM in the quit leaves a copy its 2 s. Each undone reddens its test, 1. 318 random links and ends, 189 of
+them leaving the farm: no hang, wrong byte, process or token left. 177 tests, 26 s on three processes. Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.

@@ -8,6 +8,7 @@ the row's design are inputs here. The books at the end and the bytes are the ass
 import contextlib
 import json
 import os
+import pty
 import random
 import signal
 import socket
@@ -688,11 +689,77 @@ def test_a_client_that_starts_beside_a_backend_counts_too(rig):
     assert seats_closed(r)
 
 
-def test_what_fails_with_none_of_the_farms_clients_fails_the_link_at_once(rig):
+@pytest.mark.parametrize(
+    ("env", "tries"), [({"RECC_SERVER": None}, 1), ({"BGA_LEND": "nobody"}, 2)], ids=["no farm", "the janitor alone"]
+)
+def test_an_error_is_tried_again_only_beside_a_process_of_the_farms(rig, env, tries):
+    """The janitor is one: it can be what a pids.max has too many."""
     r = rig()
     (r.tmp / "bin" / "clang").write_text(f'#!/bin/sh\necho "1 here start 0" >>{r.trexes}.cc\nexit 1\n')
-    assert r.link(1, BGA_LEND=str(r.tmp / "nobody")).wait(30) == 1
-    assert len(r.compiled("here")) == 1 and not r.err()
+    assert r.link(1, **env).wait(30) == 1
+    assert len(r.compiled("here")) == tries
+
+
+def _clang_first(r, line):
+    clang = r.tmp / "bin" / "clang"
+    clang.write_text(clang.read_text().replace('[ -n "$ON" ] || case $DEAF', line + '\n[ -n "$ON" ] || case $DEAF', 1))
+
+
+def test_a_real_error_ends_the_link_before_what_came_back_is_compiled(rig):
+    r = rig()
+    r.take(3)
+    here = r.tmp / "here"
+    _clang_first(r, f'if [ -n "$ON" ]; then [ $in = m0.bc ] || sleep 30; sleep 0.8; else echo $in >>{here}; fi')
+    _clang_first(r, "[ $in != m0.bc ] || exit 1")
+    assert r.link(8, HERE_S="0.5").wait(30) == 1
+    tried = here.read_text().split()
+    assert tried[-2:] == ["m0.bc"] * 2 and len(tried) < 6 and len(r.calls("submit")) > 2
+    r.give(3)
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_a_backend_that_a_signal_ended_is_not_started_beside_what_it_left(rig):
+    """It is in no group: the compiler under its script may live, and write."""
+    r = rig(farm=1)
+    r.take(3)
+    assert r.link(2, FARM_S="60", HERE_S="0.3", ONCE="KILL").wait(30) == 1
+    assert len(r.compiled("here")) == 1
+    r.give(3)
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_a_terminal_does_not_stop_a_copy_that_writes_to_it(rig):
+    r = rig()
+    env = r.env(RECC_SERVER="http://farm:1", RECC_FALLBACK_TO_LOCAL="1", TALKS="1", FARM_S="60")
+    script = f"stty tostop; {r.token} dtlto --slots=1 {r.job_file(1)}"
+    ours, its = pty.openpty()
+    link = subprocess.Popen(
+        ["setsid", "-c", "sh", "-c", script], env=env, cwd=r.build, stdin=its, stdout=its, stderr=its
+    )
+    r.clients.append(link)
+    ended = until(lambda: link.poll() is not None, 10)
+    if not ended:
+        for one in r.left():
+            os.kill(one, signal.SIGKILL)
+    os.close(ours)
+    os.close(its)
+    assert ended and link.returncode == 0 and r.objects() == expected(1) and seats_closed(r)
+
+
+def test_a_term_while_the_link_leaves_the_farm_gives_a_copy_its_time(rig):
+    r = rig()
+    cleaned = r.tmp / "cleaned"
+    _clang_first(
+        r,
+        f"[ -n \"$ON\" ] || {{ [ $in = m0.bc ] || {{ sleep 0.2; exit 1; }}; "
+        f"trap 'sleep 0.3; : >{cleaned}; exit 1' TERM; sleep 30 & wait; }}",
+    )
+    link = r.link(2, slots=2, FARM_S="60")
+    assert until(lambda: "ends its clients" in r.err())
+    time.sleep(2.3)
+    link.terminate()
+    assert link.wait(30) == -signal.SIGTERM and cleaned.exists()
+    assert not r.leftover() and seats_closed(r)
 
 
 @pytest.mark.parametrize(

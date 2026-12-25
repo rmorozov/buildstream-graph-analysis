@@ -2058,7 +2058,7 @@ struct backend {
     enum { HERE, BOTH, SUBMIT, AWAY, CANCEL } at;
     int seat, said;
     int64_t until; /* when it is ended, or 0 */
-    long sends;    /* the submissions before it, or -1 beside a client of the farm: any other count at its end says one ran beside it */
+    int beside;    /* a process of the farm's lived at its start, the janitor at least */
     char *op;
 };
 
@@ -2488,6 +2488,8 @@ static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_
     if (p == 0) {
         if (beside && setpgid(0, 0) == 0)
             farm_tell(getpid());
+        if (beside)
+            signal(SIGTTOU, SIG_IGN); /* a group of its own is a terminal's background: `tostop` would stop it */
         for (char **a = args + common->n; beside && *a; a++)
             if (farm_output(&j->jobs[k], *a) >= 0 && !(*a = farm_beside(k, farm_output(&j->jobs[k], *a))))
                 _exit(127);
@@ -2511,7 +2513,7 @@ static int farm_due(const struct json *j, struct backend *v, long running, int s
             kill(-b->pid, SIGTERM);
             b->until = now + FARM_MS;
         }
-        int64_t left = b->until ? (end && end < b->until ? end : b->until) - now : 1;
+        int64_t left = b->until ? (end && end < b->until && b->at != BOTH ? end : b->until) - now : 1;
         if (b->at == AWAY ? done || end : left <= 0)
             kill(b->at == BOTH ? -b->pid : b->pid, SIGKILL);
         else if (b->until && (next < 0 || left < next))
@@ -2601,7 +2603,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     for (long k = 0; k < queued; k++)
         queue[k] = k;
     long next = 0, running = 0, used = 0; /* `used`: the children that hold a slot or a token */
-    long seats = 0, sends = 0, copies = 0; /* the farm's clients that live, one a seat; the submissions so far; the copies beside them */
+    long seats = 0, copies = 0; /* the farm's clients that live, one a seat; the copies beside them */
     int sig = pending(catch), stop = sig != 0, failed = 0, backoff = 0;
     int64_t want_since = 0, end = 0;
     int sigfd = signalfd(-1, catch, SFD_NONBLOCK | SFD_CLOEXEC); /* a token or a signal, whichever first */
@@ -2612,7 +2614,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                 farm_close();
                 sent = farm = 0;
             }
-            struct backend b = {.job = -1, .at = HERE, .seat = -1, .said = -1, .sends = seats ? -1 : sends};
+            struct backend b = {.job = -1, .at = HERE, .seat = -1, .said = -1, .beside = sent};
             if (next < queued) {
                 b.job = queue[next++];
                 if (j.jobs[b.job].done)
@@ -2649,7 +2651,6 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             }
             copies += b.at == BOTH;
             seats += b.at == SUBMIT;
-            sends += b.at == SUBMIT;
             v[running++] = b;
             used++;
         }
@@ -2715,7 +2716,8 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                 int good = !job->done && ok && (b.at == HERE || (farm_take(&j, &b, 0) && farm_take(&j, &b, 1)));
                 if (good) {
                     job->done = 1;
-                } else if (!job->done && !stop && b.sends != sends) { /* the farm's clients may have had what it lacked */
+                } else if (!job->done && !stop && b.beside && (b.at == BOTH || WIFEXITED(status))) {
+                    /* the farm's processes may have had what it lacked; one that a signal ended may have left a compiler, in no group */
                     farm_quit();
                     queue[--next] = b.job;
                 } else if (!job->done) {
@@ -2745,8 +2747,13 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                         farm = 0;
                         lender_say(b.seat, 'B');
                     }
-                    if (!job->here)
+                    if (!job->here) {
                         queue[--next] = b.job;
+                        if (g_farm.quit && next + 1 < queued) { /* below the one that failed: it may be a real error */
+                            queue[next] = queue[next + 1];
+                            queue[next + 1] = b.job;
+                        }
+                    }
                     job->here = 1;
                 }
                 b.at = CANCEL;

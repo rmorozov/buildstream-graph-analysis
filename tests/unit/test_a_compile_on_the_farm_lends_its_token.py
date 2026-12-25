@@ -153,8 +153,8 @@ def rig(tmp_path, token, monkeypatch):
 
     def make(**kwargs):
         if "busy" not in kwargs:  # a test that names no load is not about letting go, however long a loan waits in it
-            monkeypatch.setattr(lender, "CALM", (10**9,))
-            monkeypatch.setattr(lender, "STRAINED", (10**9,))
+            monkeypatch.setattr(lender, "CALM_TICKS", (10**9,) * 2)
+            monkeypatch.setattr(lender, "STRAINED_TICKS", 10**9)
         made.append(Rig(tmp_path, token, **kwargs))
         return made[-1]
 
@@ -409,12 +409,14 @@ def test_a_client_that_left_waits_for_nothing(tmp_path, handed):
 
 
 #: what the host reads: busy cores, its cores, no memory; and the ticks until each of four clients is let go
-CALM, STRAINED = [2, 16, 16, 16], [16, 32, 64, 64]
+CALM, STRAINED = [2, 16, 16, 16], [16, 32, 64, 128]
 STATES = {
     "calm": (0.0, 4, False, CALM),
     "calm, one core": (0.5, 1, False, CALM),
     "scarce": (0.0, 4, True, STRAINED),
     "busy": (3.0, 4, False, STRAINED),
+    "busy, a pool of 3 on 64 cores": (3.0, 64, False, STRAINED),
+    "calm, a pool of 3 on 64 cores": (2.9, 64, False, CALM),
     "busy, one core": (1.0, 1, False, STRAINED),
     "unread": (None, 4, False, STRAINED),
 }
@@ -422,7 +424,8 @@ STATES = {
 
 @pytest.mark.parametrize("state", STATES)
 def test_each_client_let_go_takes_longer_and_never_for_ever(tmp_path, state):
-    """No reading of the host forbids it: what it would forbid is the end of a stuck build."""
+    """No reading of the host forbids it: what it would forbid is the end of a stuck build. A wait that stops doubling adds
+    a job every so many seconds for as long as local compiles hold the tokens (120 at once, not 11, in an hour)."""
     busy, cores, scarce, waits = STATES[state]
     one = _bench(tmp_path)
     kept = [_hand_back(one, _loan(one, number, -number)) for number in (1, 2, 3, 4)]

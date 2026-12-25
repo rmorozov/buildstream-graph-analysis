@@ -31,9 +31,9 @@ from .fdlimit import room_for
 SOCKET = "lend.sock"  # beside the pool's FIFO, in the directory a sandbox has; the shim and bst_farm.py look for it
 POLL_MS = 100
 MESSAGE_MAX = 4096
-#: ticks with no loan paid before one is let go, by how many `extra` are out: each is one more job than the pool's width
-CALM = (2, 16)
-STRAINED = (16, 32, 64)  # the host is busy or unread, or memory has no room for one more job
+#: ticks with no loan paid before one is let go: the first, and each with an `extra` out, one more job than the pool's width
+CALM_TICKS = (2, 16)
+STRAINED_TICKS = 16  # doubled by each `extra` out: compiles that hold every token for long then add few
 
 
 class Loan:
@@ -99,9 +99,9 @@ class Lender:
             self._collect(pool)
             if self._back and unread == 0:
                 self._unpaid += 1
-                calm, strained = (bounds[min(self.extra, len(bounds) - 1)] for bounds in (CALM, STRAINED))
-                spare = busy_cores is not None and busy_cores < max(1, capacity - 1)
-                if self._unpaid >= strained or (self._unpaid >= calm and spare and not scarce()):
+                works = max(1, min(capacity - 1, pool))  # as many busy cores as when the pool's own jobs run
+                calm = busy_cores is not None and busy_cores < works and self._unpaid >= CALM_TICKS[self.extra > 0]
+                if self._unpaid >= STRAINED_TICKS << self.extra or (calm and not scarce()):
                     self.extra += 1
                     self._finish(self._back[0], {"event": "forgiven"})
 

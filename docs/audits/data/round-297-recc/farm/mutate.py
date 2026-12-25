@@ -283,9 +283,7 @@ muts = [
     (
         "nothing forgiven",
         L,
-        sub(
-            "                if self._unpaid >= strained or", "                if False and self._unpaid >= strained or"
-        ),
+        sub("                if self._unpaid >= STRAINED", "                if False and self._unpaid >= STRAINED"),
     ),
     (
         "a busy or unread host forbids",
@@ -299,20 +297,22 @@ muts = [
         "memory that binds forbids",
         L,
         sub(
-            "if self._unpaid >= strained or (self._unpaid >= calm and spare and not scarce()):",
-            "if self._unpaid >= calm and spare and not scarce():",
+            "if self._unpaid >= STRAINED_TICKS << self.extra or (calm and not scarce()):",
+            "if calm and not scarce():",
         ),
     ),
     ("ticks with the host unread do not count", L, sub("self._unpaid += 1", "self._unpaid += busy_cores is not None")),
-    ("a strained host waits as a calm one", L, sub("in (CALM, STRAINED))", "in (CALM, CALM))")),
-    ("one core is never calm", L, sub("busy_cores < max(1, capacity - 1)", "busy_cores < capacity - 1")),
+    ("a strained host waits as a calm one", L, sub("STRAINED_TICKS = 16 ", "STRAINED_TICKS = 2 ")),
+    ("one core is never calm", L, sub("max(1, min(capacity - 1, pool))", "min(capacity - 1, pool)")),
     ("a payment does not set the count to 0", L, sub("if paid or not self._back:", "if not self._back:")),
     ("the count outlives those who waited", L, sub("if paid or not self._back:", "if paid:")),
     ("a client that left counts as a payment", L, sub(' and row["event"] != "owed"')),
     ("ticks count beside an unread token", L, sub("if self._back and unread == 0:", "if self._back:")),
-    ("let go after one tick", L, sub("CALM = (2, 16)", "CALM = (1, 16)")),
-    ("each let go as soon as the first, calm", L, sub("CALM = (2, 16)", "CALM = (2, 2)")),
-    ("each let go as soon as the first, strained", L, sub("STRAINED = (16, 32, 64)", "STRAINED = (16, 16, 16)")),
+    ("let go after one tick", L, sub("CALM_TICKS = (2, 16)", "CALM_TICKS = (1, 16)")),
+    ("each let go as soon as the first, calm", L, sub("CALM_TICKS = (2, 16)", "CALM_TICKS = (2, 2)")),
+    ("each let go as soon as the first, strained", L, sub("STRAINED_TICKS << self.extra", "STRAINED_TICKS")),
+    ("a pool narrower than the host is calm while its jobs run", L, sub("min(capacity - 1, pool)", "capacity - 1")),
+    ("the wait stops doubling", L, sub("STRAINED_TICKS << self.extra", "STRAINED_TICKS << min(self.extra, 2)")),
     (
         "a loan for a client that has left",
         L,

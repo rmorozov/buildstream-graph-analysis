@@ -676,7 +676,9 @@ def blast_answer(run: str, target: str) -> dict:
     # payload says `measured: false`, which is the honest answer, and
     # `bga blast` on the command line still measures by default.
     document = blast(run, target, project_dir=project, measure=False)
-    return schemas.stamp(next_steps.publish(document, next_steps.blast_steps(document, run, project)), schemas.BLAST)
+    return schemas.stamp(
+        next_steps.publish(document, next_steps.blast_steps(document, run, project or ".")), schemas.BLAST
+    )
 
 
 def has_timeline(run: str) -> bool:

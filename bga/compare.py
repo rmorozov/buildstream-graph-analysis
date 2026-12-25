@@ -15,7 +15,6 @@ import json
 import logging
 import os
 import statistics
-from collections import defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -611,24 +610,49 @@ def _common_rows(
     ]
 
 
-def _shortened(recorded: tuple, took: dict[str, int]) -> int:
-    """How much shorter the recorded run is with its tasks at `took`: same order, and each task as late after what it waited for.
+# The log's own resolution: a task later than this after all it waited for was held by something that no run records.
+_HELD_US = 1_000_000
 
-    What it waited for is its dependencies and a free builder; an order kept is one that a time cannot turn round (`UX-3601`)."""
+
+class _Builders:
+    """When each slot of one resource is free, in the recorded run and in the shortened one, taken in the recorded order."""
+
+    def __init__(self, slots: int, first_us: int):
+        self.ends, self.idle = ([first_us] * slots, [first_us] * slots), (0, 0)
+
+    def free(self, side: int) -> int:
+        return self.ends[side][0]
+
+    def idle_until(self, start_us: int) -> tuple[int, int]:
+        """The last time over `_HELD_US` that a slot stood free, up to `start_us`."""
+        return (self.free(0), start_us) if start_us - self.free(0) > _HELD_US else self.idle
+
+    def take(self, start_us: int, ends: tuple[int, int]) -> None:
+        self.idle = self.idle_until(start_us)
+        for side in (0, 1):
+            heapq.heapreplace(self.ends[side], ends[side])
+
+
+def _shortened(recorded: tuple, took: dict[str, int]) -> int:
+    """How much shorter the recorded run is with its tasks at `took`, in the recorded order (`UX-3601`).
+
+    A task moves with the dependency or the builder that it waited for. One that stood ready beside a free builder
+    waited for neither, so its start stays where the run put it: the saving is never read off a hold nobody recorded."""
     tasks, capacities = recorded
-    done, held, free = ({}, {}), (defaultdict(list), defaultdict(list)), [0, 0]
+    done, builders, first = ({}, {}), {}, min((task.start_us for task in tasks), default=0)
     for task in sorted(tasks, key=lambda t: (t.start_us, t.finish_us)):
-        key, uses = str(task.task_key), {r.value for r in task.resources or [task.primary_resource] if r} or {'PROCESS'}
-        for side in (0, 1):
-            free[side] = max((done[side].get(str(dep), 0) for dep in task.dependencies), default=0)
-            for name in uses:
-                if len(held[side][name]) >= capacities.get(name, 1):
-                    free[side] = max(free[side], heapq.heappop(held[side][name]))
-        start = free[1] + task.start_us - free[0]
+        names = {r.value for r in task.resources or [task.primary_resource] if r} or {'PROCESS'}
+        slots = [builders.setdefault(name, _Builders(capacities.get(name, 1), first)) for name in names]
+        ready = [max((done[side].get(str(dep), first) for dep in task.dependencies), default=first) for side in (0, 1)]
+        free = [max(ready[side], *(slot.free(side) for slot in slots)) for side in (0, 1)]
+        idle = [slot.idle_until(task.start_us) for slot in slots]
+        stood_ready = min(until for _, until in idle) - max(ready[0], *(since for since, _ in idle)) > _HELD_US
+        held = stood_ready or free[0] - task.start_us > _HELD_US
+        start = task.start_us if held else free[1] + task.start_us - free[0]
+        key = str(task.task_key)
         done[0][key], done[1][key] = task.finish_us, start + took.get(key, task.dur_us)
-        for side in (0, 1):
-            for name in uses:
-                heapq.heappush(held[side][name], done[side][key])
+        for slot in slots:
+            slot.take(task.start_us, (done[0][key], done[1][key]))
     return max(done[0].values(), default=0) - max(done[1].values(), default=0)
 
 

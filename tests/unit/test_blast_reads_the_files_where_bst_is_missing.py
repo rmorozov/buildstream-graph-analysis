@@ -36,11 +36,11 @@ def project(tmp_path):
     return root
 
 
-def _blast(root, *args, fmt="json"):
+def _blast(root, *args, fmt="json", code=0):
     env = {**os.environ, "PYTHONPATH": REPO, "PATH": "/nonexistent"}
     argv = [sys.executable, "-m", "bga.cli", "blast", *args, "--no-cost", "--format", fmt]
     done = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True)
-    return done if fmt == "text" or done.returncode else json.loads(done.stdout)
+    return done if fmt == "text" or done.returncode != code else json.loads(done.stdout)
 
 
 @pytest.mark.parametrize(
@@ -139,7 +139,7 @@ def test_a_target_limits_the_graph_and_a_wrong_one_is_refused(project):
 
 
 def test_a_name_that_is_nowhere_is_a_miss_not_a_zero(project):
-    answer = _blast(project, "nope.bst")
+    answer = _blast(project, "nope.bst", code=2)
     assert answer["blast_count"] == 0 and answer["miss"]
 
 
@@ -193,7 +193,8 @@ def test_a_default_target_behind_a_junction_keeps_what_the_junction_needs(projec
     sub.write_text(sub.read_text() + "config:\n  overrides:\n    b.bst: tool.bst\n")
     answer = _blast(project, "tool.bst")
     assert answer["project_targets"] == ["app.bst", "sub.bst"] and "tool.bst" in answer["blast_elements"]
-    assert _blast(project, "core.bst", "--target", "sub.bst:a.bst")["project_targets"] == ["sub.bst"]
+    outside = _blast(project, "core.bst", "--target", "sub.bst:a.bst", code=2)  # not in the graph of that target
+    assert outside["project_targets"] == ["sub.bst"]
 
 
 @pytest.mark.parametrize(
@@ -243,8 +244,9 @@ def test_a_target_pattern_is_read_as_buildstream_reads_it(project, pattern, read
     (project / "elements" / "deep").mkdir()
     (project / "elements" / "deep" / "leaf.bst").write_text("kind: stack\n")
     (project / "project.conf").write_text(FILES["project.conf"] + f"defaults:\n  targets:\n  - '{pattern}'\n")
-    assert _blast(project, "core.bst")["project_targets"] == read
-    assert _blast(project, "core.bst", "--target", pattern)["project_targets"] == read
+    code = 0 if "core.bst" in read else 2  # UX-2193: not in the graph the pattern reads
+    assert _blast(project, "core.bst", code=code)["project_targets"] == read
+    assert _blast(project, "core.bst", "--target", pattern, code=code)["project_targets"] == read
 
 
 def test_a_default_target_through_a_junction_that_stages_this_project_is_the_element(project):

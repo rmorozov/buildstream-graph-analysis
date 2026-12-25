@@ -1466,7 +1466,8 @@ itself reads is not judged, as with `bst` (`UX-3451`).
 | `-o, --output` | write to a file instead of stdout |
 
 **A question, not a gate**: `bga blast` exits 0 on an answer of zero the
-same as on an answer of two hundred. Gating belongs in `bga compare`,
+same as on an answer of two hundred, and `2` on a name it cannot find
+(`UX-2193`). Gating belongs in `bga compare`,
 where the refusal grammar already lives.
 
 The work it reports is the **sum of the blast elements' own durations**,
@@ -2486,7 +2487,10 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 - `2`: Data ingestion failure (e.g., malformed v9 artifacts), and
   `bga snapshot`'s own refusals — no project here, nothing to run, and
   (`UX-324`) a build command whose executable will not run, which is
-  declined before anything is written.
+  declined before anything is written; and `bga blast` or `bga whatif` asked
+  about a name that is not there (`UX-2193`). `whatif` returns it when any one
+  of several names is unknown, and still prints what it can answer; any other
+  refusal, such as an element with no measured duration, exits `0`.
 - `3`: Analysis failure (e.g., graph cycles detected).
 - `4`: **not "slower" alone.** `bga compare` returns it for any of three things, and a CI job that triages it as a duration regression will mis-read two of them:
   - `--fail-on-regression` and the build's total duration really did regress beyond the threshold (`UX-3`);

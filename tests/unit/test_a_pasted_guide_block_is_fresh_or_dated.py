@@ -120,7 +120,8 @@ def _fresh(command):
     done = subprocess.run(
         [sys.executable, "-m", "bga.cli"] + argv[1:], capture_output=True, text=True, cwd=str(REPO), timeout=180
     )
-    assert done.returncode == 0, (command, done.returncode, done.stderr)
+    refused = 2 if "nope.bst" in argv else 0  # UX-2193: the block that shows a name refused
+    assert done.returncode == refused, (command, done.returncode, done.stderr)
     return done.stdout.splitlines()
 
 

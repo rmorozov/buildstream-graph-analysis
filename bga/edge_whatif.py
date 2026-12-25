@@ -849,6 +849,16 @@ def _price_at_builders(document: dict, result, scheduler, dependencies) -> None:
         document["convention"] = CONVENTION_AT_BUILDERS
 
 
+#: UX-2193: the refusals that say a name asked about is not in the run, against those that say why one has no price.
+_UNRESOLVED = ("unknown_element", "unknown_edge")
+
+
+def unresolved(document: dict) -> bool:
+    """Whether any part of the question named what this run does not hold; the rest may still be answered."""
+    parts = (document, document.get("edges") or {}, document.get("split") or {})
+    return any(refusal["check"] in _UNRESOLVED for part in parts for refusal in part.get("refusals") or ())
+
+
 def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
     """A `whatif/v1` for `elements`, with its `edges` answer when edges are asked; edges alone are a question."""
     from .whatif import project as project_elements

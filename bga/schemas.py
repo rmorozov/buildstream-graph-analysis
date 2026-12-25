@@ -7463,6 +7463,7 @@ _COMPARE_HINTS = {
 
 _BLAST_HINTS = {
     **_BLAST_COUNTS,
+    "by_element_kind": {"additionalProperties": {QUANTITY: "count"}},
     "measured_elements": {
         QUANTITY: "count",
         "description": "How many of the affected elements have a recorded "

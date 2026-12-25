@@ -154,7 +154,7 @@ def _why_nothing(project: ProjectGraph, target: str, url: bool, named: set) -> s
     if path.split(os.sep)[0] == "..":
         return f"{target} is outside the project, and no source here stages it."
     if not blast_mod._exists_inside(project.root, path):
-        return f"{target} was not found: no file, element or source here has that name. Check the spelling."
+        return f"{target} {blast_mod.NOT_FOUND}"
     return f"No element file reads {path} and no source stages it, so a change to it re-keys no element here."
 
 

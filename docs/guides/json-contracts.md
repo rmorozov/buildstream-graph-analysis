@@ -690,8 +690,9 @@ forecast. Where slots set the wall, the path is no bound: the
 same selection is replayed at the run's own builders beside it
 (`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an
-empty one is **refused by name** rather than projected, and a refusal
-still exits 0: it is the answer, not a failure.
+empty one is **refused by name** rather than projected. The first exits
+`2`, so a script does not read a typo as an answer (`UX-2193`); the other
+two exit 0.
 
 The page has the same thing with checkboxes. A prefix of the published
 plan is read straight from `optimization_horizon` unless builder
@@ -726,7 +727,8 @@ equal here because one element cannot disagree with itself; the two
 figures separate as soon as two selected elements share a chain.
 
 A refusal is a populated answer rather than an error, and the command
-still exits 0 — which is why a consumer reads `refusals` before
+exits 0 unless a name is not in the run, which exits `2` with the same
+document (`UX-2193`) — which is why a consumer reads `refusals` before
 `projected` rather than after, and why `projected` being `null` is a
 statement rather than a missing field.
 

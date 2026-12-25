@@ -109,11 +109,11 @@ def _ask(run, *args, code=0):
         cwd=os.getcwd(),
     )
     assert out.returncode == code, out.stderr
-    return out.stdout if code == 0 else out.stderr
+    return out.stdout or out.stderr
 
 
-def _split(run, *args, element="waist.bst"):
-    return json.loads(_ask(run, "--split", element, *args, "-f", "json"))["split"]
+def _split(run, *args, element="waist.bst", code=0):
+    return json.loads(_ask(run, "--split", element, *args, "-f", "json", code=code))["split"]
 
 
 def _seconds(block, *keys):
@@ -347,7 +347,7 @@ def test_an_interfaces_own_run_time_dependency_holds_its_consumers(tmp_path):
     ids=["unknown", "not-built", "no-plane-2", "refused", "no-opens", "no-classes"],
 )
 def test_a_split_that_cannot_be_priced_says_why(tmp_path, made, element, check, said):
-    split = _split(_run(tmp_path, **made), element=element)
+    split = _split(_run(tmp_path, **made), element=element, code=2 if check == "unknown_element" else 0)
     assert [refusal["check"] for refusal in split["refusals"]] == [check]
     assert said in split["refusals"][0]["sentence"] and split["projected"] is None
 

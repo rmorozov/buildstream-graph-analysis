@@ -725,6 +725,18 @@ def _with_project_readers(direct: set, path: Optional[str], others: set, graph, 
     return direct | more, None, " ".join(said) or None
 
 
+#: The end of a miss that names nothing at all; `unresolved` reads it.
+NOT_FOUND = "was not found: no file, element or source here has that name. Check the spelling."
+
+
+def unresolved(answer: dict) -> bool:
+    """UX-2193: the target is an element the graph does not hold, or a name nothing has; a reach of 0 is an answer."""
+    if not answer["miss"] or answer["element_exists"] or answer["junction"] or answer["resolved_as"] == "url":
+        return False
+    named = answer["resolved_as"] == "element" or answer["target"].endswith(".bst")
+    return named or answer["miss"].endswith(NOT_FOUND)
+
+
 def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[str], Optional[str], Optional[str]]:
     """UX-2845: what the project's own files say of a target no source stages: `(elements, why none, options read)`.
 
@@ -753,7 +765,7 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
     if not _exists_inside(project_dir, path):
         return (
             set(),
-            f"{target} was not found: no file, element or source here has that name. Check the spelling.",
+            f"{target} {NOT_FOUND}",
             None,
         )
     if not sure:

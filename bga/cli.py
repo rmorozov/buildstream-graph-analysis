@@ -2266,11 +2266,12 @@ def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_repo
 
 
 def cmd_whatif(args: argparse.Namespace) -> int:
-    """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
+    """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357).
 
+    Exits 2 where a name asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
     `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
-    from bga.edge_whatif import answer, native_report_beside, render
+    from bga.edge_whatif import answer, native_report_beside, render, unresolved
 
     try:
         run_dir = resolve_run_alias(args.run)
@@ -2307,7 +2308,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
             handle.write(output + "\n")
     else:
         print(output)
-    return 0
+    return 2 if unresolved(document) else 0
 
 
 def _churn_run(args: argparse.Namespace, project: str) -> Optional[str]:
@@ -2509,8 +2510,8 @@ def cmd_blast(args: argparse.Namespace) -> int:
     """Execute `bga blast TARGET` (UX-172) - what rebuilds if I touch this.
 
     A question rather than a gate, so it exits 0 on an answer of zero
-    just as it does on an answer of two hundred. The refusal grammar
-    lives in `compare`, where a gate belongs.
+    just as it does on an answer of two hundred, and 2 on a target it
+    cannot find (UX-2193): a script must not read a typo as zero.
     """
     from bga.blast import blast, blast_from_project, format_blast_json, format_blast_text
     from bga.run_store import list_runs, project_root
@@ -2576,6 +2577,8 @@ def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
 
 
 def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
+    from bga.blast import unresolved
+
     if args.format == 'json':
         output = format_blast_json(answer)
     else:
@@ -2589,7 +2592,7 @@ def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None)
             handle.write(output + "\n")
     else:
         print(output)
-    return 0
+    return 2 if unresolved(answer) else 0
 
 
 def cmd_cache_trend(args: argparse.Namespace) -> int:

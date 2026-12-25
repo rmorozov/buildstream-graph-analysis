@@ -303,6 +303,7 @@ muts = [
     ),
     ("ticks with the host unread do not count", L, sub("self._unpaid += 1", "self._unpaid += busy_cores is not None")),
     ("a strained host waits as a calm one", L, sub("STRAINED_TICKS = 16 ", "STRAINED_TICKS = 2 ")),
+    ("a link to recc is not followed", K, sub("realpath(recc, real) ? real : recc", "recc")),
     ("one core is never calm", L, sub("max(1, min(capacity - 1, pool))", "min(capacity - 1, pool)")),
     ("a payment does not set the count to 0", L, sub("if paid or not self._back:", "if not self._back:")),
     ("the count outlives those who waited", L, sub("if paid or not self._back:", "if paid:")),

@@ -2134,9 +2134,8 @@ static int recc_has(const char *recc, const char *name)
     if (env)
         return *env != 0;
     int on = 0;
-    ssize_t n = readlink(recc, real, sizeof real - 1); /* an install's `bin/recc` reads `etc/recc` beside it */
-    real[n > 0 ? n : 0] = 0;
-    const char *at = *real == '/' ? real : recc, *slash = strrchr(at, '/');
+    const char *at = realpath(recc, real) ? real : recc; /* an install's `bin/recc` reads `etc/recc` beside it */
+    const char *slash = strrchr(at, '/');
     if (slash && snprintf(path, sizeof path, "%.*s/../etc/recc/recc.conf", (int)(slash - at), at) < (int)sizeof path)
         on = recc_conf(path, name, on);
     if (home && *home && snprintf(path, sizeof path, "%s/.recc/recc.conf", home) < (int)sizeof path)

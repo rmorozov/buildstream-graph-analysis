@@ -61,6 +61,7 @@ a busy or unread host forbids | 11 failed, 167 passed in 12.70s | test_a_change_
 memory that binds forbids | 11 failed, 167 passed in 11.59s | test_each_client_let_go_takes_longer_and_never_for_ever, test_the_count_is_of_ticks_with_no_loan_paid
 ticks with the host unread do not count | 7 failed, 171 passed in 11.93s | test_a_change_of_the_hosts_state_never_restarts_the_count, test_each_client_let_go_takes_longer_and_never_for_ever, test_the_count_is_of_ticks_with_no_loan_paid
 a strained host waits as a calm one | 17 failed, 161 passed in 11.20s | test_a_change_of_the_hosts_state_never_restarts_the_count, test_each_client_let_go_takes_longer_and_never_for_ever, test_the_count_is_of_ticks_with_no_loan_paid
+a link to recc is not followed | 3 failed, 178 passed in 34.86s | test_a_link_to_recc_reads_the_conf_of_the_install_it_ends_in
 one core is never calm | 1 failed, 177 passed in 12.26s | test_each_client_let_go_takes_longer_and_never_for_ever
 a payment does not set the count to 0 | 11 failed, 167 passed in 12.46s | test_each_client_let_go_takes_longer_and_never_for_ever, test_the_count_is_of_ticks_with_no_loan_paid
 the count outlives those who waited | 1 failed, 177 passed in 11.72s | test_the_count_is_of_ticks_with_no_loan_paid

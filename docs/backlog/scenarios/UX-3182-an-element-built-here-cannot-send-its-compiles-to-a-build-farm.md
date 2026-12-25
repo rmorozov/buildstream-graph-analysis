@@ -287,12 +287,12 @@ tree with no flag, and one with the flag and only an action cache, against main 
 bst's environment, 42 lines of the sandbox's environment, `PATH` and shared directory, 373 key paths of the report, kinds and keys of the ledger's
 rows, 29 objects hashed and most threads. The one difference is the line that says the flag does nothing.
 
-Mutations: 80, each on a copy, 80 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
+Mutations: 81, each on a copy, 81 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
 
 ```text
 nothing forgiven 13; a busy or unread host forbids 11; memory forbids 11; unread ticks do not count 7; a strained host waits as a calm one 17
 the wait stops doubling 5, doubles for ever on an idle host 1; a narrow pool's own jobs read as calm 1; a payment does not set the count to 0 11
-one core is never calm 1; a client that left counts as a payment 1; ticks count beside an unread token 1; a loan for a client that left 1, for a refused row 1
+one core is never calm 1; a link to recc not followed (Codex) 3; a client that left counts as a payment 1; ticks count beside an unread token 1; a loan for a client that left 1, for a refused row 1
 gone: collected from a survivor 5, beside loans out 2, never 7; left out of the books 41, out of the surplus 11; a client that left waits on 16
 the consent FIFO in the sandbox's directory 1; its name left to bst 1; bst's record not wrapped 3; a cached failure raises as read 9; a refused token stays lent 1
 ```

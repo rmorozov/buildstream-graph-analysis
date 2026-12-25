@@ -967,6 +967,19 @@ def test_the_installs_own_recc_conf_is_read_first_and_the_last_file_wins(rig, in
     assert bool(r.rows("lent")) is lends
 
 
+@pytest.mark.parametrize("to", ["../real/bin/recc", "{tmp}/real/bin/recc", "../step/bin/recc"])
+def test_a_link_to_recc_reads_the_conf_of_the_install_it_ends_in(rig, to):
+    r = rig()
+    for where in ("real/bin", "real/etc/recc"):
+        (r.tmp / where).mkdir(parents=True)
+    (r.tmp / "step").symlink_to("real")
+    (r.tmp / "real" / "etc" / "recc" / "recc.conf").write_text("cache_only=1\n")
+    (r.tmp / "bin" / "recc").rename(r.tmp / "real" / "bin" / "recc")
+    (r.tmp / "bin" / "recc").symlink_to(to.format(tmp=r.tmp))
+    assert r.start(FARM_S="0.05").wait(30) == 0
+    assert not r.rows("lent")
+
+
 @pytest.mark.parametrize(
     ("argv", "lends"),
     [(["cc", "-c", "x.c"], True), (["cc", "x.o", "-o", "x"], False), (["cc", "--version"], False),

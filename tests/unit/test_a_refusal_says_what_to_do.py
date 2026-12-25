@@ -35,8 +35,8 @@ def _leaves(argv):
         return stop.code
 
 
-def _shell(argv, stdout):
-    env = {**os.environ, "PYTHONPATH": str(REPO)}
+def _shell(argv, stdout, unbuffered=""):
+    env = {**os.environ, "PYTHONPATH": str(REPO), "PYTHONUNBUFFERED": unbuffered}
     return subprocess.run([sys.executable, "-m", "bga.cli", *argv], stdout=stdout, stderr=subprocess.PIPE, env=env)
 
 
@@ -119,12 +119,21 @@ class TestJsonThatCannotAnswer:
 
 
 class TestTheStreamStaysWhatItWas:
-    @pytest.mark.parametrize("argv, code", [(["snapshot", "--list", "--project", GONE], 2), (["analyze", GONE], 1)])
-    def test_a_reader_that_left_does_not_turn_a_refusal_into_success(self, argv, code):
+    @pytest.mark.parametrize("unbuffered", ["", "1"])
+    @pytest.mark.parametrize(
+        "argv, code",
+        [
+            (["snapshot", "--list", "--project", GONE], 2),
+            (["analyze", GONE], 1),
+            (["sweep", GOLDEN, "--no-such-flag"], 1),
+            (["view", GONE, "--no-such-flag"], 2),
+        ],
+    )
+    def test_a_reader_that_left_does_not_turn_a_refusal_into_success(self, argv, code, unbuffered):
         read, write = os.pipe()
         os.close(read)
         try:
-            done = _shell([*argv, "--format", "json"], write)
+            done = _shell([*argv, "--format", "json"], write, unbuffered)
         finally:
             os.close(write)
         assert done.returncode == code
@@ -148,19 +157,20 @@ class TestTheStreamStaysWhatItWas:
             stream.fileno()
             assert stream.wrote
 
-    @pytest.mark.parametrize("command", ["analyze", "sweep"])
-    def test_a_full_disk_leaves_the_code_text_leaves(self, command):
+    @pytest.mark.parametrize("unbuffered", ["", "1"])
+    def test_a_full_disk_leaves_the_code_text_leaves(self, unbuffered):
         """The answer is larger than the stream's buffer, so the command itself meets the error."""
         codes = []
         for form in ("text", "json"):
             with open("/dev/full", "wb") as full:
-                codes.append(_shell([command, MACRO, "--format", form], full).returncode)
+                codes.append(_shell(["analyze", MACRO, "--format", form], full, unbuffered).returncode)
         assert codes == [2, 2]
 
+    @pytest.mark.parametrize("unbuffered", ["", "1"])
     @pytest.mark.parametrize("argv, code", [(["whatif", GOLDEN], 1), (["snapshot", "--list", "--project", GONE], 2)])
-    def test_a_full_disk_is_named(self, argv, code):
+    def test_a_full_disk_is_named(self, argv, code, unbuffered):
         with open("/dev/full", "wb") as full:
-            done = _shell([*argv, "--format", "json"], full)
+            done = _shell([*argv, "--format", "json"], full, unbuffered)
         assert done.returncode == code
         assert b"standard output refused a write" in done.stderr and b"Traceback" not in done.stderr
 

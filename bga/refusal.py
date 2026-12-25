@@ -104,9 +104,11 @@ def _print(code, out, said: list) -> None:
     # A reader that left ends an answer with exit 0; a refusal keeps its own code.
     refused = "general_error" if _USAGE.search(why) else CODES.get(number, "error")
     out.keep_quiet()
-    with contextlib.suppress(BrokenPipeError):
+    try:
         print(json.dumps(document(refused, _reason(why), number), indent=2))
         out.flush()
+    except BrokenPipeError as error:
+        out.refused = error
 
 
 def run(argv: list, command, closed) -> int:
@@ -125,6 +127,8 @@ def run(argv: list, command, closed) -> int:
         except SystemExit as stop:
             if stop.code and not out.wrote:
                 _print(stop.code, out, said)
+                if out.refused is not None:
+                    closed()  # else the interpreter's own flush at exit meets the error again
             raise
         except OSError as error:
             if error is not out.met or isinstance(error, BrokenPipeError):

@@ -52,3 +52,6 @@ shortened flags 3, `-oFILE` 1.
 **Deviation:** `bga view` read any JSON on a capture's stdout as its report, so a refusal reached the page as an empty one; `_capture` raises on it now. A
 usage error is `general_error` whichever code it leaves with, because the tools exit 2 where the commands exit 1. A signal prints no document.
 `refusal/v1` is outside the page's census of units (`CODES_ONLY`): its one number is a code. The selector's max goes 297 to 298 for the new guard.
+
+**Codex and CI on PR 550**: with Python's default buffering, a refusal to a reader that had left exited 0. The container sets `PYTHONUNBUFFERED=1`, so
+the check had passed here. The failed write is remembered now, and the cells run both ways, usage errors included (4 failed with the old code).

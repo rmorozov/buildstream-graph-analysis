@@ -21,9 +21,27 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Changed for the user:** with `--jobserver` and the gate, these makes run fewer jobs than before. A make whose pool is gone runs one job and says so.
 - **`bga doctor --jobserver`** drops its three warnings about a write to make's flags: the gate holds such a make, and `off:ELEMENT`, their advice, would take it out of the pool.
-- **Advisor**, asked for by Ruslan: merge, no must-fix. 18 plain commands of its own stayed at 4, `env -i` aside. Taken: `UX-3921` fixed here, which Codex asked for too, `UX-3922` to close without more grammar. Open: a capture of a real project.
+- **Advisor**, asked for by Ruslan: merge, no must-fix. 18 plain commands of its own stayed at 4, `env -i` aside. Taken: `UX-3921` fixed here, which Codex asked for too, `UX-3922` to close without more grammar. The capture of a real project it asked for is below.
 - **Not held:** a bare `-j`, by the owner's word; a make no gate loads in; `UX-3922`.
-- **Not measured**: a capture of a project larger than CI's own.
+- **A real project**: freedesktop-sdk, below: no harm seen. No make there needs the fix, so it shows no gain.
+
+## freedesktop-sdk
+
+`real-project-capture.yml`, `fdsdk_ref=a5eb956a78f2a8f9e48d4c888f38e5456b2f5c8d`, `components/libxml2.bst`, `jobserver=auto`, 4 vCPU. Main is `e9256cf33`, the branch is `4f3c703ef`. Read from
+`native-report.json` and its ledger on the runs' `captures/fdsdk/` refs:
+
+```text
+run           code     gate   exit   processes   escapes   leaks   alone rows   git-minimal / python3   first to the tokens
+51929245489   main     off    0      129,610     2         0       -            539 s / 376 s           python3
+51929247306   main     on     0      129,610     1         0       -            537 s / 385 s           python3
+51986208117   branch   on     0      129,610     0         0       0            277 s / 481 s           git-minimal
+51992599427   branch   on     0      129,610     0         0       0            421 s / 302 s           python3
+```
+
+- Main's escapes are "sandbox over the ceiling", 5 slots over 4 for an instant, no CPU priced. That two runs without one are the branch's doing is not shown.
+- `git-minimal` and `python3` start in the same second, and the one that takes the pool's three tokens first keeps them for as long as both build. It went both ways on one code,
+  so it is chance; the pool stayed at 3 tokens and a slot for each build.
+- The walls are not compared: main ran on an EPYC 9V74, the branch on a 9V45.
 
 ## Breaker Lows
 

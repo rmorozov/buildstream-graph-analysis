@@ -226,4 +226,4 @@ Then 110 random commands on 4.3 and 4.4.1, gated against no capture: none past 4
 and stop the same on main with no gate.
 
 **Deviation:** `at the ceiling the dropped -j named` holds under `ceiling`; under `adaptive`, the default, idle tokens are lent past it, as to every relay.
-**Not run:** a capture of a real BuildStream project; CI's own `bst` jobs run the gate.
+**A real project:** two freedesktop-sdk captures, 129,610 processes each: exit 0, no escape, no `alone` row, no leak. No make there needs the fix ([round 330](../../audits/round-330.md)).

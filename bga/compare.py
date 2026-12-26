@@ -101,7 +101,7 @@ VERDICT_SENTENCES = {
 }
 
 #: UX-3777: the presences of an element only one run built. One its graph still holds was not built; it did not leave.
-BASELINE_ONLY = ('disappeared', 'not_built_in_candidate')
+BASELINE_ONLY = ('disappeared', _reused.UNNEEDED)
 CANDIDATE_ONLY = ('appeared', 'not_built_in_baseline')
 
 # How many element names each side of a different-work line names.
@@ -348,6 +348,8 @@ class ComparisonResult:
     shift_discount: Optional[dict] = None
     # `UX-3621`: the elements one run took stored output for, and the total read without that; None where neither did.
     reused: Optional[dict] = None
+    # `UX-3622`: the elements only one run timed, and took stored output for; None where there are none.
+    reused_alone: Optional[dict] = None
     # `UX-3416`: both runs built the same elements and every cache key held; read by the `Next:` steps, not published.
     nothing_rekeyed: bool = False
     # `UX-1400`: declared edges removed, added and retyped between the two graphs; None without both graphs.
@@ -429,6 +431,8 @@ class ComparisonResult:
         }
         if self.reused:
             document['reused'] = self.reused
+        if self.reused_alone:
+            document['reused_alone'] = self.reused_alone
         if self.baseline_band_skipped_for_reuse:
             document['baseline_band_skipped_for_reuse'] = self.baseline_band_skipped_for_reuse
         # `UX-610`: the chain behind the *verdict*, at the top level
@@ -825,7 +829,12 @@ def reuse_hides_line(comparison, threshold_pct: Optional[float] = None, against_
 def reused_line(comparison) -> Optional[str]:
     """`UX-3621`: the elements that one run took stored output for, for every surface that prints a total."""
     measured = (side.get('total_duration_us') for side in (comparison.baseline_metrics, comparison.candidate_metrics))
-    return _reused.line(getattr(comparison, 'reused', None), tuple(measured))
+    said = _reused.line(getattr(comparison, 'reused', None), tuple(measured)), reused_alone_line(comparison)
+    return '; '.join(filter(None, said)) or None
+
+
+def reused_alone_line(comparison) -> Optional[str]:
+    return _reused.alone_line(getattr(comparison, 'reused_alone', None))
 
 
 def _one_side_built(counts: dict) -> int:
@@ -1975,6 +1984,7 @@ def _compare_results(
         element_deltas=element_deltas,
         shift_discount=shift_discount,
         reused=reused,
+        reused_alone=_reused.alone(baseline_result, candidate_result, before, after, not_both),
         nothing_rekeyed=_nothing_rekeyed(baseline_elements, candidate_elements),
         edge_diff=_edge_diff(baseline_dependencies, candidate_dependencies),
         edge_diff_unread=(

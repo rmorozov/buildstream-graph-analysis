@@ -57,6 +57,7 @@ from .compare import (
     judged_totals,
     regression_gate_failed,
     reuse_hides_line,
+    reused_alone_line,
 )
 from .exceptions import (
     EXIT_BAND_UNAVAILABLE,
@@ -2115,7 +2116,27 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             )
             return EXIT_CODE_EFFICIENCY_REGRESSION
 
-    return _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
+    code = _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
+    return code or _say_what_passed(args, comparison)
+
+
+def _say_what_passed(args: argparse.Namespace, comparison) -> int:
+    """UX-3622: the requested gates that ran, beside the elements whose build time none of them judged. All of them passed."""
+    drop, floor = (
+        getattr(args, 'fail_on_efficiency_regression', False),
+        getattr(args, 'min_efficiency', None) is not None,
+    )
+    applied = int(drop) + int(floor) - len(efficiency_signal_status(comparison, drop, floor)['gates_not_applied'])
+    ran = {
+        "marginal efficiency": getattr(args, 'fail_on_inefficient_additions', False)
+        and getattr(comparison, 'marginal_efficiency', None) is not None,
+        "whole-build efficiency": applied,
+        "regression": getattr(args, 'fail_on_regression', False),
+    }
+    passed = [gate for gate, did in ran.items() if did]
+    if passed and (unjudged := reused_alone_line(comparison)):
+        print(f"{plural(len(passed), 'gate')} passed ({', '.join(passed)}), but {unjudged}.", file=sys.stderr)
+    return 0
 
 
 def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
@@ -2136,7 +2157,7 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
             f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "
-            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison))))}).",
+            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison), reused_alone_line(comparison))))}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION

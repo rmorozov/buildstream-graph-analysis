@@ -2115,6 +2115,8 @@ _COMPARE_OPTIONAL = {
     "shift_discount": "object",
     # `UX-3621`: the elements one run took stored output for; absent where neither did.
     "reused": "object",
+    # `UX-3622`: the elements only one run timed, and took stored output for; absent where there are none.
+    "reused_alone": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
     # `UX-3621`: baseline runs left out of the band, elements of which took stored output; absent where none was.
@@ -7183,6 +7185,24 @@ _COMPARE_HINTS = {
             "read_delta_share": {
                 QUANTITY: "share",
                 "description": "That difference over the baseline's total that the verdict cites.",
+            },
+        },
+    },
+    "reused_alone": {
+        "description": "Elements that only one run timed and that it took stored output for, whole or in part. What building them "
+        "takes was not measured, so it is in no total and no gate judges it. One that the "
+        "candidate's graph still has and that it did not need to build is left out. Absent where there are none.",
+        "properties": {
+            "elements": {
+                "description": "Each such element none of whose commands ran, and the run that has it: `candidate` or `baseline`."
+            },
+            "partly": {
+                "description": "Those that ran a part of their commands, and the run that has them. Absent where there are none."
+            },
+            "baseline_us": {QUANTITY: "duration_us", "description": "The summed time of those that the baseline has."},
+            "candidate_us": {
+                QUANTITY: "duration_us",
+                "description": "The summed time of those that the candidate has.",
             },
         },
     },

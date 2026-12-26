@@ -119,8 +119,21 @@ function reuseRange(comparison) {
   return said.length ? `No direction is named: with the reused elements built, ${said.join(" and ")}.` : null;
 }
 
+/** `UX-3622`: the elements only one run timed, from stored output: no total has what building them takes. */
+function reusedAlone({ elements, partly } = {}) {
+  const uids = Object.keys({ ...elements, ...partly });
+  if (!uids.length) return null;
+  const more = uids.length > 3 ? ` and ${uids.length - 3} more` : "";
+  return `Not in either total: what building ${uids.slice(0, 3).join(", ")}${more} takes. Only one run timed `
+    + `${uids.length === 1 ? "it" : "them"}, from stored output.`;
+}
+
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
 export function compareLead(comparison) {
+  return [leadOf(comparison), reusedAlone(comparison?.reused_alone)].filter(Boolean).join(" ") || null;
+}
+
+function leadOf(comparison) {
   if (comparison?.verdict_kind === "different_work") return reuseRange(comparison);
   const delta = compareDelta(comparison);
   const aside = Object.keys(comparison?.reused?.elements ?? {}).length;

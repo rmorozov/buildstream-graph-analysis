@@ -12,6 +12,7 @@ from .units import US_PER_S
 NAMED = 3
 PRESENCE = 'reused'
 PARTLY = 0.9
+UNNEEDED = 'not_built_in_candidate'
 UNREAD_LOGS = "one run could take stored output, and not every build log that would name those elements was read"
 
 
@@ -152,6 +153,44 @@ def block(aside: dict[str, str], saved: dict, before: dict, after: dict) -> Opti
         'baseline_saved_us': round(sum(old for old, _ in saved.values())),
         'candidate_saved_us': round(sum(new for _, new in saved.values())),
     }
+
+
+def alone(baseline, candidate, before: dict, after: dict, not_both: dict[str, str]) -> Optional[dict]:
+    """`UX-3622`: the elements only one run timed and took stored output for. What building them takes was measured in neither.
+    One that the candidate's graph still has, and that it did not need to build, is left out: it is no part of what is judged."""
+    elements, partly, us = {}, {}, {}
+    for side, result, own, other in (('baseline', baseline, before, after), ('candidate', candidate, after, before)):
+        found = {
+            uid: row
+            for uid, row in _of(result).items()
+            if own.get(uid) is not None and other.get(uid) is None and not_both.get(uid) != UNNEEDED
+        }
+        for uid in sorted(found):
+            (partly if found[uid]['ran'] else elements)[uid] = side
+        us[f'{side}_us'] = sum(own[uid] for uid in found)
+    if not elements and not partly:
+        return None
+    return {'elements': elements, **({'partly': partly} if partly else {}), **us}
+
+
+def alone_line(found: Optional[dict]) -> Optional[str]:
+    """Those elements, for every surface that prints a total or calls a gate passed."""
+    said = []
+    for side, other in (('candidate', 'baseline'), ('baseline', 'candidate')):
+        for name, what, part in (('elements', "", ""), ('partly', "some commands of ", "that part of ")):
+            uids = [uid for uid, taken in ((found or {}).get(name) or {}).items() if taken == side]
+            if uids:
+                said.append(
+                    f"the {side} took stored output for {what}{plural(len(uids), 'element')} that the {other} did not build, "
+                    f"so {part}{'its' if len(uids) == 1 else 'their'} build time is in no total: {named_some(uids, NAMED)}"
+                )
+    return '; '.join(said) or None
+
+
+def alone_unjudged(found: Optional[dict]) -> str:
+    """What a gate that passed did not judge, in one clause."""
+    uids = [*((found or {}).get('elements') or {}), *((found or {}).get('partly') or {})]
+    return f"not judged: the build time of {named_some(uids, NAMED)}, taken from stored output" if uids else ""
 
 
 def ends(

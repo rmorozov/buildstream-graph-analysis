@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from bga import bundle, run_store
+from bga import bundle, run_store, scratch
 from bga.cli import main
 from tests.capture_cells import Cell
 from tools import bga_snapshot, bst_show_beside, capture_folder, process_tree
@@ -27,7 +27,6 @@ ENDS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
 MAKER = """
 import sys, threading, time
 from bga import scratch
-scratch.guard()
 one = scratch.make("one-")
 other = threading.Thread(target=lambda: (scratch.make("two-"), time.sleep(60)), daemon=True)
 other.start()
@@ -54,7 +53,7 @@ scratch.make("one-")
 FROM_A_THREAD = """
 import os, sys, threading, time
 from bga import scratch
-scratch.guard()
+scratch.make("zero-")
 real = os.mkdir
 def mkdir(*args):
     os.kill(os.getpid(), int(sys.argv[1]))
@@ -148,6 +147,23 @@ def test_pid_1_of_a_container_ends_too(tmp_path):
         ["unshare", "-pf", sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=20
     )
     assert (done.returncode, done.stdout, os.listdir(tmp_path)) == (128 + signal.SIGTERM, b"", [])
+
+
+def test_the_handlers_stand_while_a_directory_does():
+    """A program that calls `bga` keeps none, and one of its own is left alone."""
+    before = [signal.getsignal(sig) for sig in scratch._ENDS]
+    with scratch.directory("one-") as one:
+        with scratch.directory("two-"):
+            pass
+        assert os.path.isdir(one) and [signal.getsignal(sig) for sig in scratch._ENDS] == [scratch._end] * 2
+    assert before == [signal.SIG_DFL] * 2 == [signal.getsignal(sig) for sig in scratch._ENDS]
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with scratch.directory("one-"):
+            assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
 def test_a_fork_removes_nothing_of_its_parents(tmp_path):

@@ -1951,8 +1951,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         cls = type(self)
         with cls.trace_lock:
             if cls.trace_path is None:
-                if cls.trace_scratch is None:
-                    cls.trace_scratch = scratch_dirs.make("bga-serve-")
                 cls.trace_path = trace_file(cls.trace_run, os.path.join(cls.trace_scratch, TRACE_NAME)) or ""
         if not cls.trace_path:
             return self._refuse(
@@ -2197,7 +2195,7 @@ def serve(
             "sibling_documents": {},
             "sibling_lock": threading.Lock(),
             "trace_run": os.path.abspath(run) if offered else None,
-            "trace_scratch": None,
+            "trace_scratch": scratch_dirs.make("bga-serve-"),  # here, for a thread of the server's sets no handler
             "trace_path": None,
             "trace_lock": threading.Lock(),
             "trace_served": 0,
@@ -2333,7 +2331,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(written))
         return 0
 
-    scratch_dirs.guard()  # the server's threads make a directory too
     try:
         httpd, url = serve(run, port=args.port, baseline=baseline, reanalyse=args.reanalyse)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:

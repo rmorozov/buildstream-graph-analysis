@@ -1,7 +1,8 @@
 """UX-3774: the directories a command deletes at its end, listed from the instant each exists.
 
-SIGTERM and SIGHUP end a process with no `finally` and no `atexit`. From the first `make` on, each of them that was at its
-default action removes what is listed, then ends the process as that signal does. Another owner's handler stands."""
+SIGTERM and SIGHUP end a process with no `finally` and no `atexit`. While anything is listed, each of them that was at its
+default action removes it, then ends the process as that signal does. Another owner's handler stands, and a thread that
+is not the main one cannot set one: the main thread makes a directory before it starts any that does."""
 
 import atexit
 import contextlib
@@ -19,18 +20,18 @@ _making = threading.Lock()  # held by a thread that is not the main one: a handl
 _made: dict = {}  # each path, and the process that made it: a fork owns none of them
 
 
-def guard() -> None:
-    """Called by the main thread before any other makes a directory; `make` calls it too."""
+def _change(old, new) -> None:
+    """`new` for each signal whose handler is `old`; only the main thread may."""
     if threading.current_thread() is threading.main_thread():
         for sig in _ENDS:
-            if signal.getsignal(sig) is signal.SIG_DFL:
-                signal.signal(sig, _end)
+            if signal.getsignal(sig) == old:
+                signal.signal(sig, new)
 
 
 def make(prefix: str, parent: Optional[str] = None) -> str:
     """A new directory, gone at exit, at `remove`, and at a signal that ends the process."""
     path = os.path.join(parent or tempfile.gettempdir(), prefix + uuid.uuid4().hex)
-    guard()
+    _change(signal.SIG_DFL, _end)
     with contextlib.nullcontext() if threading.current_thread() is threading.main_thread() else _making:
         _made[path] = os.getpid()  # first: another thread's signal runs the handler between any two lines
         os.mkdir(path, 0o700)
@@ -40,6 +41,8 @@ def make(prefix: str, parent: Optional[str] = None) -> str:
 def remove(path: str) -> None:
     shutil.rmtree(path, ignore_errors=True)
     _made.pop(path, None)
+    if not _made:
+        _change(_end, signal.SIG_DFL)
 
 
 @contextlib.contextmanager

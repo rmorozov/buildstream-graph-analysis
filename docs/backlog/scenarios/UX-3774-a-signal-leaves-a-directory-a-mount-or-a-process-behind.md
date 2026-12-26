@@ -27,8 +27,8 @@ track: judgement: one cause, so one design first; a case that turns out to have 
 
 ## Decision
 
-`Route:` (a) *A reader's scratch* (`UX-3740`): `bga/scratch.py` makes every directory that `bga` deletes at its end, and lists its name before it exists. From the first one, SIGTERM and SIGHUP at
-their default action have a handler that blocks all three signals, removes the list, gives the default back and sends the signal again, so the status is the signal's; pid 1, which no such signal ends, exits with 128 + its number. `serve` installs it before its threads. Under a capture's owner the
+`Route:` (a) *A reader's scratch* (`UX-3740`): `bga/scratch.py` makes every directory that `bga` deletes at its end, and lists its name before it exists. While one is listed, SIGTERM and SIGHUP at
+their default action have a handler that blocks all three signals, removes the list, gives the default back and sends the signal again, so the status is the signal's; pid 1, which no such signal ends, exits with 128 + its number. The handlers go with the last directory. `serve` makes its own before its threads, which can set none. Under a capture's owner the
 handler is the owner's, which raises, and `finally` removes.
 (b) *A snapshot's directory*: `take_snapshot` removes the one it made if anything raises before the build began.
 (c) *The extraction's directory*: made inside the `try` that removes it, its name carrying a hash of the run directory's; whoever holds that directory's lock removes one that a `kill -9` left. An interrupted analysis says where the earlier report is.
@@ -65,6 +65,7 @@ The breaker's on the fixes, the same day, no High:
 - **Medium, measured, on main too.** A second load of a bundle that is there wrote each file again: a Ctrl-C while it did left `plane2.log.gz` at 0 of 157,286,400 bytes, and the next load refused the capture as another one. It writes nothing now.
 - **Low, measured.** A second Ctrl-C taken by a thread of `bga view`'s server still cut the removal. The signals are ignored in the whole process while it runs, and held in the main thread while
   that is set (the last pass: 9 of 210 exits under a SIGINT each 0.3 ms left it).
+- **CI, measured.** The handler outlived the command that set it, in a program that calls `bga` in its own process: two tests met it, and a SIGTERM ended the worker. It goes with the last directory now.
 - **Low, measured.** A load ended by `kill -9` left a `.loading-` directory that nothing listed or removed. The next load and a prune remove one that is an hour old.
 
 ## Required Fix
@@ -93,7 +94,7 @@ SIGHUP       the unpacked copy         nothing left, status -1
 `bga view` under SIGTERM at a random moment while a thread renders: 146 runs, nothing left. A Ctrl-C before the capture proper left a snapshot's directory at each of two places, none now. The sweep of a
 `bst show` whose member does not die ends at 2 s and not after 100 looks at `/proc`; the kill step beside other work that dies in every look, 5 s then, ends in 2 s.
 
-26 mutations, each red over a green baseline, one of them by a time limit.
+30 mutations, each red over a green baseline, one of them by a time limit.
 
 Lows: five end with this row, `c5aaf5e`, `0b3c537`, `9052541`, `2db0257` and `78a9560`. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
 hard link or network namespace gives, a read-only directory, a mode set by hand on a run file, a TERM in the copy of a script's books, and `plane2-resource.json`, whose one name for each directory is the layout's.

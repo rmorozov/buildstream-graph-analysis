@@ -38,6 +38,7 @@ import functools
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -119,6 +120,16 @@ def progress_switch():
         os.environ.pop("BGA_NO_PROGRESS", None)
     else:
         os.environ["BGA_NO_PROGRESS"] = before
+
+
+@pytest.fixture(autouse=True)
+def scratch_handlers():
+    """`UX-3774`: an in-process command's handlers stand until its process ends; here that is the end of its test."""
+    yield
+    if made := sys.modules.get("bga.scratch"):
+        for sig in made._ENDS:
+            if signal.getsignal(sig) is made._end:
+                signal.signal(sig, signal.SIG_DFL)
 
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.

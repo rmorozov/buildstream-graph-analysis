@@ -156,19 +156,19 @@ def jobs_word(args: list) -> str:
     return _read(args, True)[0]
 
 
-def _assigned_word(args: list, literal: bool = False) -> str:
+def _assigned_word(args: list) -> str:
     """The `-j` a command-line MAKEFLAGS assignment gives make 4.4.1 when no option has one (UX-1632): its value split
     on blanks, a first word with no `-` and no `=` read as `-word`, `+=` reading on from the words before it, a
-    refused -j skipped. `literal`: '' when an option has a -j or any value holds a `$`."""
+    refused -j skipped. '' when an option has a -j or any value holds a `$`."""
     found, refused, assigned = _read(args, True)
     if found or refused:
-        return "" if literal else found  # an option's -j decides: no assignment's is read
+        return ""  # an option's -j decides: no assignment's is read
     fold: list = []
     for word in assigned:
         hit = _ASSIGNED.fullmatch(word)
         if not hit:
             continue
-        if literal and "$" in hit[2]:
+        if "$" in hit[2]:
             return ""
         value = [w for w in re.split("[ \t]+", hit[2]) if w]
         fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
@@ -178,16 +178,11 @@ def _assigned_word(args: list, literal: bool = False) -> str:
     return _read(fold, False)[0]
 
 
-def preflight_word(args: list) -> str:
-    """`jobs_word`, then an assignment's `-j` (UX-1632): text for the static preflight's labels, never a classifier row."""
-    return _assigned_word(args)
-
-
 def assigned_bare_j(args: list) -> bool:
     """Report-only (owner, 2026-12-11): whether `args` carry, past every option's own `-j`, a command-line MAKEFLAGS
     assignment whose literal value ends at a bare `-j` (`MAKEFLAGS=-j`, `MAKEFLAGS+=-k -j`). It never feeds a row; a
     `$` in any value is no literal: nothing is reported."""
-    return _assigned_word(args, True) == UNLIMITED
+    return _assigned_word(args) == UNLIMITED
 
 
 def has_eval(args: list) -> bool:

@@ -20,6 +20,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## Checks
 
 - **Changed for the user:** with `--jobserver` and the gate, these makes run fewer jobs than before. A make whose pool is gone runs one job and says so.
+- **`bga doctor --jobserver`** drops its three warnings about a write to make's flags: the gate holds such a make, and `off:ELEMENT`, their advice, would take it out of the pool.
 - **Not held:** a bare `-j`, by the owner's word; a make no gate loads in; `UX-3922`.
 - **Not measured**: a capture of a project larger than CI's own.
 

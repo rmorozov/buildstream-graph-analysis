@@ -987,10 +987,8 @@ def test_the_builds_copy_out_takes_the_shims_line_and_only_a_regular_file(tmp_pa
 
 
 def test_the_preflight_reads_a_j1_beside_an_append_from_its_text():
-    """UX-1849: an assignment's `-j1` pins the make, so no hazard: text for a label, never for a classifier row."""
+    """UX-1849: an assignment's `-j1` pins the make, and UX-1844: any other finds the pool by name, so no hazard."""
     element = {"name": "x.bst", "kind": "manual", "env": {}, "public": ""}
-    for build in ("make MAKEFLAGS+=-j1", "make -j1 MAKEFLAGS+=-k"):
+    for build in ("make MAKEFLAGS+=-j1", "make -j1 MAKEFLAGS+=-k", "make MAKEFLAGS+=-j8"):
         found, _ = pre.scan_element({**element, "config": {"build-commands": [build]}})
         assert list(found) == [], (build, found)
-    found, _ = pre.scan_element({**element, "config": {"build-commands": ["make MAKEFLAGS+=-j8"]}})
-    assert list(found) == ["jobserver-makeflags-append"]

@@ -50,4 +50,6 @@ main    1       8     8
 now     1       4     4
 ```
 
+Mutation: `injected()` never asked, and this cell runs one job (red).
+
 **Deviation:** the name is the shim's, not the wrapper's `BGA_PIN_AUTH`, so it holds by path too. With no gate it runs 8 still, as in Out of Scope.

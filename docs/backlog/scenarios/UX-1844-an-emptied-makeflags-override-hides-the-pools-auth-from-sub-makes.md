@@ -207,7 +207,7 @@ With no gate a stripped `-j8` through the wrapper reads 4 (main 8), as it joins 
 | the pair left open to a recipe | the recipe's fds |
 | `BGA_POOL` read where it is unset | the join below a pin, 3 |
 | a blank `MAKEFLAGS` left set; `GNUMAKEFLAGS` not cut | "nothing but the auth"; "in GNUMAKEFLAGS" |
-| `--eval=` not opened; `\r`, `\v` no blank | their own cells |
+| `--eval=` not opened; only a space, a tab and a newline a blank | "in --eval="; "a tab-like blank" |
 | argv walked from the wrong count under musl | the musl cut, 1 |
 
 **A guard that did not discriminate:** its first form asked only for 4 jobs or fewer, so with `injected()` never asked every make failed closed at one job and it passed. It asks for two at least now.

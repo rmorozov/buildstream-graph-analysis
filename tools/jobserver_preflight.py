@@ -16,10 +16,8 @@ from .bst_extract_run import project_conf_variables
 from .bst_native_build_tracer import (
     SPARE_FDS,
     _cmd_targets,
-    _declared_jobserver_env,
     _public_auth_style,
     admission_refusal,
-    kind_job_env,
     read_build_memory,
     read_host_samples,
     subpool_fd,
@@ -27,11 +25,10 @@ from .bst_native_build_tracer import (
 )
 from .bst_run_wrapped import _bst_global_options
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
-from .native_trace.pool_escapes import is_make, preflight_word
+from .native_trace.pool_escapes import is_make
 
 OK, FAIL, WARN, SKIP = "ok", "fail", "warn", "skip"
 SHOW_FORMAT = FIELD_SEP.join(["%{name}", "%{kind}", "%{config}", "%{env}", "%{public}"]) + RECORD_SEP
-_OFF = "--jobserver-auth-override off:{el}"
 #: id -> (status, owning rows, what it is, workaround; `{el}` is the element)
 HAZARDS = {
     "jobserver-abs-make": (
@@ -41,12 +38,9 @@ HAZARDS = {
         "on `fifo:` (rc 2)",
         "--jobserver-auth-override fd:{el}",
     ),
-    "jobserver-makeflags-reset": (WARN, "UX-1844", "a MAKEFLAGS assignment", _OFF),
-    "jobserver-gnumakeflags": (WARN, "UX-1848", "a GNUMAKEFLAGS", _OFF),
-    "jobserver-makeflags-append": (WARN, "UX-1848", "a MAKEFLAGS append beside the auth", _OFF),
 }
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")
-_ASSIGN = re.compile(r"^([A-Za-z_]\w*)(\+|:{1,3})?=")
+_ASSIGN = re.compile(r"[A-Za-z_]\w*(\+|:{1,3})?=")
 _VAR = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 _KEYWORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"})
 _PREFIX = frozenset({"env", "time", "exec", "nice", "command", "export", "nohup"})
@@ -59,12 +53,6 @@ UNREAD_ALWAYS = (
 )
 #: A shell word: its text, or None when it holds an expansion the reader cannot resolve.
 Word = Optional[str]
-
-
-def _assigned(word: Word) -> Optional[tuple]:
-    """`(name, op)` of a `NAME=`, `NAME+=`, `NAME:=` word, else None."""
-    hit = _ASSIGN.match(word or "")
-    return (hit[1], hit[2] or "") if hit else None
 
 
 def _expansion(text: str, at: int, env: dict) -> tuple[Word, int]:
@@ -187,7 +175,7 @@ def _strip(seg: list) -> tuple[list, Word, list]:
             at += 1
             while at < len(seg) and (seg[at] or "").startswith("-"):
                 at += 2 if seg[at] == "-n" else 1
-        elif _assigned(word):
+        elif _ASSIGN.match(word):
             assigns.append(word)
             at += 1
         else:
@@ -203,32 +191,8 @@ def _leaves(node):
             yield from _leaves(value)
 
 
-def _environment_hazards(kind: str, env: dict, hit, declared: Optional[str] = None) -> None:
-    """GNUMAKEFLAGS always; an environment MAKEFLAGS only where the shim keeps it beside the auth (`declared_env`, a wheel).
-
-    `declared` is the project's own `bga-jobserver-env` at a width over 1, read here, not from a capture's environment."""
-    if "GNUMAKEFLAGS" in env:
-        hit("jobserver-gnumakeflags", f"environment GNUMAKEFLAGS: {env['GNUMAKEFLAGS']}")
-    value = str(env["MAKEFLAGS"] if env.get("MAKEFLAGS") is not None else "").strip()
-    if value:
-        promise = "MAKEFLAGS" if re.search(r"(?:^|\s)-j\s*\d", value) else None
-        setenv, _, policy = kind_job_env(kind, "auth", jobs_present=promise)
-        wheel = kind == "pyproject" and policy != "make"  # its row keeps what the element composed
-        if policy == "declared_env" or wheel or (declared and not setenv):  # no table entry: the declaration decides
-            hit("jobserver-makeflags-append", f"environment MAKEFLAGS: {value}")
-
-
-def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> None:
-    """One make segment: its path, and a MAKEFLAGS append unless make 4.4.1 reads the args as `-j1` (UX-1849: a pin)."""
-    if program.startswith("/"):
-        hit("jobserver-abs-make", text)
-    width = "" if None in args else preflight_word(args)
-    if width != "1" and any(_assigned(a) == ("MAKEFLAGS", "+") for a in assigns):
-        hit("jobserver-makeflags-append", text)
-
-
 def _segment(seg: list, hit, unread: dict) -> None:
-    assigns, program, args = _strip(seg)
+    _, program, args = _strip(seg)
     base = os.path.basename(program) if program else ""
     if program is None and seg:
         unread["unexpandable words"] += 1
@@ -236,23 +200,14 @@ def _segment(seg: list, hit, unread: dict) -> None:
         unread["sh -c/eval"] += 1
     elif base in ("bmake", "xargs"):
         unread["bmake/xargs"] += 1
-    a_make = bool(program) and is_make(program)
-    if a_make:
-        assigns = assigns + [a for a in args if _assigned(a)]
-    text = " ".join(w for w in seg if w is not None)[:80]
-    for assigned in assigns:
-        name, op = _assigned(assigned) or ("", "")
-        if name == "GNUMAKEFLAGS":
-            hit("jobserver-gnumakeflags", text)
-        elif name == "MAKEFLAGS" and op != "+":
-            hit("jobserver-makeflags-reset", text)
-    if a_make:
+    if program and is_make(program):
         unread["unexpandable words"] += None in args
-        _make_hazards(program or "", args, assigns, text, hit)
+        if program.startswith("/"):
+            hit("jobserver-abs-make", " ".join(w for w in seg if w is not None)[:80])
 
 
-def scan_element(element: dict, declared: Optional[str] = None) -> tuple[dict, dict]:
-    """`({hazard id: [examples]}, {unread kind: count})` of one element's environment and every config string."""
+def scan_element(element: dict) -> tuple[dict, dict]:
+    """`({hazard id: [examples]}, {unread kind: count})` of one element's config strings."""
     found: dict = {}
     unread = {"here-docs": 0, "sh -c/eval": 0, "unexpandable words": 0, "bmake/xargs": 0}
 
@@ -260,7 +215,6 @@ def scan_element(element: dict, declared: Optional[str] = None) -> tuple[dict, d
         if hazard in HAZARDS:  # a retired finding is one deleted HAZARDS line
             found.setdefault(hazard, []).append(example)
 
-    _environment_hazards(element["kind"], element["env"], hit, declared)
     for string in _leaves(element["config"]):
         segments, heredocs = scan(string, element["env"])
         unread["here-docs"] += heredocs
@@ -412,14 +366,14 @@ def _max_jobs(cmd: Optional[list]) -> Optional[int]:
     return int(given) if given.isdigit() else None
 
 
-def _element_checks(elements: list, unread: dict, declared: Optional[str] = None) -> list:
+def _element_checks(elements: list, unread: dict) -> list:
     checks = []
     for element in elements:
         name, style = element["name"], _public_auth_style(element["public"])
         if style:
             checks.append(_check("jobserver-overridden", OK, f"{name}: already overridden ({style})", element=name))
             continue
-        found, counts = scan_element(element, declared)
+        found, counts = scan_element(element)
         for kind, number in counts.items():
             unread[kind] = unread.get(kind, 0) + number
         for hazard, examples in found.items():
@@ -442,8 +396,7 @@ def preflight(
         return [*refused, _check("jobserver-show", FAIL, said, "fix the project first: `bga doctor PROJECT`")]
     reading, given, unread = (host or read_host)(), _max_jobs(cmd), {}
     max_jobs = given or reading["host_cpus"]
-    declared = _declared_jobserver_env(project_dir) if max_jobs > 1 else None
-    checks = refused + _element_checks(elements, unread, declared)
+    checks = refused + _element_checks(elements, unread)
     unreadable = project_conf_variables(project_dir)[1] if max_jobs > 1 else None
     if unreadable:  # UX-2014: the declaration reads as absent, and the reader is told why
         said = f"could not read project.conf, so no `bga-jobserver-env` is declared: {unreadable}"

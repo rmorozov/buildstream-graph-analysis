@@ -25,13 +25,14 @@ can see is `records_embedded`, which the analysis publishes so that
 mystery about the tool.
 """
 
+import functools
 import json
 import os
 import sys
 from typing import Optional
 
 from bga.plural import plural
-from bga.shown import command_line
+from bga.shown import command_line, duration
 
 SCHEMA = "plane2/v4"
 
@@ -459,7 +460,9 @@ NOT_CAPTURED = (
     "per-process detail. `bga snapshot -- bst build TARGET` "
     "captures both planes."
 )
-NATIVE_REPORT_NOT_ATTACHED = "Plane 2 not attached to this run: a report exists at {report}; `{command}` joins them."
+NOT_ATTACHED = "Plane 2 not attached to this run"
+NOT_JOINED = " It was not joined here: "
+NATIVE_REPORT_NOT_ATTACHED = NOT_ATTACHED + ": a report exists at {report}; `{command}` joins them."
 CAPTURED_NO_RAW_LOG = (
     "Plane 2 was captured — its report is beside this run "
     "— but the raw trace log it was built from was not "
@@ -553,9 +556,98 @@ def read_report(path) -> dict:
     return report
 
 
-def not_attached(run_dir: str, report: str) -> str:
+def not_attached(run_dir: str, report: str, why: Optional[str] = None) -> str:
     joins = command_line(['bga', 'correlate', run_dir, report])
-    return NATIVE_REPORT_NOT_ATTACHED.format(report=report, command=joins)
+    said = NATIVE_REPORT_NOT_ATTACHED.format(report=report, command=joins)
+    return f"{said}{NOT_JOINED}{why}." if why else said
+
+
+#: UX-1680: an element's processes run inside its BUILD task. How far past it their span may read, on two clocks,
+#: and how much of it may pass before the first and after the last of them: a share of a long one, to a cap. 22 captures:
+#: 0.51 s, and 7.6 s, or 0.9% and 17.3 s at most.
+#: An element that ran longer than `UNTRACED_S` and is not in the report is missing from it.
+TASK_SLACK_S = 1.0
+TASK_REST_S = 10.0
+TASK_REST_SHARE = 0.01
+TASK_REST_CAP_S = 20.0
+UNTRACED_S = 5.0
+
+
+def _last_name(uid: str) -> str:
+    return uid.rsplit(":", 1)[-1]
+
+
+def _build_seconds(run_dir: str) -> dict:
+    """`{element: seconds}` of the run's BUILD tasks, first start to last end, by the name after the last junction."""
+    with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+        spans = json.load(handle)["spans"]
+    windows: dict = {}
+    for span in spans:
+        uid, kind = span["task_key"].split("|")[:2]
+        if kind == "BUILD":
+            windows.setdefault(_last_name(uid), []).append((span["ts_us"], span["ts_us"] + span["dur_us"]))
+    return {
+        name: (max(end for _s, end in rows) - min(start for start, _e in rows)) / 1e6 for name, rows in windows.items()
+    }
+
+
+@functools.lru_cache(maxsize=8)
+def _why_another_run(run_dir: str, report: str, _stamps: tuple) -> Optional[str]:
+    """UX-1680: why the report is not known to be this run's, or None. Cache keys cannot say: two runs of one commit share them."""
+    try:
+        return _another_run(read_report(report), _build_seconds(run_dir))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        return "the two could not be compared"
+
+
+def _another_run(native: dict, built: dict) -> Optional[str]:
+    traced = sorted(name for name in native["by_element"] if name.endswith(".bst"))
+    if not traced or (native.get("element_attribution") or {}).get("reliable") is False:
+        return "it names no element to compare with this run"
+    strangers = [name for name in traced if _last_name(name) not in built]
+    if strangers:
+        more = f" and {len(strangers) - 1} more" if len(strangers) > 1 else ""
+        return f"it traced {strangers[0]}{more}, which this run did not build"
+    timed = [
+        (row["element"], built[_last_name(row["element"])], row["element_span_s"])
+        for row in native.get("per_element_parallelism") or []
+        if row.get("element_span_s") and _last_name(row["element"]) in built
+    ]
+    if not timed:
+        return "it holds no element's time to compare with this run"
+    for name, task, span in timed:
+        if not -TASK_SLACK_S <= task - span <= max(TASK_REST_S, min(TASK_REST_CAP_S, TASK_REST_SHARE * task)):
+            return f"its {name} ran for {duration(span * 1e6)} and this run's for {duration(task * 1e6)}, so it is from another run"
+    known = {_last_name(name) for name in traced}
+    untraced = {name: task for name, task in built.items() if name not in known and task > UNTRACED_S}
+    if untraced:
+        name = max(untraced, key=lambda n: untraced[n])
+        return f"it holds nothing of {name}, which this run built for {duration(untraced[name] * 1e6)}"
+    return None
+
+
+def published_report(run_dir: str) -> tuple:
+    """`(path, why)`: the `native-report.json` a published capture keeps, and why it is not known to be this run's.
+
+    One over the bound is not read, so it is not known either.
+    """
+    from . import run_store
+
+    run_dir = os.path.abspath(run_dir)
+    path = run_store.nearby_native_report(run_dir)
+    if path is None:
+        return None, None
+    try:
+        report, trace = os.stat(path), os.stat(os.path.join(run_dir, "trace.json"))
+    except OSError:
+        return path, "the two could not be compared"
+    if report.st_size > VIEW_MAX_BYTES:
+        return (
+            path,
+            f"it is {run_store.human_bytes(report.st_size)}, over the {run_store.human_bytes(VIEW_MAX_BYTES)} read here",
+        )
+    stamps = tuple((s.st_ino, s.st_ctime_ns, s.st_size) for s in (report, trace))
+    return path, _why_another_run(run_dir, path, stamps)
 
 
 def absence(run_dir: str, declined: bool = False):
@@ -574,10 +666,12 @@ def absence(run_dir: str, declined: bool = False):
 
     run_dir = os.path.abspath(run_dir)
     if run_store.sibling_plane2(run_dir) is None:
-        nearby = run_store.nearby_native_report(run_dir)
-        if nearby:
-            return not_attached(run_dir, nearby)
-        return NOT_CAPTURED
+        nearby, why = published_report(run_dir)
+        if nearby is None:
+            return NOT_CAPTURED
+        if why:
+            return not_attached(run_dir, nearby, why)
+        return DECLINED if declined else None
     if declined:
         return DECLINED
     if run_store.sibling_raw_log(run_dir) is None:
@@ -625,7 +719,8 @@ def attachable(run_dir: str, stored: bool = False):
 
     path = run_store.sibling_plane2(os.path.abspath(run_dir))
     if path is None:
-        return None, None
+        published, why = published_report(run_dir)  # UX-1680: `absence` says why it is not used
+        return (None if why else published), None
     try:
         size = os.path.getsize(path)
     except OSError:

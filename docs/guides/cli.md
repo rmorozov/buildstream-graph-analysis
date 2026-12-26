@@ -367,9 +367,19 @@ full coverage in the page, which `bga view --help` promises can never
 happen. `--plane2` still names a different report; `--no-plane2`
 declines the sibling and the report says it declined.
 
+A published capture keeps its report as `native-report.json`, in the run
+folder, beside it or one folder up, and nothing in either file names the
+other. `bga analyze` and `bga view` use it when it is this run's
+(`UX-1680`): the run built every element that the report traced, the report
+holds every element that the run built for over 5 seconds, and each
+element's time agrees with its build task: within 10 seconds, or 1% up to 20
+seconds for a long one. Otherwise the report says why it was not joined. Pass
+`--plane2` to use it anyway. Two builds of the same elements that agree that
+closely are not told apart.
+
 **When Plane 2 is not in a report, the report says which absence it
-is** — never captured, a native report beside the run but not attached
-(`bga correlate RUN REPORT` is named, `UX-1365`), captured with its raw
+is** — never captured, a native report beside the run but not attached,
+and why (`bga correlate RUN REPORT` is named, `UX-1365`), captured with its raw
 log not kept (so no timeline), declined, or given but sharing no element with the run, so none of it is used
 (`UX-1999`). One sentence each in `bga/plane2.py`, printed by
 the terminal, published as `plane2_absence`, and shown by the page and

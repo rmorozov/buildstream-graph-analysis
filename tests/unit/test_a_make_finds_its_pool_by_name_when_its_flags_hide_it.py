@@ -23,9 +23,11 @@ SUB = "all: ; @$(MAKE) --no-print-directory -f jobs.mk {}\n"
 JOBS = """\
 J := j0 j1 j2 j3 j4 j5 j6 j7 j8 j9
 all: $(J)
-$(J): ; @echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.15; echo "$$(date +%s.%N) -1" >> $(LOG)
+$(J): ; @echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.3; echo "$$(date +%s.%N) -1" >> $(LOG)
 """
 FLAT = "make -f jobs.mk "
+CEILING = "BST_TRACE_JOBSERVER_SUBPOOL=ceiling "
+DEEP = "all: ; @$(MAKE) --no-print-directory two\ntwo: ; @$(MAKE) --no-print-directory -f jobs.mk\n"
 STRIPPED = "env -u MAKEFLAGS " + FLAT + "-j8"
 #: name: (the step, the Makefile, the most it may run)
 HIDDEN = {
@@ -36,6 +38,13 @@ HIDDEN = {
     "UX-3783 =": ("make MAKEFLAGS=-j8", SUB.format(""), 4),
     "UX-1848": (FLAT + "'MAKEFLAGS=-j$(N)' N=8", "", 4),
     "UX-1848 !=": (FLAT + "'MAKEFLAGS!=echo -j8'", "", 4),
+    "UX-1844 deep": ("make MAKEFLAGS=-j8", DEEP, 4),
+    "UX-1844 ceiling": (CEILING + "make MAKEFLAGS=-j3", SUB.format(""), 3),
+    "UX-1844 deep ceiling": (CEILING + "make MAKEFLAGS=-j3", DEEP, 3),
+    "UX-1848 GNUMAKEFLAGS": (FLAT + "'GNUMAKEFLAGS=-j$(N)' N=8", "", 4),
+    "UX-1848 backslash": (FLAT + "'MAKEFLAGS=-\\j8'", "", 4),
+    "UX-1848 beside -j3": (FLAT + "-j3 'MAKEFLAGS=-j$(N)' N=8", "", 4),
+    "UX-1848 depth": ("make 'GNUMAKEFLAGS=$(J)'", "all: ; @J=-j8 $(MAKE) --no-print-directory -f jobs.mk\n", 4),
     "UX-3662": ("make -j1", "all: ; @$(MAKE) --no-print-directory -f own.mk\n", 4),
     "stripped": (STRIPPED, "", 4),
     "attack 1": ("make", SUB.format('-j3 MAKEFLAGS="$(MAKEFLAGS)"'), 4),
@@ -45,6 +54,7 @@ HIDDEN = {
     "attack 11": ("BST_TRACE_JOBSERVER_SUBPOOL=off " + FLAT + "-j3 MAKEFLAGS+=-k", "", 3),
     "attack 15": (FLAT + "-j3 MAKEFLAGS+=-k X=$(printf %0100000d 0) Y=$(printf %0100000d 0)", "", 4),
     "attack 26": ("make CFLAGS=-O2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS)"'), 4),
+    "attack 27 -k": ("make -j2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS) -k"'), 4),
     "UX-2042, a sub-make's hang": ("timeout 20 make MAKEFLAGS=-j1000000", SUB.format(""), 4),
     "attack 27": ("make -j2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS)"'), 4),
 }
@@ -53,7 +63,9 @@ RELAY = "$BGA_TOKEN relay 3 --mode ceiling -- sh -c "
 DEAD = {
     "attack 4": f"{RELAY}'(sleep 0.5; {STRIPPED} 2>late; echo > done) & kill -9 $PPID'",
     "attack 16 gone": f"mv vault away; {STRIPPED} 2>late; echo > done",
+    "attack 5": f"{RELAY}'(sleep 0.5; {STRIPPED} 2>late; echo > done) &'",
     "attack 16 other": f"mv vault away; mkfifo vault; {STRIPPED} 2>late; echo > done",
+    "attack 16 file": f"mv vault away; echo +++ > vault; {STRIPPED} 2>late; echo > done",
 }
 
 

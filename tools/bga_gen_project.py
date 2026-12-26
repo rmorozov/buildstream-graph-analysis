@@ -345,8 +345,8 @@ def _write_runtime(out, busybox=None):
         shutil.copy2(busybox, binaries / applet)
     (out / "elements" / RUNTIME_UID).write_text(
         "# Provides /bin/sh for every manual element here. Staged from a\n"
-        "# static busybox, never committed - examples/stage_runtimes.sh's\n"
-        "# reason, and UX-189's rule.\n"
+        "# static busybox, never committed - examples/stage_runtimes.sh\n"
+        "# stages the same one.\n"
         "kind: import\nsources:\n- kind: local\n  path: files/runtime\n",
         encoding="utf-8",
     )

@@ -190,7 +190,9 @@ class TestTheIntegrationIsInert:
             text=True,
             cwd=os.getcwd(),
         )
-        assert len(result.stdout.splitlines()) <= 47  # UX-3705's `json-brief` is the 47th
+        assert (
+            len(result.stdout.splitlines()) <= 52
+        )  # +2 for `--reader`, +3 for the settings no switch names (UX-3732, UX-3734)
 
     def test_the_command_still_runs_without_the_shell_hook(self):
         result = subprocess.run(

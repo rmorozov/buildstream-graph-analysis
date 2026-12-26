@@ -99,7 +99,7 @@ def test_the_page_asks_beside_the_list(tmp_path):
             """(() => {
               const list = document.querySelector("#decision ol.actions");
               const asked = document.querySelector('#decision [data-role="top-question"]');
-              return { worth: [...list.querySelectorAll(".worth")].map((node) => Number(node.dataset.raw)),
+              return { worth: [...list.querySelectorAll('[data-field="saving_us"]')].map((node) => Number(node.dataset.raw)),
                        after: list.nextElementSibling === asked, text: asked?.textContent,
                        link: document.querySelector(asked?.querySelector("a").getAttribute("href")) !== null };
             })()""",

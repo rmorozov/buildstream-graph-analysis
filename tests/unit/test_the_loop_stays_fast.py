@@ -252,7 +252,8 @@ class TestTheSelectorStillSelects:
     # `UX-3751`'s guard names a line filed on `bga/cli.py`: max 300 over 1318.
     # `UX-3725` adds one naming `bga.cli`: max 300 over 1319.
     # Both on one tree: max 301 over 1319.
-    CEILING = {"median": 49, "p90": 87, "max": 301}
+    # Round 322 adds four naming `bga.cli`: max 305 over 1323.
+    CEILING = {"median": 49, "p90": 87, "max": 305}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

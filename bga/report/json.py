@@ -210,7 +210,7 @@ def _binary_rows(binary_cost):
 # only the boundary between sections is now a function call.
 
 
-#: UX-3705: `section` of `--format json-brief`: the header, headline, findings, floors, next steps, confidence and violations.
+#: UX-3705: `section` of `--format json-brief`: the header, headline, readers, findings, floors, next steps, confidence and violations.
 BRIEF = 'brief'
 
 
@@ -256,7 +256,7 @@ def _add_findings(data, result, section, by_kind):
     # severity ranking of its own. Only readers this run has
     # something for - a report with no capacity numbers offers no
     # capacity reader. After the headline because it defers to it.
-    if findings and section is None:
+    if findings:
         readers = reader_index(findings, data['headline'])
         if readers:
             data['readers'] = readers

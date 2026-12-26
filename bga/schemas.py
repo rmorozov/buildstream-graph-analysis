@@ -4411,6 +4411,19 @@ _RUN_INSTANCE_HINT = {
             "than a span — the unit is the same and "
             "the reading is not.",
         },
+        "queue_wait_us": {
+            QUANTITY: "duration_us",
+            "description": "From the instant this build was asked for to the instant it started; no part of its "
+            "duration. Absent when the capture was not told when it was asked for.",
+        },
+        "priced_cpus": {
+            "description": "The CPUs a build is taken to reserve, which core-hours are time multiplied by: the declared "
+            "budget, else every logical CPU the host showed. Absent when neither was recorded.",
+            "properties": {
+                "count": {QUANTITY: "count", "description": "How many CPUs the core-hours count."},
+                "source": {"description": "Whether the count was declared for the capture or detected on its host."},
+            },
+        },
         "host_manifest": {
             "properties": {
                 "cpu_count": {

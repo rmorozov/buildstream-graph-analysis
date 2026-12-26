@@ -38,6 +38,19 @@ CAPACITY_SOURCE = {
 }
 
 
+MAX_CPUS = 65_536  # past it a damaged record
+
+
+def priced_cpus(run_context) -> dict:
+    """`{priced_cpus: {count, source}}`, the CPUs a build is taken to reserve (`UX-3735`); empty where none is recorded."""
+    cores, source = governing_cores(run_context)
+    if cores is None:
+        cores = (getattr(run_context, 'host_manifest', None) or {}).get('cpu_count')
+    if type(cores) is not int or not 0 < cores <= MAX_CPUS:
+        return {}
+    return {'priced_cpus': {'count': cores, 'source': 'declared' if source == 'cpu_budget' else 'detected'}}
+
+
 def governing_cores(run_context) -> tuple[Optional[int], str]:
     """The core count a CPU claim is divided by, and where it came from.
 

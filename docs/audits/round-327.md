@@ -31,7 +31,7 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 
 ## Budgets raised, for the owner's veto
 
-- `tools/bst_native_build_tracer.py` 14275 to 14562 lines, its longest function 767 to 776; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
+- `tools/bst_native_build_tracer.py` 14275 to 14563 lines, its longest function 767 to 776; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
   `tools/capture_folder.py` 219 (`tests/quality_reference.json`).
 
 ## Checks

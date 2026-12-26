@@ -678,6 +678,7 @@ def _whole_run_or_none(run_dir: str):
                 if was_there:
                     _move_in(new, run_dir)
                 else:
+                    os.makedirs(new, exist_ok=True)
                     os.rename(new, run_dir)  # over no other capture's: a directory that holds anything refuses it
                 whole = True
     except BaseException:

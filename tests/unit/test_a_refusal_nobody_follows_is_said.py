@@ -48,9 +48,7 @@ def test_so_does_a_line_of_the_spines(tmp_path):
     env["BST_TRACE_OPENS_REFUSED"] = str(refused)
     log = tmp_path / "log"
     subprocess.run([spine, "--", "true"], env={**env, "BST_TRACE_LOG": str(log)}, check=True)
-    if "START" not in log.read_text():
-        pytest.skip("this host refuses ptrace")
-    assert not refused.exists()
+    assert "START" in log.read_text() and not refused.exists()
     subprocess.run([spine, "--", "true"], env={**env, "BST_TRACE_LOG": "/dev/full"}, check=True)
     assert refused.exists()
 

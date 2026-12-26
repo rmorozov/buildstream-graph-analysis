@@ -13,7 +13,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 Four freedesktop-sdk captures of the day, 4 vCPU, `jobserver=auto`. All 25 sandboxes of each joined the pool. The report said "outside the pool" of 11 elements, because every element has the
 same `build-root` and the row goes by it. It now names each row by its sandbox: none is outside, in all four.
 
-## Lows left
+## Breaker Lows
 
 - low · `bga/cli.py` · identity · wrong-figure · a pinned row that no element can be placed for, and that has no owners, refuses the `max-jobs` advice to nobody, on main too · `candidates: [], decision: pinned`
 

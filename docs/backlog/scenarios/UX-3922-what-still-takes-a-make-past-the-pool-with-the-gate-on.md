@@ -24,7 +24,7 @@ No project was seen to write one. The group's other findings are in `python3 too
 surfaces: `hide()` in `jsgate.c`
 inputs: the three above; a user's variable that a recipe hands on, which keeps its word
 gap: the gate reads names, not what make expands them to
-track: judgement - every word where a flags value holds a `$`, or left as named
+track: judgement - cut wherever argv surely sets a width and drop `assigns()`, at the cost of make's `-jN forced in submake` line, or left as named; no more of make's assignment grammar (round 330's advisor)
 
 ## Required Fix
 

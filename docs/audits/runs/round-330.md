@@ -8,3 +8,4 @@
 | 330 | verifier | opus-5-6 | UX-1844 | 1367k | 46 | 75 m | $8.17 | held on a wrapped make below a pin that died with no BGA_POOL | its first long run was cut off with its failures unnamed |
 | 330 | session | opus-5-6 | UX-1844 | 956k | 245 | 251.8 m | $18.81 | one design for six rows: the pool by name, one read of it, and a report that names only what was not paid for | the prototype's test selection left out the file that was red |
 | 330 | breaker | opus-5-6 | UX-1844 | 88k | 17 | 6.2 m | $0.98 | the fixes: no High, two Mediums (one a crash of make 4.4.1), three Lows |  |
+| 330 | advisor | fable-5-2 | UX-1844 | 203k | 14 | 10.1 m | $3.00 | merge, no must-fix; stop extending the assignment reader, report a make that failed closed, capture a real project |  |

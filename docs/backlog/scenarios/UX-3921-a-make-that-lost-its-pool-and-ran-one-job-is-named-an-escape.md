@@ -1,6 +1,6 @@
 # UX-3921: a make that lost its pool and ran one job is named a pool escape
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 330's breaker on 71186d455 (`UX-1844`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 330's breaker on 71186d455 (`UX-1844`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -13,6 +13,8 @@ $BGA_TOKEN relay 3 -- sh -c 'unshare -r env -u MAKEFLAGS make -j8'    4.3, 4.4.1
 BGA_POOL=1:1:/nope env -u MAKEFLAGS make -j8                          4.3, 4.4.1   peak 1   named, 8 slots
 ulimit -n 12; make -j3                                                4.3, 4.4.1   peak 1   named, before UX-1844 too
 ```
+
+The advisor of round 330 called this the change's largest risk: a rare make that runs slow, and a report that says the opposite. Raised to High for it.
 
 No `attached` row binds that make, as no relay fed it, so its argv width names it.
 

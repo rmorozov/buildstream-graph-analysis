@@ -21,6 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Changed for the user:** with `--jobserver` and the gate, these makes run fewer jobs than before. A make whose pool is gone runs one job and says so.
 - **`bga doctor --jobserver`** drops its three warnings about a write to make's flags: the gate holds such a make, and `off:ELEMENT`, their advice, would take it out of the pool.
+- **Advisor**, asked for by Ruslan: merge, no must-fix. 18 plain commands of its own stayed at 4, `env -i` aside. Taken: `UX-3921` to High, `UX-3922` to close without more grammar. Open: a capture of a real project.
 - **Not held:** a bare `-j`, by the owner's word; a make no gate loads in; `UX-3922`.
 - **Not measured**: a capture of a project larger than CI's own.
 
@@ -37,4 +38,5 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | breaker | opus-5-6 | high | UX-1844 | the code: no High, three Mediums, two Lows | 162k | 36 | 11 m | $1.97 |
 | verifier | opus-5-6 | high | UX-1844 | held on a wrapped make below a pin that died with no BGA_POOL | 1367k | 46 | 75 m | $8.17 |
 | breaker | opus-5-6 | high | UX-1844 | the fixes: no High, two Mediums (one a crash of make 4.4.1), three Lows | 88k | 17 | 6.2 m | $0.98 |
+| advisor | fable-5-2 | - | UX-1844 | merge, no must-fix; four proposals | 203k | 14 | 10.1 m | $3.00 |
 | session | opus-5-6 | - | UX-1844 | one design for six rows: the pool by name, one read of it, and a report that names only what was not paid for | 956k | 245 | 251.8 m | $18.81 |

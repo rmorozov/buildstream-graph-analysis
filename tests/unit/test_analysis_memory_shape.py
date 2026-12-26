@@ -82,8 +82,8 @@ print(json.dumps({{"peak_mb": peak, "digest": digest,
 _PRE_UX169 = """
 _real_stream = tracer.stream_trace_events
 _kept = []
-def stream_trace_events(lines, total_lines=None, counts=None):
-    events = list(_real_stream(lines, total_lines, counts))
+def stream_trace_events(lines, total_lines=None, counts=None, **more):
+    events = list(_real_stream(lines, total_lines, counts, **more))
     _kept.append(events)
     return iter(events)
 tracer.stream_trace_events = stream_trace_events

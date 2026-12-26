@@ -2516,52 +2516,75 @@ def read_jobserver_escapes(
 
     UX-1543, UX-1856: a relay's pipe, named by its ledger rows, is inside the pool below the image they name.
     UX-1859: `ceiling` is the injected N, `gate` the shim's state; `notes`, when given, takes `Fold.notes()`."""
-    fold = pool_escapes.Fold(
-        pool_escapes.relay_bindings(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK, ceiling, gate
-    )
+    fold = escape_fold(ledger_path, ceiling)
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
+            number = 0
             for line in handle:
                 if line[:1] == "/" and " pid=" not in line:
                     continue  # an opened path
                 line, _cut = _last_record(line)  # UX-1610: `stream_trace_events` counts it
                 if not line.startswith(("START ", "END ")) or line[-1:] != "\n":
                     continue  # UX-1564: a record without its newline was cut short
-                if line[0] == "E" and not fold.authed:
-                    continue  # no auth seen yet: no END can belong to an escape's descendants
+                number += not _is_spines(line)
                 line = line.rstrip("\r\n")
                 head = _parse_event_head_fast(line) or _parse_event_head(line)
-                if head is None:
-                    continue
-                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
-                if source != "hook":
-                    continue  # the spine's record of the same pid carries no auth and is no exec
-                sandbox = invocation or element
-                try:
-                    pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
-                except (KeyError, ValueError):
-                    continue
-                if not _in_range({"pid": pid, "ppid": ppid, "ts": ts}, rusage):
-                    continue  # UX-1682
-                if event == "START":
-                    start = _start_word(fields).get("start")
-                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), inv=invocation)
-                else:
-                    cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
-                    fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
+                if head is not None:
+                    feed_escapes(fold, head, number)
     except OSError:
         return None
+    return said_escapes(fold, gate, notes)
+
+
+def escape_fold(ledger_path: Optional[str], ceiling: Optional[int], shard: int = 0, shards: int = 1):
+    """A `pool_escapes.Fold` that knows the ledger's relay rows, the shard's own sandboxes' alone."""
+    rows = iter_jsonl_rows(ledger_path)
+    if shards > 1:
+        rows = (r for r in rows if isinstance(r, dict) and _shard_of_sandbox(str(r.get("inv")), shards) == shard)
+    return pool_escapes.Fold(pool_escapes.relay_bindings(rows), pool_escapes.SLACK, ceiling)
+
+
+def _is_spines(line: str) -> bool:
+    """Whether the spine wrote this START or END: such a line ages no sandbox of `pool_escapes.Fold`."""
+    return line.endswith(" src=spine", 0, line.find(" cmd="))
+
+
+def feed_escapes(fold, head: tuple, number: int) -> None:
+    """UX-3781: one parsed START or END, `number` the hook's lines so far, into `fold`: the one reading both passes share."""
+    event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
+    if source != "hook":
+        return  # the spine's record of the same pid carries no auth and is no exec
+    sandbox = invocation or element
+    try:
+        pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
+    except (KeyError, ValueError):
+        return
+    if not _in_range({"pid": pid, "ppid": ppid, "ts": ts}, rusage):
+        return  # UX-1682
+    if event == "START":
+        start = _start_word(fields).get("start")
+        fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), invocation, number)
+    else:
+        cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
+        fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)), number)
+
+
+def said_escapes(fold, gate, notes: Optional[dict]) -> Optional[dict]:
+    """The rows of a fold that has read every line, `notes` filled beside them; None where no START carried an auth."""
+    fold.gate = gate
     if notes is not None:
         notes.update(fold.notes())
     return fold.escapes() if fold.authed else None
 
 
-def report_escapes(report: dict, jobserver, raw_log_path: str, ledger_path, gate_state_path) -> None:
+def report_escapes(report: dict, jobserver, raw_log_path: str, ledger_path, gate_state_path, fold=None) -> None:
     """UX-1859: `jobserver_escapes`, and `jobserver_gate` (the ceiling, the gate's state, the residue read) beside it:
-    null both where no `jsauth=` was read."""
+    null both where no `jsauth=` was read. `fold` (UX-3781) is the shards' own, read beside their records."""
     notes: dict = {}
     escapes = None
-    if jobserver:
+    if jobserver and fold is not None:
+        escapes = said_escapes(fold, read_gate_state(gate_state_path), notes)
+    elif jobserver:
         escapes = read_jobserver_escapes(raw_log_path, ledger_path, jobserver, read_gate_state(gate_state_path), notes)
     report["jobserver_escapes"] = escapes
     report["jobserver_gate"] = notes if escapes is not None else None
@@ -2577,7 +2600,9 @@ class JobserverReads:
     merging shards of any partition keeps the serial last writer. `tool_pids` and `ends` are a union and a max.
     """
 
-    def __init__(self):
+    def __init__(self, asks: Optional[tuple] = None):
+        self.asks = asks  # UX-3781: the ledger's path and the ceiling, when the shards read the escapes too
+        self.escapes: Optional[pool_escapes.Fold] = None
         self.tool_pids: dict = {}
         self.ends: dict = {}
         self.pids: dict = {}
@@ -2618,6 +2643,10 @@ class JobserverReads:
             self.pids[pid] = (rank, element)
 
     def merge(self, other: "JobserverReads") -> None:
+        if self.escapes is None:
+            self.escapes = other.escapes
+        elif other.escapes is not None:
+            self.escapes.absorb(other.escapes)
         for element, pids in other.tool_pids.items():
             self.tool_pids.setdefault(element, set()).update(pids)
         for element, ids in other.invocations.items():
@@ -5404,7 +5433,7 @@ def _in_range(record: dict, rusage: dict) -> bool:
     return fits
 
 
-def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None):
+def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None, heads=None):
     """Each trace event as it is parsed, holding none of them.
 
     `UX-297`'s open half. The measured floor of an extraction was the
@@ -5413,7 +5442,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
     pairing them added 1.2 MB net because the records replaced the
     events as they drained. Nothing needed the list; `pair_events`
     needed *order*, which is the next function's problem and not this
-    one's.
+    one's. `heads` (UX-3781) is called with each head as parsed.
     """
     unreadable = 0  # UX-1682: START/END lines dropped, `counts["unreadable"]` at the end
     # UX-183: a 200k-process trace holds `Analyzing the captured trace...`
@@ -5443,6 +5472,8 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
         if head is None:
             unreadable += 1
             continue
+        if heads is not None:
+            heads(head)
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
         argv_words = _spaced_words(cmd, framing)
         if framing is not None:
@@ -5743,6 +5774,7 @@ def shard_records(
     join: bool = True,
     reads: bool = False,
     windows: Optional[dict] = None,
+    escapes: Optional[tuple] = None,
 ) -> tuple:
     """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
 
@@ -5752,6 +5784,7 @@ def shard_records(
     nothing correlates, `(PackedRecords, None, counts, events)`.
     `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
     `windows` (UX-3200): `split_shared_pids`', by which an event takes its own sandbox; a pid's all route to one shard.
+    `escapes` (UX-3781): the ledger's path and the ceiling, for the pool escapes to be read off the same lines.
     """
     counts = {"fork_only": 0, "unmatched": 0, "unreadable": 0}
     positions = array.array("Q")
@@ -5760,6 +5793,12 @@ def shard_records(
 
     born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
     taken = JobserverReads()
+    number = [0]  # the hook's START and END lines so far, every shard's
+    if reads and escapes is not None:
+        taken.escapes = escape_fold(*escapes, shard, shards)
+
+    def headed(head):
+        feed_escapes(taken.escapes, head, number[0])
 
     def routed(handle):
         for index, line in enumerate(handle):
@@ -5773,6 +5812,7 @@ def shard_records(
                 continue  # UX-1564: a record without its newline was cut short
             if not line.startswith(("START ", "END ")):
                 continue
+            number[0] += not _is_spines(line)
             line = taken.name(line) if reads else line
             if shards > 1 and _route(line, shards) != shard:
                 continue
@@ -5790,8 +5830,14 @@ def shard_records(
             yield event
 
     with _open_maybe_gzipped(raw_log_path, "surrogateescape" if reads else "ignore") as handle:
-        records = stream_records(tagged(stream_trace_events(routed(handle), counts=counts)), counts, positions)
+        records = stream_records(
+            tagged(stream_trace_events(routed(handle), counts=counts, heads=headed if taken.escapes else None)),
+            counts,
+            positions,
+        )
         packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
+    if taken.escapes is not None:
+        taken.escapes.settle()
     extra = (taken,) if reads else ()
     if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
         return (packed, None, counts, parsed[0], *extra)
@@ -5810,16 +5856,17 @@ class _FoldShard:
         join: bool = True,
         reads: bool = False,
         windows: Optional[dict] = None,
+        escapes: Optional[tuple] = None,
     ):
         self.path, self.shard, self.shards, self.join, self.reads = raw_log_path, shard, shards, join, reads
-        self.windows = windows
+        self.windows, self.escapes = windows, escapes
         self.store: Optional[PackedRecords] = None
 
     def parse(self) -> tuple:
         """Phase A: `(sandbox durations, counts, events, records, *anything else the shard returns)`; the store
         stays here."""
         # the call as before when neither is asked for
-        asked = {**({"reads": True} if self.reads else {}), **_asked(self.windows)}
+        asked = {**({"reads": True} if self.reads else {}), **_asked(self.windows, self.escapes)}
         if self.shards > 1:
             self.store, durations, counts, parsed, *extra = shard_records(self.path, self.shard, self.shards, **asked)
         else:
@@ -5837,9 +5884,9 @@ class _FoldShard:
         return fold.partial(store.order_key if store._kind is not None else None)
 
 
-def _asked(windows: Optional[dict]) -> dict:
-    """UX-3200: `windows` as a call's keyword, or no keyword where no pid is shared."""
-    return {"windows": windows} if windows else {}
+def _asked(windows: Optional[dict], escapes: Optional[tuple] = None) -> dict:
+    """UX-3200, UX-3781: `windows` and `escapes` as a call's keywords, none where there is none."""
+    return {**({"windows": windows} if windows else {}), **({"escapes": escapes} if escapes else {})}
 
 
 def fold_shard(
@@ -5864,15 +5911,15 @@ def _shard_main() -> None:
     import pickle
 
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-    windows = None
+    asked: dict = {}
     if len(sys.argv) > 6:
         with open(sys.argv[6], "rb") as handle:
-            windows = pickle.load(handle)  # our own parent's file
+            asked = pickle.load(handle)  # our own parent's file
     if job == "opens":
         with _open_maybe_gzipped(path) as handle:
-            result = read_opens(handle, windows)
+            result = read_opens(handle, asked.get("windows"))
     else:
-        work = _FoldShard(path, shard, shards, reads=job == "reads", windows=windows)
+        work = _FoldShard(path, shard, shards, reads=job == "reads", **asked)
         with open(out + ".a", "wb") as handle:
             pickle.dump(work.parse(), handle, protocol=pickle.HIGHEST_PROTOCOL)
         print(_PHASE_A_DONE, flush=True)
@@ -5891,9 +5938,9 @@ class _Workers:
     Not `multiprocessing`: spawn re-runs the caller's script, and fork copies UX-1430's thread.
     """
 
-    def __init__(self, raw_log_path: str, windows: Optional[dict] = None):
-        self.path, self.windows = raw_log_path, windows
-        self._told: Optional[str] = None  # `windows`' pickle, once a worker needs it
+    def __init__(self, raw_log_path: str, windows: Optional[dict] = None, escapes: Optional[tuple] = None):
+        self.path, self.asked = raw_log_path, _asked(windows, escapes)
+        self._told: Optional[str] = None  # `asked`'s pickle, once a worker needs it
         try:  # beside the log, not in a /tmp that may be memory
             self._scratch = tempfile.TemporaryDirectory(
                 prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
@@ -5911,8 +5958,8 @@ class _Workers:
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
         pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True} if job != "opens" else {}
         try:
-            if self.windows and self._told is None:
-                self._told = self.share(self.windows, "windows")  # once: an earlier worker may be reading it
+            if self.asked and self._told is None:
+                self._told = self.share(self.asked, "asked")  # once: an earlier worker may be reading it
             argv += [self._told] if self._told else []
             proc = subprocess.Popen(argv, env=self._env, **pipes)
         except OSError:  # EAGAIN at a process limit, or no room for the windows: the caller does this share itself
@@ -6351,6 +6398,7 @@ def parse_records(
     correlating: bool = True,
     reads: bool = False,
     windows: Optional[dict] = None,
+    escapes: Optional[tuple] = None,
 ) -> tuple:
     """Phase A over the whole log, in `workers` sandbox shards from `pool` when there are several.
 
@@ -6358,11 +6406,11 @@ def parse_records(
     `reads` (UX-1440) has each shard take the jobserver's reads in phase A; they are `FoldShards.reads`.
     """
     if workers <= 1 or pool is None:
-        return _one_shard(raw_log_path, correlating, reads, windows)
+        return _one_shard(raw_log_path, correlating, reads, windows, escapes)
     started = [pool.start("reads" if reads else "fold", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
         progress.part_note(workers=1)  # one in-process pass is what ran
-        return _one_shard(raw_log_path, correlating, reads, windows)
+        return _one_shard(raw_log_path, correlating, reads, windows, escapes)
     tick = progress.ticker("parsing trace shards", total=workers)
     shards, durations, counts, parsed, sizes = (
         [],
@@ -6376,7 +6424,7 @@ def parse_records(
         result, local = pool.parsed(job), None
         ran += result is not None
         if result is None:
-            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads, windows=windows)
+            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads, windows=windows, escapes=escapes)
             result = local.parse()
         part_durations, part_counts, part_parsed, size, *extra = result
         extras.append(extra)
@@ -6393,8 +6441,14 @@ def parse_records(
     return FoldShards(raw_log_path, shards, durations, pool, extras, windows), counts, parsed
 
 
-def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False, windows: Optional[dict] = None) -> tuple:
-    local = _FoldShard(raw_log_path, join=correlating, reads=reads, windows=windows)
+def _one_shard(
+    raw_log_path: str,
+    correlating: bool,
+    reads: bool = False,
+    windows: Optional[dict] = None,
+    escapes: Optional[tuple] = None,
+) -> tuple:
+    local = _FoldShard(raw_log_path, join=correlating, reads=reads, windows=windows, escapes=escapes)
     durations, counts, parsed, _size, *extra = local.parse()
     return FoldShards(raw_log_path, [(0, None, local)], durations, extras=[extra], windows=windows), counts, parsed
 
@@ -12023,7 +12077,8 @@ def load_and_summarize(
     if invocation_log_path and os.path.exists(invocation_log_path):
         sandboxes, unread_rows = read_sandbox_rows(invocation_log_path)
         sandboxes, windows = split_shared_pids(sandboxes)
-    pool = _Workers(raw_log_path, **_asked(windows)) if workers > 1 else None
+    asked = _asked(windows, jobserver_reads.asks if jobserver_reads is not None else None)
+    pool = _Workers(raw_log_path, **asked) if workers > 1 else None
     try:
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
         with progress.part("records"):
@@ -12039,7 +12094,7 @@ def load_and_summarize(
                     pool,
                     _correlates(invocation_log_path, plane1_log_path),
                     jobserver_reads is not None,
-                    **_asked(windows),
+                    **asked,
                 )
             )
             if jobserver_reads is not None:
@@ -14376,7 +14431,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if needs_element_projects(invocation_log_path, args.project_dir)
                     else None
                 )
-                jobserver_reads = JobserverReads() if args.jobserver and jobserver_ledger_path else None
+                lost = {target for target, _error in lost_books} | ({raw_log_path} if trace_short else set())
+                read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
+                jobserver_reads = None
+                if args.jobserver:
+                    jobserver_reads = JobserverReads((jobserver_ledger_path, read_ledger) if read_ledger else None)
                 report = load_and_summarize(
                     raw_log_path,
                     project_dir=args.project_dir,
@@ -14397,7 +14456,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                         file=sys.stderr,
                     )
                 report["wrapped_command_exit_code"] = returncode
-                lost = {target for target, _error in lost_books} | ({raw_log_path} if trace_short else set())
                 if lost:  # UX-1827: no figure below may be read from one of these as if it had been empty
                     report["lost_records"] = sorted(os.path.basename(target) for target in lost)
                 # UX-1082: `{"sha256": ..., "elements": N}` from the build's
@@ -14410,7 +14468,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # itself, since it never reaches the tracer or `bga`.
                 pid_to_element = tool_pids = element_ends = None
                 held = {}
-                if jobserver_reads is not None:
+                if jobserver_reads is not None and jobserver_ledger_path:
                     # UX-847/UX-892: the raw ledger's own pid map and each
                     # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
                     with progress.part("jobserver readers"):
@@ -14456,9 +14514,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 report["jobserver_seed_bound"] = jobserver_seed_bound
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
-                read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
                 with progress.part("pool escapes") if read_ledger else contextlib.nullcontext():
-                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
+                    read = jobserver_reads.escapes if jobserver_reads is not None else None
+                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path, read)
                 if not _report_kept(args.output, report, model):
                     last_short_build_exit, short_book = returncode, True
                 # UX-296: and the two capacity scalars the store's aggregate

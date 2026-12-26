@@ -35,4 +35,5 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | guard-auditor | haiku-5-5 | high | UX-1844 | 13 guards: one proxy, two with proxy cells; missing cases named | 143k | 25 | 6.6 m | $0.20 |
 | breaker | opus-5-6 | high | UX-1844 | the code: no High, three Mediums, two Lows | 162k | 36 | 11 m | $1.97 |
 | verifier | opus-5-6 | high | UX-1844 | held on a wrapped make below a pin that died with no BGA_POOL | 1367k | 46 | 75 m | $8.17 |
+| breaker | opus-5-6 | high | UX-1844 | the fixes: no High, two Mediums (one a crash of make 4.4.1), three Lows | 88k | 17 | 6.2 m | $0.98 |
 | session | opus-5-6 | - | UX-1844 | one design for six rows: the pool by name, one read of it, and a report that names only what was not paid for | 956k | 245 | 251.8 m | $18.81 |

@@ -51,7 +51,7 @@ Route:     The pool gets a name that no make rewrites. The shim sets `BGA_POOL=<
               mints is then fed, whatever hid the auth: an override, a strip, a -j1 pin, a closed fd. A name that no longer opens, or opens another
               file, fails closed: the seed is swallowed, the make runs on its own slot, and one line says so.
            2. jsgate.c: a make whose argv surely sets a width resets the inherited jobserver, and can read the auth again after it and run with no
-              limit. So such a make has the auth words cut, before main: from MAKEFLAGS, and from an argv word that assigns
+              limit. So such a make has the auth words cut, before main: from MAKEFLAGS and GNUMAKEFLAGS, and from an argv word that assigns
               either, by blanks, so no length moves. argv is read to its end, and found below `environ`, as musl gives a constructor none.
               The injected pool's word goes every time (its line on the reset is not printed today either, UX-2758). Another make's goes where
               argv or MAKEFLAGS holds an assignment to make's flags or to a name with a `$`: only a command-line value is read again; its line
@@ -206,6 +206,8 @@ With no gate a stripped `-j8` through the wrapper reads 4 (main 8), as it joins 
 | the ungated join beside a `MAKEFLAGS=` word | that word's own test, 3 |
 | the pair left open to a recipe | the recipe's fds |
 | `BGA_POOL` read where it is unset | the join below a pin, 3 |
+| a blank `MAKEFLAGS` left set; `GNUMAKEFLAGS` not cut | "nothing but the auth"; "in GNUMAKEFLAGS" |
+| `--eval=` not opened; `\r`, `\v` no blank | their own cells |
 | argv walked from the wrong count under musl | the musl cut, 1 |
 
 **A guard that did not discriminate:** its first form asked only for 4 jobs or fewer, so with `injected()` never asked every make failed closed at one job and it passed. It asks for two at least now.
@@ -215,8 +217,13 @@ refused token was counted in `held`. Left: [`UX-3921`](UX-3921-a-make-that-lost-
 [`UX-3922`](UX-3922-what-still-takes-a-make-past-the-pool-with-the-gate-on.md), the pool's word through a variable of another name.
 
 **The verifier** (71186d455) held it on one break: `_common.sh` read `BGA_POOL` with no default under `set -u`, so a wrapped make below a `-j1` one stopped with 2 where the shim sets no name.
-The existing `test_a_make_read_as_j1_runs_one_job.py` was red on it (20), and the files run on the prototype had not included it. Fixed, with three clauses that no test could fail given one,
-and the cut of `GNUMAKEFLAGS` in the environment removed: no input was found where it mattered.
+The existing `test_a_make_read_as_j1_runs_one_job.py` was red on it (20), and the files run on the prototype had not included it. Fixed, with four clauses that no test could fail given one.
+
+**The breaker on the fixes** (3274b546a): no High. A `MAKEFLAGS` that held only the pool's word was left empty by the cut, and 4.4.1 dies on `MAKEFLAGS+=` with nothing over an empty one (rc 139;
+plain make 4.4.1 too): a value left blank is unset now. The cut of `GNUMAKEFLAGS`, dropped after the verifier found no input for it, has one. Also fixed: `--eval=` in one word; `\r`, `\v`, `\f`
+as blanks; a scan quadratic in the inherited value (20,000 words: 4.3 s, by hand, no guard on the time).
+Then 110 random commands on 4.3 and 4.4.1, gated against no capture: none past 4; 7 of 220 stop where no capture does, all with the pool's word repeated to a make with no `-jN`,
+and stop the same on main with no gate.
 
 **Deviation:** `at the ceiling the dropped -j named` holds under `ceiling`; under `adaptive`, the default, idle tokens are lent past it, as to every relay.
 **Not run:** a capture of a real BuildStream project; CI's own `bst` jobs run the gate.

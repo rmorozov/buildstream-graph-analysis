@@ -614,46 +614,70 @@ static int injected(void)
     return high(fd);
 }
 
+/* What make skips as white space. */
+static int white(char c)
+{
+    return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
+/* 1 at the start of a word of the flags value `s`: a blank behind an odd run of backslashes is inside one. */
+static int starts(const char *s, const char *p)
+{
+    const char *q = p - 1;
+    if (p == s)
+        return 1;
+    while (q > s && q[-1] == '\\')
+        q--;
+    return white(p[-1]) && !((p - 1 - q) & 1);
+}
+
 /* An assignment to MAKEFLAGS or GNUMAKEFLAGS, or to a name that make expands first. Make takes blanks around the name;
  * inside a flags value (`in`) a word ends at the first one with no backslash. */
 static int sets_flags(const char *word, int in)
 {
+    if (!strncmp(word, "--e", 3) && strchr(word, '=')) /* --eval=TEXT, or as much of it as names it */
+        word = strchr(word, '=') + 1;
+    else if (!strncmp(word, "-E", 2))
+        word += 2;
     const char *end = word, *stop;
-    while (*end && *end != '=' && !(in && strchr(" \t\n", *end) && (end == word || end[-1] != '\\')))
-        end++;
+    while (*end && *end != '=' && !(in && white(*end)))
+        end += in && *end == '\\' && end[1] ? 2 : 1;
     if (*end != '=')
         return 0;
     if (memchr(word, '$', (size_t)(end - word)))
         return 1;
-    for (stop = end; stop > word && strchr("+:?! \t\n\\", stop[-1]);)
+    for (stop = end; stop > word && (strchr("+:?!\\", stop[-1]) || white(stop[-1]));)
         stop--;
-    while (*word == ' ' || *word == '\t' || *word == '\n' || *word == '\\')
+    while (*word == '\\' || white(*word))
         word++;
     word += !strncmp(word, "GNU", 3) ? 3 : 0;
     return stop - word == 9 && !memcmp(word, "MAKEFLAGS", 9);
 }
 
-/* The auth words of `s` out, in place: by blanks, its length kept, with `pad`. Past ` -- `, only out of such an assignment. */
-static void cut_auth(char *s, int pad)
+/* The auth words of `s` out, in place: by blanks, its length kept, with `pad`. Past ` -- `, only out of such an assignment.
+ * 1 when nothing but blanks is left. */
+static int cut_auth(char *s, int pad)
 {
-    int tail = 0, mine = 1;
+    int tail = 0, mine = 1, bare = 1;
     char *out = s;
     for (char *p = s; p && *p;) {
         char was = p == s ? ' ' : p[-1];
-        int gap = was == ' ' || was == '\t' || was == '\n';
-        if (gap && !tail && p[0] == '-' && p[1] == '-' && (p[2] == ' ' || !p[2]))
+        if (white(was) && !tail && p[0] == '-' && p[1] == '-' && (white(p[2]) || !p[2]))
             tail = 1, mine = 0;
-        else if (gap && tail && (p - s < 2 || p[-2] != '\\'))
+        else if (tail && starts(s, p))
             mine = sets_flags(p, 1);
-        if (mine && (gap || was == '=') && (!strncmp(p, "--jobserver-auth=", 17) || !strncmp(p, "--jobserver-fds=", 16)))
-            for (; *p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\\'; p++)
+        if (mine && (white(was) || was == '=') &&
+            (!strncmp(p, "--jobserver-auth=", 17) || !strncmp(p, "--jobserver-fds=", 16)))
+            for (; *p && !white(*p) && *p != '\\'; p++)
                 if (pad)
                     *out++ = ' ';
+        bare &= !*p || white(*p);
         if (*p)
             *out++ = *p++;
     }
     if (out)
         *out = 0;
+    return bare;
 }
 
 /* argv as make will read it, below the start's environ (musl hands a constructor none); NULL when it is not there. */
@@ -675,7 +699,7 @@ static int assigns(void)
     const char *in[] = {getenv("MAKEFLAGS"), getenv("GNUMAKEFLAGS")};
     for (int i = 0; i < 2; i++)
         for (const char *p = in[i]; p && *p; p++)
-            if ((p == in[i] || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && *p != '-' && sets_flags(p, 1))
+            if (starts(in[i], p) && sets_flags(p, 1))
                 return 1;
     for (char **a = args(); a && *a; a++)
         if (sets_flags(*a, 0))
@@ -684,13 +708,17 @@ static int assigns(void)
 }
 
 /* UX-3783: make's own -jN resets the inherited jobserver, but it can read the word again after that (`MAKEFLAGS+=-k`) and
- * is left with no jobserver and no limit: the word goes wherever make finds it. */
+ * is left with no jobserver and no limit: the word goes wherever make finds it. A value left blank goes too: 4.4.1 dies
+ * on `MAKEFLAGS+=` with nothing over an empty one. */
 static void hide(void)
 {
-    cut_auth(getenv("MAKEFLAGS"), 0);
     for (char **a = args(); a && *a; a++)
         if (sets_flags(*a, 0))
             cut_auth(*a, 1);
+    if (cut_auth(getenv("MAKEFLAGS"), 0))
+        unsetenv("MAKEFLAGS");
+    if (cut_auth(getenv("GNUMAKEFLAGS"), 0))
+        unsetenv("GNUMAKEFLAGS");
 }
 
 static void jsgate_body(int argc)

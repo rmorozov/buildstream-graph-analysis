@@ -304,7 +304,7 @@ of `MAKEFLAGS` names a live pool, and the `make` wrapper joins it for a make wit
 under the gate, the minted seed swallowed, one job, one line on stderr; a wrapped make with no gate then keeps its own width.
 
 `UX-3783`: make's argv `-jN` drops the inherited jobserver, then a command-line `MAKEFLAGS` makes 4.3 and 4.4 read the auth again and run
-with no limit. Where argv surely sets a width jsgate blanks the auth before main, in `MAKEFLAGS` and any argv word that
+with no limit. Where argv surely sets a width jsgate blanks the auth before main, in `MAKEFLAGS`, `GNUMAKEFLAGS` and any argv word that
 assigns either, no length moved: the injected pool's always, another make's where argv or `MAKEFLAGS` assigns make's flags or a
 name with a `$`. The pair's fds become close-on-exec. This runs under `off` too.
 

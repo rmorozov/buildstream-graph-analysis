@@ -510,7 +510,7 @@ def _pool_env(caps: dict) -> list[str]:
             *(named or ["--unsetenv", "BGA_POOL"]),
         ]
     sys.stderr.write("bga: the injected auth names no FIFO or pipe: BST_TRACE_JOBSERVER_POOL unset\n")
-    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL", "--unsetenv", "BGA_POOL"]
+    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL", "--unsetenv", "BGA_POOL", "--unsetenv", "BGA_ATTACHED"]
 
 
 def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:

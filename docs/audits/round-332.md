@@ -26,7 +26,7 @@ a Ctrl-C while a bundle is loaded a second time    a file of the capture emptied
 
 ## Budgets raised, for the owner's veto
 
-- `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 14595 to 14649, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
+- `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 14600 to 14654, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502 and its longest function 317 to 319, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
   `tools/process_tree.py` 453 to 458 and its longest function 34 to 38, `tools/bga_view.py` 2402 to 2403; new: `tools/stop_looks.py` 155, `bga/scratch.py` 71 (`tests/quality_reference.json`).
 - The selector's widest module 305 to 306 files of 1,332 (`tests/unit/test_the_loop_stays_fast.py`).
 
@@ -48,8 +48,8 @@ None stays open.
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the design: two High, nine Medium, all closed before the code | 151k | 30 | 10.1 m | - |
-| breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the code: no High, two Medium, five Low, closed or answered | 137k | 28 | 9.3 m | - |
-| verifier | sonnet-5-6 | - | UX-3772, UX-3773, UX-3774 | three held; one fault of the code, closed; 15 green mutations | 189k | 43 | 23.5 m | - |
-| breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the fixes: no High, one Medium that main has too, four Low, all closed | 123k | 23 | 12.0 m | - |
+| breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the design: two High, nine Medium, all closed before the code | 142k | 31 | 40.1 m | $1.78 |
+| breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the code: no High, two Medium, five Low, closed or answered | 128k | 29 | 9.3 m | $1.60 |
+| verifier | sonnet-5-6 | - | UX-3772, UX-3773, UX-3774 | three held; one fault of the code, closed; 15 green mutations | 318k | 44 | 23.5 m | $1.61 |
+| breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the fixes: no High, one Medium that main has too, four Low, all closed | 120k | 24 | 12.0 m | $1.37 |
 | session | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | designed, built, measured, closed | - | - | - | - |

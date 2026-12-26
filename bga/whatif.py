@@ -33,6 +33,7 @@ forecast, and the payload says so.
 """
 
 from collections.abc import Sequence
+from typing import Optional
 
 from . import schemas
 from .plural import plural
@@ -182,7 +183,7 @@ def _saved(saving_us: int) -> str:
     return f"{-saving_us / 1e6:.3f}s longer: the builders then start the other builds in a worse order"
 
 
-def render(document: dict) -> list[str]:
+def render(document: dict, builds: Optional[dict] = None) -> list[str]:
     """The answer as text. One renderer, so `bga whatif` and
     `bga whatif --format json` cannot describe one selection two ways."""
     chosen = ", ".join(document["selected"]) or "(nothing selected)"
@@ -217,28 +218,33 @@ def render(document: dict) -> list[str]:
                 f"({projected['joint_saving_us'] / 1e6:.3f}s) - what one "
                 f"fix is worth depends on the others."
             )
-        lines.extend(_in_your_units(projected))
+        lines.extend(_in_your_units(projected, builds))
         lines.append(f"  {document['convention']}")
     return lines
 
 
-def _in_your_units(projected: dict) -> list[str]:
+def _in_your_units(projected: dict, builds: Optional[dict] = None) -> list[str]:
     """`UX-611`: the projected saving in the unit the reader decides in.
 
     Through `report.rate` - the converter the headline and the plan
     already call - so a saving is priced by one rule and not two.
     """
     supplied = rate.supplied()
-    if supplied is None:
+    if supplied is None and builds is None:
         return []
-    if supplied.get("error"):
+    refused = []
+    if supplied and supplied.get("error"):
         # Named rather than swallowed: silence here is indistinguishable
         # from having supplied no rate at all.
-        return [f"  In your units: not applied: {supplied['error']}"]
+        refused = [f"  In your units: not applied: {supplied['error']}"]
+        supplied = None
+        if builds is None:
+            return refused
     saving_us = (projected.get("at_builders") or {}).get("saving_us", projected["joint_saving_us"])
     if saving_us < 0:
-        return ["  In your units: nothing, this selection saves no time."]
+        return [*refused, "  In your units: nothing, this selection saves no time."]
     return [
-        f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.phrase(saving_us, supplied)}",
-        f"    {rate.preamble(supplied)}",
+        *refused,
+        f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.priced(saving_us, supplied, builds)}",
+        *(f"    {said}" for said in rate.preambles(supplied, builds)),
     ]

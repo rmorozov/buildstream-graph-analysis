@@ -1046,14 +1046,14 @@ def _split_lines(projected: dict, before: int) -> list[str]:
     return lines
 
 
-def render(document: dict, runtime=()) -> list[str]:
-    """The edge answer as text, after the element answer when one was asked; `runtime` is the graph's runtime pairs."""
+def render(document: dict, runtime=(), builds=None) -> list[str]:
+    """The edge answer as text, after the element answer when one was asked; `runtime` is the graph's runtime pairs, `builds` the declared build rate."""
     from .whatif import render as render_elements
 
     edges = document.get("edges")
     if edges is None:
-        return render_elements(document)
-    lines = render_elements(document) if document["selected"] else []
+        return render_elements(document, builds)
+    lines = render_elements(document, builds) if document["selected"] else []
     named = ", ".join(f"{p} -> {s}" for p, s in edges["dropped"])
     lines.append(f"What if these edges were dropped: {named}")
     refused = edges["refusals"] + ([] if document["selected"] else document["refusals"])

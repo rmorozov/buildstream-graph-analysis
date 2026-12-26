@@ -28,6 +28,8 @@ import os
 import re
 from typing import Optional
 
+from ..build_rate import agent_hours_per_day
+
 ENV_VAR = "BGA_RATE"
 
 # `<amount> <unit>/<denominator>`. Two denominators, both an hour of
@@ -87,6 +89,25 @@ def phrase(duration_us: float, rate: dict) -> str:
     whole guard this item asks for.
     """
     return f"{_amount(convert(duration_us, rate))} {rate['unit']} at {rate['text']}"
+
+
+def priced(saving_us: float, rate: Optional[dict], builds: Optional[dict]) -> str:
+    """One saving at whichever rates were supplied: money a build, then agent-hours and money a day."""
+    said = [phrase(saving_us, rate)] if rate else []
+    if builds:
+        day = f"{_amount(agent_hours_per_day(saving_us, builds['per_day']))} agent-hours"
+        if rate:
+            day += f" and {_amount(convert(saving_us, rate) * builds['per_day'])} {rate['unit']}"
+        said.append(f"{day} a day at {builds['per_day']:g} builds/day")
+    return "; ".join(said)
+
+
+def preambles(rate: Optional[dict], builds: Optional[dict]) -> list[str]:
+    """What each supplied rate is, and that it is an input."""
+    said = [preamble(rate)] if rate else []
+    if builds:
+        said.append(f"rate: {builds['per_day']:g} builds/day, {builds['source']} - never counted")
+    return said
 
 
 def preamble(rate: dict) -> str:

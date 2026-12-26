@@ -4411,6 +4411,11 @@ _RUN_INSTANCE_HINT = {
             "than a span — the unit is the same and "
             "the reading is not.",
         },
+        "queue_wait_us": {
+            QUANTITY: "duration_us",
+            "description": "From the instant this build was asked for to the instant it started; no part of its "
+            "duration. Absent when the capture was not told when it was asked for.",
+        },
         "host_manifest": {
             "properties": {
                 "cpu_count": {

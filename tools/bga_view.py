@@ -608,12 +608,17 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
         return None
 
 
-def build_rate_note(run: str) -> Optional[dict]:
-    """`UX-1276`: the project's declared build rate for the manifest, so an export prices a saving too."""
-    from bga import build_rate, run_store
+def rates_note(run: str) -> dict:
+    """The manifest's `build_rate` and `money_rate`, each where it was declared; a malformed `BGA_RATE` is said, not dropped."""
+    from bga import build_rate
+    from bga.report import rate
 
-    project = run_store.project_root(os.path.abspath(run))
-    return build_rate.build_rate(project) if project else None
+    money = rate.supplied()
+    if money and money.get("error"):
+        print(f"Warning: the page prices nothing in money: {money['error']}", file=sys.stderr)
+        money = None
+    declared = {"build_rate": build_rate.of_run(run), "money_rate": money}
+    return {name: told for name, told in declared.items() if told}
 
 
 def store_aggregate_payload(store: Optional[dict]) -> Optional[dict]:
@@ -1086,7 +1091,7 @@ CEILINGS = (
     (
         "TRACE_TRACK_BUDGET",
         "tracks",
-        "nothing, for an export: `UX-530` renders again with `--planes 1` "
+        "nothing, for an export: it renders again with `--planes 1` "
         "and the page says it did. `bga timeline --planes 1` or "
         "`--only-element` narrow what is drawn rather than what is "
         "carried, and `--only-element` is the one an export cannot pick "
@@ -1564,9 +1569,7 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         # that gets tested on one side only.
         "payloads": _offered(documents),
     }
-    rate = build_rate_note(run)
-    if rate:
-        documents["run"]["build_rate"] = rate
+    documents["run"].update(rates_note(run))
     if notes.get("comparison_unavailable"):
         # `UX-725`: the band's own absence, said once on the page - not
         # the two lines `bga compare` printed while `payloads()` built
@@ -2159,7 +2162,7 @@ def serve(
             # asks for the headers when the user asks for the timeline.
             "trace_inline_max_bytes": TRACE_BUDGET_B,
         }
-        | ({"build_rate": rate} if (rate := build_rate_note(run)) else {}),
+        | rates_note(run),
     )
 
     # `UX-443`: and what the graph's edges became - the third reader of
@@ -2348,7 +2351,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(
             "Error: this run has no timeline to hand over. `bga snapshot` "
             "keeps the raw Plane 2 log by default; a capture taken with "
-            "--no-keep-raw, or before UX-188, has only the processed "
+            "--no-keep-raw, or before bga kept it, has only the processed "
             "report.",
             file=sys.stderr,
         )

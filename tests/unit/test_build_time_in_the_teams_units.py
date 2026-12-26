@@ -18,6 +18,7 @@ figure can be printed apart from the rate that converted it.
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -105,7 +106,8 @@ class TestEveryConvertedFigureNamesItsRate:
         publish the derived number as the fact."""
         lines = _block(analysis, RATE, monkeypatch)
 
-        assert "12.05s = 0.30 USD at 90 USD/machine-hour" in lines[2]
+        assert "46.13s = 1.15 USD at 90 USD/machine-hour" in lines[2], "the whole build comes first"
+        assert "12.05s = 0.30 USD at 90 USD/machine-hour" in lines[3]
 
 
 class TestTheArithmeticAndWhatItIsAppliedTo:
@@ -123,7 +125,7 @@ class TestTheArithmeticAndWhatItIsAppliedTo:
         findings = compute_findings(analysis)
         joint = next(f for f in findings if f["id"] == "joint-saving")
         published = joint["evidence"]["joint_saving_us"]
-        rows = [action for action in lines[2:-1] if "together" not in action]
+        rows = [action for action in lines[2:-1] if "together" not in action and "the whole build" not in action]
 
         assert f"{published / 1e6:.2f}s" in lines[-2]
         assert len(rows) == 3
@@ -136,8 +138,8 @@ class TestTheArithmeticAndWhatItIsAppliedTo:
 
         lines = _format_in_your_units(analysis, [])
 
-        assert "nothing to convert" in " ".join(lines)
-        assert not [line for line in lines if " USD " in line]
+        assert "this run prices no fix" in " ".join(lines)
+        assert [line.split("  ")[1] for line in lines if " USD " in line] == ["the whole build"]
 
 
 class TestARateThatCannotBeUsedIsNamed:
@@ -182,3 +184,57 @@ class TestTheRateIsNotAMeasurement:
 
         assert "USD" not in json.dumps(payload)
         assert rate.ENV_VAR not in json.dumps(payload)
+
+
+class TestADeclaredBuildRatePricesADay:
+    """`UX-3735`: the terminal says what the page says, at whichever of the two rates is set."""
+
+    BUILDS = {"per_day": 40, "source": "declared in .bga/config"}
+
+    @pytest.mark.parametrize(
+        "money, said",
+        [
+            (None, "12.05s = 0.13 agent-hours a day at 40 builds/day"),
+            (RATE, "12.05s = 0.30 USD at 90 USD/machine-hour; 0.13 agent-hours and 12.05 USD a day at 40 builds/day"),
+            ("90 USD/hour", "12.05s = 0.13 agent-hours a day at 40 builds/day"),
+        ],
+    )
+    def test_each_row_carries_the_day(self, analysis, monkeypatch, money, said):
+        monkeypatch.setattr(analysis, "build_rate", self.BUILDS, raising=False)
+        lines = _block(analysis, money, monkeypatch)
+        assert any(line.endswith(said) for line in lines), lines
+        assert "  rate: 40 builds/day, declared in .bga/config - never counted" in lines
+        assert any("not applied" in line for line in lines) == (money == "90 USD/hour")
+
+    @pytest.mark.parametrize("argv", [["analyze"], ["whatif", "--element", "core.bst"]])
+    def test_the_commands_read_the_projects_own(self, tmp_path, capsys, monkeypatch, argv):
+        from bga.cli import main
+
+        monkeypatch.delenv(rate.ENV_VAR, raising=False)
+        run = tmp_path / ".bga/runs/20260301T000000Z/run"
+        shutil.copytree(FIXTURE, run)
+        (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+        for declared in (False, True):
+            if declared:
+                (tmp_path / ".bga/config").write_text(json.dumps({"builds_per_day": 40}))
+            assert main([argv[0], str(run), *argv[1:]]) == 0
+            assert ("agent-hours a day at 40 builds/day" in capsys.readouterr().out) == declared
+
+    def test_the_report_that_ends_a_capture_reads_it_too(self, tmp_path, capsys):
+        from tools.bga_snapshot import _analyze
+
+        run = tmp_path / ".bga/runs/20260301T000000Z/run"
+        shutil.copytree(FIXTURE, run)
+        (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+        (tmp_path / ".bga/config").write_text(json.dumps({"builds_per_day": 40}))
+        _analyze(str(run), "", str(tmp_path / "a.json"))
+        assert "agent-hours a day at 40 builds/day" in capsys.readouterr().out
+        assert "builds_per_day" not in (tmp_path / "a.json").read_text()
+
+    @pytest.mark.parametrize("declared", ["Infinity", "NaN", "0", "true", '"40"'])
+    def test_a_rate_that_is_no_number_is_undeclared(self, tmp_path, declared):
+        from bga.build_rate import build_rate
+
+        (tmp_path / ".bga").mkdir()
+        (tmp_path / ".bga/config").write_text(f'{{"builds_per_day": {declared}}}')
+        assert build_rate(str(tmp_path)) is None

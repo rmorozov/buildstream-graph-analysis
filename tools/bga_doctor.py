@@ -797,8 +797,7 @@ def check_staged_sources(project_dir: str) -> list[dict]:
                 f"{plural(len(at_risk), 'element')} stage a statically-linked executable, "
                 f"which the LD_PRELOAD hook structurally cannot see",
                 remedy="capture with `--trace-spine=auto` - it pays the ptrace cost "
-                "only for the elements the census says the hook is blind for "
-                "(UX-105/UX-113)",
+                "only for the elements the census says the hook is blind for",
                 detail=at_risk[:6],
             )
         )
@@ -1008,8 +1007,7 @@ _CACHE_TOO_FULL_HINT = (
     "not its free space, so a near-full disk can meet the reserve alone. "
     "An absolute value sidesteps the percentage-of-total arithmetic - "
     "`reserved-disk-space: 500M` under `cache:` in "
-    "~/.config/buildstream.conf, the way UX-755 fixed it for production "
-    "captures."
+    "~/.config/buildstream.conf."
 )
 
 
@@ -1269,7 +1267,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--capture",
         action="store_true",
-        help="UX-149: also run the whole capture chain - bst, buildbox-run, the "
+        help="Also run the whole capture chain - bst, buildbox-run, the "
         "PATH shim, the rewritten argv, the hook inside the sandbox - on a "
         "canned one-element probe build, and report per link in chain "
         "order. Takes a few seconds and needs a staged runtime; this is the "
@@ -1278,7 +1276,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--jobserver",
         action="store_true",
-        help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
+        help="Read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
         "path the gate may not reach, a MAKEFLAGS or GNUMAKEFLAGS write, a -j1 beside MAKEFLAGS+=) "
         "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
         "project to read the capture's own options and target. Starts no build; never answers `clear`.",

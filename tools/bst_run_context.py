@@ -190,7 +190,7 @@ def main() -> int:
         "--trace-epsilon-us",
         type=int,
         default=50000,
-        help="Quantization epsilon in microseconds (Part 3.2 default: 50000).",
+        help="Quantization epsilon in microseconds (default: 50000).",
     )
     parser.add_argument("--host", default=None, help="Optional host identifier to record.")
     add_build_class_arguments(parser)
@@ -199,7 +199,7 @@ def main() -> int:
         type=int,
         default=None,
         help="Override the per-element `make -jN` parallelism (not --builders). "
-        "A wrapped log records it; pass this for a raw log (UX-29).",
+        "A wrapped log records it; pass this for a raw log.",
     )
     parser.add_argument(
         "--cpu-budget",
@@ -207,7 +207,7 @@ def main() -> int:
         default=None,
         help="The cores this build is *intended* to use, when the detected count is "
         "not the real constraint - a cgroup CPU quota, or reserved headroom on a "
-        "shared machine. Governs the oversubscription check (UX-15).",
+        "shared machine. Governs the oversubscription check.",
     )
     parser.add_argument(
         "--memory-budget-mb",
@@ -215,15 +215,14 @@ def main() -> int:
         default=None,
         help="The memory (MB) this build is *intended* to use. Operator-supplied; "
         "with --estimated-job-memory-mb it drives the memory oversubscription "
-        "check (UX-21).",
+        "check.",
     )
     parser.add_argument(
         "--estimated-job-memory-mb",
         type=int,
         default=None,
         help="A rough estimate of one concurrent build job's memory footprint (MB) - "
-        "a constant, not a measurement. Only meaningful with --memory-budget-mb "
-        "(UX-21).",
+        "a constant, not a measurement. Only meaningful with --memory-budget-mb.",
     )
     args = parser.parse_args()
 

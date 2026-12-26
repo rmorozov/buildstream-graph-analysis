@@ -768,7 +768,8 @@ export function renderDecision(payload, investigate = null, copy = null,
       list.append(actionRow(action, investigate, renderWhyRanked(
         payload, action,
         { ...options, rank: index + 1, ranking: shared && claim,
-          said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate));
+          said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate,
+        options.moneyRate));
     }
     section.append(list);
     const question = headline.top_question;
@@ -890,7 +891,17 @@ function agentHours(field, savingUs, rate) {
     + `(${tally(rate.per_day)} builds/day, ${rate.source})`);
 }
 
-function actionRow(action, investigate, whyBlock = null, rate = null) {
+/** One build's saving at `BGA_RATE`, and a day's at the declared rate; the rate travels with the figure. */
+function money(field, savingUs, supplied, rate) {
+  if (typeof savingUs !== "number" || typeof supplied?.amount !== "number") return null;
+  const cost = savingUs / 3.6e9 * supplied.amount;
+  const said = (value) => `${value >= 0.01 ? value.toFixed(2) : Number(value.toPrecision(3))} ${supplied.unit}`;
+  const day = typeof rate?.per_day === "number" ? `, ${said(cost * rate.per_day)} a day` : "";
+  return el("span", { class: "worth num", "data-field": `${field}.money`, "data-raw": String(cost) },
+    `≈ ${said(cost)} a build${day} (${supplied.text}, supplied)`);
+}
+
+function actionRow(action, investigate, whyBlock = null, rate = null, supplied = null) {
   const row = document.createElement("li");
   row.className = "action";
   row.setAttribute("data-element", action.element_uid ?? "");
@@ -915,6 +926,8 @@ function actionRow(action, investigate, whyBlock = null, rate = null) {
     row.append(el("span", { class: "worth num", "data-field": field, "data-raw": String(action[field]) }, text));
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
+    const cost = field !== "downstream_count" && money(field, action[field], supplied, rate);
+    if (cost) row.append(cost);
   }
 
   // `UX-1019`: **one "why" control.** `whyBlock` (`renderWhyRanked`)

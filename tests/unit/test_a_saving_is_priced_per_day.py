@@ -33,6 +33,7 @@ _READ = r"""
     saving: row.querySelector('[data-field="saving_us"]')?.dataset.raw ?? null,
     hours: row.querySelector('[data-field="saving_us.agent_hours"]')?.dataset.raw ?? null,
     said: row.querySelector('[data-field="saving_us.agent_hours"]')?.textContent ?? null,
+    money: row.querySelector('[data-field="saving_us.money"]')?.dataset.raw ?? null,
     text: row.textContent,
   }));
 })()
@@ -80,6 +81,10 @@ def served(tmp_path_factory):
         page = root / "exported.html"
         export(str(newest), str(page))
         got["export"] = browser.measure(page.as_uri(), _READ, 1440, 900)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("BGA_RATE", "90 USD/machine-hour")
+            export(str(newest), str(page))
+        got["money"] = browser.measure(page.as_uri(), _READ, 1440, 900)
     shutil.rmtree(root, ignore_errors=True)
     return got
 
@@ -100,6 +105,16 @@ def test_the_exported_page_prices_the_saving_as_the_served_one_does(served):
     _listing, rows = served[True]
     assert [(r["saving"], r["said"]) for r in served["export"]] == [(r["saving"], r["said"]) for r in rows], served
     assert any(r["said"] for r in served["export"]), served["export"]
+
+
+@pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
+def test_the_page_shows_the_money_only_where_a_rate_was_supplied(served):
+    """`UX-3735`."""
+    priced = [row for row in served["money"] if row["saving"] is not None]
+    assert priced, served["money"]
+    for row in priced:
+        assert float(row["money"]) == pytest.approx(float(row["saving"]) / 3.6e9 * 90), row
+    assert not any(row["money"] for row in served["export"]), served["export"]
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
@@ -140,3 +155,65 @@ def test_the_replayed_delta_is_priced_beside_the_builders_step(rate):
     assert "replays 40.6 min shorter" in said, said
     # 2,435.3 s x 300 / 3600 = 202.9 hours: a count, rounded.
     assert ("≈ 203 agent-hours/day (" + SOURCE + ")" in said) == bool(rate), said
+
+
+#: 2,435.3 s at 90 USD/machine-hour is 60.88 USD, and 300 of them a day 18,264.75.
+_MONEY = {"amount": 90.0, "unit": "USD", "per": "machine-hour", "text": "90 USD/machine-hour"}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("rate", [{"per_day": RATE, "source": "declared in .bga/config"}, None])
+@pytest.mark.parametrize("money", [_MONEY, None])
+def test_the_page_prices_a_saving_in_money_as_the_terminal_does(rate, money):
+    """`UX-3735`: `BGA_RATE` reaches the page through the manifest, with its rate on the figure."""
+    probe = _PROBE.replace(
+        "rate ? { store: { build_rate: rate } } : {}", "{ buildRate: rate, moneyRate: JSON.parse(process.env.MONEY) }"
+    )
+    done = subprocess.run(
+        [shutil.which("node"), "--input-type=module", "-e", probe],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+        timeout=60,
+        env=dict(
+            os.environ, BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"), RATE=json.dumps(rate), MONEY=json.dumps(money)
+        ),
+    )
+    assert done.returncode == 0, done.stderr[-3000:]
+    day = ", 18264.75 USD a day" if rate else ""
+    assert (f"≈ 60.88 USD a build{day} (90 USD/machine-hour, supplied)" in json.loads(done.stdout)) == bool(money)
+    assert ("USD" in json.loads(done.stdout)) == bool(money)
+
+
+@pytest.mark.parametrize("told, carried", [("90 USD/machine-hour", True), ("90 USD/hour", False), (None, False)])
+def test_an_export_carries_the_money_rate_or_says_why_not(tmp_path, monkeypatch, capsys, told, carried):
+    from tools.bga_view import export
+
+    monkeypatch.delenv("BGA_RATE", raising=False)
+    if told:
+        monkeypatch.setenv("BGA_RATE", told)
+    page = tmp_path / "page.html"
+    export(str(REPO / "tests/fixtures/macro_micro/run"), str(page))
+    assert ('"money_rate"' in page.read_text(encoding="utf-8")) == carried
+    assert ("prices nothing in money" in capsys.readouterr().err) == (told == "90 USD/hour")
+
+
+def test_the_served_manifest_carries_both_rates(tmp_path, monkeypatch):
+    from urllib.request import urlopen
+
+    from tools.bga_view import serve
+
+    run = tmp_path / ".bga/runs/20260301T000000Z/run"
+    shutil.copytree(REPO / "tests/fixtures/macro_micro/run", run)
+    (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+    _declare(tmp_path, {"builds_per_day": RATE})
+    monkeypatch.setenv("BGA_RATE", "90 USD/machine-hour")
+    httpd, url = serve(str(run), port=0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with urlopen(url + "run.json", timeout=20) as answer:
+            told = json.load(answer)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert told["build_rate"]["per_day"] == RATE and told["money_rate"]["text"] == "90 USD/machine-hour"

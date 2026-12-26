@@ -6,7 +6,7 @@ from .. import findings as findings_mod
 from .. import provenance, reused, schemas, sources
 from .. import shown as qty
 from ..consistency import verdict_violations
-from ..findings import compute_findings, compute_headline, compute_next_steps, render_findings
+from ..findings import READERS, compute_findings, compute_headline, compute_next_steps, reader_index, render_findings
 from ..floors.cpu import ASSUMPTIONS as cpu_floor_assumptions
 from ..ingest.models import AnalysisResult
 from ..plural import named_some, plural
@@ -95,6 +95,14 @@ def _format_instance(instance: dict) -> str:
     return "  ".join(instance[key] for key in ('started_at', 'run_dir') if instance.get(key))
 
 
+def _format_queue_wait(instance: dict) -> list[str]:
+    """The wait before the build began, where the capture was told when it was asked for."""
+    waited = instance.get('queue_wait_us')
+    if waited is None:
+        return []
+    return [f"Queue Wait: {waited / 1e6:.1f}s from the request to the start, before the duration above"]
+
+
 def _format_build_class(instance: dict) -> Optional[str]:
     """UX-898/UX-903: `Build class: review · sanitizer=address`, or None.
 
@@ -165,7 +173,7 @@ def _format_violation_summary(violation: dict) -> str:
             f"oversubscription: builders={violation.get('builders')} x "
             f"native max-jobs={violation.get('native_max_jobs')}{_auto_note(violation)} = "
             f"{violation.get('actual_demand')} potential concurrent processes "
-            f"vs {_ceiling_desc(violation)}{ratio_text} - past the ratio UX-09 "
+            f"vs {_ceiling_desc(violation)}{ratio_text} - past the ratio "
             f"measured as genuinely slower on a real host; real CPU contention "
             f"may be slowing individual tasks down (BuildStream's own "
             f"unconfigured default here would be {violation.get('default_demand')})"
@@ -179,7 +187,7 @@ def _format_violation_summary(violation: dict) -> str:
             f"dispatch oversubscription: builders={violation.get('builders')} vs "
             f"{_ceiling_desc(violation)} - BuildStream dispatches that many "
             f"elements at once and each runs at least one process, so the host "
-            f"is oversubscribed even at --max-jobs 1, see UX-09/UX-28"
+            f"is oversubscribed even at --max-jobs 1"
         )
     if vtype == 'resource_undersubscription':
         return (
@@ -193,7 +201,7 @@ def _format_violation_summary(violation: dict) -> str:
         return (
             f"declared cpu_budget={violation.get('cpu_budget')} exceeds this "
             f"environment's detected host_cpu_count={violation.get('host_cpu_count')} "
-            f"- the declared budget itself may be unrealistic here, see UX-15"
+            f"- the declared budget itself may be unrealistic here"
         )
     if vtype == 'memory_oversubscription':
         return (
@@ -202,7 +210,7 @@ def _format_violation_summary(violation: dict) -> str:
             f"~{violation.get('estimated_job_memory_mb')}MB/job (config-driven estimate, "
             f"not a real measurement) = ~{violation.get('estimated_demand_mb')}MB vs a "
             f"declared memory budget of {violation.get('memory_budget_mb')}MB - risk of "
-            f"swap, a qualitatively worse failure mode than CPU contention, see UX-21"
+            f"swap, a qualitatively worse failure mode than CPU contention"
         )
     if vtype == 'verdict_disagreement':
         return f"verdicts disagree: {violation.get('detail')}"
@@ -330,26 +338,29 @@ def _format_in_your_units(result: AnalysisResult, findings) -> list[str]:
     Absent unless a rate was supplied, because a default rate presented
     as a figure is the anecdote this block exists to replace.
     """
-    supplied = rate.supplied()
-    if supplied is None:
+    supplied, builds = rate.supplied(), getattr(result, "build_rate", None)
+    if supplied is None and builds is None:
         return []
-    if supplied.get("error"):
+    lines = ["In Your Units:"]
+    if supplied and supplied.get("error"):
         # Named rather than swallowed: silence would be indistinguishable
         # from having supplied nothing.
-        return ["In Your Units:", f"  not applied: {supplied['error']}", ""]
+        lines.append(f"  not applied: {supplied['error']}")
+        supplied = None
+        if builds is None:
+            return [*lines, ""]
+    lines += [f"  {said}" for said in rate.preambles(supplied, builds)]
     rows = _priced_fixes(result, findings)
     if not rows:
-        return [
-            "In Your Units:",
-            f"  {rate.preamble(supplied)}",
-            "  this run prices no fix, so there is nothing to convert",
-            "",
-        ]
-    lines = ["In Your Units:", f"  {rate.preamble(supplied)}"]
+        lines.append("  this run prices no fix")
+    if result.total_duration_us:
+        rows.insert(0, ("the whole build", result.total_duration_us))
+    if not rows:
+        return [*lines, ""]
     width = max(len(what) for what, _ in rows)
     shown = max(len(_fmt_us(us)) for _, us in rows)
     for what, saving_us in rows:
-        lines.append(f"  {what:<{width}}  {_fmt_us(saving_us):>{shown}} = {rate.phrase(saving_us, supplied)}")
+        lines.append(f"  {what:<{width}}  {_fmt_us(saving_us):>{shown}} = {rate.priced(saving_us, supplied, builds)}")
     return lines + [""]
 
 
@@ -458,7 +469,7 @@ def _format_timestamp_resolution(result: AnalysisResult) -> list[str]:
                 else ""
             )
             + ", which is a duration that did not happen rather than one measured "
-            "imprecisely (UX-110)"
+            "imprecisely"
         )
     return lines + [""]
 
@@ -672,6 +683,7 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
         lines.append(declared)
     lines.extend(reused.said(instance))
     lines.append(f"Total Duration: {result.total_duration_us / 1e6:.1f}s")
+    lines.extend(_format_queue_wait(instance))
     # UX-156 item 2: before any efficiency number, because every one of
     # them describes a build that stopped early. `_format_key_findings`
     # already carries the same fact (UX-54), but it is a dozen lines
@@ -1293,7 +1305,7 @@ def _render_structural_serialization_risks(serialization_point_risks: list) -> l
     # _check_process_oversubscription's single-aggregate check.
     if serialization_point_risks:
         lines.append(
-            "  Parallelism-Pinned Elements (UX-31 - running fewer native build "
+            "  Parallelism-Pinned Elements (running fewer native build "
             "jobs than the rest of this build, and expensive enough for it to matter):"
         )
         for risk in serialization_point_risks:
@@ -1473,6 +1485,30 @@ _TEXT_REPORT_SECTIONS = [
 ]
 
 
+def format_for_reader(result: AnalysisResult, reader: str) -> str:
+    """`--reader`: the header, that reader's findings with their biggest lever first, whether to trust them, what is next."""
+    findings = compute_findings(result)
+    headline = compute_headline(result, findings)
+    index = {row["id"]: row for row in reader_index(findings, headline)}
+    [(label, question)] = [(label, question) for uid, _role, label, question in READERS if uid == reader]
+    lines = _render_header_section(result, None, False, frozenset(), False)
+    lines += [f"{question} ({label})", f"  {headline['sentence']}"]
+    mine = index.get(reader)
+    if mine:
+        kept = [f for f in findings if f.get("id") in mine["findings"]]
+        lines += render_findings(sorted(kept, key=lambda f: f.get("id") != mine["leads_with"]))
+    else:
+        kept = []
+        lines.append(f"  No finding of this run is for this reader. It has some for: {', '.join(index) or 'nobody'}.")
+    if left := len(findings) - len(kept):
+        lines.append(f"  Left out: {plural(left, 'finding')} for other readers; without --reader they are printed.")
+    lines.append("")
+    if reader == "local-optimizer":
+        lines += _format_in_your_units(result, findings)
+    lines += [*_format_confidence_and_violations(result, headline), *_format_next_steps(result), "=" * 60]
+    return "\n".join(lines)
+
+
 def format_text(
     result: AnalysisResult,
     section: Optional[str] = None,
@@ -1580,7 +1616,7 @@ def _memory_knee_caveat(memory_envelope: Optional[dict], knee) -> list[str]:
         f"  MEMORY BINDS BEFORE THE KNEE: capacity {capacity} needs "
         f"~{at_knee['envelope_bytes'] / GIB:.1f} GB against {host_gb:.1f} GB of RAM. The "
         f"knee is a scheduling answer and the replay model does not know about "
-        f"memory (UX-09/UX-14) - building there would swap."
+        f"memory - building there would swap."
     ]
 
 
@@ -1615,7 +1651,7 @@ def _plane2_knee_caveat(plane2_capacity: Optional[dict], knee) -> list[str]:
     if plane2.get('saturated'):
         lines.append(
             "  The knee above is a replay-model answer and the replay model does "
-            "not know about CPU (UX-09/UX-14): raising capacity past what the host "
+            "not know about CPU: raising capacity past what the host "
             "can actually run adds contention, not throughput."
         )
     pinned = plane2.get('pinned_elements') or []
@@ -1716,7 +1752,7 @@ def format_sweep_text(
     lines.append(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}")
     if calibration_capacities:
         lines.append(
-            f"Note: Contention-aware duration model active (UX-14 tier 2) - calibrated from real "
+            f"Note: Contention-aware duration model active - calibrated from real "
             f"captured runs at {resource} capacities {calibration_capacities}. The \"Calibrated\" "
             f"column above shows how many of the run's tasks actually got a real, interpolated "
             f"duration at each swept capacity vs. still using tier 1's fixed, uncalibrated one; "

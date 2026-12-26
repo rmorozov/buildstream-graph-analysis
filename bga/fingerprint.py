@@ -34,6 +34,7 @@ INERT = frozenset(
         "full_path",
         "full_sources",
         "by_kind",
+        "reader",
         "section",
         "help",
     }

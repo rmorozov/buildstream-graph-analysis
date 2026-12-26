@@ -116,6 +116,12 @@ _SECTION_STAGES = {
 }
 
 
+def _queue_wait(run_context) -> dict:
+    """`{queue_wait_us}` where the capture measured one: an absence is not a wait of zero."""
+    waited = getattr(run_context, 'queue_wait_us', None)
+    return {} if waited is None else {'queue_wait_us': waited}
+
+
 def _run_instance(run_context, loaded_from) -> dict:
     """UX-95: the facts that distinguish two captures of one identity.
 
@@ -132,7 +138,7 @@ def _run_instance(run_context, loaded_from) -> dict:
     printing "unknown" beside a real path is worse than printing the
     path alone.
     """
-    instance = {}
+    instance = _queue_wait(run_context)
     start_us = getattr(run_context, 'wall_start_us', None) if run_context else None
     if start_us:
         instance['started_at_us'] = start_us
@@ -1124,7 +1130,7 @@ class BuildEfficiencyAnalyzer:
             logger.warning(
                 "declared cpu_budget=%d exceeds this environment's detected "
                 "host_cpu_count=%d — the declared budget itself may be "
-                "unrealistic here (see UX-15)",
+                "unrealistic here",
                 cpu_budget,
                 host_cpu_count,
             )
@@ -1197,7 +1203,7 @@ class BuildEfficiencyAnalyzer:
             logger.warning(
                 "builders=%d x native max-jobs=%d%s = %d potential concurrent "
                 "processes vs a governing ceiling of %d cores (%s) — more than "
-                "%gx the cores, past the ratio UX-09 measured as genuinely "
+                "%gx the cores, past the ratio measured as genuinely "
                 "slower on a real host (BuildStream's own unconfigured default "
                 "here would be %d)",
                 builders,
@@ -1270,7 +1276,7 @@ class BuildEfficiencyAnalyzer:
                 "builders=%d exceeds the governing ceiling of %d cores (%s) — "
                 "BuildStream dispatches that many elements concurrently and each "
                 "runs at least one process, so the host is oversubscribed even at "
-                "--max-jobs 1 (see UX-09/UX-28)",
+                "--max-jobs 1",
                 builders,
                 governing_cores,
                 capacity_source,
@@ -1349,7 +1355,7 @@ class BuildEfficiencyAnalyzer:
             logger.warning(
                 "estimated memory demand: builders=%d x native max-jobs=%d%s x "
                 "~%dMB/job = ~%dMB vs a declared memory budget of %dMB — risk of "
-                "swap (see UX-21); this is a config-driven estimate, not a "
+                "swap; this is a config-driven estimate, not a "
                 "real per-task memory measurement",
                 builders,
                 resolved_native_max_jobs,

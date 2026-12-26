@@ -1,6 +1,6 @@
 # UX-1437: the fold derives each command's facts up to four times per record
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md); round 177's tail shaping | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md); round 177's tail shaping | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** test_the_fold_reads_each_command_once.py
 
@@ -146,3 +146,25 @@ ran 16 failed, 4915 passed: all 16 read `tests/ci_reference.json`,
 hold (`dev_records.py fetch` needs the network).
 
 **Round 178 note (2026-11-30).** Alone it measured 3.8 s against the 6 s bar. Once UX-1439 moved the fold off the parent, its share can no longer be read apart, so the row stays 🟡 In Progress.
+
+## Close (round 326, 2026-12-26)
+
+The audit's 2M log, rebuilt with its `genlog2.py` (1,998,363 processes), `step.py <store> <log> report`, four cores with nothing else running,
+interleaved. `no facts` is main with the four `facts` arguments removed, so it differs from main by this row alone:
+
+```text
+tree                    report row        fold part        report sha256
+46463db6                120.2 / 127.9 s   -                eb7a8beef5ca2bd8
+main e9256cf33           95.5 / 120.5 s   27.5 / 32.3 s    08d85980349d37ab
+main, no facts          114.9 / 119.6 s   34.1 / 32.7 s    08d85980349d37ab
+```
+
+At 1M (the audit's 998,352-process log, the same steps, two interleaved rounds): `46463db6` 53.1 / 61.8 s, main 46.9 / 59.6 s, main without the facts 46.7 / 50.0 s; sha256
+`27b40fc876ed97af` with the facts and without them.
+
+**The 6 s bar is withdrawn, not met** (Codex on PR 558). Against `46463db6` the 2M row drops 24.7 and 7.4 s, but that credits every change since, most of all `UX-1439`. The
+facts' own share is 6.6 and 0.4 s of the fold at 2M, and nothing at 1M: inside the spread. The parent no longer runs the fold, so what the bar was set for is gone.
+
+**Acceptance as amended** (round 326): the report is the same with the facts and without them at 1M and 2M, the fold is no slower with them in either 2M pair, and the guard counts one signature
+and one split a record. All three hold. The original identity with `46463db6` ended with the owner's one re-baseline (`UX-1439`, 2026-11-30) and the fields added since.
+Closed on that: the change is in and harmless, it did not buy what was hoped, and what the report costs now is `UX-3782`'s.

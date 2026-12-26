@@ -215,7 +215,7 @@ def invocations(fx: Fixtures):
         "floors": (OK, ["floors", run]),
         "graph": (OK, ["graph", run]),
         "utilisation": (OK, ["utilisation", run]),
-        "whatif": (OK, ["whatif", run]),
+        "whatif": (OK, ["whatif", run, "--element", "core.bst"]),
         "replay": (OK, ["replay", run]),
         "diagnostics": (OK, ["diagnostics", run]),
         "cache-trend": (OK, ["cache-trend", run]),

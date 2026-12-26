@@ -379,19 +379,29 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
 #: `UX-1159`: a skipped capacity input in a reader's words; `skipped_inputs` keeps the key.
 _INPUT_WORDS: dict[str, str] = {
     'native_max_jobs': 'the --max-jobs value',
-    'governing core count (host_cpu_count/cpu_budget)': 'a core count (the host or a CPU budget)',
+    'governing core count (host_cpu_count/cpu_budget)': "the host's core count or a CPU budget",
 }
 
 
-def _inputs_said(skipped: list[str]) -> str:
-    return ", ".join(_INPUT_WORDS.get(name, name) for name in skipped)
+def _inputs_said(skipped: list[str], run_context=None) -> str:
+    """The skipped inputs in words; one whose near namesake the run context does hold says what that one is (`UX-3776`)."""
+    builders = getattr(run_context, 'max_jobs', None)
+    given = (getattr(run_context, 'cpu_accounting', None) or {}).get('effective_cpus')
+    beside = {}
+    if builders:
+        beside['native_max_jobs'] = f" (the {builders} that the run context holds is the builder count)"
+    if isinstance(given, (int, float)):
+        beside['governing core count (host_cpu_count/cpu_budget)'] = (
+            f" (the build was given {given:g} of the host's CPUs, and how many it has is not recorded)"
+        )
+    return ", ".join(_INPUT_WORDS.get(name, name) + beside.get(name, "") for name in skipped)
 
 
-def _capacity_verdict_sentence(over: bool, under: bool, skipped: list) -> str:
+def _capacity_verdict_sentence(over: bool, under: bool, skipped: list, run_context=None) -> str:
     """`UX-1150`: the capacity verdict's three booleans as the one sentence they answer."""
     if skipped:
         return (
-            f"The capacity checks did not run — {_inputs_said(skipped)} missing — "
+            f"The capacity checks did not run — {_inputs_said(skipped, run_context)} missing — "
             "so neither over- nor undersubscription was tested."
         )
     said = []
@@ -1409,7 +1419,7 @@ class BuildEfficiencyAnalyzer:
         over = bool(types & {'resource_oversubscription', 'dispatch_oversubscription'})
         under = 'resource_undersubscription' in types
         return {
-            'verdict': _capacity_verdict_sentence(over, under, skipped),
+            'verdict': _capacity_verdict_sentence(over, under, skipped, getattr(self, 'run_context', None)),
             'oversubscribed': over,
             'undersubscribed': under,
             'checks_ran': not skipped,
@@ -1489,7 +1499,7 @@ class BuildEfficiencyAnalyzer:
             note += (
                 " Capacity checks (over/under-subscription, memory) did not run for "
                 "this run — missing: "
-                + _inputs_said(self.capacity_check_skipped_inputs)
+                + _inputs_said(self.capacity_check_skipped_inputs, self.run_context)
                 + ". They are inert here, not passing; a wrapped log records "
                 "--max-jobs on its own first line, or declare the missing "
                 "value explicitly at extraction time."

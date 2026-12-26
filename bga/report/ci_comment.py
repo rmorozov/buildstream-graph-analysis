@@ -98,6 +98,15 @@ def _gate_rows(comparison, args) -> list[dict]:
 
 
 def _judged_rows(comparison, args) -> list[dict]:
+    """`_rows_read`, and beside each pass what the gate could not judge (`UX-3622`)."""
+    unjudged = reused.alone_unjudged(getattr(comparison, 'reused_alone', None))
+    return [
+        {**row, 'why': f"{row['why']}; {unjudged}"} if unjudged and row['status'] == 'pass' else row
+        for row in _rows_read(comparison, args)
+    ]
+
+
+def _rows_read(comparison, args) -> list[dict]:
     """One row per gate, in the order `_compare_exit_code` evaluates them.
 
     A gate the invocation did not ask for is reported as **not

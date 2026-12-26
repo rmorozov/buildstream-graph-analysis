@@ -17,11 +17,11 @@ ships; a compiler at a custom prefix, invoked by absolute path
 exists for exactly that case: point it at a directory holding your own
 shim, named the way the real compiler is invoked.
 
-## The entry point
+## The entry points
 
 Every script sources `_common.sh` (shipped alongside the reference
-shims — copy it, or write your own that speaks the same entry point)
-and calls its one function:
+shims — copy it, or write your own that speaks the same entry points)
+and calls one of its functions. All but `make` call this one:
 
 ```sh
 #!/bin/sh
@@ -34,6 +34,12 @@ bga_run_wrapped <flag_style> "$@"
 `PATH` (never itself — the second half below), reads a jobserver auth
 from `MAKEFLAGS`, and hands the tokens to the helper below, which runs
 the real tool with that width and returns exactly the tokens it held.
+
+| entry point | who calls it |
+|---|---|
+| `bga_run_wrapped <flag_style> "$@"` | every shipped script but `make`, the `flto/` ones too |
+| `bga_run_make "$@"` | the shipped `make`: [below](#the-make-wrapper) |
+| `bga_run_flto`, `bga_run_isolated`, `bga_run_pool` | `bga_run_wrapped` itself, for the styles `flto`, `isolate` and `pool`. Each expects what that call has read by then, so a script asks for the style instead |
 
 ## `<flag_style>`
 
@@ -82,6 +88,19 @@ rewrites it to a static `-flto=$BST_TRACE_LTO_CAP`. It is gated on
 (`--jobserver-auth-override`), so a bystander element's compiler
 invocation is untouched even though the shim is on its `PATH` too.
 
+## The `make` wrapper
+
+`make` is itself a jobserver client, so its wrapper takes no token for it. It keeps a recipe's own `-jN` from opening a second pool beside
+ours (`UX-1543`), and an operator's `make` has to do the same, or call `bga_run_make "$@"`:
+
+- **A `-jN` beside an auth it can trust** is a ceiling inside the pool. A make that the gate is loaded in keeps its argv and runs through
+  `bga-token as`; any other runs through `bga-token relay N`, on a pipe that the relay fills from our pool.
+  A width in a `MAKEFLAGS=` word stays make's own (`UX-2042`): without the gate, that make has a pool of its own.
+- **`-j1`** is a pin: that make gets no auth. **A bare `-j`** is dropped, so make joins the pool with no ceiling (but not under `off`).
+- **No auth** leaves the call as it is.
+
+[`--jobserver-subpool`](jobserver.md) chooses another policy for the first; under `off` both `-jN` and `-j` stand, and make has a pool of its own.
+
 ## Finding the real tool, and never re-entering yourself
 
 A wrapper must skip its own directory when it looks for "the real
@@ -129,7 +148,19 @@ The helper:
 A `release` row the ledger refuses under an auditor
 (`BST_TRACE_JOBSERVER_AUDITED=1`) leaves the bytes to the audit's one
 refund and exits 1. Only SIGKILL still loses tokens, until the next
-audit pass. With `BGA_TOKEN` unset or not an executable file the wrapper writes
+audit pass. `bga-token` has these modes; a wrapper of your own needs `run`, and a `make` `relay` or `as`:
+
+| mode | what it does |
+|---|---|
+| `run` | takes tokens, runs the wrapper again at that width, gives them back |
+| `relay` | runs a make on a pipe of its own that our pool fills, at most `N` jobs wide; `--attach` feeds a pool that a make opened itself |
+| `as` | runs a command under another `argv[0]`; `--hold` first fills all but one of two or more closed standard streams from `/dev/null`, so that make's pool does not land on one (`UX-2063`) |
+| `check` | says whether the auth can be trusted, for [`bga jobserver doctor`](cli.md#bga-jobserver); takes no token |
+| `gate` | says whether `jsgate.so` loads in a make, so that the wrapper can leave its argv alone |
+| `dtlto` | is lld's ThinLTO distributor: one backend for each token (`--jobserver-lto dtlto`) |
+| `lend` | runs a `recc` call and asks for its token to be lent while it waits for the farm (`--jobserver-farm`) |
+
+With `BGA_TOKEN` unset or not an executable file the wrapper writes
 `unavailable` and runs its tool on the implicit token. An operator's own
 wrapper may exec the same helper the same way.
 
@@ -146,7 +177,8 @@ wrapper may exec the same helper the same way.
   LTO-cap behaviour above. No shipped `make` stands in front of the
   sandbox's either, so a make below 4.4 gets an fd pair and never a
   `fifo:` (`UX-3184`); a recipe that reuses that fd (`exec 3>log`), or
-  a ninja 1.13 that a script's Python starts, loses the pool there. A `ninja` that is no jobserver client, with none in the
+  a ninja 1.13 that a script's Python starts, loses the pool there. A recipe's own `make -jN` then opens a pool of its own beside
+  ours, as under `--jobserver-subpool off`, unless the gate loads in that make and feeds it. A `ninja` that is no jobserver client, with none in the
   operator's directory, keeps the recipe's own `-jN` (`UX-3361`).
 
 ## What this cannot validate

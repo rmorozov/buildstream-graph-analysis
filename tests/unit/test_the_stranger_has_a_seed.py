@@ -316,6 +316,7 @@ class TestTheSeedAnswersEveryReader:
         extra = {
             "view": ["--export", str(tmp_path / "v.html")],
             "timeline": ["-o", str(tmp_path / "t.gz")],
+            "whatif": ["--element", "layer02/mod001.bst"],
             "rebuild-set": None,  # takes a change, not a capture alone
             "cross-check": None,  # takes an analysis beside the capture
             "bundle": None,

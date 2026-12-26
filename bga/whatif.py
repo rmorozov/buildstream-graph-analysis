@@ -33,6 +33,7 @@ forecast, and the payload says so.
 """
 
 from collections.abc import Sequence
+from difflib import SequenceMatcher, get_close_matches
 from typing import Optional
 
 from . import schemas
@@ -132,10 +133,34 @@ def namesakes(name: str, known) -> list[str]:
     return [] if ":" in name else [uid for uid in did_you_mean(name, known) if ":" in uid]
 
 
+def nearest(name: str, known) -> list[str]:
+    """The three uids spelled most like `name`, nearest first; `.bst`, which every uid has, and the directory do not count."""
+
+    def spellings(uid: str) -> tuple[str, str]:
+        whole = uid.removesuffix(".bst")
+        return whole, whole.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+
+    by_spelling: dict[str, set] = {}
+    for uid in known:
+        for spelling in spellings(uid):
+            by_spelling.setdefault(spelling, set()).add(uid)
+    found = [
+        (-SequenceMatcher(None, asked, match).ratio(), uid)
+        for asked in set(spellings(name))
+        for match in get_close_matches(asked, sorted(by_spelling), n=6, cutoff=0.5)
+        for uid in by_spelling[match]
+    ]
+    return list(dict.fromkeys(uid for _, uid in sorted(found)))[:3]
+
+
+def _suggestion(name: str, known) -> str:
+    if matches := did_you_mean(name, known):
+        return f" Did you mean {', '.join(matches)}?"
+    return f" Nearest to {name}: {', '.join(nearest(name, known)) or 'none'}."
+
+
 def _suggestions(unknown, known) -> str:
-    return "".join(
-        f" Did you mean {', '.join(matches)}?" for matches in (did_you_mean(name, known) for name in unknown) if matches
-    )
+    return "".join(_suggestion(name, known) for name in unknown)
 
 
 def _refusals(graph, durations, selected) -> list[dict]:

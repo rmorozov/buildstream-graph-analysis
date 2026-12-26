@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import subprocess
+import sys
 import tempfile
 
 import pytest
@@ -141,3 +142,13 @@ def test_the_page_names_it_beside_the_lead_and_without_one(pair):
     assert "Not in either total: what building new.bst takes" in lead and alone.startswith("Not in either total")
     assert "what building part.bst takes" in part
     assert without and "new.bst" not in without
+
+
+def test_a_stderr_with_no_room_moves_no_exit_code(tmp_path):
+    runs = [
+        _run(tmp_path, "plain", BASE),
+        _run(tmp_path, "added", {"new.bst": S, **BASE}, {"new.bst": TOOK}, {"new.bst": "new"}),
+    ]
+    command = [sys.executable, "-m", "bga.cli", "compare", *runs, "--allow-mismatch", "--fail-on-regression"]
+    with open("/dev/full", "w") as full:
+        assert subprocess.run(command, stdout=subprocess.DEVNULL, stderr=full, cwd=REPO).returncode == 0

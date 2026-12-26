@@ -64,7 +64,7 @@ new.bst reused, 1 s    exit 0   1 gate passed (regression), but the candidate to
 No verdict, gate or presence moved, by `docs/audits/data/round-329/old_and_new.py` (`answer <checkout> 150 OUT`, then `differ`) over 150 random
 pairs, the tree before against this one: 0 differ in each of the seven fields.
 
-### Mutations verified red and reverted (12)
+### Mutations verified red and reverted (13)
 
 | mutation | failed |
 |---|---|
@@ -72,6 +72,7 @@ pairs, the tree before against this one: 0 differ in each of the seven fields.
 | the passed gates silent; the failed regression silent; the comment's rows silent; its failed rows not | 1; 1; 1; 1 |
 | an element answered in part left out of the rows; of the page; a gate that did not run called passed | 1; 1; 1 |
 | the page silent; the line beside the totals gone | 1; 1 |
+| a standard error with no room turns a passed gate's 0 into 1 | 1 |
 
 ### Deviation from the Required Fix
 

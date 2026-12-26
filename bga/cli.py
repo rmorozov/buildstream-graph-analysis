@@ -19,6 +19,7 @@ Examples:
 """
 
 import argparse
+import contextlib
 import difflib
 import json
 import logging
@@ -2135,7 +2136,8 @@ def _say_what_passed(args: argparse.Namespace, comparison) -> int:
     }
     passed = [gate for gate, did in ran.items() if did]
     if passed and (unjudged := reused_alone_line(comparison)):
-        print(f"{plural(len(passed), 'gate')} passed ({', '.join(passed)}), but {unjudged}.", file=sys.stderr)
+        with contextlib.suppress(OSError):  # a stderr with no room moves no exit code
+            print(f"{plural(len(passed), 'gate')} passed ({', '.join(passed)}), but {unjudged}.", file=sys.stderr)
     return 0
 
 

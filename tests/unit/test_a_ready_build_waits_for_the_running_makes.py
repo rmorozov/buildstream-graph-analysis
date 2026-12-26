@@ -9,6 +9,7 @@ import asyncio
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
@@ -149,20 +150,28 @@ def test_a_peek_past_the_floor_says_what_a_reserve_would(bench):
     assert (bst.tokens.reserve([2, 0], peek=True), _vault(bst)) == (True, 2)
 
 
-@pytest.mark.parametrize("floor, wide", [(2, True), (None, False)], ids=["floor 2", "hand-over"])
-def test_a_make_beside_ready_builds_keeps_its_width(bench, tmp_path, floor, wide):
-    """A pool of 8: builds of 0.2 s keep coming beside a make of 0.05 s jobs. With no floor they take every token."""
-    if shutil.which("make") is None:
-        pytest.skip("GNU make is not installed on the host")
-    bst = bench(tokens=7, floor=floor, builders=8)
-    names = " ".join(f"t{i}" for i in range(4000))
-    (tmp_path / "Makefile").write_text(f"all: {names}\nt%:\n\t@sleep 0.05\n")
-    pair = os.open(tmp_path / "vault", os.O_RDWR)
-    make = subprocess.Popen(
-        ["make", "-s", "-f", str(tmp_path / "Makefile")],
-        env=dict(os.environ, MAKEFLAGS=f" -j --jobserver-auth={pair},{pair}"),
-        pass_fds=(pair,),
-    )
+#: A client with a rest the loop can wake in: each token it can read, held 50 ms, back in the pipe for 10 ms, under a grace.
+CLIENT = """
+import os, sys, time
+fd = int(sys.argv[1])
+os.set_blocking(fd, False)
+while True:
+    try:
+        held = os.read(fd, 64)
+    except BlockingIOError:
+        held = b""
+    time.sleep(0.05)
+    os.write(fd, held) if held else None
+    time.sleep(0.01)
+"""
+
+
+def _beside(bst, vault, argv, *, seconds, until, **env):
+    """The tokens the builds held, read each 50 ms: builds of 0.2 s keep coming beside `argv`, a client that has
+    taken every token before the first; for `seconds`, or to `until` tokens."""
+    pair = os.open(vault, os.O_RDWR)
+    env = {**os.environ, **{var: value.format(pair) for var, value in env.items()}}
+    client = subprocess.Popen([arg.format(pair) for arg in argv], env=env, pass_fds=(pair,))
     os.close(pair)
     real, builds = bst.harvest_jobs, []
 
@@ -174,8 +183,8 @@ def test_a_make_beside_ready_builds_keeps_its_width(bench, tmp_path, floor, wide
 
     def sample():
         builds.append(bst.tokens.held)
-        if not wide and builds[-1] >= 5:
-            bst.loop.stop()  # `UX-2754`: the builds only gain tokens, at a random pace, so wait for them
+        if builds[-1] >= until:
+            bst.loop.stop()
         bst.loop.call_later(0.05, sample)
 
     bst.harvest_jobs = harvest
@@ -184,13 +193,44 @@ def test_a_make_beside_ready_builds_keeps_its_width(bench, tmp_path, floor, wide
         while _vault(bst) and time.monotonic() < deadline:
             time.sleep(0.01)
         bst.enqueue(500)
-        bst.loop.call_later(1.5, sample)
-        _run(bst, 3 if wide else 12)
+        bst.loop.call_later(0.05, sample)
+        _run(bst, seconds)
+        assert client.poll() is None, f"the client left with {client.returncode}: the builds ran beside nothing"
     finally:
-        make.kill()
-        make.wait()
-    held = sorted(builds)[len(builds) // 2] if wide else builds[-1]
-    assert held <= 2 if wide else held >= 5, f"the builds held {held} of 7 tokens: {builds}"
+        client.kill()
+        client.wait()
+    return builds
+
+
+def test_a_make_beside_ready_builds_keeps_its_width(bench, tmp_path):
+    """A pool of 8 and a floor of 2, beside a real make of 0.05 s jobs."""
+    if shutil.which("make") is None:
+        pytest.skip("GNU make is not installed on the host")
+    names = " ".join(f"t{i}" for i in range(4000))
+    (tmp_path / "Makefile").write_text(f"all: {names}\nt%:\n\t@sleep 0.05\n")
+    builds = _beside(
+        bench(tokens=7, floor=2, builders=8),
+        tmp_path / "vault",
+        ["make", "-s", "-f", str(tmp_path / "Makefile")],
+        MAKEFLAGS=" -j --jobserver-auth={0},{0}",
+        seconds=3,
+        until=8,
+    )[30:]
+    held = sorted(builds)[len(builds) // 2]
+    assert held <= 2, f"the builds held {held} of 7 tokens: {builds}"
+
+
+def test_with_no_floor_the_ready_builds_take_every_token_a_client_rests(bench, tmp_path):
+    """`UX-3708`: a make reads its token back in microseconds, so how far builds climb beside one is chance; this client
+    leaves every token it had in the pipe for 10 ms, less than a grace."""
+    builds = _beside(
+        bench(tokens=7, floor=None, builders=8),
+        tmp_path / "vault",
+        [sys.executable, "-c", CLIENT, "{}"],
+        seconds=12,
+        until=7,
+    )
+    assert builds[-1] == 7, f"the builds held {builds[-1]} of 7 tokens: {builds}"
 
 
 @pytest.mark.parametrize("ceiling, floor", [(1, 2), (4, 2), (8, 2), (16, 4), (32, 8), (40, 10)])

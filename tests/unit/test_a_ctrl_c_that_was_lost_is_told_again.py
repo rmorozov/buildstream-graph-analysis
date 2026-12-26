@@ -40,25 +40,31 @@ STEPS = {
     "it waits for a program": ("dash", "( trap : INT; : > $1; sleep 60; exec sleep 60 ); :", False),
     "its cleanup comes later": (
         "dash",
-        "( trap 'sleep 0.5; exec sleep 60' INT; : > $1; while :; do :; done ); :",
+        "( trap 'sleep 30; exec sleep 60' INT; : > $1; while :; do :; done ); :",
         False,
     ),
     "it runs its program": ("dash", ": > $1; exec sleep 60", False),
 }
 
 
+def _below(script) -> set:
+    return process_tree.below(process_tree.scan(), script.pid)
+
+
 @needs_dash
 @pytest.mark.parametrize("step", STEPS)
-def test_only_a_step_before_its_program_is_told_again(tmp_path, step):
+def test_only_a_step_before_its_program_is_told_again(tmp_path, monkeypatch, step):
     shell, body, told = STEPS[step]
     script = subprocess.Popen([shell, "-c", f"trap : INT; {body}", shell, str(tmp_path / "up")], start_new_session=True)
     try:
         until((tmp_path / "up").exists)
-        time.sleep(0.2)
+        if step == "it waits for a program":
+            until(lambda: [b"sleep", b"60"] in map(process_tree.words, _below(script)))
+        monkeypatch.setattr(stop_looks, "EXEC_S", 30 if told else 0.1)
         starting = stop_looks.Starting(script.pid)
         starting.sent(INT)
-        lost = list(starting.lost())
-        assert [process_tree.words(pid)[:1] for pid, _start in lost] == [[b"sleep"]] * told
+        lost = [until(lambda pid=pid: process_tree.words(pid))[0] for pid, _start in starting.lost()]
+        assert lost == [b"sleep"] * told
     finally:
         os.killpg(script.pid, signal.SIGKILL)
         script.wait()
@@ -72,7 +78,7 @@ def test_one_forked_during_the_stop_is_told_unless_it_may_have_heard(tmp_path, m
     body = "trap : INT; while [ ! -e $1 ]; do :; done; ( trap 'exec sleep 60' INT; : > $1.up; while :; do :; done ); :"
     script = subprocess.Popen(["dash", "-c", body, "dash", str(tmp_path / "go")], start_new_session=True)
     try:
-        time.sleep(0.2)
+        monkeypatch.setattr(stop_looks, "EXEC_S", 30 if told else 0.1)
 
         def begins():
             (tmp_path / "go").touch()
@@ -123,10 +129,7 @@ def test_one_whose_program_began_before_the_look_is_told_if_it_never_heard(tmp_p
         until((tmp_path / "go.up").exists)
         killpg(*to)
         until((tmp_path / "go.ran").exists)
-        until(lambda: any(process_tree.words(pid)[1:2] in ([b"60"], [b"-c"]) for pid in below()))
-
-    def below():
-        return process_tree.below(process_tree.scan(), script.pid)
+        until(lambda: any(process_tree.words(pid)[1:2] in ([b"60"], [b"-c"]) for pid in _below(script)))
 
     try:
         starting = stop_looks.Starting(script.pid)
@@ -147,12 +150,13 @@ def test_a_capture_ends_the_step_that_did_not_hear(tmp_path):
     script = (
         "#!/usr/bin/env dash\ntrap 'exit 3' INT\n( trap 'exec sleep 50' INT; : > $CELL_MARK; while :; do :; done )\n:\n"
     )
-    with Cell(tmp_path, wrapper=script, BGA_INTERRUPT_GRACE_SECONDS="40") as cell:
+    slow = "from tools import stop_looks\nstop_looks.EXEC_S = 20\n"  # the machine may be
+    with Cell(tmp_path, wrapper=script, before=slow, BGA_INTERRUPT_GRACE_SECONDS="50") as cell:
         cell.start()
         cell.built()
         began = time.monotonic()
         cell.kill(INT)
-        assert cell.wait() == 128 + INT and time.monotonic() - began < 15, cell.said()
+        assert cell.wait() == 128 + INT and time.monotonic() - began < 40, cell.said()
         assert "did not stop" not in cell.said() and cell.left() == {}
         assert "ended what the capture had left" not in cell.said()  # it heard, and was not only swept
 
@@ -170,14 +174,15 @@ GONE = {
 @pytest.mark.parametrize("step", GONE)
 def test_one_whose_terminal_is_gone_waits_for_no_answer(tmp_path, step):
     line, told = GONE[step]
-    with Cell(tmp_path, mode="slow", wrapper=f"#!/bin/bash\n{line}\n", BGA_INTERRUPT_GRACE_SECONDS="8") as cell:
+    grace = "40" if told else "8"
+    with Cell(tmp_path, mode="slow", wrapper=f"#!/bin/bash\n{line}\n", BGA_INTERRUPT_GRACE_SECONDS=grace) as cell:
         master = cell.on_terminal()
         cell.built()
         began = time.monotonic()
         os.close(master)  # the kernel's SIGHUP comes with it
         assert cell.wait() == 128 + HUP
         took = time.monotonic() - began
-        assert told <= took < 7 if told else took >= 8, took
+        assert told <= took < 30 if told else took >= 8, took
         assert cell.ended() == "stopped" and cell.left() == {}
 
 
@@ -221,15 +226,22 @@ WORKS = {
 }
 
 
+#: The state that shows that it is so.
+ENDS_IN = {"sleeps": "S", "is stopped": "T"}
+
+
 @pytest.mark.parametrize("does", WORKS)
 def test_only_one_that_does_nothing_is_stuck(monkeypatch, does):
     monkeypatch.setattr(stop_looks, "QUIET_S", 4)
     code, stuck = WORKS[does]
     proc, quiet = _work(code), stop_looks.Quiet()
     try:
-        time.sleep(0.2)
-        found = []
+        if does in ENDS_IN:
+            until(lambda: (row := stop_looks._stat(proc.pid)) and row.state == ENDS_IN[does])
+        found, spent = [], 0
         for _ in range(8):
+            if does == "computes in a thread":  # however little of the machine it gets
+                spent = until(lambda least=spent + 2: (now := stop_looks._stat(proc.pid).ticks) >= least and now)
             rows = process_tree.scan()
             found.append(quiet.look(process_tree.living(rows, process_tree.below(rows, proc.pid) | {proc.pid})))
             time.sleep(0.07)
@@ -244,7 +256,7 @@ def test_only_one_that_does_nothing_is_stuck(monkeypatch, does):
 )
 def test_a_stuck_bst_loses_the_rest_of_its_grace(tmp_path, wrapper):
     """The direct one, one a script runs by its path, and one a shim runs, which judges its own."""
-    env = {"BGA_INTERRUPT_GRACE_SECONDS": "25"}
+    env = {"BGA_INTERRUPT_GRACE_SECONDS": "40"}
     with Cell(tmp_path, mode="slow", wrapper=wrapper, before=QUICK, patch=SHIM, log=wrapper is None, **env) as cell:
         cell.start()
         cell.built()
@@ -253,15 +265,15 @@ def test_a_stuck_bst_loses_the_rest_of_its_grace(tmp_path, wrapper):
         assert cell.wait() == 128 + INT
         took = time.monotonic() - began
         assert cell.ended() == "stopped" and cell.left() == {}
-        assert took < 15 and "bst is stuck: " in cell.said(), (took, cell.said())
+        assert took < 30 and "bst is stuck: " in cell.said(), (took, cell.said())
 
 
 def test_one_that_may_ask_is_not_stuck(tmp_path):
     with Cell(tmp_path, mode="slow", before=QUICK, log=False, BGA_INTERRUPT_GRACE_SECONDS="6") as cell:
         master = cell.on_terminal()
         cell.built()
-        cell.kill(INT)
         began = time.monotonic()
+        cell.kill(INT)
         assert cell.wait() == 128 + INT and time.monotonic() - began >= 5
         said = os.read(master, 65_536)
         os.close(master)
@@ -297,7 +309,7 @@ def test_a_look_that_fails_does_not_keep_the_signal(tmp_path):
 @pytest.mark.parametrize("run", [BST.replace("../bin/", "../../bin/"), "./inner.sh"], ids=["its bst", "its script's"])
 def test_a_capture_inside_one_sees_that_the_terminal_is_gone(tmp_path, run):
     """It is told with a SIGINT, as by a Ctrl-C."""
-    with Cell(tmp_path, mode="slow", wrapper="", BGA_INTERRUPT_GRACE_SECONDS="12") as cell:
+    with Cell(tmp_path, mode="slow", wrapper="", BGA_INTERRUPT_GRACE_SECONDS="40") as cell:
         inner = f"{sys.executable} {cell.where / 'driver.py'} run {cell.project} {cell.where / 'inner.json'} -- "
         (cell.project / "wrapper.sh").write_text(
             f"#!/bin/bash\n{inner}{run.replace('../../bin', str(cell.where / 'bin'))}\n"
@@ -308,5 +320,5 @@ def test_a_capture_inside_one_sees_that_the_terminal_is_gone(tmp_path, run):
         cell.built()
         began = time.monotonic()
         os.close(master)
-        assert cell.wait() == 128 + HUP and time.monotonic() - began < 9
+        assert cell.wait() == 128 + HUP and time.monotonic() - began < 30
         assert cell.ended() == "stopped" and cell.left() == {}

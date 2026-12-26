@@ -8,7 +8,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import time
 import types
 from pathlib import Path
 
@@ -25,12 +24,12 @@ ENDS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
 
 #: Makes a directory from the main thread and one from another, then says so and waits.
 MAKER = """
-import sys, threading, time
+import os, sys, threading, time
 from bga import scratch
 one = scratch.make("one-")
 other = threading.Thread(target=lambda: (scratch.make("two-"), time.sleep(60)), daemon=True)
 other.start()
-while len(scratch._made) < 2: time.sleep(0.01)
+while len(os.listdir(os.environ["TMPDIR"])) < 2: time.sleep(0.01)
 print("made", flush=True)
 time.sleep(60)
 """
@@ -49,10 +48,20 @@ os.mkdir = mkdir
 scratch.make("one-")
 """
 
-#: The same from another thread, whose `mkdir` comes between the handler's removal and the end.
-FROM_A_THREAD = """
-import os, sys, threading, time
+#: Waits for the other thread however long the machine keeps it: the second that a real end gives it is not what is asked.
+PATIENT = """
 from bga import scratch
+class Patient:
+    def __init__(self, lock): self.lock = lock
+    def acquire(self, timeout): return self.lock.acquire()
+    def __enter__(self): self.lock.acquire()
+    def __exit__(self, *_): self.lock.release()
+scratch._making = Patient(scratch._making)
+"""
+
+#: The same from another thread, whose `mkdir` comes between the handler's removal and the end.
+FROM_A_THREAD = f"""{PATIENT}
+import os, sys, threading, time
 scratch.make("zero-")
 real = os.mkdir
 def mkdir(*args):
@@ -109,7 +118,7 @@ def test_a_signal_removes_what_was_made_and_keeps_its_status(tmp_path, sig):
     )
     assert proc.stdout.readline() == "made\n" and len(os.listdir(tmp_path)) == 2
     proc.send_signal(sig)
-    assert proc.wait(20) == -sig
+    assert proc.wait(60) == -sig
     assert os.listdir(tmp_path) == []
 
 
@@ -117,7 +126,7 @@ def test_a_signal_removes_what_was_made_and_keeps_its_status(tmp_path, sig):
 @pytest.mark.parametrize("code", [BETWEEN, FROM_A_THREAD], ids=["the main thread", "another"])
 def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, code, sig):
     done = subprocess.run(
-        [sys.executable, "-c", code, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
+        [sys.executable, "-c", code, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=60
     )
     assert done.returncode == -sig and os.listdir(tmp_path) == []
 
@@ -128,13 +137,13 @@ def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, c
 def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig, ends, threads):
     MANY = threads + MANY_FILES + ("os.kill(os.getpid(), signal.SIGTERM)" if ends == "by a signal" else "")
     done = subprocess.run(
-        [sys.executable, "-c", MANY, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
+        [sys.executable, "-c", MANY, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=60
     )
     assert done.returncode in (-signal.SIGTERM, -sig, 0) and os.listdir(tmp_path) == []
 
 
 def test_a_ctrl_c_as_the_removal_begins_does_not_cut_it(tmp_path):
-    done = subprocess.run([sys.executable, "-c", AS_IT_BEGINS], env=_env(tmp_path), capture_output=True, timeout=20)
+    done = subprocess.run([sys.executable, "-c", AS_IT_BEGINS], env=_env(tmp_path), capture_output=True, timeout=60)
     assert done.returncode in (0, -signal.SIGINT) and os.listdir(tmp_path) == []
 
 
@@ -144,7 +153,7 @@ def test_pid_1_of_a_container_ends_too(tmp_path):
         "import os, signal; from bga import scratch; scratch.make('one-'); os.kill(1, signal.SIGTERM); print('runs on')"
     )
     done = subprocess.run(
-        ["unshare", "-pf", sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=20
+        ["unshare", "-pf", sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=60
     )
     assert (done.returncode, done.stdout, os.listdir(tmp_path)) == (128 + signal.SIGTERM, b"", [])
 
@@ -190,16 +199,15 @@ def test_a_handler_changes_with_its_signals_held(monkeypatch):
 
 def test_another_thread_makes_none_after_the_removal(tmp_path):
     """The page's timeline, asked for as Ctrl-C came."""
-    code = """
+    code = f"""{PATIENT}
 import atexit, threading, time
-from bga import scratch
 atexit.unregister(scratch._remove_all)
 go = threading.Event()
 threading.Thread(target=lambda: (go.wait(), scratch.make("late-")), daemon=True).start()
 atexit.register(lambda: (go.set(), time.sleep(0.3)))
 atexit.register(scratch._remove_all)
 """
-    done = subprocess.run([sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=20)
+    done = subprocess.run([sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=60)
     assert done.returncode == 0 and os.listdir(tmp_path) == []
 
 
@@ -213,7 +221,7 @@ if not os.fork():
 os.wait()
 print(os.path.isdir(path))
 """
-    done = subprocess.run([sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, text=True, timeout=20)
+    done = subprocess.run([sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, text=True, timeout=60)
     assert done.stdout == "True\n" and os.listdir(tmp_path) == []
 
 
@@ -241,7 +249,7 @@ def test_a_viewed_bundle_leaves_no_copy(tmp_path, packed, sig):
     assert any(line.startswith("Serving ") for line in proc.stdout)
     made = os.listdir(tmp_path)
     proc.send_signal(sig)
-    said = proc.communicate(timeout=20)[0]
+    said = proc.communicate(timeout=60)[0]
     assert [name for name in made if name.startswith("bga-bundle")], made
     assert proc.returncode in ((0, 130, -sig) if sig == signal.SIGINT else (-sig,)), said
     assert os.listdir(tmp_path) == []
@@ -348,26 +356,31 @@ def test_the_shows_sweep_ends_by_the_clock(monkeypatch):
     beside = bst_show_beside.ShowBeside.__new__(bst_show_beside.ShowBeside)
     beside.proc = types.SimpleNamespace(pid=2**22 + 1)
 
+    clock = types.SimpleNamespace(now=0.0, monotonic=lambda: clock.now, sleep=lambda _s: None)
+
     def looks(_sid):
-        time.sleep(0.05)
+        clock.now += 0.05
         return [2**22 + 2]
 
     monkeypatch.setattr(bst_show_beside, "session_pids", looks)
     monkeypatch.setattr(bst_show_beside, "GRACE_S", 0.3)
-    start = time.monotonic()
+    monkeypatch.setattr(bst_show_beside, "time", clock)
     beside._sweep()
-    assert 0.3 <= time.monotonic() - start < 1
+    assert 0.3 <= clock.now < 0.4
 
 
 @pytest.mark.parametrize("trace", ["a corpse", "no row"])
 def test_the_kill_step_does_not_wait_for_the_machines_other_work(monkeypatch, trace):
     """A process of another's dies in every scan: each held the step for one more look, up to `ROUNDS_S`."""
     build = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
-    scanned, times = process_tree._scanned, []
+    scanned, times = (
+        process_tree._scanned,
+        [],
+    )  # for each look, whether the build is stopped: then it is about to be killed
 
     def busy():
         rows, whole = scanned()
-        times.append(1)
+        times.append(build.pid in rows and rows[build.pid].state == "T")
         if trace == "no row":
             return rows, False
         other = next(iter(rows.values()))
@@ -375,9 +388,8 @@ def test_the_kill_step_does_not_wait_for_the_machines_other_work(monkeypatch, tr
 
     monkeypatch.setattr(process_tree, "_scanned", busy)
     try:
-        start = time.monotonic()
         process_tree.kill(lambda rows: {(build.pid, rows[build.pid].start)} if not rows[build.pid].dead else set())
-        assert time.monotonic() - start < 2 and len(times) < 20
+        assert sum(times) < 20
         assert build.wait(5) == -signal.SIGKILL
     finally:
         build.kill()

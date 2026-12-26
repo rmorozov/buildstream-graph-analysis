@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from bga import refusal
-from tests.capture_cells import Cell, until
+from tests.capture_cells import Cell
 from tools import bst_native_build_tracer as tracer
 from tools import capture_owner, stdio_sink
 
@@ -44,10 +44,26 @@ def _read(path) -> int:
     return fd
 
 
-def test_a_fifo_nobody_opens_is_refused(fifo):
-    series, start = _Series(fifo), time.monotonic()
+class _Clock:
+    """The product's own time, so that no slow machine moves it: only a sleep passes any, and each of `at` is called on its minute."""
+
+    def __init__(self, monkeypatch, *at):
+        self.now, self.at = 0.0, list(at)
+        monkeypatch.setattr(tracer, "time", self)
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        while self.at and self.at[0][0] <= self.now:
+            self.at.pop(0)[1]()
+
+
+def test_a_fifo_nobody_opens_is_refused(fifo, monkeypatch):
+    series, clock = _Series(fifo), _Clock(monkeypatch)
     assert not series.claim() and not series._write({"t": 1})
-    assert 0.4 <= time.monotonic() - start < 2
+    assert 0.4 <= clock.now < 0.5
     assert isinstance(series.refused, tracer.NotOurs) and "nothing reads it" in str(series.refused)
 
 
@@ -55,26 +71,23 @@ def test_a_signal_ends_the_wait_for_a_reader(fifo, monkeypatch):
     monkeypatch.setattr(stdio_sink, "STALL_S", 30)
     owner = capture_owner.Owner()
     monkeypatch.setattr(capture_owner, "current", lambda: owner)
-    threading.Timer(0.2, owner.seen.append, [signal.SIGINT]).start()
-    start = time.monotonic()
-    assert not _Series(fifo).claim() and time.monotonic() - start < 5
+    clock = _Clock(monkeypatch, (0.2, lambda: owner.seen.append(signal.SIGINT)))
+    assert not _Series(fifo).claim() and clock.now < 0.3
 
 
-def test_two_series_wait_together(fifo):
-    one, two, start = _Series(fifo), _Series(fifo), time.monotonic()
+def test_two_series_wait_together(fifo, monkeypatch):
+    one, two, clock = _Series(fifo), _Series(fifo), _Clock(monkeypatch)
     two.waits = one.waits
-    assert not one.claim() and not two.claim() and time.monotonic() - start < 0.7
+    assert not one.claim() and not two.claim() and 0.4 <= clock.now < 0.5
 
 
-def test_the_second_has_all_of_its_wait_when_the_first_found_its_reader(fifo):
+def test_the_second_has_all_of_its_wait_when_the_first_found_its_reader(fifo, monkeypatch):
     one, two = _Series(fifo), _Series(str(fifo) + "2")
     os.mkfifo(two.path)
     two.waits = one.waits
     ends = []
-    for after, path in ((0.3, one.path), (0.6, two.path)):
-        threading.Timer(after, lambda path=path: ends.append(_read(path))).start()
-    assert one.claim() and two.claim()
-    until(lambda: len(ends) == 2)
+    clock = _Clock(monkeypatch, *((at, lambda s=s: ends.append(_read(s.path))) for at, s in ((0.3, one), (0.6, two))))
+    assert one.claim() and two.claim() and 0.6 <= clock.now < 0.7
     for end in ends:
         os.close(end)
 
@@ -103,18 +116,19 @@ def test_what_is_no_fifo_is_not_waited_for(fifo, monkeypatch):
     monkeypatch.setattr(stdio_sink, "STALL_S", 30)
     with socket.socket(socket.AF_UNIX) as there:
         there.bind(str(fifo) + ".s")
-        series, start = _Series(str(fifo) + ".s"), time.monotonic()
-        assert not series.claim() and time.monotonic() - start < 5 and series.refused.errno == errno.ENXIO
+        series, clock = _Series(str(fifo) + ".s"), _Clock(monkeypatch)
+        assert not series.claim() and clock.now == 0 and series.refused.errno == errno.ENXIO
 
 
-def test_a_reader_that_comes_late_gets_every_row(fifo):
+def test_a_reader_that_comes_late_gets_every_row(fifo, monkeypatch):
+    monkeypatch.setattr(stdio_sink, "STALL_S", 30)
     got = []
     late = threading.Timer(0.2, lambda: got.append(fifo.read_text()))
     late.start()
     series = _Series(fifo)
     assert series.claim() and series._write({"t": 1})
     series._close()
-    late.join(5)
+    late.join(60)
     assert got == ['{"t":1}\n']
 
 
@@ -123,7 +137,7 @@ def test_a_reader_that_stopped_costs_one_wait(fifo):
     assert series.claim()
     start = time.monotonic()
     wrote = [series._write({"t": n, "of": "x" * 200}) for n in range(100)]
-    assert 0.4 <= time.monotonic() - start < 2
+    assert 0.4 <= time.monotonic() - start < 20  # a wait for each would be over 30 s
     assert wrote[0] and not any(wrote[wrote.index(False) :])
     assert series.refused.errno == errno.EAGAIN and "took nothing for" in str(series.refused)
     series._close()
@@ -134,22 +148,25 @@ def test_a_reader_that_stopped_costs_one_wait(fifo):
     )
 
 
-def test_a_reader_that_lags_loses_nothing(fifo):
+def test_a_reader_that_lags_loses_nothing(fifo, monkeypatch):
     """A live `gzip` met a full pipe 12 times in 10 ticks, for 4.7 ms at most."""
     end, series, got = _read(fifo), _Series(fifo), []
     os.set_blocking(end, True)
+    clock = _Clock(monkeypatch)
 
     def slowly():
         while piece := os.read(end, 4096):
             got.append(piece)
-            time.sleep(0.05)
+            clock.now += 0.1
 
-    reader = threading.Thread(target=slowly)
+    reader = threading.Thread(target=slowly, daemon=True)
     assert series.claim()
     reader.start()
-    assert all(series._write({"t": n, "of": "x" * 200}) for n in range(300))  # 65 kB at 4 kB in 50 ms: over STALL_S
+    assert all(
+        series._write({"t": n, "of": "x" * 200}) for n in range(300)
+    )  # 65 kB at 4 kB in 0.1 s: four times STALL_S
     series._close()
-    reader.join(10)
+    reader.join(60)
     os.close(end)
     assert [json.loads(row)["t"] for row in b"".join(got).splitlines()] == list(range(300))
 
@@ -200,7 +217,7 @@ refusal._print(2, refusal._Watched(sys.stdout), ["Error: " + "why " * 900])
     proc = subprocess.Popen([sys.executable, "-c", code], stdout=writer, env=env)
     os.close(writer)
     try:
-        assert proc.wait(10) == 0
+        assert proc.wait(60) == 0
     finally:
         proc.kill()
         proc.wait()
@@ -220,7 +237,7 @@ def command():
 sys.exit(refusal.run(["analyze", "x", "--format", "json"], command, lambda *to: None))
 """
     env = {**os.environ, "PYTHONPATH": str(REPO)}
-    return subprocess.run([sys.executable, "-c", code], stdout=there, stderr=-1, env=env, text=True, timeout=20)
+    return subprocess.run([sys.executable, "-c", code], stdout=there, stderr=-1, env=env, text=True, timeout=60)
 
 
 def test_a_refusal_into_a_full_socket_waits_for_no_reader():

@@ -938,7 +938,7 @@ def test_a_harness_that_refuses_every_run_reds():
 @NEEDS
 @pytest.mark.usefixtures("idle_host_not_needed")
 class TestARealRunThroughTheLab:
-    def test_a_cc1_of_two_seconds_then_as_has_a_start_lag_of_milliseconds_labelled_post_exec(self, rig):
+    def test_a_cc1_of_two_seconds_then_as_has_a_start_lag_no_longer_than_its_process_labelled_post_exec(self, rig):
         rig.steps(gcc_step(rig.tools, rig.topo_dir))
         lb = rig.make()
         run = lb.run_one(spec(), meter=self._meter(lb, rig), run_dir=self._dir(rig, "a"))
@@ -946,7 +946,12 @@ class TestARealRunThroughTheLab:
         charges = [r for r in records_ if r.get("row") == "charge"]
         assert [c["kind"] for c in charges] == ["cc1", "as"] and charges[0]["virtual_s"] > 1.9
         lag = run["harness"]["start_lag_p99_ms"]
-        assert lag["label"] == "post-exec; spawn queue unmeasured" and lag["value"] < 500, lag
+        assert lag["label"] == "post-exec; spawn queue unmeasured"
+        assert lag["value"] == max(c["start_lag_ms"] for c in charges), lag
+        since_boot = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+        for c in charges:  # UX-3382: a load moves both sides; an origin before the process is over the right one
+            born = c["peer_start"] / os.sysconf("SC_CLK_TCK") - since_boot
+            assert 0 < c["start_lag_ms"] / 1000 <= c["arrive"] - born, (c, born)
         driver_start = min(
             r["ts"] for r in lab.parse_trace(run["capture"].replace(".json", ".log")) if r["event"] == "START"
         )

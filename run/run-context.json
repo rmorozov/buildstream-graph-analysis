@@ -1,0 +1,925 @@
+{
+  "trace_epsilon_us": 50000,
+  "resource_capacities": {
+    "PROCESS": 4,
+    "DOWNLOAD": 10,
+    "UPLOAD": 4
+  },
+  "max_jobs": 4,
+  "native_max_jobs": 4,
+  "native_max_jobs_source": "operator_declared",
+  "host_cpu_count": 4,
+  "host_physical_cores": 2,
+  "host_memory_mb": 15982,
+  "host_manifest": {
+    "schema": "host/v2",
+    "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cpu_count": 4,
+    "physical_cores": 2,
+    "memory_bytes": 16758341632,
+    "kernel_release": "7.0.0-1024-azure",
+    "distro_id": "ubuntu 26.04",
+    "toolchain": {
+      "bst": "2.8.2",
+      "bwrap": "bubblewrap 0.11.1",
+      "buildbox-run": null,
+      "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+    }
+  },
+  "cache_capacity": {
+    "config_path": null,
+    "cachedir": "/home/runner/.cache/buildstream",
+    "quota_declared": null,
+    "reserved_declared": null,
+    "low_watermark_declared": null,
+    "volume_total_bytes": 154993672192,
+    "volume_free_bytes": 104729133056,
+    "quota_bytes": null,
+    "reserved_bytes": null,
+    "cache_used_bytes": null,
+    "cache_used_source": "not_walked"
+  },
+  "artifact_outputs": {
+    "elements": {
+      "bootstrap/base-sdk/binary-seed-x86_64.bst": {
+        "source": "ref_absent"
+      },
+      "bootstrap/base-sdk/binary-seed.bst": {
+        "source": "ref",
+        "weak_key": "740c85e823bca50d",
+        "files": "fe782ca0586bc52b",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/gnu-config.bst": {
+        "source": "ref",
+        "weak_key": "ede5cff215fff8a5",
+        "files": "3b0880bf241756d8",
+        "public_data": "c68897b9a2ab5d45"
+      },
+      "bootstrap/base-sdk/m4.bst": {
+        "source": "ref",
+        "weak_key": "c9ddf7cc99816164",
+        "files": "e2c532230be897e1",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/perl.bst": {
+        "source": "ref",
+        "weak_key": "326cd36c5082095c",
+        "files": "1d9fd2a87ce90cd7",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/autoconf.bst": {
+        "source": "ref",
+        "weak_key": "bebfc9f68a44477a",
+        "files": "67e550b65bed7dff",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/automake.bst": {
+        "source": "ref",
+        "weak_key": "7134a6e792ce4e64",
+        "files": "8667c6b032bb8784",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/tar.bst": {
+        "source": "ref",
+        "weak_key": "1f0aec21e5e0d24d",
+        "files": "3eec3e03babb292c",
+        "public_data": "6196b2cc5dd04ab5"
+      },
+      "bootstrap/base-sdk/gettext.bst": {
+        "source": "ref",
+        "weak_key": "8ec27a93a2180060",
+        "files": "efc93a21bcff266e",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/libtool.bst": {
+        "source": "ref",
+        "weak_key": "47fe2ecd789f7d3e",
+        "files": "550950e92824c02f",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/pkg-config.bst": {
+        "source": "ref",
+        "weak_key": "febf0d7d7309d6f4",
+        "files": "ece7adc4920f51fb",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/xxhash.bst": {
+        "source": "ref",
+        "weak_key": "a995310eaef65d39",
+        "files": "296f5442d175ba3a",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/zstd.bst": {
+        "source": "ref",
+        "weak_key": "4a910cbcf45adc74",
+        "files": "f13fd58e53d9f8d8",
+        "public_data": "5bb59d4c3ec11a52"
+      },
+      "bootstrap/build/elfutils-build.bst": {
+        "source": "ref",
+        "weak_key": "74ad0ef9a06f51b6",
+        "files": "8834da71c8ba3e90",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/file-stage1.bst": {
+        "source": "ref",
+        "weak_key": "8219867a97293df8",
+        "files": "a041438a5263bdba",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/debugedit-build.bst": {
+        "source": "ref",
+        "weak_key": "e00c9fb245161c86",
+        "files": "68ac9f9da0a2c300",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/dwz-build.bst": {
+        "source": "ref",
+        "weak_key": "fa61e91326e583a1",
+        "files": "e17386168a71b8ec",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/stripper.bst": {
+        "source": "ref",
+        "weak_key": "2123466c6da6c5b0",
+        "files": "8c7f9ad3b43e95b3",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/debug-utils.bst": {
+        "source": "ref",
+        "weak_key": "e60a295640f50206",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/flex.bst": {
+        "source": "ref",
+        "weak_key": "02d262fae257ce31",
+        "files": "89c1d6728dbd5089",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/bison.bst": {
+        "source": "ref",
+        "weak_key": "f4aa54668b7a4aac",
+        "files": "2bc274c434fad3f7",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/base-sdk/texinfo.bst": {
+        "source": "ref",
+        "weak_key": "ead416b6649ee34b",
+        "files": "7c169fc708251da7",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/build/python3.bst": {
+        "source": "ref",
+        "weak_key": "f0c241fe903f0b72",
+        "files": "0ae1b574b968e125",
+        "public_data": "094b0e551ac14acb"
+      },
+      "bootstrap/base-sdk/autoconf2.69.bst": {
+        "source": "ref",
+        "weak_key": "e86488edec86e7b2",
+        "files": "f1560ebac1bf8007",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/build/binutils-stage1.bst": {
+        "source": "ref",
+        "weak_key": "64e858ad7aa7b1d9",
+        "files": "89b44baafb05b4bf",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/gcc-stage1.bst": {
+        "source": "ref",
+        "weak_key": "3ed9f93727e048b6",
+        "files": "6750d561ce03b8cb",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/build/rsync.bst": {
+        "source": "ref_absent"
+      },
+      "bootstrap/linux-headers.bst": {
+        "source": "ref",
+        "weak_key": "6dfd260c0a6d182b",
+        "files": "7a6a0146cd5941f2",
+        "public_data": "b65bf62ee728ceaf"
+      },
+      "bootstrap/symlinks.bst": {
+        "source": "ref",
+        "weak_key": "9d1284545d7ed170",
+        "files": "8dd521b523034def",
+        "public_data": "642b6e18123fe31f"
+      },
+      "bootstrap/glibc.bst": {
+        "source": "ref",
+        "weak_key": "693a3435657d1dbf",
+        "files": "c2f7bb13ac0defb1",
+        "public_data": "7c5ded6fee2ef434"
+      },
+      "bootstrap/libxcrypt.bst": {
+        "source": "ref",
+        "weak_key": "8e5904fd4d24a055",
+        "files": "6ce4dd1912f51697",
+        "public_data": "3f697ee79a6f34d8"
+      },
+      "bootstrap/build/gcc-stage2.bst": {
+        "source": "ref",
+        "weak_key": "d7b308e15396a471",
+        "files": "e4e3bcd4b3c9d28e",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/xz.bst": {
+        "source": "ref",
+        "weak_key": "aa6085fb0cd2c04d",
+        "files": "68b2a5cab65e208b",
+        "public_data": "56890da7aff7837a"
+      },
+      "bootstrap/zlib-ng.bst": {
+        "source": "ref",
+        "weak_key": "9946866bb5b925be",
+        "files": "510e0735980fc14f",
+        "public_data": "9b31968f03c21341"
+      },
+      "bootstrap/build/ncurses-stage1.bst": {
+        "source": "ref",
+        "weak_key": "dbb4718f1ff7e7f9",
+        "files": "cdb6b6caa2ca76ae",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/ncurses-pkgconfig-dir.bst": {
+        "source": "ref",
+        "weak_key": "0d61ac38e8930288",
+        "files": "c295de90be400704",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/ncurses.bst": {
+        "source": "ref",
+        "weak_key": "a3244a185b5425a9",
+        "files": "56b2387ec1bd7ebc",
+        "public_data": "1e3c5236235f5b60"
+      },
+      "bootstrap/readline.bst": {
+        "source": "ref",
+        "weak_key": "9b6884989042a3f6",
+        "files": "eb74392ad464e4ed",
+        "public_data": "324ac583adbcafd1"
+      },
+      "bootstrap/bash.bst": {
+        "source": "ref",
+        "weak_key": "f77d23bd48ba6386",
+        "files": "1900617314a56541",
+        "public_data": "0ba670d75af1a5d8"
+      },
+      "bootstrap/bzip2.bst": {
+        "source": "ref",
+        "weak_key": "d8374873f066d9f2",
+        "files": "7501ec10c9ceac46",
+        "public_data": "ed3699addfc5f944"
+      },
+      "bootstrap/build/coreutils-manpages.bst": {
+        "source": "ref",
+        "weak_key": "cbf2d6e25ffbb3ec",
+        "files": "ce7b1240088a4732",
+        "public_data": "d737cb153f227e2b"
+      },
+      "bootstrap/attr.bst": {
+        "source": "ref",
+        "weak_key": "9390ca8d29692f0b",
+        "files": "b9118787468820b2",
+        "public_data": "0c39105ff3b2caa2"
+      },
+      "bootstrap/acl.bst": {
+        "source": "ref",
+        "weak_key": "0503a065fc1e6c7c",
+        "files": "bbe00c632a804014",
+        "public_data": "2d63cbd8d37ea85b"
+      },
+      "bootstrap/pcre2.bst": {
+        "source": "ref",
+        "weak_key": "594cf3b2ef1da7d6",
+        "files": "cd7647c80258a0c2",
+        "public_data": "a6eca7697dc441e9"
+      },
+      "bootstrap/libsepol.bst": {
+        "source": "ref",
+        "weak_key": "89497832ebf14838",
+        "files": "d882d216454ad5e6",
+        "public_data": "ce01640d08712310"
+      },
+      "bootstrap/libselinux.bst": {
+        "source": "ref",
+        "weak_key": "09d177f0af4271be",
+        "files": "1839ae86119502d1",
+        "public_data": "26979994a085a9ea"
+      },
+      "bootstrap/coreutils.bst": {
+        "source": "ref",
+        "weak_key": "c9c9f66062095d50",
+        "files": "310b81d100eb70a3",
+        "public_data": "7d025fdd58a5cfd3"
+      },
+      "bootstrap/gawk.bst": {
+        "source": "ref",
+        "weak_key": "a31c31139e6e0048",
+        "files": "cfaa4683e50a79de",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/build/libgcc_s.bst": {
+        "source": "ref",
+        "weak_key": "920121591dbd0171",
+        "files": "b835a6ec4f9bf757",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/zstd.bst": {
+        "source": "ref",
+        "weak_key": "ab7a3d660feddc51",
+        "files": "e103146f7f24a7dd",
+        "public_data": "5bb59d4c3ec11a52"
+      },
+      "bootstrap/elfutils.bst": {
+        "source": "ref",
+        "weak_key": "e6a4e4b638afc711",
+        "files": "e4a0b25ed391e8ff",
+        "public_data": "9206186553b1ff34"
+      },
+      "bootstrap/binutils.bst": {
+        "source": "ref",
+        "weak_key": "bea8479a760294d4",
+        "files": "949824001648aed8",
+        "public_data": "809c3787c7a01fd0"
+      },
+      "bootstrap/gcc.bst": {
+        "source": "ref",
+        "weak_key": "ec3ee1f538cce0c0",
+        "files": "53490ad2ff7825aa",
+        "public_data": "8b7d9588470b15e1"
+      },
+      "bootstrap/grep.bst": {
+        "source": "ref",
+        "weak_key": "354c01e665a1f23a",
+        "files": "7e4baca9204eca50",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/make.bst": {
+        "source": "ref",
+        "weak_key": "d1644e4447ffd7f9",
+        "files": "a30b8df95a25d7d2",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/sed.bst": {
+        "source": "ref",
+        "weak_key": "35e02a944911b5d3",
+        "files": "dd3ccdf6aef51acd",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/xxhash.bst": {
+        "source": "ref",
+        "weak_key": "1d936eb729ba1436",
+        "files": "2ef65be38c9acb9f",
+        "public_data": "1559f278f350708a"
+      },
+      "bootstrap/debugedit.bst": {
+        "source": "ref",
+        "weak_key": "110d81329fd1bd66",
+        "files": "748be829189663c3",
+        "public_data": "51762bad2ffa7913"
+      },
+      "bootstrap/dwz.bst": {
+        "source": "ref",
+        "weak_key": "17d0ed5c1f334a7e",
+        "files": "2ee6cfc5229f78b8",
+        "public_data": "fd9940b822a6711a"
+      },
+      "bootstrap/stripper.bst": {
+        "source": "ref",
+        "weak_key": "c1074c8ab4e37f46",
+        "files": "1837a90d5afab63e",
+        "public_data": "fd9940b822a6711a"
+      },
+      "bootstrap/gzip.bst": {
+        "source": "ref",
+        "weak_key": "76a75fa856797d3a",
+        "files": "53cf42cf118db6c6",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/utf-locale.bst": {
+        "source": "ref",
+        "weak_key": "a33dd6ae1efb2ba9",
+        "files": "608090b6e69820a3",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/m4.bst": {
+        "source": "ref",
+        "weak_key": "dfd825b82147ad4a",
+        "files": "f48f28b0a65dd9e6",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/perl.bst": {
+        "source": "ref",
+        "weak_key": "c1303aaf3c110edb",
+        "files": "1094e3db1c1280ad",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/diffutils.bst": {
+        "source": "ref",
+        "weak_key": "7e5f950f7f2ddedc",
+        "files": "38ca7365b69f238f",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/findutils.bst": {
+        "source": "ref",
+        "weak_key": "eac9c22f4b89bb54",
+        "files": "de753ec00d8f3537",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/gzip.bst": {
+        "source": "ref",
+        "weak_key": "0c528aeb492dc479",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/tar.bst": {
+        "source": "ref",
+        "weak_key": "97442f59025ee4a7",
+        "files": "c18e80e50658143c",
+        "public_data": "6196b2cc5dd04ab5"
+      },
+      "components/gettext.bst": {
+        "source": "ref",
+        "weak_key": "7f12bbfcc7608747",
+        "files": "529d76043c3ef3ae",
+        "public_data": "2b985442282f6d8b"
+      },
+      "components/autoconf.bst": {
+        "source": "ref",
+        "weak_key": "37c66db83c51144e",
+        "files": "15e8b45d95411b4d",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-minimal.bst": {
+        "source": "ref",
+        "weak_key": "ccac10726136f8d3",
+        "files": "d5e1ba75ca6bb46a",
+        "public_data": "34b07472cd54256b"
+      },
+      "components/autoconf2.69.bst": {
+        "source": "ref",
+        "weak_key": "61fe6ad7affbed19",
+        "files": "201f0ee83d6d0469",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/automake.bst": {
+        "source": "ref",
+        "weak_key": "d320647b296cda98",
+        "files": "d72a834a1d91b8c3",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "bootstrap/file.bst": {
+        "source": "ref",
+        "weak_key": "0e79a8986287b8c0",
+        "files": "c4d7302db2dbe3d1",
+        "public_data": "46bffad868334cc6"
+      },
+      "components/libtool.bst": {
+        "source": "ref",
+        "weak_key": "f4fb441b0087cb47",
+        "files": "84d34b098dd4599f",
+        "public_data": "2a90aba3533b9e0d"
+      },
+      "components/texinfo.bst": {
+        "source": "ref",
+        "weak_key": "1ef0f29c4e345f8f",
+        "files": "ad6f0c5733358962",
+        "public_data": "d71bfb63da38cf29"
+      },
+      "components/_private/flex-base.bst": {
+        "source": "ref",
+        "weak_key": "762ad0fe8ba33595",
+        "files": "3e206c6d333b695b",
+        "public_data": "8a3dd1e9eea7b3bf"
+      },
+      "components/libfl.bst": {
+        "source": "ref",
+        "weak_key": "4ee2228aaa0b75e0",
+        "files": "4912a88d4b7c6448",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/flex.bst": {
+        "source": "ref",
+        "weak_key": "09974a5074c5607b",
+        "files": "7c88ef8f82028c35",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/pkg-config.bst": {
+        "source": "ref",
+        "weak_key": "f089ac5586b4d973",
+        "files": "9b6f378c0fc32a70",
+        "public_data": "68e5dfb99a614609"
+      },
+      "components/_private/gcc-base.bst": {
+        "source": "ref",
+        "weak_key": "c7d2d68cd0778a26",
+        "files": "e9d644035836f21f",
+        "public_data": "89e58686ee003a1e"
+      },
+      "components/gcc-manifest.bst": {
+        "source": "ref",
+        "weak_key": "adf8a782b32ab5d8",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "8fc1dd789153b029"
+      },
+      "components/gcc-libs.bst": {
+        "source": "ref",
+        "weak_key": "fe6c6578c9b147d2",
+        "files": "ff221b3757ab5b59",
+        "public_data": "e1f6fc4f7bad76e2"
+      },
+      "public-stacks/runtime-minimal.bst": {
+        "source": "ref",
+        "weak_key": "e2516013e726d92c",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/diffutils.bst": {
+        "source": "ref",
+        "weak_key": "f1bbb4062a00ac95",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/findutils.bst": {
+        "source": "ref",
+        "weak_key": "cca0b61b036bec8b",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/gawk.bst": {
+        "source": "ref",
+        "weak_key": "04fdbbcbbedfc269",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/gcc.bst": {
+        "source": "ref",
+        "weak_key": "0ac382b71b3df895",
+        "files": "7e6b163c0bcca30b",
+        "public_data": "2b957ff77fc146e0"
+      },
+      "components/grep.bst": {
+        "source": "ref",
+        "weak_key": "b76ed6cd01b3aadb",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/make.bst": {
+        "source": "ref",
+        "weak_key": "77b54cfac817cc39",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/sed.bst": {
+        "source": "ref",
+        "weak_key": "b00577eeb9d5d0f8",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/stripper.bst": {
+        "source": "ref",
+        "weak_key": "abbbca753dc04c71",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "public-stacks/runtime-gnu.bst": {
+        "source": "ref",
+        "weak_key": "29a43d477140066f",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "public-stacks/buildsystem-make.bst": {
+        "source": "ref",
+        "weak_key": "35bf395b957f6bf4",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/autoconf-archive.bst": {
+        "source": "ref",
+        "weak_key": "586af4e77a1f3909",
+        "files": "118bc6fe7fa31712",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/which.bst": {
+        "source": "ref",
+        "weak_key": "40290f672626762a",
+        "files": "8d703e10319f09c8",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "public-stacks/buildsystem-autotools.bst": {
+        "source": "ref",
+        "weak_key": "dc5eed60ab083d74",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/ninja.bst": {
+        "source": "ref",
+        "weak_key": "143a107b686c9083",
+        "files": "c6cdf5b44e6ae53a",
+        "public_data": "ecc772c8918a1a10"
+      },
+      "components/_private/cmake-stage1.bst": {
+        "source": "ref",
+        "weak_key": "2dcce2ccffd37482",
+        "files": "2c55c59ba1a1ae5a",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/buildsystem-cmake.bst": {
+        "source": "ref",
+        "weak_key": "e6a002c9179dbf1b",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/bluez-headers.bst": {
+        "source": "ref",
+        "weak_key": "902b148d1325a5b9",
+        "files": "6be02c909ff4fcda",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/expat.bst": {
+        "source": "ref",
+        "weak_key": "b2cc85681c1c8a50",
+        "files": "97d59de56771baa3",
+        "public_data": "deaf4fb51f2e5098"
+      },
+      "components/openssl.bst": {
+        "source": "ref",
+        "weak_key": "3558411fa050292d",
+        "files": "b81b70c639aaee4d",
+        "public_data": "38e156d9ec7adbad"
+      },
+      "components/gdbm.bst": {
+        "source": "ref",
+        "weak_key": "d021a7cd0feb13a0",
+        "files": "7be7285f0d7a43dc",
+        "public_data": "b2920e80ed4cae78"
+      },
+      "components/libffi.bst": {
+        "source": "ref",
+        "weak_key": "687dcc43b129450f",
+        "files": "bc727d9a21a2f19f",
+        "public_data": "57643d9001b4329c"
+      },
+      "components/zlib.bst": {
+        "source": "ref",
+        "weak_key": "065de678302d313c",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/sqlite.bst": {
+        "source": "ref",
+        "weak_key": "97b5e61e860b554a",
+        "files": "1343cac6f3c24f9f",
+        "public_data": "baad57e06f028f42"
+      },
+      "components/zstd.bst": {
+        "source": "ref",
+        "weak_key": "7ac606d0b03d5876",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/python3.bst": {
+        "source": "ref",
+        "weak_key": "d342aef7156c1e60",
+        "files": "d7dd50348c6ffe85",
+        "public_data": "873c7e1fb7937c21"
+      },
+      "components/_private/python3-build-bootstrap.bst": {
+        "source": "ref",
+        "weak_key": "19d07c9895edd6dd",
+        "files": "88ab730a9e91e422",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-installer-bootstrap.bst": {
+        "source": "ref",
+        "weak_key": "25904e80868e474d",
+        "files": "07eb99dc71fd3795",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-flit-core.bst": {
+        "source": "ref",
+        "weak_key": "e1c971b233003086",
+        "files": "fdc99e38d5a37cf6",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-installer.bst": {
+        "source": "ref",
+        "weak_key": "716740e909918f2d",
+        "files": "7ce3143b764cb918",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-packaging.bst": {
+        "source": "ref",
+        "weak_key": "51309a67467780be",
+        "files": "61d3ee985713fd9d",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-pyproject-hooks.bst": {
+        "source": "ref",
+        "weak_key": "8a9b38503c4bafba",
+        "files": "47eec55a393cc9b4",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-build.bst": {
+        "source": "ref",
+        "weak_key": "47d606ff179c0194",
+        "files": "783d801b22abb3a8",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-setuptools.bst": {
+        "source": "ref",
+        "weak_key": "800634158966d349",
+        "files": "504712d073551f44",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/python3-wheel.bst": {
+        "source": "ref",
+        "weak_key": "a1bb1db26beac4df",
+        "files": "13f3eb94e60b6e3d",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/meson.bst": {
+        "source": "ref",
+        "weak_key": "187adeaeaf3ec7e8",
+        "files": "984662ca6196174b",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/_private/git-minimal.bst": {
+        "source": "ref",
+        "weak_key": "5cf29b1433f1463a",
+        "files": "72a40e546e748133",
+        "public_data": "99fd336ad039a965"
+      },
+      "components/gperf.bst": {
+        "source": "ref",
+        "weak_key": "35d8562751350e97",
+        "files": "28a7582eb0e9d52c",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/help2man.bst": {
+        "source": "ref",
+        "weak_key": "d4e9570c2c927f63",
+        "files": "21735b4d32f4ca24",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/bison.bst": {
+        "source": "ref",
+        "weak_key": "bb20107a712c69bf",
+        "files": "66a679ff311be411",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/doxygen.bst": {
+        "source": "ref",
+        "weak_key": "4d9de1b6390acbc7",
+        "files": "5cedbbb895afe846",
+        "public_data": "6d37b39560e86bfa"
+      },
+      "components/icu.bst": {
+        "source": "ref",
+        "weak_key": "2416a106809ffe2f",
+        "files": "d7d62367815d1245",
+        "public_data": "ce0eb20578d5da39"
+      },
+      "components/libxml2.bst": {
+        "source": "ref",
+        "weak_key": "e6fb603dceadbc3c",
+        "files": "50772a1742810bd1",
+        "public_data": "1ef4383354afca68"
+      }
+    }
+  },
+  "producer": {
+    "tool": "bga",
+    "version": "0.9.0",
+    "contracts": [
+      "analyze/v2",
+      "analyze/v3",
+      "analyze/v4",
+      "analyze/v5",
+      "analyze/v6",
+      "analyze/v7",
+      "blast/v1",
+      "blast/v2",
+      "bundle-manifest/v1",
+      "capacity-model/v1",
+      "capture-layout/v1",
+      "churn/v1",
+      "compare/v1",
+      "compare/v2",
+      "correlate/v1",
+      "correlate/v2",
+      "cutoff/v1",
+      "host-samples/v1",
+      "host/v1",
+      "host/v2",
+      "interface-churn/v1",
+      "junction-cost/v1",
+      "moves/v1",
+      "plane2/v1",
+      "plane2/v2",
+      "plane2/v3",
+      "plane2/v4",
+      "refusal/v1",
+      "sources/v1",
+      "store-aggregate/v1",
+      "store/v1",
+      "sweep/v1",
+      "tail/v1",
+      "whatif/v1"
+    ],
+    "command_peaks": "own"
+  },
+  "wall_clock": {
+    "start_us": 1798278253642000,
+    "end_us": 1798281059156000,
+    "start_us_source": "log_timestamp"
+  },
+  "queue_seam": {
+    "requested_at_us": null,
+    "requested_at_source": null,
+    "started_at_us": 1798278253642000,
+    "started_at_source": "log_timestamp",
+    "queue_wait_us": null,
+    "absent_reason": "no_request_instant"
+  },
+  "pipeline_overhead": [
+    {
+      "phase": "Loading elements",
+      "elapsed_us": 253000
+    },
+    {
+      "phase": "Resolving elements",
+      "elapsed_us": 143000
+    },
+    {
+      "phase": "Initializing remote caches",
+      "elapsed_us": 0
+    },
+    {
+      "phase": "Query cache",
+      "elapsed_us": 1202000
+    }
+  ],
+  "build_outcome": {
+    "failed_elements": [],
+    "failed_count": 0,
+    "replayed_failures": [],
+    "interrupted": false
+  },
+  "queue_summary": {
+    "fetch": {
+      "processed": 0,
+      "skipped": 90,
+      "failed": 0
+    },
+    "build": {
+      "processed": 25,
+      "skipped": 65,
+      "failed": 0
+    }
+  },
+  "timestamp_agreement": {
+    "tasks_compared": 25,
+    "tasks_shorter_than_bst": 2,
+    "shorter_than_bst": [
+      {
+        "element": "components/openssl.bst",
+        "action": "build",
+        "span_s": 633.727,
+        "bst_elapsed_s": 634.0,
+        "shortfall_s": 0.273
+      },
+      {
+        "element": "components/_private/cmake-stage1.bst",
+        "action": "build",
+        "span_s": 1622.726,
+        "bst_elapsed_s": 1623.0,
+        "shortfall_s": 0.274
+      }
+    ],
+    "worst_shortfall_s": -0.274,
+    "worst_excess_s": 1.129,
+    "note": "Each task's duration measured twice: the wrapped log's own timestamps, which are stamped when the wrapper read each line, against BuildStream's `[HH:MM:SS]` elapsed prefix, which is its own timing truncated to whole seconds. The difference is the wrapper's read-lag, and it bounds the resolution of every Plane 1 duration in this run. A task reported as shorter than BuildStream's own figure is provably short, not merely imprecise (UX-110)."
+  },
+  "run_identity": {
+    "manifest_hash": "7987d47bea3259baf86c9ea17cd513f4245780746599dd8de3d81bcea67c1691",
+    "project_identity": ".",
+    "targets": [
+      "components/libxml2.bst"
+    ],
+    "scheduler": {
+      "builders": 4,
+      "fetchers": 10,
+      "pushers": 4,
+      "native_max_jobs": 4
+    },
+    "project_git_commit": "a5eb956a78f2a8f9e48d4c888f38e5456b2f5c8d",
+    "project_refs_sha256": null
+  },
+  "jobserver_env": []
+}

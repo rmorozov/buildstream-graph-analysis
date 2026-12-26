@@ -1,0 +1,20 @@
+Release cost: class night, on AMD EPYC 9V45 96-Core Processor · 4 cores · 16 GiB
+  the last 10 finished builds of each release; time is the median
+
+  release   builds       time   longest   element time   against the release before
+  26.0       10     37.9 m    38.4 m        58.4 m   
+  27.0       10     39.3 m    39.5 m        60.5 m   +1.4 min (+4%)
+  28.0       10     46.0 m    46.2 m        70.7 m   +6.6 min (+17%)
+  29.0        2   too few to compare: 3 are needed
+
+  26.0 -> 27.0: element time +2.1 min
+      +2.1 min  components/doxygen.bst  5.3 -> 7.4 min
+      -0.0 min  the rest: 0 more that moved, and all that stayed inside their noise
+
+  27.0 -> 28.0: element time +10.2 min
+     +11.7 min  components/rust-stage1.bst  new
+      -1.4 min  components/icu.bst  4.7 -> 3.3 min
+      -0.1 min  components/which.bst  gone
+      -0.0 min  the rest: 0 more that moved, and all that stayed inside their noise
+
+  left out: 88 another build class, 2 not finished

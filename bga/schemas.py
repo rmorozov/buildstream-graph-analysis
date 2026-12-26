@@ -6529,6 +6529,10 @@ _ANALYZE_HINTS = {
                 "items": {"type": "string", "description": "A file of the capture."},
                 "description": "The capture's own files that a refused write lost or cut short.",
             },
+            "jobserver_refused": {
+                "type": "string",
+                "description": "Why the job pool that was asked for could not start; the build ran without it.",
+            },
             "unreadable": {
                 "description": "Rows of the capture's files left out because they were cut short or malformed.",
                 "properties": {

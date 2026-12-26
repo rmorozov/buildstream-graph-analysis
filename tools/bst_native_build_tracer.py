@@ -149,6 +149,7 @@ from .jobserver import (
     capped_width,
     fit_proxies_under_fd_limit,
     follow_sandbox_roots,
+    host_refused,
     iter_jsonl_rows,
     jobserver_auth_style,
     keeper_argv,
@@ -3995,6 +3996,49 @@ def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -
     return 1 if lost.returncode is None else lost.returncode
 
 
+#: What tells a sandbox's shim of a pool, set where one is asked for; `Pool.env` holds the rest.
+_POOL_ENV = (
+    "BST_TRACE_JOBSERVER_AUTH",
+    "BST_TRACE_JOBSERVER_AUTH_MAP",
+    "BST_TRACE_JOBSERVER_DECISIONS",
+    "BST_TRACE_PROJECT_MAX_JOBS",
+    "BST_TRACE_ELEMENT_KINDS",
+    "BST_TRACE_ELEMENT_AUTH_MAP",
+    "BST_TRACE_ELEMENT_AUTH_BY_ROOT",
+    "BST_TRACE_JOBSERVER_ENV",
+    "BST_TRACE_WRAPPER_DIR",
+    "BST_TRACE_WRAPPER_CAP",
+    "BST_TRACE_JOBSERVER_GATE",
+    "BST_TRACE_JSGATE",
+    "BST_TRACE_LTO_CAP",
+    "BST_TRACE_WRAPPER_DIR_OVERRIDE",
+    "BST_TRACE_WRAPPER_MODE",
+)
+
+
+def _drop_pool_env(env: dict) -> None:
+    for name in _POOL_ENV:
+        env.pop(name, None)
+
+
+def _build_without_pool(pool: Pool, cmd: list, env: dict, bind_dir: str, told: Optional[list]) -> list:
+    """UX-3779: a pool the host refused costs the pool, never the build: `cmd` as the user typed it, said once."""
+    why = pool.refused
+    if told is not None:
+        told.append(why)
+    print(
+        f"Warning: the job pool could not start ({type(why).__name__}: {why}). The build runs without it"
+        f"{' and without the BuildStream patch' if isinstance(cmd, Launched) else ''}, and the report has no pool figures.",
+        file=sys.stderr,
+    )
+    _drop_pool_env(env)
+    for name in (*pool.env(), "BGA_BST_PATCH", "BGA_BST_PATCH_LEDGER"):
+        env.pop(name, None)
+    for name in ("jobserver_ledger.jsonl", "jobserver_ledger.jsonl.acquires", "jobserver_memory_gate"):
+        _discard(os.path.join(bind_dir, name))  # the rows of a pool that ran no job
+    return list(cmd)
+
+
 @_owned
 def run_traced_build(
     project_dir: str,
@@ -4032,6 +4076,7 @@ def run_traced_build(
     model=None,
     show_beside: Optional[ShowBeside] = None,
     lost_books: Optional[list] = None,
+    pool_refused: Optional[list] = None,
     run_dir: Optional[str] = None,
     report_path: Optional[str] = None,
 ) -> int:
@@ -4420,21 +4465,7 @@ def run_traced_build(
                 },
             )
         else:
-            env.pop("BST_TRACE_JOBSERVER_AUTH", None)
-            env.pop("BST_TRACE_JOBSERVER_AUTH_MAP", None)
-            env.pop("BST_TRACE_JOBSERVER_DECISIONS", None)
-            env.pop("BST_TRACE_PROJECT_MAX_JOBS", None)
-            env.pop("BST_TRACE_ELEMENT_KINDS", None)
-            env.pop("BST_TRACE_ELEMENT_AUTH_MAP", None)
-            env.pop("BST_TRACE_ELEMENT_AUTH_BY_ROOT", None)
-            env.pop("BST_TRACE_JOBSERVER_ENV", None)
-            env.pop("BST_TRACE_WRAPPER_DIR", None)
-            env.pop("BST_TRACE_WRAPPER_CAP", None)
-            env.pop("BST_TRACE_JOBSERVER_GATE", None)
-            env.pop("BST_TRACE_JSGATE", None)
-            env.pop("BST_TRACE_LTO_CAP", None)
-            env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
-            env.pop("BST_TRACE_WRAPPER_MODE", None)
+            _drop_pool_env(env)
 
         interrupted = False
         failed = [] if lost_books is None else lost_books  # UX-1827: each teardown write that failed, in order
@@ -4540,7 +4571,9 @@ def run_traced_build(
         )
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
-            with Pool(pool_spec) as pool:
+            with Pool(pool_spec, optional=model is None) as pool:  # a lab run with no pool answers nothing
+                if pool.refused is not None:
+                    cmd, show_beside = _build_without_pool(pool, cmd, env, bind_dir, pool_refused), None
                 env.pop("BGA_BST_PATCH_TICKETS", None)  # UX-2221: the pool's own, or none
                 for name in ("BST_TRACE_ADMISSION_POOL", "BST_TRACE_ADMISSION_BROKER_DIR"):
                     env.pop(name, None)  # UX-2611: no process reads them now; an inherited one stops here
@@ -4556,13 +4589,27 @@ def run_traced_build(
                 if isinstance(cmd, Launched):
                     env["BGA_BST_PATCH"] = "jobserver"
                     env["BGA_BST_PATCH_LEDGER"] = captured_jobserver_ledger
-                    keeper_r, keeper_w = os.pipe()  # UX-2220: the latch exists before bst does
-                    pool.hold_scheduler(keeper_r)
-                    cmd.keeper = (keeper_argv, keeper_w)
+                    try:
+                        keeper_r, keeper_w = os.pipe()  # UX-2220: the latch exists before bst does
+                    except OSError as error:
+                        if model is not None or not host_refused(error):
+                            raise
+                        pool.refuse(error)
+                        cmd, jobserver_fifo = _build_without_pool(pool, cmd, env, bind_dir, pool_refused), None
+                    else:
+                        pool.hold_scheduler(keeper_r)
+                        cmd.keeper = (keeper_argv, keeper_w)
                 try:
                     if show_beside is not None:  # UX-2354: its latch is in bst's env before any sandbox can run
                         began = time.monotonic()
-                        env.update(show_beside.start(tmp))
+                        try:
+                            env.update(show_beside.start(tmp))
+                        except (OSError, RuntimeError, MemoryError) as error:  # every sandbox would wait for its latch
+                            if model is not None or not host_refused(error):
+                                raise
+                            pool.refuse(error)
+                            cmd, jobserver_fifo = _build_without_pool(pool, cmd, env, bind_dir, pool_refused), None
+                            show_beside = None
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
@@ -14622,6 +14669,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
         interrupted = short_book = stopped = False
         lost_books: list = []
+        pool_refused: list = []
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
@@ -14730,6 +14778,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 model=model,
                 show_beside=beside,
                 lost_books=lost_books,
+                pool_refused=pool_refused,
                 report_path=args.output,
                 run_dir=args.run_dir,
             )
@@ -14799,6 +14848,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         except NoBstBuild as refusal:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
+        if pool_refused:  # UX-3779: the capture of a build with no pool, whatever was asked for
+            args.jobserver = args.plan = args.bst_patch = jobserver_seed = jobserver_seed_bound = jobserver_auth = None
+            jobserver_ledger_path = jobserver_status_path = broker_status_path = beside = None
+            jobserver_decisions_path = jsgate_state_path = project_max_jobs = element_kinds = None
+            os.environ["BGA_JOBSERVER_MODE"], cmd = "off", list(cmd)
         trace_short = _trace_disk_filled(lost_books, args.project_dir)
         rows_lost = invocation_log_path in {target for target, _error in lost_books}
         cpu_samples_path, invocation_log_path = _ours(lost_books, cpu_samples_path, invocation_log_path)
@@ -14874,6 +14928,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                         file=sys.stderr,
                     )
                 report["wrapped_command_exit_code"] = returncode
+                if pool_refused:
+                    report["jobserver_refused"] = f"{type(pool_refused[0]).__name__}: {pool_refused[0]}"
                 if lost:  # UX-1827: no figure below may be read from one of these as if it had been empty
                     report["lost_records"] = sorted(os.path.basename(target) for target in lost)
                 # UX-1082: `{"sha256": ..., "elements": N}` from the build's

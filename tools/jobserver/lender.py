@@ -164,7 +164,12 @@ class Lender:
             return
         self._server = server
         self.thread = threading.Thread(target=self._run, args=(server,), daemon=True, name="bga-lender")
-        _quiet_start(self.thread)
+        try:
+            _quiet_start(self.thread)
+        except (RuntimeError, MemoryError) as error:  # UX-3779: a client that connects would wait for ever
+            self.thread = None
+            self._hang_up()
+            self._fail(error)
 
     def _fail(self, error: BaseException) -> None:
         self.failed = True

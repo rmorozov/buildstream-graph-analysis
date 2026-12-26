@@ -81,7 +81,6 @@ Files:     tools/bst_native_build_tracer.py
            tools/native_trace/slot_memory.py
            tools/native_trace/recc_cost.py
            tests/unit/test_the_report_fits_a_budget_per_process.py (new)
-           docs/design/architecture.md
 Size:      about 420 lines
 Guard:     the new file: the four slopes on a log of one-off commands, several sandboxes an element and a -j1 make; any shard count gives the
            serial report byte for byte with the texts set aside

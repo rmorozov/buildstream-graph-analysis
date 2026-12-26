@@ -1,0 +1,19 @@
+fdsdk_ref=a5eb956a78f2a8f9e48d4c888f38e5456b2f5c8d
+bga_ref=e9256cf333d5543779d950d2b502f038b7a4f1e5
+bst_version=2.8.2
+runner_os=Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux
+nproc=4
+cpu: 4 logical, 2 cores, 1 socket, AMD EPYC 9V74 80-Core Processor
+builders=4
+max_jobs=4
+trace_opens=true
+trace_spine=false
+capture_mode=incremental
+jobserver=auto
+gate=on
+target=components/libxml2.bst
+mem_total_kb=16366604
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   47G   98G  33% /
+raw_log: the whole log is in run 51929247306's fdsdk-capture artifact for 14 days; re-derive the report from it:
+python3 -m tools.bst_native_build_tracer report native-trace.log --json --invocations invocations.jsonl --plane1-log build.log --cpu-samples element-cpu-samples.jsonl > native-report.json

@@ -4,7 +4,7 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-2490](https://github.com/rmorozov/buildstream-graph-analysis/blob/aa8cbf58fc81417a74e6902aab845c6707901ddc/docs/backlog/scenarios/UX-2490-no-guide-or-design-page-names-the-closed-stdio-lift-or-bga-token-as-hold.md) | docs | none — open; no guard reads the jobserver guide's or the protocol page's account of jsgate |
-| [UX-2655](https://github.com/rmorozov/buildstream-graph-analysis/blob/aa8cbf58fc81417a74e6902aab845c6707901ddc/docs/backlog/scenarios/UX-2655-no-guide-says-the-pool-holds-or-narrows-for-memory.md) | docs | `test_the_guide_says_how_the_pool_reacts_to_memory.py` |
+| [UX-2490](https://github.com/rmorozov/buildstream-graph-analysis/blob/415f9cee52b13aa02c686c3a637ecdd620bf7282/docs/backlog/scenarios/UX-2490-no-guide-or-design-page-names-the-closed-stdio-lift-or-bga-token-as-hold.md) | docs | none — open; no guard reads the jobserver guide's or the protocol page's account of jsgate |
+| [UX-2655](https://github.com/rmorozov/buildstream-graph-analysis/blob/415f9cee52b13aa02c686c3a637ecdd620bf7282/docs/backlog/scenarios/UX-2655-no-guide-says-the-pool-holds-or-narrows-for-memory.md) | docs | `test_the_guide_says_how_the_pool_reacts_to_memory.py` |
 
 covered 1 / 2 (none 1, inferred r149 0, no line 0)

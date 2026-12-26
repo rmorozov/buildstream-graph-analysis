@@ -606,17 +606,20 @@ def _sidecars(report: str) -> list:
     return [f"{report}{end}" for end in (*capture_folder.SIDECARS, f".{RESOURCE_NAME}")]
 
 
+def _anyones(path: str) -> bool:
+    """Whether captures that share nothing may all name `path`: a device, or what this process was given open."""
+    return _special(path) or capture_folder.is_callers(path)
+
+
 def _locked_names(args, direct: bool, invocation_log: Optional[str], cpu_samples: Optional[str]) -> tuple:
     """What `_earlier_files` moves for `args`, those written through a link and those made anew.
 
-    `plane2-resource.json` is shared by the captures of one directory, and a name beside a device by all of them."""
+    `plane2-resource.json` is shared by the captures of one directory, and a name beside a device by those that write none."""
     names = [args.output, args.run_dir, args.raw_log, args.argv_log, invocation_log, args.host_samples, cpu_samples]
-    beside = {args.output: _sidecars(args.output)}
-    if invocation_log:
-        beside[invocation_log] = [recc_cost.sidecar_path(invocation_log)]
-    names += [
-        name for of, some in beside.items() if not (_special(of) or capture_folder.is_callers(of)) for name in some
-    ]
+    if args.diagnose or args.no_inject or args.jobserver or not _anyones(args.output):
+        names += _sidecars(args.output)
+    if invocation_log and not _anyones(invocation_log):
+        names.append(recc_cost.sidecar_path(invocation_log))
     anew = _run_files(args.run_dir)
     (names if direct else anew).append(args.wrapped_log)
     return names, anew
@@ -625,7 +628,7 @@ def _locked_names(args, direct: bool, invocation_log: Optional[str], cpu_samples
 def _earlier_files(books: list, anew: list, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
     """UX-3752: what an earlier capture may have left at this one's names, whatever flags either was given."""
     beside = []
-    if report:
+    if report and not _anyones(report):
         from bga.run_store import RESOURCE_NAME
 
         beside = [*_sidecars(report), os.path.join(os.path.dirname(os.path.abspath(report)), RESOURCE_NAME)]
@@ -688,8 +691,9 @@ def _whole_run_or_none(run_dir: str):
     """UX-3020: a new directory for an extraction, whose files are renamed into `run_dir` once it has ended: they write
     through no link. One that did not end leaves none, nor a directory it made, and `run_dir` is made at the end, in one
     rename: being there is being whole (UX-3752)."""
+    asked, run_dir = run_dir, os.path.realpath(run_dir)  # `..` as the kernel reads it
     was_there, owner = os.path.isdir(run_dir), capture_owner.current()
-    near = run_dir if was_there else os.path.dirname(os.path.realpath(run_dir))  # `..` as the kernel reads it
+    near = run_dir if was_there else os.path.dirname(run_dir)
     parents, whole = _missing_parents(near), False
     try:
         os.makedirs(near, exist_ok=True)
@@ -703,6 +707,7 @@ def _whole_run_or_none(run_dir: str):
                     os.makedirs(new, exist_ok=True)
                     os.rename(new, run_dir)  # over no other capture's: a directory that holds anything refuses it
                 whole = True
+        os.makedirs(asked, exist_ok=True)  # `missing/../run` is read again under that name
     except BaseException:
         with owner.held():
             if not whole and was_there:

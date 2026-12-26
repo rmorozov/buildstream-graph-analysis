@@ -479,8 +479,10 @@ def test_captures_that_share_no_file_they_write_are_all_let_in(tmp_path):
 
     def names(n, direct=False, **more):
         at = {"output": f"{n}/out", "wrapped_log": f"{n}/log", "raw_log": f"{n}/raw", "run_dir": n}
-        at |= {"argv_log": f"{n}/argv", "host_samples": None, "invocation": f"{n}/inv"} | more
-        args = SimpleNamespace(**{key: name and str(tmp_path / name) for key, name in at.items()})
+        at |= {"argv_log": f"{n}/argv", "host_samples": None, "invocation": f"{n}/inv"}
+        flags = {"diagnose": False, "no_inject": False, "jobserver": None}
+        at, flags = ({key: more.get(key, usual) for key, usual in some.items()} for some in (at, flags))
+        args = SimpleNamespace(**{key: name and str(tmp_path / name) for key, name in at.items()}, **flags)
         return bst_native_build_tracer._locked_names(args, direct, args.invocation, None)
 
     @capture_folder.releasing
@@ -490,9 +492,49 @@ def test_captures_that_share_no_file_they_write_are_all_let_in(tmp_path):
 
     with (tmp_path / "ours").open("w") as ours:
         for same in (None, "null", f"/proc/self/fd/{ours.fileno()}"):
-            main({"output": same, "invocation": same} if same else {})
+            main({"output": same, "invocation": same, "wrapped_log": same} if same else {})
+            for flag in ("diagnose", "no_inject", "jobserver") if same else ():
+                with pytest.raises(capture_folder.AnotherCapture, match="diagnostics"):
+                    main({"output": same, flag: True})
     with pytest.raises(capture_folder.AnotherCapture, match="shared"):
         main({"direct": True})
+
+
+def test_a_link_between_a_name_and_its_file_is_locked(tmp_path):
+    (tmp_path / "first").symlink_to("second")
+    (tmp_path / "second").symlink_to("file")
+    (tmp_path / "loop").symlink_to("loop")
+
+    @capture_folder.releasing
+    def main(_argv):
+        capture_folder.lock([str(tmp_path / "first"), str(tmp_path / "loop")])
+        with pytest.raises(capture_folder.AnotherCapture, match="second"):
+            capture_folder.lock([], [str(tmp_path / "second")])
+
+    main([])
+
+
+def test_a_report_that_is_a_device_costs_no_other_captures_files(tmp_path):
+    (tmp_path / "null").symlink_to("/dev/full")
+    theirs = tmp_path / f"null{SIDECARS[0]}"
+    theirs.write_text(OLD)
+    earlier = bst_native_build_tracer._earlier_files([], [], str(tmp_path / "raw"), str(tmp_path / "null"), [])
+    earlier.set_aside()
+    assert theirs.read_text() == OLD
+
+
+@pytest.mark.parametrize("there", (False, True), ids=("none yet", "a run directory"))
+@pytest.mark.parametrize("name", ("missing/../n/run", "missing/../run", "run/../run2", "n/run/.", "n/run/"))
+def test_a_run_directory_is_made_under_any_spelling(tmp_path, name, there):
+    asked = f"{tmp_path}/x/{name}"
+    if there:
+        os.makedirs(os.path.realpath(asked))
+        pathlib.Path(os.path.realpath(asked), "theirs").touch()
+    with bst_native_build_tracer._whole_run_or_none(asked) as new:
+        os.makedirs(new)
+        for file in FILES:
+            pathlib.Path(new, file).write_text(OLD)
+    assert set(os.listdir(asked)) == {*FILES, *(["theirs"] if there else [])}
 
 
 def test_a_run_directory_through_a_linked_directorys_parent_is_where_the_kernel_puts_it(tmp_path):

@@ -4,7 +4,7 @@
 
 **Lows:** `capture` · interrupt
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_ctrl_c_that_was_lost_is_told_again.py`
 
 ## Motivation
 
@@ -58,6 +58,13 @@ The breaker's pass on the design, 2026-12-26, before any of it was built.
 - **Medium.** A starved tree, children that take their ticks with them, and a paused container read as quiet. Now R, a changed set or a gap in the looks begins the wait again.
 - **Low, dropped.** A `trap`'s cleanup forked inside the 0.1 ms of the send: no such one in 997, and it would hear one signal early.
 
+On the code, the same day, no High:
+
+- **Medium, measured.** The SIGTERM for a lost terminal went to a `bst` that the script's cleanup began after the SIGINT: a push was cut after 0.7 s, 5.5 s and whole on main. Only one that was there when the SIGINT
+  went out is judged now, for this and for being stuck.
+- **Suspect, closed.** A `bst` under `timeout` is told a second later than the group, and the SIGTERM came at the same time. It is judged a second later too.
+- **Low, dropped.** `( trap 'exec ./prog' INT; read x < fifo )` in dash heard and is told again: a shell that runs a new program inside a step's trap is not to be told from one that lost it.
+
 ## Required Fix
 
 After one Ctrl-C or a closed terminal the build ends within seconds of BuildStream's own stop, told once. Where BuildStream itself hangs, the capture says so and does not wait out the grace.
@@ -69,3 +76,27 @@ A case that only a contrived program meets: it ends as dropped with that reason 
 ## Acceptance Test
 
 Each case of the group: the time from the signal to the exit, and one interrupt seen by `bst`. Mutation: the second look at a build that did not hear.
+
+## Outcome
+
+Closed in round 332, 2026-12-26. Real BuildStream 2.8.2 where it says `bst`; the main column is `24a3b8fce`:
+
+```text
+                                                     main                     this row
+dash, 40 s of steps, a SIGINT at a random moment     50 of 306 lost, 39 of 244   25 of 26 lost ones told, in 1,442 stops
+a cleanup, in 521 stops of four shapes               -                        none told twice
+`bst` by its path, its terminal closed               20.2 s of a 20 s grace   1.3 s
+the same under `timeout`                             20.2 s of a 20 s grace   1.3 s
+a `bst` that hung as it was stopped, grace 300 s     the whole grace          21.3 s, and said
+`bst` with a slow download, a deaf sandbox           -                        0.4 s to 4.0 s, its summary kept
+`bst` in a push at 20 kB/s                           -                        20.0 s, never called stuck, its summary kept
+```
+
+The first row's loads differ: main's prototype slept between stops, so its rate is higher. Under `bash` 0 of 239 were lost, and none is looked for.
+
+`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 17 mutations, each red over a green baseline, two of them by a time limit.
+
+Lows of `capture` · interrupt: a TERM just after `bst` started with SIGINT ignored ends it in 1.7 s to 2.0 s now; `timeout --foreground` gives its program two SIGINTs without `bga` too (2, 1 without `timeout`);
+five were forced by a pause or a `kill -STOP` at one instant, and are dropped.
+
+Deviation: a new module, `tools/stop_looks.py`. The summary of a stuck `bst` is lost, as at the end of the grace.

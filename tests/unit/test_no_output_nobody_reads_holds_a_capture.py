@@ -58,6 +58,12 @@ def test_a_signal_ends_the_wait_for_a_reader(fifo, monkeypatch):
     assert not _Series(fifo).claim() and time.monotonic() - start < 5
 
 
+def test_two_series_wait_together(fifo):
+    one, two, start = _Series(fifo), _Series(fifo), time.monotonic()
+    two.waits = one.waits
+    assert not one.claim() and not two.claim() and time.monotonic() - start < 0.7
+
+
 def test_a_reader_that_comes_late_gets_every_row(fifo):
     got = []
     late = threading.Timer(0.2, lambda: got.append(fifo.read_text()))

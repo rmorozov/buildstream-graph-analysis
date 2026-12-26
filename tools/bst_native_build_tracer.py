@@ -689,7 +689,8 @@ def _move_in(new: str, run_dir: str) -> None:
 def _extracting(near: str, run_dir: str, owner):
     """A directory in `near` for the extraction of `run_dir`, whose lock this capture holds: one that is there already is a
     killed capture's (UX-3774)."""
-    named = f".extracting-{os.path.basename(os.path.realpath(run_dir))}-"
+    of = hashlib.sha256(os.fsencode(os.path.basename(os.path.realpath(run_dir)))).hexdigest()[:16]  # a name may be long
+    named = f".extracting-{of}-"
     for name in os.listdir(near):
         if name.startswith(named) and re.fullmatch(r"[0-9a-f]{32}", name[len(named) :]):
             shutil.rmtree(os.path.join(near, name), ignore_errors=True)
@@ -1678,6 +1679,7 @@ class _Samples:
 
     def __init__(self):
         self._lock = threading.Lock()  # UX-2440: the sandbox daemons' thread writes a file of samples too
+        self.waits: list = []  # when each series of this capture began to wait: they wait together
 
     def claim(self) -> bool:
         """Open the file, once: from here no row in it is an earlier build's."""
@@ -1692,7 +1694,8 @@ class _Samples:
 
     def _reached(self) -> int:
         """A descriptor that no write waits on. A FIFO is given `STALL_S` to be opened by a reader, or until a signal."""
-        until, owner = time.monotonic() + stdio_sink.STALL_S, capture_owner.current()
+        self.waits.append(time.monotonic())
+        until, owner = self.waits[0] + stdio_sink.STALL_S, capture_owner.current()
         while True:
             try:
                 return os.open(self.path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
@@ -4458,6 +4461,8 @@ def run_traced_build(
             if cpu_samples_path
             else contextlib.nullcontext()
         )
+        if isinstance(sampler, _Samples) and isinstance(cpus, _Samples):
+            cpus.waits = sampler.waits
         daemons = sandbox_daemons.Watch(cpus, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise

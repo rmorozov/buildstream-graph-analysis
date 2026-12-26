@@ -4,7 +4,7 @@
 
 **Lows:** `tracer` · hangs, `capture` · hangs, `report` · hangs
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_no_output_nobody_reads_holds_a_capture.py`
 
 ## Motivation
 
@@ -41,6 +41,10 @@ The breaker's pass on the design, 2026-12-26, before any of it was built.
 - **Low.** `/dev/stdout` on a socket says ENXIO too. Only a FIFO is waited for; the rest is refused with what the open said.
 - **Low, dropped.** A TCP socket as stdout takes a part of a refusal when it has less than 4096 bytes of room: the reader has that much unread already.
 
+On the code, the same day, no High:
+
+- **Low, measured.** Two series that nobody reads waited one after the other, 4.4 s. They wait together now.
+
 ## Required Fix
 
 One bounded write for every output that a user may name, and a Ctrl-C ends it.
@@ -52,3 +56,22 @@ A case that only a contrived program meets: it ends as dropped with that reason 
 ## Acceptance Test
 
 Each case of the group ends within the stated bound and says which output was cut. Mutation: a blocking open.
+
+## Outcome
+
+Closed in round 332, 2026-12-26. A capture of a 3 s build whose samples file is a FIFO, main `24a3b8fce` then this row:
+
+```text
+                                         main                              this row
+--cpu-samples, no reader                 hangs, two Ctrl-C do not end it   6.8 s, named, exit 1
+--host-samples, no reader                hangs, two Ctrl-C do not end it   6.6 s, named, exit 1
+--cpu-samples, a reader that stopped     hangs, two Ctrl-C do not end it   6.6 s, named, exit 1
+a reader that lags, 65 kB at 80 kB/s     -                                 every row whole
+a refusal in UTF-16, one page free       waits over 8 s                    ends at once, nothing torn
+```
+
+8 mutations, each red over a green baseline, one of them by a time limit. The breaker's reader that sleeps 3 s and then takes a line each 0.3 s got every row.
+
+Lows: a wrapper whose stderr stalls ends in 9.4 s, 125.7 s in round 241; the four others end with this row.
+
+Deviation: none. A caller's own stream object as stdout is still written the way it was, so it can wait.

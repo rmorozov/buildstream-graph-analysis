@@ -155,7 +155,8 @@ def list_snapshots(project: str) -> list[str]:
     root = runs_dir(project)
     if not os.path.isdir(root):
         return []
-    return [os.path.join(root, name) for name in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, name))]
+    names = [name for name in sorted(os.listdir(root)) if not name.startswith(".")]  # `.loading-`: a bundle's, half in
+    return [os.path.join(root, name) for name in names if os.path.isdir(os.path.join(root, name))]
 
 
 def has_run(snapshot: str) -> bool:

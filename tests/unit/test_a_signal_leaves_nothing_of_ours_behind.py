@@ -49,7 +49,7 @@ scratch.make("one-")
 """
 
 #: One signal removes many files; a second of any kind comes while it does.
-MANY = """
+MANY_FILES = """
 import os, signal, shutil, sys
 from bga import scratch
 path = scratch.make("one-")
@@ -59,7 +59,6 @@ def unlink(*args, **more):
     real(*args, **more)
     os.kill(os.getpid(), int(sys.argv[1]))
 os.unlink = unlink
-os.kill(os.getpid(), signal.SIGTERM)
 """
 
 
@@ -87,11 +86,13 @@ def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, s
 
 
 @pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
-def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig):
+@pytest.mark.parametrize("ends", ["by a signal", "by itself"])
+def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig, ends):
+    MANY = MANY_FILES + ("os.kill(os.getpid(), signal.SIGTERM)" if ends == "by a signal" else "")
     done = subprocess.run(
         [sys.executable, "-c", MANY, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
     )
-    assert done.returncode in (-signal.SIGTERM, -sig) and os.listdir(tmp_path) == []
+    assert done.returncode in (-signal.SIGTERM, -sig, 0) and os.listdir(tmp_path) == []
 
 
 @pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("unshare"), reason="a pid namespace needs root")
@@ -163,9 +164,29 @@ def test_a_bundle_is_loaded_whole_or_not_at_all(tmp_path, packed, monkeypatch):
         with pytest.raises(KeyboardInterrupt):
             bundle.load(packed, str(tmp_path))
     assert run_store.list_runs(str(tmp_path)) == []
-    assert [name for name in os.listdir(run_store.store_dir(str(tmp_path))) if name.startswith(".loading-")] == []
+    assert os.listdir(run_store.runs_dir(str(tmp_path))) == []
     target, _manifest = bundle.load(packed, str(tmp_path))
     assert run_store.list_runs(str(tmp_path)) == [target]
+
+
+def test_two_loads_at_once_and_a_store_on_another_disk(tmp_path, packed, monkeypatch):
+    """The other load's rename comes between this one's look and its own; `.bga/runs` may be a link to another disk."""
+    (tmp_path / "project.conf").write_text("name: p\n")
+    (tmp_path / ".bga").mkdir()
+    (tmp_path / "disk").mkdir()
+    (tmp_path / ".bga" / "runs").symlink_to(tmp_path / "disk")
+    write = bundle._write_members
+
+    def other_first(archive, infos, target):
+        monkeypatch.setattr(bundle, "_write_members", write)
+        assert os.path.dirname(os.path.dirname(os.path.realpath(target))) == str(tmp_path / "disk")
+        assert run_store.list_snapshots(str(tmp_path)) == []
+        bundle.load(packed, str(tmp_path))
+        write(archive, infos, target)
+
+    monkeypatch.setattr(bundle, "_write_members", other_first)
+    target, _manifest = bundle.load(packed, str(tmp_path))
+    assert run_store.list_runs(str(tmp_path)) == [target] and len(os.listdir(tmp_path / "disk")) == 1
 
 
 @pytest.mark.parametrize("where", ["_producer_stamp", "_capture_context"])
@@ -223,15 +244,17 @@ def test_the_kill_step_does_not_wait_for_the_machines_other_work(monkeypatch, tr
 
 def test_an_extraction_sweeps_what_a_killed_one_left(tmp_path):
     """And no directory of another run's, nor of the user's."""
-    run, end = tmp_path / "run", "0" * 32
-    kept = [f".extracting-run-1-{end}", ".extracting-run-mine", f".extracting-other-{end}"]
-    for name in (*kept, f".extracting-run-{end}"):
+    run, end = tmp_path / ("run" * 80), "0" * 32
+    with tracer._whole_run_or_none(str(run)) as new:
+        named = os.path.basename(os.path.dirname(new))[:-32]
+    shutil.rmtree(run)
+    kept = [f".extracting-{'1' * 16}-{end}", f"{named}mine", f"{named}{end}1"]
+    for name in (*kept, named + end):
         (tmp_path / name).mkdir()
     with tracer._whole_run_or_none(str(run)) as new:
         os.mkdir(new)
-        assert os.path.basename(os.path.dirname(new)).startswith(".extracting-run-")
         Path(new, "graph.json").write_text("{}")
-    assert sorted(os.listdir(tmp_path)) == sorted([*kept, "run"]) and os.listdir(run) == ["graph.json"]
+    assert sorted(os.listdir(tmp_path)) == sorted([*kept, run.name]) and os.listdir(run) == ["graph.json"]
 
 
 @pytest.mark.parametrize("written", [False, True])

@@ -27,6 +27,7 @@ that rewrote it would turn that refusal off by accident.
 import codecs
 import collections
 import decimal
+import errno
 import functools
 import gzip
 import io
@@ -1130,9 +1131,14 @@ def load(bundle: str, project: str) -> tuple[str, dict]:
         if os.path.exists(target):
             _write_members(archive, infos, target)
         else:  # whole or not at all: a part would refuse the next load as another capture
-            with scratch_dirs.directory(".loading-", run_store.store_dir(project)) as held:
+            with scratch_dirs.directory(".loading-", os.path.dirname(target)) as held:
                 _write_members(archive, infos, os.path.join(held, stamp))
-                os.rename(os.path.join(held, stamp), target)
+                try:
+                    os.rename(os.path.join(held, stamp), target)
+                except OSError as error:
+                    if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                        raise BundleError(f"{bundle} could not be loaded into {target}: {error.strerror}") from error
+                    _refuse_a_different_capture(project, stamp, target, archive, infos)  # another load came first
     return target, manifest
 
 

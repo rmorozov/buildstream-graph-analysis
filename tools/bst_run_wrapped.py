@@ -407,6 +407,9 @@ class _Stop:
         self.wrappers: set = set()  # each seen with another `bst` below it: `wraps`
         self.answered: set = set()  # each of those told that nobody is there
         self.cut: set = set()  # each that got a SIGTERM alone, its terminal gone
+        self.there: set = (
+            set()
+        )  # each `bst` a script ran by its path when the SIGINT came: one it runs later is a cleanup's
         self.watched_at = -POLL_S
         self.quiet = stop_looks.Quiet()  # of the `bst` this process stops
         self.sent_at, self.hung = float("inf"), False
@@ -494,10 +497,15 @@ class _Stop:
                     self.answered.add(member)
                     process_tree.send(member, signal.SIGINT)
             self.halting = halting
-            judged = self.sig == signal.SIGINT and self.unattended() and time.monotonic() - self.sent_at >= HEARD_S
-            for member in self.unshimmed(rows, found) - self.cut if judged else ():
+            if self.sent_at == float("inf"):  # just before the signal
+                self.there = self.unshimmed(rows, found)
+            judged = self.sig == signal.SIGINT and self.unattended()
+            for member in (self.unshimmed(rows, found) & self.there) - self.cut if judged else ():
+                heard = self.sent_at + (
+                    2 * HEARD_S if member in self.apart else HEARD_S
+                )  # `not_yet` tells it that late
                 asked = "--no-interactive" not in self.words(member[0])  # it failed there, and waits for its jobs
-                if asked and stop_looks.lost_its_terminal(member[0]):
+                if asked and time.monotonic() >= heard and stop_looks.lost_its_terminal(member[0]):
                     self.cut.add(member)
                     process_tree.send(member, signal.SIGTERM)
 
@@ -522,7 +530,9 @@ class _Stop:
                 found = {
                     pid for pid, row in rows.items() if row.sid == self.group and not row.dead and self.is_bst(pid)
                 }
-                found = {pid for pid, start in self.unshimmed(rows, found) if not self.wraps(rows, (pid, start))}
+                found = {
+                    pid for pid, start in self.unshimmed(rows, found) & self.there if not self.wraps(rows, (pid, start))
+                }
                 found = set() if self.running() or self.owner.inner() else {pid for pid in found if self.builds(pid)}
             elif (
                 bst_subcommand(getattr(self.proc, "launched", None) or getattr(self.proc, "args", None) or [])

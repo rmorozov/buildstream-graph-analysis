@@ -4,7 +4,7 @@
 
 **Lows:** `capture` · mixed-files, `tracer` · mixed-files, `report` · mixed-files, `capture` · slow
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_signal_leaves_nothing_of_ours_behind.py`
 
 ## Motivation
 
@@ -52,6 +52,14 @@ The breaker's pass on the design, 2026-12-26, before any of it was built.
 - **Low, narrowed.** SIGQUIT leaves the copy: it asks for a core as it stands.
 - **Suspect, not shown.** A chain of forks that uses up the three looks of (e). `ROUNDS_S` bounded the same chain before.
 
+On the code, the same day, no High:
+
+- **Medium, measured.** `bga bundle --load` unpacked in `.bga` and renamed into `.bga/runs`, which may be a link to another disk: a traceback. It unpacks beside its target now.
+- **Low, measured.** Two loads of one bundle at once: one ended in a traceback. It finds the other's now.
+- **Low, measured.** The extraction's directory took its run's name whole, so a long one was refused. It takes 16 digits of a hash.
+- **Low, measured.** A second Ctrl-C during the removal at the exit left files, on main too. It waits now.
+- **Low, accepted.** A SIGTERM waits for a long call in C, 1.1 s in the parse of 4,000,000 objects, since a handler of Python's runs between two of its own steps.
+
 ## Required Fix
 
 What a command creates is named at once in one place, and the owner of its signals takes it back at any end that it lives to see.
@@ -63,3 +71,24 @@ A case that only a contrived program meets: it ends as dropped with that reason 
 ## Acceptance Test
 
 Each case under SIGINT and SIGTERM: no directory, no mount and no process of ours is left. Mutation: one of them not named.
+
+## Outcome
+
+Closed in round 332, 2026-12-26. `bga view` and `bga analyze` of a bundle, main `24a3b8fce` then this row:
+
+```text
+             main                      this row
+SIGINT       nothing left              nothing left
+SIGTERM      the unpacked copy         nothing left, status -15
+SIGHUP       the unpacked copy         nothing left, status -1
+```
+
+`bga view` under SIGTERM at a random moment while a thread renders: 146 runs, nothing left. A Ctrl-C before the capture proper left a snapshot's directory at each of two places, none now. The sweep of a
+`bst show` whose member does not die ends at 2 s and not after 100 looks at `/proc`; the kill step beside other work that dies in every look, 5 s then, ends in 2 s.
+
+14 mutations, each red over a green baseline, one of them by a time limit.
+
+Lows: seven end with this row. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
+hard link or network namespace gives, a read-only directory, a mode set by hand on a run file, a TERM in the copy of a script's books, and `plane2-resource.json`, whose one name for each directory is the layout's.
+
+Deviation: a new module, `bga/scratch.py`. `UX-2434`'s descendant that calls `setsid` is ended by the capture's own sweep at a signal and not at a normal end; `bst show` starts none.

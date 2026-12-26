@@ -53,12 +53,14 @@ def directory(prefix: str, parent: Optional[str] = None):
 
 @atexit.register
 def _remove_all() -> None:
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS_AND_INT)  # the next one waits until all of it is gone
     for path in [path for path, pid in _made.items() if pid == os.getpid()]:
         remove(path)
+    signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
 
 def _end(signum: int, _frame) -> None:
-    signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS_AND_INT)  # the next one waits until all of it is gone
+    signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS_AND_INT)
     _making.acquire(timeout=1)
     _remove_all()
     signal.signal(signum, signal.SIG_DFL)

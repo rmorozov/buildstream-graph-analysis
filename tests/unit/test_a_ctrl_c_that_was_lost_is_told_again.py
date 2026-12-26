@@ -118,6 +118,20 @@ def test_one_whose_terminal_is_gone_waits_for_no_answer(tmp_path, step):
         assert cell.ended() == "stopped" and cell.left() == {}
 
 
+def test_one_that_a_cleanup_runs_is_left_to_it(tmp_path):
+    """The breaker's: it had no SIGINT, and a push was cut after 0.7 s."""
+    push = "#!/bin/bash\nsleep 2.5\necho pushed > $CELL_MARK.push\n"
+    script = f"#!/bin/bash\ntrap : HUP INT\n{BST}\n../more/bst artifact push core.bst\n"
+    with Cell(tmp_path, wrapper=script, BGA_INTERRUPT_GRACE_SECONDS="20") as cell:
+        (cell.where / "more").mkdir()
+        (cell.where / "more" / "bst").write_text(push)
+        (cell.where / "more" / "bst").chmod(0o755)
+        master = cell.on_terminal()
+        cell.built()
+        os.close(master)
+        assert cell.wait() == 128 + HUP and (cell.where / "mark.push").exists()
+
+
 def _work(code: str, *more: str):
     proc = subprocess.Popen([sys.executable, "-c", f"import os, sys, time\n{code}\ntime.sleep(60)", *more], stdout=-1)
     assert proc.stdout.read(1) == b"."

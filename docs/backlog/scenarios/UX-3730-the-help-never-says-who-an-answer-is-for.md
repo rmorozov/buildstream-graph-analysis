@@ -50,6 +50,8 @@ Four wordings of the left column were tried on ten new questions, three times ea
 A title serves an agent as well as a question does. The owner chose the questions. On the built version all 32 questions, three times each, came out right
 (96 of 96; the ten new ones read 488k), commands with a setting judged as written.
 
+Questions, keys, answers and the script: `docs/audits/data/round-322-role-questions/`, added on Codex's finding.
+
 The verifier then removed `moves` from R3's line, which ranks moves by rebuilds saved, and named `--min-efficiency` as a gate: it exits 5 on two equal builds.
 
 | # | mutation | reddened |

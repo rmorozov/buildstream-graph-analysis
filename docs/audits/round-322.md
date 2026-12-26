@@ -12,10 +12,13 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## What was measured
 
+The questions, keys, answers, script and scores are in [`data/round-322-role-questions`](data/round-322-role-questions/README.md).
+
 - **The gap was in finding, not in features.** A small model with the installed `bga` alone, asked in each role's words: R1-R5 29 of 30, R6-R8 6 of 18. What
   serves R6-R8 existed, and no help named it.
 - **Titles or questions.** On ten new questions, three times each: no block 19.5 of 30, job titles 29, questions 29.5, with 1007k characters read against
-  588k and 586k. The two serve an agent equally. Ruslan chose the questions.
+  588k and 586k. Six answers there used a command that the key does not name; without them 26 and 26.5. The two serve an agent equally, and Ruslan chose the
+  questions.
 - **The built version**: 96 of 96 over 32 questions; the ten new ones 30 of 30 with 488k characters read. A command with a setting is judged as written,
   because the rig refuses to run it.
 
@@ -27,6 +30,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **Mutations**: 46, each one red.
 - **Tracer**: the rule calls for a breaker, since `bst_native_build_tracer.py` and `native_trace/bazel_clients.py` changed. None ran: their syntax trees equal
   those of main with strings blanked.
+- **Codex**, on `411c3166fa`: one finding, that the question test had no evidence in the repository. Added.
 
 ## Agents
 

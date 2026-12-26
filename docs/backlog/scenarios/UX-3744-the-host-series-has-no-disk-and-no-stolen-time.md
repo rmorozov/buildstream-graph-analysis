@@ -102,11 +102,11 @@ $ bga analyze run
 
 A constructed CPU line with 40 of 200 jiffies stolen gives 0.4 of 2 cores. An older series gives null in all eight new fields and no finding.
 
-### Mutations verified red and reverted (20)
+### Mutations verified red and reverted (21)
 
 Each reddens the file that `Guard:` names: partitions, stacked disks, loop devices and a multipath disk counted twice; the wrong CPU column; a short CPU line; no last sample; a rate over the last sliver; a new
 disk's total since boot; a counter that falls, of a disk and of iowait; a share over 1; the two floors; a wait with no active disk; a series that was not measured; the findings left out of the report;
-the timeline without the tracks; swapped-in pages not counted; any swapping named first.
+the timeline without the tracks; swapped-in pages not counted; any swapping named first; swap that no disk held.
 
 ### Not shown
 

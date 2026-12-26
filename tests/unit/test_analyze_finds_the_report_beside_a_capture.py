@@ -20,6 +20,8 @@ sys.path.insert(0, str(REPO / "tests"))
 import pages
 from browser import Browser, find_chrome
 
+from bga import plane2
+
 FIXTURE = REPO / "tests/fixtures/macro_micro"
 chrome = find_chrome()
 NO_CHROME = "no chrome/chromium for the geometry guards (set BGA_CHROME)"
@@ -76,6 +78,7 @@ def test_the_runs_own_report_reads_as_if_it_were_passed(tmp_path, where):
     alone.pop("fingerprint"), passed.pop("fingerprint")
     assert alone == passed
     assert _analyze(run) == _analyze(run, "--plane2", str(report))
+    assert "raw trace log it was built from was not kept" in plane2.absence(str(run))
     assert "asked not to read it" in _analyze(run, "--no-plane2")
 
 
@@ -152,8 +155,6 @@ def test_a_report_over_the_bound_is_not_read(tmp_path, monkeypatch):
 )
 def test_a_long_build_of_another_commit_is_not_this_ones(task, span, own):
     """Seconds of published captures: LLVM and GCC in their own run, and LLVM in another commit's."""
-    from bga import plane2
-
     native = {"by_element": {"a.bst": 1}, "per_element_parallelism": [{"element": "a.bst", "element_span_s": span}]}
     assert (plane2._another_run(native, {"a.bst": task}) is None) is own
 

@@ -17,9 +17,9 @@ def swapped_bytes(samples: list) -> "int | None":
 
 
 def swaps(envelope: dict) -> bool:
-    """Whether swapping is a large part of what the disks did."""
+    """Whether swapping is a large part of what the disks did; more than they moved went to memory (zram)."""
     moved = (envelope.get("disk_read_bytes") or 0) + (envelope.get("disk_write_bytes") or 0)
-    return (envelope.get("swapped_bytes") or 0) >= max(1, SWAP_SHARE_FLOOR * moved)
+    return max(1, SWAP_SHARE_FLOOR * moved) <= (envelope.get("swapped_bytes") or 0) <= moved
 
 
 def losses(samples: list, windows: list) -> dict:

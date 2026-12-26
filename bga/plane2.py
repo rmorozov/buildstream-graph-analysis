@@ -704,20 +704,20 @@ def absence(run_dir: str, declined: bool = False):
     from . import run_store
 
     run_dir = os.path.abspath(run_dir)
-    if run_store.sibling_plane2(run_dir) is None:
-        nearby, why = published_report(run_dir)
-        if nearby is None:
+    report = run_store.sibling_plane2(run_dir)
+    if report is None:
+        report, why = published_report(run_dir)
+        if report is None:
             return NOT_CAPTURED
         if why:
-            return not_attached(run_dir, nearby, why)
-        return DECLINED if declined else None
+            return not_attached(run_dir, report, why)
     if declined:
         return DECLINED
     if run_store.sibling_raw_log(run_dir) is None:
         return CAPTURED_NO_RAW_LOG
     # `UX-726`: last, because the three above are about what is *beside*
     # the run and this one is about what is *in* the report.
-    if _recorded_nothing(run_store.sibling_plane2(run_dir)):
+    if _recorded_nothing(report):
         return NOTHING_BUILT if run_store.built_nothing(run_dir) else CAPTURED_EMPTY
     return None
 

@@ -198,9 +198,9 @@ def test_the_report_states_each_loss_that_is_large():
 
 
 @pytest.mark.parametrize("column", ["pswpin", "pswpout"])
-@pytest.mark.parametrize(("pages", "first"), [(200, True), (3, False)])
+@pytest.mark.parametrize(("pages", "first"), [(200, True), (3, False), (300, False)])
 def test_swapping_is_named_first_where_it_is_much_of_the_traffic(column, pages, first):
-    """Of 4 MiB: 3.1 MiB either way, and 48 KiB. The counters run from the host's boot."""
+    """Of 4 MiB: 3.1 MiB either way, 48 KiB, and 4.7 MiB, which no disk held. The counters run from the host's boot."""
     read = _lost(iowait=1.0, swap={"pswpin": 9000, "pswpout": 9000}, moves=(column, pages))
     assert read["swapped_bytes"] == pages * 4 * 4096
     assert ("Stop the swapping first" in json.dumps(_said(read)["disk-wait"])) is first

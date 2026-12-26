@@ -68,11 +68,12 @@ another run's report      1,560 of 1,560 refused
 
 Over the 22 captures with element times (541 elements), an element's processes ran at most 0.51 s longer than its task, and 7.6 s or 0.9% shorter.
 
-### Mutations verified red and reverted (11)
+### Mutations verified red and reverted (12)
 
 Each reddens the file that `Guard:` names: the element test dropped, a missing element accepted, a longer element accepted, a shorter one accepted, no identity at all, the size bound dropped, the
 fingerprint blind to the report that is not used, a stored page analysis from before the report was used kept, no cap on a long build, the page without the reason,
-an element named and not timed accepted (Codex on PR 574).
+an element named and not timed accepted (Codex on PR 574),
+a used report with no raw log called one whose log is there.
 
 ### What a user sees that is new
 

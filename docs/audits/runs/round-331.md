@@ -9,3 +9,4 @@
 | 331 | breaker | opus-5-6 | UX-3782 | 232k | 56 | 30.8 m | $3.37 | the built change: no High; declared-vs-used 10 to 36 times slower, fixed | no budget reads declared-vs-used |
 | 331 | breaker | opus-5-6 | UX-3293 | 186k | 22 | 17.4 m | $1.54 | the fixes: no High; the same cost for files of one name, and a sum past 64 bits, fixed | a comparison across trees needs one hash seed |
 | 331 | breaker | opus-5-6 | UX-3293 | 66k | 19 | 5.9 m | $0.79 | the second fixes: no High; a set for each of a consumer's own files, 448 MB against 188, fixed | the memory guards read a dependency's side only |
+| 331 | session | opus-5-6 | UX-3782 | 1460k | 337 | 295.2 m | $27.32 | three rows closed, one filed; 1,844 to 340 MB at 2M processes | saving memory in one reader made it 10 to 37 times slower, found only by a reader; the session's own row was left out and turned CI red |

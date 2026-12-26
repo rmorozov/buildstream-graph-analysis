@@ -51,3 +51,4 @@ The mutations are in the task files.
 | breaker | opus-5-6 | - | UX-3782 | the built change: no High; declared-vs-used slower, fixed | 232k | 56 | 30.8 m | $3.37 |
 | breaker | opus-5-6 | - | UX-3293 | the fixes: no High; files of one name slower, a sum past 64 bits, fixed | 186k | 22 | 17.4 m | $1.54 |
 | breaker | opus-5-6 | - | UX-3293 | the second fixes: no High; a set for each of a consumer's own files, fixed | 66k | 19 | 5.9 m | $0.79 |
+| session | opus-5-6 | - | UX-3782 | three rows closed, one filed | 1460k | 337 | 295.2 m | $27.32 |

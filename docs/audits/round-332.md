@@ -65,7 +65,7 @@ The `sleep 5` told under `trap` is the step that lost the signal, not the cleanu
 
 ## Checks
 
-- **Breaker**: one pass on the design, two High, closed before any code; five on the code, no High, three Medium and seventeen Low, closed or answered in the three rows but one, below.
+- **Breaker**: one pass on the design, two High, closed before any code; six on the code, no High, three Medium and twenty Low, closed or answered in the three rows but four, below.
 - **Verifier**, guard auditor too: three rows held, on the lint gate, on a refusal into a reset connection (a traceback, closed) and on traffic that `/proc/PID/io` does not count (measured on a real push, no case of `bst`'s); 15 of its
   mutations stayed green, twelve are red now. Three are read and not run: a shim and an inner capture judge their own `bst`, and init is an heir in the kill step.
 - **Mutations**: 80 over the three rows, each red over a green baseline.
@@ -76,6 +76,9 @@ The `sleep 5` told under `trap` is the step that lost the signal, not the cleanu
 ## Breaker Lows
 
 - low · `tools/bst_native_build_tracer.py` · identity · stops · a second `--jobserver` or `--diagnose` capture to `/dev/stdout` is refused, naming a file neither writes, round 327's lock · `run --jobserver 2 P /dev/stdout, twice at once`
+- low · `tools/stop_looks.py` · ordering · interrupt · a fork in progress as the signal goes out gets its pid after `after` is read, so the step is never looked at: 1 of 508 stops · `SIGINT 2 to 10 ms into a dash loop before "sleep 5"`
+- low · `tools/bst_native_build_tracer.py` · signal · mixed-files · `_Workers.close()` cut in its cleanup leaves `.bga-shards-*` in the run directory, on main too · `SIGINT as close() begins in bga snapshot of a log over 64 MiB`
+- low · `tools/bst_native_build_tracer.py` · signal · message · report workers print tracebacks at a terminal's Ctrl-C, on main too · `SIGINT to the group during the report of a log over 64 MiB`
 
 ## Agents
 
@@ -88,4 +91,5 @@ The `sleep 5` told under `trap` is the step that lost the signal, not the cleanu
 | breaker | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | on the head joined with round 327: no High, three Low, one closed, one filed, one contrived | 143k | 29 | 10 m | $1.59 |
 | breaker | opus-5-6 | - | UX-3774 | on the handlers' lifetime: no High, three Low closed, two that main has too left | 63k | 20 | 33.3 m | $0.78 |
 | breaker | opus-5-6 | - | UX-3773 | on the late step's look: no High, two Low, both contrived and dropped | 84k | 18 | 12.4 m | $1.27 |
+| breaker | opus-5-6 | - | UX-3773 | on the look during an exec and the join with round 331: no High, three Low, on main too, filed | 114k | 24 | 12.2 m | $1.29 |
 | session | opus-5-6 | - | UX-3772, UX-3773, UX-3774 | designed, built, measured, closed | 896k | 243 | 147.5 m | $18.41 |

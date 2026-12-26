@@ -53,12 +53,14 @@ def directory(prefix: str, parent: Optional[str] = None):
 
 @atexit.register
 def _remove_all() -> None:
-    # Ignored, not blocked: a server's thread would take the next one, and this one raise for it.
+    # Ignored, not only blocked: a server's thread would take the next one, and this one raise for it.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS_AND_INT)
     before = {sig: signal.signal(sig, signal.SIG_IGN) for sig in _ENDS_AND_INT if _made}
     for path in [path for path, pid in _made.items() if pid == os.getpid()]:
         remove(path)
     for sig, how in before.items():
         signal.signal(sig, how if how is not None else signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def _end(signum: int, _frame) -> None:

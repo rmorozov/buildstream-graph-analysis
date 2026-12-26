@@ -80,6 +80,18 @@ os.unlink = unlink
 """
 
 
+#: A SIGINT as the first of the handlers is changed.
+AS_IT_BEGINS = """
+import os, signal
+from bga import scratch
+scratch.make("one-")
+real = signal.signal
+def change(sig, how):
+    os.kill(os.getpid(), signal.SIGINT)
+    return real(sig, how)
+signal.signal = change
+"""
+
 #: The same while another thread, as a server's for each open connection, takes the signal.
 AND_A_THREAD = """
 import threading
@@ -122,7 +134,12 @@ def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig, ends, thre
     assert done.returncode in (-signal.SIGTERM, -sig, 0) and os.listdir(tmp_path) == []
 
 
-@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("unshare"), reason="a pid namespace needs root")
+def test_a_ctrl_c_as_the_removal_begins_does_not_cut_it(tmp_path):
+    done = subprocess.run([sys.executable, "-c", AS_IT_BEGINS], env=_env(tmp_path), capture_output=True, timeout=20)
+    assert done.returncode in (0, -signal.SIGINT) and os.listdir(tmp_path) == []
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("unshare"), reason="needs root")
 def test_pid_1_of_a_container_ends_too(tmp_path):
     code = (
         "import os, signal; from bga import scratch; scratch.make('one-'); os.kill(1, signal.SIGTERM); print('runs on')"

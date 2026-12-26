@@ -82,18 +82,21 @@ def compute_cpu_floor(
     Plane 2 report or no governing core count - absence is the answer
     there, because a zero-microsecond floor reads as a measurement.
 
-    `total_cpu_us` of 0 is *not* that case: it is a measured zero, so
-    the floor is 0 and present.
+    `total_cpu_us` of 0 is that case too where no process was measured
+    (`UX-3777`); over measured processes it is a measured zero, so the
+    floor is 0 and present.
     """
     cpu_time = (native_report or {}).get('cpu_time') or {}
     total_cpu_us = cpu_time.get('total_cpu_us')
     if total_cpu_us is None:
         return {}
+    measured = cpu_time.get('measured_processes') or 0
+    if not total_cpu_us and not measured:
+        return {}
     cores, cores_source = governing_cores(run_context)
     if not cores or cores <= 0:
         return {}
 
-    measured = cpu_time.get('measured_processes') or 0
     unmeasured = cpu_time.get('unmeasured_processes') or 0
     seen = measured + unmeasured
 

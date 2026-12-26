@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 290's breaker, one line in its document; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R1, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_capture_says_what_memory_a_slot_needs.py`
 
 ## Motivation
 
@@ -32,3 +32,20 @@ Making `--bst-patch` work under a script: the patch needs to start `bst` itself.
 ## Acceptance Test
 
 On a capture of a script the finding prints no flag that `bst_patch_refusal` refuses; on a capture of `bst` it prints today's.
+
+## Outcome (round 333, 2026-12-26) — 🟢 Done
+
+**Premise:** held. The step printed `--bst-patch jobserver` with no condition, and `bst_patch_refusal` refuses it where a script follows `--`.
+
+```text
+before   Pass --bst-patch jobserver --jobserver 24 --jobserver-slot-memory 3.5 to bga capture run.
+after    Pass --bst-patch jobserver --jobserver 24 --jobserver-slot-memory 3.5 to bga capture run, with `bst` itself after `--`: it refuses them before a script.
+```
+
+Mutation verified red and reverted (1): the old sentence, 2 failed.
+
+### Deviation from the Required Fix
+
+The second of its two ways, one sentence for every capture. No artifact records whether the captured command was a script, and a new field for one sentence would leave
+older captures with the wrong advice. So the Acceptance Test's first clause does not hold as written: a capture of a script still prints the flags, with the sentence that says when
+they are refused, and a capture of `bst` prints that sentence too.

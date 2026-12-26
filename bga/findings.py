@@ -1302,7 +1302,7 @@ def _slot_memory_finding(result: AnalysisResult) -> list[dict]:
     elif unsized:
         step = _none(f"the capture has no memory size of {named_some(unsized, 3)}, so a larger job may be missing")
     else:
-        step = _step(f"Pass {flags} to bga capture run.")
+        step = _step(f"Pass {flags} to bga capture run, with `bst` itself after `--`: it refuses them before a script.")
     return [
         _finding(
             'slot-memory',

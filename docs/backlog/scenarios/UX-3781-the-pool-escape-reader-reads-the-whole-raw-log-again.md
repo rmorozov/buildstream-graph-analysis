@@ -1,6 +1,6 @@
 # UX-3781: the pool-escape reader reads the whole raw log again, on one core
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-1438`'s closing reading, round 326 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-1438`'s closing reading, round 326 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_escapes_come_from_the_shards.py`
 

@@ -1,6 +1,6 @@
 # UX-3293: the opens reader pays per process and per staged file
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** round 291, the breaker's second pass on UX-1802, and round 274's | **Serves:** R3 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** round 291, the breaker's second pass on UX-1802, and round 274's | **Serves:** R3 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `tracer` · slow
 

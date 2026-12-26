@@ -144,11 +144,15 @@ def test_the_page_names_it_beside_the_lead_and_without_one(pair):
     assert without and "new.bst" not in without
 
 
-def test_a_stderr_with_no_room_moves_no_exit_code(tmp_path):
+def test_a_stderr_with_no_room_moves_no_exit_code(tmp_path, monkeypatch):
     runs = [
         _run(tmp_path, "plain", BASE),
         _run(tmp_path, "added", {"new.bst": S, **BASE}, {"new.bst": TOOK}, {"new.bst": "new"}),
     ]
-    command = [sys.executable, "-m", "bga.cli", "compare", *runs, "--allow-mismatch", "--fail-on-regression"]
+    asked = ["compare", *runs, "--allow-mismatch", "--fail-on-regression"]
     with open("/dev/full", "w") as full:
+        command = [sys.executable, "-m", "bga.cli", *asked]
         assert subprocess.run(command, stdout=subprocess.DEVNULL, stderr=full, cwd=REPO).returncode == 0
+        monkeypatch.setattr(sys, "stderr", full)
+        assert main(asked) == 0
+        full.flush()  # the interpreter's last act; a line still held would raise here, and exit 120

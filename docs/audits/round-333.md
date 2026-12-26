@@ -27,6 +27,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **Breaker and two verifiers**: no High. The disclosure list lacked a new key, a log cut at its head was quoted as the build's error, and elements that the candidate did not need were listed; all repaired, each with its guard.
 - **Breaker again, on the finished code**: no High, one Medium and three Lows, all of this lane and all repaired with a guard: a build after `cd p;` told as finished, a passed gate
   that exits 1 where standard error is full, a wheel's mark beside an auth it kept, and a refused log read from a pipe that hung.
+- **Codex and CI**: the repair for a full standard error still exited 120, since Python flushes again at its end. This container sets `PYTHONUNBUFFERED`, which hid it.
 
 ## Agents
 

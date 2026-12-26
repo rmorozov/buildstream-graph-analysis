@@ -58,6 +58,15 @@ def test_a_declared_rate_is_read_with_its_source(tmp_path):
     assert build_rate.agent_hours_per_day(12_000_000, RATE) == 1.0
 
 
+#: Per fix with a Why: is the figure drawn on the row, and in the opened Why.
+_SHOWN = r"""
+(() => [...document.querySelectorAll('#decision li.action:has(> details.why-ranked)')].map((row) => {
+  row.querySelector("details.why-ranked").open = true;
+  return [":scope > .core-hours", ".core-hours-narrow"].map((one) => row.querySelector(one)?.getClientRects().length > 0);
+}))()
+"""
+
+
 @pytest.fixture(scope="module")
 def served(tmp_path_factory):
     """`{declared: rows}` read off one served two-plane store, first without the key, then with it."""
@@ -88,6 +97,7 @@ def served(tmp_path_factory):
         page = root / "exported.html"
         export(str(newest), str(page))
         got["export"] = browser.measure(page.as_uri(), _READ, 1440, 900)
+        got["shown"] = {width: browser.measure(page.as_uri(), _SHOWN, width, 844) for width in (390, 1440)}
     shutil.rmtree(root, ignore_errors=True)
     return got
 
@@ -119,6 +129,13 @@ def test_the_page_shows_the_core_hours_with_no_setting(served):
     for row in priced:
         assert float(row["cores"]) == pytest.approx(float(row["saving"]) / 3.6e9 * CORES), row
     assert [i for i, row in enumerate(rows) if f"the {CORES} CPUs declared for this build" in row["text"]] == [0], rows
+
+
+@pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
+def test_a_phone_reads_the_core_hours_in_the_why(served):
+    """A line of its own pushed the next step past the travel budget with CI's wider font."""
+    assert served["shown"][390] and set(map(tuple, served["shown"][390])) == {(False, True)}, served["shown"]
+    assert set(map(tuple, served["shown"][1440])) == {(True, False)}, served["shown"]
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
@@ -168,7 +185,7 @@ def test_the_page_prices_a_saving_in_core_hours_as_the_terminal_does(rate, cores
     """`UX-3735`: 2,435.3 s of a 4-core machine is 2.71 core-hours, and 300 of them a day 812."""
     probe = _PROBE.replace(
         "const payload = {",
-        f"const payload = {{ run_instance: {json.dumps({'priced_cpus': cores and {'count': cores, 'source': 'host_cpu_count'}})},",
+        f"const payload = {{ run_instance: {json.dumps({'priced_cpus': cores and {'count': cores, 'source': 'detected'}})},",
     )
     done = subprocess.run(
         [shutil.which("node"), "--input-type=module", "-e", probe],

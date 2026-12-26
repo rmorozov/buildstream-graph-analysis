@@ -9,7 +9,7 @@ A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe",
 `r`; "dupfd" and "close N" are kept for fds at 900 and up. A relay site is ("read vault"|"write pool"|
 "read ctl"|"read ctl ."|"stop read pool"|"stop write vault"|"write ledger acquire"|"write ledger release", nth),
 "read ctl ." the read of the stop byte (peeked through pidfd_getfd) and "stop " what follows it; a site ending in a
-space matches every label it prefixes. A stall is the tracee held at the site's entry, as SIGSTOP would; a
+space matches every label it prefixes. A `stall [S]` is the tracee held at the site's entry, as SIGSTOP would; a
 `relaystop [S]` is make's every attach relay SIGSTOPped there for S (STALL_S). UX-1910: a `relay N` traced as `relay_main`
 (`HandLabels`) labels its hand-off's syscalls `hand ...`; `holder ...` and `both ...` kinds act on its holder too.
 `kills` SIGKILLs a descendant whose argv holds a pattern (no `relay`) at a time; `reap` runs a command untraced.
@@ -36,6 +36,7 @@ from token_fault import Regs, _libc, _ptrace
 PTRACE_DETACH, PTRACE_O_TRACEEXEC, PTRACE_EVENT_EXEC = 17, 0x10, 4
 PR_SET_CHILD_SUBREAPER = 36
 NR = {0: "read", 1: "write", 3: "close", 44: "sendto", 53: "socketpair", 56: "clone", 59: "execve", 72: "fcntl"}
+WAITS = {7: "poll", 35: "nanosleep", 61: "wait4", 230: "clock_nanosleep", 231: "exit_group", 271: "ppoll"}
 F_DUPFD_CLOEXEC = 1030
 FD_FLOOR = 900  # jsgate.c: its ctl, done and vault fds
 STALL_S = 1.5
@@ -152,6 +153,54 @@ def _state(pid):
         return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
     except OSError:
         return ""
+
+
+def _doing(pid):
+    """`pid`'s state letter, and the call and kernel function it is in: "S in ppoll (do_poll)", or "gone"."""
+    said = _state(pid) or "gone"
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        nr = int(open(f"/proc/{pid}/syscall").read().split()[0])  # "running" is no int: it is in no call
+        said += f" in {(NR | WAITS).get(nr, nr)}"
+        where = open(f"/proc/{pid}/wchan").read()
+        said += f" ({where})" if where not in ("", "0") else ""
+    return said
+
+
+def _waiting(events):
+    """The event that opened the gate wait make is in now, or None (`_windows` in the walk pairs them the same)."""
+    for event in reversed(events[-50:]):
+        if event[0] in ("socketpair", "send ctl ."):
+            return event
+        if event[0] == "send ctl +" or event[0].startswith("close "):
+            return None
+    return None
+
+
+def _watch_relays(out):
+    """UX-3295: `out["relays"]`, [who, what, from, to] of each attach relay while make is in a gate wait, read each
+    5 ms and joined while it does not change; `the driver` is who when no read was made for over `SLOW_S`."""
+    rows, wait, relays, last = out["relays"], None, {}, 0.0
+    while "elapsed" not in out:
+        time.sleep(0.005)
+        opened = _waiting(out.get("events", []))
+        if opened is None:
+            continue
+        if opened is not wait:
+            wait, last, argvs = opened, opened[1], {pid: _cmdline(pid) for pid in _descendants(os.getpid())}
+            # relay_main's own python has the relay's argv too
+            relays = {
+                p: None for p, argv in argvs.items() if "--attach" in argv and not argv.startswith(sys.executable)
+            }
+        now = time.monotonic()
+        if now - last > SLOW_S:
+            rows.append(["the driver", "did not run", last, now])
+        last = now
+        for pid, row in relays.items():
+            what = _doing(pid)
+            if row is None or row[1] != what:
+                relays[pid] = row = [f"relay {pid}", what, now, now]
+                rows.append(row)
+            row[3] = now
 
 
 def _acquired(ledger, pids, deadline):
@@ -301,8 +350,8 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
                 os.kill(pid, getattr(signal, kind))
             elif kind.startswith(("holder ", "both ")):
                 _hand_fault(pid, kind, next(iter(labels.names)), out)
-            elif kind == "stall":
-                time.sleep(STALL_S)
+            elif kind.startswith("stall"):
+                time.sleep(float(kind[len("stall ") :] or STALL_S))
             elif kind.startswith("relaystop"):
                 relays = [k for k in _descendants(os.getpid()) if "--attach" in _cmdline(k)]
                 for relay in relays:
@@ -519,8 +568,10 @@ def drive_main(spec):
     t0 = time.monotonic()
     for fd in keep:
         os.close(fd)
-    out = {"watchdog": False}
+    out = {"watchdog": False, "relays": []}
     threading.Thread(target=_kill_at, args=(spec.get("kills", []), t0, out), daemon=True).start()
+
+    threading.Thread(target=_watch_relays, args=(out,), daemon=True).start()
 
     def bite():
         out["watchdog"] = True
@@ -545,7 +596,7 @@ def drive_main(spec):
         argv = "\0".join(spec["argv"]).encode() + b"\0"
         out["holders"] = [p for p in _descendants(os.getpid()) if _cmdline(p, raw=True) == argv]
     out["hung"] = _quiesce(time.monotonic() + QUIET_S)
-    print(json.dumps(out))
+    print(json.dumps({**out, "relays": list(out["relays"])}))
 
 
 def reap_main(spec):

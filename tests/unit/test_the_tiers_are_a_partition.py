@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 import pytest
+from _pytest.mark.expression import Expression
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests"))
@@ -342,6 +343,17 @@ class TestTheDefaultTierStaysFast:
         makefile = (REPO / "Makefile").read_text(encoding="utf-8")
         for target in ("test-small", "test-medium", "test-large", "test-fast"):
             assert f"\n{target}:" in makefile, f"no `make {target}`"
+
+    def test_no_makefile_run_selects_the_root_only_cells(self):
+        """`UX-3749`: a run of the whole tree leaves `lab_root` out, by tier or not."""
+        recipes = re.findall(r"^\t.*-m pytest tests/ .*$", (REPO / "Makefile").read_text(encoding="utf-8"), re.M)
+        assert len(recipes) >= 6, recipes
+        cells = {"small", "lab_root"}, {"medium", "lab_root"}, {"large", "lab_root"}
+        for line in recipes:
+            marks = re.search(r'-m (?:"([^"]+)"|(\S+)) -q|-q -m "([^"]+)"', line)
+            chosen = Expression.compile(next(filter(None, marks.groups())))
+            taken = [marked for marked in cells if chosen.evaluate(marked.__contains__)]
+            assert not taken, f"{line.strip()} selects {taken}"
 
     def test_the_markers_are_registered(self):
         config = (REPO / "pyproject.toml").read_text(encoding="utf-8")

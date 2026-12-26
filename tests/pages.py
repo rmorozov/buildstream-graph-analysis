@@ -42,6 +42,7 @@ import json
 import os
 import pathlib
 import shutil
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -498,6 +499,10 @@ def cache_root() -> pathlib.Path:
     return pathlib.Path(tempfile.gettempdir()) / f"bga-pages-{session}"
 
 
+#: `UX-3820`: seconds spent on each `_shared` build since `tests/conftest.py` last took them.
+BUILT: list = []
+
+
 def _shared(key, build) -> pathlib.Path:
     """The directory `build(into)` filled once per session for `key`; a racing build is thrown away."""
     import hashlib
@@ -510,7 +515,9 @@ def _shared(key, build) -> pathlib.Path:
     work = root / f".tmp-{os.getpid()}-{done.name}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
+    began = time.perf_counter()
     build(work)
+    BUILT.append(time.perf_counter() - began)
     try:
         os.rename(work, done)
     except OSError:

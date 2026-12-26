@@ -1004,11 +1004,30 @@ class TestCompare:
         assert "core.bst: +5." in _say(capsys, argv)[1]
         assert _compared(capsys, argv, "REGRESSED") == [["bga", "blast", "lib-a.bst", slow]]
 
+    def test_a_uniform_slowdown_blasts_nothing(self, tmp_path, monkeypatch, capsys):
+        """UX-3777: every element x1.3, so what is left above the ratio is rounding."""
+        run = _scaled(_store(tmp_path), 1.3, 0)
+        monkeypatch.chdir(run.parents[3])
+        argv = ["compare", "@prev", "@last", "--discount-shift", "never"]
+        assert "lib-f.bst: +1.25s (4.00s -> 5.25s), residual +0.05s" in _say(capsys, argv)[1]
+        assert _compared(capsys, argv, "REGRESSED") == [["bga", "correlate", "@" + NEWER]]
+
+    @pytest.mark.parametrize(("half_width_us", "steps"), [(4_100_000, 0), (3_000_000, 1)])
+    def test_the_band_of_the_baseline_runs_is_the_one_asked(self, half_width_us, steps):
+        row = {"element_uid": "a.bst", "presence": "both", "delta_us": 4_000_000}
+        band = {"low_us": 100_000_000 - half_width_us, "high_us": 100_000_000 + half_width_us}
+        pair = types.SimpleNamespace(
+            element_deltas={"rows": [row]}, baseline_metrics={"total_duration_us": 100_000_000}, baseline_band=band
+        )
+        assert len(next_steps._why_it_regressed(pair, str(TIMELINE), None)) == steps
+
     def test_a_total_that_grew_with_no_element_names_none(self, tmp_path, capsys):
         base, late = _copy(tmp_path, "base"), _copy(tmp_path, "late")
         wall = json.loads((tmp_path / "late" / "run-context.json").read_text(encoding="utf-8"))["wall_clock"]
         _context(tmp_path / "late", wall_clock={**wall, "end_us": wall["end_us"] + 20_000_000})
         assert _compared(capsys, ["compare", base, late], "REGRESSED") == []
+        # UX-3777: both runs built the same elements, so none was added, removed or cached.
+        assert "grew, so what moved is outside the elements' own time" in _say(capsys, ["compare", base, late])[1]
 
     def test_a_relative_report_runs_from_where_the_step_says(self, tmp_path, monkeypatch, capsys):
         run = _variant(_store(tmp_path), slower=20)
@@ -1066,6 +1085,17 @@ class TestCompare:
         monkeypatch.chdir(project)
         commands = _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK")
         assert commands == [["bga", "compare", "@" + OLDER, "@" + NEWER]]
+
+    def test_an_element_the_candidate_took_from_the_cache_is_not_asked_of_the_older_run(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """UX-3777: the older run and the newest both had `lib-f.bst` cached, and the one between built it."""
+        run = _three(tmp_path, monkeypatch)
+        for stamp in (OLDER, NEWER):
+            _variant(run.parents[1] / stamp / "run", drop="lib-f.bst")
+        argv = ["compare", "@prev", "@last"]
+        assert "1 not built in the candidate (per-element" in _say(capsys, argv)[1]
+        assert _compared(capsys, argv, "DIFFERENT WORK") == [["bga", "compare", "@" + OLDER, "@" + NEWER]]
 
     # An older run did the same work, so only the verdict keeps these from naming it.
     def test_no_change_in_a_store_names_no_pair(self, tmp_path, monkeypatch, capsys):

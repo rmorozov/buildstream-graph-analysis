@@ -520,11 +520,24 @@ def _windows(events, relay=None):
 
 
 def _slow(result, what):
-    """UX-2697: make's own calls over `SLOW_S` from the first `what` window on: a wait none of them holds is the
-    relay's or the host's."""
+    """UX-2697, UX-3295: make's own calls over `SLOW_S` from the first `what` window on, and what each relay was in
+    for as long while make waited."""
     opener = "send ctl ." if what == "stop" else "socketpair"
     since = next(event[1] for event in result["events"] if event[0] == opener)
-    return [(call, round(t1 - t0, 4)) for call, t0, t1 in result["slow"] if t0 >= since][:12]
+    calls = [(call, round(t1 - t0, 4)) for call, t0, t1 in result["slow"] if t0 >= since][:12]
+    relays = [(*row[:2], round(row[3] - row[2], 4)) for row in result["relays"] if row[2] >= since]
+    relays = [row for row in relays if row[2] >= minted_fault.SLOW_S][:12]
+    return f"its calls over 15 ms from there: {calls}; its relays' states as long, while it waited: {relays}"
+
+
+def _j4(cell, result, relay, unanswered):
+    """Every wait of make's in the gate is short: its own stalls and the tree's run queue taken off."""
+    for what, waited, held, queued in _windows(result["events"], relay):
+        bound = (ANSWER_S + TICK_S if unanswered else TICK_S) if what == "stop" else EXEC_S
+        assert waited - held - queued <= bound, (
+            f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall, "
+            f"{queued:.4f} s its tree on a run queue; {_slow(result, what)}"
+        )
 
 
 @pytest.mark.parametrize("seed", range(len(SEEDS)), ids=[f"{s[0]}-{s[3]}-{s[5] or ''}".rstrip("-") for s in SEEDS])
@@ -607,13 +620,24 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     windows = _windows(result["events"], relay)
     if not killed and kind != "SIGKILL" and not gone:  # a relay gone is sent no stop byte
         assert "stop" in [w[0] for w in windows], f"{cell}: J4, no stop handshake was seen: {result['events'][:8]}"
-    for what, waited, held, queued in windows:
-        bound = (ANSWER_S + TICK_S if unanswered else TICK_S) if what == "stop" else EXEC_S
-        assert waited - held - queued <= bound, (
-            f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall, "
-            f"{queued:.4f} s its tree on a run queue; its calls over 15 ms from there: "
-            f"{_slow(result, what)}"
-        )
+    _j4(cell, result, relay, unanswered)
+
+
+@pytest.mark.parametrize(
+    "whom, site, kind, state",
+    [("relay", "stop read pool", "stall 0.3", "t in read"), ("make", "send ctl .", "relaystop 0.3", "T")],
+    ids=["one call", "stopped"],
+)
+def test_a_red_stop_bound_names_what_the_relay_was_in(tmp_path, makes, helper, hook, gate, whom, site, kind, state):
+    """UX-3295: the relay held inside the stop, make with no slow call of its own: the message says where it was, for
+    the whole stall but what the driver says it did not see and one unnamed gap under `SLOW_S` at either end."""
+    preload = f"{hook} {gate}"
+    result, relay, *_ = run_cell(tmp_path, makes, helper, preload, "4.4.1", "plain", whom, (site, 0), kind, "ceiling")
+    with pytest.raises(AssertionError, match=r"J4, make waited .* in the stop") as red:
+        _j4("held", result, relay, unanswered=False)
+    held = re.search(rf"\('relay [0-9]+', '{state}[^']*', ([0-9.]+)\)", str(red.value))
+    blind = sum(float(s) for s in re.findall(r"\('the driver', 'did not run', ([0-9.]+)\)", str(red.value)))
+    assert held and float(held[1]) + blind >= 0.3 - 2 * minted_fault.SLOW_S, str(red.value)
 
 
 @pytest.mark.parametrize("shape", ["chain", "chain-wrap"])

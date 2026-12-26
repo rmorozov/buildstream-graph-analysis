@@ -30,7 +30,7 @@ The questions, keys, answers, script and scores are in [`data/round-322-role-que
 - **Verifier**: held all six rows. The worst was `--reader`, an option the fingerprint did not know, which stopped every published analysis from being reused.
   Seven guards could not fail on the defect they name. On the second pass all six held, with seven Lows, six of them corrected.
 - **Full suite**: 28,500 passed and 82 failed on the first version, with `time` and `bwrap` missing on the machine. Every file that failed passes on the last one.
-- **Mutations**: 74, each one red, two of them after a test was added.
+- **Mutations**: 75, each one red, two of them after a test was added.
 - **Tracer**: the rule calls for a breaker, since `bst_native_build_tracer.py` and `native_trace/bazel_clients.py` changed. None ran: their syntax trees equal
   those of main with strings blanked.
 - **Codex**, on `411c3166fa`: one finding, that the question test had no evidence in the repository. Added.

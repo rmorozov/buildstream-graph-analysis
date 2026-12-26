@@ -100,6 +100,9 @@ import re
 LARGE_FLOOR_S = 15.0
 MEDIUM_FLOOR_S = 1.0
 
+#: `UX-3820`: the junit properties `conftest.py` puts on a case, and the seconds under which it puts none.
+PAGE, WIDE, PLACED_FLOOR_S = "shared_page_s", "wide_fixture_s", 0.1
+
 # `UX-522`: the census set - guards whose subject is the **tree**, so
 # no diff can point at them. `dev_touching.py` unions these into every
 # selection, because a grep from the diff can never reach them and

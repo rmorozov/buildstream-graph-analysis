@@ -83,6 +83,7 @@ class SlotMemory:
         self.unsized: list[tuple[int, float, float, int, str, str]] = []
         # every process with a size, 24 bytes each: a pid alone may be used twice
         self.sized, self.starts, self.ends = array("q"), array("d"), array("d")
+        self.unknown: set[str] = set()  # the binaries of a settled fold's jobs with no bound
         self.held: dict[int, Optional[int]] = {}  # ... and what its children held, by place: past the floor, or unread
 
     def add(self, record: dict, binary: str) -> None:
@@ -107,8 +108,15 @@ class SlotMemory:
         self.starts.append(start)
         self.ends.append(end)
 
+    def settle(self) -> None:
+        """UX-3782: the bounds read now and every process dropped: a search never leaves its sandbox, so its shard."""
+        self.jobs, self.unknown = self._bounded()
+        self.unsized, self.held = [], {}
+        self.sized, self.starts, self.ends = array("q"), array("d"), array("d")
+
     def absorb(self, other: "SlotMemory") -> None:
         self.jobs.update(other.jobs)
+        self.unknown |= other.unknown
         self.unsized.extend(other.unsized)
         self.held.update((len(self.sized) + place, children) for place, children in other.held.items())
         self.sized.extend(other.sized)
@@ -117,7 +125,7 @@ class SlotMemory:
 
     def _bounded(self) -> tuple[Counter, set[str]]:
         """The jobs with the unsized ones at their bound, and the binaries of those with none."""
-        lives, jobs, unknown = _Lives(row[3] for row in self.unsized), Counter(self.jobs), set()
+        lives, jobs, unknown = _Lives(row[3] for row in self.unsized), Counter(self.jobs), set(self.unknown)
         for place, process in enumerate(self.sized):
             if process in lives.of:
                 lives.of[process].append((self.starts[place], self.ends[place], self.held.get(place, 0), -1))

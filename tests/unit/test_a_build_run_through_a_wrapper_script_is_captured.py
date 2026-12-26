@@ -5,6 +5,7 @@ which records the first `bst build` as `run_wrapped` records a direct one.
 """
 
 import errno
+import fcntl
 import json
 import os
 import pathlib
@@ -1096,7 +1097,11 @@ def test_the_pipes_end_says_that_all_is_read_too(tmp_path, monkeypatch):
 def test_a_shim_killed_over_output_it_has_not_read_is_a_cut_build(tmp_path):
     """`bst` has ended, and what its shim echoes to is full: the rest is in the pipe."""
     script = "#!/bin/bash\nbst build core.bst 2>&1 | { sleep 6; cat > /dev/null; }\nexit 0\n"
-    with Cell(tmp_path, wrapper=script, CELL_SECONDS="0.1", CELL_LINES="300") as cell:
+    ends = os.pipe()
+    lines = 300 * fcntl.fcntl(ends[0], fcntl.F_GETPIPE_SZ) // 65536  # more than one pipe holds, less than two
+    for end in ends:
+        os.close(end)
+    with Cell(tmp_path, wrapper=script, CELL_SECONDS="0.1", CELL_LINES=str(lines)) as cell:
         cell.start()
         until(cell.ended)
         time.sleep(1)

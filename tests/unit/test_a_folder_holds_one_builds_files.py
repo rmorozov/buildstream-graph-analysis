@@ -20,9 +20,15 @@ from tools import capture_folder
 INT, KILL = signal.SIGINT, signal.SIGKILL
 OLD = '{"old": "build"}\n'
 NAMED = {"--raw-log": "raw", "--argv-log": "argv", "--invocation-log": "inv", "--host-samples": "host"}
-SIDECARS = (*capture_folder.SIDECARS, ".diagnostics.jsonl.stderr/7.stderr")
+SIDECARS = (
+    ".diagnostics.jsonl",
+    ".jobserver_ledger.jsonl",
+    ".jobserver_status.json",
+    ".jobserver_broker_status.json",
+    ".diagnostics.jsonl.stderr/7.stderr",
+)
 WHOLE = EXTRACTS.format(n=4, last="pass")
-#: The `n`-th move of a file by `how` is made and then ends this process, or raises as a full disk does after a signal.
+#: The `n`-th move of a file by `how` is made and then ends this process, or raises as a full disk does.
 AT_MOVE = """
 moves, last = [], {n}
 def moving(real):
@@ -37,7 +43,7 @@ def moving(real):
 os.rename, os.replace = moving(os.rename), moving(os.replace)
 """
 KILLED = "real(old, new, *more, **named); os.kill(os.getpid(), 9)"
-FULL = "os.kill(os.getpid(), 2); raise OSError(errno.ENOSPC, 'No space left on device')"
+FULL = "raise OSError(errno.ENOSPC, 'No space left on device')"
 #: A signal as the first run file is removed after that.
 CUT_AS_CLEARED = """
 unlink = os.unlink
@@ -153,8 +159,8 @@ def test_row_5_a_build_killed_leaves_nothing_of_the_last_one_at_its_name(tmp_pat
 
 
 def test_row_6_a_full_disk_and_a_ctrl_c_between_the_moves_leave_none(tmp_path):
-    cell, names = _cell(tmp_path, patch=WHOLE + AT_MOVE.format(n=6, where="/old/run/", then=FULL))
-    with cell:  # four moves aside, and the second of the extraction's
+    cell, names = _cell(tmp_path, patch=WHOLE + AT_MOVE.format(n=2, where=".extracting-", then=FULL) + CUT_AS_CLEARED)
+    with cell:
         cell.start()
         assert cell.wait(), cell.said()
         assert not {name for name in _whose(names) if name.startswith("run/")}, cell.said()
@@ -168,7 +174,7 @@ def test_row_7_a_second_capture_into_the_folder_is_refused_and_costs_the_first_n
         first.start()
         first.built()
         before = _whose(names)
-        for shared in ("--run-dir", "--raw-log", str(second.out)):  # any one of them is enough
+        for shared in ("--run-dir", "--wrapped-log", *NAMED, str(second.out)):  # any one of them is enough
             argv = [
                 word.replace("/old/", "/other/") if word.startswith(str(tmp_path / "old")) else word
                 for word in second.argv

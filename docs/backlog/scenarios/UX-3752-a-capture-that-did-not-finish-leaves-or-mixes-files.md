@@ -1,6 +1,6 @@
 # UX-3752: a capture that is refused, stopped or repeated leaves its folder with files of another build
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breakers of rounds 260, 272 and 299, grouped by the owner's rule of 2026-12-26; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breakers of rounds 260, 272 and 299, grouped by the owner's rule of 2026-12-26; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_folder_holds_one_builds_files.py`
 
@@ -98,7 +98,7 @@ Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`
 9     a refused extraction          the parents it made                 -> none
 ```
 
-With the guard file copied to main `e9256cf33` the cells of all nine are red; the first case alone, a log emptied before the build, `UX-2802` had mended already, and one cell
+With the guard file and `capture_folder.py` copied to main `e9256cf33` the cells of all nine are red; the first case alone, a log emptied before the build, `UX-2802` had mended already, and one cell
 holds it with the second. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
 
 24 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.

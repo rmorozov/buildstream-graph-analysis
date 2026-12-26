@@ -66,6 +66,7 @@ def _said(tmp_path, trace, named, *pids):
     """The capture as `copy_out` leaves it, with the hook's file for each of `pids`."""
     bind = tmp_path / "bind"
     bind.mkdir()
+    os.mkfifo(bind / "opens-refused-9")  # any sandbox may put one there
     for pid in pids:
         (bind / f"opens-refused-{pid}").touch()
     tracer.say_the_refused(trace, str(bind), named["invocation_log_path"])
@@ -94,8 +95,9 @@ def test_one_the_hook_has_said_is_counted_once(tmp_path, monkeypatch):
     assert judged == {"a.bst", "c.bst"} and blocks == 1
 
 
-def test_every_sandbox_of_a_shared_pid_may_be_the_one(tmp_path, monkeypatch):
-    judged, uncovered, _blocks = _judged(tmp_path, monkeypatch, 7, shared=True)
+@pytest.mark.parametrize("tags", (None, {name: name for name in ("a.bst", "b.bst", "c.bst")}), ids=("one", "its own"))
+def test_every_sandbox_of_a_shared_pid_may_be_the_one(tmp_path, monkeypatch, tags):
+    judged, uncovered, _blocks = _judged(tmp_path, monkeypatch, 7, shared=True, tags=tags)
     assert judged == set() and set(uncovered) == {"a.bst", "b.bst", "c.bst"}
 
 

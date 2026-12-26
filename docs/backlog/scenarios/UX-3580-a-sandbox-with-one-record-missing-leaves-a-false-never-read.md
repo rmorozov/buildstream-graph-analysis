@@ -1,6 +1,6 @@
 # UX-3580: a sandbox with its row or its trace missing leaves a dependency "never read"
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3430`'s breaker, round 310, 2026-12-25, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3430`'s breaker, round 310, 2026-12-25, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_sandbox_with_a_record_missing_is_doubted.py`
 
@@ -55,15 +55,15 @@ Both captures above propose no dependency for a.bst, and with every record prese
 
 ## Outcome
 
-Closed in round 327, 2026-12-26. Three sandboxes, two of a.bst, each with its row or its records removed in turn; `unused_candidates` for the owner, main then this row:
+Closed in round 327, 2026-12-26. Three sandboxes, two of a.bst and one of c.bst, each with its row or its records removed in turn; a.bst's dependency, main then this row:
 
 ```text
 every record there       judged                       -> judged
-a row gone, each of 3    offered as never read        -> uncovered
-records gone, each of 3  offered as never read        -> uncovered
+a row of its gone        offered as never read        -> uncovered
+records of its gone      offered as never read        -> uncovered
 ```
 
-A real build of `examples/06` under `bst` 2.8.1 with `--trace-opens`, 9 sandboxes: `uncovered_elements []`, `skipped []`, so a build that lost nothing withholds nothing.
+A real build of `examples/06` under `bst` 2.8.1 with `--trace-opens`, 9 sandboxes: `uncovered_elements []`, `skipped []`, so a build that lost nothing withholds nothing. c.bst, whose one sandbox is the one with a record gone, is absent from both reports.
 
 4 mutations, each red over a green baseline: an empty log is no log; a row whose sandbox left nothing is passed over; records with no row are passed over; the pid's row stands for both sandboxes.
 

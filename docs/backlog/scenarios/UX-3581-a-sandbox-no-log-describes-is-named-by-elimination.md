@@ -1,6 +1,6 @@
 # UX-3581: a sandbox no log describes is named after the one element whose log was cut
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3430`'s breaker, round 310, 2026-12-25, pre-existing | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3430`'s breaker, round 310, 2026-12-25, pre-existing | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_sandbox_no_log_describes_is_nobodys.py`
 
@@ -77,7 +77,7 @@ each sandbox in turn made a plugin's: 0 named wrongly, 0 whose owner is not doub
 ```
 
 `docs/audits/data/round-310/who_owns_it.py` agrees: whole captures name 25 of 25 and 107 of 107 as before; with one log lost 526 to 510 of 575 and 10826 to 10734 of 11021, wrongly 0
-in each. The old rule was right in all 108; the price is those names in a capture that lost a log.
+in each. With one log lost the elements doubted rise from a median of 2 to 7, and of 0 to 6. The old rule was right in all 108; the price is those names in a capture that lost a log.
 
 4 mutations, each red over a green baseline: the one left is named; it is called unmatched; only unsettled elements are doubted; one alone with a whole log is named.
 

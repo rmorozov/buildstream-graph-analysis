@@ -1,6 +1,6 @@
 # UX-3800: a script's capture with `--wrapped-log /dev/stdout` takes that name from the machine
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 327's breaker, 2026-12-26, pre-existing | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 327's breaker, 2026-12-26, pre-existing | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_scripts_log_path_that_is_no_file_is_left_alone.py`
 

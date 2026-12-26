@@ -44,12 +44,12 @@ def test_with_every_record_there_each_is_judged(tmp_path, monkeypatch):
     assert _judged(tmp_path, monkeypatch) == ({"a.bst", "c.bst"}, {})
 
 
-@pytest.mark.parametrize("pid, owner", ((7, "a.bst"), (8, "a.bst"), (9, "c.bst")))
+@pytest.mark.parametrize("pid, owner", ((7, "a.bst"), (8, "a.bst")))
 @pytest.mark.parametrize("which", ("row", "records"))
 def test_the_owner_of_one_with_a_record_missing_is_not_judged(tmp_path, monkeypatch, which, pid, owner):
     judged, uncovered = _judged(tmp_path, monkeypatch, **{which: pid})
     assert owner not in judged
-    if which == "records" and pid != 9:  # c.bst's one sandbox: nothing at all is said of it
+    if which == "records":
         assert judged == {"c.bst"} and "left no record of what it ran" in uncovered["a.bst"]
 
 
@@ -62,6 +62,17 @@ def test_a_silent_one_that_nothing_names_withholds_each_that_was_building(tmp_pa
 def test_one_whose_tag_is_its_elements_name_needs_no_row(tmp_path, monkeypatch):
     own = {"a.bst": "a.bst", "b.bst": "a.bst", "c.bst": "c.bst"}
     assert _judged(tmp_path, monkeypatch, tags=own, row=8) == ({"a.bst", "c.bst"}, {})
+
+
+def test_a_whole_one_without_a_label_or_a_row_withholds_nobody(tmp_path, monkeypatch):
+    """What it opened stands under `unknown`, and is counted as read by any of them."""
+    trace, named = _capture(tmp_path / "x", 3, False, change=_twice)
+    with open(trace, "a") as log:
+        log.write("START pid=5 ppid=1 ts=1.0 element=unknown inv=77 cmd=/bin/x\n")
+        log.write("OPENS pid=5 element=unknown inv=77 unique=1 dropped=0 part=0\n/usr/x\n")
+        log.write("END pid=5 ppid=1 ts=1.5 element=unknown inv=77 exit=0 cmd=/bin/x\n")
+    judged, _uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, named)
+    assert {"a.bst", "c.bst"} <= judged
 
 
 def _one_row(kept):

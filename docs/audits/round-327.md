@@ -1,0 +1,52 @@
+# Round 327 - a folder holds one build's files, and a sandbox no wrong name
+
+Run on 2026-12-26 on `claude/project-thread-yd92jt`, base main `e9256cf33`. The third cleanup lane of the backlog overview: files of two builds in one folder, and work counted under the
+wrong element.
+
+```text
+closed        UX-3752 (a capture's folder mixes builds), UX-3580 (a sandbox with one record missing), UX-3581 (a sandbox no log describes),
+              UX-3582 (a tag two elements share), UX-3001 (a refused record nobody says), UX-3800 (a capture takes /dev/stdout from the machine)
+filed, open   none; UX-3801..UX-3819 unused
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## What a reader sees
+
+```text
+                                          main                                  this round
+an earlier capture, while a build runs    logs gone, report and run in place    all beside, under `.bga-earlier`
+the same, once the build is over          sidecars of flags not given stay      gone
+a capture that never began its build      invocation and argv logs gone         everything back
+a second capture naming the same files    runs, and mixes                       exits 1 before its build
+an analysis that was interrupted          the last report at its name           no report there
+a dependency "never read"                 offered beside a lost record          the element is uncovered
+a plugin's sandbox beside a cut log       counted under the cut log's element   under `unknown`
+a tag two elements' names end in          counted under one of them             under `unknown`
+the disk full to a sandbox's end          nothing said                          said, or exit 1 where the trace takes no line
+```
+
+Real freedesktop-sdk captures, whole: 25 of 25 and 107 of 107 sandboxes named, as on main. With one element's log lost: 510 of 575 and 10734 of 11021, 526 and 10826 on main, none
+wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` and `docs/audits/data/round-327/by_elimination.py`. A real build of `examples/06` under `bst` 2.8.1 with
+`--trace-opens` withholds nothing and leaves nothing aside.
+
+## Budgets raised, for the owner's veto
+
+- `tools/bst_native_build_tracer.py` 14275 to 14562 lines, its longest function 767 to 776; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
+  `tools/capture_folder.py` 219 (`tests/quality_reference.json`).
+
+## Checks
+
+- **Breaker**: one pass on the design, 22 findings; one on the code, which found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`).
+- **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
+- **Mutations**: 51, each red over a green baseline.
+- **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
+- **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.
+
+## Breaker Lows
+
+- low · `tools/capture_folder.py` · identity · two captures in two network namespaces share a folder unseen · `unshare -n`
+- low · `tools/capture_folder.py` · failed-write · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
+- low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
+- low · `tools/bst_native_build_tracer.py` · signal · `plane2-resource.json` is shared by each output in one directory · `--output a.json`, `--output b.json`
+- low · `tools/bst_native_build_tracer.py` · signal · a `.extracting-*` directory that a SIGKILL left is never swept, on main too · `kill -9`
+- low · `tools/bst_native_build_tracer.py` · failed-write · an element whose only sandbox left no record is absent from the report, not named, on main too · `/dev/full`

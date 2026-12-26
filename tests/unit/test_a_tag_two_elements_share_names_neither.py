@@ -18,7 +18,7 @@ def _row(root, element, **more):
     return {key: value for key, value in row.items() if value is not None}
 
 
-def _capture_of(tmp_path, monkeypatch, root, nameless):
+def _capture_of(tmp_path, monkeypatch, root, nameless, shared=False):
     """`a.bst`, `sub/a.bst` and `c.bst`, a sandbox each; what the `nameless`-th ran is not known."""
     names = ("a.bst", "sub/a.bst", "c.bst")
     for module in (two, listed):
@@ -29,7 +29,7 @@ def _capture_of(tmp_path, monkeypatch, root, nameless):
         return {**row, "commands_digest": None} if n == nameless else row
 
     tags = {name: _row(root, name)["dir_tag"] for name in names}
-    return two._capture(tmp_path / "x", 3, False, change=change, tags=tags)
+    return two._capture(tmp_path / "x", 3, shared, change=change, tags=tags)
 
 
 @pytest.mark.parametrize("nameless", (0, 1))
@@ -41,6 +41,18 @@ def test_one_that_nothing_else_names_is_neithers_and_both_are_withheld(tmp_path,
     report = tracer.load_and_summarize(trace, **{**named, "project_dir": None})
     counts = {("a.bst", "sub/a.bst")[1 - nameless]: 4 - nameless, "unknown": 3 + nameless, "c.bst": 5}
     assert report["by_element"] == counts, "the n-th sandbox ran n + 3 processes"
+
+
+def test_on_a_pid_they_shared_it_names_neither_too(tmp_path, monkeypatch):
+    trace, named = _capture_of(tmp_path, monkeypatch, "a project's own", 1, shared=True)
+    judged, uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, named)
+    assert not {"a.bst", "sub/a.bst"} & judged and {"a.bst", "sub/a.bst"} <= set(uncovered)
+
+
+def test_with_no_log_of_the_rows_nothing_is_said_missing(tmp_path, monkeypatch):
+    trace, named = _capture_of(tmp_path, monkeypatch, "a project's own", 1)
+    judged, _uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, {**named, "invocation_log_path": None})
+    assert "a.bst" in judged
 
 
 def test_where_every_row_was_lost_both_are_withheld(tmp_path, monkeypatch):

@@ -185,7 +185,7 @@ def test_the_page_prices_a_saving_in_core_hours_as_the_terminal_does(rate, cores
     """`UX-3735`: 2,435.3 s of a 4-core machine is 2.71 core-hours, and 300 of them a day 812."""
     probe = _PROBE.replace(
         "const payload = {",
-        f"const payload = {{ run_instance: {json.dumps({'priced_cpus': cores and {'count': cores, 'source': 'host_cpu_count'}})},",
+        f"const payload = {{ run_instance: {json.dumps({'priced_cpus': cores and {'count': cores, 'source': 'detected'}})},",
     )
     done = subprocess.run(
         [shutil.which("node"), "--input-type=module", "-e", probe],

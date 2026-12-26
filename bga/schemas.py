@@ -4421,7 +4421,7 @@ _RUN_INSTANCE_HINT = {
             "budget, else every logical CPU the host showed. Absent when neither was recorded.",
             "properties": {
                 "count": {QUANTITY: "count", "description": "How many CPUs the core-hours count."},
-                "source": {"description": "`cpu_budget`, declared for the capture, or `host_cpu_count`, detected."},
+                "source": {"description": "Whether the count was declared for the capture or detected on its host."},
             },
         },
         "host_manifest": {

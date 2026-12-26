@@ -68,9 +68,9 @@ class TestWithNoRateNothingIsInvented:
     @pytest.mark.parametrize(
         "recorded, priced",
         [
-            ({"host_cpu_count": 64, "host_physical_cores": 32}, (64, "host_cpu_count")),
-            ({"host_cpu_count": 64, "host_physical_cores": 32, "cpu_budget": 4}, (4, "cpu_budget")),
-            ({"host_manifest": {"cpu_count": 8}}, (8, "host_cpu_count")),
+            ({"host_cpu_count": 64, "host_physical_cores": 32}, (64, "detected")),
+            ({"host_cpu_count": 64, "host_physical_cores": 32, "cpu_budget": 4}, (4, "declared")),
+            ({"host_manifest": {"cpu_count": 8}}, (8, "detected")),
             ({}, None),
             *(({"host_manifest": {"cpu_count": bad}}, None) for bad in (True, "4", 2.5, 0, -1, 10**310)),
             *(({"host_cpu_count": bad}, None) for bad in (True, "4", 2.5, 0, -1, 10**310)),
@@ -84,9 +84,9 @@ class TestWithNoRateNothingIsInvented:
         said = "\n".join(_block(analysis, None, monkeypatch))
         assert bool(said) == bool(priced)
         if priced:
-            assert ("4 CPUs declared for this build" in said) == (priced[1] == "cpu_budget")
+            assert ("4 CPUs declared for this build" in said) == (priced[1] == "declared")
             assert ("an estimate" in said) and ("as if the build had them to itself" in said) == (
-                priced[1] != "cpu_budget"
+                priced[1] == "detected"
             )
 
     def test_a_synthetic_run_is_priced(self, tmp_path):

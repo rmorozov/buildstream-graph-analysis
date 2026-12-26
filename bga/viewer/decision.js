@@ -774,7 +774,7 @@ export function renderDecision(payload, investigate = null, copy = null,
       // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
       if (index === 0 && cores > 0) {
         why?.append(el("p", { class: "muted" },
-          "Core-hours: an estimate, the time saved x " + (cpus.source === "cpu_budget"
+          "Core-hours: an estimate, the time saved x " + (cpus.source === "declared"
             ? `the ${tally(cores)} CPUs declared for this build.`
             : `this host's ${tally(cores)} logical CPUs, as if the build had them to itself.`)));
       }

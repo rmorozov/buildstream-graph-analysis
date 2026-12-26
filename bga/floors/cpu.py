@@ -48,7 +48,7 @@ def priced_cpus(run_context) -> dict:
         cores = (getattr(run_context, 'host_manifest', None) or {}).get('cpu_count')
     if type(cores) is not int or not 0 < cores <= MAX_CPUS:
         return {}
-    return {'priced_cpus': {'count': cores, 'source': source}}
+    return {'priced_cpus': {'count': cores, 'source': 'declared' if source == 'cpu_budget' else 'detected'}}
 
 
 def governing_cores(run_context) -> tuple[Optional[int], str]:

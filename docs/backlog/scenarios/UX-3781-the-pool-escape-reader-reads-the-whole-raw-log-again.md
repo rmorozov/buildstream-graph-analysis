@@ -40,9 +40,9 @@ Route:     each fold shard feeds its own `pool_escapes.Fold` from the heads it p
 Feed:      `stream_trace_events` hands each parsed head to `feed_escapes`, before a shared pid is told apart; `read_jobserver_escapes` stays as the
            one-pass reader and calls the same function
 Ledger:    each shard reads the ledger's relay rows itself and keeps its own sandboxes'
-Idle:      when a sandbox was last written is a line number of the whole log, START and END of either writer, which every shard counts alike; the test
-           is made at its next line as well as when it is dropped, so both answers are the log's and not the shard's. The two limits double,
-           for the spine's lines count now: a hook-only capture restarts a stale sandbox later than today, never earlier
+Idle:      when a sandbox was last written is a number of the whole log's hook lines, START and END, which every shard counts alike; the test
+           is made at its next line as well as when it is dropped, so both answers are the log's and not the shard's. The limits stay, and
+           the spine's lines age no sandbox, as today
 Order:     elements by their sandbox's last line, an element's rows by pid
 ENDs:      all are read; today those before the log's first `jsauth=` are skipped, which loses the CPU of a child that ended before it
 Rejected:  a worker of its own: 18 s alone is longer than the shards take
@@ -63,3 +63,15 @@ Proof:     is this sandbox mine: `_route` on the raw `inv=`, as for the records
 Split:     with `UX-3782`
 Question:  none
 ```
+
+## Attacks
+
+A breaker's pass over the design and its prototype, 2026-12-26: one new High. "Changed" is the design's answer above.
+
+- 3,000 spine-only lines between a sandbox's last END and its next `make -j8`: main's rows - **High**, one escape lost; changed (`Idle:`)
+- 140,000 spine-only lines while its processes are open: CPU and wall kept - failed; changed, the same cause
+- limits of 6 and 40 lines, 1 to 8 shards: the rows, residue and count of one pass - held
+- a ledger `inv` of 5, null, "", "none", a dict, a list, a lone surrogate: no raise, main's rows - held
+- a worker dead in phase A: its escapes are read again, once - held
+- a bare `MAKEFLAGS=-j` in several shards: the same first rows and count - held
+- a capture with no `jsauth=`: null, at no more than main's cost - null held; the one-pass reader folds every END, 2.1 to 2.9 s against 1.3 to 1.5 s at 48,000 processes, accepted: `main` reads the shards' folds

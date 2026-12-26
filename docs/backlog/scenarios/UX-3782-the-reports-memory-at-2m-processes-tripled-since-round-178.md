@@ -60,7 +60,8 @@ held until the last arrives; and each signature one element alone ran, which no 
 
 ```text
 Route:     answer in the shard what one sandbox decides, hand the parent only what crosses elements, and let nothing outlive its reader
-Shard:     `partial` finishes the -j1 ancestry (`held`: per -j1 invocation its descendants' spans), the slot-memory bounds and the recc classes,
+Shard:     `partial` finishes the -j1 ancestry (`held`: per -j1 invocation, two flat arrays of the descendants' spans that
+           show where it is the innermost in its own shard, so nested makes keep a process about once), the slot-memory bounds and the recc classes,
            and drops the processes they were read from; the concurrency columns leave it sorted
 Aside:     a worker writes the signatures one element ran, and the owner texts, to a file beside its pickle in the pool's scratch; the partial
            keeps eight-byte digests. The parent reads back an entry whose digest two shards, a kept entry or an unresolved bucket has, and the
@@ -68,6 +69,9 @@ Aside:     a worker writes the signatures one element ran, and the owner texts, 
 Parent:    absorbs each partial as it arrives; the fold is gone before the opens reader loads
 Opens:     pids as numbers; each pid's program four bytes in pages of 128; a row per window only for a counter above zero, largest per
            (pid, image) and summed per pid as today; `*_by_pid` a read-only mapping over the same columns
+Tie:       two -j1 makes of one element with one start and one end are one make holding both's descendants; today the row,
+           which is the shard's order, picks one
+Unnamed:   an unresolved bucket keeps every signature's text, as today (359 bytes a process, main 722): the capture has no element to fold by
 Budget:    bytes a process, as a slope between two generated logs, so no constant hides in it: the parent's peak, a fold worker's, the opens
            reader's; and calls a process (`sys.setprofile`), which no machine moves
 Rejected:  a smaller pickle: the parent holds what it loads, not what it reads
@@ -90,3 +94,17 @@ Proof:     may I drop these processes: every reader of them asks inside one sand
 Split:     one track with `UX-3781` and `UX-3293`: one file, one merge
 Question:  none
 ```
+
+## Attacks
+
+A breaker's pass over the design and its prototype, 2026-12-26: one new High. "Changed" is the design's answer above.
+
+- two `-j1` makes of one element in two shards with equal times: the same figure for any shard count - failed, on main too; changed (`Tie:`)
+- eight nested `make -j1` over one element: the parent's slope stays the budget's - failed at 964 bytes against 68 under `-j4`; changed (`Shard:`)
+- a log whose elements never resolve: written as the exception (`Unnamed:`)
+- `img=` and counters past 64 bits: main's totals, or a stated cap - capped at the largest 64-bit number, as is a pid
+- one signature in one element per shard, in a kept entry, in an unresolved bucket: the serial findings - held
+- `_digest` cut to 7 values: the findings do not change - held, 16 runs
+- a worker killed at its phase-A pickle, its aside file or its result, or `/dev/full` under any of them: the serial report, no scratch left - held
+- a shared shim pid with recc, no `inv=`, raw bytes, torn and spliced lines: 1 to 8 shards as serial - held
+- an aside file that vanishes after its worker's exit 0: raises, as a vanished pickle does - not reproduced, accepted

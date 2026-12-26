@@ -46,10 +46,11 @@ A split in place of the expression is slower (8.4 s), so a count of expressions 
 ```text
 Route:     read a line's sandbox by the text that names it, seen before; read a spine line not at all; ask the files about the opened paths
 Line:      a whole line of one head goes straight to its reader. A spine line with no `exit=signal:` changes nothing and is passed over. A hook line whose
-           `element=E inv=I` text was read before, with `ppid=` and `ts=` in place, is cut by `find`; any other takes the expression as today
+           `element=E inv=I` text was read before, with `ppid=` and `ts=` in place, is cut by its words; any other takes the expression as today
            and its sandbox is then known. A capture with a shared shim pid always takes the expression
 Aliases:   a dependency's files sorted by a hash of their last directory and name, eight bytes a file. An opened unknown path has the same two when it is an
            alias of one, so its run is found by bisection and asked with `endswith`; paths of one run are asked together
+Numbers:   a pid, a counter or an image past 64 bits is the largest that fits, so a garbled line costs no report
 Rejected:  a set of only the consumer's names: rebuilt per consumer, and 500 consumers of one large dependency scan it 500 times
 Files:     tools/bst_native_build_tracer.py
            tests/unit/test_the_opens_pass_reads_a_line_once.py (new)
@@ -63,3 +64,15 @@ Proof:     is this line's sandbox the one I know: the same text between ` elemen
 Split:     with `UX-3782`
 Question:  none
 ```
+
+## Attacks
+
+A breaker's pass over the design and its prototype, 2026-12-26: one new High. "Changed" is the design's answer above.
+
+- `OPENS pid=` of 2^64 and a START pid of 4,400 digits: the report is written - failed with `OverflowError`; changed (`Numbers:`)
+- a known sandbox's head whose second word is not `ts=`: read as the expression reads it - failed; changed (`Line:`)
+- tabs, `\x0b`, a no-break space, repeated or missing fields: main's reading - 14 of 6,000 seeded logs differed; changed, the words are cut as `\s` cuts them
+- `src=spine`, `exit=signal:` or `inv=` inside `cmd=`: main's reading - held
+- 100,000 files sharing their last two components, 200 opened paths: near main's cost - 11.3 s, then 0.10 s once a run is asked for all its paths together
+- seeded trees with empty, repeated and accented names: every alias main finds - held, 3,000 trees
+- pages of 128 pids where pids are sparse: 701 bytes a pid against 73 - changed to pages of 32

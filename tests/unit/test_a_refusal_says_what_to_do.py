@@ -1,6 +1,7 @@
 """UX-3702, UX-3703: an unknown command lists every command, and `--format json` never fails with an empty stdout."""
 
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -409,16 +410,20 @@ class TestEveryPairOfStreams:
             got = there.read()
         assert got == tee.seen and got.startswith("before\n{") and got.endswith("}\nafter\n")
 
-    def test_what_a_caller_printed_before_it_takes_its_room(self):
+    @pytest.mark.parametrize("small", [False, True])
+    def test_what_a_caller_printed_before_it_takes_its_room(self, small):
         reader, writer = os.pipe()
-        os.write(writer, b"#" * 61_440)
+        if small:  # UX-3828: what Linux gives a user whose pipes have spent the quota
+            fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 8192)
+        filler = "#" * (fcntl.fcntl(writer, fcntl.F_GETPIPE_SZ) - 4096)
+        os.write(writer, filler.encode())
         with os.fdopen(writer, "w") as stream:
             stream.write("." * 4000)
             start = time.monotonic()
             refusal._print(2, refusal._Watched(stream), ["Error: " + "x" * 9000])
             assert time.monotonic() - start < 1
         with os.fdopen(reader) as there:
-            assert there.read() == "#" * 61_440 + "." * 4000
+            assert there.read() == filler + "." * 4000
 
     def test_where_poll_is_missing_it_is_written(self, monkeypatch, tmp_path):
         monkeypatch.delattr(select, "poll")

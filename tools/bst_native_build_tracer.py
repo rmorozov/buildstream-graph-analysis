@@ -14133,7 +14133,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
                 read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
-                report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
+                with progress.part("pool escapes") if read_ledger else contextlib.nullcontext():
+                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 if not _report_kept(args.output, report, model):
                     last_short_build_exit, short_book = returncode, True
                 # UX-296: and the two capacity scalars the store's aggregate

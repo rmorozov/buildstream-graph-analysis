@@ -871,7 +871,7 @@ export function renderCulprits(compare, schema = null) {
   // `UX-1188`: how many moved, from `counts`; the lists are this table, opened in the payload's ranking.
   const counts = deltas.counts ?? {};
   section.append(el("p", { "data-role": "delta-counts" },
-    `${Object.keys(counts).filter((k) => counts[k]).map((k) => `${counts[k].toLocaleString("en-US")} ${k}`)
+    `${Object.keys(counts).filter((k) => counts[k]).map((k) => `${counts[k].toLocaleString("en-US")} ${k.replaceAll("_", " ")}`)
       .join(", ")} of ${plural(rows.length, "element")}.`));
   const node = childNode(childNode(schema, "element_deltas"), "rows");
   const { table, tools } = buildTable("element_deltas", rows, hintsOf(node), node);

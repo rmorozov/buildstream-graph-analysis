@@ -364,6 +364,8 @@ export const READER_LABELS = {
   both: "both runs",
   appeared: "the candidate only",
   disappeared: "the baseline only",
+  not_built_in_candidate: "both, built in the baseline only",
+  not_built_in_baseline: "both, built in the candidate only",
   improved: "Improved",
   regressed: "Regressed",
   no_significant_change: "No significant change",

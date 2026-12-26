@@ -1,10 +1,10 @@
 # UX-3777: a comparison tells noise, a cache hit or an unmeasured part as a result
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Lows:** `report` · wrong-figure
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_every_printed_next_step_runs.py`, `tests/unit/test_which_elements_caused_the_regression.py`, `tests/unit/test_the_cpu_floor_divides_by_cores.py`
 
 ## Motivation
 
@@ -36,3 +36,55 @@ A case that only a contrived program meets: it ends as dropped with that reason 
 ## Acceptance Test
 
 The uniform x1.3 pair names no element; a pair with one cached and one removed element reads one of each; an untraced run has no CPU floor. Mutation: the noise band not asked.
+
+## Outcome (round 329, 2026-12-26) — 🟢 Done
+
+**The gap, measured** on `tests/fixtures/macro_micro/run` at `e41c358d4`, against a copy with every time x1.3, and against a copy whose graph lacks `lib-a.bst`
+and whose trace lacks `lib-a.bst` and `lib-b.bst`:
+
+```text
+every element x1.3    Next:  lib-f.bst grew the most beyond the median ratio x1.300        (residual +0.05 s of a 46.13 s build)
+one cached, one gone         2 disappeared
+nothing measured             lb_cpu_us 0
+```
+
+**The close**, the same three:
+
+```text
+every element x1.3    no `blast` step; `correlate` alone where Plane 2 is beside the candidate
+one cached, one gone         1 disappeared, 1 not built in the candidate
+nothing measured             no lb_cpu_us
+```
+
+- `compare` names a grower only where what it grew by is outside the noise its verdict is judged against: half the width of the baseline runs' band, or 1% of the
+  baseline total. A build that many elements slowed by less than that each gets no `blast` step; the table still lists them.
+- `element_deltas.rows[].presence` has two more values, `not_built_in_candidate` and `not_built_in_baseline`: both graphs hold the element and one run did not build it.
+  `appeared` and `disappeared` now mean that it joined or left the graph. A graph with no elements shows neither. The text and the page say it in words.
+- Where the total grew and no element did, the sentence said that what moved was in elements added or removed, also where there were none. It now says that it is outside
+  the elements' own time.
+- A CPU floor is absent where no process was measured. Over measured processes 0 stays a measurement.
+
+**No verdict and no gate moved.** 600 random pairs (4 to 16 elements, cached, added, removed and re-keyed ones, x0.8 to x1.3), this tree against `e41c358d4`: verdict,
+`--fail-on-regression` at 1, 5 and 20%, every row's figures and the different-work line are equal on all 600. 278 have other counts, and 35 of 106 lost a `blast` step.
+
+### Mutations verified red and reverted (13)
+
+| mutation | failed |
+|---|---|
+| the noise band not asked; the baseline runs' band ignored | 2; 1 |
+| what left the graph not asked; what joined it; an empty graph believed | 4; 3; 1 |
+| the different-work line reads `disappeared` alone; the new counts not cited as evidence | 1; 2 |
+| the gate for an unchanged project reads `appeared` alone | 1 |
+| the earlier run asked for the elements that the candidate had cached | 1 |
+| nothing measured keeps its floor; a measured 0 loses it | 3; 1 |
+| the page prints the key | 1 |
+| the sentence for a total alone names elements only one run built | 1 |
+
+The ninth passed at first: no test had a cached element in a store of three runs. That test was added.
+
+### Deviation from the Required Fix
+
+One line of the group leaves the row: `54a881d`, an older capture extracted again is stamped as a new one. Its cause is another, the extraction signs for a capture that it
+did not make, and the fix belongs in the capture, which would have to record how it read the peaks. It stays in `dev_lows.py`.
+
+The sentence behind a verdict that was read against the machine's ratio still names the elements past that ratio, each with its seconds.

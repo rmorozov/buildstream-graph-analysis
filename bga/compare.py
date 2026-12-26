@@ -100,6 +100,10 @@ VERDICT_SENTENCES = {
     "host_speed": "no change beyond host speed",
 }
 
+#: UX-3777: the presences of an element only one run built. One its graph still holds was not built; it did not leave.
+BASELINE_ONLY = ('disappeared', 'not_built_in_candidate')
+CANDIDATE_ONLY = ('appeared', 'not_built_in_baseline')
+
 # How many element names each side of a different-work line names.
 DIFFERENT_WORK_NAMED = 4
 
@@ -824,10 +828,15 @@ def reused_line(comparison) -> Optional[str]:
     return _reused.line(getattr(comparison, 'reused', None), tuple(measured))
 
 
+def _one_side_built(counts: dict) -> int:
+    """How many elements only one of the runs built."""
+    return sum(counts.get(name) or 0 for name in BASELINE_ONLY + CANDIDATE_ONLY)
+
+
 def different_work_reason(comparison) -> str:
     """Why the built sets differ, as one line; `reused_line` says the elements one run took from a cache."""
     counts = (comparison.element_deltas or {}).get('counts') or {}
-    if getattr(comparison, 'reused', None) and not (counts.get('appeared') or counts.get('disappeared')):
+    if getattr(comparison, 'reused', None) and not _one_side_built(counts):
         return "One run took stored output for elements that the other built, and what that saved is not known closely enough to name a direction"
     return f"The two runs built different elements: {different_work_line(comparison.element_deltas)}"
 
@@ -951,6 +960,7 @@ def _element_deltas(
     run_verdict_kind: Optional[str],
     aside: dict[str, str],
     untimed: set[str],
+    element_diff: dict,
 ) -> dict:
     """Which elements changed, and by how much (`UX-221`).
 
@@ -965,7 +975,8 @@ def _element_deltas(
     Two orthogonal fields per row, deliberately:
 
     `presence` is a fact about the join - `both`, `appeared`,
-    `disappeared`. `verdict_kind` is a judgement, from the closed set
+    `disappeared`, or `not_built_in_*` where the graph of the run that
+    did not time it still holds it (`UX-3777`). `verdict_kind` is a judgement, from the closed set
     `UX-214` fixed. An element in only one run has **no delta**, so its
     verdict is `not_comparable` rather than a signed number: treating a
     disappeared element as a delta from zero would read as the largest
@@ -992,15 +1003,18 @@ def _element_deltas(
     baseline_durations = _element_durations(baseline_result)
     candidate_durations = _element_durations(candidate_result)
     inside_noise = run_verdict_kind in declined
+    # A side with no declared elements cannot show that one joined or left it.
+    joined = {row['element_uid'] for row in element_diff['new']} if element_diff['baseline_element_count'] else set()
+    left = set(element_diff['removed']) if element_diff['candidate_element_count'] else set()
 
     rows = []
     for uid in sorted(set(baseline_durations) | set(candidate_durations)):
         before = baseline_durations.get(uid)
         after = candidate_durations.get(uid)
         if before is None:
-            presence, delta, verdict = 'appeared', None, 'not_comparable'
+            presence, delta, verdict = CANDIDATE_ONLY[uid not in joined], None, 'not_comparable'
         elif after is None:
-            presence, delta, verdict = 'disappeared', None, 'not_comparable'
+            presence, delta, verdict = BASELINE_ONLY[uid not in left], None, 'not_comparable'
         elif uid in aside:
             presence, delta, verdict = _reused.PRESENCE, None, 'not_comparable'
         else:
@@ -1025,7 +1039,7 @@ def _element_deltas(
         )
 
     # Ranked by what moved most. A row with no delta cannot be ranked
-    # against one that has one, so the appeared/disappeared rows sort
+    # against one that has one, so the rows only one run built sort
     # after the measurable ones rather than being given a stand-in
     # magnitude - the same refusal as the verdict above. Among themselves they go by their own time (UX-2851).
     rows.sort(
@@ -1048,7 +1062,7 @@ def _element_deltas(
         counts[_reused.PRESENCE] = 0
     for row in rows:
         if row['presence'] != 'both':
-            counts[row['presence']] += 1
+            counts[row['presence']] = counts.get(row['presence'], 0) + 1
         elif row['delta_us'] > 0:
             counts['grew'] += 1
         elif row['delta_us'] < 0:
@@ -1327,6 +1341,13 @@ def _candidate_diagnosis(candidate_result: AnalysisResult) -> Optional[dict]:
     return {'diagnosis': headline.get('diagnosis'), 'sentence': headline.get('sentence'), 'provenance': record}
 
 
+def within_noise(moved_us: float, baseline_total_us: float, band: Optional[dict]) -> bool:
+    """A movement smaller than half the width the total's verdict is judged against."""
+    if band is not None:
+        return moved_us * 2 < band['high_us'] - band['low_us']
+    return moved_us * 100 < baseline_total_us * _SIGNIFICANCE_PCT
+
+
 def _is_different_work(
     before: dict[str, int],
     after: dict[str, int],
@@ -1338,23 +1359,21 @@ def _is_different_work(
     if set(before) == set(after):
         return False
     moved_us = sum(abs((after[uid] or 0) / (ratio or 1) - (before[uid] or 0)) for uid in set(before) & set(after))
-    if band is not None:
-        return moved_us * 2 < band['high_us'] - band['low_us']
-    return moved_us * 100 < baseline_total_us * _SIGNIFICANCE_PCT
+    return within_noise(moved_us, baseline_total_us, band)
 
 
 def different_work_line(element_deltas: Optional[dict]) -> str:
     """The elements each run built that the other did not, as one line."""
     rows = (element_deltas or {}).get('rows') or []
 
-    def named(presence: str) -> str:
-        uids = [row['element_uid'] for row in rows if row.get('presence') == presence]  # by their own time
+    def named(presences: tuple) -> str:
+        uids = [row['element_uid'] for row in rows if row.get('presence') in presences]  # by their own time
         if not uids:
             return "nothing"
         more = len(uids) - DIFFERENT_WORK_NAMED
         return ", ".join(uids[:DIFFERENT_WORK_NAMED]) + (f" (+{more} more)" if more > 0 else "")
 
-    return f"only the baseline built {named('disappeared')}; only the candidate built {named('appeared')}"
+    return f"only the baseline built {named(BASELINE_ONLY)}; only the candidate built {named(CANDIDATE_ONLY)}"
 
 
 # UX-593: the claim id the run verdict's chain is published under, and
@@ -1484,7 +1503,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
     crossed = kind in ('regressed', 'improved', 'within_observed_range', 'different_work', 'host_speed')
     if kind == 'different_work':
         counts = (document.get('element_deltas') or {}).get('counts') or {}
-        saved = bool(document.get('reused')) and not (counts.get('appeared') or counts.get('disappeared'))
+        saved = bool(document.get('reused')) and not _one_side_built(counts)
         sentence = f"{adjusted}, {_different_work_sentence(where, saved)}"
     elif held:
         name, threshold, crossed = 'DEFAULT_BAND_K', DEFAULT_BAND_K, False
@@ -1526,8 +1545,8 @@ def _verdict_rule(kind: str, document: dict) -> dict:
                 f"{plural(len(culprits), 'element')} present in both runs ran {side} than that ratio predicts; "
                 f"largest by excess: {named}"
             )
-        elif counts.get('appeared') or counts.get('disappeared'):
-            tail = "No element present in both runs ran beyond that ratio, so what moved is in the elements this change added or removed"
+        elif _one_side_built(counts):
+            tail = "No element present in both runs ran beyond that ratio, so what moved is in the elements only one run built"
         else:
             tail = f"No single element ran {side} than that ratio predicts"
         both = f" (uncertain from {span}, and both ends give {kind})" if span else ""
@@ -1549,8 +1568,8 @@ def _verdict_rule(kind: str, document: dict) -> dict:
             f"{min(moved, VERDICT_CULPRITS_CITED)} largest are cited"
             if moved
             else "No element present in both runs "
-            f"{_CROSSING_COUNT.get(kind, 'moved')}, so what moved is in the "
-            f"elements this change added or removed"
+            f"{_CROSSING_COUNT.get(kind, 'moved')}, so what moved is "
+            + ("in the elements only one run built" if _one_side_built(counts) else "outside the elements' own time")
         )
         sentence = f"{against}, which is outside {where} - so {kind}. {crossers}."
     return {
@@ -1614,7 +1633,9 @@ def verdict_provenance(comparison, document: Optional[dict] = None) -> Optional[
     if document.get('reused'):
         paths += ['reused.baseline_saved_us', 'reused.candidate_saved_us', 'reused.read_total_us']
     if kind == 'different_work':
+        counted = (document.get('element_deltas') or {}).get('counts') or {}
         paths += ['element_deltas.counts.appeared', 'element_deltas.counts.disappeared']
+        paths += [f'element_deltas.counts.{name}' for name in (BASELINE_ONLY[1], CANDIDATE_ONLY[1]) if name in counted]
     if kind == 'host_speed':
         paths.append(ratio_path)
     paths += _shift_paths(kind, document.get('shift_discount') or {})
@@ -1917,7 +1938,7 @@ def _compare_results(
     # UX-221: computed after the run verdict, because a row inside the
     # run's own noise inherits it rather than being coloured as a
     # regression on its own.
-    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, aside, untimed)
+    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, aside, untimed, element_diff)
 
     return ComparisonResult(
         candidate_diagnosis=_candidate_diagnosis(candidate_result),
@@ -2365,7 +2386,7 @@ def _project_unchanged(comparison) -> bool:
         (shift.get('withheld') == 'nothing-rekeyed' or (_hosts_differ(comparison) and _same_key_judged(shift)))
         and shift['same_key_n'] >= _shift.MIN_N
         and bool(getattr(comparison, 'nothing_rekeyed', False))
-        and not (deltas.get('counts') or {}).get('appeared')
+        and not any((deltas.get('counts') or {}).get(name) for name in CANDIDATE_ONLY)
     )
 
 

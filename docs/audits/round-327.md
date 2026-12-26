@@ -40,6 +40,7 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 - **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
 - **Codex**, on `10f1400cc`: one finding (P2), a second capture let in through a linked `--wrapped-log`; closed in `UX-3752` with a cell. On `24a3b8fce`: one (P2), the sidecars moved aside were not locked; closed there too. On `e8af3a8e3`: none, `dev_codex_status.py 559` exits 0.
 - **Lows**: eight older lines of `tracer` · mixed-files end with `UX-3752`; the six that stay wait with `UX-3774`.
+- **Architecture review 71**: due at 29 closed rows, of which this round has six; no row filed, nine statements fixed.
 - **Mutations**: 98, each red over a green baseline.
 - **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
 - **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.

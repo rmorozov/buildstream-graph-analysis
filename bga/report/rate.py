@@ -40,6 +40,7 @@ DENOMINATORS = ("machine-hour", "build-hour")
 _GRAMMAR = re.compile(r"^\s*(-?[0-9]+(?:\.[0-9]+)?)\s+([^/\s]+)\s*/\s*([a-z-]+)\s*$")
 
 _EXAMPLE = "90 USD/machine-hour"
+MAX_AMOUNT = 1e12
 
 
 def parse(text: str) -> dict:
@@ -65,6 +66,8 @@ def parse(text: str) -> dict:
         }
     if float(amount) <= 0:
         return {"error": f"{ENV_VAR}={text!r} is not a positive rate"}
+    if float(amount) > MAX_AMOUNT:
+        return {"error": f"{ENV_VAR} is over {MAX_AMOUNT:.0e} {unit} an hour, which is no rate"}
     return {"amount": float(amount), "unit": unit, "per": per, "text": f"{amount} {unit}/{per}"}
 
 
@@ -91,20 +94,40 @@ def phrase(duration_us: float, rate: dict) -> str:
     return f"{_amount(convert(duration_us, rate))} {rate['unit']} at {rate['text']}"
 
 
-def priced(saving_us: float, rate: Optional[dict], builds: Optional[dict]) -> str:
-    """One saving at whichever rates were supplied: money a build, then agent-hours and money a day."""
-    said = [phrase(saving_us, rate)] if rate else []
+def cores_held(instance: Optional[dict]) -> Optional[int]:
+    """The cores of the machine a build ran on: it holds all of them for as long as it runs, busy or not."""
+    cores = ((instance or {}).get("host_manifest") or {}).get("cpu_count")
+    return cores if type(cores) is int and cores > 0 else None
+
+
+def core_hours(duration_us: float, cores: int) -> str:
+    """The compute that much of the machine's time is, to three figures; `decision.js` says it in the same words."""
+    value = duration_us / 3_600_000_000 * cores
+    return f"{f'{value:,.0f}' if value >= 100 else f'{value:.3g}'} core-hours"
+
+
+def priced(saving_us: float, supplied: Optional[dict], builds: Optional[dict], cores: Optional[int]) -> str:
+    """One duration in the machine's core-hours, at the rate the reader supplied, and what a day of it is."""
+    said = [core_hours(saving_us, cores)] if cores else []
+    if supplied:
+        said.append(phrase(saving_us, supplied))
     if builds:
         day = f"{_amount(agent_hours_per_day(saving_us, builds['per_day']))} agent-hours"
-        if rate:
-            day += f" and {_amount(convert(saving_us, rate) * builds['per_day'])} {rate['unit']}"
+        if cores:
+            day = f"{core_hours(saving_us * builds['per_day'], cores)} ({day})"
         said.append(f"{day} a day at {builds['per_day']:g} builds/day")
     return "; ".join(said)
 
 
-def preambles(rate: Optional[dict], builds: Optional[dict]) -> list[str]:
-    """What each supplied rate is, and that it is an input."""
-    said = [preamble(rate)] if rate else []
+def preambles(supplied: Optional[dict], builds: Optional[dict], cores: Optional[int]) -> list[str]:
+    """Where each figure's factor comes from: measured, supplied or declared."""
+    said = (
+        [f"core-hours: time x the {cores} cores of the machine, which a build holds whether busy or not"]
+        if cores
+        else []
+    )
+    if supplied:
+        said.append(preamble(supplied))
     if builds:
         said.append(f"rate: {builds['per_day']:g} builds/day, {builds['source']} - never counted")
     return said

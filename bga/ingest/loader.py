@@ -74,11 +74,15 @@ def _refuse_wrong_types(data: dict, path: Path) -> None:
         raise IngestionError(f"Run context file {path}: {name} must be {_KINDS[kind]}, not {shown}")
 
 
+#: A year: a longer span in a record is a damaged clock, and past 1e308 it is no float either.
+MAX_SPAN_US = 366 * 86_400 * 1_000_000
+
+
 def queue_wait_us(context: dict) -> Optional[int]:
     """`queue_seam`'s measured wait; `None` where the record holds none, or something that is not a wait."""
     seam = context.get('queue_seam')
     waited = seam.get('queue_wait_us') if isinstance(seam, dict) else None
-    return waited if type(waited) is int and waited >= 0 else None
+    return waited if type(waited) is int and 0 <= waited <= MAX_SPAN_US else None
 
 
 def load_run_context(path: Path) -> RunContext:

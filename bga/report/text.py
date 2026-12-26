@@ -304,8 +304,19 @@ def _format_key_findings(result: AnalysisResult, explain: bool = False) -> list[
 
 
 def _action_saving(action: dict) -> Optional[int]:
-    """What one element's fix saves: on the path, or replayed at the run's builders (`UX-2841`)."""
-    return action.get("replayed_delta_us" if action.get("finding_id") == "slot-saving-ranking" else "saving_us")
+    """What one fix saves: on the path, or replayed at the run's builders (`UX-2841`) or at another number (`UX-3735`)."""
+    saving = action.get("saving_us")
+    return action.get("replayed_delta_us") if saving is None else saving
+
+
+def _action_name(action: dict) -> str:
+    """The element, or the step of a fix that names none, said as the replay it is."""
+    return action.get("element_uid") or f"{action.get('step')}, replayed"
+
+
+def _unfinished(result: AnalysisResult) -> Optional[dict]:
+    """The violation that says this capture holds a part of a build."""
+    return next((v for v in result.violations or [] if v.get('type') == 'build_failed'), None)
 
 
 def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
@@ -317,7 +328,7 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     """
     headline = compute_headline(result, findings)
     rows = [
-        (action["element_uid"], saving)
+        (_action_name(action), saving)
         for action in headline.get("top_actions") or []
         if (saving := _action_saving(action)) is not None
     ]
@@ -332,35 +343,35 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     return rows
 
 
-def _format_in_your_units(result: AnalysisResult, findings) -> list[str]:
-    """UX-596: the same savings, in the unit the reader argues in.
+def _format_compute_cost(result: AnalysisResult, findings) -> list[str]:
+    """The build and its fixes in core-hours, and in the unit a supplied rate names (`UX-596`).
 
-    Absent unless a rate was supplied, because a default rate presented
-    as a figure is the anecdote this block exists to replace.
+    No default rate: core-hours are measured, and any other unit is the reader's.
     """
     supplied, builds = rate.supplied(), getattr(result, "build_rate", None)
-    if supplied is None and builds is None:
+    cores = rate.cores_held(getattr(result, "run_instance", None))
+    if supplied is None and builds is None and cores is None:
         return []
-    lines = ["In Your Units:"]
+    lines = ["Compute Cost:"]
     if supplied and supplied.get("error"):
         # Named rather than swallowed: silence would be indistinguishable
         # from having supplied nothing.
         lines.append(f"  not applied: {supplied['error']}")
         supplied = None
-        if builds is None:
+        if builds is None and cores is None:
             return [*lines, ""]
-    lines += [f"  {said}" for said in rate.preambles(supplied, builds)]
+    lines += [f"  {said}" for said in rate.preambles(supplied, builds, cores)]
     rows = _priced_fixes(result, findings)
     if not rows:
         lines.append("  this run prices no fix")
-    if result.total_duration_us:
+    if result.total_duration_us and not _unfinished(result):  # what the rest would have cost is unknown
         rows.insert(0, ("the whole build", result.total_duration_us))
     if not rows:
         return [*lines, ""]
     width = max(len(what) for what, _ in rows)
     shown = max(len(_fmt_us(us)) for _, us in rows)
-    for what, saving_us in rows:
-        lines.append(f"  {what:<{width}}  {_fmt_us(saving_us):>{shown}} = {rate.priced(saving_us, supplied, builds)}")
+    for what, us in rows:
+        lines.append(f"  {what:<{width}}  {_fmt_us(us):>{shown}} = {rate.priced(us, supplied, builds, cores)}")
     return lines + [""]
 
 
@@ -689,9 +700,7 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
     # already carries the same fact (UX-54), but it is a dozen lines
     # down a report a user scrolls past - and the figures above it are
     # the ones that get quoted.
-    for violation in result.violations or []:
-        if violation.get('type') != 'build_failed':
-            continue
+    if violation := _unfinished(result):
         # UX-164 item 3: cache hits are not casualties.
         built, cached = violation.get('built_count'), violation.get('cached_count')
         counts = ""
@@ -721,7 +730,6 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
             ):
                 lines.append(lead)
         lines.append(f"THIS BUILD DID NOT FINISH: {what}{counts}. Every figure below describes a partial build.")
-        break
     lines.append("")
     return lines
 
@@ -737,7 +745,7 @@ def _render_key_findings_section(result: AnalysisResult, section, by_kind, full_
         # UX-596: beside the savings it converts, and only when a rate
         # was supplied.
         findings = compute_findings(result)
-        lines.extend(_format_in_your_units(result, findings))
+        lines.extend(_format_compute_cost(result, findings))
         lines.extend(_format_confidence_and_violations(result, compute_headline(result, findings)))
     return lines
 
@@ -1504,7 +1512,7 @@ def format_for_reader(result: AnalysisResult, reader: str) -> str:
         lines.append(f"  Left out: {plural(left, 'finding')} for other readers; without --reader they are printed.")
     lines.append("")
     if reader == "local-optimizer":
-        lines += _format_in_your_units(result, findings)
+        lines += _format_compute_cost(result, findings)
     lines += [*_format_confidence_and_violations(result, headline), *_format_next_steps(result), "=" * 60]
     return "\n".join(lines)
 

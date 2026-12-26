@@ -79,9 +79,9 @@ Before its commands, `bga --help` lists these questions, one for each reader in 
 | how many builds can these machines carry? | `sweep @last; snapshot --aggregate; snapshot --capacity N,RATE` |
 | why am I still waiting for my result? | `snapshot --list; BGA_REQUESTED_AT on the capture records the queue` |
 | how long can a build take at worst? | `snapshot --aggregate; snapshot --list, each build's time` |
-| what does build time cost, and what is a fix worth? | `analyze @last, with BGA_RATE and builds_per_day set` |
+| what does build time cost, and what is a fix worth? | `analyze @last, in core-hours, and per day with builds_per_day set; whatif --element X` |
 
-The settings no switch names (`BGA_RATE`, `BGA_REQUESTED_AT`, `builds_per_day`) end the `--help` of each command they change (`UX-3732`).
+The settings no switch names (`BGA_REQUESTED_AT`, `builds_per_day`) end the `--help` of each command they change (`UX-3732`).
 
 ### What each command needs
 
@@ -227,7 +227,7 @@ flags, not variables (`--trace-opens`, `--trace-spine`, `--jobserver`).
 | `BGA_INTERRUPT_GRACE_SECONDS` | 300 | cannot: a value of 0 or less is read as 300 | a stopped build waits up to that long | seconds a wrapped `bst` gets to stop by itself after `SIGINT` before `bga` escalates; 300 by default, and raising it is how a big build keeps the `queue_summary` written during that shutdown | `tools/bst_run_wrapped.py` |
 | `BGA_NO_PROGRESS` | unset: the line is drawn on a terminal | unset it | none | suppresses the in-phase progress line even on a terminal — the same off-switch as `bga snapshot --no-progress` | `bga/progress.py` |
 | `BGA_WRAPPER_ACQUIRE_MS` | 50 | cannot; a wrapper runs only with `--jobserver` on | up to that long per wrapped tool while the pool is empty | how long a jobserver wrapper (`ld.lld`, `lld`, `lld-link`, `ld.gold`, `mold`, `ninja`) waits, through its token helper's `poll`, for a token in the pool; the read that follows is one non-blocking `read`, never cut off. Past the budget the helper takes none and the tool runs on its implicit token (`UX-1512`). Raised by the test suite so an exact-token-count assertion is never also a bet against `make test`'s own xdist contention (`UX-846`) | `tools/jobserver/client/wrappers/_common.sh` |
-| `BGA_RATE` | unset: no block | unset it | none | adds the *In Your Units* block to `bga analyze` and `bga whatif`, converting build seconds at `<amount> <unit>/machine-hour` (or `/build-hour`). `bga view` prices the page's saving at it too, and with `builds_per_day` declared both also say what a day is worth (`UX-3735`). Unset, nothing is converted; malformed, the block says why rather than staying silent | `bga/report/rate.py` |
+| `BGA_RATE` | unset: core-hours alone | unset it | none | adds a figure in a unit of your own to the *Compute Cost* block of `bga analyze` and `bga whatif`, at `<amount> <unit>/machine-hour` (or `/build-hour`). The core-hours need no setting: time x the cores of the machine that built (`UX-3735`). Malformed, the block says why rather than staying silent | `bga/report/rate.py` |
 | `BGA_REQUESTED_AT` | unset: `CI_PIPELINE_CREATED_AT`, else none | unset it | none | the ISO-8601 instant a capture publishes as `requested_at_us`, and the `queue_wait_us` it derives from that. `CI_PIPELINE_CREATED_AT` is the fallback, and the published `requested_at_source` says which was used | `tools/_run_context_common.py` |
 | `BGA_TRACE_PROCESSOR` | unset: `PATH`, then the pinned download | unset it | none | the Perfetto `trace_processor_shell` the canned-question runner uses, ahead of `PATH` and ahead of the pinned download | `tests/trace_processor.py` |
 | `BGA_COMPAT_DIR` | unset: `~/.cache/bga/compat` | unset it | 2.8 GB on disk, 44.8 s to stage cold (all eight; clang alone 1.6 GB, 21.9 s) | where the jobserver guards stage the pinned make 4.4.1, ninja 1.13.1, lld 22.1.8, gold 1.16 (binutils 2.44), clang 22.1.8, meson 1.12.1, samurai 1.3 and cmake 4.1.2 closures and their shims (`UX-1480`, `UX-1522`), each on first use; `python3 tools/compat_clients.py` stages the first four, `--all` all eight; read only by the test suite | `tools/compat_clients.py` |
@@ -772,7 +772,7 @@ is missing, not JSON, or not an object reads as `{}`
 |---|---|---|---|---|
 | `trace_opens` | `true` | `bga snapshot` (`--trace-opens` / `--no-trace-opens`) | JSON boolean | whether the next capture traces file opens (`take_snapshot` in `tools/bga_snapshot.py`) |
 | `trace_spine` | `"auto"` | `bga snapshot` (`--trace-spine=off\|on\|auto`) | JSON string | the ptrace spine policy of the next capture; see [Sticky flags](#sticky-flags) |
-| `builds_per_day` | absent | by hand | JSON number > 0; anything else reads as undeclared (`bga/build_rate.py`) | the viewer's decision panel and `bga snapshot --list` carry `build_rate` (`per_day`, `source`), and the panel prices a saving in agent-hours a day beside it (`UX-1276`), as `bga analyze` and `bga whatif` do (`UX-3735`); never counted from snapshot stamps |
+| `builds_per_day` | absent | by hand | JSON number > 0; anything else reads as undeclared (`bga/build_rate.py`) | the viewer's decision panel and `bga snapshot --list` carry `build_rate` (`per_day`, `source`), and the panel prices a saving a day in agent-hours (`UX-1276`) and core-hours, as `bga analyze` and `bga whatif` do (`UX-3735`); never counted from snapshot stamps |
 | `public_junctions` | `{}` | by hand | `{"<junction>.bst": {"checkout": "<path>", "tag": "<git tag>"}}` | `bga bundle --export --anonymize` passes the element names of that junction's tagged tree through unchanged instead of pseudonymizing them (`public_junctions` in `bga/run_store.py`, `bga/bundle.py`); a checkout or tag it cannot read refuses the export |
 
 ```json

@@ -1982,10 +1982,12 @@ def _run_measurements(snapshot: str) -> dict:
     if not isinstance(context, dict):
         return {}
 
+    from bga.ingest.loader import MAX_SPAN_US, queue_wait_us
+
     out = {}
     clock = _mapping(context.get("wall_clock"))
     start, end = clock.get("start_us"), clock.get("end_us")
-    if isinstance(start, int) and isinstance(end, int) and end >= start:
+    if isinstance(start, int) and isinstance(end, int) and 0 <= end - start <= MAX_SPAN_US:
         out["total_duration_us"] = end - start
 
     # UX-234: read here rather than in a second pass, because this is
@@ -2001,8 +2003,6 @@ def _run_measurements(snapshot: str) -> dict:
 
     # `UX-594`: the seam the capture recorded, read from the same one
     # small read. A capture older than it carries neither key.
-    from bga.ingest.loader import queue_wait_us
-
     seam = context.get("queue_seam")
     if isinstance(seam, dict):
         out["queue_wait_us"] = queue_wait_us(context)

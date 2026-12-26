@@ -608,17 +608,11 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
         return None
 
 
-def rates_note(run: str) -> dict:
-    """The manifest's `build_rate` and `money_rate`, each where it was declared; a malformed `BGA_RATE` is said, not dropped."""
+def build_rate_note(run: str) -> Optional[dict]:
+    """`UX-1276`: the project's declared build rate for the manifest, so an export prices a saving too."""
     from bga import build_rate
-    from bga.report import rate
 
-    money = rate.supplied()
-    if money and money.get("error"):
-        print(f"Warning: the page prices nothing in money: {money['error']}", file=sys.stderr)
-        money = None
-    declared = {"build_rate": build_rate.of_run(run), "money_rate": money}
-    return {name: told for name, told in declared.items() if told}
+    return build_rate.of_run(run)
 
 
 def store_aggregate_payload(store: Optional[dict]) -> Optional[dict]:
@@ -1569,7 +1563,9 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         # that gets tested on one side only.
         "payloads": _offered(documents),
     }
-    documents["run"].update(rates_note(run))
+    rate = build_rate_note(run)
+    if rate:
+        documents["run"]["build_rate"] = rate
     if notes.get("comparison_unavailable"):
         # `UX-725`: the band's own absence, said once on the page - not
         # the two lines `bga compare` printed while `payloads()` built
@@ -2162,7 +2158,7 @@ def serve(
             # asks for the headers when the user asks for the timeline.
             "trace_inline_max_bytes": TRACE_BUDGET_B,
         }
-        | rates_note(run),
+        | ({"build_rate": rate} if (rate := build_rate_note(run)) else {}),
     )
 
     # `UX-443`: and what the graph's edges became - the third reader of

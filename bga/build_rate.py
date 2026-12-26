@@ -1,6 +1,5 @@
 """UX-1276: the project's declared build rate, `.bga/config`'s hand-edited `builds_per_day`, or `None`."""
 
-import math
 import os
 from typing import Optional
 
@@ -8,6 +7,7 @@ from . import run_store
 
 CONFIG_KEY = "builds_per_day"
 SOURCE = "declared in .bga/config"
+MAX_PER_DAY = 1_000_000_000  # past it a typing slip, and past 1e308 no float
 
 
 def build_rate(project: str) -> Optional[dict]:
@@ -15,7 +15,7 @@ def build_rate(project: str) -> Optional[dict]:
     declared = run_store.read_config(project).get(CONFIG_KEY)
     if isinstance(declared, bool) or not isinstance(declared, (int, float)):
         return None
-    if not 0 < declared < math.inf:
+    if not 0 < declared <= MAX_PER_DAY:
         return None
     return {"per_day": declared, "source": SOURCE}
 

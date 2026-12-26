@@ -76,7 +76,15 @@ def test_the_json_publishes_it_and_the_schema_names_its_unit(project, capsys):
 
 
 @pytest.mark.parametrize(
-    "seam", ["junk", {"queue_wait_us": "665000000"}, {"queue_wait_us": float("nan")}, {"queue_wait_us": -5}, None]
+    "seam",
+    [
+        "junk",
+        {"queue_wait_us": "665000000"},
+        {"queue_wait_us": float("nan")},
+        {"queue_wait_us": -5},
+        {"queue_wait_us": 10**310},
+        None,
+    ],
 )
 def test_a_record_that_holds_no_wait_is_an_absence(project, capsys, seam):
     path = project / ".bga/runs/20260302T000000Z/run/run-context.json"
@@ -91,3 +99,10 @@ def test_a_request_later_than_the_start_is_named(project, capsys):
     seam = {"queue_wait_us": None, "absent_reason": "request_after_start"}
     path.write_text(json.dumps({**json.loads(path.read_text()), "queue_seam": seam}))
     assert "asked for later than it started" in _said(capsys, "snapshot", "--project", project, "--list")
+
+
+def test_a_damaged_clock_does_not_stop_the_list(project, capsys):
+    path = project / ".bga/runs/20260302T000000Z/run/run-context.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "wall_clock": {"start_us": 0, "end_us": 10**310}}))
+    rows = [r for r in _said(capsys, "snapshot", "--project", project, "--list").splitlines() if "Z  " in r]
+    assert ["build " in row for row in rows] == [True, False]

@@ -17,30 +17,36 @@ track: bounded
 
 ## Required Fix
 
-Both surfaces price at whichever rate is set, and with both say a day in money. Each figure carries its rate. With neither set nothing changes. A
-malformed `BGA_RATE` is said by `bga view` too. Neither rate enters a published document.
+Both surfaces price a saving in the compute it frees: core-hours, the time x the cores of the machine that built, which the capture records. No setting is
+needed. With `builds_per_day` declared both say a day too. The owner asked for this in review: a price tied to a currency is not one that `bga` can measure.
+`BGA_RATE` stays in the terminal as released, off the page and out of the help. Neither setting enters a published document.
 
 ## Out of Scope
 
-A default rate; a sum over projects; `whatif --drop-edge` and `--split`, which price no element.
+A default rate; a sum over projects; `whatif --drop-edge` and `--split`, which price no element; the core-hours that processes used, where Plane 2 saw them.
 
 ## Acceptance Test
 
-Terminal and page on one run at each rate, both and neither. Dropping either rate on either surface, or a day priced as one build, reddens it.
+Terminal and page on one run, with and without `builds_per_day`, and on a capture that names no cores. Dropping the cores or the day on either surface, or a
+day priced as one build, reddens it.
 
 ## Outcome (round 322, 2026-12-26)
 
-**Premise:** held. The page prints what it priced before when `BGA_RATE` is not set.
+**Premise:** held. First built as money on both surfaces, then changed to core-hours before the merge.
 
-The verifier found that the report which ends `bga snapshot` had no day price, and that no line answered "what does build time cost". Both read the rate from
-`analyzed` now, and the first row of *In Your Units* is the whole build. The page prices each fix, not the build and not the fixes together.
+`bga analyze` on `macro_micro`, 4 cores: `the whole build 46.13s = 0.0513 core-hours`, `core.bst 12.05s = 0.0134 core-hours`. A machine is held for the time
+of a build, busy or not, so this is what the build reserves and not what it used; the block says so.
+
+The verifier found that the report which ends `bga snapshot` had no day price, and that no line answered "what does build time cost". The first row of
+*Compute Cost* is the whole build, unless the build failed. The page prices each fix, not the build and not the fixes together.
 
 | # | mutation | reddened |
 |---|---|---|
-| M1 | the money rate not read by `analyze` or `whatif`, 2 | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
+| M1 | the cores left out of the figure, or a count of 0 accepted | `test_build_time_in_the_teams_units.py` |
 | M2 | a day priced as one build, terminal and page | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
-| M3 | the page given no money rate, 2 | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
-| M4 | a malformed rate not said by `view` | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
-| M5 | the served manifest without the rates | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
-| M6 | the whole build left out | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
-| M7 | an infinite rate accepted | `test_build_time_in_the_teams_units.py`, `test_a_saving_is_priced_per_day.py` |
+| M3 | the block absent without a rate | `test_build_time_in_the_teams_units.py` |
+| M4 | `whatif` not told the cores, 2 | `test_whatifs_saving_is_in_the_teams_units.py` |
+| M5 | the page not told the cores | `test_a_saving_is_priced_per_day.py` |
+| M6 | the exported or the served manifest without the build rate, 2 | `test_a_saving_is_priced_per_day.py` |
+| M7 | the whole of a failed build priced; a builders step not priced | `test_build_time_in_the_teams_units.py` |
+| M8 | a rate past 1e12, or past a billion builds a day, accepted, 2 | `test_build_time_in_the_teams_units.py` |

@@ -34,11 +34,12 @@ Each example is read by the setting's own parser. A wrong unit, key or instant i
 ## Outcome (round 322, 2026-12-26)
 
 **Premise:** held. The model that said there was no price setting now writes `BGA_RATE='90 USD/machine-hour' bga analyze @last`, 3 of 3.
+`UX-3735` then priced in core-hours, so the help names `builds_per_day` for prices and no longer `BGA_RATE`.
 `capture run` printed the lines before its own flags; the verifier found it, and `cli.capture_run_epilog` ends with them now.
 
 | # | mutation | reddened |
 |---|---|---|
-| M1 | a rate in a unit the parser refuses | `test_the_help_answers_each_role.py` |
+| M1 | `BGA_RATE` named again | `test_the_help_answers_each_role.py` |
 | M2 | a wrong key | `test_the_help_answers_each_role.py` |
 | M3 | an instant that does not parse | `test_the_help_answers_each_role.py` |
 | M4 | the line left out for a dispatched tool, or printed first, 3 | `test_the_help_answers_each_role.py` |

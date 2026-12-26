@@ -183,7 +183,7 @@ def _saved(saving_us: int) -> str:
     return f"{-saving_us / 1e6:.3f}s longer: the builders then start the other builds in a worse order"
 
 
-def render(document: dict, builds: Optional[dict] = None) -> list[str]:
+def render(document: dict, builds: Optional[dict] = None, cores: Optional[int] = None) -> list[str]:
     """The answer as text. One renderer, so `bga whatif` and
     `bga whatif --format json` cannot describe one selection two ways."""
     chosen = ", ".join(document["selected"]) or "(nothing selected)"
@@ -218,33 +218,33 @@ def render(document: dict, builds: Optional[dict] = None) -> list[str]:
                 f"({projected['joint_saving_us'] / 1e6:.3f}s) - what one "
                 f"fix is worth depends on the others."
             )
-        lines.extend(_in_your_units(projected, builds))
+        lines.extend(_compute_cost(projected, builds, cores))
         lines.append(f"  {document['convention']}")
     return lines
 
 
-def _in_your_units(projected: dict, builds: Optional[dict] = None) -> list[str]:
-    """`UX-611`: the projected saving in the unit the reader decides in.
+def _compute_cost(projected: dict, builds: Optional[dict], cores: Optional[int]) -> list[str]:
+    """`UX-611`: the projected saving in core-hours, and in the unit the reader supplied.
 
     Through `report.rate` - the converter the headline and the plan
     already call - so a saving is priced by one rule and not two.
     """
     supplied = rate.supplied()
-    if supplied is None and builds is None:
+    if supplied is None and builds is None and cores is None:
         return []
     refused = []
     if supplied and supplied.get("error"):
         # Named rather than swallowed: silence here is indistinguishable
         # from having supplied no rate at all.
-        refused = [f"  In your units: not applied: {supplied['error']}"]
+        refused = [f"  Compute cost: not applied: {supplied['error']}"]
         supplied = None
-        if builds is None:
+        if builds is None and cores is None:
             return refused
     saving_us = (projected.get("at_builders") or {}).get("saving_us", projected["joint_saving_us"])
     if saving_us < 0:
-        return [*refused, "  In your units: nothing, this selection saves no time."]
+        return [*refused, "  Compute cost: nothing, this selection saves no time."]
     return [
         *refused,
-        f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.priced(saving_us, supplied, builds)}",
-        *(f"    {said}" for said in rate.preambles(supplied, builds)),
+        f"  Compute cost: saves {saving_us / 1e6:.3f}s = {rate.priced(saving_us, supplied, builds, cores)}",
+        *(f"    {said}" for said in rate.preambles(supplied, builds, cores)),
     ]

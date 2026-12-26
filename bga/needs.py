@@ -103,15 +103,12 @@ ASKS: dict[str, tuple[str, str]] = {
     "R7": ("how long can a build take at worst?", "snapshot --aggregate; snapshot --list, each build's time"),
     "R8": (
         "what does build time cost, and what is a fix worth?",
-        "analyze @last, with BGA_RATE and builds_per_day set",
+        "analyze @last, in core-hours, and per day with builds_per_day set; whatif --element X",
     ),
 }
 ASKS_HEADING = "by what you want to know:"
 
-_PRICES = (
-    "Set: BGA_RATE='90 USD/machine-hour' (or .../build-hour) prices a saving in money;\n"
-    '     {"builds_per_day": 40} in the project\'s .bga/config prices it a day.'
-)
+_PRICES = 'Set: {"builds_per_day": 40} in the project\'s .bga/config prices a saving a day too, in core-hours.'
 _REQUESTED = (
     "Set: BGA_REQUESTED_AT=2026-01-31T09:00:00Z, when the build was asked for, records its wait in the\n"
     "     queue; `bga snapshot --list` and `bga analyze` print it. GitLab CI's own variable is read unasked."

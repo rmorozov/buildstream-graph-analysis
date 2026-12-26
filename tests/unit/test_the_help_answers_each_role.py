@@ -68,11 +68,10 @@ def _set_lines(*named):
 
 
 @pytest.mark.parametrize("command", ["analyze", "whatif", "view"])
-def test_a_command_that_prices_a_saving_names_both_rates(command):
+def test_a_command_that_prices_a_saving_names_the_build_rate_and_no_currency(command):
     said = _set_lines(command)
-    example = re.search(rf"{rate.ENV_VAR}='([^']+)'", said)
-    assert example and "error" not in rate.parse(example[1]), said
-    assert f'"{CONFIG_KEY}"' in said
+    assert f'"{CONFIG_KEY}"' in said and "core-hours" in said
+    assert rate.ENV_VAR not in said
 
 
 @pytest.mark.parametrize("named", [("snapshot",), ("capture", "run")])

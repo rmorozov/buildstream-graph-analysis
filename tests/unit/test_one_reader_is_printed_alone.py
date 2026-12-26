@@ -74,8 +74,7 @@ def test_the_published_lead_comes_first_whatever_the_order(monkeypatch, capsys):
     assert led[at] != first[at] and led[at] in first
 
 
-def test_the_header_and_the_rates_are_kept(capsys, monkeypatch):
-    monkeypatch.setenv("BGA_RATE", "90 USD/machine-hour")
+def test_the_header_and_the_rates_are_kept(capsys):
     assert main(["analyze", RUN]) == 0
     whole = capsys.readouterr().out
     head = whole[: whole.index("Certified Floors:")].splitlines()
@@ -84,7 +83,7 @@ def test_the_header_and_the_rates_are_kept(capsys, monkeypatch):
         assert main(["analyze", RUN, "--reader", reader]) == 0
         said = capsys.readouterr().out
         assert said.splitlines()[: len(head)] == head
-        assert ("In Your Units:" in said) == priced
+        assert ("Compute Cost:" in said) == priced
 
 
 @pytest.mark.parametrize("option", ["--explain", "--diagnostics", "--full-path", "--full-sources"])

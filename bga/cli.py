@@ -87,6 +87,7 @@ from .report import (
 from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
 from .report.json import BRIEF, build_document
+from .report.rate import cores_held
 from .report.text import format_for_reader
 from .run_store import (
     StoreError,
@@ -2373,7 +2374,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     dependencies = analyzer.graph.dependencies if analyzer.graph else []
     runtime_edges = {(d.predecessor, d.successor) for d in dependencies if d.dependency_type == 'runtime'}
     if args.split is None:
-        lines = render(document, runtime_edges, build_rate.of_run(run_dir))
+        lines = render(document, runtime_edges, build_rate.of_run(run_dir), cores_held(result.run_instance))
     else:
         lines = _split_lines(args, analyzer, document, native_report)
     if not args.element and not args.drop_edge and args.split is None:

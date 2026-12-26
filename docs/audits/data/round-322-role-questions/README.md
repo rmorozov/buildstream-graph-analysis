@@ -15,6 +15,7 @@ python3 ask.py.txt ARM 3 haiku                                                  
 | `before-*.jsonl` | main before 0.9.0 |
 | `titles-fresh`, `own-fresh`, `values-fresh` `.jsonl` | the same with a prototype block in `bga --help` that differs in its left column alone: a job title, "I own ...", the question |
 | `after-*.jsonl` | the round's branch, before the verifier's fixes; those changed two lines of the block (UX-3730) |
+| `compute.txt`, `after-compute.jsonl` | asked again once prices were in core-hours: 56, 65, 79, and three new ones; each capture was given a host of 16 cores |
 
 One line an answer: question `q`, role, try `r`, the answer, and each call with the length of what it printed. Points, of 3 a question:
 
@@ -38,6 +39,8 @@ Read them with this in mind:
 - Six answers got the point with a command that the key does not name, because they gave the right elements: `rebuild-set` on 72 (titles 3, questions 2) and
   `blast` on 71 (questions 1), so by the key's letter titles are at 26 and questions at 26.5. Before and after have none on the fresh set.
 - Decided after reading: 46 takes `whatif --drop-edge`, since the finding the key names does not fire here; 54 takes `snapshot --list`, which prints times now.
+- 55, 64 and 78 ask for a currency, and their key is `BGA_RATE`. The owner then took currencies out of the help, so those 9 of the 96 answers belong to the
+  version before that. The compute set was scored 18 of 18: `builds_per_day` with `analyze` or `whatif` on 56, 65, 79 and 93; `analyze` on 91; `whatif` on 92.
 - The rig refuses a command that starts with a variable, so those answers are judged as written.
 
 The characters read are the sum of the lengths (before 1007254, after 487838):

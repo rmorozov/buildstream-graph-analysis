@@ -58,7 +58,7 @@ class TestWithNoRateTheProjectionIsUnchanged:
     def test_nothing_is_added_and_nothing_is_invented(self, document, monkeypatch):
         lines = _render(document, None, monkeypatch)
 
-        assert not [line for line in lines if "In your units" in line]
+        assert not [line for line in lines if "Compute cost" in line]
         assert not [line for line in lines if "USD" in line]
 
     def test_the_saving_is_still_published_in_seconds(self, document, monkeypatch):
@@ -71,7 +71,7 @@ class TestWithNoRateTheProjectionIsUnchanged:
 
 class TestTheProjectedSavingIsConverted:
     def test_the_saving_reaches_the_reader_s_unit(self, document, monkeypatch):
-        converted = [line for line in _render(document, RATE, monkeypatch) if "In your units" in line]
+        converted = [line for line in _render(document, RATE, monkeypatch) if "Compute cost" in line]
 
         assert converted, "the projected saving was not converted at all"
         assert "0.50 USD" in converted[0], converted[0]
@@ -100,7 +100,7 @@ class TestTheProjectedSavingIsConverted:
         assert "not anything this run measured" in lines[3]
 
     def test_the_other_denominator_converts_too(self, document, monkeypatch):
-        converted = [line for line in _render(document, HOURS, monkeypatch) if "In your units" in line]
+        converted = [line for line in _render(document, HOURS, monkeypatch) if "Compute cost" in line]
 
         assert converted
         assert f"engineer-hours at {HOURS}" in converted[0], converted[0]
@@ -155,7 +155,7 @@ class TestARateThatCannotBeUsedIsNamed:
 
         lines = whatif.render(whatif.project(result, graph, ["nope.bst"]))
 
-        assert not [line for line in lines if "In your units" in line]
+        assert not [line for line in lines if "Compute cost" in line]
         assert not [line for line in lines if "USD" in line]
 
 
@@ -183,4 +183,13 @@ class TestTheCommandItself:
         out = capsys.readouterr().out
 
         assert code == 0
-        assert "In your units: saves 20.050s = 0.50 USD at 90 USD/machine-hour" in out
+        assert "Compute cost: saves 20.050s = 0.0223 core-hours; 0.50 USD at 90 USD/machine-hour" in out
+
+    def test_with_no_rate_it_prices_the_saving_in_core_hours(self, monkeypatch, capsys):
+        """`UX-3735`: the machine's cores come from the capture, so no setting is needed."""
+        from bga.cli import main
+
+        monkeypatch.delenv(rate.ENV_VAR, raising=False)
+        assert main(["whatif", str(FIXTURE), "--element", "core.bst"]) == 0
+        out = capsys.readouterr().out
+        assert "Compute cost: saves 12.050s = 0.0134 core-hours" in out and "the 4 cores of the machine" in out

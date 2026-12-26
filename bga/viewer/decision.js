@@ -769,7 +769,7 @@ export function renderDecision(payload, investigate = null, copy = null,
         payload, action,
         { ...options, rank: index + 1, ranking: shared && claim,
           said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate,
-        options.moneyRate));
+        payload.run_instance?.host_manifest?.cpu_count));
     }
     section.append(list);
     const question = headline.top_question;
@@ -891,17 +891,19 @@ function agentHours(field, savingUs, rate) {
     + `(${tally(rate.per_day)} builds/day, ${rate.source})`);
 }
 
-/** One build's saving at `BGA_RATE`, and a day's at the declared rate; the rate travels with the figure. */
-function money(field, savingUs, supplied, rate) {
-  if (typeof savingUs !== "number" || typeof supplied?.amount !== "number") return null;
-  const cost = savingUs / 3.6e9 * supplied.amount;
-  const said = (value) => `${value >= 0.01 ? value.toFixed(2) : Number(value.toPrecision(3))} ${supplied.unit}`;
-  const day = typeof rate?.per_day === "number" ? `, ${said(cost * rate.per_day)} a day` : "";
-  return el("span", { class: "worth num", "data-field": `${field}.money`, "data-raw": String(cost) },
-    `≈ ${said(cost)} a build${day} (${supplied.text}, supplied)`);
+/** One build's saving in core-hours, the machine's cores held for that long, and a day's at the declared rate. */
+function coreHours(field, savingUs, cores, rate) {
+  if (typeof savingUs !== "number" || !(cores > 0)) return null;
+  const said = (us) => {
+    const value = us / 3.6e9 * cores;
+    return value >= 100 ? tally(Math.round(value)) : String(Number(value.toPrecision(3)));
+  };
+  const day = typeof rate?.per_day === "number" ? `, ${said(savingUs * rate.per_day)} a day` : "";
+  return el("span", { class: "worth num", "data-field": `${field}.core_hours`, "data-raw": String(savingUs / 3.6e9 * cores) },
+    `≈ ${said(savingUs)} core-hours a build${day} (this machine's ${tally(cores)} cores)`);
 }
 
-function actionRow(action, investigate, whyBlock = null, rate = null, supplied = null) {
+function actionRow(action, investigate, whyBlock = null, rate = null, cores = null) {
   const row = document.createElement("li");
   row.className = "action";
   row.setAttribute("data-element", action.element_uid ?? "");
@@ -926,7 +928,7 @@ function actionRow(action, investigate, whyBlock = null, rate = null, supplied =
     row.append(el("span", { class: "worth num", "data-field": field, "data-raw": String(action[field]) }, text));
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
-    const cost = field !== "downstream_count" && money(field, action[field], supplied, rate);
+    const cost = field !== "downstream_count" && coreHours(field, action[field], cores, rate);
     if (cost) row.append(cost);
   }
 

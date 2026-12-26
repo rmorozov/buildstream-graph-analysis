@@ -27,7 +27,7 @@ import pytest
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.findings import compute_findings
 from bga.report import rate
-from bga.report.text import _format_in_your_units, format_text
+from bga.report.text import _format_compute_cost, format_text
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "tests/fixtures/macro_micro/run"
@@ -48,18 +48,32 @@ def _block(analysis, value, monkeypatch):
         monkeypatch.delenv(rate.ENV_VAR, raising=False)
     else:
         monkeypatch.setenv(rate.ENV_VAR, value)
-    return _format_in_your_units(analysis, compute_findings(analysis))
+    return _format_compute_cost(analysis, compute_findings(analysis))
 
 
 class TestWithNoRateNothingIsInvented:
-    def test_the_block_is_absent_rather_than_empty(self, analysis, monkeypatch):
+    def test_the_machines_own_core_hours_are_said_and_nothing_else(self, analysis, monkeypatch):
+        """`UX-3735`: 46.13 s on the capture's 4 cores is 0.0513 core-hours, with no setting."""
+        lines = _block(analysis, None, monkeypatch)
+        assert "time x the 4 cores of the machine" in lines[1]
+        assert lines[2].endswith("46.13s = 0.0513 core-hours") and "the whole build" in lines[2]
+        assert lines[3].endswith("12.05s = 0.0134 core-hours")
+
+    @pytest.mark.parametrize(
+        "instance", [None, {}, {"host_manifest": {"cpu_count": None}}, {"host_manifest": {"cpu_count": 0}}]
+    )
+    def test_a_capture_that_names_no_cores_prices_nothing(self, analysis, monkeypatch, instance):
+        monkeypatch.setattr(analysis, "run_instance", instance)
         assert _block(analysis, None, monkeypatch) == []
+
+    def test_a_large_figure_is_a_count(self):
+        assert rate.core_hours(3_600_000_000 * 1234, 10) == "12,340 core-hours"
+        assert rate.core_hours(1_800_000_000, 16) == "8 core-hours"
 
     def test_and_the_report_says_nothing_about_units(self, analysis, monkeypatch):
         monkeypatch.delenv(rate.ENV_VAR, raising=False)
         text = format_text(analysis)
 
-        assert "In Your Units" not in text
         assert "USD" not in text and "engineer-hour" not in text
 
     def test_no_rate_is_carried_anywhere_to_fall_back_on(self):
@@ -76,9 +90,9 @@ class TestEveryConvertedFigureNamesItsRate:
     def test_the_rate_is_stated_as_the_reader_s_input(self, analysis, monkeypatch):
         lines = _block(analysis, RATE, monkeypatch)
 
-        assert lines[1].strip().startswith(f"rate: {RATE}")
-        assert "an input you supplied" in lines[1]
-        assert "not anything this run measured" in lines[1]
+        assert lines[2].strip().startswith(f"rate: {RATE}")
+        assert "an input you supplied" in lines[2]
+        assert "not anything this run measured" in lines[2]
 
     def test_no_converted_figure_is_printed_apart_from_its_rate(self, analysis, monkeypatch):
         """The acceptance test's mutation, as the assertion: find every
@@ -86,7 +100,7 @@ class TestEveryConvertedFigureNamesItsRate:
         on that same line - not merely somewhere in the block, which a
         heading would satisfy while every pasted row travelled alone."""
         lines = _block(analysis, RATE, monkeypatch)
-        converted = [line for line in lines[2:] if " USD" in line]
+        converted = [line for line in lines[3:] if " USD" in line]
 
         assert converted, "no figure was converted at all"
         for line in converted:
@@ -94,7 +108,7 @@ class TestEveryConvertedFigureNamesItsRate:
 
     def test_the_same_holds_for_an_engineer_hours_rate(self, analysis, monkeypatch):
         lines = _block(analysis, HOURS, monkeypatch)
-        converted = [line for line in lines[2:] if " engineer-hours" in line]
+        converted = [line for line in lines[3:] if " engineer-hours" in line]
 
         assert converted
         for line in converted:
@@ -106,8 +120,8 @@ class TestEveryConvertedFigureNamesItsRate:
         publish the derived number as the fact."""
         lines = _block(analysis, RATE, monkeypatch)
 
-        assert "46.13s = 1.15 USD at 90 USD/machine-hour" in lines[2], "the whole build comes first"
-        assert "12.05s = 0.30 USD at 90 USD/machine-hour" in lines[3]
+        assert "46.13s = 0.0513 core-hours; 1.15 USD at 90 USD/machine-hour" in lines[3], "the whole build comes first"
+        assert "12.05s = 0.0134 core-hours; 0.30 USD at 90 USD/machine-hour" in lines[4]
 
 
 class TestTheArithmeticAndWhatItIsAppliedTo:
@@ -125,7 +139,7 @@ class TestTheArithmeticAndWhatItIsAppliedTo:
         findings = compute_findings(analysis)
         joint = next(f for f in findings if f["id"] == "joint-saving")
         published = joint["evidence"]["joint_saving_us"]
-        rows = [action for action in lines[2:-1] if "together" not in action and "the whole build" not in action]
+        rows = [action for action in lines[3:-1] if "together" not in action and "the whole build" not in action]
 
         assert f"{published / 1e6:.2f}s" in lines[-2]
         assert len(rows) == 3
@@ -136,7 +150,7 @@ class TestTheArithmeticAndWhatItIsAppliedTo:
         which is a claim, and not the one being made."""
         monkeypatch.setenv(rate.ENV_VAR, RATE)
 
-        lines = _format_in_your_units(analysis, [])
+        lines = _format_compute_cost(analysis, [])
 
         assert "this run prices no fix" in " ".join(lines)
         assert [line.split("  ")[1] for line in lines if " USD " in line] == ["the whole build"]
@@ -145,7 +159,15 @@ class TestTheArithmeticAndWhatItIsAppliedTo:
 class TestARateThatCannotBeUsedIsNamed:
     @pytest.mark.parametrize(
         "supplied",
-        ["cheap", "90USD/machine-hour", "90 USD", "90 USD/fortnight", "-90 USD/machine-hour", "0 USD/machine-hour"],
+        [
+            "cheap",
+            "90USD/machine-hour",
+            "90 USD",
+            "90 USD/fortnight",
+            "-90 USD/machine-hour",
+            "0 USD/machine-hour",
+            "9" * 310 + " USD/machine-hour",
+        ],
     )
     def test_it_refuses_rather_than_guessing(self, supplied):
         assert rate.parse(supplied).get("error"), supplied
@@ -187,16 +209,16 @@ class TestTheRateIsNotAMeasurement:
 
 
 class TestADeclaredBuildRatePricesADay:
-    """`UX-3735`: the terminal says what the page says, at whichever of the two rates is set."""
+    """`UX-3735`: the terminal says what the page says: a day of each saving, in core-hours and agent-hours."""
 
     BUILDS = {"per_day": 40, "source": "declared in .bga/config"}
 
     @pytest.mark.parametrize(
         "money, said",
         [
-            (None, "12.05s = 0.13 agent-hours a day at 40 builds/day"),
-            (RATE, "12.05s = 0.30 USD at 90 USD/machine-hour; 0.13 agent-hours and 12.05 USD a day at 40 builds/day"),
-            ("90 USD/hour", "12.05s = 0.13 agent-hours a day at 40 builds/day"),
+            (None, "12.05s = 0.0134 core-hours; 0.536 core-hours (0.13 agent-hours) a day at 40 builds/day"),
+            (RATE, "0.30 USD at 90 USD/machine-hour; 0.536 core-hours (0.13 agent-hours) a day at 40 builds/day"),
+            ("90 USD/hour", "12.05s = 0.0134 core-hours; 0.536 core-hours (0.13 agent-hours) a day at 40 builds/day"),
         ],
     )
     def test_each_row_carries_the_day(self, analysis, monkeypatch, money, said):
@@ -218,7 +240,25 @@ class TestADeclaredBuildRatePricesADay:
             if declared:
                 (tmp_path / ".bga/config").write_text(json.dumps({"builds_per_day": 40}))
             assert main([argv[0], str(run), *argv[1:]]) == 0
-            assert ("agent-hours a day at 40 builds/day" in capsys.readouterr().out) == declared
+            assert ("agent-hours) a day at 40 builds/day" in capsys.readouterr().out) == declared
+
+    def test_a_builders_step_is_priced_as_the_page_prices_it(self, analysis, monkeypatch):
+        """The page's own case in `test_a_saving_is_priced_per_day.py`: an action with a step and no element."""
+        step = {"step": "Measure builders", "finding_id": "capacity-recommendation", "replayed_delta_us": 2_435_300_000}
+        monkeypatch.setattr("bga.report.text.compute_headline", lambda *_: {"top_actions": [step]})
+        monkeypatch.setattr(analysis, "build_rate", {**self.BUILDS, "per_day": 300}, raising=False)
+        monkeypatch.setenv(rate.ENV_VAR, RATE)
+        [row] = [line for line in _format_compute_cost(analysis, []) if "Measure builders, replayed" in line]
+        assert "2.71 core-hours; 60.88 USD at 90 USD/machine-hour; 812 core-hours (202.94 agent-hours) a day" in row
+        assert "prices no fix" not in row
+
+    @pytest.mark.parametrize("stopped", [{"interrupted": True}, {"failed_elements": ["core.bst"], "failed_count": 1}])
+    def test_a_part_of_a_build_is_not_priced_as_a_whole_one(self, analysis, monkeypatch, stopped):
+        monkeypatch.setattr(analysis, "build_rate", self.BUILDS, raising=False)
+        assert any("the whole build" in line for line in _block(analysis, RATE, monkeypatch))
+        monkeypatch.setattr(analysis, "violations", [{"type": "build_failed", **stopped}])
+        assert "THIS BUILD DID NOT FINISH" in format_text(analysis)
+        assert "the whole build" not in "\n".join(_block(analysis, RATE, monkeypatch))
 
     def test_the_report_that_ends_a_capture_reads_it_too(self, tmp_path, capsys):
         from tools.bga_snapshot import _analyze
@@ -228,10 +268,10 @@ class TestADeclaredBuildRatePricesADay:
         (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
         (tmp_path / ".bga/config").write_text(json.dumps({"builds_per_day": 40}))
         _analyze(str(run), "", str(tmp_path / "a.json"))
-        assert "agent-hours a day at 40 builds/day" in capsys.readouterr().out
+        assert "agent-hours) a day at 40 builds/day" in capsys.readouterr().out
         assert "builds_per_day" not in (tmp_path / "a.json").read_text()
 
-    @pytest.mark.parametrize("declared", ["Infinity", "NaN", "0", "true", '"40"'])
+    @pytest.mark.parametrize("declared", ["Infinity", "NaN", "0", "true", '"40"', "1" + "0" * 310, "1e308"])
     def test_a_rate_that_is_no_number_is_undeclared(self, tmp_path, declared):
         from bga.build_rate import build_rate
 

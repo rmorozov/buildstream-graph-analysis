@@ -61,9 +61,9 @@ from typing import Callable, Optional
 from bga import suspend
 
 if __package__:
-    from . import capture_folder, capture_owner, process_tree, stdio_sink
+    from . import capture_folder, capture_owner, process_tree, stdio_sink, stop_looks
 else:  # run as a file
-    from tools import capture_folder, capture_owner, process_tree, stdio_sink
+    from tools import capture_folder, capture_owner, process_tree, stdio_sink, stop_looks
 
 #: UX-1931: how long an OPEN wait may sleep: a signal another thread took is seen when it ends.
 POLL_S = 0.25
@@ -406,7 +406,11 @@ class _Stop:
         self.halting: set = set()  # each that had stopped a job of its own at the last `watch`: it asks
         self.wrappers: set = set()  # each seen with another `bst` below it: `wraps`
         self.answered: set = set()  # each of those told that nobody is there
+        self.cut: set = set()  # each that got a SIGTERM alone, its terminal gone
+        self.there: set = set()  # each `bst` a script ran by its path when the SIGINT came: a later one is a cleanup's
         self.watched_at = -POLL_S
+        self.quiet = stop_looks.Quiet()  # of the `bst` this process stops
+        self.sent_at, self.hung = float("inf"), False
 
     def _leads(self) -> Optional[int]:
         return self.proc.pid if getattr(self.proc, "returncode", None) is None else None
@@ -491,10 +495,56 @@ class _Stop:
                     self.answered.add(member)
                     process_tree.send(member, signal.SIGINT)
             self.halting = halting
+            if self.sent_at == float("inf"):  # just before the signal
+                self.there = self.unshimmed(rows, found)
+            for member in (self.unshimmed(rows, found) & self.there) - self.cut if self.sig == signal.SIGINT else ():
+                heard = self.sent_at + (1 + (member in self.apart)) * HEARD_S  # `not_yet` tells it that late
+                asked = "--no-interactive" not in self.words(member[0])  # it failed there, and waits for its jobs
+                if asked and time.monotonic() >= heard and stop_looks.lost_its_terminal(member[0]):
+                    self.cut.add(member)
+                    process_tree.send(member, signal.SIGTERM)
+
+    @staticmethod
+    def words(pid: int) -> list:
+        return [os.fsdecode(word) for word in process_tree.words(pid)]
+
+    def unshimmed(self, rows: dict, found: set) -> set:
+        """Those of `found`, each a `bst` in the script's session, that no shim looks after."""
+        shims = {pid for pid in found if process_tree.runs(pid, SHIM_SCRIPT)}
+        below = shims.union(*(process_tree.below(rows, pid) for pid in shims))
+        return {(pid, rows[pid].start) for pid in found - below}
+
+    def stuck(self) -> bool:
+        """Whether the `bst build` that this process stops has done nothing for `QUIET_S`, and waits for no answer. A shim
+        and a capture inside this one judge their own."""
+        if self.hung or not self.quiet.due() or self.group is None or self.sig != signal.SIGINT:
+            return self.hung
+        with contextlib.suppress(OSError):
+            rows = process_tree.scan()
+            if self.rest is not None:
+                found = {
+                    pid for pid, row in rows.items() if row.sid == self.group and not row.dead and self.is_bst(pid)
+                }
+                found = {
+                    pid for pid, start in self.unshimmed(rows, found) & self.there if not self.wraps(rows, (pid, start))
+                }
+                found = set() if self.running() or self.owner.inner() else {pid for pid in found if self.builds(pid)}
+            elif (
+                bst_subcommand(getattr(self.proc, "launched", None) or getattr(self.proc, "args", None) or [])
+                == "build"
+            ):
+                found = {pid for pid in process_tree.below(rows, self.group) | {self.group} if self.is_bst(pid)}
+            else:
+                found = set()
+            if self.unattended() or not any(map(stop_looks.may_ask, found)):
+                below = found.union(*(process_tree.below(rows, pid) for pid in found))
+                self.hung = self.quiet.look(process_tree.living(rows, below))
+        return self.hung
 
     def unattended(self) -> bool:
-        """Whether a signal came that is no Ctrl-C: nobody is there to answer a question then."""
-        return any(sig != signal.SIGINT for sig in self.owner.seen)
+        """Whether nobody is there to answer a question: a signal came that is no Ctrl-C, or a terminal of ours is gone, which
+        a capture around this one passes on as a SIGINT."""
+        return any(sig != signal.SIGINT for sig in self.owner.seen) or bool(stop_looks.gone_terminals())
 
     def unanswerable(self) -> bool:
         """A `bst` on a terminal of ours answers SIGINT with a question, its jobs stopped: only a Ctrl-C has someone there
@@ -512,8 +562,19 @@ class _Stop:
         self.look()
         self.deaf = {row: None for row in self.told_late() if process_tree.disposes(row[0], sig, "SigIgn")}
         self.deaf.update((row, self.deaf.get(row)) for row in self.apart)  # its script may tell it: that comes first
-        signal_build_group(self.proc, sig)
-        self.tell()
+        starting = None
+        if self.rest is not None and self.group is not None and sig == signal.SIGINT:
+            with contextlib.suppress(OSError):  # no descriptor is free: the signal matters more than who misses it
+                starting = stop_looks.Starting(self.group)
+        if starting is None:
+            signal_build_group(self.proc, sig)
+            self.tell()
+        else:
+            starting.sent(sig)
+            self.tell()
+            for member in starting.lost():  # a `bst build` has begun nothing yet, and may hang on a SIGINT as it loads
+                process_tree.send(member, signal.SIGTERM if self.is_bst(member[0]) and self.builds(member[0]) else sig)
+        self.sent_at = time.monotonic()
 
     def tell(self) -> None:
         """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one; to a `bst`
@@ -657,12 +718,17 @@ class _Stop:
         # UX-175: draining *is* the wait. `proc.wait(timeout=grace)` left the
         # pipe unread for the whole window.
         began = time.monotonic()
-        if self.ended(began + grace, begun, self.unanswerable):
+        if self.ended(began + grace, begun, lambda: self.unanswerable() or self.stuck()):
             return ""
         took = time.monotonic() - began
-        if took >= grace:  # so did that of a capture around this one: its SIGTERM is no second Ctrl-C
+        if took >= grace or self.hung:  # so did that of a capture around this one: its SIGTERM is no second Ctrl-C
             self.owner.lapsed_at = time.monotonic()
             self.owner.delivered = self.owner.presses  # nor is one that came just before that line
+        if self.hung:
+            return (
+                f"bst is stuck: {took:.0f}s after SIGINT, it has done nothing for {stop_looks.QUIET_S}s - sending SIGTERM. "
+                f"Its closing summary is lost"
+            )
         why = f"the build did not stop within {grace:g}s of SIGINT"
         return (
             f"{why if took >= grace else f'interrupted again after {took:.0f}s'} - sending "

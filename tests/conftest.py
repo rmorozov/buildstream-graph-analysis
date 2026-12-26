@@ -38,6 +38,7 @@ import functools
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -119,6 +120,16 @@ def progress_switch():
         os.environ.pop("BGA_NO_PROGRESS", None)
     else:
         os.environ["BGA_NO_PROGRESS"] = before
+
+
+@pytest.fixture(autouse=True)
+def scratch_handlers():
+    """`UX-3774`: an in-process command's handlers stand until its process ends; here that is the end of its test."""
+    yield
+    if made := sys.modules.get("bga.scratch"):
+        for sig in made._ENDS:
+            if signal.getsignal(sig) is made._end:
+                signal.signal(sig, signal.SIG_DFL)
 
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.
@@ -447,9 +458,10 @@ KNOWN_SKIP_REASONS = {
         1,
     ),
     "needs root": (
-        "UX-2220's two pid-namespace keeper cases and UX-2233's setuid interpreter; CI's runner is not root",
-        3,
+        "UX-2220's two pid-namespace keeper cases, UX-2233's setuid interpreter and UX-3774's pid 1; CI's runner is not root",
+        4,
     ),
+    "no dash here": ("UX-3773's steps that lose a SIGINT need the shell that does; Ubuntu's /bin/sh is it", 0),
     "no setid exec changes an id here: no second group, a nosuid tmp, or no_new_privs": (
         "UX-2233's setuid and setgid interpreter cells; none on this container or where the user has a second group",
         0,

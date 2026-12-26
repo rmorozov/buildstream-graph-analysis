@@ -275,6 +275,7 @@ bga/store_aggregate.py the store as a distribution, per host class (UX-234)
 bga/build_rate.py      the builds a day `.bga/config` declares, for agent-hours
 bga/capacity_model.py  Allen-Cunneen M/G/c over that distribution, each
                        assumption recorded where the arithmetic uses it (UX-595)
+bga/scratch.py         the directories a command deletes at its end, a signal's too
 bga/run_store.py       .bga/runs, the @last/@prev aliases, prune
 bga/here.py            what the newest capture cannot answer (`bga doctor`)
 bga/needs.py           what each command needs: the one table the
@@ -403,6 +404,7 @@ tools/bst_untraced_cause.py   the no-plane-2 diagnosis: did the shim run (UX-153
 tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace spine
 tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max-jobs is predictable - UX-2354 (open)
 tools/capture_owner.py       one owner of SIGHUP, SIGINT and SIGTERM per process, entry to exit
+tools/stop_looks.py          what a stop sees: a lost Ctrl-C, a terminal that is gone, a `bst` that does nothing
 tools/stdio_sink.py          stdout and stderr that go quiet instead of raising
 tools/capture_folder.py      the names a capture writes: its lock, and what an earlier one left there
 tools/process_tree.py        which processes are the capture's, and their end

@@ -96,6 +96,9 @@ dependency is never read, on a guess: where a sandbox's record is missing, no lo
 `bga compare` calls an element that one run took from the cache *not built* there, no longer *disappeared* (`UX-3777`; two values of `presence` in `compare/v2`, an addition), and
 suggests `bga blast` for a grower only where it grew by more than the noise.
 
+A stopped capture waits less where waiting cannot help (`UX-3773`): a `bst` that does nothing at all for 20 s after a Ctrl-C, and cannot be asking what to do, gets its `SIGTERM` then, not after
+`BGA_INTERRUPT_GRACE_SECONDS`, and so does one whose terminal was closed. A `--cpu-samples` or `--host-samples` FIFO that nobody reads costs 2 s and is named as
+a lost record, exit 1; it held the capture for ever (`UX-3772`). `bga view` of a bundle, ended by `SIGTERM` or `SIGHUP`, removes its unpacked copy (`UX-3774`).
 What a run already knows, its commands now say. `bga compare` names an element that only one run has and that it took from a cache, since what building it takes is in no
 total: in the report, the CI comment, the page and beside every gate that passes, with the exit codes unchanged (`UX-3622`; `reused_alone` in
 `compare/v2`, an addition). `bga whatif` with nothing chosen exits `2`, where it exited `0`, and both it and `bga blast` give the names nearest to one they cannot

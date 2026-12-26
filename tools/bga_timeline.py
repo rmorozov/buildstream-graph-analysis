@@ -37,10 +37,10 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from typing import Optional
 
 from bga import hostinfo
+from bga import scratch as scratch_dirs
 
 HELP = """Render one Chrome-trace timeline for a snapshot, both planes in it.
 
@@ -1066,7 +1066,7 @@ def flow_accounting(snapshot: str):
     wrapped = os.path.join(snapshot, WRAPPED_LOG_NAME)
     if not os.path.exists(wrapped):
         return None
-    scratch = tempfile.mkdtemp(prefix="bga-flows-")
+    scratch = scratch_dirs.make("bga-flows-")
     try:
         from .bst_log_to_chrome_trace import main as plane1_main
 
@@ -1081,7 +1081,7 @@ def flow_accounting(snapshot: str):
     except (OSError, ValueError):
         return None
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
 
 
 def _plane1_flows(plane1_events, edges, first_flow_id):
@@ -1864,7 +1864,7 @@ def render(
     if not os.path.exists(wrapped):
         raise FileNotFoundError(_no_wrapped_log(snapshot))
 
-    scratch = tempfile.mkdtemp(prefix="bga-timeline-")
+    scratch = scratch_dirs.make("bga-timeline-")
     try:
         plane1 = os.path.join(scratch, "plane1.json")
         # `UX-1081`'s review: trackevent reads the events, never the
@@ -1968,7 +1968,7 @@ def render(
             **_chrome_counts(output),
         }
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
 
 
 #: `UX-395`: what the chrome JSON carries, and what it does not.

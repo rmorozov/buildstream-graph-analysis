@@ -107,34 +107,35 @@ class Quiet(io.FileIO):
         done, before, unsignalled, stuck, asked = 0, owner.presses, owner.first is None, None, None
         poll = select.poll()  # one per write: two threads may not share a poll
         poll.register(self.out, select.POLLOUT)
-        while done < len(view):
-            try:
-                if poll.poll(250):
-                    done, stuck = done + os.write(self.out, view[done : done + _CHUNK]), None
-                    continue
-            except BlockingIOError:
-                time.sleep(0.05)  # room for less than this write needs
-            except OSError as error:
-                self.refused = error.errno or errno.EIO
-                return
-            except KeyboardInterrupt:
-                if not poll.poll(0):
-                    self._stalled(FOR_GOOD, unsignalled)
-                raise
-            stuck = stuck or time.monotonic()
-            limit = REPORT_S if self.file in owner.owed else STALL_S
-            brief = owner.stopping or owner.hurried or owner.ending()
-            limit = STALL_S if brief else limit if owner.first is not None else float("inf")
-            if unsignalled and owner.presses == before + 1 and not (owner.stopping or owner.building):
-                asked = asked or time.monotonic()
-                if time.monotonic() - max(stuck, asked) >= STALL_S:
-                    self._stalled(FOR_GOOD, True)
+        try:
+            while done < len(view):
+                try:
+                    if poll.poll(250):
+                        done, stuck = done + os.write(self.out, view[done : done + _CHUNK]), None
+                        continue
+                except BlockingIOError:
+                    time.sleep(0.05)  # room for less than this write needs
+                except OSError as error:
+                    self.refused = error.errno or errno.EIO
                     return
-            elif owner.presses != before or time.monotonic() - stuck >= limit:
-                # a stop, and the signal that brings one, leave the report owed to a reader that comes back
-                stop = owner.stopping or (unsignalled and owner.building)
-                self._stalled(owner.stops if stop else FOR_GOOD)
-                return
+                stuck = stuck or time.monotonic()
+                limit = REPORT_S if self.file in owner.owed else STALL_S
+                brief = owner.stopping or owner.hurried or owner.ending()
+                limit = STALL_S if brief else limit if owner.first is not None else float("inf")
+                if unsignalled and owner.presses == before + 1 and not (owner.stopping or owner.building):
+                    asked = asked or time.monotonic()
+                    if time.monotonic() - max(stuck, asked) >= STALL_S:
+                        self._stalled(FOR_GOOD, True)
+                        return
+                elif owner.presses != before or time.monotonic() - stuck >= limit:
+                    # a stop, and the signal that brings one, leave the report owed to a reader that comes back
+                    stop = owner.stopping or (unsignalled and owner.building)
+                    self._stalled(owner.stops if stop else FOR_GOOD)
+                    return
+        except KeyboardInterrupt:  # UX-3330: between two polls too
+            if done < len(view) and not poll.poll(0):
+                self._stalled(FOR_GOOD, unsignalled)
+            raise
 
     def _stalled(self, until: int, alone: bool = False) -> None:
         """Mute the file, or this stream `alone`: the other one may still say what was lost."""

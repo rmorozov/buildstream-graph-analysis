@@ -191,11 +191,11 @@ def _shim_argv(tmp_path, monkeypatch, fd):
     )
 
 
-def _pool_words(argv):
+def _pool_words(argv, name="BST_TRACE_JOBSERVER_POOL"):
     """Every `--setenv`/`--unsetenv` of the variable, as (flag, value or None)."""
     out = []
     for i, tok in enumerate(argv[:-1]):
-        if tok in ("--setenv", "--unsetenv") and argv[i + 1] == "BST_TRACE_JOBSERVER_POOL":
+        if tok in ("--setenv", "--unsetenv") and argv[i + 1] == name:
             out.append((tok, argv[i + 2] if tok == "--setenv" else None))
     return out
 
@@ -221,11 +221,29 @@ def test_a_fifo_under_the_bind_is_read_at_its_host_path(tmp_path, name):
     assert got == f"{host.st_dev}:{host.st_ino}"
 
 
+@pytest.mark.parametrize("handed", ["the bind's", "another"])
+def test_the_pool_is_named_by_its_path_only_when_the_path_is_that_pool(tmp_path, monkeypatch, handed):
+    """UX-1844, attack 23: the fd the shim hands in and the FIFO in the bind can be two pools (a proxy's and the global)."""
+    fifo = tmp_path / "src" / "jobserver"
+    fifo.parent.mkdir()
+    for path in (fifo, tmp_path / "other"):
+        os.mkfifo(path)
+    monkeypatch.setenv("BGA_POOL", "1:1:/outer")  # attack 24: a capture in a capture
+    fd = os.open(fifo if handed == "the bind's" else tmp_path / "other", os.O_RDWR)
+    try:
+        argv, st = _shim_argv(tmp_path, monkeypatch, fd), os.fstat(fd)
+    finally:
+        os.close(fd)
+    named = ("--setenv", f"{st.st_dev}:{st.st_ino}:/tmp/.bst-native-trace/jobserver")
+    assert _pool_words(argv, "BGA_POOL") == [named if handed == "the bind's" else ("--unsetenv", None)], argv
+
+
 def test_an_auth_that_names_no_pool_unsets_an_outer_value_and_says_so(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BST_TRACE_JOBSERVER_POOL", "1:1")  # an outer sandbox's
     with open(tmp_path / "plain", "w") as plain:
         argv = _shim_argv(tmp_path, monkeypatch, plain.fileno())
     assert _pool_words(argv) == [("--unsetenv", None)], argv
+    assert _pool_words(argv, "BGA_POOL") == [("--unsetenv", None)], argv
     assert "BST_TRACE_JOBSERVER_POOL unset" in capsys.readouterr().err
 
 

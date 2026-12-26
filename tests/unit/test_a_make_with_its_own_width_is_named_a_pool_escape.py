@@ -468,8 +468,9 @@ def _shim_preload(bind, hook, fd):
     return argv[argv.index("LD_PRELOAD") + 1]
 
 
-def _gated_capture(tmp_path, make, style, neutral=False):
-    """Each GATED case in a sandbox of its own under the shim's `LD_PRELOAD`, beside a relay and a booked vault of 3."""
+def _gated_capture(tmp_path, make, style, neutral=False, cases=GATED, gated=True):
+    """Each case in a sandbox of its own under the shim's `LD_PRELOAD`, beside a relay and a booked vault of 3; not
+    `gated`: under the hook alone."""
     cc, reason = prebuilt.compiler()
     assert cc, reason
     bind = tmp_path / "bind"
@@ -477,10 +478,10 @@ def _gated_capture(tmp_path, make, style, neutral=False):
     gate, helper = str(bind / "jsgate.so"), token_fault.build_helper()
     subprocess.run(prebuilt.jsgate_argv(cc, gate), check=True, capture_output=True)
     hook, log, ledger = _hook(tmp_path, neutral), tmp_path / "plane2.log", tmp_path / "ledger.jsonl"
-    for index, (element, (makefile, command)) in enumerate(GATED.items()):
+    for index, (element, (makefile, command, *text)) in enumerate(cases.items()):
         work = tmp_path / element
-        work.mkdir()
-        (work / "Makefile").write_text(RECIPES)
+        work.mkdir(exist_ok=True)
+        (work / "Makefile").write_text(*text or [RECIPES])
         if makefile == "GNUmakefile":
             (work / makefile).write_text("MAKEFLAGS += -j8\ninclude Makefile\n")
         fd, auth = _pool(tmp_path, f"vault-{index}", style)
@@ -488,7 +489,8 @@ def _gated_capture(tmp_path, make, style, neutral=False):
         st = os.fstat(fd)
         env = jobserver_peak.clean_env([])
         env.update(
-            LD_PRELOAD=_shim_preload(bind, hook, fd), BST_TRACE_LOG=str(log), BST_TRACE_ELEMENT=element, BGA_TOKEN=helper,
+            LD_PRELOAD=_shim_preload(bind, hook, fd) if gated else hook, BST_TRACE_LOG=str(log), BST_TRACE_ELEMENT=element,
+            BGA_TOKEN=helper, BGA_POOL=f"{st.st_dev}:{st.st_ino}:{tmp_path}/vault-{index}",
             BST_TRACE_INVOCATION=f"inv-{index}", BST_TRACE_JOBSERVER_LEDGER=str(ledger), MAKEFLAGS=f" --jobserver-auth={auth}",
             BST_TRACE_JOBSERVER_POOL=f"{st.st_dev}:{st.st_ino}", BST_TRACE_JOBSERVER_AUDITED="1",
             BGA_JSGATE_MAKE="1:2:3",  # an ancestor's: the gate strips it, so the row names this make
@@ -523,6 +525,118 @@ def test_a_gated_make_forced_to_j8_is_inside_its_relays_pool(tmp_path, version):
     assert sorted((row["element"], row["width"]) for row in attached) == [("absolute.bst", 8), ("gnumakefile.bst", 8)]
     named = {(row["inv"], *map(int, row["make"].split(":")[:2])) for row in attached}
     assert named <= _make_starts(log), (named, _make_starts(log))
+
+
+EIGHT = "all: a b c d e f g h\na b c d e f g h:\n\t@sleep 0.2; echo $@\n"
+REMADE = "first: all\ninclude inc.mk\ninc.mk: ; @echo 'X := 1' > $@\n" + EIGHT
+#: UX-2044, UX-3920: every job of these is paid for, by the make's own relay or by the one above it
+PAID = {
+    "remade.bst": ("Makefile", "{make} -j8", REMADE),
+    "borrows.bst": ("Makefile", "{make} -j2", EIGHT),
+    "makefile2.bst": ("Makefile", "{make}", "MAKEFLAGS += -j2\n" + EIGHT),
+    "makefile8.bst": ("Makefile", "{make}", "MAKEFLAGS += -j8\n" + EIGHT),
+    "below.bst": ("Makefile", "$BGA_TOKEN relay 3 -- sh -c 'env -u MAKEFLAGS {make} -j8'", EIGHT),
+}
+
+
+@pytest.mark.parametrize("version", ["4.4.1", "4.3", "4.2.1"])
+def test_a_make_whose_every_job_was_paid_for_is_named_nothing(tmp_path, monkeypatch, version):
+    makes = {"4.3": lambda: jobserver_peak.pinned_make(jobserver_peak.MAKE_43), "4.2.1": lambda: _make42(monkeypatch)}
+    make = makes.get(version, lambda: jobserver_peak.client("make"))()
+    style, neutral = ("fifo", False) if version == "4.4.1" else ("fd", version == "4.3")
+    log, ledger, attached = _gated_capture(tmp_path, make, style, neutral, PAID)
+    assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}
+    minted = {name for name in PAID if version != "4.2.1" or not name.startswith("makefile")}  # its stays in the pool
+    assert {row["element"] for row in attached} == minted
+    assert set(_unheld(log, ledger)) == minted & {"borrows.bst", "makefile2.bst"}, (
+        "read as the width, the loan is an escape"
+    )
+
+
+GONE = "$BGA_TOKEN relay 3 -- sh -c '(sleep 0.5; env -u MAKEFLAGS {make} -j8; echo > done) &'; "
+#: UX-3921: the gate finds no pool to feed these from, or no fd to start its relay on: each runs one job
+ALONE = {
+    "dead.bst": ("Makefile", "BGA_POOL=1:1:/nope env -u MAKEFLAGS {make} -j8", EIGHT),
+    "gone.bst": ("Makefile", GONE + "while ! [ -e done ]; do sleep 0.05; done", EIGHT),
+    "low.bst": ("Makefile", "ulimit -n 12; {make} -j3", EIGHT),
+    "deep.bst": ("Makefile", "BGA_POOL=1:1:/nope env -u MAKEFLAGS {make} -j8 up", "up: ; @$(MAKE) all\n" + EIGHT),
+}
+
+
+@pytest.mark.parametrize("version", ["4.4.1", "4.3"])
+def test_a_make_the_gate_left_on_its_own_slot_is_no_escape(tmp_path, version):
+    make = jobserver_peak.pinned_make(jobserver_peak.MAKE_43) if version == "4.3" else jobserver_peak.client("make")
+    log, ledger, attached = _gated_capture(
+        tmp_path, make, "fd" if version == "4.3" else "fifo", neutral=version == "4.3", cases=ALONE
+    )
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    alone = [row for row in rows if row["event"] == "alone"]
+    assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}, rows
+    assert sorted(row["element"] for row in alone) == sorted(ALONE) and attached == []
+    assert {(row["inv"], *map(int, row["make"].split(":")[:2])) for row in alone} <= _make_starts(log)
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows if row not in alone))
+    assert sorted(tracer.read_jobserver_escapes(str(log), str(ledger))) == ["dead.bst", "deep.bst", "low.bst"], (
+        "orphan aside"
+    )
+
+
+def _unheld(log, ledger):
+    """The escapes the same capture reads when no row says what its relay held."""
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    ledger.write_text("".join(json.dumps({k: v for k, v in row.items() if k != "held"}) + "\n" for row in rows))
+    return tracer.read_jobserver_escapes(str(log), str(ledger))
+
+
+def test_a_wrapped_make_that_borrows_with_no_gate_is_named_nothing(tmp_path):
+    """The second make's relay is below the first's, whose rows alone count tokens: its own one row says what it held."""
+    shim = pathlib.Path(jobserver_peak.client("make")).read_text().replace('--argv0 "$0"', "--argv0 make")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "make").write_text(shim)
+    (tmp_path / "bin" / "make").chmod(0o755)
+    path = os.pathsep.join([str(jobserver_peak.WRAPPERS), str(tmp_path / "bin"), "/usr/bin", "/bin"])
+    cases = {
+        "wrapped.bst": ("Makefile", f"PATH={path} make -j2", EIGHT),
+        "nested.bst": ("Makefile", f"PATH={path} make -j3", "all: ; @$(MAKE) -f eight.mk -j2\n"),
+    }
+    (tmp_path / "nested.bst").mkdir()
+    (tmp_path / "nested.bst" / "eight.mk").write_text(EIGHT)
+    log, ledger, attached = _gated_capture(tmp_path, "make", "fifo", cases=cases, gated=False)
+    assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}
+    assert [(row["element"], row["width"], "make" in row) for row in attached] == [("nested.bst", 2, False)], attached
+    assert set(_unheld(log, ledger)) == set(cases)
+
+
+def _borrowing(jobs):
+    """A relay of 2 (pid 3) over a make that ran `jobs` jobs at once."""
+    rows = [("a.bst", *SH), ("a.bst", 3, 2, 1.5, WRAP.format(2), "5,5@9:100", 2500)]
+    rows += [("a.bst", 4, 3, 2.0, "make", "6,7@9:200", 3000)]
+    return rows + [("a.bst", 10 + i, 4, 3.0 + i, f"cc {i}", "6,7@9:200", 4000 + i) for i in range(jobs)]
+
+
+@pytest.mark.parametrize("event", ["acquire", "attached"])
+@pytest.mark.parametrize(
+    "jobs, held, named", [(4, 3, False), (5, 3, True), (3, 1, True), (3, None, True), (2, 0, False)]
+)
+def test_a_relays_bound_is_the_most_it_held_and_makes_own_slot(event, jobs, held, named):
+    """`held` is on each row as it stood then: the largest one counts, in either order."""
+    first = {"event": event, "tool": "make-relay", "inv": INV, "pid": 3, "start": 2500, "subpool": "9:200", "width": 2}
+    rows = [first, {**first, "held": held}] if held is not None else [first]
+    for ledger in (rows, rows[::-1]):
+        assert _image_fold(_borrowing(jobs), ledger) == ({"a.bst": [(4, "own pool")]} if named else {})
+
+
+def test_a_child_of_a_bound_image_that_reads_no_pool_is_that_images():
+    """UX-2044: 4.3 closed the pool's fds and exec'd itself in place; its plain recipes carry the word of the pool that
+    image's own row names. With that row missing they are another pool's."""
+    starts = [
+        ("a.bst", *SH),
+        ("a.bst", 3, 2, 2.0, "make", "5,5@9:100", 3000),
+        ("a.bst", 3, 2, 10.0, "make", "", 3000),
+    ]
+    starts += [("a.bst", 20 + i, 3, 11.0 + i, f"sh -c cc {i}", "3,4", 5000 + i) for i in range(2)]
+    first, second = _attached(3, 3000, 1.99, "9:300", "3,4"), _attached(3, 3000, 9.99, "9:301", "3,4")
+    assert _image_fold(starts, [first, second]) == {}
+    assert _image_fold(starts, [first]) == {"a.bst": [(3, "own pool")]}
 
 
 # --- UX-1859: rows from evidence only: text never creates, suppresses or labels a row -----------------------------
@@ -900,10 +1014,8 @@ def test_the_builds_copy_out_takes_the_shims_line_and_only_a_regular_file(tmp_pa
 
 
 def test_the_preflight_reads_a_j1_beside_an_append_from_its_text():
-    """UX-1849: an assignment's `-j1` pins the make, so no hazard: text for a label, never for a classifier row."""
+    """UX-1849: an assignment's `-j1` pins the make, and UX-1844: any other finds the pool by name, so no hazard."""
     element = {"name": "x.bst", "kind": "manual", "env": {}, "public": ""}
-    for build in ("make MAKEFLAGS+=-j1", "make -j1 MAKEFLAGS+=-k"):
+    for build in ("make MAKEFLAGS+=-j1", "make -j1 MAKEFLAGS+=-k", "make MAKEFLAGS+=-j8"):
         found, _ = pre.scan_element({**element, "config": {"build-commands": [build]}})
         assert list(found) == [], (build, found)
-    found, _ = pre.scan_element({**element, "config": {"build-commands": ["make MAKEFLAGS+=-j8"]}})
-    assert list(found) == ["jobserver-makeflags-append"]

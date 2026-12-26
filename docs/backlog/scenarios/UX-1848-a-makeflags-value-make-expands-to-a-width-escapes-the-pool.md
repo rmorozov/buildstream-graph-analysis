@@ -1,10 +1,10 @@
 # UX-1848: where the gate cannot act, a make with a width of its own runs past the pool or stops
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `make-client` · over-pool, `make-client` · stops
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py
 
 ## Motivation
 
@@ -42,6 +42,10 @@ guards: the three spellings × `$`, `\` and `!=` on 4.2.1/4.3/4.4.1, with and wi
 gap: the width is known only to make, after its own expansion
 track: judgement — e.g. a trailing `MAKEFLAGS+=` of the relay's auth make reads last, or `--eval` read-back
 
+## Decision
+
+One design with [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), whose Decision, Proof and Attacks are this row's: with the gate the four spellings already hold the pool; part 1 keeps that when the auth is hidden too. A make no gate loads in is named, not held.
+
 ## Required Fix
 
 An unread (GNU)MAKEFLAGS value never yields a make wider than the pool.
@@ -55,3 +59,12 @@ A literal -j in an unread `=` value (`-k$(E) -j8`): main reads it and relays.
 The three spellings under a pool of 4 on each make: peak ≤ 4. Mutation: the fix undone (red).
 
 Each joined row's own case passes too, or has ended with a reason.
+
+## Outcome (round 330, 2026-12-26)
+
+Built by [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md). With the gate every spelling peaks at 4 on 4.2.1, 4.3 and 4.4.1, as before, and is held by a guard now: `$`, `!=`, `\`, `GNUMAKEFLAGS`, beside an option's `-j3`,
+and the depth case. Mutation: `injected()` never asked, red.
+
+With no gate they run 8, as plain make does, and the report names them: only make knows the width, `UX-2042` deleted the reader that guessed, and the owner took that with its merge.
+
+**Deviation:** the Required Fix's "never" holds where the gate loads. What still leaves the pool is [`UX-3922`](UX-3922-what-still-takes-a-make-past-the-pool-with-the-gate-on.md).

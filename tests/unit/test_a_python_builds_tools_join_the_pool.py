@@ -233,12 +233,9 @@ def test_a_make_that_did_not_answer_gives_a_wheel_no_path(monkeypatch):
 
 
 def test_the_preflight_and_the_report_know_the_policy():
-    said = []
-    jobserver_preflight._environment_hazards(
-        "pyproject", {"MAKEFLAGS": "V=1"}, lambda *hit: said.append(hit[0]), "JOBS=%"
-    )
-    jobserver_preflight._environment_hazards("pyproject", {"MAKEFLAGS": "-j4"}, lambda *hit: said.append(hit[0]))
-    assert said == ["jobserver-makeflags-append"], "one kept beside the auth, one replaced by it"
+    for flags in ("V=1", "-j4"):  # kept beside the auth, replaced by it: no hazard since UX-1844
+        found, _ = jobserver_preflight.scan_element({"env": {"MAKEFLAGS": flags}, "config": {}, "kind": "pyproject"})
+        assert found == {}
     assert "pyproject" in disclosure._JOBSERVER_WORDS
 
 

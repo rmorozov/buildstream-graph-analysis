@@ -337,7 +337,12 @@ make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher ma
 `MAKEFLAGS=` or `GNUMAKEFLAGS=` word beside its `-jN` may give a width, runs on its own argv with a pool of its own (`UX-2042`). A handed-off
 make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
 runs one job at a time inside the pool, never ungated.
-A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: for a make with its own `-jN`, or a `MAKEFLAGS=` word that may give one, an earlier `fifo:` auth word that names a live pool takes its place (`UX-2391`); with none make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`).
+A make whose flags lost the pool finds it by name (`BGA_POOL`, `UX-1844`): below `make MAKEFLAGS=-j3`, in a recipe that strips
+`MAKEFLAGS`, under a `-j1` make. The gate feeds it from there, and with no gate a wrapped make with its own `-jN` on argv joins it.
+Under a name that is no longer the pool (its relay killed, its path another file) a gated make runs one job and says
+`runs on its own slot`; the ledger holds an `alone` row for it, and it is named no escape (`UX-3921`). A gated make with `-jN` on argv and a second word for its flags (`make -j3 MAKEFLAGS+=-k`) would read
+the pool again and run with no limit, so the gate takes the pool's word out of its flags first (`UX-3783`), under `off` too.
+A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: for a make with its own `-jN`, or a `MAKEFLAGS=` word that may give one, an earlier `fifo:` auth word that names a live pool takes its place (`UX-2391`); with none make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`); gated, inside the pool.
 `-j1`, on argv or in a `MAKEFLAGS` assignment there, is a pin under every policy: that make gets no auth, whatever it
 appends to `MAKEFLAGS`, and a wrapped make below it is as serial, or with its own `-jN` runs inside the pool (`UX-1849`). A bare `-j` joins the pool uncapped, under every policy but
 `off`. A relay whose ledger refuses rows takes no token and says so once, naming the ledger, the errno and the width it
@@ -349,7 +354,7 @@ at most one token. A make started with a closed standard stream would open its p
 gate moves the pool above fd 2, and a make without the gate starts through `bga-token as --hold`, which first fills all but one of
 the closed streams from `/dev/null` (`UX-2063`). A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach; under `--jobserver` the gate
 (`jsgate.so`) feeds the pool make mints from ours (under every policy but `off`), and a make before 4.4 run by absolute path gets the `fifo:` auth as
-a pair on the same FIFO (`UX-1856`). Still reported: a static or renamed make, a recipe that resets `LD_PRELOAD` (an
+a pair on the same FIFO (`UX-1856`). Still reported: a make started with an emptied environment, a static or renamed make, a recipe that resets `LD_PRELOAD` (an
 absolute one before 4.4 there still stops with rc 2; `fd:` is the remedy), and a relay killed before its row.
 Under `--jobserver-pool dynamic` `adaptive` borrows only while the controller's gate file is fresh (written
 in the last 750 ms) and says `green`. Under `--jobserver-pool fixed` there is no controller and no gate:

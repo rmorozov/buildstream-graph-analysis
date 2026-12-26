@@ -28,12 +28,13 @@ MUSL = "/nix/store/g7zpirs2wrmwpdpfhyvpj5kqd7nr8kr0-musl-1.2.5"
 #: Own prototypes: the host's headers are glibc's. Named `make`, it is a GNU make to the gate's image scan.
 PROGRAM = r"""
 int open(const char *, int, ...), openat(int, const char *, int, ...), printf(const char *, ...);
-char *dlerror(void);
+char *dlerror(void), *getenv(const char *);
 long read(int, void *, unsigned long);
 static const char *volatile marks[] = {"GNU Make %s\n", "jobserver-auth"};
 int main(int argc, char **argv) {
     char c = 0, d = 0;
     if (dlerror()) return 4;
+    if (getenv("SHOW")) return printf("%s|%s\n", getenv("MAKEFLAGS"), argv[argc - 1]) < 0;
     if (read(open(argv[argc - 1], 0), &c, 1) != 1 || read(openat(-100, argv[argc - 1], 0), &d, 1) != 1) return 3;
     printf("read %c%c of %d words%s\n", c, d, argc, marks[1] ? "" : marks[0]);
     return 0;
@@ -104,3 +105,14 @@ def test_a_make_with_other_words_takes_the_probes_variable_for_no_probe(musl, tm
     said = os.read(r, 9)
     os.close(r)
     assert (done.returncode, done.stdout, said) == (0, "read yy of 3 words\n", b""), done
+
+
+def test_the_pools_word_is_cut_from_argv_and_the_flags(musl, tmp_path):
+    """UX-3783, attack 25: with no argv handed to a constructor the words are found below `environ`."""
+    helper = token_fault.build_helper()
+    os.mkfifo(tmp_path / "pool")
+    st, auth = os.stat(tmp_path / "pool"), f"--jobserver-auth=fifo:{tmp_path}/pool"
+    ours = {"BST_TRACE_JOBSERVER_POOL": f"{st.st_dev}:{st.st_ino}"}
+    env = _env(musl, BGA_TOKEN=helper, SHOW="1", MAKEFLAGS=f"k {auth}", **ours)
+    done = _run([musl.dir / "make", "-j3", f"MAKEFLAGS={auth} -k"], env)
+    assert done.stdout == f"k |MAKEFLAGS={' ' * len(auth)} -k\n", done

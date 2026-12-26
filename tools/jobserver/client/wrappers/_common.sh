@@ -1548,16 +1548,33 @@ bga_mf_args() {
     MAKEFLAGS=$bga_mf bga_aw=$bga_mw bga_mw=$bga_ow
 }
 
-# bga_pin_join args...: true when a make with no auth, below a -j1 one, sets a width of its own, on argv or in the
-# MAKEFLAGS its parent wrote: the pin's pool is its pool again, not one it mints beside it.
+# bga_pool_is AUTH DEV:INO: true when the helper opens AUTH and it is that pool (any, with no second word).
+bga_pool_is() {
+    [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ] || return 1
+    bga_ck=$(MAKEFLAGS=" --jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null) || return 1
+    [ -z "${2:-}" ] || case "$bga_ck " in *"fifo	$2"[!0-9]*) ;; *) return 1 ;; esac
+}
+
+# bga_pin_join args...: true when a make with no auth sets a width on argv, or, below a -j1 one, in the MAKEFLAGS its
+# parent wrote: the pool the capture or a relay named (BGA_POOL), else the pin's, is its pool, not one beside it.
 bga_pin_join() {
-    [ -n "${BGA_PIN_AUTH:-}" ] && bga_make_scan "$@" || return 1
-    if [ -z "$bga_mw" ]; then bga_mf_args; bga_mw=$bga_aw; fi
-    [ -n "$bga_mw" ] || bga_mf_width
+    [ "$bga_mode" != off ] && [ -n "${BGA_PIN_AUTH:-}${BGA_POOL:-}" ] && bga_make_scan "$@" || return 1
+    if [ -n "${BGA_PIN_AUTH:-}" ]; then
+        if [ -z "$bga_mw" ]; then bga_mf_args; bga_mw=$bga_aw; fi
+        [ -n "$bga_mw" ] || bga_mf_width
+    elif [ -n "$bga_as" ]; then
+        return 1 # ungated it keeps its argv, and would read the joined auth a second time
+    fi
     case $bga_mw in '' | 1) return 1 ;; esac
     case $MAKEFLAGS in *--jobserver-auth=* | *--jobserver-fds=*) return 1 ;; esac
-    bga_trusted "$BGA_PIN_AUTH" || return 1
-    auth=$BGA_PIN_AUTH
+    if [ -z "${BGA_POOL:-}" ]; then
+        bga_trusted "$BGA_PIN_AUTH" || return 1
+        auth=$BGA_PIN_AUTH
+    elif bga_pool=fifo:${BGA_POOL#*:*:} && bga_pool_is "$bga_pool" "${BGA_POOL%":${bga_pool#fifo:}"}"; then
+        auth=$bga_pool
+    else
+        return 1
+    fi
     bga_blanks
     # The first word, past any blank, may be make's bundle of letters: the auth goes behind it, else in front.
     MAKEFLAGS=${MAKEFLAGS#"${MAKEFLAGS%%[!$bga_bl]*}"}
@@ -1661,6 +1678,13 @@ bga_run_make() {
     # UX-2042: with the option's -jN dropped an ungated make may run at the assignment's: its own argv, a pool of its own.
     if [ "$bga_mw" != unlimited ] && [ -n "$bga_as" ]; then bga_make_exec "$@"; fi
     [ -z "$bga_big" ] || bga_say "-j$bga_big is past the relay's 999999: relayed at 999999"
+    # UX-1932: the relay's own judge, before -jN is dropped: a refused pool leaves make its argv.
+    case $auth in fifo:/proc/self/fd/*)
+        if ! bga_pool_is "$auth"; then
+            bga_auth_word -2,-2
+            bga_make_exec "$@"
+        fi ;;
+    esac
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then

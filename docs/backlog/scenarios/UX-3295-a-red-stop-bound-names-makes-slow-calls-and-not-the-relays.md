@@ -52,5 +52,10 @@ its relays' states as long, while it waited: [('relay 14429', 't in read (ptrace
 |---|---|---|
 | M1 | the relays' part dropped from the message | `test_a_red_stop_bound_names_what_the_relay_was_in`, both cells |
 | M2 | the driver reads no relay | the same, both |
+| M3 | the driver 30 ms late to its first read and not said | the same, both |
+
+**After the first CI run:** the guard was red once on a loaded runner: the driver missed 0.0192 s, and said so, and the relay's 0.089 s was under the
+guard's flat 0.09 s. A driver made 30 ms late reddens that form in both cells. The stall is now 0.3 s, and the relay's time and the driver's named gaps
+together cover it but for one unnamed gap under 15 ms at either end: green with the late driver.
 
 **Left:** why the two CI runs waited 0.12 s and 0.14 s. The next red one says it.

@@ -625,17 +625,19 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
 
 @pytest.mark.parametrize(
     "whom, site, kind, state",
-    [("relay", "stop read pool", "stall 0.11", "t in read"), ("make", "send ctl .", "relaystop 0.11", "T")],
+    [("relay", "stop read pool", "stall 0.3", "t in read"), ("make", "send ctl .", "relaystop 0.3", "T")],
     ids=["one call", "stopped"],
 )
 def test_a_red_stop_bound_names_what_the_relay_was_in(tmp_path, makes, helper, hook, gate, whom, site, kind, state):
-    """UX-3295: the relay held inside the stop, make with no slow call of its own: the message says where it was."""
+    """UX-3295: the relay held inside the stop, make with no slow call of its own: the message says where it was, for
+    the whole stall but what the driver says it did not see and one unnamed gap under `SLOW_S` at either end."""
     preload = f"{hook} {gate}"
     result, relay, *_ = run_cell(tmp_path, makes, helper, preload, "4.4.1", "plain", whom, (site, 0), kind, "ceiling")
     with pytest.raises(AssertionError, match=r"J4, make waited .* in the stop") as red:
         _j4("held", result, relay, unanswered=False)
     held = re.search(rf"\('relay [0-9]+', '{state}[^']*', ([0-9.]+)\)", str(red.value))
-    assert held and float(held[1]) >= 0.09, str(red.value)
+    blind = sum(float(s) for s in re.findall(r"\('the driver', 'did not run', ([0-9.]+)\)", str(red.value)))
+    assert held and float(held[1]) + blind >= 0.3 - 2 * minted_fault.SLOW_S, str(red.value)
 
 
 @pytest.mark.parametrize("shape", ["chain", "chain-wrap"])

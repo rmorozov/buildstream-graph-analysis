@@ -455,7 +455,7 @@ _JOBSERVER = {
     **{f"jobserver_decisions[].{name}": "A" for name in ("element", "candidates[]", "dir_tag", "build_root")},
     **_counts(
         "jobserver_decisions[]",
-        ("max_jobs", "pid", "element_unresolved", "qualified", "kind_mismatch", "wheel_scrubbed"),
+        ("max_jobs", "pid", "element_unresolved", "qualified", "kind_mismatch", "wheel_scrubbed", "unplaced"),
     ),
     **{
         f"jobserver_decisions[].{name}": "B:jobserver_word"

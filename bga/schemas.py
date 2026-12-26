@@ -6977,7 +6977,9 @@ _ANALYZE_HINTS["jobserver"] = {
                         "instead of reading the pipe, unknown kind is "
                         "neither the shim nor a wrapper "
                         "named this element; null where the file that "
-                        "says so was lost or unreadable."
+                        "says so was lost or unreadable, or where the "
+                        "record of a sandbox of the build names no "
+                        "element and may be this one's."
                     },
                     "peak_work_concurrency": {
                         QUANTITY: "count",

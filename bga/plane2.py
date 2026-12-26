@@ -29,6 +29,7 @@ import functools
 import json
 import os
 import sys
+from collections import Counter
 from typing import Optional
 
 from bga.plural import plural
@@ -329,6 +330,43 @@ def _tick(row: dict) -> Optional[tuple]:
     if not (busy is None or finite) or not isinstance(pool, int) or not _count(pool) or not isinstance(t_us, int):
         return None
     return (busy, pool, t_us) if _count(t_us) else None
+
+
+def name_decisions(rows: list, named: Optional[dict], sandboxes_of: Optional[dict] = None) -> list:
+    """UX-3940: the shim's `rows`, each that names no element named by its sandbox in `named` (`{sandbox: element}`).
+
+    A build root several elements share names none of them; the sandbox's own commands do. The n-th row of a pid that
+    `sandboxes_of` counts is sandbox `PID.n`'s, when it has a row each; any other pid of two rows names no one. An
+    element that is none of the row's `candidates` is not taken, and a row that is named has none. A row with no
+    `bst show` behind it (`qualified: false`) carries the shim's tag, not a name. The capture, which knows
+    `sandboxes_of`, marks a row it could not name `unplaced`, so a later reader does not name it by its pid."""
+    named = named or {}
+    count = Counter(str(row.get("pid")) for row in rows if isinstance(row, dict))
+    seen: Counter = Counter()
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("unplaced"):
+            out.append(row)
+            continue
+        pid = str(row.get("pid"))
+        seen[pid] += 1
+        many = (sandboxes_of or {}).get(pid, 1)
+        element = named.get(pid if many == 1 else f"{pid}.{seen[pid]}") if count[pid] == many else None
+        owners = row.get("candidates")
+        nameless = row.get("element") is None or row.get("qualified") is False
+        if nameless and element and (not isinstance(owners, list) or not owners or element in owners):
+            row = {key: value for key, value in row.items() if key != "candidates"} | {"element": element}
+        elif nameless and sandboxes_of is not None:
+            row = {**row, "unplaced": True}
+        out.append(row)
+    return out
+
+
+def jobserver_decisions(report: Optional[dict]) -> list:
+    """The report's decision rows; one written before UX-3940 has its rows named here."""
+    report = report or {}
+    correlation = report.get("invocation_correlation") or {}
+    return name_decisions(report.get("jobserver_decisions") or [], correlation.get("resolved"))
 
 
 def jobserver_reductions(report: dict) -> dict:

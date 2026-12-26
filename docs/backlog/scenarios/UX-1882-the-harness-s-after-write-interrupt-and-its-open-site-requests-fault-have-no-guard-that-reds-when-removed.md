@@ -1,8 +1,8 @@
 # UX-1882: the harness's after-write interrupt and its open-site requests fault have no guard that reds when removed
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1644` | **Found by:** the round-205 verifier on 1c0bbf9e8 | **Serves:** R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1644` | **Found by:** the round-205 verifier on 1c0bbf9e8 | **Serves:** R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -41,3 +41,13 @@ What a landed after-write finds (file it as its own row).
 ## Acceptance Test
 
 The first survivor mutation above reds the reach test.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): scratch copy: replaced _write's after-interrupt `finally` with pass, ran test_the_pool_never_holds_more_than_its_ceiling.py. (The requests.jsonl half died with UX-2611.)
+
+```text
+195 passed in 14.49s
+```

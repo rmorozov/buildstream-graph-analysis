@@ -1,8 +1,8 @@
 # UX-1939: `decompose` §5 and `fixing-guide.md:32` still launch an implementer on `opus` at 150 lines of code, the rule `UX-1906` replaced
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 48, 2026-12-07 | **Serves:** a session choosing an implementer's model from the skill it was told to follow | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 48, 2026-12-07 | **Serves:** a session choosing an implementer's model from the skill it was told to follow | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; no test reads a model rule in a skill or the guide (`grep -rn "150 lines" tests/unit/*.py` is empty)
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -40,3 +40,14 @@ Both sentences point to `dev_track_model.py` and `CLAUDE.md:30`'s rule, with no 
 ## Acceptance Test
 
 `grep -rn "150 lines" .claude docs/contributing CLAUDE.md` is empty.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): grep -rn '150 lines' .claude docs/contributing CLAUDE.md.
+
+```text
+.claude/skills/decompose/SKILL.md:31: whose Decision writes over 150 lines of code, launches with `model:
+docs/contributing/fixing-guide.md:32: ... (on `opus` ... over 150 lines ...)
+```

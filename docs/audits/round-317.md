@@ -29,8 +29,8 @@ No pool move changes: 1,200 random scripts of 60 ticks give the parent's rows, b
 
 ## Breaker Lows
 
-- low · `tools/jobserver/client/token.c` · unrun-mode · a farm failure below a pinned make writes no `farm_fault` row · `make -j1 over $(MAKE) -j4, farm refused`
-- low · `tools/vcpu/runcg.py` · ordering · `spawn(ack_fd=25)` failed 1 run of 9 with `EBUSY` as another thread of the test's process opened a file; only the test passes `ack_fd` · `pytest -n 4 -k ack_lands`
+- low · `tools/jobserver/client/token.c` · unrun-mode · lost-data · a farm failure below a pinned make writes no `farm_fault` row · `make -j1 over $(MAKE) -j4, farm refused`
+- low · `tools/vcpu/runcg.py` · ordering · ours · `spawn(ack_fd=25)` failed 1 run of 9 with `EBUSY` as another thread of the test's process opened a file; only the test passes `ack_fd` · `pytest -n 4 -k ack_lands`
 
 ## Agents
 

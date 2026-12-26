@@ -1,10 +1,8 @@
 # UX-3664: the gate misreads a make started in a way nobody starts one
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25; its class first in round 258 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25; its class first in round 258 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/jobserver/client/jsgate.c` · unrun-mode
-
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3766; the guard is that row's
 
 ## Motivation
 
@@ -30,3 +28,7 @@ A static make, which loads no gate.
 ## Acceptance Test
 
 Both commands with the gate loaded exit as they do without it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3766`](UX-3766-a-make-that-passes-alone-fails-or-keeps-our-descriptor-at-the-edges-of-the-gate.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

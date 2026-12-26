@@ -2,6 +2,8 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breakers of rounds 260, 272 and 299, grouped by the owner's rule of 2026-12-26; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
+**Lows:** `tracer` · mixed-files
+
 **Guard:** `tests/unit/test_a_folder_holds_one_builds_files.py`
 
 ## Motivation
@@ -103,7 +105,11 @@ Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`
 With the guard file and `capture_folder.py` copied to main `e9256cf33` the cells of all nine are red; the first case alone, a log emptied before the build, `UX-2802` had mended already, and one cell
 holds it with the second. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
 
-32 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
+35 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
+
+Codex on PR 559 (P2, 5060252343): a script's log takes the place of a linked `--wrapped-log`, and the lock was on the link's target alone, so a second capture of that name was let in. The
+link's own name is locked too, but for a link to the caller's own output, which is one name for every process. `test_a_links_own_name_is_locked_but_not_that_of_the_callers_output`, three
+mutations red.
 
 Deviation: a new module, `tools/capture_folder.py`. The cells of `test_a_capture_reports_its_own_build.py` and `test_an_old_run_directory_is_not_this_builds.py` that a kill or a
 script with no build leaves behind look for the earlier files under `.bga-earlier`, and a parent a refused extraction made is gone.

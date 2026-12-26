@@ -35,7 +35,7 @@ drops a SIGINT that comes as it starts a command (`UX-2804`): 85 of 457 lost, 0 
 
 ## Breaker Lows
 
-- low · `tools/native_trace/slot_memory.py` · identity · an unsized process's pid, used again, leaves the next holder's unsized children unknown, and no flags are named · `i.py, third case: 1 link of 2 bounded`
+- low · `tools/native_trace/slot_memory.py` · identity · wrong-figure · an unsized process's pid, used again, leaves the next holder's unsized children unknown, and no flags are named · `i.py, third case: 1 link of 2 bounded`
 
 ## Agents
 

@@ -57,7 +57,7 @@ For a user this changes: a Ctrl-C before the build leaves the earlier report and
 
 ## Breaker Lows
 
-- low · `tools/bst_run_wrapped.py` · signal · a shim killed between the start of `bst` and its mark, its log removed by the script, is no build · `kill -KILL there`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a shim that will not run is found after the earlier invocation and argv logs went · `ShimWillNotRun, --invocation-log`
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · a capture without `--jobserver` keeps an earlier one's jobserver files (main too) · `--jobserver 4, then none`
-- low · `tools/bga_snapshot.py` · signal · a Ctrl-C before the capture proper leaves a snapshot directory (main too) · `SIGINT at _producer_stamp`
+- low · `tools/bst_run_wrapped.py` · signal · message · a shim killed between the start of `bst` and its mark, its log removed by the script, is no build · `kill -KILL there`
+- low · `tools/bst_native_build_tracer.py` · failed-write · mixed-files · a shim that will not run is found after the earlier invocation and argv logs went · `ShimWillNotRun, --invocation-log`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · mixed-files · a capture without `--jobserver` keeps an earlier one's jobserver files (main too) · `--jobserver 4, then none`
+- low · `tools/bga_snapshot.py` · signal · mixed-files · a Ctrl-C before the capture proper leaves a snapshot directory (main too) · `SIGINT at _producer_stamp`

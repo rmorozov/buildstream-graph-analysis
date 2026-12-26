@@ -1,8 +1,8 @@
 # UX-1594: `tools-native_trace.md` and `architecture.md` say the tracer is the jobserver package's only caller and list the pool alone, and `UX-1519` put the client and the shim's policy in it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-1495 | **Found by:** architecture review 43, 2026-12-04 | **Serves:** a session reading the area page before touching `tools/jobserver/` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-1495 | **Found by:** architecture review 43, 2026-12-04 | **Serves:** a session reading the area page before touching `tools/jobserver/` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guide sentence read by a guard
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -54,4 +54,15 @@ Re-opening `UX-1519`'s boundary decision; the import sentence `UX-1495` owns.
 A guard reads the area page's "only caller" sentence against the guard's own `SHIM_REACHES`
 and the package's `ls`; a second reacher or a new submodule not named reddens it.
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): grep of the area page, architecture.md:102 and tools/jobserver/__init__.py; the shim still imports shim_policy.
+
+```text
+tools-native_trace.md:45  only caller. `report_block()` is the one function that crosses back:
+architecture.md:102      ... behind an import boundary — the tracer is its only caller
+__init__.py              `tools/bst_native_build_tracer.py` is its only caller
+bwrap_shim.py:282        from ..jobserver.shim_policy import (
+```

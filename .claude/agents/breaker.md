@@ -57,14 +57,18 @@ what breaks`, the input, what you measured, what the invariant says.
 the base. A **Low** is not a row: it is one line under `## Breaker Lows` in the
 round document (`UX-2414`), never a task file on its first sighting:
 
-    - low · `path` · <class> · <what breaks> · `<input>`
+    - low · `path` · <class> · <effect> · <what breaks> · `<input>`
 
 `<class>` is one word, in the order of the seven above: `signal`,
 `failed-write`, `identity`, `capacity`, `scale`, `unrun-mode`,
-`ordering`. The key is `sha1("path · class")[:7]`, derived by
-`dev_breaker_due.py --lows`, never written. The same `path` and class in
-a second round document earns a task file whose header carries
-`**Low:** `path` · class`; `--check` refuses one that does not.
+`ordering`. `<effect>` is what the user meets (`UX-3751`): `stops`, `hangs`,
+`interrupt`, `over-pool`, `wrong-figure`, `wrong-element`, `lost-data`,
+`mixed-files`, `slow`, `message`, or `ours` where no user meets it;
+`dev_lows.py --effects` says each in words. The file's part of the tool and
+the effect are the Low's group. When `dev_lows.py --group <part> <effect>`
+shows it in a second round, the group needs one row for its common cause
+with `**Lows:** `part` · effect` in its header, Medium at least; `--check`
+refuses a Low one.
 
 Open with `new Highs: N` - the second pass with one sends the
 lane back to the architect (`UX-1905`). A commit answering a finding

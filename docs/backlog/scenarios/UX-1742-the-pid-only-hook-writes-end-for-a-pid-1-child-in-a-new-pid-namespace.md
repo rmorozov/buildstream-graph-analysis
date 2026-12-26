@@ -1,8 +1,8 @@
 # UX-1742: the pid-only hook writes END for a pid-1 child in a new pid namespace
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's deep breaker on PR 380 (`c68602f59`), 2026-12-04 (`/mnt/project-files/steward-breaker-2026-12-04/brk380/REPORT.md`), item 5 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's deep breaker on PR 380 (`c68602f59`), 2026-12-04 (`/mnt/project-files/steward-breaker-2026-12-04/brk380/REPORT.md`), item 5 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1920; the guard is that row's
 
 ## Motivation
 
@@ -29,3 +29,14 @@ The page build, which already tells the two apart.
 ## Acceptance Test
 
 The `ns` recipe under `-DHOOK_PID_ONLY` reads 1 END. Mutation: the pid compared alone (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1920`](UX-1920-with-no-proc-a-vfork-child-beside-a-leader-gone-by-pthread-exit-rewrites-its-owners-window.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): `unshare -pf --mount-proc env LD_PRELOAD=<hook> ns`, -DHOOK_PID_ONLY vs page build, 3 runs each.
+
+```text
+me=1 child=1 pidonly ENDs=2 END pid=1 END pid=1
+me=1 child=1 page ENDs=1 END pid=1
+```

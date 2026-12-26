@@ -46,10 +46,10 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
 
 ## Breaker Lows
 
-- low · `tools/jobserver/audit.py` · failed-write · a size that cannot be read misses a row that landed after the tail's last read · `books/mark.py chmod`
-- low · `tools/bst_native_build_tracer.py` · signal · a `bst` that catches the interrupt and exits 255 by itself reads `false`, as on main · `books/tr2.py fullcatch`
-- low · `tools/jobserver/audit.py` · scale · 1,000 exits left open by one outage make 50,000 rows take 6.2 s to read, 0.44 s with none · `books/marks_scale.py`
-- low · `tools/jobserver/controller.py` · ordering · a client that takes and writes its row between the final's vault count and its ledger read is counted twice, on main too · `merge-steward/joint-472-474-breaker/stoprace.py TREE 0.02 300`
+- low · `tools/jobserver/audit.py` · failed-write · wrong-figure · a size that cannot be read misses a row that landed after the tail's last read · `books/mark.py chmod`
+- low · `tools/bst_native_build_tracer.py` · signal · wrong-figure · a `bst` that catches the interrupt and exits 255 by itself reads `false`, as on main · `books/tr2.py fullcatch`
+- low · `tools/jobserver/audit.py` · scale · slow · 1,000 exits left open by one outage make 50,000 rows take 6.2 s to read, 0.44 s with none · `books/marks_scale.py`
+- low · `tools/jobserver/controller.py` · ordering · wrong-figure · a client that takes and writes its row between the final's vault count and its ledger read is counted twice, on main too · `merge-steward/joint-472-474-breaker/stoprace.py TREE 0.02 300`
 
 ## Agents
 

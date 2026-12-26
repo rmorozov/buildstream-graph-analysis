@@ -37,9 +37,9 @@ read on real builds ([off.txt](data/round-297-recc/farm/off.txt)).
 
 ## Breaker Lows
 
-- low · `tools/jobserver/lender.py` · ordering · `extra` outlives the loans that raised it while one make takes each token back between ticks: 3 jobs over the pool for 3 minutes · `64 s compiles, then short ones, under one make -j4 on a busy host`
-- low · `tools/jobserver/lender.py` · capacity · beside a pool of 0 or 1 on a large host one unrelated busy core reads as strained, so six waiting compiles take 4 minutes, not 20 s · `Lender.tick(1.0, (64, 1), ...)`
-- low · `tools/jobserver/lender.py` · identity · a leftover `lend.sock.new`, or a second lender in one directory, ends the lending; no capture makes either · `touch lend.sock.new`
+- low · `tools/jobserver/lender.py` · ordering · over-pool · `extra` outlives the loans that raised it while one make takes each token back between ticks: 3 jobs over the pool for 3 minutes · `64 s compiles, then short ones, under one make -j4 on a busy host`
+- low · `tools/jobserver/lender.py` · capacity · slow · beside a pool of 0 or 1 on a large host one unrelated busy core reads as strained, so six waiting compiles take 4 minutes, not 20 s · `Lender.tick(1.0, (64, 1), ...)`
+- low · `tools/jobserver/lender.py` · identity · slow · a leftover `lend.sock.new`, or a second lender in one directory, ends the lending; no capture makes either · `touch lend.sock.new`
 
 ## Agents
 

@@ -44,11 +44,11 @@ sampler and not the load, and `merge=union` works in git and not on GitHub.
 
 ## Breaker Lows
 
-- low · `tools/jobserver/_io.py` · ordering · a handler that changes its own disposition as the swap runs is put back stale · `once2.py held 20000 once`
-- low · `tools/vcpu/lab.py` · ordering · an exec to the same image that brings another element is missed; main saw it for `sh` on dash · `breaker259c/sh.py`
-- low · `tools/vcpu/lab.py` · identity · a pid's start time is never compared, so a reused pid keeps its row · `samp.py`
-- low · `tools/jobserver/_io.py` · signal · of two signals held at once one is replayed, a TERM first · `sig2.py held record 20000 2`
-- low · `tools/jobserver/shutdown.py` · ordering · INT inside the entry loop, then TERM at its back edge: the caller gets INT, main TERM; the block runs on neither · `real2.py`
+- low · `tools/jobserver/_io.py` · ordering · interrupt · a handler that changes its own disposition as the swap runs is put back stale · `once2.py held 20000 once`
+- low · `tools/vcpu/lab.py` · ordering · wrong-element · an exec to the same image that brings another element is missed; main saw it for `sh` on dash · `breaker259c/sh.py`
+- low · `tools/vcpu/lab.py` · identity · wrong-element · a pid's start time is never compared, so a reused pid keeps its row · `samp.py`
+- low · `tools/jobserver/_io.py` · signal · interrupt · of two signals held at once one is replayed, a TERM first · `sig2.py held record 20000 2`
+- low · `tools/jobserver/shutdown.py` · ordering · interrupt · INT inside the entry loop, then TERM at its back edge: the caller gets INT, main TERM; the block runs on neither · `real2.py`
 
 ## Agents
 

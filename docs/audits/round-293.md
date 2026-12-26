@@ -33,9 +33,9 @@ Python built without `ssl` could not start a capture. All three are fixed and te
 
 ## Breaker Lows
 
-- low · `tools/cache_servers.py` · capacity · a healthy server behind two unreachable addresses of the same name reads as down · `two black-holed addresses, then the live one`
-- low · `tools/cache_servers.py` · identity · a wrapper that gives bst its own `-c` is warned of the default configuration's dead server; the build runs · `-- env bst -c o.conf build a.bst`
-- low · `examples/19-recc-cache-only/shared_cache.py` · signal · ended in a build, one idle `buildbox-casd` of BuildStream's stays · `kill -TERM`
+- low · `tools/cache_servers.py` · capacity · message · a healthy server behind two unreachable addresses of the same name reads as down · `two black-holed addresses, then the live one`
+- low · `tools/cache_servers.py` · identity · message · a wrapper that gives bst its own `-c` is warned of the default configuration's dead server; the build runs · `-- env bst -c o.conf build a.bst`
+- low · `examples/19-recc-cache-only/shared_cache.py` · signal · slow · ended in a build, one idle `buildbox-casd` of BuildStream's stays · `kill -TERM`
 
 ## Agents
 

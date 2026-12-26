@@ -1,8 +1,8 @@
 # UX-1902: `UX-1863` is closed in `round-204.md`'s prose and not its `closed` line or the history row, and `UX-1885`, closed by the steward on #395, is in no round document
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06; review 49, 2026-12-11 (`UX-1954`, `UX-1977`..`UX-1979`, `UX-1983`..`UX-1986` named in a round body and on no `closed` line; `UX-1989`..`UX-1992`, `UX-2005` in no round document); review 50, 2026-12-12 (`UX-2053` named in `round-213.md`'s prose and on no `closed` line); review 51, 2026-12-15 (`UX-2054` named in `round-219.md`'s prose and on no `closed` line); review 53, 2026-12-19 (`UX-2225`, closed in its Outcome as round 224, and `UX-2235`, closed as superseded by `UX-2310`, each on no round's `closed` line; both added, with their history rows); review 55, 2026-12-22 (`UX-2435`, `UX-2651`, `UX-2652` and `UX-2653`, closed by the steward, in no round document) | **Serves:** a reader of the round history looking for where a row closed | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06; review 49, 2026-12-11 (`UX-1954`, `UX-1977`..`UX-1979`, `UX-1983`..`UX-1986` named in a round body and on no `closed` line; `UX-1989`..`UX-1992`, `UX-2005` in no round document); review 50, 2026-12-12 (`UX-2053` named in `round-213.md`'s prose and on no `closed` line); review 51, 2026-12-15 (`UX-2054` named in `round-219.md`'s prose and on no `closed` line); review 53, 2026-12-19 (`UX-2225`, closed in its Outcome as round 224, and `UX-2235`, closed as superseded by `UX-2310`, each on no round's `closed` line; both added, with their history rows); review 55, 2026-12-22 (`UX-2435`, `UX-2651`, `UX-2652` and `UX-2653`, closed by the steward, in no round document) | **Serves:** a reader of the round history looking for where a row closed | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_the_round_history_names_every_audit.py` reads rounds, not each round's closed set (`UX-1756` is the same gap for round 197)
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -42,3 +42,16 @@ document the steward's follow-up belongs to (found with `git log -S`), and in th
 
 `grep -l "UX-1863\|UX-1885" docs/audits/round-*.md docs/audits/directions-history.md` names a file for each, and
 `grep -n "^closed" docs/audits/round-204.md` carries `UX-1863`.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): checked every listed id against round `closed` blocks and the history.
+
+```text
+UX-1863: only round-204.md prose (closed block 0, history 0)
+UX-1885: no file at all
+closed-block 0: 1978 1984 1985 1989-1992 2005 2053 2054 2435
+now fixed: 1954 1977 1979 1983 1986 2225 2235 2651-2653 (closed line)
+```

@@ -1,8 +1,8 @@
 # UX-2656: no design page names the capture's one signal owner, its stdio sink or its process tree
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 55, 2026-12-22 | **Serves:** a session about to change a capture's teardown | **Topic:** docs | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 55, 2026-12-22 | **Serves:** a session about to change a capture's teardown | **Topic:** docs | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; no guard reads a design page for a module under `tools/`
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -39,3 +39,7 @@ do; which signal sets the exit status; what a stop ends for a direct `bst` and f
 ## Acceptance Test
 
 `git grep -c "capture_owner" -- docs/design/areas/tools.md` reads at least 1, and `test_docs_links_and_commands.py` is green.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

@@ -42,5 +42,5 @@ None is a row and none is planned. When a line's condition comes true, file the 
 
 ## The breakers' Low lines
 
-The `- low ·` lines under `## Breaker Lows` in the round documents, 182 on this day, are parked by rule and stay where they are: a second sighting files a row
-(`UX-2414`). `grep -h '^- low' docs/audits/round-*.md` lists them. `UX-3751` changes this: grouped by effect, and a group that repeats becomes a Medium or a High.
+The `- low ·` lines under `## Breaker Lows` in the round documents, 182 on this day, are parked by rule and stay where they are (`UX-2414`).
+`python3 tools/dev_lows.py` lists them by part of the tool and effect on the user, and a group that repeats needs a row above Low (`UX-3751`).

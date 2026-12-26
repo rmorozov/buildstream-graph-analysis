@@ -1,8 +1,8 @@
 # UX-3121: a daemon's child that another process adopted, or nobody reaped, is credited to its first parent
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 278's breaker, 2026-12-23, pre-existing, beside round 255's on the same file and class (`UX-2414`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 278's breaker, 2026-12-23, pre-existing, beside round 255's on the same file and class (`UX-2414`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/sandbox_daemons.py` · identity
+**Lows:** `daemons` · wrong-figure, `daemons` · wrong-element
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -17,6 +17,10 @@ casd is a subreaper and adopts a dead wrapper's fuse               0.40 s in the
 casd leaves and a stranger takes its pid within one gap            the stranger's 0.4 s child in the bound
 casd's main thread exits, its others run on                        0.57 s in the figure and again in the bound
 ```
+
+## Joined in round 325
+
+Raised from Low (`UX-3751`): rounds 255, 257 and 278 each found the same accounting wrong for a process that changes between two reads.
 
 ## Decomposition
 

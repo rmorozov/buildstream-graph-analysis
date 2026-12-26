@@ -32,25 +32,27 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 ## Budgets raised, for the owner's veto
 
 - `tools/bst_native_build_tracer.py` 14275 to 14563 lines, its longest function 767 to 776; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
-  `tools/capture_folder.py` 219 (`tests/quality_reference.json`).
+  `tools/capture_folder.py` 228 (`tests/quality_reference.json`).
 
 ## Checks
 
 - **Breaker**: one pass on the design, 22 findings; two on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High.
 - **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
-- **Mutations**: 63, each red over a green baseline.
+- **Codex**, on `10f1400cc`: one finding (P2), a second capture let in through a linked `--wrapped-log`; closed in `UX-3752` with a cell.
+- **Lows**: eight older lines of `tracer` · mixed-files end with `UX-3752`; the six that stay wait with `UX-3774`.
+- **Mutations**: 66, each red over a green baseline.
 - **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
 - **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.
 
 ## Breaker Lows
 
-- low · `tools/capture_folder.py` · identity · two captures in two network namespaces share a folder unseen · `unshare -n`
-- low · `tools/capture_folder.py` · failed-write · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
-- low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
-- low · `tools/bst_native_build_tracer.py` · signal · a TERM as a script with no build has its books copied writes a report and drops the one set aside; main writes over it · `kill -TERM`
-- low · `tools/bst_native_build_tracer.py` · identity · `plane2-resource.json` is shared by each output in one directory · `--output a.json`
-- low · `tools/bst_native_build_tracer.py` · signal · a `.extracting-*` directory that a SIGKILL left is never swept, on main too · `kill -9`
-- low · `tools/bst_native_build_tracer.py` · failed-write · an element whose only sandbox left no record is absent from the report, not named, on main too · `/dev/full`
+- low · `tools/capture_folder.py` · identity · mixed-files · two captures in two network namespaces share a folder unseen · `unshare -n`
+- low · `tools/capture_folder.py` · failed-write · mixed-files · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
+- low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
+- low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a TERM as a script with no build has its books copied writes a report and drops the one set aside; main writes over it · `kill -TERM`
+- low · `tools/bst_native_build_tracer.py` · identity · mixed-files · `plane2-resource.json` is shared by each output in one directory · `--output a.json`
+- low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a `.extracting-*` directory that a SIGKILL left is never swept, on main too · `kill -9`
+- low · `tools/bst_native_build_tracer.py` · failed-write · lost-data · an element whose only sandbox left no record is absent from the report, not named, on main too · `/dev/full`
 
 ## Agents
 

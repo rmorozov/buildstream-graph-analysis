@@ -41,8 +41,8 @@ on for the grace (`UX-3231`, attack 3).
 
 ## Breaker Lows
 
-- low · `tools/bst_run_wrapped.py` · ordering · a wrapper named `bst` under `timeout` is cut in its cleanup when its `bst` ended before the Ctrl-C · `wpost_sh`
-- low · `tools/bst_run_wrapped.py` · identity · a wrapper that runs itself again with the same arguments is told as the build · `wself`
+- low · `tools/bst_run_wrapped.py` · ordering · interrupt · a wrapper named `bst` under `timeout` is cut in its cleanup when its `bst` ended before the Ctrl-C · `wpost_sh`
+- low · `tools/bst_run_wrapped.py` · identity · message · a wrapper that runs itself again with the same arguments is told as the build · `wself`
 
 ## Agents
 

@@ -1,8 +1,8 @@
 # UX-1829: a held signal re-raised at a refund's exit drops its ledger row
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 202's breaker (reasoned, not reproduced) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 202's breaker (reasoned, not reproduced) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -28,3 +28,14 @@ SIGKILL.
 ## Acceptance Test
 
 A real SIGINT held over each refund: the ledger has its row and the final row's refills match. Mutation: the row after the block again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): Real SIGINT at a refund write. Without a capture_owner the drain row is lost; on the product path (capture_owner + PoolShutdown) all rows land, so only ownerless callers meet it.
+
+```text
+ownerless: {'event': 'leaked'} {'event': 'final'} refills 'drain_back': 0   (uninjected: drain + leaked, 1)
+owned:     drain, leaked, final refills {'sandbox_exit': 1, ..., 'drain_back': 1}
+```

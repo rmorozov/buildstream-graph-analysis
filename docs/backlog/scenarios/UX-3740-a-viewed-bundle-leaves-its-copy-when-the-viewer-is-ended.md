@@ -1,8 +1,8 @@
 # UX-3740: `bga view` on a bundle leaves its unpacked copy behind when a signal ends it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3310`'s Outcome, recorded and not fixed; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R4 | **Topic:** store | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3310`'s Outcome, recorded and not fixed; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R4 | **Topic:** store | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** none — joined into UX-3774; the guard is that row's
 
 ## Motivation
 
@@ -34,3 +34,7 @@ A command ended by SIGTERM or SIGHUP removes what it unpacked and still dies of 
 ## Acceptance Test
 
 For each of the three signals, on a served view and on `compare --bundles`, the temporary directory is empty after the exit and the exit status is the signal's.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3774`](UX-3774-a-signal-leaves-a-directory-a-mount-or-a-process-behind.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

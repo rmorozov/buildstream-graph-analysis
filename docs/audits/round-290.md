@@ -40,8 +40,8 @@ What the lanes were held for, and what became of it:
 
 ## Breaker Lows
 
-- low · `bga/findings.py` · unrun-mode · `slot-memory` names `--bst-patch jobserver` for `bga capture run`, which refuses it where the command is a script · `bga capture run --bst-patch jobserver -- ./w.sh`
-- low · `tools/jobserver/client/token.c` · identity · on 32 bits with a 64-bit `time_t` the raw `waitid` fills the older `struct rusage`, so a size is read from another field; read, not run · `-D_TIME_BITS=64`
+- low · `bga/findings.py` · unrun-mode · message · `slot-memory` names `--bst-patch jobserver` for `bga capture run`, which refuses it where the command is a script · `bga capture run --bst-patch jobserver -- ./w.sh`
+- low · `tools/jobserver/client/token.c` · identity · wrong-figure · on 32 bits with a 64-bit `time_t` the raw `waitid` fills the older `struct rusage`, so a size is read from another field; read, not run · `-D_TIME_BITS=64`
 
 ## Agents
 

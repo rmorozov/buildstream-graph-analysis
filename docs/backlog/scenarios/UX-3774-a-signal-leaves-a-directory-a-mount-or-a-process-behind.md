@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Lows:** `capture` · mixed-files, `report` · mixed-files, `capture` · slow
+**Lows:** `capture` · mixed-files, `tracer` · mixed-files, `report` · mixed-files, `capture` · slow
 
 **Guard:** none — open, no guard named yet
 
@@ -10,7 +10,7 @@
 
 What a command makes before a signal comes is not always taken back: the unpacked copy of a bundle, a snapshot's directory, a FUSE mount in BuildStream's cache, a process of the `bst show` beside the build. On a build host that runs hundreds of captures these add up. `UX-3752` is about the files of one capture's folder and not about these.
 
-The lines that wait with it: `dev_lows.py --group capture mixed-files`, `dev_lows.py --group report mixed-files`, `dev_lows.py --group capture slow`.
+The lines that wait with it: `dev_lows.py --group capture mixed-files`, `dev_lows.py --group tracer mixed-files`, `dev_lows.py --group report mixed-files`, `dev_lows.py --group capture slow`.
 
 ## Joined
 

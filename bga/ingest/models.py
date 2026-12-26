@@ -167,6 +167,8 @@ class RunContext:
     # neither, which is every capture taken before this field existed,
     # and those compare exactly as they did.
     build_class: Optional[dict] = None
+    # `run-context/v9`'s `queue_seam.queue_wait_us`; `None` where the wait was not measured.
+    queue_wait_us: Optional[int] = None
     # UX-249: which build of `bga` wrote this run directory, and the
     # contract set it had. Same path and same rule as `host_manifest`
     # above, for the same reason - it is a fact about *which run this
@@ -630,6 +632,8 @@ class AnalysisResult:
     # run_dir}`, each key present only when the run directory recorded
     # it. Additive - nothing reads `run_id` differently because of it.
     run_instance: dict = field(default_factory=dict)
+    # `bga.build_rate`'s declared rate: the text report prices a day with it, and no document publishes it.
+    build_rate: Optional[dict] = None
     # UX-104: what this build's measured per-element memory peaks imply
     # for `--builders`, against the host's real RAM. Populated only when
     # a Plane 2 report is supplied and the capture recorded the host's

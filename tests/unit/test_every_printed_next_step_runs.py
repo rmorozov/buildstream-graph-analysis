@@ -68,7 +68,9 @@ def _runs(capsys, argv):
         return
     try:
         cli.create_parser().parse_args(argv[1:])
-    except SystemExit:
+    except SystemExit as stopped:
+        if stopped.code == 0:  # `--help`
+            return
         pytest.fail(f"the parser rejects `{shlex.join(argv)}`")
     code, _out, said = _say(capsys, argv[1:])
     assert code == 0, (argv, said[-800:])

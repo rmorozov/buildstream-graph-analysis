@@ -326,12 +326,12 @@ def add_reused_commands(run_context: dict, trace_events: list, log_path: Optiona
 _BUILD_TYPE_HELP = (
     "What kind of build this was - night, review, guard, or whatever else "
     "the pipeline declares. Free text; two runs declaring different types "
-    "are not one population (UX-898). Defaults to $BGA_BUILD_TYPE."
+    "are not one population. Defaults to $BGA_BUILD_TYPE."
 )
 _VARIANT_HELP = (
     "A named dimension of what this build did - arch=aarch64, "
     "sanitizer=address, coverage=on. Repeatable, because several are true "
-    "at once (UX-903). Defaults to $BGA_BUILD_VARIANT, which takes the "
+    "at once. Defaults to $BGA_BUILD_VARIANT, which takes the "
     "same pairs comma-separated."
 )
 

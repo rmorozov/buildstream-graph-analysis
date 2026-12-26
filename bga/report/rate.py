@@ -6,8 +6,8 @@ multiplication, which is why this is an item about honesty rather than
 about arithmetic.
 
 **No default rate.** A made-up rate presented as a figure is the
-anecdote this replaces, so with nothing supplied the report is
-unchanged and the block is absent rather than empty or zeroed.
+anecdote this replaces. With nothing supplied, a saving is priced in
+core-hours alone, and not at all where no CPU count was recorded.
 
 **Every converted figure names the rate that converted it**, inline. A
 converted figure travels alone - pasted into an issue, screenshotted
@@ -19,14 +19,15 @@ measurement, so writing it into `analyze/v5` would put an input inside a
 schema-described record of what was observed. The seconds are published;
 the multiplication is a rendering.
 
-**Supplied through the environment.** `bga analyze --help` is at the
-45-line cap `UX-158` measured, so a flag would have had to move that
-budget; `BGA_RATE` costs no help line and is set once in a CI config.
+**Supplied through the environment**, once in a CI config, and in no
+help: core-hours need no setting (`UX-3735`).
 """
 
 import os
 import re
 from typing import Optional
+
+from ..build_rate import agent_hours_per_day
 
 ENV_VAR = "BGA_RATE"
 
@@ -37,7 +38,14 @@ DENOMINATORS = ("machine-hour", "build-hour")
 
 _GRAMMAR = re.compile(r"^\s*(-?[0-9]+(?:\.[0-9]+)?)\s+([^/\s]+)\s*/\s*([a-z-]+)\s*$")
 
+#: What a build is taken to reserve; `decision.js` says it in the same words.
+_CPUS = {
+    "cpu_budget": "the {} CPUs declared for this build",
+    "host_cpu_count": "this host's {} logical CPUs, as if the build had them to itself",
+}
+
 _EXAMPLE = "90 USD/machine-hour"
+MAX_AMOUNT = 1e12
 
 
 def parse(text: str) -> dict:
@@ -63,6 +71,8 @@ def parse(text: str) -> dict:
         }
     if float(amount) <= 0:
         return {"error": f"{ENV_VAR}={text!r} is not a positive rate"}
+    if float(amount) > MAX_AMOUNT:
+        return {"error": f"{ENV_VAR} is over {MAX_AMOUNT:.0e} {unit} an hour, which is no rate"}
     return {"amount": float(amount), "unit": unit, "per": per, "text": f"{amount} {unit}/{per}"}
 
 
@@ -87,6 +97,42 @@ def phrase(duration_us: float, rate: dict) -> str:
     whole guard this item asks for.
     """
     return f"{_amount(convert(duration_us, rate))} {rate['unit']} at {rate['text']}"
+
+
+def cores_held(instance: Optional[dict]) -> Optional[dict]:
+    """The CPUs a build is priced at, `{count, source}`, as `analyzer` publishes them."""
+    return (instance or {}).get("priced_cpus")
+
+
+def core_hours(duration_us: float, cores: dict) -> str:
+    """The compute that much of the machine's time is, to three figures and four decimals; `decision.js` says it in the same words."""
+    value = duration_us / 3_600_000_000 * cores["count"]
+    if 0 < value < 0.00005:
+        return "under 0.0001 core-hours"
+    return f"{f'{value:,.0f}' if value >= 100 else f'{round(value, 4):.3g}'} core-hours"
+
+
+def priced(saving_us: float, supplied: Optional[dict], builds: Optional[dict], cores: Optional[dict]) -> str:
+    """One duration in the machine's core-hours, at the rate the reader supplied, and what a day of it is."""
+    said = [core_hours(saving_us, cores)] if cores else []
+    if supplied:
+        said.append(phrase(saving_us, supplied))
+    if builds:
+        day = f"{_amount(agent_hours_per_day(saving_us, builds['per_day']))} agent-hours"
+        if cores:
+            day = f"{core_hours(saving_us * builds['per_day'], cores)} ({day})"
+        said.append(f"{day} a day at {builds['per_day']:g} builds/day")
+    return "; ".join(said)
+
+
+def preambles(supplied: Optional[dict], builds: Optional[dict], cores: Optional[dict]) -> list[str]:
+    """Where each figure's factor comes from: measured, supplied or declared."""
+    said = [f"core-hours: an estimate, time x {_CPUS[cores['source']].format(cores['count'])}"] if cores else []
+    if supplied:
+        said.append(preamble(supplied))
+    if builds:
+        said.append(f"rate: {builds['per_day']:g} builds/day, {builds['source']} - never counted")
+    return said
 
 
 def preamble(rate: dict) -> str:

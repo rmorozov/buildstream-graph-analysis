@@ -2049,7 +2049,7 @@ def describe(result: dict, output: str) -> str:
                 result.get("omitted")
                 or "this snapshot kept no raw trace log. `bga snapshot` keeps "
                 "one by default; a capture taken with --no-keep-raw, or "
-                "before UX-188, has only the processed report."
+                "before bga kept it, has only the processed report."
             )
         )
     if result.get("format") == FORMAT_CHROME:
@@ -2089,7 +2089,7 @@ def describe(result: dict, output: str) -> str:
             lines.append(
                 f"  No host series: this snapshot has no "
                 f"{HOST_SAMPLES_NAME}. `bga snapshot` writes one; "
-                f"a capture taken before `UX-378` has none."
+                f"a capture taken before bga wrote it has none."
             )
         # `UX-430`: the track count is what the viewer spends, and the
         # byte budget cannot see it - measured on the seeded scale run,
@@ -2153,7 +2153,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "Plane 2's process lanes. `1` leaves the process lanes out - "
         "Perfetto draws a row per track and the process lanes are "
         "where the count grows, so this is what to reach for when a "
-        "big capture will not open (UX-430).",
+        "big capture will not open.",
     )
     parser.add_argument(
         "--only-element",
@@ -2174,7 +2174,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "legacy Chrome JSON - slices only, no flows and no counters, so "
         "the queries that read them return nothing - "
         "for `chrome://tracing` and for a pipeline "
-        "that already parses it (UX-298).",
+        "that already parses it.",
     )
     args = parser.parse_args(argv)
 

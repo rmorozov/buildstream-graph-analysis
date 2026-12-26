@@ -169,7 +169,7 @@ def test_a_new_one_is_there_only_when_it_is_whole(tmp_path):
         assert not run.exists() and run.parent.is_dir(), cell.said()
         cell.kill(signal.SIGINT)
         cell.wait()
-        assert list(run.parent.iterdir()) == [], cell.said()
+        assert not run.parent.exists(), "UX-3752: nor the directory made for it"
 
 
 def test_a_size_of_the_users_there_stays(tmp_path):
@@ -182,21 +182,26 @@ def test_a_size_of_the_users_there_stays(tmp_path):
         assert _held(run)[".size"] == "mine" and '"this"' in _held(run)["graph.json"], cell.said()
 
 
-def test_a_disk_that_fills_between_two_of_them_leaves_no_new_directory(tmp_path, monkeypatch):
-    into, moved = os.replace, []
+@pytest.mark.parametrize("there", (True, False), ids=("into one that is there", "as a new one"))
+def test_a_disk_that_fills_as_they_are_moved_leaves_none_of_them(tmp_path, monkeypatch, there):
+    into, moved, how = getattr(os, "replace" if there else "rename"), [], "replace" if there else "rename"
 
     def full(old, new):
         moved.append(new)
-        if len(moved) == 2:
+        if len(moved) == (2 if there else 1):
             raise OSError(errno.ENOSPC, "No space left on device")
         into(old, new)
 
-    monkeypatch.setattr(os, "replace", full)
-    with pytest.raises(OSError, match="No space"), tracer._whole_run_or_none(str(tmp_path / "run")) as new:
+    monkeypatch.setattr(os, how, full)
+    run = tmp_path / "made" / "run"
+    if there:
+        run.mkdir(parents=True)
+    with pytest.raises(OSError, match="No space"), tracer._whole_run_or_none(str(run)) as new:
         os.makedirs(new)
         for name in FILES:
             open(os.path.join(new, name), "w").close()
-    assert len(moved) == 2 and list(tmp_path.iterdir()) == []
+    assert len(moved) == (2 if there else 1)
+    assert list(run.iterdir()) == [] if there else not run.parent.exists()
 
 
 def test_what_cannot_be_tidied_up_costs_no_whole_run(tmp_path, monkeypatch):

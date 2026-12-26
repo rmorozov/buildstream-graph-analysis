@@ -12,11 +12,14 @@
 not in the log. That pull request does not touch the hook. On main `575cab9e8` here it failed 0 of 160 runs, five attempts in each: 40 alone, 120 ten
 at a time. The cause is not known. A lost open can make a dependency that was used read as never opened.
 
+**Second sighting**, 2026-12-25, main `aa8cbf58f`, bst-tests on 24.04, job 160230973669, the same test and case: 4 of 4,000 opens gone. Its commit does not touch the
+hook. Here 0 of 72 runs, 12 at a time.
+
 ## Decomposition
 
 surfaces: `tools/native_trace/hook.c` (the shared table of names a sandbox's processes write)
 inputs: two processes on one storage, relative and absolute names, a loaded 4-core runner
-gap: a rare loss, seen once, with no reading of where the row went
+gap: a rare loss, seen twice, with no reading of where the row went
 track: judgement — the cause first
 
 ## Required Fix

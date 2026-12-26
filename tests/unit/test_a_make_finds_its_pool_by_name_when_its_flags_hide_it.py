@@ -54,7 +54,7 @@ HIDDEN = {
     "a blank before =": (FLAT + '-j3 "MAKEFLAGS = $MAKEFLAGS"', "", 4),
     "a blank before =, below": ("make", SUB.format("-j3 'GNUMAKEFLAGS := $(MAKEFLAGS)'"), 4),
     "a blank before +=, below -j2": ("make -j2", SUB.format("-j8 'MAKEFLAGS += -k'"), 4),
-    "attack 1 inherited": ('make MAKEFLAGS="-k $MAKEFLAGS"', SUB.format("-j3"), 4),
+    "attack 1 inherited": ('make GNUMAKEFLAGS="-k $MAKEFLAGS"', SUB.format("-j3"), 4),
     "attack 1 GNU": (FLAT + '-j3 GNUMAKEFLAGS="$MAKEFLAGS -k"', "", 4),
     "attack 11": ("BST_TRACE_JOBSERVER_SUBPOOL=off " + FLAT + "-j3 MAKEFLAGS+=-k", "", 3),
     "attack 15": (FLAT + "-j3 MAKEFLAGS+=-k X=$(printf %0100000d 0) Y=$(printf %0100000d 0)", "", 4),

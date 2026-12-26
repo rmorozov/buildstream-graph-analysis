@@ -67,7 +67,7 @@ read only the elements with a task, then a CPU bound taken from rounded minutes;
 
 ## Breaker Lows
 
-- low · `tools/native_trace_to_chrome_trace.py` · ordering · `compute_clock_offset_us` takes a START line printed late as the anchor's start, so every Plane 2 slice of the timeline shifts by the lag · `a START read 1.46 s late: slices 1.46 s late`
+- low · `tools/native_trace_to_chrome_trace.py` · ordering · wrong-figure · `compute_clock_offset_us` takes a START line printed late as the anchor's start, so every Plane 2 slice of the timeline shifts by the lag · `a START read 1.46 s late: slices 1.46 s late`
 
 ## Agents
 

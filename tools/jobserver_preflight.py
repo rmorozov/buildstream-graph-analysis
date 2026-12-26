@@ -36,14 +36,14 @@ _OFF = "--jobserver-auth-override off:{el}"
 HAZARDS = {
     "jobserver-abs-make": (
         WARN,
-        "UX-3660",
+        "UX-3766",
         "a make by absolute path: one before 4.4 that is static, renamed or under an LD_PRELOAD reset still stops "
         "on `fifo:` (rc 2)",
         "--jobserver-auth-override fd:{el}",
     ),
-    "jobserver-makeflags-reset": (WARN, "UX-1844 UX-1710", "a MAKEFLAGS assignment", _OFF),
-    "jobserver-gnumakeflags": (WARN, "UX-1710 UX-1845", "a GNUMAKEFLAGS", _OFF),
-    "jobserver-makeflags-append": (WARN, "UX-1843", "a MAKEFLAGS append beside the auth", _OFF),
+    "jobserver-makeflags-reset": (WARN, "UX-1844", "a MAKEFLAGS assignment", _OFF),
+    "jobserver-gnumakeflags": (WARN, "UX-1848", "a GNUMAKEFLAGS", _OFF),
+    "jobserver-makeflags-append": (WARN, "UX-1848", "a MAKEFLAGS append beside the auth", _OFF),
 }
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")
 _ASSIGN = re.compile(r"^([A-Za-z_]\w*)(\+|:{1,3})?=")

@@ -29,6 +29,21 @@ which should fall. `--since` defaults to the newest
 `docs/audits/retro-*.md` date, so a week nobody ran it is not silently
 absorbed into the next window.
 
+## Read what waits
+
+```bash
+python3 tools/dev_lows.py
+python3 tools/dev_lows.py --group <part> <effect>
+```
+
+One screen: breakers' Low lines, open ledger lines and Low rows, grouped by
+part of the tool and effect on the user, largest first (`UX-3751`). Read this,
+not the round documents. A group seen twice, or whose findings share a cause,
+is proposed as one row that carries it (`**Lows:** `part` · effect` in its
+header): Medium at least, High where an ordinary build can meet it and it
+stops, hangs or gives a wrong answer. A line ends as fixed or as dropped with
+a reason (`--end KEY --as "..." --round N`), never by age.
+
 ## Price the guards
 
 ```bash

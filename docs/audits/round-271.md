@@ -46,9 +46,9 @@ behind a wrapper of any name.
 
 ## Breaker Lows
 
-- low · `tools/native_trace/hook.c` · capacity · one refusal is said on every block of a process tree that started with no table · `a shell started on a full tmpfs, freed, 20 subshells: cut 41`
-- low · `tools/native_trace/hook.c` · capacity · the smallest signal stack a step survives on is 7,456 bytes, 7,328 on main · `a handler that _exits on a 7,400-byte sigaltstack`
-- low · `tools/native_trace/hook.c` · unrun-mode · the first hooked process dies under an inherited filter that kills on `fallocate`; main dies on `ftruncate` · `static launcher, filter, exec cat: exit 159`
-- low · `tools/native_trace/hook.c` · capacity · each window takes 1 MiB more address space · `ulimit -v 5000: works on main, 6250 here`
-- low · `tools/native_trace/hook.c` · scale · every process writes every path where the file system has no `fallocate` · `ramfs, 200 cat: 400 path lines against 2`
-- low · `tools/sandbox_daemons.py` · ordering · a fuse that execs another name in the last gap has its children neither read nor said · `PR_SET_NAME between the last tick and close()`
+- low · `tools/native_trace/hook.c` · capacity · message · one refusal is said on every block of a process tree that started with no table · `a shell started on a full tmpfs, freed, 20 subshells: cut 41`
+- low · `tools/native_trace/hook.c` · capacity · stops · the smallest signal stack a step survives on is 7,456 bytes, 7,328 on main · `a handler that _exits on a 7,400-byte sigaltstack`
+- low · `tools/native_trace/hook.c` · unrun-mode · stops · the first hooked process dies under an inherited filter that kills on `fallocate`; main dies on `ftruncate` · `static launcher, filter, exec cat: exit 159`
+- low · `tools/native_trace/hook.c` · capacity · stops · each window takes 1 MiB more address space · `ulimit -v 5000: works on main, 6250 here`
+- low · `tools/native_trace/hook.c` · scale · slow · every process writes every path where the file system has no `fallocate` · `ramfs, 200 cat: 400 path lines against 2`
+- low · `tools/sandbox_daemons.py` · ordering · wrong-figure · a fuse that execs another name in the last gap has its children neither read nor said · `PR_SET_NAME between the last tick and close()`

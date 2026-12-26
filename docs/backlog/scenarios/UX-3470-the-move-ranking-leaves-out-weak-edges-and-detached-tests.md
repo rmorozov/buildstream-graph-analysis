@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1809`, `UX-1810`, `UX-1811`, `UX-1816` | **Found by:** the session closing `UX-1815`, 2026-12-24 | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
+**Lows:** `report` · message
+
 **Guard:** none — open; the Acceptance Test names the guard to write
 
 ## Motivation

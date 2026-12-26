@@ -38,11 +38,11 @@ memory alone and one a scan that a line's bound holds.
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · identity · under spine and hook, a static shell that runs over 1 s before it execs recc makes one recc read as two · `two.py, 2.5 s: invocations 2 for 1`
-- low · `tools/native_trace/recc_cost.py` · identity · a shell script named recc that runs another command before it runs the real recc loses that command's CPU from the classes · `wrap.py: family 17,000 us, classes 10,000`
-- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · removing the metrics file's directory, a hard link out of it and `test ! -e` on it fail under `redirect` alone, on main too · `bw.sh: rc 1, 0 with it off`
-- low · `tools/native_trace/recc_cost.py` · identity · a sandbox that writes another's nonce on its own row takes its counters, on main too · `forge.py: 6 hits for 3 reccs, reason set`
-- low · `tools/native_trace/recc_cost.py` · identity · a tag value that ends in a counter's `:v|c` just where its line was cut reads as that counter · `459 of 300,000 torn lines; recc.action_cache_hit,z=x:1|c counts a hit`
+- low · `tools/bst_native_build_tracer.py` · identity · wrong-figure · under spine and hook, a static shell that runs over 1 s before it execs recc makes one recc read as two · `two.py, 2.5 s: invocations 2 for 1`
+- low · `tools/native_trace/recc_cost.py` · identity · wrong-figure · a shell script named recc that runs another command before it runs the real recc loses that command's CPU from the classes · `wrap.py: family 17,000 us, classes 10,000`
+- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · stops · removing the metrics file's directory, a hard link out of it and `test ! -e` on it fail under `redirect` alone, on main too · `bw.sh: rc 1, 0 with it off`
+- low · `tools/native_trace/recc_cost.py` · identity · wrong-element · a sandbox that writes another's nonce on its own row takes its counters, on main too · `forge.py: 6 hits for 3 reccs, reason set`
+- low · `tools/native_trace/recc_cost.py` · identity · wrong-figure · a tag value that ends in a counter's `:v|c` just where its line was cut reads as that counter · `459 of 300,000 torn lines; recc.action_cache_hit,z=x:1|c counts a hit`
 
 ## Agents
 

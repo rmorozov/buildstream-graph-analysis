@@ -1,8 +1,8 @@
 # UX-3089: a filter that kills `close(-1)` ends the program under capture
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Codex on #502, 2026-12-24; Ruslan merged #502 as it was and asked for this row | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Codex on #502, 2026-12-24; Ruslan merged #502 as it was and asked for this row | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3769; the guard is that row's
 
 ## Motivation
 
@@ -38,3 +38,7 @@ A filter that refuses a call the hook cannot do without (`UX-3013`).
 
 The program above exits 0 under the hook, opens off and on, and the cells of `UX-3010` that trap `close` stay green. Asking `close(-1)`
 again without a condition reddens the first.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3769`](UX-3769-a-program-that-passes-alone-ends-or-hangs-under-the-hook.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

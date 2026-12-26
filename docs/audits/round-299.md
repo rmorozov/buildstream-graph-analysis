@@ -41,18 +41,18 @@ builds are the fake one's.
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · signal · a second SIGINT over 1 s after the first, while a refused extraction is cleared, keeps the cut files · `two SIGINTs 1.2 s apart at the extraction`
-- low · `tools/bst_native_build_tracer.py` · ordering · an OPENS block before its sandbox's first START or END goes to the earlier sandbox of its pid, uncounted · `a second sandbox whose first line is OPENS`
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL during a build leaves the last build's run files · `kill -9 <capture>`
-- low · `tools/bst_native_build_tracer.py` · signal · a SIGINT just as the extraction's directory is made or removed leaves a `.extracting-` directory · `SIGINT at mkdtemp's return`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a full disk at a rename, then a SIGINT while that is cleared, leaves some of the four files · `ENOSPC at the second rename, then SIGINT`
-- low · `tools/bst_native_build_tracer.py` · identity · an old run file's mode is not kept: 0600 comes back as the umask gives · `chmod 600 run/graph.json, then a capture`
-- low · `tools/bst_native_build_tracer.py` · ordering · two captures into one run directory mix their files (pre-existing), and one refused clears the other's · `two captures, one --run-dir`
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL between the renames into a new run directory leaves some of the four there; pre-existing, wider · `kill -9 at the second rename`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a refused extraction leaves the missing parents it made · `--run-dir a/b/run, no a`
-- low · `tools/process_tree.py` · ordering · the kill step looks again after any process of the machine died, so a busy host holds it up to its 5 s; pre-existing · `six loops of short-lived processes`
-- low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
-- low · `tools/bst_run_wrapped.py` · ordering · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
+- low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a second SIGINT over 1 s after the first, while a refused extraction is cleared, keeps the cut files · `two SIGINTs 1.2 s apart at the extraction`
+- low · `tools/bst_native_build_tracer.py` · ordering · wrong-element · an OPENS block before its sandbox's first START or END goes to the earlier sandbox of its pid, uncounted · `a second sandbox whose first line is OPENS`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · mixed-files · SIGKILL during a build leaves the last build's run files · `kill -9 <capture>`
+- low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a SIGINT just as the extraction's directory is made or removed leaves a `.extracting-` directory · `SIGINT at mkdtemp's return`
+- low · `tools/bst_native_build_tracer.py` · failed-write · mixed-files · a full disk at a rename, then a SIGINT while that is cleared, leaves some of the four files · `ENOSPC at the second rename, then SIGINT`
+- low · `tools/bst_native_build_tracer.py` · identity · mixed-files · an old run file's mode is not kept: 0600 comes back as the umask gives · `chmod 600 run/graph.json, then a capture`
+- low · `tools/bst_native_build_tracer.py` · ordering · mixed-files · two captures into one run directory mix their files (pre-existing), and one refused clears the other's · `two captures, one --run-dir`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · mixed-files · SIGKILL between the renames into a new run directory leaves some of the four there; pre-existing, wider · `kill -9 at the second rename`
+- low · `tools/bst_native_build_tracer.py` · failed-write · mixed-files · a refused extraction leaves the missing parents it made · `--run-dir a/b/run, no a`
+- low · `tools/process_tree.py` · ordering · slow · the kill step looks again after any process of the machine died, so a busy host holds it up to its 5 s; pre-existing · `six loops of short-lived processes`
+- low · `bga/disclosure.py` · unrun-mode · lost-data · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
+- low · `tools/bst_run_wrapped.py` · ordering · interrupt · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
 
 ## Agents
 

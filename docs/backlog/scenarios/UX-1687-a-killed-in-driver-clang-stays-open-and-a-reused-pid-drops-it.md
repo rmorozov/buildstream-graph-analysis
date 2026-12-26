@@ -1,8 +1,8 @@
 # UX-1687: a killed in-driver clang stays open, and a reused pid's -cc1 child drops it from the count
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 192 breaker / verifiers, 2026-12-04 | **Serves:** — | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 192 breaker / verifiers, 2026-12-04 | **Serves:** — | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3770; the guard is that row's
 
 ## Motivation
 
@@ -23,3 +23,13 @@ CPU attribution. The END record's emission.
 ## Acceptance Test
 
 A fixture with a killed in-driver clang and a later `-cc1` child under the same pid, in one sandbox: the process count includes the killed driver. A mutation that drops the open record on the child's match reddens the guard the implementer names here.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3770`](UX-3770-the-report-pairs-records-by-process-id-and-order-so-a-late-cut-or-reused-one-lands-in-the.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): SubtreeCost fed a killed driver (no END), a reused pid 50 driver and its -cc1 child: processes 1, not 2.
+
+```text
+killed driver (no END): 1  driver ended at 2.0: 2
+```

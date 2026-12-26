@@ -1,8 +1,8 @@
 # UX-1824: a three-signal storm cuts the teardown's entry swap with a second thread alive
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1700` | **Found by:** round 202's teardown track and its verifiers | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1700` | **Found by:** round 202's teardown track and its verifiers | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -28,3 +28,16 @@ SIGKILL.
 ## Acceptance Test
 
 The walk's three-signal storm in second-thread mode: 0 of N runs leave an open recorder. Mutation: drop the fix (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): checkpoint walk of _teardown_signals, SIGINT/TERM/HUP storms, second-thread mode, on main (no owner and under capture_owner). The walk cannot cut inside the one C call (UX-2287).
+
+```text
+bare 0 of 612 runs leave an open recorder installed
+owned 0 of 236 runs leave an open recorder installed
+```
+
+Control: same script on a git archive of 4bb8be2c9 (round 202): bare 24 of 532 runs leave one

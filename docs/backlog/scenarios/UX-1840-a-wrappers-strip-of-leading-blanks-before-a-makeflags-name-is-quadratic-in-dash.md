@@ -1,8 +1,8 @@
 # UX-1840: a wrapper's strip of leading blanks before a MAKEFLAGS name is quadratic in dash
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's breaker on UX-1710 (scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's breaker on UX-1710 (scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3765; the guard is that row's
 
 ## Motivation
 
@@ -32,3 +32,14 @@ The value's own words (already split by IFS, linear).
 
 `test_leading_blanks_are_read_in_linear_time` with a `"name"` case: `" " * n + "MAKEFLAGS=-j8"`, 100000 under 8x
 25000 CPU, width 8. Mutation: the current strip restored (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3765`](UX-3765-the-wrappers-read-text-in-shell-where-bytes-are-lost-and-time-grows-with-the-square.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): bga_make_scan, 25000 then 100000 blanks before / between / after the MAKEFLAGS name; width read 8. Sits only in the reader UX-2042 deletes.
+
+```text
+dash lead 0.252 -> 3.974 ; between 0.265 -> 3.965 ; before value 0.255 -> 3.982
+bash lead 0.798 -> 10.976
+```

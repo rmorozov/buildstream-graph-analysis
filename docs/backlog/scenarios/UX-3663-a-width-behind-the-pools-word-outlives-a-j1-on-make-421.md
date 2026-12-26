@@ -1,10 +1,8 @@
 # UX-3663: on make 4.2.1 a width behind the pool's word outlives `make MAKEFLAGS=-j1`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25; its class first in round 302 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25; its class first in round 302 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/jobserver/client/wrappers/_common.sh` · unrun-mode
-
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1848; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +29,7 @@ A make with no wrapper in front of it.
 ## Acceptance Test
 
 The command above on 4.2.1: peak 1. The probe with an empty PATH but for ninja: the same candidates.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1848`](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

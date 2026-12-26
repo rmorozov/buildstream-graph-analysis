@@ -1,10 +1,8 @@
 # UX-3665: a wrapper takes another program's name or descriptor for the pool's
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25; its class first in round 258 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25; its class first in round 258 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/jobserver/client/wrappers/_common.sh` · identity
-
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1844; the guard is that row's
 
 ## Motivation
 
@@ -30,3 +28,7 @@ A program that means to write into the pool.
 ## Acceptance Test
 
 The command above: the FIFO's bytes stay, and the make runs at a width of its own.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

@@ -1,8 +1,8 @@
 # UX-1714: bga_json is quadratic in the count of tabs, newlines and five other controls
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 198's breaker and blind verifier on UX-1630 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 198's breaker and blind verifier on UX-1630 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3765; the guard is that row's
 
 ## Motivation
 
@@ -36,8 +36,6 @@ track: judgement — map the seven to a byte an IFS split reads exactly, in boun
 `"abcdefghi\t"` and `"abcdefghi\001"` repeated to 10000 and 40000 characters, dash and bash: under 8x the CPU.
 Mutation: the one-at-a-time loop restored (red).
 
-## Outcome
-
 ## Note (round 203, 2026-12-06) - reopened
 
 Closed on PR #392 by the wrapper rewrite and reopened with it: the steward's breaker pass 4 on `03327d6b` found two
@@ -45,3 +43,14 @@ High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; 
 first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
 This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1714-bga-json-is-quadratic-in-the-count-of-tabs-newlines-and-five-other-controls.md`. The classifier half stayed
 (`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3765`](UX-3765-the-wrappers-read-text-in-shell-where-bytes-are-lost-and-time-grows-with-the-square.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): bga_json on "abcdefghi<TAB>" repeated, child CPU s; 4x length costs over 8x.
+
+```text
+dash tab 10k/40k [0.024, 0.259] x10.7 ; 40k/160k [0.265, 3.987] x15
+bash tab 10k/40k [0.058, 0.618] x10.6
+```

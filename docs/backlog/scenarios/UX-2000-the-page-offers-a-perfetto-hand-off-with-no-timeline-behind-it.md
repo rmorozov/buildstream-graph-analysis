@@ -1,8 +1,8 @@
 # UX-2000: the page offers a Perfetto hand-off with no timeline behind it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 8 (2026-12-07) | **Serves:** R6 | **Topic:** viewer | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 8 (2026-12-07) | **Serves:** R6 | **Topic:** viewer | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Decomposition
 
@@ -27,3 +27,16 @@ Building a timeline from Plane 1 alone.
 
 The export above carries no enabled Perfetto control that does nothing; one with a trace keeps them. A mutation that
 always renders them reddens it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): Exported same_build_twice_incremental and probed it in headless Chrome: the actions block is hidden, no visible Perfetto control (app.js:988 gates on has_timeline).
+
+```text
+has_timeline: false
+PROBE {"disabled":false,"visible":false,"actionsHidden":true,"otherVisible":[]}
+```
+
+Control: none - the export at the row's filing commit 284266505 reads the same (hidden); the row's census counted hidden DOM nodes

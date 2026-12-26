@@ -58,9 +58,9 @@ measured, the owner chose on 2026-12-24 to leave the case as it is, and the wait
 
 ## Breaker Lows
 
-- low · `tools/bst_run_wrapped.py` · ordering · a `bst` by its path that sets its handler between the stop's look and the group's signal gets two SIGINTs, forced by a 0.6 s pause only; a direct one on main reads the same · `b4.py TREE race`
-- low · `tools/bst_run_wrapped.py` · failed-write · with stderr full and unread one SIGTERM ends the build in 2 s and the capture is still there at 70 s, on main too · `ERR=block SIG=15 cells.py TREE bg_wait`
-- low · `tools/bst_run_wrapped.py` · signal · `timeout --foreground bst` and `exec timeout bst` pass a Ctrl-C on beside ours, so that `bst` sees two, on main too · `cells.py TREE exec_timeout_shw`
+- low · `tools/bst_run_wrapped.py` · ordering · interrupt · a `bst` by its path that sets its handler between the stop's look and the group's signal gets two SIGINTs, forced by a 0.6 s pause only; a direct one on main reads the same · `b4.py TREE race`
+- low · `tools/bst_run_wrapped.py` · failed-write · hangs · with stderr full and unread one SIGTERM ends the build in 2 s and the capture is still there at 70 s, on main too · `ERR=block SIG=15 cells.py TREE bg_wait`
+- low · `tools/bst_run_wrapped.py` · signal · interrupt · `timeout --foreground bst` and `exec timeout bst` pass a Ctrl-C on beside ours, so that `bst` sees two, on main too · `cells.py TREE exec_timeout_shw`
 
 ## Agents
 

@@ -1,8 +1,8 @@
 # UX-2908: a uniform slowdown makes `compare` name a blast step on noise
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2905 | **Found by:** round 265's verifier, 2026-12-23 | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2905 | **Found by:** round 265's verifier, 2026-12-23 | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3777; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +31,7 @@ The verdict's own thresholds, and the noise band's width.
 
 On the uniform x1.3 pair, the Next block names no `bga blast` for `lib-f.bst`; on the pair with a 4 s grower, it still
 names `bga blast` for that element. A guard reddens when the noise-band check is removed.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3777`](UX-3777-a-comparison-tells-noise-a-cache-hit-or-an-unmeasured-part-as-a-result.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

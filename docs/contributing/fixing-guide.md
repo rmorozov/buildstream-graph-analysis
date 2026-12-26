@@ -234,7 +234,7 @@ bga/schema_hints.py    the `bga:*` view-hint vocabulary and its checker; re-expo
 bga/contracts.py       the derived inventory of every contract, printable or not (UX-248)
 bga/producer.py        which build wrote an artifact, and the contract set it had (UX-249)
 bga/fingerprint.py     what one analysis was computed from; compare reuses it on equal
-bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py the section names they share · rate.py converts build seconds into the reader's unit (UX-596)
+bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py the section names they share · rate.py converts build seconds into the reader's unit (UX-596) · ready_work.py whether more builders would take the ready work (UX-3725)
 --format               text, json, json-brief, csv, ci-comment - what a run can be asked for
 ```
 
@@ -525,6 +525,8 @@ tools/dev_impact.py          what a change reaches - contracts, findings, guides
 tools/dev_close_task.py, dev_shape_budget.py  closing a row and its shape budget (UX-336, UX-690) · _close_task_checks.py  its newer `--check` properties
 tools/dev_bookkeeping.py     a bookkeeping finding's ledger: --add,
                              --sweep, --mark - one line each (UX-998)
+tools/dev_lows.py            what waits, grouped by part and effect: breakers' Lows, ledger, ideas;
+                             --group, --end KEY (UX-3751)
 tools/dev_area_pages.py      an area page's Guard column and covered N/M count, printed
                              by `--areas` or written by `--out DIR --link-base URL` for
                              CI to publish (UX-1000)
@@ -757,6 +759,7 @@ docs/design/early-cutoff.md  what stops a rebuild whose inputs came out identica
 docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
 docs/backlog/parked.md             ideas judged and not filed, each with when to look again
+docs/backlog/low-ends/             how a breaker's Low line ended, a file for each round that ended any
 docs/backlog/scenarios/closed/     every closed row, verbatim: chunks, then a file each; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only
 CLAUDE.md                  the day-one page, loaded every session; this guide is the rule

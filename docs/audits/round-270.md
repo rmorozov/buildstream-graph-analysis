@@ -43,7 +43,7 @@ and real makes over sleeps: no BuildStream ran.
 
 ## Breaker Lows
 
-- low · `tools/jobserver/controller.py` · ordering · with memory binding and bst's loop busy 100 ms at a time a token left for a build is withdrawn, 0 to 2 in 45 s · `CTRL=bind LAG=100 live_mix.py`
-- low · `tools/jobserver/bst_scheduler.py` · ordering · after `terminate` with a build still running the byte stays up until a token rests or that build ends · `byte_walk.py`
-- low · `tools/jobserver/client/token.c` · scale · a relay that waits spends 60 ms of CPU in 8 s, not 30 · `idle_cost.py`
-- low · `tools/jobserver/client/token.c` · ordering · beside a byte left up and tokens that never rest, a relay competes every 12 to 14 s, not 11, when its make returns a copy in between · `realshort.py`
+- low · `tools/jobserver/controller.py` · ordering · slow · with memory binding and bst's loop busy 100 ms at a time a token left for a build is withdrawn, 0 to 2 in 45 s · `CTRL=bind LAG=100 live_mix.py`
+- low · `tools/jobserver/bst_scheduler.py` · ordering · slow · after `terminate` with a build still running the byte stays up until a token rests or that build ends · `byte_walk.py`
+- low · `tools/jobserver/client/token.c` · scale · slow · a relay that waits spends 60 ms of CPU in 8 s, not 30 · `idle_cost.py`
+- low · `tools/jobserver/client/token.c` · ordering · slow · beside a byte left up and tokens that never rest, a relay competes every 12 to 14 s, not 11, when its make returns a copy in between · `realshort.py`

@@ -1,8 +1,8 @@
 # UX-3186: `recc-compiled-elsewhere` has no words for two of the reasons a recc block can carry
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 64, 2026-12-24 | **Serves:** R2, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 64, 2026-12-24 | **Serves:** R2, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3776; the guard is that row's
 
 ## Motivation
 
@@ -33,3 +33,7 @@ New reasons.
 ## Acceptance Test
 
 A guard reads every reason `recc_cost.py` can write and finds a text for it; it reddens when a key is dropped.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3776`](UX-3776-a-command-does-not-say-what-the-run-beside-it-holds-or-answers-a-mistake-with-silence.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

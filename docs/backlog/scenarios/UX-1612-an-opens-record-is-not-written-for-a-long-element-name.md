@@ -1,8 +1,8 @@
 # UX-1612: an OPENS record is not written for a long element name
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 breaker on da2526ea2, 2026-12-04 (F4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1564` | **Found by:** the round 188 breaker on da2526ea2, 2026-12-04 (F4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -33,4 +33,15 @@ The START and END head (`UX-1564`).
 Elements of 180, 250 and 9000 characters each write one OPENS record with its paths. Mutation: the
 `n >= sizeof(header)` skip restored (red).
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): `cat r1` under the page hook, element of 20..9000 and 70000 chars: one OPENS with its path every time.
+
+```text
+9000 START 1 END 1 OPENS 1 hdrlen [9121] path 1
+70000 START 1 END 1 OPENS 1 hdrlen [70121] path 1
+```
+
+Control: hook built at da2526ea2: element of 180 and 9000 chars gives OPENS=0 (100 gives 1).

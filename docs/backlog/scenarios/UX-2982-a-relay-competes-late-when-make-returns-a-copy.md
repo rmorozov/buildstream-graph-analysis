@@ -1,10 +1,8 @@
 # UX-2982: a relay competes late when make returns a copy in between
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 270's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 270's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/jobserver/client/token.c` · ordering
-
-**Guard:** none yet - `tests/unit/test_a_waiting_build_gets_the_relays_offers.py` is where it goes
+**Guard:** none — joined into UX-3761; the guard is that row's
 
 ## Motivation
 
@@ -29,3 +27,7 @@ The 10 s bound itself (`UX-2760`).
 ## Acceptance Test
 
 A relay beside a stale byte whose make returns one copy at 5 s: it competes within 11 s of its first refusal, or the Decision's bound (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3761`](UX-3761-a-token-waits-for-nobody-or-a-tick-grows-with-the-build-and-the-pool-runs-below-its-size.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

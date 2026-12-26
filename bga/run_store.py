@@ -19,11 +19,14 @@ everywhere it worked before, and a directory that happens to be a run
 directory is still one.
 """
 
+import contextlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -145,6 +148,9 @@ def ensure_store_ignored(project: str) -> None:
     _write_gitignore(project)
 
 
+LOADING, LOADING_S = ".loading-", 3600  # no bundle takes an hour to unpack
+
+
 def list_snapshots(project: str) -> list[str]:
     """Every snapshot directory, oldest first.
 
@@ -155,8 +161,18 @@ def list_snapshots(project: str) -> list[str]:
     root = runs_dir(project)
     if not os.path.isdir(root):
         return []
-    names = [name for name in sorted(os.listdir(root)) if not name.startswith(".")]  # `.loading-`: a bundle's, half in
+    names = [name for name in sorted(os.listdir(root)) if not name.startswith(LOADING)]
     return [os.path.join(root, name) for name in names if os.path.isdir(os.path.join(root, name))]
+
+
+def sweep_loads(project: str) -> None:
+    """Remove what a bundle's load left when it was killed."""
+    root = runs_dir(project)
+    for name in os.listdir(root) if os.path.isdir(root) else ():
+        path = os.path.join(root, name)
+        with contextlib.suppress(OSError):  # another load's end
+            if name.startswith(LOADING) and time.time() - os.stat(path).st_mtime > LOADING_S:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def has_run(snapshot: str) -> bool:

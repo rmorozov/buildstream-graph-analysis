@@ -497,8 +497,7 @@ class _Stop:
             self.halting = halting
             if self.sent_at == float("inf"):  # just before the signal
                 self.there = self.unshimmed(rows, found)
-            judged = self.sig == signal.SIGINT and self.unattended()
-            for member in (self.unshimmed(rows, found) & self.there) - self.cut if judged else ():
+            for member in (self.unshimmed(rows, found) & self.there) - self.cut if self.sig == signal.SIGINT else ():
                 heard = self.sent_at + (1 + (member in self.apart)) * HEARD_S  # `not_yet` tells it that late
                 asked = "--no-interactive" not in self.words(member[0])  # it failed there, and waits for its jobs
                 if asked and time.monotonic() >= heard and stop_looks.lost_its_terminal(member[0]):
@@ -543,8 +542,9 @@ class _Stop:
         return self.hung
 
     def unattended(self) -> bool:
-        """Whether a signal came that is no Ctrl-C: nobody is there to answer a question then."""
-        return any(sig != signal.SIGINT for sig in self.owner.seen)
+        """Whether nobody is there to answer a question: a signal came that is no Ctrl-C, or a terminal of ours is gone, which
+        a capture around this one passes on as a SIGINT."""
+        return any(sig != signal.SIGINT for sig in self.owner.seen) or bool(stop_looks.gone_terminals())
 
     def unanswerable(self) -> bool:
         """A `bst` on a terminal of ours answers SIGINT with a question, its jobs stopped: only a Ctrl-C has someone there

@@ -1127,11 +1127,10 @@ def load(bundle: str, project: str) -> tuple[str, dict]:
         infos = _members_of(bundle, archive, manifest)
         _refuse_a_different_capture(project, stamp, target, archive, infos)
         os.makedirs(run_store.runs_dir(project), exist_ok=True)
+        run_store.sweep_loads(project)
         run_store.ensure_store_ignored(project)
-        if os.path.exists(target):
-            _write_members(archive, infos, target)
-        else:  # whole or not at all: a part would refuse the next load as another capture
-            with scratch_dirs.directory(".loading-", os.path.dirname(target)) as held:
+        if not os.path.exists(target):  # whole or not at all: a part would refuse the next load as another capture
+            with scratch_dirs.directory(run_store.LOADING, os.path.dirname(target)) as held:
                 _write_members(archive, infos, os.path.join(held, stamp))
                 try:
                     os.rename(os.path.join(held, stamp), target)

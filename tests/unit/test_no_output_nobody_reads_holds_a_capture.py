@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from bga import refusal
-from tests.capture_cells import Cell
+from tests.capture_cells import Cell, until
 from tools import bst_native_build_tracer as tracer
 from tools import capture_owner, stdio_sink
 
@@ -64,6 +64,19 @@ def test_two_series_wait_together(fifo):
     one, two, start = _Series(fifo), _Series(fifo), time.monotonic()
     two.waits = one.waits
     assert not one.claim() and not two.claim() and time.monotonic() - start < 0.7
+
+
+def test_the_second_has_all_of_its_wait_when_the_first_found_its_reader(fifo):
+    one, two = _Series(fifo), _Series(str(fifo) + "2")
+    os.mkfifo(two.path)
+    two.waits = one.waits
+    ends = []
+    for after, path in ((0.3, one.path), (0.6, two.path)):
+        threading.Timer(after, lambda path=path: ends.append(_read(path))).start()
+    assert one.claim() and two.claim()
+    until(lambda: len(ends) == 2)
+    for end in ends:
+        os.close(end)
 
 
 def test_the_two_series_of_a_capture_share_their_wait(tmp_path):

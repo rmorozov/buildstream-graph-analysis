@@ -247,3 +247,21 @@ def test_a_look_that_fails_does_not_keep_the_signal(tmp_path):
         cell.built()
         cell.kill(INT)
         assert cell.wait() == 128 + INT and cell.ended() == "stopped" and "Too many" not in cell.said()
+
+
+@pytest.mark.parametrize("run", [BST.replace("../bin/", "../../bin/"), "./inner.sh"], ids=["its bst", "its script's"])
+def test_a_capture_inside_one_sees_that_the_terminal_is_gone(tmp_path, run):
+    """It is told with a SIGINT, as by a Ctrl-C."""
+    with Cell(tmp_path, mode="slow", wrapper="", BGA_INTERRUPT_GRACE_SECONDS="12") as cell:
+        inner = f"{sys.executable} {cell.where / 'driver.py'} run {cell.project} {cell.where / 'inner.json'} -- "
+        (cell.project / "wrapper.sh").write_text(
+            f"#!/bin/bash\n{inner}{run.replace('../../bin', str(cell.where / 'bin'))}\n"
+        )
+        (cell.project / "inner.sh").write_text(f"#!/bin/bash\n{cell.where / 'bin' / 'bst'} build core.bst\n")
+        (cell.project / "inner.sh").chmod(0o755)
+        master = cell.on_terminal()
+        cell.built()
+        began = time.monotonic()
+        os.close(master)
+        assert cell.wait() == 128 + HUP and time.monotonic() - began < 9
+        assert cell.ended() == "stopped" and cell.left() == {}

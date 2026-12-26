@@ -60,6 +60,12 @@ On the code, the same day, no High:
 - **Low, measured.** A second Ctrl-C during the removal at the exit left files, on main too. It waits now.
 - **Low, accepted.** A SIGTERM waits for a long call in C, 1.1 s in the parse of 4,000,000 objects, since a handler of Python's runs between two of its own steps.
 
+The breaker's on the fixes, the same day, no High:
+
+- **Medium, measured, on main too.** A second load of a bundle that is there wrote each file again: a Ctrl-C while it did left `plane2.log.gz` at 0 of 157,286,400 bytes, and the next load refused the capture as another one. It writes nothing now.
+- **Low, measured.** A second Ctrl-C taken by a thread of `bga view`'s server still cut the removal. The signals are ignored in the whole process while it runs.
+- **Low, measured.** A load ended by `kill -9` left a `.loading-` directory that nothing listed or removed. The next load and a prune remove one that is an hour old.
+
 ## Required Fix
 
 What a command creates is named at once in one place, and the owner of its signals takes it back at any end that it lives to see.
@@ -86,7 +92,7 @@ SIGHUP       the unpacked copy         nothing left, status -1
 `bga view` under SIGTERM at a random moment while a thread renders: 146 runs, nothing left. A Ctrl-C before the capture proper left a snapshot's directory at each of two places, none now. The sweep of a
 `bst show` whose member does not die ends at 2 s and not after 100 looks at `/proc`; the kill step beside other work that dies in every look, 5 s then, ends in 2 s.
 
-18 mutations, each red over a green baseline, one of them by a time limit.
+25 mutations, each red over a green baseline, one of them by a time limit.
 
 Lows: seven end with this row. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
 hard link or network namespace gives, a read-only directory, a mode set by hand on a run file, a TERM in the copy of a script's books, and `plane2-resource.json`, whose one name for each directory is the layout's.

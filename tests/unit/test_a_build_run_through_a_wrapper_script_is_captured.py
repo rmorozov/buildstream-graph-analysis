@@ -672,6 +672,7 @@ def test_who_a_stop_looks_after_by_its_path(monkeypatch, sig, group, hears, step
         monkeypatch.setattr(process_tree, "disposes", lambda _pid, _sig, how: how == ("SigCgt" if hears else "SigIgn"))
         monkeypatch.setattr(process_tree, "words", lambda _pid: [b"python3", b"-sP", b"/x/bst", *step.encode().split()])
         monkeypatch.setattr(stdio_sink, "is_terminal", lambda fd: bool(terminal) and fd == 2)
+        monkeypatch.setattr(os, "isatty", lambda _fd: True)  # and it is not gone
         owner = capture_owner.Owner()
         owner.seen.append(came)
         stop = bst_run_wrapped._Stop(proc, print, owner, list)

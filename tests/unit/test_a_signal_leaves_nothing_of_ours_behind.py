@@ -80,6 +80,13 @@ os.unlink = unlink
 """
 
 
+#: The same while another thread, as a server's for each open connection, takes the signal.
+AND_A_THREAD = """
+import threading
+threading.Thread(target=lambda: threading.Event().wait(), daemon=True).start()
+"""
+
+
 def _env(tmp_path):
     return {**os.environ, "TMPDIR": str(tmp_path), "HOME": str(tmp_path), "PYTHONPATH": str(REPO)}
 
@@ -105,9 +112,10 @@ def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, c
 
 
 @pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
+@pytest.mark.parametrize("threads", ["", AND_A_THREAD], ids=["one thread", "two"])
 @pytest.mark.parametrize("ends", ["by a signal", "by itself"])
-def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig, ends):
-    MANY = MANY_FILES + ("os.kill(os.getpid(), signal.SIGTERM)" if ends == "by a signal" else "")
+def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig, ends, threads):
+    MANY = threads + MANY_FILES + ("os.kill(os.getpid(), signal.SIGTERM)" if ends == "by a signal" else "")
     done = subprocess.run(
         [sys.executable, "-c", MANY, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
     )
@@ -206,6 +214,29 @@ def test_two_loads_at_once_and_a_store_on_another_disk(tmp_path, packed, monkeyp
     monkeypatch.setattr(bundle, "_write_members", other_first)
     target, _manifest = bundle.load(packed, str(tmp_path))
     assert run_store.list_runs(str(tmp_path)) == [target] and len(os.listdir(tmp_path / "disk")) == 1
+
+
+def test_a_bundle_that_is_there_is_not_written_again(tmp_path, packed, monkeypatch):
+    """A signal while it was left files of 0 bytes, and the next load refused them as another capture's."""
+    (tmp_path / "project.conf").write_text("name: p\n")
+    target, _manifest = bundle.load(packed, str(tmp_path))
+    monkeypatch.setattr(bundle, "_write_members", None)
+    assert bundle.load(packed, str(tmp_path))[0] == target
+
+
+@pytest.mark.parametrize("sweeps", ["a load", "a prune", "a dry run"])
+def test_what_a_killed_load_left_goes_with_the_next(tmp_path, packed, sweeps):
+    (tmp_path / "project.conf").write_text("name: p\n")
+    runs = Path(run_store.runs_dir(str(tmp_path)))
+    for name in ("old", "new"):
+        (runs / f"{run_store.LOADING}{name}" / "part").mkdir(parents=True)
+    os.utime(runs / f"{run_store.LOADING}old", (1, 1))
+    if sweeps == "a load":
+        bundle.load(packed, str(tmp_path))
+    else:
+        bga_snapshot._prune(str(tmp_path), 5, None, sweeps == "a dry run")
+    left = {path.name[len(run_store.LOADING) :] for path in runs.glob(f"{run_store.LOADING}*")}
+    assert left == ({"new", "old"} if sweeps == "a dry run" else {"new"})
 
 
 def test_a_store_that_refuses_the_rename_says_so(tmp_path, packed, monkeypatch):

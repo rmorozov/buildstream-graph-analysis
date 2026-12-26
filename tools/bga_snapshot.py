@@ -2344,6 +2344,8 @@ def _prune(
     2 GB makes `--keep 5` mean something different every month, and
     `--max-store 20G` means the same thing forever.
     """
+    if not dry_run:
+        run_store.sweep_loads(project)
     snapshots = run_store.list_snapshots(project)
     if not snapshots:
         print(f"No snapshots in {project}.")

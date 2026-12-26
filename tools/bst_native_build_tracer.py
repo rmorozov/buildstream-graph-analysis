@@ -1699,7 +1699,9 @@ class _Samples:
         until, owner = self.waits[0] + stdio_sink.STALL_S, capture_owner.current()
         while True:
             try:
-                return os.open(self.path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+                fd = os.open(self.path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+                self.waits.clear()  # the next series has a reader too, it seems, and all of the time
+                return fd
             except OSError as error:
                 if error.errno != errno.ENXIO or not stat.S_ISFIFO(os.stat(self.path).st_mode):
                     raise

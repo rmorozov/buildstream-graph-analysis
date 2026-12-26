@@ -49,6 +49,10 @@ The verifier's, the same day:
 
 - **Medium, measured.** A refusal into a connection that its reader had reset ended in a traceback, for the write goes past the stream that kept such an error. It says that standard output refused a write, as on main.
 
+The breaker's on the fixes, the same day, no High:
+
+- **Low, measured.** A second series whose reader came 2 s after the first one's wait began was refused. Once the first has its reader the second has a wait of its own.
+
 ## Required Fix
 
 One bounded write for every output that a user may name, and a Ctrl-C ends it.
@@ -74,7 +78,7 @@ a reader that lags, 65 kB at 80 kB/s     -                                 every
 a refusal in UTF-16, one page free       waits over 8 s                    ends at once, nothing torn
 ```
 
-12 mutations, each red over a green baseline, three of them by a time limit. The breaker's reader that sleeps 3 s and then takes a line each 0.3 s got every row.
+13 mutations, each red over a green baseline, three of them by a time limit. The breaker's reader that sleeps 3 s and then takes a line each 0.3 s got every row.
 
 Lows: a wrapper whose stderr stalls ends in 9.4 s, 125.7 s in round 241; the four others end with this row.
 

@@ -33,7 +33,7 @@ track: judgement: one cause, so one design first; a case that turns out to have 
 forked and have run no program since (`PF_FORKNOEXEC` in their flags), and have no child; those forked before that scan ended or while the signal was sent, if that took under 0.1 ms, are found just after it. One of
 these that runs another program within 0.1 s did not hear: SIGINT once more, to it alone; a `bst build` among them gets SIGTERM, since it has begun nothing.
 (b) *The terminal is gone* (`UX-3520`): `bst` raises EIO at its own question, leaves its loop and waits for its jobs to end by themselves. It asks only where its stdout and stderr are both terminals and it was not told
-`--no-interactive`. Where a signal that is no Ctrl-C came, both are on one that says EIO, and it still runs 1 s after its SIGINT, it gets one SIGTERM.
+`--no-interactive`. Where both are on one that says EIO, and it still runs 1 s after its SIGINT, it gets one SIGTERM.
 (c) *`bst` hangs* (`UX-2430`): after its SIGINT, a `bst` that is stuck is said to be, and the SIGTERM comes then. Stuck is `QUIET_S` = 20 s of looks, one a second, at its whole tree: the same processes each time, none in
 state R, D or T, not a byte read or written (`/proc/PID/io`), under 5 ticks of CPU in all. A look that finds any of it begins the 20 s again; a clock that ran while nothing looked counts for one look. The process
 that started the `bst build` judges it: a shim its own, a capture inside this one its own, and this one what a script runs by its path; never where `bst` can ask: both streams terminals, and only Ctrl-C came.
@@ -71,6 +71,10 @@ The verifier's, the same day:
   link: a push at 1 kB/s and one at 200 B/s ended in 20.0 s with the summary, neither called stuck. A `bst` that waited longer than 20 s for a socket alone would be.
 - **Low.** No free descriptor for (a)'s list kept the SIGINT back. It goes to the group without the list now.
 
+The breaker's on the fixes, the same day, no High:
+
+- **Low, measured, on main too.** A capture inside a capture waited out its grace when the terminal closed, for it is told with a SIGINT, as by a Ctrl-C. A terminal of its own that is gone says as much as a SIGHUP does now.
+
 ## Required Fix
 
 After one Ctrl-C or a closed terminal the build ends within seconds of BuildStream's own stop, told once. Where BuildStream itself hangs, the capture says so and does not wait out the grace.
@@ -100,7 +104,7 @@ a `bst` that hung as it was stopped, grace 300 s     the whole grace          21
 
 The first row's loads differ: main's prototype slept between stops, so its rate is higher. Under `bash` 0 of 239 were lost, and none is looked for.
 
-`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 27 mutations, each red over a green baseline, two of them by a time limit.
+`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 28 mutations, each red over a green baseline, two of them by a time limit.
 
 Lows of `capture` · interrupt: a TERM just after `bst` started with SIGINT ignored ends it in 1.7 s to 2.0 s now; `timeout --foreground` gives its program two SIGINTs without `bga` too (2, 1 without `timeout`);
 of the five others three were forced by a pause or a `kill -STOP` at one instant, one by a second Ctrl-C in the same tenth of a second and one by a wrapper named `bst` under `timeout`; they are dropped.

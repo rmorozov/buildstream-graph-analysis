@@ -97,9 +97,14 @@ def _outputs(pid: int) -> list:
     return found
 
 
+def gone_terminals() -> set:
+    """The device of each terminal this process has that is gone: nobody answers on it."""
+    return {os.fstat(fd).st_rdev for fd in range(3) if stdio_sink.is_terminal(fd) and not os.isatty(fd)}
+
+
 def lost_its_terminal(pid: int) -> bool:
     """`UX-3520`: whether both outputs of `pid` are on a terminal of ours that is gone."""
-    gone = {os.fstat(fd).st_rdev for fd in range(3) if stdio_sink.is_terminal(fd) and not os.isatty(fd)}
+    gone = gone_terminals()
     return bool(gone) and len(found := _outputs(pid)) == 2 and gone.issuperset(found)
 
 

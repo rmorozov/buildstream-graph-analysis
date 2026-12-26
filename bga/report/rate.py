@@ -101,9 +101,9 @@ def cores_held(instance: Optional[dict]) -> Optional[int]:
 
 
 def core_hours(duration_us: float, cores: int) -> str:
-    """The compute that much of the machine's time is, to three figures; `decision.js` says it in the same words."""
+    """The compute that much of the machine's time is, to three figures and four decimals; `decision.js` says it in the same words."""
     value = duration_us / 3_600_000_000 * cores
-    return f"{f'{value:,.0f}' if value >= 100 else f'{value:.3g}'} core-hours"
+    return f"{f'{value:,.0f}' if value >= 100 else f'{round(value, 4):.3g}'} core-hours"
 
 
 def priced(saving_us: float, supplied: Optional[dict], builds: Optional[dict], cores: Optional[int]) -> str:

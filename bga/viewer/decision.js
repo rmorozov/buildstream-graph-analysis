@@ -761,15 +761,21 @@ export function renderDecision(payload, investigate = null, copy = null,
     const common = [...namedBy.values()].filter((entry) => entry.ranks.length > 1);
     const list = document.createElement("ol");
     list.className = "actions";
+    const cores = payload.run_instance?.host_manifest?.cpu_count;
     for (const [index, action] of actions.entries()) {
       // UX-227: the row names the element; the fold under it answers
       // *why this one*, from the same published fields the rest of the
       // document draws.
-      list.append(actionRow(action, investigate, renderWhyRanked(
+      const why = renderWhyRanked(
         payload, action,
         { ...options, rank: index + 1, ranking: shared && claim,
-          said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate,
-        payload.run_instance?.host_manifest?.cpu_count));
+          said: new Set(common.map((entry) => entry.finding.id)) });
+      // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
+      if (index === 0 && cores > 0) {
+        why?.append(el("p", { class: "muted" },
+          `Core-hours: the time saved x this machine's ${tally(cores)} cores, which a build holds whether busy or not.`));
+      }
+      list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, cores));
     }
     section.append(list);
     const question = headline.top_question;
@@ -896,11 +902,11 @@ function coreHours(field, savingUs, cores, rate) {
   if (typeof savingUs !== "number" || !(cores > 0)) return null;
   const said = (us) => {
     const value = us / 3.6e9 * cores;
-    return value >= 100 ? tally(Math.round(value)) : String(Number(value.toPrecision(3)));
+    return value >= 100 ? tally(Math.round(value)) : String(Number(Number(value.toPrecision(3)).toFixed(4)));
   };
   const day = typeof rate?.per_day === "number" ? `, ${said(savingUs * rate.per_day)} a day` : "";
   return el("span", { class: "worth num", "data-field": `${field}.core_hours`, "data-raw": String(savingUs / 3.6e9 * cores) },
-    `≈ ${said(savingUs)} core-hours a build${day} (this machine's ${tally(cores)} cores)`);
+    `≈ ${said(savingUs)} core-hours${day}`);
 }
 
 function actionRow(action, investigate, whyBlock = null, rate = null, cores = null) {

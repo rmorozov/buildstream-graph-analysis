@@ -68,6 +68,7 @@ class TestWithNoRateNothingIsInvented:
 
     def test_a_large_figure_is_a_count(self):
         assert rate.core_hours(3_600_000_000 * 1234, 10) == "12,340 core-hours"
+        assert rate.core_hours(4_000_000, 4) == "0.0044 core-hours"
         assert rate.core_hours(1_800_000_000, 16) == "8 core-hours"
 
     def test_and_the_report_says_nothing_about_units(self, analysis, monkeypatch):

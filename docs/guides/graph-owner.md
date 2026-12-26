@@ -104,6 +104,8 @@ $ bga whatif tests/fixtures/macro_micro/run --element core.bst --element codegen
 What if these were fixed: core.bst, codegen.bst
   Makespan 43.200s -> 24.150s (saves 19.050s)
   Their individual savings add up to 12.050s, which is not what they are worth together (19.050s) - what one fix is worth depends on the others.
+  Compute cost: saves 19.050s = 0.0212 core-hours
+    core-hours: time x the 4 cores of the machine, which a build holds whether busy or not
   A structural projection over this run's measured durations: "fixed" means the element becomes instant and nothing else about the build changes. An upper bound on what the selection can be worth, not a forecast - a re-capture is still the ground truth.
 [... elided: a blank line ...]
 Next:

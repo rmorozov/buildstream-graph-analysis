@@ -38,7 +38,8 @@ day priced as one build, reddens it.
 of a build, busy or not, so this is what the build reserves and not what it used; the block says so.
 
 The verifier found that the report which ends `bga snapshot` had no day price, and that no line answered "what does build time cost". The first row of
-*Compute Cost* is the whole build, unless the build failed. The page prices each fix, not the build and not the fixes together.
+*Compute Cost* is the whole build, unless the build failed. The page prices each fix, not the build and not the fixes together, and says
+in the first *Why* where the core-hours come from. CI found the first wording too long for a phone and the figure too long for one: four decimals at most.
 
 | # | mutation | reddened |
 |---|---|---|

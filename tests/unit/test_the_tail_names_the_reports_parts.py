@@ -8,6 +8,8 @@ shard's record share.
 import ast
 import inspect
 
+import pytest
+
 from bga import disclosure, progress, schemas
 from tests.unit.test_the_records_parse_in_pid_shards import _log
 from tools import bst_native_build_tracer as tracer
@@ -56,24 +58,32 @@ def test_a_part_outside_a_phase_is_dropped():
     assert "parts" not in progress.ledger()["phases"][0]
 
 
-def test_the_jobserver_readers_sit_inside_the_report_phase():
+@pytest.mark.parametrize("part", ["jobserver readers", "pool escapes"])
+def test_the_jobservers_parts_sit_inside_the_report_phase(part):
+    """`pool escapes` is a pass of its own over the raw log: 5.8 s of a 22.3 s row no part named."""
     tree = ast.parse(inspect.getsource(tracer.main))
 
     def names(node, attr):
+        calls = [n for item in node.items for n in ast.walk(item.context_expr) if isinstance(n, ast.Call)]
         return [
-            item.context_expr.args[0].value
-            for item in node.items
-            if isinstance(item.context_expr, ast.Call)
-            and getattr(item.context_expr.func, "attr", "") == attr
-            and item.context_expr.args
-            and isinstance(item.context_expr.args[0], ast.Constant)
+            c.args[0].value
+            for c in calls
+            if getattr(c.func, "attr", "") == attr and c.args and isinstance(c.args[0], ast.Constant)
         ]
 
     timed = [n for n in ast.walk(tree) if isinstance(n, ast.With) and "Plane 2 report" in names(n, "timed")]
     assert len(timed) == 1
-    inside = [n for n in ast.walk(timed[0]) if isinstance(n, ast.With) and "jobserver readers" in names(n, "part")]
-    every = [n for n in ast.walk(tree) if isinstance(n, ast.With) and "jobserver readers" in names(n, "part")]
+    inside = [n for n in ast.walk(timed[0]) if isinstance(n, ast.With) and part in names(n, "part")]
+    every = [n for n in ast.walk(tree) if isinstance(n, ast.With) and part in names(n, "part")]
     assert len(inside) == len(every) == 1
+    assert disclosure.VOCABULARIES["tail_part"].admits(part)
+
+
+def test_the_escape_read_runs_under_its_part():
+    tree = ast.parse(inspect.getsource(tracer.main))
+    calls = lambda node: [n for n in ast.walk(node) if getattr(getattr(n, "func", None), "id", "") == "report_escapes"]
+    held = [n for n in ast.walk(tree) if isinstance(n, ast.With) and "'pool escapes'" in ast.dump(n.items[0])]
+    assert len(calls(tree)) == 1 and [len(calls(n)) for n in held] == [1]
 
 
 def test_every_launch_refused_reports_the_one_pass_that_ran(tmp_path, monkeypatch):

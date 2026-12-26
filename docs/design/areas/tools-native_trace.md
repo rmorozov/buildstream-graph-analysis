@@ -84,7 +84,7 @@ The opens are read beside the shards, in a worker of their own.
 **Phases.** `tail.json` names each phase with its stage: `before` (`before the build`) or `after`
 (`run directory`, `Plane 2 report`, `raw log copy-out`, `raw log gzip`, `analyze`, `element slice`,
 `compare`, `store size`, `timeline`). The `Plane 2 report` phase has parts: `records`, `correlation`,
-`fold`, `opens wait`, `declared-vs-used`, `jobserver readers`.
+`fold`, `opens wait`, `declared-vs-used`, `jobserver readers`, `pool escapes`.
 
 ## `BST_TRACE_*` — Plane 2 and Plane 3 (`UX-635`)
 

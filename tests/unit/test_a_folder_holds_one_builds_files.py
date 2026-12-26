@@ -187,6 +187,17 @@ def test_row_7_a_second_capture_into_the_folder_is_refused_and_costs_the_first_n
                 (tmp_path / "other").mkdir(exist_ok=True)
                 alone.start()
                 assert alone.wait() == 1 and "another capture that is running" in alone.said(), alone.said()
+        # another capture's log at a name the first moves aside unasked is held as well
+        for claimed in (
+            names[".jobserver_status.json"],
+            names["run/graph.json"],
+            pathlib.Path(f"{names['inv']}.recc-metrics.jsonl"),
+        ):
+            alone = Cell(tmp_path, CELL_SECONDS="0.1")
+            alone.argv[alone.argv.index("--wrapped-log") + 1] = str(claimed)
+            with alone:
+                alone.start()
+                assert alone.wait() == 1 and "another capture that is running" in alone.said(), alone.said()
         assert before == _whose(names) and first.proc.poll() is None
         first.kill(INT)
         assert first.wait() == 128 + INT, first.said()

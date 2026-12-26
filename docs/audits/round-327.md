@@ -31,16 +31,16 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 
 ## Budgets raised, for the owner's veto
 
-- `tools/bst_native_build_tracer.py` 14275 to 14563 lines, its longest function 767 to 776; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
+- `tools/bst_native_build_tracer.py` 14275 to 14573 lines, its longest function 767 to 776; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
   `tools/capture_folder.py` 229 (`tests/quality_reference.json`).
 
 ## Checks
 
 - **Breaker**: one pass on the design, 22 findings; three on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High; the third, on the fix for Codex's finding, no High and one Medium that main has too, closed.
 - **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
-- **Codex**, on `10f1400cc`: one finding (P2), a second capture let in through a linked `--wrapped-log`; closed in `UX-3752` with a cell.
+- **Codex**, on `10f1400cc`: one finding (P2), a second capture let in through a linked `--wrapped-log`; closed in `UX-3752` with a cell. On `24a3b8fce`: one (P2), the sidecars moved aside were not locked; closed there too.
 - **Lows**: eight older lines of `tracer` · mixed-files end with `UX-3752`; the six that stay wait with `UX-3774`.
-- **Mutations**: 71, each red over a green baseline.
+- **Mutations**: 74, each red over a green baseline.
 - **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
 - **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.
 

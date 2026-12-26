@@ -599,14 +599,27 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     return [invocation_log_path, diagnostics_path, *beside]
 
 
+def _sidecars(report: str) -> list:
+    """Each file a capture may put at `report`'s own name, whatever its flags."""
+    from bga.run_store import RESOURCE_NAME
+
+    return [f"{report}{end}" for end in (*capture_folder.SIDECARS, f".{RESOURCE_NAME}")]
+
+
+def _locked_names(args, invocation_log: Optional[str], cpu_samples: Optional[str]) -> list:
+    """What `_earlier_files` moves for `args`; `plane2-resource.json` is shared by the captures of one directory."""
+    recc = [recc_cost.sidecar_path(invocation_log)] if invocation_log else []
+    logs = [args.raw_log, args.wrapped_log, args.argv_log, invocation_log, args.host_samples, cpu_samples]
+    return [args.output, *_sidecars(args.output), args.run_dir, *_run_files(args.run_dir), *logs, *recc]
+
+
 def _earlier_files(books: list, anew: list, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
     """UX-3752: what an earlier capture may have left at this one's names, whatever flags either was given."""
     beside = []
     if report:
         from bga.run_store import RESOURCE_NAME
 
-        beside = [f"{report}{end}" for end in (*capture_folder.SIDECARS, f".{RESOURCE_NAME}")]
-        beside += [os.path.join(os.path.dirname(os.path.abspath(report)), RESOURCE_NAME)]
+        beside = [*_sidecars(report), os.path.join(os.path.dirname(os.path.abspath(report)), RESOURCE_NAME)]
         said = f"{report}{capture_folder.SIDECARS[0]}.stderr"
         names = {capture_folder.base_of(name) for name in os.listdir(said)} if os.path.isdir(said) else set()
         beside += [os.path.join(said, name) for name in sorted(names) if name.endswith(".stderr")]
@@ -14104,10 +14117,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
         try:
-            capture_folder.lock(
-                [args.output, args.run_dir, args.raw_log, args.wrapped_log, args.argv_log, invocation_log_path]
-                + [args.host_samples, cpu_samples_path]
-            )
+            capture_folder.lock(_locked_names(args, invocation_log_path, cpu_samples_path))
         except capture_folder.AnotherCapture as other:
             print(f"Error: {other}", file=sys.stderr)
             return 1

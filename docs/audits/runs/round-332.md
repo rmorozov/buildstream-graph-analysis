@@ -7,4 +7,5 @@
 | 332 | verifier | sonnet-5-6 | UX-3772,UX-3773,UX-3774 | 318k | 44 | 23.5 m | $1.61 | three held; one fault of the code, closed; 15 green mutations | a test id of 10,000 characters flooded one result |
 | 332 | breaker | opus-5-6 | UX-3772,UX-3773,UX-3774 | 120k | 24 | 12.0 m | $1.37 | on the fixes: no High, one Medium that main has too, four Low, all closed | the capture rig held a fixed directory |
 | 332 | breaker | opus-5-6 | UX-3772,UX-3773,UX-3774 | 143k | 29 | 10 m | $1.59 | on the head joined with round 327: no High, three Low, one closed, one filed, one contrived | BuildStream's venv first on PATH took bga's own python3 |
+| 332 | breaker | opus-5-6 | UX-3774 | 63k | 20 | 33.3 m | $0.78 | on the handlers' lifetime: no High, three Low closed, two that main has too left | none |
 | 332 | session | opus-5-6 | UX-3772,UX-3773,UX-3774 | 896k | 243 | 147.5 m | $18.41 | designed, built, measured, closed | the wide test selection ran for minutes while files could not change |

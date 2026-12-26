@@ -66,6 +66,8 @@ The breaker's on the fixes, the same day, no High:
 - **Low, measured.** A second Ctrl-C taken by a thread of `bga view`'s server still cut the removal. The signals are ignored in the whole process while it runs, and held in the main thread while
   that is set (the last pass: 9 of 210 exits under a SIGINT each 0.3 ms left it).
 - **CI, measured.** The handler outlived the command that set it, in a program that calls `bga` in its own process: two tests met it, and a SIGTERM ended the worker. It goes with the last directory now.
+- **Low, measured.** A signal just as the last directory went was dropped by Python, 1 of 200 under a loop; and a Ctrl-C as the page asked for its timeline left that directory, 3 of 320, before this fix too. Signals are held
+  while a handler changes, and no thread makes a directory once the removal began.
 - **Low, measured.** A load ended by `kill -9` left a `.loading-` directory that nothing listed or removed. The next load and a prune remove one that is an hour old.
 
 ## Required Fix
@@ -94,7 +96,7 @@ SIGHUP       the unpacked copy         nothing left, status -1
 `bga view` under SIGTERM at a random moment while a thread renders: 146 runs, nothing left. A Ctrl-C before the capture proper left a snapshot's directory at each of two places, none now. The sweep of a
 `bst show` whose member does not die ends at 2 s and not after 100 looks at `/proc`; the kill step beside other work that dies in every look, 5 s then, ends in 2 s.
 
-30 mutations, each red over a green baseline, one of them by a time limit.
+32 mutations, each red over a green baseline, one of them by a time limit.
 
 Lows: five end with this row, `c5aaf5e`, `0b3c537`, `9052541`, `2db0257` and `78a9560`. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
 hard link or network namespace gives, a read-only directory, a mode set by hand on a run file, a TERM in the copy of a script's books, and `plane2-resource.json`, whose one name for each directory is the layout's.

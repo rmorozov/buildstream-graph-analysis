@@ -23,9 +23,11 @@ _made: dict = {}  # each path, and the process that made it: a fork owns none of
 def _change(old, new) -> None:
     """`new` for each signal whose handler is `old`; only the main thread may."""
     if threading.current_thread() is threading.main_thread():
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS)  # one that came is handled here; Python drops it else
         for sig in _ENDS:
             if signal.getsignal(sig) == old:
                 signal.signal(sig, new)
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def make(prefix: str, parent: Optional[str] = None) -> str:
@@ -58,6 +60,7 @@ def directory(prefix: str, parent: Optional[str] = None):
 def _remove_all() -> None:
     # Ignored, not only blocked: a server's thread would take the next one, and this one raise for it.
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS_AND_INT)
+    _making.acquire(timeout=1)  # and kept: another thread makes none from here on
     before = {sig: signal.signal(sig, signal.SIG_IGN) for sig in _ENDS_AND_INT if _made}
     for path in [path for path, pid in _made.items() if pid == os.getpid()]:
         remove(path)
@@ -68,7 +71,6 @@ def _remove_all() -> None:
 
 def _end(signum: int, _frame) -> None:
     signal.pthread_sigmask(signal.SIG_BLOCK, _ENDS_AND_INT)
-    _making.acquire(timeout=1)
     _remove_all()
     signal.signal(signum, signal.SIG_DFL)
     os.kill(os.getpid(), signum)

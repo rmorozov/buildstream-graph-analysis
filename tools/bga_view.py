@@ -2195,7 +2195,9 @@ def serve(
             "sibling_documents": {},
             "sibling_lock": threading.Lock(),
             "trace_run": os.path.abspath(run) if offered else None,
-            "trace_scratch": scratch_dirs.make("bga-serve-"),  # here, for a thread of the server's sets no handler
+            "trace_scratch": scratch_dirs.make("bga-serve-")
+            if offered
+            else None,  # here, for a thread of the server's sets no handler
             "trace_path": None,
             "trace_lock": threading.Lock(),
             "trace_served": 0,

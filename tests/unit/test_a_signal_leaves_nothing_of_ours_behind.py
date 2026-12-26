@@ -166,6 +166,35 @@ def test_the_handlers_stand_while_a_directory_does():
         signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
+def test_a_handler_changes_with_its_signals_held(monkeypatch):
+    """Python drops one that comes between the kernel's look and its own."""
+    real, held = signal.signal, []
+
+    def change(sig, how):
+        held.append(set(scratch._ENDS) <= signal.pthread_sigmask(signal.SIG_BLOCK, ()))
+        return real(sig, how)
+
+    monkeypatch.setattr(signal, "signal", change)
+    with scratch.directory("one-"):
+        pass
+    assert held == [True] * 4 and not signal.pthread_sigmask(signal.SIG_BLOCK, ()) & set(scratch._ENDS)
+
+
+def test_another_thread_makes_none_after_the_removal(tmp_path):
+    """The page's timeline, asked for as Ctrl-C came."""
+    code = """
+import atexit, threading, time
+from bga import scratch
+atexit.unregister(scratch._remove_all)
+go = threading.Event()
+threading.Thread(target=lambda: (go.wait(), scratch.make("late-")), daemon=True).start()
+atexit.register(lambda: (go.set(), time.sleep(0.3)))
+atexit.register(scratch._remove_all)
+"""
+    done = subprocess.run([sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=20)
+    assert done.returncode == 0 and os.listdir(tmp_path) == []
+
+
 def test_a_fork_removes_nothing_of_its_parents(tmp_path):
     code = """
 import os, sys

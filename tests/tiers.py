@@ -550,6 +550,7 @@ SMALL_TIER_BACKSTOP_1P_S = 2400.0  # the single-process step's timeout
 # divides the runner out before it looks at any file.
 
 LARGE = (
+    "tests/unit/test_a_makeflags_word_never_widens_an_ungated_make.py",  # 17.2s, a container at `-n 4`
     # `UX-3710`: nine more, each over the floor alone too. Seconds are CI's own record.
     "tests/unit/test_a_capture_reports_its_own_build.py",  # 197.5s
     "tests/unit/test_a_bst_a_script_runs_by_its_path_stops_cleanly.py",  # 173.7s

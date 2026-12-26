@@ -1,12 +1,12 @@
 # Round 326 - the Highs that waited for a reading
 
 Run on 2026-12-26 on `claude/project-thread-6mpafy`, base main `e9256cf33`. Ruslan asked to clean up the backlog before new feedback from his project, and chose
-this lane with three others: finish the Highs whose code was in and whose reading was not. The session worked alone.
+this lane with three others: finish the Highs whose code was in and whose reading was not. The session worked alone until `UX-2042`, which two breaker runs and a verifier read.
 
 ```text
 closed        UX-1361 (the weekly capture), UX-1437 (the fold's facts), UX-1438 (the report row's parts), UX-1858 (the gate's win), UX-3780
 filed         UX-3780 (closed here), UX-3781, UX-3782, UX-3783; UX-3784..UX-3799 unused
-next          UX-2042, in its own pull request: it changes what a capture without the gate holds
+then          UX-2042, in its own pull request: it changes what a capture without the gate holds
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -20,6 +20,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
   asks for a budget, because nothing watched either figure.
 - **With `--jobserver` a second pass over the log had no name**: 65% of the row was named, now 96.7%. The pass itself is `UX-3781`.
 - **The capture is steady**: five green scheduled runs, where three were asked.
+- **The second reader of make's flags is gone (`UX-2042`)**, and what is left had to be coarse. Each attempt to read a `MAKEFLAGS` word as make does missed a spelling; two attacks,
+  a review and 6,500 random values against three real makes moved the check from "which width is this" to "could this be one". The last 2,080 found no miss.
 
 ## Checks
 
@@ -30,4 +32,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-1858 | four Highs closed on their readings, three rows filed | 567k | 149 | 65.1 m | $10.53 |
+| session | opus-5-6 | - | UX-2042 | four Highs closed, the report's log read sped up in part, the make wrapper's rewriting deleted, three rows filed | 834k | 269 | 201.9 m | $17.72 |
+| breaker | opus-5-6 | high | UX-2042 | passes 1 and 2: two Highs, then none | 302k | 33 | 25.5 m | $2.99 |
+| verifier | opus-5-6 | high | UX-2042 | held on one High | 123k | 53 | 25.3 m | $1.64 |
+| breaker | opus-5-6 | high | UX-2042 | pass 3: no High, two Mediums | 85k | 26 | 13.9 m | $1.25 |

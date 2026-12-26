@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 
 import pytest
 
@@ -115,6 +116,8 @@ if a.get("sample_hold"):
         open(a["state"] + ".sampling", "a").close()
         time.sleep(a["sample_hold"])
     lab.Sampler._sample = slow
+if a.get("silent"):
+    lab.Driver.unheard = lambda self: lab.Silent("planted")
 lb = Walk(a["topo"], a["out"], capture_cmd=[sys.executable, a["planter"]], quiet_wait=0, jitter=0.0, env=a["env"])
 if a["mode"] == "start":
     lab.install_handlers()
@@ -270,6 +273,18 @@ def fault(proc, rig, sig, count, step) -> tuple:
     return proc.returncode, err
 
 
+def heard(make) -> dict:
+    """UX-3827: the first of three `make(attempt)` runs whose meter answered; one it was silent on has no manifest or checks."""
+    said = []
+    for attempt in range(3):
+        run = make(attempt)
+        if not {"mark", "meter"} & set(run["refused"]):
+            return run
+        said.append(run["why"])
+        warnings.warn(f"lab attempt {attempt} refused: {run['why']}", stacklevel=2)
+    raise AssertionError(f"the meter was silent on every attempt: {said}")
+
+
 def cells() -> list:
     rng, out = random.Random(2275), []
     for i, step in enumerate((*STEPS, "mid_capture")):
@@ -286,12 +301,16 @@ def cells() -> list:
     return out
 
 
+SILENT = pytest.mark.parametrize("silent", [0, pytest.param(1, marks=pytest.mark.filterwarnings("ignore:lab attempt"))])
+
+
 @pytest.fixture
 def rig(tmp_path, lab_cgroup):
     made = []
 
-    def make(**kw):
-        made.append(Rig(tmp_path, **kw))
+    def make(base=tmp_path, **kw):
+        base.mkdir(exist_ok=True)
+        made.append(Rig(base, **kw))
         return made[-1]
 
     yield make
@@ -320,17 +339,24 @@ def test_a_fault_at_each_boundary_leaves_nothing_the_lab_started(rig, step, sig,
         assert st["control"].startswith(st["ctl"] + "/"), "the meter's socket is outside the lab's control dir"
 
 
-def test_a_capture_planting_300_orphans_and_a_nested_one_names_each_in_outlived_and_none_lives(rig):
+@SILENT
+def test_a_capture_planting_300_orphans_and_a_nested_one_names_each_in_outlived_and_none_lives(rig, tmp_path, silent):
     """A4, v4.4 F1: every orphan is a member by birth; C6 names them, cgroup.kill takes them, populated 0, rmdir."""
-    r = rig(orphans=300, nested=ROOT)
-    proc = r.launch(r.args())
-    _, err = finish(proc, 120)
-    st = r.read()
-    assert proc.returncode == 0, err[-1500:]
-    planted = r.planted()
-    assert len(planted) == 300 + 2 * ROOT
+    rigs = []
+
+    def make(attempt):
+        rigs.append(rig(base=tmp_path / str(attempt), orphans=300, nested=ROOT))
+        r = rigs[-1]
+        proc = r.launch(r.args(silent=attempt < silent))
+        _, err = finish(proc, 120)
+        assert proc.returncode == 0, err[-1500:]
+        assert len(r.planted()) == 300 + 2 * ROOT and r.left() == []
+        return json.loads((r.out / r.name / "lab.json").read_text())["runs"][0]
+
+    heard(make)
+    st, planted = rigs[-1].read(), rigs[-1].planted()
     assert sorted(o["pid"] for o in st["outlived"]) == sorted(planted), "an orphan was born outside the run's cgroup"
-    assert st["unreaped"] == [] and r.left() == []
+    assert st["unreaped"] == [] and len(rigs) > silent
 
 
 def test_a_term_while_the_sampler_holds_its_section_exits_143(rig):
@@ -485,9 +511,21 @@ def test_a_frozen_stale_member_is_reported_stuck_within_a_second_and_the_sweep_g
 
 @pytest.mark.lab_root
 @pytest.mark.skipif(not ROOT or not os.path.isdir(FREEZER), reason="not root: acct cells")
-def test_a_member_stuck_past_reap_s_is_unreaped_the_next_mark_refuses_and_its_cgroup_is_kept(tmp_path, lab_cgroup):
-    """A5: the frozen orphan stays `populated 1` past REAP_S; nothing hangs."""
-    r = Rig(tmp_path, orphans=1)
+def hush(monkeypatch, times) -> None:
+    """The meter silent at the end of the first `times` captures: the run is refused as `meter`."""
+    said, real = [], lab.Driver.unheard
+
+    def unheard(self):
+        said.append(1)
+        return lab.Silent("planted") if len(said) <= times else real(self)
+
+    monkeypatch.setattr(lab.Driver, "unheard", unheard)
+
+
+def stuck(base) -> tuple:
+    """(the run whose orphan is frozen, the next run or None when the meter was silent on the first)."""
+    base.mkdir()
+    r = Rig(base, orphans=1)
     frozen = []
 
     class Stuck(lab.Lab):
@@ -495,30 +533,48 @@ def test_a_member_stuck_past_reap_s_is_unreaped_the_next_mark_refuses_and_its_cg
             if name == "procs_listed":
                 frozen.append(freeze(r.planted()))
 
-    lb = Stuck(r.topo_dir, r.out, capture_cmd=[sys.executable, str(tmp_path / "planter.py")], quiet_wait=0, env=r.env)
+    lb = Stuck(r.topo_dir, r.out, capture_cmd=[sys.executable, str(base / "planter.py")], quiet_wait=0, env=r.env)
     old, lab.REAP_S = lab.REAP_S, 1.0
     try:
         lb.start()
-        meter = lab.Meter(tmp_path / "m", lb.topo_json, 4, cgroup=os.path.join(lb.cg, "meter"), control_dir=lb.ctl)
+        meter = lab.Meter(base / "m", lb.topo_json, 4, cgroup=os.path.join(lb.cg, "meter"), control_dir=lb.ctl)
         lb.meters["m"] = meter
-        (tmp_path / "a").mkdir()
-        (tmp_path / "b").mkdir()
-        first = lb.run_one(SPEC, meter=meter, run_dir=tmp_path / "a")
-        assert first["checks"]["C6"]["unreaped"] == r.planted() and len(lb.kept) == 1 and os.path.isdir(lb.kept[0])
-        again = lb.run_one(SPEC, meter=meter, run_dir=tmp_path / "b")
-        assert again["refused"] == ["mark"] and "kept live members" in again["why"]
+        (base / "a").mkdir()
+        (base / "b").mkdir()
+        first, again = lb.run_one(SPEC, meter=meter, run_dir=base / "a"), None
+        if "checks" in first:
+            assert first["checks"]["C6"]["unreaped"] == r.planted() and len(lb.kept) == 1 and os.path.isdir(lb.kept[0])
+            again = lb.run_one(SPEC, meter=meter, run_dir=base / "b")
     finally:
         lab.REAP_S = old
         for path in frozen:
             thaw(path)
         lb.close()
     assert not [p for p in r.planted() if alive(p)]
+    return first, again
 
 
-def test_a_stale_manifest_from_another_pid_is_never_read_and_a_second_lab_on_the_out_is_busy(tmp_path, lab_cgroup):
-    """v4.4 F2: a manifest is the Popen pid's with a new nonce; a held OUT refuses before any meter."""
+@SILENT
+def test_a_member_stuck_past_reap_s_is_unreaped_the_next_mark_refuses_and_its_cgroup_is_kept(
+    tmp_path, lab_cgroup, monkeypatch, silent
+):
+    """A5: the frozen orphan stays `populated 1` past REAP_S; nothing hangs."""
+    hush(monkeypatch, silent)
+    made = []
+    heard(lambda n: made.append(stuck(tmp_path / str(n))) or made[-1][0])
+    again = made[-1][1]
+    assert len(made) > silent and again["refused"] == ["mark"] and "kept live members" in again["why"]
+
+
+@SILENT
+def test_a_stale_manifest_from_another_pid_is_never_read_and_a_second_lab_on_the_out_is_busy(
+    tmp_path, lab_cgroup, monkeypatch, silent
+):
+    """v4.4 F2: a manifest is the Popen pid's with a new nonce; a held OUT refuses before any meter. UX-3827: read off the
+    meter, whose manifest is there whether or not it answered the run."""
+    hush(monkeypatch, silent)
     r = Rig(tmp_path, orphans=0)
-    planted = []
+    planted, meters = [], []
 
     class Planting(lab.Lab):
         def _step(self, name):
@@ -528,6 +584,8 @@ def test_a_stale_manifest_from_another_pid_is_never_read_and_a_second_lab_on_the
                 stale = {"pid": 1, "nonce": "0" * 32, "control": "/nonexistent/c.sock", "t_cap": 1}
                 (directory / "manifest.json").write_text(json.dumps(stale | {"cores": 4, "real_cpus": 1}))
                 planted.append(directory)
+            if name == "meter_registered":
+                meters.extend(self.meters.values())
 
     lb = Planting(
         r.topo_dir, r.out, capture_cmd=[sys.executable, str(tmp_path / "planter.py")], quiet_wait=0, env=r.env
@@ -541,8 +599,9 @@ def test_a_stale_manifest_from_another_pid_is_never_read_and_a_second_lab_on_the
     finally:
         other.close()
         lb.close()
-    assert planted and "mark" not in lb.runs[0]["refused"], lb.runs[0]
-    assert lb.runs[0]["manifest"]["t_cap"] == lb.c0, "the stale manifest was read"
+    read = [(m.manifest["pid"] == m.pid, m.manifest["t_cap"]) for m in meters]
+    assert planted and read == [(True, lb.c0)], f"the stale manifest was read: {read}"
+    assert len(lb.runs) == 1 and ("meter" in lb.runs[0]["refused"]) >= bool(silent), lb.runs
 
 
 def test_a_second_lab_on_the_out_is_busy_until_the_first_has_written_lab_json_and_its_run_dir_stands(

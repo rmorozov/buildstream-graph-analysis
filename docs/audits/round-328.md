@@ -8,6 +8,7 @@ closed        UX-3667, 3390, 3330   faults in the product, not in their tests
               UX-3708, 3295, 3382, 3749   the tests
               UX-3820, 3821   filed here, why the timing job was red in 3 of its last 5 scheduled runs
               UX-3826   found by main's run on the merge
+              UX-3827   found by CI on PR 559
 filed, open   UX-3822..3825   older faults the breaker found; main has them
 ```
 
@@ -20,6 +21,7 @@ filed, open   UX-3822..3825   older faults the breaker found; main has them
 - `UX-3821`: the small tier, by CI's record: 1,143 s before, 480 s after, against a line of 1,200 s.
 - `UX-3826`, filed and closed after the merge: main's own run on the merge was red on a test that held a wait against the scheduler's share. The test now
   holds that run and wait fill the window, and reddens on two mutations main's form passed.
+- `UX-3827`, after the merge: three lab cells read a run its meter never answered; each is red on main's file with one planted silence, and green now.
 - Not known: why a stop bound was red twice on CI (`UX-3295`). A red now names the call each relay was in.
 
 ## How UX-3390 got its form

@@ -303,19 +303,19 @@ def relay_bindings(rows) -> dict:
 #: much older than the newest there; a `Fold` with no slack sweeps every event at `escapes`, with the whole log known.
 SLACK = 1.0
 _NEW, _LIVE, _PENDING, _DEAD = range(4)
-_BIRTH, _EXEC, _DEATH, _CHECK = "birth", "exec", "death", "check"
+_BIRTH, _EXEC, _DEATH, _CHECK, _RAN = "birth", "exec", "death", "check", "ran"
 _LOW = -(1 << 62)  # a segment no instant has been committed into yet
 
 
 class _Mark:
     """A pending process's segment: the most at once from its start to the next one's, less the deltas before it."""
 
-    __slots__ = ("stored", "delta", "prev", "next", "wit")
+    __slots__ = ("stored", "delta", "prev", "next", "wit", "settled")
     prev: "_Mark | None"
     next: "_Mark | None"
 
     def __init__(self, prev):
-        self.stored, self.delta, self.prev, self.next, self.wit = _LOW, 0, prev, None, ()
+        self.stored, self.delta, self.prev, self.next, self.wit, self.settled = _LOW, 0, prev, None, (), False
 
 
 class _Level:
@@ -355,6 +355,9 @@ class _Level:
         return mark
 
     def settle(self, mark, alive):
+        if mark.settled:
+            return  # `result` read this level before the log said more
+        mark.settled = True
         if alive:
             mark.delta += 1
             self.total += 1
@@ -527,7 +530,7 @@ class _Sandbox:
     __slots__ = (
         "current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final", "open",
         "touched", "attach", "parents", "wrapped", "total", "makes", "ceiling", "element", "first", "named",
-        "ops", "links",
+        "ops", "links", "gaps",
     )  # fmt: skip
 
     def __init__(self, bindings, ceiling=None):
@@ -546,6 +549,7 @@ class _Sandbox:
         self.total = self.makes = None  # made with the first job, the first make
         self.ceiling, self.element, self.first, self.named = ceiling, None, None, 0
         self.ops = [] if ceiling is not None else None  # the total's ops, replayed for the residual peak
+        self.gaps: dict = {}  # UX-3390: a released unended job by its pid: its slot since it was last covered
         self.links: dict = {}  # a released process's key: (its parent's key, what it accounts)
 
 
@@ -592,16 +596,18 @@ class Fold:
             _place(box, proc)
             _push(box, ts, 1, proc, _EXEC)
         elif proc is None and _unended_ghost(box, pid, ppid):
-            proc = _resurrect(box, pid)  # an exec of a process released unended: alive again from it, counted once
-            proc.update(cmd=cmd, framing=framing, word=word, ident=ident, state=_NEW, counted=_EXEC)
+            proc = _resurrect(box, pid)  # an exec of a process released unended
+            _alive_again(box, proc, ts)
+            proc.update(cmd=cmd, framing=framing, word=word, ident=ident)
             _name(proc)
             _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
-            _push(box, ts, 1, proc, _BIRTH)
         else:
             parent = box.current.get(ppid)
             if parent is None and ppid in box.ghosts:
                 parent = _resurrect(box, ppid)
+            _alive_again(box, parent, ts)
             box.ghosts.pop(pid, None)
+            _forget(box, pid)
             proc = _new(box, parent, (pid, ppid, element, cmd, framing, word, ident, ts, None, None))
             _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             box.open += 1
@@ -630,8 +636,8 @@ class Fold:
             if proc["parent"] is not None:
                 proc["parent"]["open"] -= 1
             proc["sub_end"] = max(ts, proc["sub_end"] or ts)
-            _extend(box, proc["parent"], ts)
             _push(box, ts, 0, proc, _DEATH)
+            _extend(box, proc["parent"], ts)
         self._advance(sandbox, box, ts)
 
     def _advance(self, sandbox, box, ts):
@@ -711,7 +717,7 @@ def _new(box, parent, fields, attach=True):
         "parent": parent, "children": {}, "kids": False, "start": start, "end": end, "cpu_us": cpu_us,
         "sub_end": end, "open": 0, "state": _NEW, "sdrv": None, "c": 0, "sumc": 0, "ncov": 0, "livekids": 0,
         "check": None, "key": next(box.seq), "jobs": None, "own": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
-        "lmax": None, "counted": False, "released": False, "fo": False, "up": None, "bound": None, "binds": False,
+        "lmax": None, "gap": None, "counted": False, "released": False, "fo": False, "up": None, "bound": None, "binds": False,
     }  # fmt: skip
     proc["root"] = parent["root"] if parent else proc
     _name(proc)
@@ -750,11 +756,13 @@ def _extend(box, node, ts):
 
 def _late_end(box, pid, ts, cpu_us):
     """The END of a process released with none (its subtree done a slack before): its CPU and span go to the
-    nearest unreleased ancestor's sums, which hold its released ones'; its slot past its release is lost."""
+    nearest unreleased ancestor's sums, which hold its released ones'; its slot ran to here."""
     ghost = box.ghosts[pid]
     if ghost[8] is not None:
         return
     box.ghosts[pid] = (*ghost[:8], ts, cpu_us, ghost[-1])
+    if pid in box.gaps:
+        _push(box, ts, 0, box.gaps.pop(pid), _RAN)
     node = ghost[-1]
     while node is not None and node["released"]:
         node = node["parent"]
@@ -770,14 +778,58 @@ def _unended_ghost(box, pid, ppid) -> bool:
 
 
 def _resurrect(box, pid):
-    """A released parent's ghost, back for a late child (a hook's stale-pid END, UX-1620): dead, counted once."""
-    fields = box.ghosts.pop(pid)
-    parent = fields[-1]
-    proc = _new(box, parent, fields[:-1], attach=parent is not None and not parent["released"])
-    proc.update(state=_DEAD, sdrv=proc["drv"], kids=True, counted=True)
-    _place(box, proc, relay=False)
-    box.open += proc["end"] is None
+    """A released parent's ghost, back for a late child or its own exec, counted once: dead where it ENDed (a hook's
+    stale-pid END, UX-1620); else quiet, as is every unended ancestor released before it."""
+    line = [pid]
+    while _unended_ghost(box, *box.ghosts[line[-1]][:2]) and _is_ghost(box, box.ghosts[line[-1]][-1]):
+        line.append(box.ghosts[line[-1]][1])
+    proc: Any = None
+    for back in reversed(line):
+        fields, old = box.ghosts.pop(back), box.gaps.pop(back, None)
+        parent = proc or _now(box, fields[-1])
+        proc = _new(box, parent, fields[:-1], attach=parent is not None and not parent["released"])
+        ended = proc["end"] is not None
+        proc.update(state=_DEAD, sdrv=proc["drv"], kids=True, counted=ended or _EXEC)
+        if not ended:
+            proc["gap"] = (old and old["gap"]) or ()
+        _place(box, proc, relay=False)
+        box.open += not ended
     return proc
+
+
+def _same(proc, ppid, start) -> bool:
+    return (proc["ppid"], proc["start"]) == (ppid, start)
+
+
+def _is_ghost(box, proc) -> bool:
+    """The released `proc` is the one its pid's ghost keeps."""
+    if proc is None or not proc["released"]:
+        return False
+    ghost = box.ghosts.get(proc["pid"])
+    return ghost is not None and _same(proc, ghost[1], ghost[7])
+
+
+def _now(box, proc):
+    """A released process as it stands now: itself, or the one `_resurrect` made of it."""
+    back = box.current.get(proc["pid"]) if proc is not None and proc["released"] else None
+    return back if back is not None and _same(proc, back["ppid"], back["start"]) else proc
+
+
+def _alive_again(box, node, ts):
+    """UX-3390: each unended process from `node` up that was read as dead ran on to `ts` and lives from there. Over one
+    not quiet, none is."""
+    while node is not None and node["end"] is None and node["gap"] is not None and node["state"] == _DEAD:
+        _push(box, ts, 0, node, _RAN)
+        node["state"] = _NEW
+        _push(box, ts, 1, node, _BIRTH)
+        node = node["parent"]
+
+
+def _forget(box, pid):
+    """A process whose ghost goes: nothing can say any more that it ran past its last child's END."""
+    gone = box.gaps.pop(pid, None)
+    if gone is not None:
+        _settle(gone, "gap", False)
 
 
 def _bind(box, proc, ids, ts):
@@ -854,10 +906,12 @@ def _sweep(box, until):
             box.group = ts
         if tag is _BIRTH:
             _birth(box, proc, ts)
+        elif tag is _RAN:
+            _settle(proc, "gap", True)
         elif tag is _DEATH:
             _death(box, proc, ts)
         elif tag is _EXEC:
-            _exec(box, proc)
+            _exec(box, proc, ts)
         elif proc["check"] == ts:
             proc["check"] = None
             _check(box, proc, ts)
@@ -930,6 +984,8 @@ def _death(box, proc, ts):
         if proc["jobm"]:
             _settle(proc, "jobm", True)
         proc["state"] = _DEAD
+    if proc["gap"]:
+        _settle(proc, "gap", True)
     if proc["leafm"]:
         _settle(proc, "leafm", True)  # ENDed with no child: a leaf from its START
     _try_release(box, proc)
@@ -944,6 +1000,8 @@ def _check(box, proc, ts):
             _check_at(box, proc, proc["sub_end"])
         return
     final = box.final
+    if proc["sdrv"] and not final:
+        return  # a make or a ninja writes its END unless it was killed: silent, it still covers its job
     if proc["state"] == _PENDING:
         if proc["jobm"]:
             _settle(proc, "jobm", True)
@@ -955,6 +1013,8 @@ def _check(box, proc, ts):
         return
     else:
         _die(box, proc, ts, _PENDING if not final and proc["open"] else _DEAD)
+    if not final and proc["state"] == _DEAD:
+        proc["gap"] = (_marks(box, proc, "jobs") if _is_job(proc) else None) or ()
     _try_release(box, proc)
 
 
@@ -970,11 +1030,10 @@ def _live(box, proc):
     parent = proc["parent"]
     if parent is not None:
         parent["livekids"] += 1
-        unended = parent["end"] is None and not parent["released"] and not box.final
-        if unended and (parent["state"] == _PENDING or (parent["state"] == _DEAD and parent["sub_end"] is not None)):
+        if parent["state"] == _PENDING:  # its END is not swept yet, known or not
             if parent["jobm"]:
                 _settle(parent, "jobm", True)
-            _live(box, parent)  # it was running after all: alive again (from now, after a gap)
+            _live(box, parent)
 
 
 def _die(box, proc, ts, state):
@@ -994,11 +1053,14 @@ def _die(box, proc, ts, state):
             _check(box, parent, ts)
 
 
+def _is_job(proc) -> bool:
+    return proc["parent"] is not None and proc["parent"]["sdrv"] and not proc["sdrv"]
+
+
 def _pend(box, proc):
     """Pending from now: a job's +1 kept as a segment in each ancestor's jobs until it settles."""
     proc["state"] = _PENDING
-    parent = proc["parent"]
-    if parent is not None and parent["sdrv"] and not proc["sdrv"]:
+    if _is_job(proc):
         proc["jobm"] = _marks(box, proc, "jobs")
 
 
@@ -1013,7 +1075,7 @@ def _track(box, proc, alive):
         box.makes.pop(id(proc), None)
 
 
-def _exec(box, proc):
+def _exec(box, proc, ts):
     """An exec into (or out of) a driver after its START was swept: its live children change role (job or not)."""
     if proc["state"] == _LIVE:
         _track(box, proc, proc["name"] in _MAKES)
@@ -1033,6 +1095,8 @@ def _exec(box, proc):
             proc["sumc"] += kid["c"]
         proc["sdrv"] = False
         _recalc(box, proc)
+        if proc["check"] is None:
+            _check_at(box, proc, ts)  # as a make it was not read as quiet
     _flip(box, proc, was)
 
 
@@ -1125,7 +1189,7 @@ def _marks(box, proc, kind):
 
 
 def _settle(proc, field, alive):
-    for level, mark in proc[field]:
+    for level, mark in proc[field] or ():
         level.settle(mark, alive)
     proc[field] = None
 
@@ -1207,9 +1271,14 @@ def _ghost(box, proc):
     )
     fields = (proc["ppid"], element, proc["cmd"], proc["framing"], word, ident, proc["start"], proc["end"], None)
     ghosts.pop(proc["pid"], None)
+    _forget(box, proc["pid"])
+    if proc["gap"] and proc["end"] is None:
+        box.gaps[proc["pid"]] = proc
     ghosts[proc["pid"]] = (proc["pid"], *fields, parent)
     if len(ghosts) > GHOSTS:
-        del ghosts[next(iter(ghosts))]
+        oldest = next(iter(ghosts))
+        del ghosts[oldest]
+        _forget(box, oldest)
 
 
 def _longest(leaf):

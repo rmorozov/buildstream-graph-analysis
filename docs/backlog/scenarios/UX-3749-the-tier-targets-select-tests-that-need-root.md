@@ -1,6 +1,6 @@
 # UX-3749: the tier targets select the tests that need root
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the retro of 2026-12-21, proposal 1; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** whoever runs a tier, and main's CI | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the retro of 2026-12-21, proposal 1; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** whoever runs a tier, and main's CI | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -33,3 +33,15 @@ The root step in CI, which stays the one place they run.
 ## Acceptance Test
 
 A test reads each pytest target in the `Makefile` and is red when one that selects by tier lacks the filter; removing it from `test-small` reddens it.
+
+## Outcome (round 328, 2026-12-26)
+
+**Premise:** held. The four tier targets take `and not lab_root`. CI's daily single-process run uses `test-small`; the root-only cells keep their own step.
+
+```text
+$ python3 -m pytest --collect-only -q -m "small and lab_root" tests      10 collected: `make test-small` ran them before, and does not now
+```
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | the filter taken from `test-small`, or from `test-fast` | `test_no_makefile_run_selects_the_root_only_cells`, 1 each |

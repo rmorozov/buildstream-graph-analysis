@@ -148,8 +148,14 @@ A verifier on a fresh context held it. No gate, base / new / plain:
 
 1. **High:** `-j3 MAKEFLAGS=-hj8`, `-k,j8`, `-k=j8` 3/8/3 on 4.3 and 4.4.1: make ignores a letter it does not know and reads on to the `j`. *Answer:* `bga_mf_may` names what
    takes a `j` as its value and counts the rest.
-   Random values against the real makes, for one that is wide where `bga_mf_may` says none: 2,250 found four more shapes (a newline, a first `x`), fixed; the last 2,080, 533 of
-   them wide, found none, and 303 cost a relay for nothing.
+   Random values against the real makes then found four more shapes (a newline, a first `x`), fixed. The run is a guard now, 120 values a make by default, red on this High's code:
+
+```text
+$ BGA_MAKEFLAGS_VALUES=2000 BGA_MAKEFLAGS_SEED=11 pytest -s tests/unit/test_a_makeflags_word_never_widens_an_ungated_make.py -k random
+make 4.3: 2250 values, 418 wide, 0 missed
+make 4.4.1: 2250 values, 416 wide, 0 missed
+```
+
 2. Medium: `MAKEFLAGS="$(MAKEFLAGS)"` below `make -j6 "CFLAGS=-O2 -g"` still lost its relay to an escaped blank. *Answer:* past `--` only a `$`, `MAKEFLAGS` or another escape counts.
 3. Medium: `-j2000000 MAKEFLAGS=-j2` hangs, as plain make does, where base relayed it. *Kept*, as pass 1's 6; the line that said "relayed" is said only by a relay now.
 4. Medium: the `unlimited` clause and the letters had no guard. *Answer:* a bare `-j` cell and 21 words in the table.

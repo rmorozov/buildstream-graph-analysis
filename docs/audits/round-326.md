@@ -21,7 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **With `--jobserver` a second pass over the log had no name**: 65% of the row was named, now 96.7%. The pass itself is `UX-3781`.
 - **The capture is steady**: five green scheduled runs, where three were asked.
 - **The second reader of make's flags is gone (`UX-2042`)**, and what is left had to be coarse. Each attempt to read a `MAKEFLAGS` word as make does missed a spelling; two attacks,
-  a review and 6,500 random values against three real makes moved the check from "which width is this" to "could this be one". The last 2,080 found no miss.
+  a review and random values against real makes moved the check from "which width is this" to "could this be one". The random run is a guard now; 2,250 values found no miss.
 
 ## Checks
 

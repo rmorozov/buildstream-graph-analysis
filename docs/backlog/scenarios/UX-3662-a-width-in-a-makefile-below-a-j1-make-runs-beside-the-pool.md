@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 313's breaker, 2026-12-25, pre-existing (`358db8101`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py
 
 ## Motivation
 
@@ -38,4 +38,16 @@ A make by path with no gate (`UX-3660`).
 
 ## Acceptance Test
 
-The table's cells, gated: 4. Mutation: `BGA_PIN_AUTH` unread by the gate (red).
+The table's cells, gated: 4. 4.2.1 reads no width in a Makefile and runs one job, as plain make. Mutation: `BGA_POOL` unread by the gate (red).
+
+## Outcome (round 330, 2026-12-26)
+
+Built by [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md): the gate finds the pool by `BGA_POOL`, which no `-j1` hides. `make -j1` over a sub-make whose Makefile holds `MAKEFLAGS += -j8`, a pool of 4, gated:
+
+```text
+        4.2.1   4.3   4.4.1
+main    1       8     8
+now     1       4     4
+```
+
+**Deviation:** the name is the shim's, not the wrapper's `BGA_PIN_AUTH`, so it holds by path too. With no gate it runs 8 still, as in Out of Scope.

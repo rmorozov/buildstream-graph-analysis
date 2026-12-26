@@ -4,7 +4,7 @@
 
 **Lows:** `make-client` · over-pool, `make-client` · stops
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py
 
 ## Motivation
 
@@ -59,3 +59,12 @@ A literal -j in an unread `=` value (`-k$(E) -j8`): main reads it and relays.
 The three spellings under a pool of 4 on each make: peak ≤ 4. Mutation: the fix undone (red).
 
 Each joined row's own case passes too, or has ended with a reason.
+
+## Outcome (round 330, 2026-12-26)
+
+Built by [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md). With the gate every spelling peaks at 4 on 4.2.1, 4.3 and 4.4.1, as before, and is held by a guard now: `$`, `!=`, `\`, `GNUMAKEFLAGS`, beside an option's `-j3`,
+and the depth case. Mutation: `injected()` never asked, red.
+
+With no gate they run 8, as plain make does, and the report names them: only make knows the width, `UX-2042` deleted the reader that guessed, and the owner took that with its merge.
+
+**Deviation:** the Required Fix's "never" holds where the gate loads. What still leaves the pool is [`UX-3922`](UX-3922-what-still-takes-a-make-past-the-pool-with-the-gate-on.md).

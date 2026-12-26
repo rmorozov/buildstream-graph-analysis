@@ -4,7 +4,7 @@
 
 **Lows:** `make-client` · over-pool
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py
 
 ## Motivation
 
@@ -110,13 +110,14 @@ Every job ran and the vault had its bytes back in every cell. 4 where no capture
 
 **What stays, named in the report and not held:** a bare `-j` (the owner's word of 2026-12-11); a make no gate loads in, whose width only make can read
 (`UX-1848`), if the owner says yes to `UX-2042`'s question; a make started with an emptied environment;
+a make handed the pool's word through a variable of another name that its MAKEFLAGS value then expands (`F="$MAKEFLAGS" 'MAKEFLAGS=$(F)'`, `UX-3922`);
 a script that puts its own pipe on both of a pair's numbers, which nothing in the words can tell from the pool (attack 12, in the round's Lows).
 **Ends with a reason:** `UX-3540`, a cargo told one job, stays inside the pool, so it is not this fault and no project has shown it.
 
 ## Attacks
 
 The breaker's design pass on the first Decision and its prototype, 2026-12-26: 8 errors in the design, each measured, each answered in the Decision above.
-Peak of a pool of 4 with ten jobs. Each line is an input of the guard.
+Peak of a pool of 4 with ten jobs. 1 to 5, 8 to 11, 15, 16, 23, 24, 26 and 27 are inputs of the guards; the others were measured by hand on the prototype.
 
 ```text
  #  input                                                                     measured            answer
@@ -162,6 +163,51 @@ An override the user wrote with no `-j` (make's own behaviour).
 
 ## Acceptance Test
 
-`P2.mk`/`P3.mk` under a 4.4.1 `-j6` pool, `ceiling`, `MAKEFLAGS=-j3`: peak 3. Mutation: the fix undone (red).
+A `$(MAKE)` chain 2 and 3 deep under `MAKEFLAGS=-j3`, `ceiling`, a pool of 4: peak 3, or 2. Mutation: the fix undone (red).
 
 Each joined row's own case passes too, or has ended with a reason.
+
+## Outcome (round 330, 2026-12-26)
+
+**The gap**, on `ea7eb28c5`, and **the close**: the most jobs at once under the gate, a pool of 4, ten jobs, by path and through the wrapper alike, `fifo` and pair auth
+(`rig.py`: cells of [the Decision](#decision)'s commands; every job ran and the vault had its bytes back in every cell):
+
+```text
+command                                      make         main    now   no capture
+make MAKEFLAGS=-j3 (or =-k), $(MAKE) -j6     all          6       4     6
+make -j3 MAKEFLAGS=-k, $(MAKE) -j6           all          6       4     6
+make MAKEFLAGS=-j8, $(MAKE)                  all          8       4     8
+env -u MAKEFLAGS make -j8                    all          8       4     8
+make MAKEFLAGS=-j1000000, $(MAKE)            4.3, 4.4.1   hangs   4     hangs
+the same with no gate                        4.3, 4.4.1   hangs   hangs hangs
+make MAKEFLAGS=-j3, 2 and 3 deep, ceiling    all          3       3     3
+```
+
+So the hang below a make with a very wide `MAKEFLAGS` word, which `UX-2042` left where the gate loads, is gone; where no gate loads it stays, as plain make does.
+With no gate a stripped `-j8` through the wrapper reads 4 (main 8), as it joins the named pool.
+
+| mutation | reddened |
+|---|---|
+| `injected()` never asked | 21 cells: the hidden ones run one job |
+| the inode unread | attack 16, another FIFO at the path, 3 |
+| `hide()` skipped; its argv half skipped | 40; 16 |
+| `hide()` only where the gate is on | attack 11, `off`, 4 |
+| another make's word never cut | attack 27, 4 |
+| a dead name falls open | attacks 4 and 16, 9 |
+| argv read to 128 KB | attack 15, 4 |
+| a user's own variable cut too | the variable's own test, 3 |
+| the join under `off`; no join by name | 2; 6 |
+| the relay leaves the shim's name | attack 4, 3 |
+| a refused `/proc/self/fd` auth joined (`UX-1932`) | 3 |
+| the path not compared; an outer name left, no path or no pool | the shim's tests, 1 each |
+| a blank ends a name; a blank before the operator kept | 12; 12 |
+| argv walked from the wrong count under musl | the musl cut, 1 |
+
+**A guard that did not discriminate:** its first form asked only for 4 jobs or fewer, so with `injected()` never asked every make failed closed at one job and it passed. It asks for two at least now.
+
+**The breaker on the code** (71186d455): no new High. Fixed: a blank before the `=` hid the assignment (10 on main too); a preload that moves `environ` hid argv; a
+refused token was counted in `held`. Left: [`UX-3921`](UX-3921-a-make-that-lost-its-pool-and-ran-one-job-is-named-an-escape.md), a make that failed closed is named an escape;
+[`UX-3922`](UX-3922-what-still-takes-a-make-past-the-pool-with-the-gate-on.md), the pool's word through a variable of another name.
+
+**Deviation:** `at the ceiling the dropped -j named` holds under `ceiling`; under `adaptive`, the default, idle tokens are lent past it, as to every relay.
+**Not run:** a capture of a real BuildStream project; CI's own `bst` jobs run the gate.

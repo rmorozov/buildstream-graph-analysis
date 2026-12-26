@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2042`'s comparison of the wrapper with plain make, round 326 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py
 
 ## Motivation
 
@@ -40,3 +40,16 @@ A make the gate cannot load in (`UX-1848`); the `-j1` pin (`UX-1849`).
 ## Acceptance Test
 
 The three commands peak at 4 or less on each make with the gate loaded, every job runs, and the vault gets its bytes back. Mutation: the fix undone (red).
+
+## Outcome (round 330, 2026-12-26)
+
+Built by [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), whose Outcome holds the mutations. The most jobs at once, gate on, a pool of 4, `ea7eb28c5` against now, by path and wrapped, both auth spellings:
+
+```text
+command                              make         main  now
+make -j3 MAKEFLAGS+=-k               4.3, 4.4.1   10    4
+make -j8 MAKEFLAGS+=-k               4.3, 4.4.1   10    4
+make MAKEFLAGS=-j8, recipe $(MAKE)   all          8     4
+```
+
+4.2.1 read 4 on the first two before too. Every job ran and the vault had its bytes back. **Deviation:** none.

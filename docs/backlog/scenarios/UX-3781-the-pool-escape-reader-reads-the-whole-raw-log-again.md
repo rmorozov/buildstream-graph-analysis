@@ -27,3 +27,39 @@ What counts as an escape.
 ## Acceptance Test
 
 At 248,545 processes with `--jobserver auto` the `Plane 2 report` row is at least 4 s shorter than on `e9256cf33`, interleaved, and the report's sha256 is the same.
+
+## Read before the design (2026-12-26, main `e9fc7c600`)
+
+5.82 s was read on a log with no `jsauth=`, where the reader skips every END. On 237,059 processes in today's format, with a real ledger, the pass is 18 to 19 s of a
+42 s report: 10 s of it is the parse, the rest the fold.
+
+## Decision
+
+```text
+Route:     each fold shard feeds its own `pool_escapes.Fold` from the heads it parses, and the parent adds up settled folds
+Feed:      `stream_trace_events` hands each parsed head to `feed_escapes`, before a shared pid is told apart; `read_jobserver_escapes` stays as the
+           one-pass reader and calls the same function
+Ledger:    each shard reads the ledger's relay rows itself and keeps its own sandboxes'
+Idle:      when a sandbox was last written is a line number of the whole log, START and END of either writer, which every shard counts alike; the test
+           is made at its next line as well as when it is dropped, so both answers are the log's and not the shard's. The two limits double,
+           for the spine's lines count now: a hook-only capture restarts a stale sandbox later than today, never earlier
+Order:     elements by their sandbox's last line, an element's rows by pid
+ENDs:      all are read; today those before the log's first `jsauth=` are skipped, which loses the CPU of a child that ended before it
+Rejected:  a worker of its own: 18 s alone is longer than the shards take
+           sandboxes by the shard's own line count: the rows then depend on the number of cores
+Files:     tools/bst_native_build_tracer.py
+           tools/native_trace/pool_escapes.py
+           tests/unit/test_the_escapes_come_from_the_shards.py (new)
+           tests/unit/test_the_escape_reader_folds_finished_subtrees.py
+Size:      about 160 lines
+Guard:     the new file: a seeded log of interleaved sandboxes gives the same rows, residue and count for 1 to 8 shards as the one-pass reader, with idle and
+           stale gaps, a ledger that binds, a shared shim pid, torn and spliced lines and a worker that dies; the raw log is opened once a shard
+Mutation:  count the shard's own lines; feed the head after `own_sandbox`; keep the first shard's residue alone; drop the test at the next line
+Class:     product
+Invariant: a sandbox's rows are read from its own lines and the log's line numbers alone
+Proof:     is this sandbox mine: `_route` on the raw `inv=`, as for the records
+           is it stale: its last line's number and this one's, both the log's
+           did every shard answer: a worker's phase-A pickle carries its fold; one that failed is parsed again here
+Split:     with `UX-3782`
+Question:  none
+```

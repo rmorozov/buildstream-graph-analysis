@@ -38,3 +38,55 @@ Name what the added memory holds, give back what no section reads, and put a bud
 ## Acceptance Test
 
 The parent's peak at 2M processes is at most 1,000 MB with the report unchanged, and a guard on a generated log reddens when a fold keeps one more string per record.
+
+## Read before the design (2026-12-26, one 4-core container, main `e9fc7c600`)
+
+The fixture above is the hook's format of November: its spine ENDs carry no `maxrss_kb` and its STARTs no `jsauth=`. Three logs in today's format, made from a freedesktop-sdk
+capture's head by the same generator; `one-off` gives 30% of the processes a command of their own, where the capture has 29% (846 of 2,894) and the first log 3%.
+Peak RSS sampled every 50 ms:
+
+```text
+log, processes                   parent    opens worker   fold workers     all at once
+November, 2.0M                  1,844 MB     1,047 MB      435-574 MB       2,616 MB
+today, 2.0M                     1,845 MB     1,903 MB      509-655 MB       3,859 MB
+today, one-off, 237k              455 MB       342 MB      120-136 MB         834 MB
+```
+
+What holds it, live, 237k processes: the opens reader's dicts by pid 149 MB (`images` 75, each pid's program 19, `dropped_by_pid` 17), loaded beside a fold no
+section reads any more; the fold's `lineage`, owner copies, slot-memory uses and recc processes, which only questions inside one sandbox read; four partials
+held until the last arrives; and each signature one element alone ran, which no finding can use.
+
+## Decision
+
+```text
+Route:     answer in the shard what one sandbox decides, hand the parent only what crosses elements, and let nothing outlive its reader
+Shard:     `partial` finishes the -j1 ancestry (`held`: per -j1 invocation its descendants' spans), the slot-memory bounds and the recc classes,
+           and drops the processes they were read from; the concurrency columns leave it sorted
+Aside:     a worker writes the signatures one element ran, and the owner texts, to a file beside its pickle in the pool's scratch; the partial
+           keeps eight-byte digests. The parent reads back an entry whose digest two shards, a kept entry or an unresolved bucket has, and the
+           texts the report names. Findings still compare whole signatures, so a digest collision there costs a read, never a row
+Parent:    absorbs each partial as it arrives; the fold is gone before the opens reader loads
+Opens:     pids as numbers; each pid's program four bytes in pages of 128; a row per window only for a counter above zero, largest per
+           (pid, image) and summed per pid as today; `*_by_pid` a read-only mapping over the same columns
+Budget:    bytes a process, as a slope between two generated logs, so no constant hides in it: the parent's peak, a fold worker's, the opens
+           reader's; and calls a process (`sys.setprofile`), which no machine moves
+Rejected:  a smaller pickle: the parent holds what it loads, not what it reads
+           the workers kept alive for a second question: four stores held while the parent merges
+           numpy columns: a dependency for one reader
+Files:     tools/bst_native_build_tracer.py
+           tools/native_trace/slot_memory.py
+           tools/native_trace/recc_cost.py
+           tests/unit/test_the_report_fits_a_budget_per_process.py (new)
+           docs/design/architecture.md
+Size:      about 420 lines
+Guard:     the new file: the four slopes on a log of one-off commands, several sandboxes an element and a -j1 make; any shard count gives the
+           serial report byte for byte with the texts set aside
+Mutation:  keep one more string per record; hold the partials in a list; keep the fold past its report; read back no entry two shards share
+Class:     product
+Invariant: a process is counted once whatever the shard count; the report is the one-shard report byte for byte
+Proof:     may I drop these processes: every reader of them asks inside one sandbox, and a sandbox's lines all route to one shard (`_route`)
+           is an entry needed: its digest, in the shards' sorted lists, all loaded before the first is read back
+           is the file mine: written and closed before the worker's pickle, whose arrival is the worker's exit 0; removed by the pool's `close`
+Split:     one track with `UX-3781` and `UX-3293`: one file, one merge
+Question:  none
+```

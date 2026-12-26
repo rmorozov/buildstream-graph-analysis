@@ -74,6 +74,8 @@ names the backlog rows that are still open.
 
 **Status:** landed — `UX-27`..`UX-40`, and `bga correlate` (`UX-51`).
 
+**Commands:** `bga analyze`, `bga correlate`, `bga whatif`.
+
 **Problem.** The analysis was right, but the report hid it. The test project
 had three real problems and the text report named none of them. It printed
 "Bottlenecks Identified: 5" without saying which five.
@@ -98,6 +100,8 @@ had three real problems and the text report named none of them. It printed
 **Serves:** R4, whose gate this is, and R6, who pays for every false alarm ([roles](roles.md)).
 
 **Status:** landed — the gate (`UX-39`, `UX-40`), the per-element comparison (`UX-79`) and the CI comment (`UX-115`).
+
+**Commands:** `bga compare`, `bga baseline`.
 
 **Problem.** The build owner's rule is: *adding elements and getting slower is
 fine; adding them in a wasteful way is not.* A limit on wall clock cannot say
@@ -125,6 +129,8 @@ measure.
 
 **Status:** partial — five of the six findings landed (`UX-99`..`UX-104`); the cache-effectiveness gate `UX-92` is blocked, because its pinned capture never produces the cache changes it needs.
 
+**Commands:** `bga analyze`, `bga churn`, `bga cache-trend`.
+
 **Problem.** With the first two directions built, what should the tool learn
 to see next?
 
@@ -145,6 +151,8 @@ Pick what real builds suffer from most often:
 **Serves:** R2, whose real cost a blind spot hides, and R1, who acts on it ([roles](roles.md)).
 
 **Status:** landed — `UX-105`..`UX-108`.
+
+**Commands:** `bga capture`, `bga snapshot`.
 
 **Problem.** Plane 2 used `LD_PRELOAD`, which only works on dynamically
 linked programs. A static binary such as busybox left no record and no
@@ -168,6 +176,8 @@ events all need extra privileges. Polling `/proc` misses short processes.
 
 **Status:** landed — `UX-112`, `UX-113`, `UX-115`, `UX-116` and `UX-125`..`UX-127`.
 
+**Commands:** `bga doctor`, `bga snapshot`.
+
 **Problem.** The numbers were right, but few people would reach them. A
 correct answer behind half a day of setup is an answer nobody gets.
 
@@ -186,6 +196,8 @@ measure against. Direction 17 prices it instead.
 **Serves:** R2, who owns the repository, and R3, who owns what it rebuilds ([roles](roles.md)).
 
 **Status:** landed — `UX-171`..`UX-174`.
+
+**Commands:** `bga blast`.
 
 **Problem.** Blast radius started from an element, but people change a
 repository, a directory or a file. It also counted a `stack` that costs
@@ -211,6 +223,8 @@ the choice is a number and not a matter of taste.
 **Serves:** R1, R2, R3 and R4, everyone who reads a report rather than its data ([roles](roles.md)).
 
 **Status:** landed — `UX-193`..`UX-214`.
+
+**Commands:** `bga view`.
 
 **Problem.** A browser view was needed, without creating a second analyzer
 that could disagree with the first.
@@ -241,6 +255,8 @@ cards, or a frontend framework.
 
 **Status:** landed — `UX-227`..`UX-230` and `UX-593`.
 
+**Commands:** `bga analyze --explain`.
+
 **Problem.** The report said *what* it concluded and never *why*. A reader who
 doubted a verdict had nothing to check.
 
@@ -264,6 +280,8 @@ be exported, printed and linked to; a workspace cannot.
 
 **Status:** landed — `UX-234`, `UX-594`, `UX-595` and `UX-596`.
 
+**Commands:** `bga snapshot --list`, `--aggregate` and `--capacity`; `bga analyze` at a rate the team sets.
+
 **Problem.** `bga` explained one build at a time. Some questions only have
 answers across many: how many builds can this machine carry, why did a
 12-minute build take 40 minutes to report, what does build time cost us?
@@ -286,6 +304,8 @@ These are two ends of one curve, so `bga` shows both and takes no side.
 **Serves:** R4 and R8, who pin a version, and R1 and R7, who compare with older captures ([roles](roles.md)).
 
 **Status:** landed — the changelog, the version rule, the review condition (`UX-241`) and published tags (`UX-597`, `UX-634`).
+
+**Commands:** `bga release-notes`, for a maintainer.
 
 **Problem.** `bga` reads its own old output. If a newer version changes what a
 number means, comparing it with an old capture is wrong, and nothing said so.
@@ -315,6 +335,8 @@ separate:
 **Serves:** R1 and R3, deciding where to spend a day, and R8, who funds it ([roles](roles.md)).
 
 **Status:** landed — `UX-260`, `UX-303` and `UX-598`.
+
+**Commands:** `bga analyze`, `bga whatif`.
 
 **Problem.** The report said "fix `toolchain.bst` first" because everything
 depends on it. True and useless: everything depends on a toolchain on
@@ -350,6 +372,8 @@ A test holds this table to the split in `bga/analyzer.py`.
 
 **Status:** landed — `UX-263`..`UX-272`.
 
+**Commands:** `bga view`.
+
 **Problem.** Nested values appeared as a fold labelled `object` with a wall of
 JSON behind it. One report had 34 of them.
 
@@ -372,6 +396,8 @@ structure. The page answers questions; it is not a data browser.
 
 **Status:** landed — `UX-284`..`UX-286`.
 
+**Commands:** `bga view`.
+
 **Problem.** The page had 48 small sections in a row, most of them about a
 quarter of a screen tall. Reading it was tiring, and the proposal was to give
 each block exactly one screen.
@@ -390,6 +416,8 @@ names, and the page prints.
 **Serves:** R1 and R7 first ([roles](roles.md)).
 
 **Status:** landed — `UX-288`, then `UX-289`.
+
+**Commands:** `bga view`.
 
 **Problem.** The page named elements in 19 tables, but there were only 13
 different sets of elements. The end elements that nothing depends on (leaves)
@@ -412,6 +440,8 @@ everywhere.
 **Serves:** R1 and R2, whose large project hit this, and R5, who multiplies it ([roles](roles.md)).
 
 **Status:** landed — `UX-296`..`UX-300` and `UX-308`..`UX-312`.
+
+**Commands:** `bga view`, `bga timeline`.
 
 **Problem.** A real project produced a 2 GB capture and `bga view` ran out of
 memory. Every event sat in one JSON document that had to be loaded whole, like
@@ -443,6 +473,8 @@ library. The small summary documents stay JSON, because people read them.
 
 **Status:** landed — `UX-302`..`UX-306`.
 
+**Commands:** `bga view`.
+
 **Problem.** Each view chose its own way to draw a value and its own colours.
 
 **Decision.** [`styleguide.md`](styleguide.md) decides how each kind of value
@@ -455,6 +487,8 @@ changed rather than bypassed.
 **Serves:** R4, R2, R3 and R5, whose questions seem to conflict but share one measurement ([roles](roles.md)).
 
 **Status:** landed — `UX-675`..`UX-684` and `UX-739`.
+
+**Commands:** `bga analyze`, `bga sweep`, `bga churn`.
 
 **Problem.** Three questions with one root. Is the build agent the bottleneck?
 Should this element be split? Does the graph's shape let the build use the
@@ -486,6 +520,8 @@ end. Nor watching a remote build.
 
 **Status:** landed — `UX-685`..`UX-692`.
 
+**Commands:** none; it is how `bga` itself is tested.
+
 **Problem.** The test suite kept growing, and trying the tool by hand still
 found problems every time. Each test checks one claim. A reader uses the whole
 page in order, on a real capture.
@@ -511,6 +547,8 @@ the specification.
 
 **Status:** landed — `UX-693`..`UX-703` and `UX-705`.
 
+**Commands:** none; it is how `bga` itself is reviewed.
+
 **Problem.** Complexity grew and comments went stale, because nothing measured
 either. Reviewers spent their time on what a tool could check.
 
@@ -534,6 +572,8 @@ either. Reviewers spent their time on what a tool could check.
 **Serves:** R4, who wants shorter builds, and R5, who sizes the machine ([roles](roles.md)).
 
 **Status:** landed — `UX-841`..`UX-852`, `UX-857`..`UX-859` and `UX-905`; it is a capture option, off by default.
+
+**Commands:** `bga snapshot --jobserver auto`, `bga jobserver`.
 
 **Problem.** Every sandbox believes it owns `max-jobs` cores, whatever its
 neighbours are doing. Four busy elements overload the machine, and one long
@@ -574,6 +614,8 @@ look busy.
 **Serves:** R3 first, who decides what to split, then R2, R1, R5 and R8 ([roles](roles.md)).
 
 **Status:** partial — open: `UX-1805`, `UX-1809`..`UX-1811` and `UX-1816`; closed: `UX-1800`..`UX-1804`, `UX-1806`..`UX-1808` and `UX-1812`..`UX-1815`.
+
+**Commands:** `bga churn`, `bga interface-churn`, `bga cutoff`, `bga moves`.
 
 **Problem.** A small change can rebuild half the project. The first idea was
 to split interfaces, such as kernel headers and libc, into their own elements.

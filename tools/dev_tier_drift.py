@@ -264,13 +264,23 @@ def file_of(classname):
 
 
 def measured(report):
-    """`{file: seconds}` summed over every testcase in a junit report."""
-    total = collections.defaultdict(float)
+    """`{file: seconds}` summed over every testcase in a junit report, less what placement decides (`UX-3820`): a page
+    or a fixture the session shares is no file's, and a fixture xdist set up on several workers counts once, at its slowest."""
+    total, wide = collections.defaultdict(float), collections.defaultdict(list)
     for case in ET.parse(report).getroot().iter("testcase"):
         name = file_of(case.get("classname") or "")
-        if name:
-            total[name] += float(case.get("time") or 0.0)
-    return dict(total)
+        if not name:
+            continue
+        total[name] += float(case.get("time") or 0.0)
+        for told in case.iter("property"):
+            seconds, _, fixture = (told.get("value") or "").partition(" ")
+            if told.get("name") == tiers.PAGE:
+                total[name] -= float(seconds)
+            elif told.get("name") == tiers.WIDE:
+                wide[name, fixture].append(float(seconds))
+    for (name, _), each in wide.items():
+        total[name] -= sum(each) - max(each)
+    return {name: max(seconds, 0.0) for name, seconds in total.items()}
 
 
 def tier_for(seconds):

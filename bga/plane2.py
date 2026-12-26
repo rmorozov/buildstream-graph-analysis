@@ -149,7 +149,7 @@ DESTINATIONS = {
         "Processes per element, which is the input the attribution "
         "table is built from rather than an answer of its own — and "
         "`element_join` already carries one row per element. Publishing "
-        "it beside them would be `UX-288`'s duplicate population.",
+        "it beside them would publish one population twice.",
     ),
     "element_attribution": (
         TERMINAL,
@@ -209,7 +209,7 @@ DESTINATIONS = {
     "compile_cost_by_subtree": (
         TERMINAL,
         "",
-        "Each element's compiler CPU by source subtree (UX-1573). It reaches a reader on correlate's "
+        "Each element's compiler CPU by source subtree. It reaches a reader on correlate's "
         "split-candidate line, which names the top three depth-1 subtrees; the per-element block is that "
         "line's input, and only an element the line names needs it.",
     ),
@@ -217,26 +217,26 @@ DESTINATIONS = {
         TERMINAL,
         "",
         "Per element where recc ran: its invocations, deps and compile runs, their CPU and recc's own, the "
-        "metrics counters, the time spent on its cache and the CPU the hits saved (UX-1808, UX-3272). "
+        "metrics counters, the time spent on its cache and the CPU the hits saved. "
         "`recc-compiled-elsewhere` and `recc-cache-worth` read it; absent when recc ran nowhere.",
     ),
     "recc_server": (
         TERMINAL,
         "",
-        "What a build took from the cache server BuildStream is configured with (UX-3273): results new to this machine, the hits "
+        "What a build took from the cache server BuildStream is configured with: results new to this machine, the hits "
         "among them or why they are not known, the host's own network bytes, and the longest wait with nothing compiling "
-        "(UX-3274). `recc-cache-worth` reads it; absent with no server or no recc.",
+        ". `recc-cache-worth` reads it; absent with no server or no recc.",
     ),
     "bazel": (
         TERMINAL,
         "",
         "Per element where a bazel client built: the clients, those the hook alone saw, so their actions are missing, and "
-        "those with no `--jobs` (UX-3063). The capture's own text says what to do; absent when bazel ran nowhere.",
+        "those with no `--jobs`. The capture's own text says what to do; absent when bazel ran nowhere.",
     ),
     "recc_metrics_unattributed": (
         TERMINAL,
         "",
-        "The counters of a statsd file no sandbox row claims, and the count of torn sidecar rows (UX-1808): published so a null `metrics` is not read as off.",
+        "The counters of a statsd file no sandbox row claims, and the count of torn sidecar rows: published so a null `metrics` is not read as off.",
     ),
     "wrapped_command_exit_code": (
         TERMINAL,

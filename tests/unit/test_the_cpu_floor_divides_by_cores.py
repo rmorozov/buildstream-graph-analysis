@@ -16,6 +16,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from bga.floors.cpu import compute_cpu_floor
 
 FIXTURE = Path("tests/fixtures/macro_micro")
 GOLDEN = Path("tests/fixtures/golden/mixed_task_kinds")
@@ -114,9 +119,23 @@ def test_no_plane_two_leaves_the_floors_and_the_note_as_they_were(tmp_path):
     assert floors["capacity_model_note"] == GOLDEN_NOTE
 
 
-def test_the_cli_spaces_its_unit(monkeypatch):
-    from types import SimpleNamespace
+@pytest.mark.parametrize(
+    ("cpu_time", "floor"),
+    [
+        ({"total_cpu_us": 0, "measured_processes": 0, "unmeasured_processes": 0}, None),
+        ({"total_cpu_us": 0, "measured_processes": 0, "unmeasured_processes": 12}, None),
+        ({"total_cpu_us": 0}, None),
+        ({"total_cpu_us": 0, "measured_processes": 3, "unmeasured_processes": 0}, 0),
+        ({"total_cpu_us": 800, "measured_processes": 3, "unmeasured_processes": 0}, 200),
+    ],
+)
+def test_a_run_with_nothing_measured_has_no_floor(cpu_time, floor):
+    """UX-3777: a build of static programs measured no process, and read a floor of 0."""
+    context = SimpleNamespace(host_cpu_count=4)
+    assert compute_cpu_floor({"cpu_time": cpu_time}, context, 10).get("lb_cpu_us") == floor
 
+
+def test_the_cli_spaces_its_unit(monkeypatch):
     from bga import cli
     from bga.floors import cpu
 

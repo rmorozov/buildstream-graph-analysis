@@ -904,7 +904,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--recc-metrics",
         choices=("off", "redirect"),
         default="off",
-        help="UX-1808: `redirect` also reads recc's metrics file.",
+        help="`redirect` also reads recc's metrics file.",
     )
     record.add_argument(
         "--no-keep-raw",
@@ -926,20 +926,20 @@ def create_parser() -> argparse.ArgumentParser:
         default="off",
         metavar="MODE",
         help="auto|N|off (default off): cap sandbox concurrency, as "
-        "`bga capture run --jobserver` (UX-851). Per capture, not sticky.",
+        "`bga capture run --jobserver`. Per capture, not sticky.",
     )
     change.add_argument(
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-875: forwarded to the tracer's own --jobserver-auth (UX-841), unused when --jobserver is off.",
+        help="Forwarded to the tracer's own --jobserver-auth, unused when --jobserver is off.",
     )
     change.add_argument(
         "--plan",
         default=None,
         metavar="PATH",
         help="An analyze.json (@prev/@last resolve to that snapshot's own, "
-        "beside its run), naming this project's own slack (UX-849). "
+        "beside its run), naming this project's own slack. "
         "Needs --jobserver auto|N.",
     )
     change.add_argument(
@@ -1300,7 +1300,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             f"\nInterrupted. The capture was kept in {snapshot}. Whatever "
             f"completed before the interrupt is in the report above, and a "
             f"comparison against this snapshot obeys the same incompleteness "
-            f"rules as any unfinished build (UX-156).",
+            f"rules as any unfinished build.",
             file=sys.stderr,
         )
     if not os.path.isdir(run_dir):
@@ -1698,9 +1698,9 @@ def _skipped_because(skipped: list[str]) -> str:
     said = []
     if unfinished:
         records = "records a build" if len(unfinished) == 1 else "record builds"
-        said.append(f"{named(unfinished)} {records} that did not finish (UX-156)")
+        said.append(f"{named(unfinished)} {records} that did not finish")
     if cached:
-        said.append(f"{named(cached)} built nothing, everything was cached (UX-2851)")
+        said.append(f"{named(cached)} built nothing, everything was cached")
     return "; ".join(said)
 
 
@@ -1947,14 +1947,14 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
 def _tail_measurements(snapshot: str) -> dict:
     """`bga_tail_us` (the phases' sum) and `build_wall_us`, each absent
     where `tail/v1` does not carry it."""
+    from bga.ingest.loader import MAX_SPAN_US
+
     tail = run_store.read_tail(snapshot) or {}
-    phases, build = tail.get("phases"), tail.get("build_wall_us")
-    out = {}
+    phases = tail.get("phases")
+    out = {"build_wall_us": tail.get("build_wall_us")}
     if isinstance(phases, list):
         out["bga_tail_us"] = progress.tail_us(phases)
-    if isinstance(build, int):
-        out["build_wall_us"] = build
-    return out
+    return {key: us for key, us in out.items() if type(us) is int and 0 <= us <= MAX_SPAN_US}
 
 
 def _mapping(value) -> dict:
@@ -1982,10 +1982,12 @@ def _run_measurements(snapshot: str) -> dict:
     if not isinstance(context, dict):
         return {}
 
+    from bga.ingest.loader import MAX_SPAN_US, queue_wait_us
+
     out = {}
     clock = _mapping(context.get("wall_clock"))
     start, end = clock.get("start_us"), clock.get("end_us")
-    if isinstance(start, int) and isinstance(end, int) and end >= start:
+    if isinstance(start, int) and isinstance(end, int) and 0 <= end - start <= MAX_SPAN_US:
         out["total_duration_us"] = end - start
 
     # UX-234: read here rather than in a second pass, because this is
@@ -2003,7 +2005,7 @@ def _run_measurements(snapshot: str) -> dict:
     # small read. A capture older than it carries neither key.
     seam = context.get("queue_seam")
     if isinstance(seam, dict):
-        out["queue_wait_us"] = seam.get("queue_wait_us")
+        out["queue_wait_us"] = queue_wait_us(context)
         out["queue_wait_absent_reason"] = seam.get("absent_reason")
 
     build = _mapping(_mapping(context.get("queue_summary")).get("build"))
@@ -2135,13 +2137,13 @@ def _capacity(project: str, spec: str, fmt: str = "text") -> int:
 
 
 def _tail_cell(row: dict) -> str:
-    """UX-1078: `  build 34.7s + bga 5.6s`, or empty before tail.json."""
-    tail = row.get("bga_tail_us")
-    if tail is None:
-        return ""
+    """`  build 34.7s + bga 5.6s, queued 665.0s`, each part where the capture has it."""
     build = row.get("build_wall_us")
-    lead = f"build {build / 1e6:.1f}s + " if build is not None else ""
-    return f"  {lead}bga {tail / 1e6:.1f}s"
+    build = row.get("total_duration_us") if build is None else build
+    tail, waited = row.get("bga_tail_us"), row.get("queue_wait_us")
+    ran = " + ".join(f"{who} {us / 1e6:.1f}s" for who, us in (("build", build), ("bga", tail)) if us is not None)
+    said = [part for part in (ran, f"queued {waited / 1e6:.1f}s" if waited is not None else "") if part]
+    return f"  {', '.join(said)}" if said else ""
 
 
 def _read_bundles(args: argparse.Namespace) -> int:
@@ -2201,6 +2203,10 @@ def _list(project: str, as_json: bool = False, where: Optional[str] = None) -> i
         # the heavy one.
         print(f"  {row['stamp']:<18}{run_store.human_bytes(row['bytes']):>9}{_tail_cell(row)}{suffix}")
     print(f"  {'total':<18}{run_store.human_bytes(listing['total_bytes']):>9}")
+    if not any(row["queue_wait_us"] is not None for row in listing["snapshots"]):
+        late = any(row["queue_wait_absent_reason"] == "request_after_start" for row in listing["snapshots"])
+        why = "a build was asked for later than it started, so check the clocks" if late else "not recorded"
+        print(f"  Wait in the queue: {why}. Set BGA_REQUESTED_AT to when a build was asked for, and capture it.")
     return 0
 
 

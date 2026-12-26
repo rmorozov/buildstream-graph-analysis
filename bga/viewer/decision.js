@@ -761,14 +761,24 @@ export function renderDecision(payload, investigate = null, copy = null,
     const common = [...namedBy.values()].filter((entry) => entry.ranks.length > 1);
     const list = document.createElement("ol");
     list.className = "actions";
+    const cpus = payload.run_instance?.priced_cpus;
+    const cores = cpus?.count;
     for (const [index, action] of actions.entries()) {
       // UX-227: the row names the element; the fold under it answers
       // *why this one*, from the same published fields the rest of the
       // document draws.
-      list.append(actionRow(action, investigate, renderWhyRanked(
+      const why = renderWhyRanked(
         payload, action,
         { ...options, rank: index + 1, ranking: shared && claim,
-          said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate));
+          said: new Set(common.map((entry) => entry.finding.id)) });
+      // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
+      if (index === 0 && cores > 0) {
+        why?.append(el("p", { class: "muted" },
+          "Core-hours: an estimate, the time saved x " + (cpus.source === "declared"
+            ? `the ${tally(cores)} CPUs declared for this build.`
+            : `this host's ${tally(cores)} logical CPUs, as if the build had them to itself.`)));
+      }
+      list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, cores));
     }
     section.append(list);
     const question = headline.top_question;
@@ -890,7 +900,20 @@ function agentHours(field, savingUs, rate) {
     + `(${tally(rate.per_day)} builds/day, ${rate.source})`);
 }
 
-function actionRow(action, investigate, whyBlock = null, rate = null) {
+/** One build's saving in core-hours, the CPUs it reserves for that long, and a day's at the declared rate. */
+function coreHours(field, savingUs, cores, rate) {
+  if (typeof savingUs !== "number" || !(cores > 0)) return null;
+  const said = (us) => {
+    const value = us / 3.6e9 * cores;
+    if (value > 0 && value < 0.00005) return "under 0.0001";
+    return value >= 100 ? tally(Math.round(value)) : String(Number(Number(value.toPrecision(3)).toFixed(4)));
+  };
+  const day = typeof rate?.per_day === "number" ? `, ${said(savingUs * rate.per_day)} a day` : "";
+  return el("span", { class: "worth num core-hours", "data-field": `${field}.core_hours`, "data-raw": String(savingUs / 3.6e9 * cores) },
+    `≈ ${said(savingUs)} core-hours${day}`);
+}
+
+function actionRow(action, investigate, whyBlock = null, rate = null, cores = null) {
   const row = document.createElement("li");
   row.className = "action";
   row.setAttribute("data-element", action.element_uid ?? "");
@@ -915,6 +938,11 @@ function actionRow(action, investigate, whyBlock = null, rate = null) {
     row.append(el("span", { class: "worth num", "data-field": field, "data-raw": String(action[field]) }, text));
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
+    const cost = field !== "downstream_count" && coreHours(field, action[field], cores, rate);
+    if (cost) {
+      row.append(cost);
+      whyBlock?.append(el("p", { class: "worth num core-hours-narrow" }, cost.textContent));
+    }
   }
 
   // `UX-1019`: **one "why" control.** `whyBlock` (`renderWhyRanked`)

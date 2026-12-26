@@ -1,0 +1,6 @@
+56|R8|I decide where the team's effort goes. We build this 40 times a day. How do I make the report show what a fix saves us per day?
+65|R8|Management asks how many machine hours a day we would get back. The project builds 200 times a day. Make bga put that figure next to the fixes.
+79|R8|I'm an engineering manager. We run this 150 times a day. How much machine time a day does the best fix give back?
+91|R8|How many core-hours does one build of this project take, and how many would the best fix give back?
+92|R8|We pay for compute, not for people waiting. How much machine capacity would we free per build by making layer00/mod003.bst instant?
+93|R8|About 200 of these builds run each day. How much compute is that a day, and what part of it could a fix save?

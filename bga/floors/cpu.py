@@ -38,6 +38,19 @@ CAPACITY_SOURCE = {
 }
 
 
+MAX_CPUS = 65_536  # past it a damaged record
+
+
+def priced_cpus(run_context) -> dict:
+    """`{priced_cpus: {count, source}}`, the CPUs a build is taken to reserve (`UX-3735`); empty where none is recorded."""
+    cores, source = governing_cores(run_context)
+    if cores is None:
+        cores = (getattr(run_context, 'host_manifest', None) or {}).get('cpu_count')
+    if type(cores) is not int or not 0 < cores <= MAX_CPUS:
+        return {}
+    return {'priced_cpus': {'count': cores, 'source': 'declared' if source == 'cpu_budget' else 'detected'}}
+
+
 def governing_cores(run_context) -> tuple[Optional[int], str]:
     """The core count a CPU claim is divided by, and where it came from.
 
@@ -69,18 +82,21 @@ def compute_cpu_floor(
     Plane 2 report or no governing core count - absence is the answer
     there, because a zero-microsecond floor reads as a measurement.
 
-    `total_cpu_us` of 0 is *not* that case: it is a measured zero, so
-    the floor is 0 and present.
+    `total_cpu_us` of 0 is that case too where no process was measured
+    (`UX-3777`); over measured processes it is a measured zero, so the
+    floor is 0 and present.
     """
     cpu_time = (native_report or {}).get('cpu_time') or {}
     total_cpu_us = cpu_time.get('total_cpu_us')
     if total_cpu_us is None:
         return {}
+    measured = cpu_time.get('measured_processes') or 0
+    if not total_cpu_us and not measured:
+        return {}
     cores, cores_source = governing_cores(run_context)
     if not cores or cores <= 0:
         return {}
 
-    measured = cpu_time.get('measured_processes') or 0
     unmeasured = cpu_time.get('unmeasured_processes') or 0
     seen = measured + unmeasured
 

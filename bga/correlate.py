@@ -1779,7 +1779,8 @@ def resource_profile(native_report: dict) -> dict:
         profile["unsized_binaries"] = memory.get("unsized_binaries") or []
         profile["job_sizes_whole"] = not (
             native_report.get("lost_records")
-            or (native_report.get("unreadable") or {}).get("trace_lines")
+            # UX-3001: where opens are recorded, a refused process line is counted with the blocks
+            or any((native_report.get("unreadable") or {}).get(key) for key in ("trace_lines", "opens_blocks"))
             or not all(element.endswith(".bst") for element in profile["element_job_sizes"])  # several under one tag
         )
     return profile
@@ -2111,7 +2112,7 @@ def builders_starve_chain(run_context, element: str, cores_busy, declared) -> Op
         return None
     return (
         f"{builders} builders on {cpus} usable CPUs under --jobserver {mode}: {element} on the critical path "
-        f"kept {cores_busy:.1f} of its declared {declared} cores busy; this capture does not say why (UX-2016); "
+        f"kept {cores_busy:.1f} of its declared {declared} cores busy; this capture does not say why; "
         f"the sizing rule would use {safe_builder_cap(cpus, declared)} builders"
     )
 

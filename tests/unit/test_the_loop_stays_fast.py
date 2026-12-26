@@ -252,7 +252,8 @@ class TestTheSelectorStillSelects:
     # `UX-3751`'s guard names a line filed on `bga/cli.py`: max 300 over 1318.
     # `UX-3725` adds one naming `bga.cli`: max 300 over 1319.
     # Both on one tree: max 301 over 1319.
-    CEILING = {"median": 49, "p90": 87, "max": 301}
+    # Round 322 adds four naming `bga.cli`: max 305 over 1323.
+    CEILING = {"median": 49, "p90": 87, "max": 305}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -398,6 +399,8 @@ class TestTheSelectorStillSelects:
         # imports the one tool that reads and derives the backlog, and
         # `UX-935`'s and `UX-932`'s own guards are the 45th and 46th.
         "tools/dev_close_task.py",
+        # `UX-3820`: one over `HANDFUL`, wide by **name**: its guard reads a junit through `measured`.
+        "tools/dev_tier_drift.py",
         # `UX-1036`: 48 = 33 census + 15 named, one over 47. Wide by
         # **name**: the export's `omitted` sentence is `plane2.py`'s, and
         # `test_the_export_message_is_punctuated.py` is the fifteenth.

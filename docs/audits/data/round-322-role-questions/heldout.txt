@@ -1,0 +1,6 @@
+61|R6|My colleagues say building is slow. I suspect the builds themselves are fine and they just start late. For each stored build, how long did it wait to start and how long did it run?
+62|R6|We build in GitHub Actions. I want each capture to know the moment the job was asked for, so that waiting for a runner becomes visible. What do I change?
+63|R7|Which of the stored builds took longest, and how long did the others take?
+64|R8|An hour of people waiting for this build costs us 120 EUR. Show me in EUR what fixing layer00/mod003.bst would bring.
+65|R8|Management asks how many machine hours a day we would get back. The project builds 200 times a day. Make bga put that figure next to the fixes.
+66|R5|We think of having 4 build machines for 300 builds a day. Will builds queue, and for how long?

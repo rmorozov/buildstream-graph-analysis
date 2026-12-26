@@ -569,7 +569,7 @@ class WrapperTraceConverter:
                 "wrapper's read-lag, and it bounds the resolution of every "
                 "Plane 1 duration in this run. A task reported as shorter than "
                 "BuildStream's own figure is provably short, not merely "
-                "imprecise (UX-110)."
+                "imprecise."
             ),
         }
 

@@ -133,5 +133,5 @@ def test_the_changed_list_leads_with_the_longest(runs):
         capture_output=True,
         text=True,
     )
-    listed = [line.split(":")[0].strip() for line in out.stdout.splitlines() if ": appeared (" in line]
+    listed = [line.split(":")[0].strip() for line in out.stdout.splitlines() if ": not built in the baseline (" in line]
     assert listed == ["big.bst", "z.bst", "b.bst"], out.stdout + out.stderr

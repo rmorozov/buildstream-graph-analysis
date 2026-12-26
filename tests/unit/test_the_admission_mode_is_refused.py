@@ -12,7 +12,7 @@ from tools import bga_snapshot, jobserver_preflight
 from tools import bst_native_build_tracer as tracer
 
 LINE = (
-    "bga: BGA_ADMISSION=1 was removed (UX-2611): it could hang and was slower than --jobserver auto alone; unset "
+    "bga: BGA_ADMISSION=1 was removed: it could hang and was slower than --jobserver auto alone; unset "
     "it (without --plan, --bst-patch jobserver gives one pool over builders and recipes); nothing was captured\n"
 )
 INHERITED = ("BST_TRACE_ADMISSION_POOL", "BST_TRACE_ADMISSION_BROKER_DIR")

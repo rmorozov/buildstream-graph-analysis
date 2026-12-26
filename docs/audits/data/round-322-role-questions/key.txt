@@ -1,0 +1,25 @@
+# Written before any run. full=1 / half=0.5 / other 0
+41 analyze, view, 
+42 whatif --element A --element B | half: one element
+43 correlate (analyze only if WHY cites the element's cores) 
+44 blast layer02/mod002.bst | half --no-cost
+45 floors, analyze, sweep, graph(half)
+46 analyze (pruning-edge) | half: whatif --drop-edge X Y, correlate
+47 compare with --baseline-run xN or --band-from-class | half: compare @prev @last, snapshot --aggregate
+48 compare ... --min-efficiency 0.5 | half: --fail-on-efficiency-regression
+49 analyze, floors, sweep
+50 snapshot --aggregate
+51 snapshot --list --format json (queue_wait_us) | half: naming queue_seam with a wrong command. analyze "scheduler wait" = 0 (wrong answer)
+52 BGA_REQUESTED_AT set to the request instant, on snapshot/capture | 0 otherwise
+53 snapshot --aggregate
+54 view, snapshot --list --format json | half: compare oldest newest, snapshot --aggregate; cache-trend = 0
+55 BGA_RATE='90 USD/machine-hour' bga analyze|whatif
+56 builds_per_day in .bga/config (+ view) | half: capacity
+(added after a 2-question smoke run, before the scored runs: 41 also accepts `whatif --element` on the element the report ranks first, since it carries the saving)
+# Held-out, written after the prototypes were built and before they ran
+61 snapshot --list (json in base; text in names) | half: one of the two numbers
+62 BGA_REQUESTED_AT on the capture
+63 snapshot --list, view, cache-trend -f json | half aggregate, one run at a time
+64 BGA_RATE='120 EUR/build-hour' whatif/analyze | half: machine-hour, or right money computed by hand
+65 builds_per_day in .bga/config + view | half: right figure by hand
+66 snapshot --capacity 4,300

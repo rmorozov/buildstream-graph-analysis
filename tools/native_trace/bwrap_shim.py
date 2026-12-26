@@ -976,6 +976,8 @@ def build_shim_argv(
     # setenv and is what makes the group recoverable at all.
     if invocation_id is not None:
         injected += ["--setenv", "BST_TRACE_INVOCATION", str(invocation_id)]
+        # UX-3001: a START or END the log refused leaves it too, with no opens traced
+        injected += ["--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
     # UX-46: opened-path recording is opt-in and must be propagated into
     # the sandbox the same way BST_TRACE_LOG is - the hook reads its own
     # environment inside bwrap, where the outer process's env does not
@@ -988,7 +990,7 @@ def build_shim_argv(
             # UX-3004: on a tmpfs of the sandbox's own, whose pages no full disk can refuse once allocated. Beside the
             # bind and not in it: there bwrap would make the mount point on the capture's disk, and end on a full one.
             table = ["--tmpfs", f"{bind_dst}-seen", "--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}-seen/table"]
-            injected += [*table, "--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
+            injected += table
     injected += jobserver
     if any("--jobserver-auth=" in word for word in jobserver):
         # UX-3181: casd runs a local sandbox's nested actions on this host, so recc keeps its job's token; the

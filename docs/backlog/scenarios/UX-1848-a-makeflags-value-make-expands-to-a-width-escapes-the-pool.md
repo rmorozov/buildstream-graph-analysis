@@ -1,6 +1,6 @@
 # UX-1848: where the gate cannot act, a make with a width of its own runs past the pool or stops
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `make-client` · over-pool, `make-client` · stops
 

@@ -1,6 +1,6 @@
 # UX-2044: the hook stamps the parent's pool identity into each child's environment, so the classifier binds a relay by pipe identity
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** #380, UX-2018 | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** #380, UX-2018 | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py
 

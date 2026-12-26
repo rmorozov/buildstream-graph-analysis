@@ -1,6 +1,6 @@
 # UX-3783: two command-line MAKEFLAGS words run past the pool with the gate loaded
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2042`'s comparison of the wrapper with plain make, round 326 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2042`'s comparison of the wrapper with plain make, round 326 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py
 

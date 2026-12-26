@@ -1,6 +1,6 @@
 # UX-3920: a make that borrows idle tokens is named a pool escape
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2044`'s reproduction, round 330 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2044`'s reproduction, round 330 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py
 

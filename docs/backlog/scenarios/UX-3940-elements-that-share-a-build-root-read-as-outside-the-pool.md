@@ -86,9 +86,11 @@ now, the first   drew 11, offered, not drawn 12          (run 51929247306: compo
 | the shim's tag read as a name, in the rows and in the table | 1, 1 |
 | tokens credited by the named rows | 1 |
 | the last row speaks to `tools/vcpu/checks.py` | 1 |
+| an integration sandbox's pin refuses its element's build the advice; or refuses it where it is the only row | 1, 1 |
 
 **The breaker** on `27d87c230`: 0 High, 5 Medium, 3 Low, each reproduced. All are fixed in the same change: a reader named a row that the capture had refused to
 name; an integration row spoke for a build row no one could place (two forms); the naming withheld tokens that an element had really held; with no `bst show` the shim's tag passed for a name; a pin with no owner refused the advice to nobody.
+Codex on PR 573: an integration sandbox's pin refused the advice to a build that was not pinned. Fixed.
 A row the capture could not name now carries `unplaced`, which an earlier reader ignores.
 
 **Deviation:** none. That `drew` compares with `max-jobs` and not with the pool is `UX-3742`'s.

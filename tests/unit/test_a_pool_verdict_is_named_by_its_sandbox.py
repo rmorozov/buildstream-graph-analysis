@@ -75,8 +75,11 @@ def test_a_name_that_does_not_own_the_root_is_not_taken():
 def test_an_integration_sandbox_does_not_speak_over_the_elements_own():
     rows = [_row(8, max_jobs=2), _row(9, "pinned", candidates=[], build_root=None, max_jobs=1)]
     for order in (rows, rows[::-1]):
-        row = _table(_report(order, {"8": "a.bst", "9": "a.bst"}))["a.bst"]
+        report = _report(order, {"8": "a.bst", "9": "a.bst"})
+        row = _table(report)["a.bst"]
         assert (row["joined"], row["max_jobs"]) == ("yes", 2)
+        assert jobserver_pinned(report) == set(), "its build takes advice"
+    assert jobserver_pinned(_report(rows[1:], {"9": "a.bst"})) == {"a.bst"}, "the only row it has"
 
 
 def test_two_rows_of_one_pid_are_named_only_where_each_sandbox_has_one():

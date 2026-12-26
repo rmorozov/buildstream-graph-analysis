@@ -2577,9 +2577,9 @@ def jobserver_pinned(native_report: Optional[dict]) -> set:
     known = {row.get("element") for row in rows if row.get("build_root")}
     ran = {row.get("element") for row in (native_report or {}).get("per_element_parallelism") or []}
     pinned: set = set()
-    for row in rows:
-        if row.get("decision") == "pinned":
-            pinned.update([row["element"]] if row.get("element") else row.get("candidates") or ran - known)
+    for row in (row for row in rows if row.get("decision") == "pinned"):
+        may_be = {row["element"]} if row.get("element") else set(row.get("candidates") or ran - known)
+        pinned |= may_be if row.get("build_root") else may_be - known  # an integration sandbox pins no build
     return pinned - {None}
 
 

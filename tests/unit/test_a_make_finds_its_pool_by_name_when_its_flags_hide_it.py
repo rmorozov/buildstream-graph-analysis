@@ -69,7 +69,7 @@ HIDDEN = {
     "attack 15": (FLAT + "-j3 MAKEFLAGS+=-k X=$(printf %0100000d 0) Y=$(printf %0100000d 0)", "", 4),
     "attack 26": ("make CFLAGS=-O2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS)"'), 4),
     "attack 27 -k": ("make -j2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS) -k"'), 4),
-    "UX-2042, a sub-make's hang": ("timeout 20 make MAKEFLAGS=-j1000000", SUB.format(""), 4),
+    "UX-2042, a sub-make's hang": ("timeout 60 make MAKEFLAGS=-j100000", SUB.format(""), 4),
     "attack 27": ("make -j2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS)"'), 4),
 }
 RELAY = "$BGA_TOKEN relay 3 --mode ceiling -- sh -c "

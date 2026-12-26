@@ -51,28 +51,33 @@ Route:     The pool gets a name that no make rewrites. The shim sets `BGA_POOL=<
               mints is then fed, whatever hid the auth: an override, a strip, a -j1 pin, a closed fd. A name that no longer opens, or opens another
               file, fails closed: the seed is swallowed, the make runs on its own slot, and one line says so.
            2. jsgate.c: a make whose argv surely sets a width resets the inherited jobserver, and can read the auth again after it and run with no
-              limit. So every such make has the auth words cut, before main: from MAKEFLAGS and GNUMAKEFLAGS, and from an argv word that assigns
+              limit. So such a make has the auth words cut, before main: from MAKEFLAGS and GNUMAKEFLAGS, and from an argv word that assigns
               either, by blanks, so no length moves. argv is read to its end, and found below `environ`, as musl gives a constructor none.
+              The injected pool's word goes every time (its line on the reset is not printed today either, UX-2758). Another make's goes where
+              argv or MAKEFLAGS holds an assignment to make's flags or to a name with a `$`: only a command-line value is read again; its line
+              `-jN forced in submake` is then lost, and stands in every other make.
               The pair's fds become close-on-exec, or a recipe would hold a pool its MAKEFLAGS no longer names. This runs under `off` too.
            3. _common.sh: a make with no auth and an argv -jN, which the gate cannot hold, joins BGA_POOL (bga_pin_join's join, asked for
               every such make and not only below a pin), but not under `off`. A pin's pool is BGA_POOL when there is one, so a reopened number is
               never it (UX-3665). A `fifo:/proc/self/fd/N` auth is judged by `bga-token check`, the relay's judge, before a -jN is dropped (UX-1932).
            4. pool_escapes.py: an unresolved child is read against the image it was born under when an attached row binds that image, though a
-              later exec in place reads no pool (UX-2044). A relay's bound, the gate's and the wrapper's alike, is the most tokens its own rows
-              (its pid, from its first row to its end) show held at once, plus make's own slot, when that is more than its width (UX-3920). Below a
-              wrapper relay the ledger stays unset but for the `attached` row, which goes to the path in BGA_ATTACHED; its bound is the pool.
+              later exec in place reads no pool (UX-2044). A relay's bound, the gate's and the wrapper's alike, is the most tokens it held at once,
+              which it writes in its own rows as `held`, plus make's own slot, when that is more than its width (UX-3920): no row is added up, so
+              none missing and no inode used again moves it. Below a wrapper relay the ledger stays unset but for the `attached` row, which goes
+              to the path in BGA_ATTACHED.
 Rejected:  Reading more of make's grammar, in the wrapper or the gate: UX-2042 removes what four passes could not finish. A gate over every
            fork, which would hold a bare -j too: vfork in 4.2.1 cannot be wrapped from a preload, a $(shell) child is no job, and the owner made
            a bare -j report-only. The hook stamping the parent's pool into each child (UX-2044's first route): the attached row already binds the
            image; only the climb past it was wrong. BGA_POOL set by the gate: under musl main reads the envp it was given.
-           The shim's pool below a relay whose own is gone: those tokens would have no row. Cutting the auth only when argv speaks of MAKEFLAGS: `$(A)FLAGS+=-k` does not, and ran 10.
+           The shim's pool below a relay whose own is gone: those tokens would have no row.
+           Cutting the auth only when argv speaks of MAKEFLAGS: `$(A)FLAGS+=-k` does not, and ran 10.
 Files:     tools/jobserver/client/jsgate.c, tools/jobserver/client/token.c (relay's name), tools/jobserver/client/wrappers/_common.sh,
            tools/native_trace/bwrap_shim.py, tools/native_trace/pool_escapes.py, docs/guides/cli.md, docs/guides/jobserver.md, docs/design/jobserver-protocol.md
 Guard:     tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py: the commands below on 4.2.1, 4.3 and 4.4.1, by path and wrapped, both
            auth styles; peak, jobs run, rc and the vault's bytes. The re-exec and the borrow as captures in
            tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py
-Mutation:  injected() never asked; its inode unread; hide() skipped; hide() without a sure width; the argv half skipped; hide() below the `off` test; a dead name falling back to no pool;
-           the join under `off`; the relay's name left the shim's; the held count keyed by inode alone; the climb past a
+Mutation:  injected() never asked; its inode unread; hide() skipped; hide() without a sure width; the argv half skipped; hide() below the `off` test;
+           a dead name falling back to no pool; the join under `off`; the relay's name left the shim's; `held` left out of the row; the climb past a
            bound image; the bound read as the width
 Class:     product (R4)
 Invariant: Under the gate a make does what the same command does with no capture, but that its jobs at once are paid for: its own slot, and one
@@ -80,8 +85,8 @@ Invariant: Under the gate a make does what the same command does with no capture
            Nothing is decided from what a MAKEFLAGS word says. The report names no make whose jobs were all paid for. `off` counts no jobs, and
            is held to the first clause.
 Proof:     "which pool" -> dev:ino, set by the shim or the relay outside every make; the path alone never decides
-           "is make's second read harmful" -> not asked: argv surely sets a width, make resets the first read itself, so the word it would read
-           again is cut every time. A doubtful argv (a bare -j apart) keeps it.
+           "is make's second read harmful" -> argv surely sets a width, make resets the first read itself, so the word it would read again is
+           cut. A doubtful argv keeps it.
            "was the job paid for" -> the relay's own acquire and release rows, written before the token moves
 Split:     one track, the session; jsgate.c and token.c first, then the wrapper, the classifier apart
 ```
@@ -103,8 +108,6 @@ UX-1848's three spellings and its depth     all          4     4          8     
 
 Every job ran and the vault had its bytes back in every cell. 4 where no capture reads 3 is `adaptive` lending idle tokens.
 
-make's line `-jN forced in submake: resetting jobserver mode` is no longer printed under the gate, as the word it is about is cut.
-
 **What stays, named in the report and not held:** a bare `-j` (the owner's word of 2026-12-11); a make no gate loads in, whose width only make can read
 (`UX-1848`), if the owner says yes to `UX-2042`'s question; a make started with an emptied environment;
 a script that puts its own pipe on both of a pair's numbers, which nothing in the words can tell from the pool (attack 12, in the round's Lows).
@@ -118,8 +121,8 @@ Peak of a pool of 4 with ten jobs. Each line is an input of the guard.
 ```text
  #  input                                                                     measured            answer
  1  $(MAKE) -j3 MAKEFLAGS="$(MAKEFLAGS)"                                       10 (4.3, 4.4.1)     2: argv words cut
- 2  GNUMAKEFLAGS=MAKEFLAGS+=-k make -j3; the same in MAKEFLAGS with no ` -- `  10                  2: no trigger
- 3  make -j3 'A=MAKE' '$(A)FLAGS+=-k'                                          10                  2: no trigger
+ 2  GNUMAKEFLAGS=MAKEFLAGS+=-k make -j3; the same in MAKEFLAGS with no ` -- `  10                  2: injected, always
+ 3  make -j3 'A=MAKE' '$(A)FLAGS+=-k'                                          10                  2: injected, always
  4  the wrapper relay KILLed, then a stripped make -j8 names its pool          8                   1: fails closed
  5  the wrapper relay ended, a background make -j8 below it goes on            8                   1: fails closed
  6  4 in a new pid namespace, where /proc/<relay> is another                   8                   1: fails closed
@@ -129,8 +132,8 @@ Peak of a pool of 4 with ten jobs. Each line is an input of the guard.
 10  the join under `off`: env -u MAKEFLAGS make -j3 MAKEFLAGS+=-k              10, 3 without it    3: not under `off`
 11  the gate under `off`: make -j3 MAKEFLAGS+=-k                               10, no capture 3    2: under `off` too
 12  a script's own pipe dup'd over the pair, then make -j8                     5, its bytes moved  stays, a Low
-13  a KILLed relay's rows left open, the inode used again by a -j2             bound 5, not 2      4: by relay
-14  release rows cut; a loan returned before the inode is used again           bound 7 and 8       4: by relay
+13  a KILLed relay's rows left open, the inode used again by a -j2             bound 5, not 2      4: `held` in the row
+14  release rows cut; a loan returned before the inode is used again           bound 7 and 8       4: `held` in the row
 15  make -j3 MAKEFLAGS+=-k with 140 KB of argv                                 10                  2: argv to its end
 16  the path replaced by another FIFO, by a file; a symlink to the pool        8, 8, 4             1: fails closed
 17  TERM, INT, KILL of a make attached by name                                 all tokens back     holds
@@ -142,7 +145,12 @@ Peak of a pool of 4 with ten jobs. Each line is an input of the guard.
 23  a per-element proxy, fd style: the path and the inode from two pools       not run             the shim compares
 24  a capture in a capture; an element with no pool                            not run             the shim unsets
 25  musl: argv and MAKEFLAGS cut before main                                   not run             2: argv by `environ`
+26  make CFLAGS=-O2 over $(MAKE) -j8 MAKEFLAGS="$(MAKEFLAGS)" (UX-2042's breaker)  10 (4.3, 4.4.1)  2: argv words cut
+27  1, 2, 3 and 26 below a `make -j2`, whose pool is another make's            10, no capture 10   2: where it is assigned
 ```
+
+With the corrections in the prototype, on 4.2.1, 4.3 and 4.4.1: 1, 2, 3, 15, 26, 27 and the first table read 4 or less; a stripped `-j8` below `relay 3` reads 3;
+4, 5 and 16 read 1, with the line; 11 reads 3; 8 and 9 are not named, and without the gate the makes that did mint a pool of their own still are.
 
 ## Required Fix
 

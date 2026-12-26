@@ -1,8 +1,8 @@
 # UX-1852: a dropped MAKEFLAGS width adds make's first-word dash before expansion
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker pass 4 on 03327d6b (brk-c15 R2, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass4/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker pass 4 on 03327d6b (brk-c15 R2, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass4/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1848; the guard is that row's
 
 ## Motivation
 
@@ -35,3 +35,16 @@ Keeping the first word as written and an emptied append as `MAKEFLAGS+=-` failed
 its inherited `-j4` past `+=-` (E1, two sibling sub-makes peak 8 under 4), and `$(E) kj8 -j3` written as
 `$(E) kj8 -` reads `-kj8` once expanded (X1, peak 8). A fix keeps main's drop of an emptied append and never lets a
 switch word become first.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1848`](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): 'MAKEFLAGS=$(J) -j8' J=-n: without gate the dry run is lost and all 12 recipes run; with gate the wrapper passes argv through and it is kept.
+
+```text
+plain make (no wrapper) ran=0
+wrap dry nodrop ($(J) -k) gate on/off ran=0
+1852 4.4.1/4.3/4.2.1 gate=1 ran=0
+1852 4.4.1/4.3/4.2.1 gate=0 peak=4 ran=12
+```

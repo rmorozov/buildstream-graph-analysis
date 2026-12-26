@@ -38,7 +38,7 @@ Beside a sandbox make 4.3 on a host whose make is 4.3 too, the wheel runs as it 
 
 ## Breaker Lows
 
-- low · `tools/native_trace/bwrap_shim.py` · identity · fd 2 closed at start under the fd style: the FIFO opens as fd 2, so the sandbox's stderr lands in the pool as tokens; pre-existing · `BST_TRACE_JOBSERVER_AUTH=fd shim 2>&-`
+- low · `tools/native_trace/bwrap_shim.py` · identity · over-pool · fd 2 closed at start under the fd style: the FIFO opens as fd 2, so the sandbox's stderr lands in the pool as tokens; pre-existing · `BST_TRACE_JOBSERVER_AUTH=fd shim 2>&-`
 
 ## Agents
 

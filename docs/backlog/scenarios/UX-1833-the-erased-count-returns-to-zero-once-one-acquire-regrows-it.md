@@ -1,8 +1,8 @@
 # UX-1833: UX-1665's erased count returns to 0 once one acquire regrows the count
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1665` | **Found by:** the steward's deep breaker on PR 397 merged onto main `b05a49b2` (2026-12-06; pre-existing on main) (head only; main never fixed UX-1665) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1665` | **Found by:** the steward's deep breaker on PR 397 merged onto main `b05a49b2` (2026-12-06; pre-existing on main) (head only; main never fixed UX-1665) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -26,3 +26,14 @@ An erasure no tail read (`UX-1820`).
 ## Acceptance Test
 
 `realcut_cells.sh` regrow1 reads erased named 20/20; seed 4924 green. Mutation: the max form again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): real Pool + bga-token (brk397/realcut.py), ledger truncated and count cut, then regrow; 3/3 truncated, 3/3 unlinked. noregrow names erased 3/3.
+
+```text
+regrow1: 'balanced': False, 'unknown': None   (no 'erased')
+noregrow: 'balanced': None, 'unknown': 'the ledger lost acquire rows...', 'erased': 1
+```

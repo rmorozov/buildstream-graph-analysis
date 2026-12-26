@@ -1,10 +1,8 @@
 # UX-3103: two jumps from deeper frames refuse a thread's later blocks
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 280's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 280's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/native_trace/hook.c` · signal
-
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3768; the guard is that row's
 
 **Invariant:** a path the program opened is in the log, or the log says a block or a path was lost.
 
@@ -38,3 +36,7 @@ A jump with SIGSYS blocked under a filter.
 ## Acceptance Test
 
 The forced case loses none of 200, and `UX-3010`'s cells of filters stay as they are.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3768`](UX-3768-the-hook-refuses-a-thread-s-blocks-after-a-jump-or-a-neighbour-s-on-one-storage.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

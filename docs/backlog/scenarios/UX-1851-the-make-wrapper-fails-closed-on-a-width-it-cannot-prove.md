@@ -1,8 +1,8 @@
 # UX-1851: the make wrapper fails closed on a width it cannot prove
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's wrappers lane, reverted after the steward's breaker pass 4 on 03327d6b (brk-c15, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass4/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's wrappers lane, reverted after the steward's breaker pass 4 on 03327d6b (brk-c15, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass4/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1848; the guard is that row's
 
 ## Motivation
 
@@ -42,3 +42,15 @@ rewrite itself fold into this one: `UX-1840`, `UX-1841`, `UX-1843`, `UX-1844`.
 
 R1's two argvs under a pool of 4 on each make: peak ≤ 4. R2's argv: the recipes do not run (`-n` kept). L1b: the
 notice names what ran. 03327d6b's rows stay green. Mutation: each fix undone (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1848`](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (duplicate UX-1848): Umbrella row. R1 (-k$(E) -j8, -j) peaks 4 on main: it was the reverted head's. R2 GNUMAKEFLAGS spelling keeps the dry run. Width escape = UX-1848/1847; meaning change = UX-1852. L1b notice text is not on main.
+
+```text
+1851-R1 all makes gate=1/0 peak=4
+1851-R1bare 16 jobs gate=1/0 peak=4
+1851-R2 4.4.1/4.3 gate=1/0 ran=0 (dry run kept)
+```

@@ -53,9 +53,9 @@ document cannot have.
 
 ## Breaker Lows
 
-- low · `tools/jobserver/client/token.c` · failed-write · a ledger that refuses and takes rows by turns costs a relay offers, never a token · `flap.py HELPER 2 330`
-- low · `tools/jobserver/client/token.c` · capacity · a relay nobody waits for writes about 1.6 ledger rows a second, two an offer · `make -j16 on 16 slots, idle bst`
-- low · `tools/jobserver/client/token.c` · ordering · an offer won from a make with jobs still ready drops the elapsed refill wait from every row · `make -j4, 10 ready jobs, vault of 1`
-- low · `tools/jobserver/client/token.c` · ordering · a copy make returns and retakes between two steps never resets the wait, before this round too · `return, immediate retake, refill`
-- low · `tools/jobserver/client/wrappers/_common.sh` · identity · an abandoned FIFO in an earlier auth word is taken as the live pool; the make runs one job at a time · `--jobserver-auth=fifo:/tmp/GMfifo1 --jobserver-auth=3,4`
-- low · `tools/jobserver/client/jsgate.c` · unrun-mode · with fds 0+1+2 closed and -O a recipe's `$(shell)` that writes to stderr fails a later job, before this round too · `x.py, make 4.2.1 and 4.3 -j2 -Otarget`
+- low · `tools/jobserver/client/token.c` · failed-write · slow · a ledger that refuses and takes rows by turns costs a relay offers, never a token · `flap.py HELPER 2 330`
+- low · `tools/jobserver/client/token.c` · capacity · slow · a relay nobody waits for writes about 1.6 ledger rows a second, two an offer · `make -j16 on 16 slots, idle bst`
+- low · `tools/jobserver/client/token.c` · ordering · wrong-figure · an offer won from a make with jobs still ready drops the elapsed refill wait from every row · `make -j4, 10 ready jobs, vault of 1`
+- low · `tools/jobserver/client/token.c` · ordering · slow · a copy make returns and retakes between two steps never resets the wait, before this round too · `return, immediate retake, refill`
+- low · `tools/jobserver/client/wrappers/_common.sh` · identity · over-pool · an abandoned FIFO in an earlier auth word is taken as the live pool; the make runs one job at a time · `--jobserver-auth=fifo:/tmp/GMfifo1 --jobserver-auth=3,4`
+- low · `tools/jobserver/client/jsgate.c` · unrun-mode · stops · with fds 0+1+2 closed and -O a recipe's `$(shell)` that writes to stderr fails a later job, before this round too · `x.py, make 4.2.1 and 4.3 -j2 -Otarget`

@@ -39,11 +39,11 @@ All under `--jobserver` only. A build with no pool is untouched.
 
 ## Breaker Lows
 
-- low · `tools/jobserver/client/jsgate.c` · capacity · on musl a make with a command line over 4 KiB, or no `/proc`, leaves the probe unanswered · `make $(yes X=1 | head -2000)`
-- low · `tools/jobserver/client/jsgate.c` · unrun-mode · `ld-musl --argv0 make make -B` on 4.2.1 keeps the `fifo:` word and stops · `--argv0`
-- low · `tools/jobserver/client/wrappers/_common.sh` · unrun-mode · on 4.2.1 the auth ahead of the environment's own width lets `make MAKEFLAGS=-j1` run that width · `MAKEFLAGS='--jobserver-auth=fifo:V -j8'`
-- low · `tools/jobserver/client/wrappers/_common.sh` · identity · a pair a recipe closed and opened again on its own FIFO is read as the pool · `make -j4 on fds of another FIFO, below make -j1`
-- low · `tools/jobserver/client/wrappers/_common.sh` · scale · 5,000 escaped `--jobserver-auth=` spellings in one value cost a `-j1` make 1.5 s in dash, 4.8 s in bash · `X=--jobserver-auth=q\ ...`
+- low · `tools/jobserver/client/jsgate.c` · capacity · over-pool · on musl a make with a command line over 4 KiB, or no `/proc`, leaves the probe unanswered · `make $(yes X=1 | head -2000)`
+- low · `tools/jobserver/client/jsgate.c` · unrun-mode · stops · `ld-musl --argv0 make make -B` on 4.2.1 keeps the `fifo:` word and stops · `--argv0`
+- low · `tools/jobserver/client/wrappers/_common.sh` · unrun-mode · over-pool · on 4.2.1 the auth ahead of the environment's own width lets `make MAKEFLAGS=-j1` run that width · `MAKEFLAGS='--jobserver-auth=fifo:V -j8'`
+- low · `tools/jobserver/client/wrappers/_common.sh` · identity · over-pool · a pair a recipe closed and opened again on its own FIFO is read as the pool · `make -j4 on fds of another FIFO, below make -j1`
+- low · `tools/jobserver/client/wrappers/_common.sh` · scale · slow · 5,000 escaped `--jobserver-auth=` spellings in one value cost a `-j1` make 1.5 s in dash, 4.8 s in bash · `X=--jobserver-auth=q\ ...`
 
 ## Agents
 

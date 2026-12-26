@@ -39,9 +39,9 @@ document cannot have.
 
 All six are in the design or its prototype, none on main.
 
-- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · an inherited `BGA_ADMITTED=1` turns admission off · `env BGA_ADMITTED=1`
-- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · a version query waits for a token · `bwrap --version`
-- low · `tools/jobserver/controller.py` · identity · a helper replaced mid-capture hides running admits · `mv new bga-token`
-- low · `tools/jobserver/controller.py` · signal · one stopped waiter vetoes the refund · `kill -STOP`
-- low · `tools/jobserver/client/token.c` · signal · on TERM the token is home before the sandbox has gone · `kill -TERM`
-- low · `tools/bst_native_build_tracer.py` · capacity · the prototype's seed is below the Decision's formula · `share 0.5, width 8`
+- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · over-pool · an inherited `BGA_ADMITTED=1` turns admission off · `env BGA_ADMITTED=1`
+- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · slow · a version query waits for a token · `bwrap --version`
+- low · `tools/jobserver/controller.py` · identity · over-pool · a helper replaced mid-capture hides running admits · `mv new bga-token`
+- low · `tools/jobserver/controller.py` · signal · slow · one stopped waiter vetoes the refund · `kill -STOP`
+- low · `tools/jobserver/client/token.c` · signal · over-pool · on TERM the token is home before the sandbox has gone · `kill -TERM`
+- low · `tools/bst_native_build_tracer.py` · capacity · slow · the prototype's seed is below the Decision's formula · `share 0.5, width 8`

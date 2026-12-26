@@ -1,8 +1,8 @@
 # UX-1916: a make escape in a command-line MAKEFLAGS value is read as a reference
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk392h on #392 (c4005670, H1 and M1; /mnt/project-files/steward-breaker-2026-12-04/brk392h/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk392h on #392 (c4005670, H1 and M1; /mnt/project-files/steward-breaker-2026-12-04/brk392h/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -32,3 +32,16 @@ A width that needs make's version (`UX-1913`, `UX-1915`).
 ## Acceptance Test
 
 brk392h's H1 and M1 cells: every reset make named at make's width. Mutation: escapes substituted again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): Real ungated capture of 'MAKEFLAGS=-\j8' (4.4.1, pool 4): named at sandbox scope. Gated: fed by the pool, no row.
+
+```text
+gated False {'ceiling': 4} {'escape.bst': ['sandbox over the ceiling'], ...}
+gated True {'ceiling': 4} {}
+```
+
+Control: pool_escapes.py at 20c4c2767^ (before UX-1859) on the same words reads '8' for the word; the t9 run with no ceiling prints {} (row depends on the ceiling)

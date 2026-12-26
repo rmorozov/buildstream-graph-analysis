@@ -56,8 +56,8 @@ Those builds found `UX-2681`, on main too, and `UX-2682`, which no stubbed test 
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · identity · a hard link to the report keeps the old bytes · `ln p.json q.json; bga capture run . p.json`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a START cut just after a space in `cmd=` takes the next record as its argv; the read sets are withheld, that process is unsaid · `START .. cmd=cc START .. cmd=true`
-- low · `tools/jobserver/controller.py` · capacity · a pool thread refused its start ends the capture with a traceback before the build; the broker's and the admission queue's too · `RuntimeError at Thread.start under --jobserver`
-- low · `tools/bst_log_to_chrome_trace.py` · identity · a later command with the word `build` in it and no return line marks a hand-kept log of a finished build unfinished · `bst artifact checkout a.bst --directory build`
-- low · `tools/sandbox_daemons.py` · failed-write · a cut sandbox row leaves its fuse CPU unattributed with no reason given; the report counts the cut row elsewhere · `load_and_summarize, the first of two invocation rows cut`
+- low · `tools/bst_native_build_tracer.py` · identity · mixed-files · a hard link to the report keeps the old bytes · `ln p.json q.json; bga capture run . p.json`
+- low · `tools/bst_native_build_tracer.py` · failed-write · lost-data · a START cut just after a space in `cmd=` takes the next record as its argv; the read sets are withheld, that process is unsaid · `START .. cmd=cc START .. cmd=true`
+- low · `tools/jobserver/controller.py` · capacity · stops · a pool thread refused its start ends the capture with a traceback before the build; the broker's and the admission queue's too · `RuntimeError at Thread.start under --jobserver`
+- low · `tools/bst_log_to_chrome_trace.py` · identity · message · a later command with the word `build` in it and no return line marks a hand-kept log of a finished build unfinished · `bst artifact checkout a.bst --directory build`
+- low · `tools/sandbox_daemons.py` · failed-write · wrong-figure · a cut sandbox row leaves its fuse CPU unattributed with no reason given; the report counts the cut row elsewhere · `load_and_summarize, the first of two invocation rows cut`

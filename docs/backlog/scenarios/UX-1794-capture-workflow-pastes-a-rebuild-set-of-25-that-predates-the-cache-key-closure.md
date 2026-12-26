@@ -1,8 +1,8 @@
 # UX-1794: `capture-workflow.md` pastes a rebuild set of 25 elements, nine levels and six kinds, drawn before `UX-1688`'s cache-key closure, with no date
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a reader choosing cuts for a capture from the document's example | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a reader choosing cuts for a capture from the document's example | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_rebuild_set.py` holds the closure on toy graphs, not the pasted figure
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -42,3 +42,15 @@ The cuts chosen; re-capturing anything.
 
 The block's `wc -l` equals the count from `bga rebuild-set` on a named graph, or the block carries a date and names
 `UX-1688`.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (duplicate UX-1901): same pasted block as UX-1901, which also covers the workflow header.
+
+```text
+... --cut components/ninja.bst --cut components/libxml2.bst | wc -l
+25
+The 25 elements span 9 dependency levels and six element kinds
+```

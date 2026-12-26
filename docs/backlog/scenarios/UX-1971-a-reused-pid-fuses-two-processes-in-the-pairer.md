@@ -1,8 +1,8 @@
 # UX-1971: the pairer fuses a START with no END into its pid's next START, so a reused pid joins two processes
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's design pass on UX-1808, 2026-12-06 (attack 4) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's design pass on UX-1808, 2026-12-06 (attack 4) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -30,3 +30,15 @@ UX-1808's own stopgap (an open recc ends at its pid's next START).
 
 The 7-line log through `load_records` reads two records, recc [1, -] and `sh` [100, 110]; an exec chain with no
 END still fuses. A mutation keying on pid alone reddens the first.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): `load_records` on recc(50,start=111, no END) then sh(50,start=999): two records (hook writes start=, UX-1864).
+
+```text
+[('recc gcc -c a.c', 1.0, None, 1, 'end-lost-pid-reused'), ('sh', 100.0, 110.0, 1, None)]
+```
+
+Control: same log without start= and same ppid fuses: [('sh', 1.0, 110.0, 2, None)].

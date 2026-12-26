@@ -1,8 +1,8 @@
 # UX-1923: in the pid-only build a daemon child records under its parent once the parent is gone
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on `#380` at `60aedcad` (`/mnt/project-files/steward-breaker-2026-12-04/brk380g/REPORT.md`), 2026-12-06, a regression against main | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker on `#380` at `60aedcad` (`/mnt/project-files/steward-breaker-2026-12-04/brk380g/REPORT.md`), 2026-12-06, a regression against main | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1920; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +31,14 @@ The other brk380g rows; `UX-1789`'s labels.
 ## Acceptance Test
 
 `rf.sh daemon` cells under the child 10/10. Mutation: the fix removed (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1920`](UX-1920-with-no-proc-a-vfork-child-beside-a-leader-gone-by-pthread-exit-rewrites-its-owners-window.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): brk380g `rf.sh pidonly 10 deny|allow daemon open exit|_exit|exec`: c1 under P.
+
+```text
+deny exit/_exit/exec: 10 c1=P r1x1
+allow exit: 4 c1=P, 6 c1=other; _exit: 6 c1=P; exec: 4 c1=P
+```

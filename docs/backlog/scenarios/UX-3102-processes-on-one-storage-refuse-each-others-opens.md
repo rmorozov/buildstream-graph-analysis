@@ -1,10 +1,8 @@
 # UX-3102: processes on one storage refuse each other's opens
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 280's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 280's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/native_trace/hook.c` · identity
-
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3768; the guard is that row's
 
 **Invariant:** a path the program opened is in the log, or the log says a block or a path was lost.
 
@@ -59,3 +57,7 @@ Main's own loss, closed by `UX-3011`; a child that exits inside a trap's handler
 ## Acceptance Test
 
 Three sharers of 2,000 relative opens each lose none in 10 runs, and under a filter whose handler opens they end by SIGSYS no more often than on main.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3768`](UX-3768-the-hook-refuses-a-thread-s-blocks-after-a-jump-or-a-neighbour-s-on-one-storage.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

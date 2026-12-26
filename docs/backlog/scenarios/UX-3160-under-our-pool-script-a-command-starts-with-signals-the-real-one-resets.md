@@ -1,8 +1,8 @@
 # UX-3160: under our `jobserver_pool.py` a command starts with signals the real script resets
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2758`'s design, round 281, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2758`'s design, round 281, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names it
+**Guard:** none — joined into UX-3767; the guard is that row's
 
 ## Motivation
 
@@ -30,3 +30,7 @@ The other wrappers: their tools do not reset signals.
 ## Acceptance Test
 
 `SigIgn` of the command under our script equals the one under the real script, for each input class, in this container.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3767`](UX-3767-a-command-run-through-our-client-starts-ends-or-is-recorded-otherwise-than-without-it.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

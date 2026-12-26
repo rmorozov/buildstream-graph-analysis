@@ -1,8 +1,8 @@
 # UX-3724: `bga compare` says an element served from the cache disappeared
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 12, finding 6 (2026-12-25) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 12, finding 6 (2026-12-25) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** none — joined into UX-3777; the guard is that row's
 
 ## Motivation
 
@@ -24,3 +24,7 @@ Any other command's answers and exit codes.
 ## Acceptance Test
 
 A pair with one element cached and one removed reads one of each (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3777`](UX-3777-a-comparison-tells-noise-a-cache-hit-or-an-unmeasured-part-as-a-result.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

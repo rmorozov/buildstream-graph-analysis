@@ -1,8 +1,8 @@
 # UX-1791: `round-203.md` counts seven ledger rows and four breaker passes, and the ledger and its own tables hold nine and six
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a reader who takes a round document's count for the ledger's | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a reader who takes a round document's count for the ledger's | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; no guard reads a round document's "N rows for round R" against `agent-runs.md`
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -41,3 +41,15 @@ A guard over every round document's count; the other rounds' sentences, which ma
 
 The three commands above print `10`, `6`, `9` (the Agents table has no row for review 47), and `round-203.md` says `ten rows
 for round 203` and `six passes`.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): ran the row's greps.
+
+```text
+round-203.md:50  The breaker ran four passes
+round-203.md:95  seven rows for round 203
+agent-runs.md: 10 rows for round 203, 6 breaker
+```

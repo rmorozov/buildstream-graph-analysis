@@ -1,8 +1,8 @@
 # UX-3066: a plain `make` that a recipe interrupts keeps the pool tokens it held
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's attack on PRs 483 and 485, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's attack on PRs 483 and 485, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3761; the guard is that row's
 
 ## Motivation
 
@@ -47,3 +47,7 @@ A sandbox that ends: the audit pays its tokens back.
 ## Acceptance Test
 
 Each of the four lines above reads 3 of 3 with `timeout -s KILL` and `-s USR2`, and with `LD_PRELOAD` reset.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3761`](UX-3761-a-token-waits-for-nobody-or-a-tick-grows-with-the-build-and-the-pool-runs-below-its-size.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

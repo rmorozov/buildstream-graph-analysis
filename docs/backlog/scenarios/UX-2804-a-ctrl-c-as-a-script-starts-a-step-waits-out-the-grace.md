@@ -1,8 +1,8 @@
 # UX-2804: a Ctrl-C as a script starts a long step waits out the grace
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** main's Python 3.14 job on `f09e5fe24`, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** main's Python 3.14 job on `f09e5fe24`, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none yet - `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py` is where it goes
+**Guard:** none — joined into UX-3773; the guard is that row's
 
 ## Motivation
 
@@ -66,3 +66,7 @@ A script or a step that ignores SIGINT.
 
 A step made to lose its first SIGINT ends within seconds of one Ctrl-C, and a trap's cleanup of 3 s runs to its end; a mutation that tells
 every member again reddens the second (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3773`](UX-3773-a-ctrl-c-or-a-closed-terminal-is-lost-doubled-or-held-for-the-whole-grace.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

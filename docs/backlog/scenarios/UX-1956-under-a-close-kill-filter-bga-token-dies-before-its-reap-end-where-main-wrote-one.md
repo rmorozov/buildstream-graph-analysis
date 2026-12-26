@@ -1,8 +1,8 @@
 # UX-1956: under a close KILL filter bga-token dies before its reap END, where main wrote one
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on #401 (`89c1c55a`, brk401), 2026-12-07 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker on #401 (`89c1c55a`, brk401), 2026-12-07 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3767; the guard is that row's
 
 ## Motivation
 
@@ -28,3 +28,14 @@ give back).
 ## Acceptance Test
 
 Under a close KILL filter, traced, the log holds the child's reap END. Mutation: start read before the write (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3767`](UX-3767-a-command-run-through-our-client-starts-ends-or-is-recorded-otherwise-than-without-it.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): seccomp KILL on close, same command: dies with no reap END.
+
+```text
+kill nr=3 traced=1 rc=159 lines=0
+kill nr=3 traced=0 rc=0
+```

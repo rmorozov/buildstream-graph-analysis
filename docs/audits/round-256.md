@@ -36,4 +36,4 @@ runs 10 for 2. No real build was run in this round.
 
 ## Breaker Lows
 
-- low · `tools/jobserver/memory.py` · unrun-mode · one job past 512 MiB that outlives the build, a compile server, holds the byte at `1` to its end, as before · `UGROW=10 UNS=.6 h.py 16 16 5 15 61 1500`
+- low · `tools/jobserver/memory.py` · unrun-mode · slow · one job past 512 MiB that outlives the build, a compile server, holds the byte at `1` to its end, as before · `UGROW=10 UNS=.6 h.py 16 16 5 15 61 1500`

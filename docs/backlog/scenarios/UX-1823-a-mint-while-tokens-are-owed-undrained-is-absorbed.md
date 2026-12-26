@@ -1,8 +1,8 @@
 # UX-1823: a mint while an element's tokens are owed undrained is absorbed
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1663` | **Found by:** round 202's UX-1663 track (the proxy-room rule; seed 1613) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1663` | **Found by:** round 202's UX-1663 track (the proxy-room rule; seed 1613) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -34,3 +34,15 @@ A mint inside an `unclaimed` window (`UX-1663`).
 ## Acceptance Test
 
 A scripted mint while undrained reads surplus; seed 1613 green. Mutation: undrained retired byte for byte again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): EIO'd drain at exit, live holder keeps 3 (row landed), client writes 3 more bytes; also ux1838 test_mint_with_acquire_row_after_gave.
+
+```text
+lent 3 debt after failed drain {'a.bst': {'undrained': 3}}
+minted past debt 0 surplus 0 debt {}
+E   AssertionError: mint absorbed: surplus 0
+```

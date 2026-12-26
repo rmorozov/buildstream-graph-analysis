@@ -1,8 +1,8 @@
 # UX-1845: an inactive GNUMAKEFLAGS conditional holding a reference reads as unread
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Codex on the steward's catch-up of #392 (7e737b80, comment 4813226278) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Codex on the steward's catch-up of #392 (7e737b80, comment 4813226278) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — reopened; the classifier guard moved with the work to round 206
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -43,3 +43,15 @@ The steward's breaker brk392g on 9ba153e7 (`/mnt/project-files/steward-breaker-2
 the classifier below worse than main's: a command-line `MAKEFLAGS+=` holding `$` or `\` read UNREAD whole drops the
 literal -j8 4.3 and 4.4.1 reset on (A1, peak 8 under 4), and GNUMAKEFLAGS gives false rows on 4.2.1 (B1).
 `pool_escapes.py` went back to main's; the work is `/mnt/project-files/wrappers-lane-206/classifier-from-392/`.
+
+## Outcome, closed (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round.
+
+Read again on `e9256cf33` (gone): jobs_word and width on the row's words: no UNREAD '?' verdict exists; no assignment text is read.
+
+```text
+1845 jobs_word='' preflight='8' width=None
+```
+
+Control: none (the old main reader read '8' too: the fault was on unmerged #392)

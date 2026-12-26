@@ -58,14 +58,14 @@ CI redded one timing cell of the minted pool on #517 and passed it on the head b
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · signal · a process with threads that leaves by `_exit`, as lld does, reads as ended without saying what it opened, so its element is never `interface_only` · `run.py "CC h/tex"`
-- low · `tools/bst_native_build_tracer.py` · identity · a library opened under a soname nobody staged gives no doubt · `rd.py, line 3: interface_only`
-- low · `tools/native_trace/hook.c` · signal · with opens on, `open` of a pointer it cannot read ends the program, where libc says EFAULT, on main too; `fopen` of a wild pointer past the first page as well · `badpath 7: signal 11`
-- low · `tools/native_trace/hook.c` · identity · an `LD_AUDIT` auditor that redirects `fopen` only where it binds to libc does not see the wrapper's lookup · `sym/aud.so`
-- low · `tools/native_trace/hook.c` · ordering · an `fopen` a library defines as an ifunc, or any beside a library loaded within 64 GiB of the base it was linked at, is asked of `dlsym` at the first call, so it can still wait for the loader's lock or clear a pending `dlerror` · `env N=1 ./hhiq hp.so; ./hhs hp.so`
-- low · `tools/native_trace/hook.c` · capacity · a library that spans over 32 GiB of addresses and was moved by less than twice that ends the program at its first `fopen` · `setarch -R ./mw`
-- low · `tools/bst_native_build_tracer.py` · scale · the opens pass takes 5.1 s of CPU for 400,000 processes, 3.3 s before · `gen.py 400000 50`
-- low · `tools/bst_native_build_tracer.py` · scale · the aliases of 900,000 staged files hold about 350 MB · `scale.py`
+- low · `tools/bst_native_build_tracer.py` · signal · lost-data · a process with threads that leaves by `_exit`, as lld does, reads as ended without saying what it opened, so its element is never `interface_only` · `run.py "CC h/tex"`
+- low · `tools/bst_native_build_tracer.py` · identity · wrong-figure · a library opened under a soname nobody staged gives no doubt · `rd.py, line 3: interface_only`
+- low · `tools/native_trace/hook.c` · signal · stops · with opens on, `open` of a pointer it cannot read ends the program, where libc says EFAULT, on main too; `fopen` of a wild pointer past the first page as well · `badpath 7: signal 11`
+- low · `tools/native_trace/hook.c` · identity · lost-data · an `LD_AUDIT` auditor that redirects `fopen` only where it binds to libc does not see the wrapper's lookup · `sym/aud.so`
+- low · `tools/native_trace/hook.c` · ordering · hangs · an `fopen` a library defines as an ifunc, or any beside a library loaded within 64 GiB of the base it was linked at, is asked of `dlsym` at the first call, so it can still wait for the loader's lock or clear a pending `dlerror` · `env N=1 ./hhiq hp.so; ./hhs hp.so`
+- low · `tools/native_trace/hook.c` · capacity · stops · a library that spans over 32 GiB of addresses and was moved by less than twice that ends the program at its first `fopen` · `setarch -R ./mw`
+- low · `tools/bst_native_build_tracer.py` · scale · slow · the opens pass takes 5.1 s of CPU for 400,000 processes, 3.3 s before · `gen.py 400000 50`
+- low · `tools/bst_native_build_tracer.py` · scale · slow · the aliases of 900,000 staged files hold about 350 MB · `scale.py`
 
 ## Agents
 

@@ -268,7 +268,12 @@ int main(int argc, char **argv) {
 }
 """
 
-BUILDS = {"whole": [], "small": ["-DOPEN_SLOTS=8"], "append": ["-DAPPEND_COPY=memcpy"]}
+BUILDS = {
+    "whole": [],
+    "small": ["-DOPEN_SLOTS=8"],
+    "append": ["-DAPPEND_COPY=memcpy"],
+    "steps": ["-DCWD_STEP=for (volatile int i = 0; i < 2000; i++) {}"],
+}
 
 
 @pytest.fixture(scope="module")
@@ -349,19 +354,25 @@ def said_by_the_next(built, at):
     return run(built, at, "plain", 1, "/no/n")[1]["cut"]
 
 
-@pytest.mark.parametrize("other_dir", [None, "/usr"], ids=["absolute", "relative"])
-def test_two_processes_on_one_storage_are_both_recorded(built, tmp_path, other_dir):
-    """The relative ones are opened from two directories: each path is joined to its own opener's."""
-    for attempt in range(5):
+@pytest.mark.parametrize(
+    "other_dir, hook, attempts",
+    [(None, "whole", 5), ("/usr", "whole", 5), ("/usr", "steps", 20)],
+    ids=["absolute", "relative", "waiting between the steps"],
+)
+def test_two_processes_on_one_storage_are_both_recorded(built, tmp_path, other_dir, hook, attempts):
+    """The relative ones are opened from two directories: each path is joined to its own opener's. UX-3667: a wait at each
+    step of the directory's question makes a word read in halves an open that is only counted."""
+    for attempt in range(attempts):
         at = tmp_path / str(attempt)
         at.mkdir()
         argv = ["no/../", other_dir] if other_dir else ["/no/"]
-        returned, entry, _, _ = run(built, at, "beside", 2000, *argv)
+        returned, entry, _, _ = run(built, at, "beside", 2000, *argv, hook=hook)
         opened = paths("/etc/" if other_dir else "/no/", "p", returned)
         opened |= paths("/usr/" if other_dir else "/no/", "c", returned)
         logged = {path for path in entry["paths"] if re.search(r"/[pc]\d{5}$", path)}
         assert len(opened) == 4000
-        assert opened == logged, f"{len(opened - logged)} gone, {len(logged - opened)} nobody opened"
+        gone = f"{len(opened - logged)} gone, {entry['dropped']} of them counted"
+        assert opened == logged, f"{gone}, {len(logged - opened)} nobody opened"
 
 
 def test_a_sharer_killed_in_the_hook_does_not_stop_its_creator(built, tmp_path):

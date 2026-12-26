@@ -15,15 +15,16 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **The gate wins where a makefile forces its width, and has nothing to win on freedesktop-sdk.** On 4 vCPU the forced elements go from 8 jobs at once to 2, on 3 of 3 repeats,
   and the busy cores at p95 from 4.00 to about 2.2. In the freedesktop-sdk slice no make minted a pool of its own, gate on or off.
 
-- **The report has slowed since round 178.** At 2M processes it reads 95.5 / 120.5 s, where that round read 72.6 / 75.4 s on another host of the same class, and its memory went
-  from 647 to 1,846 MB. No one commit did it. `UX-3780` takes back about a third of the parse's loss, too little to show in the row's wall. `UX-3782` is the rest, and
+- **The report has slowed since round 178.** At 2M processes, on one host, its merge reads 61.6 / 69.1 s and main 98.6 / 110.3 s, and the memory went
+  from 648 to 1,846 MB. No one commit did it. `UX-3780` takes back about a third of the parse's loss, too little to show in the row's wall. `UX-3782` is the rest, and
   asks for a budget, because nothing watched either figure.
 - **With `--jobserver` a second pass over the log had no name**: 65% of the row was named, now 96.7%. The pass itself is `UX-3781`.
 - **The capture is steady**: five green scheduled runs, where three were asked.
 
 ## Checks
 
-- **Not measured**: the 1M log of `UX-1437`'s Acceptance; a real `bst` under `UX-1438`'s snapshot (a stub handed over the log).
+- **`UX-1437` closed on an amended Acceptance**: its 6 s bar is withdrawn. The shared facts cost nothing and save nothing that rises above the spread.
+- **Not measured**: a real `bst` under `UX-1438`'s snapshot (a stub handed over the log).
 
 ## Agents
 

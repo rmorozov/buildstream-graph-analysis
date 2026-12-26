@@ -519,6 +519,6 @@ opens: `opens wait` goes from 0.49 to 0.06 s.
 
 ## Round 326 (2026-12-26)
 
-The 2M log rebuilt with the same `genlog2.py`, the same steps, another host of the same class: main `e9256cf33` reads 95.5 / 120.5 s and 1,846 MB, against 72.6 / 75.4 s and
-647 MB in round 178, and `46463db6` reads 120.2 / 127.9 s and 1,510 / 1,577 MB. Part of the lost time is back (`UX-3780`); with `--jobserver` a second pass over the log
-adds 5.8 s at 248,545 (`UX-3781`), and the memory has a row of its own (`UX-3782`).
+The 2M log rebuilt with the same `genlog2.py`, both trees on one host, alone, interleaved: `2a97919a1` (round 178's merge) reads 61.6 / 69.1 s and 648 MB, main `e9256cf33`
+98.6 / 110.3 s and 1,846 MB. In an earlier run on that host `46463db6` read 120.2 / 127.9 s and 1,510 / 1,577 MB. Part of the lost time is back (`UX-3780`); with `--jobserver` a
+second pass over the log adds 5.8 s at 248,545 (`UX-3781`), and the memory has a row of its own (`UX-3782`).

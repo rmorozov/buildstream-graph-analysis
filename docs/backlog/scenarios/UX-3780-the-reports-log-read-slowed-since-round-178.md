@@ -6,8 +6,8 @@
 
 ## Motivation
 
-Round 178 brought the `Plane 2 report` row at 2M processes to 72.6 / 75.4 s. The same log reads 95.5 / 120.5 s on main (another host of the same class). One shard
-of four at 248,545 processes, one core, `2a97919a1` (round 178's merge) against `e9256cf33`: the parse 3.3 s, now 5.2 s; the fold 0.8 s, now 1.40 s. Each fix
+At 2M processes, interleaved on one host, the `Plane 2 report` row reads 61.6 / 69.1 s on `2a97919a1` (round 178's merge) and 98.6 / 110.3 s on `e9256cf33`. One shard
+of four at 248,545 processes, one core, the same two trees: the parse 3.3 s, now 5.2 s; the fold 0.8 s, now 1.40 s. Each fix
 since then added a call to every line or every event: `_last_record` (`UX-1564`), `_in_range` (`UX-1682`), `_sandbox_of`'s general read, `posixpath.basename`
 in the recc and slot-memory folds, which `UX-1431` had taken out of the other ones.
 

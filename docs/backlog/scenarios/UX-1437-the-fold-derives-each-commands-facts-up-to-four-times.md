@@ -159,7 +159,12 @@ main e9256cf33           95.5 / 120.5 s   27.5 / 32.3 s    08d85980349d37ab
 main, no facts          114.9 / 119.6 s   34.1 / 32.7 s    08d85980349d37ab
 ```
 
-The Acceptance's 6 s holds against `46463db6` in both pairs (24.7 s and 7.4 s), with every change since then in it. This row's own share is the last two
-lines: 6.6 s of the fold in one pair, 0.4 s in the other. So it is no loss and up to 6.6 s, and the bar was not proven by this row alone. The report is the
-same with and without the facts; it differs from `46463db6` by the fields and the one re-baseline (`UX-1439`) added since. 1M was not re-run.
-**Closed on that:** the code is in, its guard holds, and no further reading would change what to do.
+At 1M (the audit's 998,352-process log, the same steps, two interleaved rounds): `46463db6` 53.1 / 61.8 s, main 46.9 / 59.6 s, main without the facts 46.7 / 50.0 s; sha256
+`27b40fc876ed97af` with the facts and without them.
+
+**The 6 s bar is withdrawn, not met** (Codex on PR 558). Against `46463db6` the 2M row drops 24.7 and 7.4 s, but that credits every change since, most of all `UX-1439`. The
+facts' own share is 6.6 and 0.4 s of the fold at 2M, and nothing at 1M: inside the spread. The parent no longer runs the fold, so what the bar was set for is gone.
+
+**Acceptance as amended** (round 326): the report is the same with the facts and without them at 1M and 2M, the fold is no slower with them in either 2M pair, and the guard counts one signature
+and one split a record. All three hold. The original identity with `46463db6` ended with the owner's one re-baseline (`UX-1439`, 2026-11-30) and the fields added since.
+Closed on that: the change is in and harmless, it did not buy what was hoped, and what the report costs now is `UX-3782`'s.

@@ -6,7 +6,7 @@
 
 ## Motivation
 
-Round 178 took the `Plane 2 report` row's peak from 1,551 to 647 MB at 2M processes. Main reads 1,846 MB on the same log, above where that round began
+At 2M processes the `Plane 2 report` row's peak is 648 MB on `2a97919a1` (round 178's merge) and 1,846 MB on main, two runs each on one host. That is above where that round began
 (`46463db6`: 1,510 / 1,577 MB). At 248,545 processes, `step.py`, one run each:
 
 ```text

@@ -31,7 +31,7 @@ track: judgement: one cause, so one design first; a case that turns out to have 
 their default action have a handler that blocks all three signals, removes the list, gives the default back and sends the signal again, so the status is the signal's; pid 1, which no such signal ends, exits with 128 + its number. `serve` installs it before its threads. Under a capture's owner the
 handler is the owner's, which raises, and `finally` removes.
 (b) *A snapshot's directory*: `take_snapshot` removes the one it made if anything raises before the build began.
-(c) *The extraction's directory*: made with signals held, its name carrying the run directory's; whoever holds that directory's lock removes one that a `kill -9` left. An interrupted analysis says where the earlier report is.
+(c) *The extraction's directory*: made inside the `try` that removes it, its name carrying a hash of the run directory's; whoever holds that directory's lock removes one that a `kill -9` left. An interrupted analysis says where the earlier report is.
 (d) *The show's session* (`UX-2434`): its sweep ends at `GRACE_S` of wall time, not after 100 rounds; what leaves the session is still below the capture, a subreaper from the first signal, whose own sweep ends it.
 (e) *The kill step on a busy host*: a death counts for another look only where the dead one's parent is a member, this process or init, and one that vanished unseen for three looks at most.
 `Files:` `bga/scratch.py`, `bga/run_store.py`, `bga/cli.py`, `tools/bga_view.py`, `tools/bga_timeline.py`, `tools/bga_snapshot.py`, `tools/bst_show_beside.py`, `tools/process_tree.py`, `tools/bst_native_build_tracer.py`
@@ -86,7 +86,7 @@ SIGHUP       the unpacked copy         nothing left, status -1
 `bga view` under SIGTERM at a random moment while a thread renders: 146 runs, nothing left. A Ctrl-C before the capture proper left a snapshot's directory at each of two places, none now. The sweep of a
 `bst show` whose member does not die ends at 2 s and not after 100 looks at `/proc`; the kill step beside other work that dies in every look, 5 s then, ends in 2 s.
 
-14 mutations, each red over a green baseline, one of them by a time limit.
+18 mutations, each red over a green baseline, one of them by a time limit.
 
 Lows: seven end with this row. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
 hard link or network namespace gives, a read-only directory, a mode set by hand on a run file, a TERM in the copy of a script's books, and `plane2-resource.json`, whose one name for each directory is the layout's.

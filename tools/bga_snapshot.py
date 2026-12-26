@@ -46,6 +46,7 @@ import tempfile
 import threading
 import time
 import zlib
+from collections.abc import Iterator
 from typing import Optional
 
 from bga import build_rate, progress, run_store
@@ -463,10 +464,7 @@ def take_snapshot(
     from .bst_native_build_tracer import main as capture_main
 
     apply_capture_env_flags(list(capture_env_flags))  # UX-2552: what these refuse has made no directory yet
-    owner = capture_owner.current()
-    try:
-        with owner.held():  # no signal raises between the directory and its name
-            snapshot = snapshot or run_store.new_snapshot_dir(project)
+    with _directory(project, snapshot) as snapshot:
         with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
             handle.write(str(os.getpid()))
         stamp = _producer_stamp()
@@ -532,11 +530,21 @@ def take_snapshot(
 
         print(f"Capturing into {snapshot}", file=sys.stderr)
         exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
-    except BaseException:  # UX-3774: one that comes before the capture proper too
-        if snapshot and _no_build_began(snapshot):
-            _remove_run_dir(snapshot)
-        raise
     return snapshot, exit_code
+
+
+@contextlib.contextmanager
+def _directory(project: str, given: Optional[str]) -> Iterator[str]:
+    """UX-3774: the snapshot's directory, gone if anything raises before the build began, the capture proper or not."""
+    path = given
+    try:
+        with capture_owner.current().held():  # no signal raises between the directory and its name
+            path = path or run_store.new_snapshot_dir(project)
+        yield path
+    except BaseException:
+        if path and _no_build_began(path):
+            _remove_run_dir(path)
+        raise
 
 
 def _holds_a_byte(path: str, opener) -> bool:

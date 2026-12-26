@@ -407,9 +407,7 @@ class _Stop:
         self.wrappers: set = set()  # each seen with another `bst` below it: `wraps`
         self.answered: set = set()  # each of those told that nobody is there
         self.cut: set = set()  # each that got a SIGTERM alone, its terminal gone
-        self.there: set = (
-            set()
-        )  # each `bst` a script ran by its path when the SIGINT came: one it runs later is a cleanup's
+        self.there: set = set()  # each `bst` a script ran by its path when the SIGINT came: a later one is a cleanup's
         self.watched_at = -POLL_S
         self.quiet = stop_looks.Quiet()  # of the `bst` this process stops
         self.sent_at, self.hung = float("inf"), False
@@ -501,9 +499,7 @@ class _Stop:
                 self.there = self.unshimmed(rows, found)
             judged = self.sig == signal.SIGINT and self.unattended()
             for member in (self.unshimmed(rows, found) & self.there) - self.cut if judged else ():
-                heard = self.sent_at + (
-                    2 * HEARD_S if member in self.apart else HEARD_S
-                )  # `not_yet` tells it that late
+                heard = self.sent_at + (1 + (member in self.apart)) * HEARD_S  # `not_yet` tells it that late
                 asked = "--no-interactive" not in self.words(member[0])  # it failed there, and waits for its jobs
                 if asked and time.monotonic() >= heard and stop_looks.lost_its_terminal(member[0]):
                     self.cut.add(member)
@@ -566,11 +562,14 @@ class _Stop:
         self.look()
         self.deaf = {row: None for row in self.told_late() if process_tree.disposes(row[0], sig, "SigIgn")}
         self.deaf.update((row, self.deaf.get(row)) for row in self.apart)  # its script may tell it: that comes first
-        if self.rest is None or self.group is None or sig != signal.SIGINT:
+        starting = None
+        if self.rest is not None and self.group is not None and sig == signal.SIGINT:
+            with contextlib.suppress(OSError):  # no descriptor is free: the signal matters more than who misses it
+                starting = stop_looks.Starting(self.group)
+        if starting is None:
             signal_build_group(self.proc, sig)
             self.tell()
         else:
-            starting = stop_looks.Starting(self.group)
             starting.sent(sig)
             self.tell()
             for member in starting.lost():  # a `bst build` has begun nothing yet, and may hang on a SIGINT as it loads

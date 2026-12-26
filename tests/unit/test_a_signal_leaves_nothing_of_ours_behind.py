@@ -1,6 +1,7 @@
 """UX-3774: what a command made is gone at any end that is not `kill -9`, with the status the signal gives."""
 
 import contextlib
+import errno
 import io
 import os
 import shutil
@@ -15,6 +16,7 @@ import pytest
 
 from bga import bundle, run_store
 from bga.cli import main
+from tests.capture_cells import Cell
 from tools import bga_snapshot, bst_show_beside, capture_folder, process_tree
 from tools import bst_native_build_tracer as tracer
 
@@ -48,6 +50,22 @@ os.mkdir = mkdir
 scratch.make("one-")
 """
 
+#: The same from another thread, whose `mkdir` comes between the handler's removal and the end.
+FROM_A_THREAD = """
+import os, sys, threading, time
+from bga import scratch
+scratch.guard()
+real = os.mkdir
+def mkdir(*args):
+    os.kill(os.getpid(), int(sys.argv[1]))
+    time.sleep(0.3)
+    real(*args)
+os.mkdir, remove = mkdir, scratch.remove
+scratch.remove = lambda path: (remove(path), time.sleep(0.6))
+threading.Thread(target=scratch.make, args=("one-",)).start()
+time.sleep(60)
+"""
+
 #: One signal removes many files; a second of any kind comes while it does.
 MANY_FILES = """
 import os, signal, shutil, sys
@@ -78,9 +96,10 @@ def test_a_signal_removes_what_was_made_and_keeps_its_status(tmp_path, sig):
 
 
 @pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
-def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, sig):
+@pytest.mark.parametrize("code", [BETWEEN, FROM_A_THREAD], ids=["the main thread", "another"])
+def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, code, sig):
     done = subprocess.run(
-        [sys.executable, "-c", BETWEEN, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
+        [sys.executable, "-c", code, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
     )
     assert done.returncode == -sig and os.listdir(tmp_path) == []
 
@@ -187,6 +206,27 @@ def test_two_loads_at_once_and_a_store_on_another_disk(tmp_path, packed, monkeyp
     monkeypatch.setattr(bundle, "_write_members", other_first)
     target, _manifest = bundle.load(packed, str(tmp_path))
     assert run_store.list_runs(str(tmp_path)) == [target] and len(os.listdir(tmp_path / "disk")) == 1
+
+
+def test_a_store_that_refuses_the_rename_says_so(tmp_path, packed, monkeypatch):
+    (tmp_path / "project.conf").write_text("name: p\n")
+
+    def refuses(*_args):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(os, "rename", refuses)
+    with pytest.raises(bundle.BundleError, match="Permission denied"):
+        bundle.load(packed, str(tmp_path))
+    assert os.listdir(run_store.runs_dir(str(tmp_path))) == []
+
+
+def test_a_signal_just_after_the_snapshots_directory_is_made_leaves_none(tmp_path):
+    with Cell(
+        tmp_path, drive="snapshot", patch="hit(bga_snapshot.run_store, 'new_snapshot_dir', 15, after=True)"
+    ) as cell:
+        cell.start()
+        assert cell.wait() == 128 + signal.SIGTERM, cell.said()
+        assert os.listdir(run_store.runs_dir(str(cell.project))) == []
 
 
 @pytest.mark.parametrize("where", ["_producer_stamp", "_capture_context"])

@@ -145,8 +145,8 @@ def _print(code, out, said: list) -> None:
         if not _at_once(out, text):
             out.write(text)
             out.flush()
-    except (BrokenPipeError, KeyboardInterrupt) as error:
-        out.refused = error  # a reader that left, or that nobody waits for any longer
+    except (OSError, KeyboardInterrupt) as error:
+        out.refused = error  # a reader that left or that nobody waits for any longer, or a stream that takes nothing
 
 
 #: What a pipe that `poll` calls writable takes whole and at once (Linux's PIPE_BUF), so no reader gets half a document.

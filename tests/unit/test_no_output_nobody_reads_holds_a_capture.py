@@ -5,6 +5,8 @@ import fcntl
 import json
 import os
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -64,6 +66,34 @@ def test_two_series_wait_together(fifo):
     assert not one.claim() and not two.claim() and time.monotonic() - start < 0.7
 
 
+def test_the_two_series_of_a_capture_share_their_wait(tmp_path):
+    see = """
+reached = t._Samples._reached
+def seen(self):
+    print("waits in", id(self.waits), file=sys.stderr)
+    return reached(self)
+t._Samples._reached = seen
+"""
+    extra = []
+    for flag in ("--cpu-samples", "--host-samples"):
+        os.mkfifo(tmp_path / flag)
+        extra += [flag, str(tmp_path / flag)]
+    with Cell(tmp_path, extra=extra, patch=see, CELL_SECONDS="1") as cell:
+        cell.start()
+        assert cell.wait() == 1
+        lists = [line for line in cell.said().splitlines() if line.startswith("waits in")]
+        assert len(lists) == 2 and len(set(lists)) == 1, lists
+
+
+def test_what_is_no_fifo_is_not_waited_for(fifo, monkeypatch):
+    """A socket's open says ENXIO too."""
+    monkeypatch.setattr(stdio_sink, "STALL_S", 30)
+    with socket.socket(socket.AF_UNIX) as there:
+        there.bind(str(fifo) + ".s")
+        series, start = _Series(str(fifo) + ".s"), time.monotonic()
+        assert not series.claim() and time.monotonic() - start < 5 and series.refused.errno == errno.ENXIO
+
+
 def test_a_reader_that_comes_late_gets_every_row(fifo):
     got = []
     late = threading.Timer(0.2, lambda: got.append(fifo.read_text()))
@@ -92,7 +122,7 @@ def test_a_reader_that_stopped_costs_one_wait(fifo):
 
 
 def test_a_reader_that_lags_loses_nothing(fifo):
-    """The breaker's: a live `gzip` met a full pipe 12 times in 10 ticks, for 4.7 ms at most."""
+    """A live `gzip` met a full pipe 12 times in 10 ticks, for 4.7 ms at most."""
     end, series, got = _read(fifo), _Series(fifo), []
     os.set_blocking(end, True)
 
@@ -124,7 +154,6 @@ def test_a_write_after_the_close_reaches_no_other_file(fifo, tmp_path):
 
 @pytest.mark.parametrize("flag", ["--cpu-samples", "--host-samples"])
 def test_the_capture_goes_on_and_names_it(tmp_path, flag):
-    """On main it did not start its build, and two Ctrl-C did not end it."""
     os.mkfifo(tmp_path / "f")
     with Cell(tmp_path, extra=(flag, str(tmp_path / "f")), CELL_SECONDS="1") as cell:
         cell.start()
@@ -134,7 +163,9 @@ def test_the_capture_goes_on_and_names_it(tmp_path, flag):
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-32"])
-@pytest.mark.parametrize("said", ["short", "x" * 9_999, "\N{GRINNING FACE}" * 9_999])
+@pytest.mark.parametrize(
+    "said", ["short", "x" * 9_999, "\N{GRINNING FACE}" * 9_999], ids=["short", "one byte each", "four bytes each"]
+)
 def test_a_refusal_is_measured_in_the_bytes_it_takes(encoding, said):
     text = refusal._fitting("general_error", said, 1, encoding)
     assert len(text.encode(encoding)) <= refusal.WHOLE and json.loads(text)["exit_code"] == 1
@@ -163,3 +194,37 @@ refusal._print(2, refusal._Watched(sys.stdout), ["Error: " + "why " * 900])
     with open(reader, "rb") as end:
         got = end.read().lstrip(b"#")
     assert got == b"" or json.loads(got.decode(encoding))["exit_code"] == 2
+
+
+def _refused_into(there: socket.socket):
+    code = """
+import sys
+from bga import refusal
+refusal._has_room = lambda out: True
+def command():
+    print("Error: why", file=sys.stderr)
+    return 1
+sys.exit(refusal.run(["analyze", "x", "--format", "json"], command, lambda *to: None))
+"""
+    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    return subprocess.run([sys.executable, "-c", code], stdout=there, stderr=-1, env=env, text=True, timeout=20)
+
+
+def test_a_refusal_into_a_full_socket_waits_for_no_reader():
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        ours.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            while True:
+                ours.send(b"#" * 512)
+        ours.setblocking(True)
+        assert _refused_into(ours).returncode == 1
+
+
+def test_a_refusal_into_a_reset_connection_is_no_traceback():
+    with socket.create_server(("127.0.0.1", 0)) as server, socket.create_connection(server.getsockname()) as ours:
+        theirs, _ = server.accept()
+        theirs.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        theirs.close()  # a reset
+        done = _refused_into(ours)
+    assert done.returncode == 1 and "Traceback" not in done.stderr and "refused a write" in done.stderr

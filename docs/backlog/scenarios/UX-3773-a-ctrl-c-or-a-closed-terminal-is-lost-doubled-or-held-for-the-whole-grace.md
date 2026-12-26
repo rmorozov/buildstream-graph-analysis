@@ -65,6 +65,12 @@ On the code, the same day, no High:
 - **Suspect, closed.** A `bst` under `timeout` is told a second later than the group, and the SIGTERM came at the same time. It is judged a second later too.
 - **Low, dropped.** `( trap 'exec ./prog' INT; read x < fifo )` in dash heard and is told again: a shell that runs a new program inside a step's trap is not to be told from one that lost it.
 
+The verifier's, the same day:
+
+- **Asked, measured.** `/proc/PID/io` does not count what a socket's own calls move, so a transfer under 5 ticks of CPU in 20 s reads as nothing. `bst` 2.8.2 ends its jobs at once and gives its daemon 15 s, however slow the
+  link: a push at 1 kB/s and one at 200 B/s ended in 20.0 s with the summary, neither called stuck. A `bst` that waited longer than 20 s for a socket alone would be.
+- **Low.** No free descriptor for (a)'s list kept the SIGINT back. It goes to the group without the list now.
+
 ## Required Fix
 
 After one Ctrl-C or a closed terminal the build ends within seconds of BuildStream's own stop, told once. Where BuildStream itself hangs, the capture says so and does not wait out the grace.
@@ -89,14 +95,14 @@ a cleanup, in 521 stops of four shapes               -                        no
 the same under `timeout`                             20.2 s of a 20 s grace   1.3 s
 a `bst` that hung as it was stopped, grace 300 s     the whole grace          21.3 s, and said
 `bst` with a slow download, a deaf sandbox           -                        0.4 s to 4.0 s, its summary kept
-`bst` in a push at 20 kB/s                           -                        20.0 s, never called stuck, its summary kept
+`bst` in a push at 20 kB/s, 1 kB/s, 200 B/s          -                        20.0 s, never called stuck, its summary kept
 ```
 
 The first row's loads differ: main's prototype slept between stops, so its rate is higher. Under `bash` 0 of 239 were lost, and none is looked for.
 
-`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 17 mutations, each red over a green baseline, two of them by a time limit.
+`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 27 mutations, each red over a green baseline, two of them by a time limit.
 
 Lows of `capture` · interrupt: a TERM just after `bst` started with SIGINT ignored ends it in 1.7 s to 2.0 s now; `timeout --foreground` gives its program two SIGINTs without `bga` too (2, 1 without `timeout`);
-five were forced by a pause or a `kill -STOP` at one instant, and are dropped.
+of the five others three were forced by a pause or a `kill -STOP` at one instant, one by a second Ctrl-C in the same tenth of a second and one by a wrapper named `bst` under `timeout`; they are dropped.
 
 Deviation: a new module, `tools/stop_looks.py`. The summary of a stuck `bst` is lost, as at the end of the grace.

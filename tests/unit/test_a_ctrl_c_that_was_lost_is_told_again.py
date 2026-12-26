@@ -64,18 +64,35 @@ def test_only_a_step_before_its_program_is_told_again(tmp_path, step):
 
 
 @needs_dash
-def test_one_forked_while_the_list_was_made_is_on_it(tmp_path):
-    """The step begins inside the send."""
+@pytest.mark.parametrize(
+    "when, told", [("the list", 1), ("after it", 1), ("the send", 1), ("a slow send", 0), ("it left the group", 0)]
+)
+def test_one_forked_during_the_stop_is_told_unless_it_may_have_heard(tmp_path, monkeypatch, when, told):
     body = "trap : INT; while [ ! -e $1 ]; do :; done; ( trap 'exec sleep 60' INT; : > $1.up; while :; do :; done ); :"
     script = subprocess.Popen(["dash", "-c", body, "dash", str(tmp_path / "go")], start_new_session=True)
     try:
         time.sleep(0.2)
+
+        def begins():
+            (tmp_path / "go").touch()
+            until((tmp_path / "go.up").exists)
+
+        listdir, killpg = os.listdir, os.killpg
+        if when == "the list":
+            monkeypatch.setattr(os, "listdir", lambda path: (listdir(path), begins())[0])
         starting = stop_looks.Starting(script.pid)
-        assert starting.members == set()
-        (tmp_path / "go").touch()
-        until((tmp_path / "go.up").exists)
+        monkeypatch.setattr(os, "listdir", listdir)
+        assert len(starting.members) == (when == "the list")
+        if when in ("the send", "a slow send"):
+            monkeypatch.setattr(stop_looks, "SEND_S", 0 if when == "a slow send" else 99)
+            monkeypatch.setattr(os, "killpg", lambda *to: (begins(), killpg(*to)))
+        elif when != "the list":
+            begins()
         starting.sent(INT)
-        assert len(list(starting.lost())) == 1
+        monkeypatch.setattr(os, "killpg", killpg)
+        if when == "it left the group":
+            starting.group = 1
+        assert len(list(starting.lost())) == told
     finally:
         os.killpg(script.pid, signal.SIGKILL)
         script.wait()
@@ -93,14 +110,16 @@ def test_a_capture_ends_the_step_that_did_not_hear(tmp_path):
         cell.kill(INT)
         assert cell.wait() == 128 + INT and time.monotonic() - began < 15, cell.said()
         assert "did not stop" not in cell.said() and cell.left() == {}
+        assert "ended what the capture had left" not in cell.said()  # it heard, and was not only swept
 
 
-#: Where the script's `bst` writes, on a terminal that goes, and whether it is told to stop for that.
+#: Where the script's `bst` writes, on a terminal that goes, and after how long it is told to stop for that.
 GONE = {
-    "both outputs": (BST, True),
-    "its input alone": (f"{BST} > $CELL_MARK.log 2>&1", False),
-    "one output": (f"{BST} 2> $CELL_MARK.log", False),
-    "it asks nothing": (BST.replace("build", "--no-interactive build"), False),
+    "both outputs": (BST, 1),
+    "under timeout": (f"timeout 100 {BST}", 2),
+    "its input alone": (f"{BST} > $CELL_MARK.log 2>&1", 0),
+    "one output": (f"{BST} 2> $CELL_MARK.log", 0),
+    "it asks nothing": (BST.replace("build", "--no-interactive build"), 0),
 }
 
 
@@ -114,15 +133,15 @@ def test_one_whose_terminal_is_gone_waits_for_no_answer(tmp_path, step):
         os.close(master)  # the kernel's SIGHUP comes with it
         assert cell.wait() == 128 + HUP
         took = time.monotonic() - began
-        assert 1 <= took < 7 if told else took >= 8, took
+        assert told <= took < 7 if told else took >= 8, took
         assert cell.ended() == "stopped" and cell.left() == {}
 
 
 def test_one_that_a_cleanup_runs_is_left_to_it(tmp_path):
-    """The breaker's: it had no SIGINT, and a push was cut after 0.7 s."""
-    push = "#!/bin/bash\nsleep 2.5\necho pushed > $CELL_MARK.push\n"
-    script = f"#!/bin/bash\ntrap : HUP INT\n{BST}\n../more/bst artifact push core.bst\n"
-    with Cell(tmp_path, wrapper=script, BGA_INTERRUPT_GRACE_SECONDS="20") as cell:
+    """Not told that its terminal is gone, nor that it is stuck."""
+    push = "#!/bin/bash\nsleep 4.5\necho pushed > $CELL_MARK.push\n"
+    script = f"#!/bin/bash\ntrap : HUP INT\n{BST}\n../more/bst build core.bst\n"
+    with Cell(tmp_path, wrapper=script, before=QUICK, BGA_INTERRUPT_GRACE_SECONDS="20") as cell:
         (cell.where / "more").mkdir()
         (cell.where / "more" / "bst").write_text(push)
         (cell.where / "more" / "bst").chmod(0o755)
@@ -203,3 +222,28 @@ def test_one_that_may_ask_is_not_stuck(tmp_path):
         said = os.read(master, 65_536)
         os.close(master)
         assert b"is stuck" not in said and b"did not stop within 6s" in said
+
+
+@pytest.mark.parametrize("flag, asks", [("build", True), ("--no-interactive", False)])
+def test_only_a_bst_with_both_outputs_on_a_terminal_may_ask(flag, asks):
+    master, slave = os.openpty()
+    argv = [sys.executable, "-c", "import time; time.sleep(60)", flag]
+    for err in (slave, subprocess.DEVNULL):
+        proc = subprocess.Popen(argv, stdout=slave, stderr=err)
+        try:
+            assert stop_looks.may_ask(proc.pid) is (asks and err == slave)
+        finally:
+            proc.kill()
+            proc.wait()
+    os.close(master)
+    os.close(slave)
+
+
+def test_a_look_that_fails_does_not_keep_the_signal(tmp_path):
+    """No descriptor is free for it."""
+    refused = "from tools import stop_looks\ndef none(group): raise OSError(24, 'Too many open files')\nstop_looks.Starting = none\n"
+    with Cell(tmp_path, wrapper=f"#!/bin/bash\n{BST}\n", before=refused, BGA_INTERRUPT_GRACE_SECONDS="30") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and cell.ended() == "stopped" and "Too many" not in cell.said()

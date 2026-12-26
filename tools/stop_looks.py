@@ -110,25 +110,32 @@ def may_ask(pid: int) -> bool:
     return on and b"--no-interactive" not in process_tree.words(pid)
 
 
+def _done(works: dict) -> dict:
+    return {member: work and work[0] for member, work in works.items()}
+
+
 class Quiet:
     """`UX-2430`: whether some processes did nothing at all for `QUIET_S` looks: the same ones each time, none of them
-    running, in a disk wait or stopped, not a byte read or written, and under `QUIET_TICKS` of CPU between them."""
+    running, in a disk wait or stopped, not a byte read or written, and under `QUIET_TICKS` of CPU between them. What a
+    socket's own calls move is not in `io`; `bst` waits for no socket longer than `QUIET_S` once it stops."""
 
     def __init__(self):
-        self.looks, self.at, self.base = 0, float("-inf"), {}
+        self.looks, self.at, self.base, self.ticks = 0, float("-inf"), {}, 0
 
     def due(self) -> bool:
         return time.monotonic() - self.at >= 1
 
     def look(self, members: set) -> bool:
         self.at, now = time.monotonic(), {member: self._work(member) for member in members}
-        same = bool(now) and None not in now.values() and now.keys() == self.base.keys()
-        same = same and all(self.base[one] is not None and now[one][0] == self.base[one][0] for one in now)
-        if same and sum(now[one][1] - self.base[one][1] for one in now) < QUIET_TICKS:
+        if self._same(now) and sum(work[1] for work in now.values() if work) < self.ticks + QUIET_TICKS:
             self.looks += 1
         else:
-            self.looks, self.base = 0, now
+            self.looks, self.base, self.ticks = 0, now, sum(work[1] for work in now.values() if work)
         return self.looks >= QUIET_S
+
+    def _same(self, now: dict) -> bool:
+        """The same processes, each with what it had read and written then, and all of them idle at both looks."""
+        return bool(now) and None not in now.values() and _done(now) == _done(self.base)
 
     @staticmethod
     def _work(member: tuple) -> Optional[tuple]:

@@ -954,13 +954,26 @@ def host_adjusted_line(comparison) -> Optional[str]:
     )
 
 
+def _not_both(before: dict, after: dict, aside: dict[str, str], element_diff: dict) -> dict[str, str]:
+    """The presence of each timed element that has no delta: one run built it, or took stored output for it."""
+    # A side with no declared elements cannot show that one joined or left it.
+    joined = {row['element_uid'] for row in element_diff['new']} if element_diff['baseline_element_count'] else set()
+    left = set(element_diff['removed']) if element_diff['candidate_element_count'] else set()
+    found = dict.fromkeys(aside, _reused.PRESENCE)
+    for uid in set(before) | set(after):
+        if before.get(uid) is None:
+            found[uid] = CANDIDATE_ONLY[uid not in joined]
+        elif after.get(uid) is None:
+            found[uid] = BASELINE_ONLY[uid not in left]
+    return found
+
+
 def _element_deltas(
     baseline_result: AnalysisResult,
     candidate_result: AnalysisResult,
     run_verdict_kind: Optional[str],
-    aside: dict[str, str],
+    not_both: dict[str, str],
     untimed: set[str],
-    element_diff: dict,
 ) -> dict:
     """Which elements changed, and by how much (`UX-221`).
 
@@ -1003,20 +1016,13 @@ def _element_deltas(
     baseline_durations = _element_durations(baseline_result)
     candidate_durations = _element_durations(candidate_result)
     inside_noise = run_verdict_kind in declined
-    # A side with no declared elements cannot show that one joined or left it.
-    joined = {row['element_uid'] for row in element_diff['new']} if element_diff['baseline_element_count'] else set()
-    left = set(element_diff['removed']) if element_diff['candidate_element_count'] else set()
 
     rows = []
     for uid in sorted(set(baseline_durations) | set(candidate_durations)):
         before = baseline_durations.get(uid)
         after = candidate_durations.get(uid)
-        if before is None:
-            presence, delta, verdict = CANDIDATE_ONLY[uid not in joined], None, 'not_comparable'
-        elif after is None:
-            presence, delta, verdict = BASELINE_ONLY[uid not in left], None, 'not_comparable'
-        elif uid in aside:
-            presence, delta, verdict = _reused.PRESENCE, None, 'not_comparable'
+        if uid in not_both or before is None or after is None:
+            presence, delta, verdict = not_both[uid], None, 'not_comparable'
         else:
             presence, delta = 'both', after - before
             if inside_noise:
@@ -1058,8 +1064,6 @@ def _element_deltas(
         row['residual_us'] = round(row['candidate_us'] - median_ratio * row['baseline_us']) if both else None
     even_shift_ratio, even_shift_n = _shift.even_shift(of_the_machine)
     counts: dict[str, int] = dict.fromkeys(('grew', 'shrank', 'unchanged', 'appeared', 'disappeared'), 0)
-    if aside:
-        counts[_reused.PRESENCE] = 0
     for row in rows:
         if row['presence'] != 'both':
             counts[row['presence']] = counts.get(row['presence'], 0) + 1
@@ -1938,7 +1942,8 @@ def _compare_results(
     # UX-221: computed after the run verdict, because a row inside the
     # run's own noise inherits it rather than being coloured as a
     # regression on its own.
-    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, aside, untimed, element_diff)
+    not_both = _not_both(before, after, aside, element_diff)
+    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, not_both, untimed)
 
     return ComparisonResult(
         candidate_diagnosis=_candidate_diagnosis(candidate_result),

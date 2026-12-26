@@ -1675,6 +1675,7 @@ class _Samples:
     path: str
     refused: Optional[OSError] = None
     _handle = None
+    _closed = False
     _own: Optional[int] = None  # the descriptor of a FIFO or a terminal, whose reader may have stopped (UX-3772)
 
     def __init__(self):
@@ -1710,7 +1711,7 @@ class _Samples:
         """One row, whole or, where its reader takes nothing for `STALL_S`, not at all; none after that or after the close."""
         line = json.dumps(row, separators=(",", ":")) + "\n"
         with self._lock:
-            if self._handle is None or self._handle.closed or self._own is not None and self.refused is not None:
+            if self._handle is None or self._closed or self._own is not None and self.refused is not None:
                 return False
             try:
                 if self._own is None:
@@ -1739,6 +1740,7 @@ class _Samples:
     def _close(self) -> None:
         """Under the writers' lock: a number that is free again may be another file's by the time one writes."""
         with self._lock:
+            self._closed = True
             if self._handle is not None:
                 try:
                     self._handle.close()

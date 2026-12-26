@@ -64,8 +64,20 @@ nothing measured             no lb_cpu_us
   the elements' own time.
 - A CPU floor is absent where no process was measured. Over measured processes 0 stays a measurement.
 
-**No verdict and no gate moved.** 600 random pairs (4 to 16 elements, cached, added, removed and re-keyed ones, x0.8 to x1.3), this tree against `e41c358d4`: verdict,
-`--fail-on-regression` at 1, 5 and 20%, every row's figures and the different-work line are equal on all 600. 278 have other counts, and 35 of 106 lost a `blast` step.
+**No verdict and no gate moved**, by [`old_and_new.py`](../../audits/data/round-329/old_and_new.py) (seeds 0 to 599; elements cached, added, removed, re-keyed) in two worktrees:
+
+```text
+$ python3 old_and_new.py answer <e41c358d4> 600 o.json; python3 old_and_new.py answer <017294e49> 600 n.json; python3 old_and_new.py differ o.json n.json
+600 pairs: {'improved': 219, 'different_work': 138, 'no_significant_change': 41, 'host_speed': 56, 'regressed': 146}
+verdict: 0 differ
+gate at 1, 5, 20%: 0 differ
+passed by shift: 0 differ
+rows but presence: 0 differ
+different-work line: 0 differ
+steps: 35 differ
+counts: 278 differ
+pairs with a step: 106 71
+```
 
 ### Mutations verified red and reverted (13)
 
@@ -88,3 +100,7 @@ One line of the group leaves the row: `54a881d`, an older capture extracted agai
 did not make, and the fix belongs in the capture, which would have to record how it read the peaks. It stays in `dev_lows.py`.
 
 The sentence behind a verdict that was read against the machine's ratio still names the elements past that ratio, each with its seconds.
+
+### Codex on PR 560
+
+One finding, on `017294e491`: the 600 pairs had no command. Fixed: the script is committed, was run again from there, and its output stands above.

@@ -15,8 +15,9 @@ The two presence values are the one change that a reader of the JSON sees: an el
 ## Checks
 
 - **Mutations**: thirteen, all red ([`UX-3777`](../backlog/scenarios/UX-3777-a-comparison-tells-noise-a-cache-hit-or-an-unmeasured-part-as-a-result.md)).
-- **Old against new**: 600 random pairs, verdict and gate equal on all. A test caught one before that: the gate for an unchanged project read the count `appeared`.
+- **Old against new**: 600 random pairs, verdict and gate equal on all ([script](data/round-329/old_and_new.py)). A test caught one before that: the gate for an unchanged project read the count `appeared`.
 - **Verifier and breaker**: neither ran; one row by the session, no systems code.
+- **Codex**: one finding, the pairs had no command; the script is now committed.
 
 ## Agents
 

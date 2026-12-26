@@ -51,6 +51,7 @@ Files:     tools/bst_native_build_tracer.py
            tools/native_trace/pool_escapes.py
            tests/unit/test_the_escapes_come_from_the_shards.py (new)
            tests/unit/test_the_escape_reader_folds_finished_subtrees.py
+           tests/unit/test_analysis_memory_shape.py
 Size:      about 160 lines
 Guard:     the new file: a seeded log of interleaved sandboxes gives the same rows, residue and count for 1 to 8 shards as the one-pass reader, with idle and
            stale gaps, a ledger that binds, a shared shim pid, torn and spliced lines and a worker that dies; the raw log is opened once a shard

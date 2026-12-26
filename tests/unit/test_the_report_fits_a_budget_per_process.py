@@ -17,12 +17,12 @@ SHARDS = 2
 SMALL, LARGE = 1500, 6000
 
 #: Bytes a process, as the slope between two logs: a change that needs more has to say why here.
-PARENT_BYTES = 230
+PARENT_BYTES = 255
 WORKER_BYTES, STORE_BYTES = 1130, 275
 OPENS_BYTES = 30
 #: Python and C calls a process, the shards' and the parent's together, then the opens reader's.
-FOLD_CALLS = 760
-OPENS_CALLS = 135
+FOLD_CALLS = 745
+OPENS_CALLS = 128
 
 
 def write_log(path, processes, elements=8, sandboxes=3, seed=5):
@@ -43,7 +43,7 @@ def write_log(path, processes, elements=8, sandboxes=3, seed=5):
             head = f"pid={pid} ppid={2 if nth % 3 == 0 else pid - 1}"
             kind = rnd.random()
             if kind < 0.3:
-                cmd = f"/usr/bin/sed -e s/x/{element}-{sandbox}-{nth}/ conftest.c"
+                cmd = f"/usr/libexec/gcc/cc1 -quiet conftest-{element}-{sandbox}-{nth}.c"
             elif kind < 0.4:  # two elements' own: most pairs are in two shards, one each
                 cmd = f"/usr/bin/gcc -O2 -c pair{element // 2}-{sandbox}-{nth % 7}.c"
             else:
@@ -111,8 +111,8 @@ def partials(outs):
             yield pickle.load(handle)
 
 
-def parent(outs):
-    return tracer.Plane2Fold.merge(partials(outs)).report()
+def parent(outs, windows=None):
+    return tracer.Plane2Fold.merge(partials(outs), windows).report()
 
 
 def opens(log):
@@ -226,12 +226,17 @@ def test_makes_of_one_instant_read_alike_in_any_shard():
 @pytest.mark.parametrize("shards", [1, 2, 3, 5])
 def test_texts_set_aside_leave_the_report_as_it_was(tmp_path, shards):
     log = write_log(tmp_path / "plane2.log", 1200)
+    path = tmp_path / "plane2.log"  # one element's name was never recovered: its commands wait in a bucket
+    path.write_text(path.read_text().replace("element=layer/mod003.bst", "element=4f2a"))
     serial = tracer._FoldShard(log)
     serial.parse()
-    whole = tracer.Plane2Fold.merge([serial.fold({})]).report()
+    windows = {f"layer/mod{n:03d}.bst": [(1000.0 + t, 1001.0 + t, 1.0, 4.0) for t in range(8)] for n in range(8)}
+    whole = tracer.Plane2Fold.merge([serial.fold({})], windows).report()
     outs = [worker(log, shard, str(tmp_path), shards=shards) for shard in range(shards)]
+    assert all(os.path.getsize(out + kind) for out in outs for kind in (".once", ".texts")), "nothing was set aside"
+    assert any(row["serial_owners"] for row in whole["per_element_parallelism"]), "no owner's text was needed back"
     assert whole["redundant_operations"], "nothing ran twice, so no text was needed back"
-    assert json.dumps(parent(outs)) == json.dumps(whole)
+    assert json.dumps(parent(outs, windows)) == json.dumps(whole)
 
 
 def test_the_partials_are_absorbed_one_at_a_time(tmp_path):

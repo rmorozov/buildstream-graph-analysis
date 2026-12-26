@@ -48,15 +48,17 @@ Route:     read a line's sandbox by the text that names it, seen before; read a 
 Line:      a whole line of one head goes straight to its reader. A spine line with no `exit=signal:` changes nothing and is passed over. A hook line whose
            `element=E inv=I` text was read before, with `ppid=` and `ts=` in place, is cut by its words; any other takes the expression as today
            and its sandbox is then known. A capture with a shared shim pid always takes the expression
-Aliases:   a dependency's files sorted by a hash of their last directory and name, eight bytes a file. An opened unknown path has the same two when it is an
-           alias of one, so its run is found by bisection and asked with `endswith`; paths of one run are asked together
+Aliases:   a dependency's files read backwards in order, and the hashes of their last directory and name, sixteen bytes a file. A consumer's unknown
+           paths are grouped by the same hash once; a path whose hash the files share is found by bisection from its end. All of a dependency's files
+           stay, not the filed "only the consumer's names"; what is bounded is what each file costs
 Numbers:   a pid, a counter or an image past 64 bits is the largest that fits, so a garbled line costs no report
-Rejected:  a set of only the consumer's names: rebuilt per consumer, and 500 consumers of one large dependency scan it 500 times
+Rejected:  hash runs alone, each path cut and bisected per pair: 10 to 36 times the CPU (built, then attacked)
+           a set of only the consumer's names: rebuilt per consumer, and 500 consumers of one large dependency scan it 500 times
 Files:     tools/bst_native_build_tracer.py
            tests/unit/test_the_opens_pass_reads_a_line_once.py (new)
 Size:      about 110 lines
 Guard:     the new file: no expression per START or END on a plain log and calls per line at most the budget's; the fast and the general reading agree on a seeded
-           log of odd heads; aliases agree with every tail spelled out on seeded trees; 100,000 files hold under 16 bytes each beside the set
+           log of odd heads; aliases agree with every tail spelled out on seeded trees; 100,000 files hold under 20 bytes each beside the set
 Mutation:  build every alias; take the fast cut without its `ppid=` check; pass over a spine line that says a signal
 Class:     product
 Invariant: none; one reader, no shared state

@@ -67,11 +67,11 @@ Aside:     a worker writes the signatures one element ran, and the owner texts, 
            keeps eight-byte digests. The parent reads back an entry whose digest two shards, a kept entry or an unresolved bucket has, and the
            texts the report names. Findings still compare whole signatures, so a digest collision there costs a read, never a row
 Parent:    absorbs each partial as it arrives; the fold is gone before the opens reader loads
-Opens:     pids as numbers; each pid's program four bytes in pages of 128; a row per window only for a counter above zero, largest per
+Opens:     pids as numbers; each pid's program four bytes in pages of 32; a row per window only for a counter above zero, largest per
            (pid, image) and summed per pid as today; `*_by_pid` a read-only mapping over the same columns
 Tie:       two -j1 makes of one element with one start and one end are one make holding both's descendants; today the row,
            which is the shard's order, picks one
-Unnamed:   an unresolved bucket keeps every signature's text, as today (359 bytes a process, main 722): the capture has no element to fold by
+Unnamed:   an unresolved bucket keeps every signature's text, as today (359 bytes a process at 48,000 processes in one bucket, main 722): the capture has no element to fold by
 Budget:    bytes a process, as a slope between two generated logs, so no constant hides in it: the parent's peak, a fold worker's, the opens
            reader's; and calls a process (`sys.setprofile`), which no machine moves
 Rejected:  a smaller pickle: the parent holds what it loads, not what it reads

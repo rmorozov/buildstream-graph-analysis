@@ -1,6 +1,7 @@
 """UX-3293: the opened files' reader cuts a known sandbox's lines without a regex, and holds no spelling of an alias."""
 
 import random
+import sys
 import tracemalloc
 
 from tools import bst_native_build_tracer as tracer
@@ -145,7 +146,8 @@ def test_a_file_is_found_by_every_tail_of_its_path():
         staged, opened = some(8), some(8)
         opened -= staged
         spelled = {tail for tail in tracer._tails(staged) if tail.count("/") > 1}
-        assert tracer._Aliases(staged).among(opened) == spelled & opened, (staged, opened)
+        opened |= {path[1:] for path in list(opened)[:2]}  # a path with no root is no alias
+        assert tracer._Aliases(staged).among(tracer._by_last_two(opened)) == spelled & opened, (staged, opened)
 
 
 def test_the_aliases_of_a_large_dependency_cost_few_bytes_a_file():
@@ -156,27 +158,38 @@ def test_the_aliases_of_a_large_dependency_cost_few_bytes_a_file():
         held = tracemalloc.get_traced_memory()[0]
     finally:
         tracemalloc.stop()
-    assert held / len(files) < 16
-    assert aliases.among({"/part7/module7.py", "/part7/module8.py"}) == {"/part7/module7.py"}
+    assert held / len(files) < 20
+    assert aliases.among(tracer._by_last_two({"/part7/module7.py", "/part7/module8.py"})) == {"/part7/module7.py"}
 
 
-def test_files_of_one_name_are_read_once_for_all_the_paths_asked():
+def _calls(ask):
+    calls = [0]
+
+    def count(_frame, event, _arg):
+        calls[0] += event in ("call", "c_call")
+
+    before = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        found = ask()
+    finally:
+        sys.setprofile(before)
+    return calls[0], found
+
+
+def test_a_dependency_is_asked_for_little_more_than_the_paths_it_could_hold():
+    """Many consumers ask many dependencies, and nearly no path is an alias of any: such a path costs no call."""
+    aliases = tracer._Aliases({f"/usr/lib/d{n}/file{n}" for n in range(300)})
+    opened = tracer._by_last_two({f"/b/obj{n}/x{n}.o" for n in range(5000)} | {"/lib/d7/file7"})
+    calls, found = _calls(lambda: aliases.among(opened))
+    assert found == {"/lib/d7/file7"}
+    assert calls < 100
+
+
+def test_files_of_one_name_cost_a_path_a_bisection():
     """A tree of `lib/index.js`: every file ends alike, and so does every path asked of it."""
-    aliases = tracer._Aliases({f"/usr/share/node/m{n}/lib/index.js" for n in range(2000)})
-    opened = {f"/other/x{n}/lib/index.js" for n in range(1000)} | {"/m7/lib/index.js"}
-    reads = [0]
-
-    class Path(str):
-        __slots__ = ()
-
-        def endswith(self, *args):
-            reads[0] += 1
-            return str.endswith(self, *args)
-
-        def __getitem__(self, at):
-            reads[0] += 1
-            return str.__getitem__(self, at)
-
-    aliases.files = [Path(path) for path in aliases.files]
-    assert aliases.among(opened) == {"/m7/lib/index.js"}
-    assert reads[0] <= 10 * len(aliases.files)
+    aliases = tracer._Aliases({f"/usr/share/node/m{n}/lib/index.js" for n in range(20_000)})
+    asked = {f"/other/x{n}{'y' * (n % 90)}/lib/index.js" for n in range(1000)} | {"/m7/lib/index.js"}
+    calls, found = _calls(lambda: aliases.among(tracer._by_last_two(asked)))
+    assert found == {"/m7/lib/index.js"}
+    assert calls < 40 * len(asked)

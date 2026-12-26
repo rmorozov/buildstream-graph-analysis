@@ -594,7 +594,7 @@ class Fold:
     def start(self, sandbox, head, inv=None, line=None):
         """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing[, start]])`; `jsauth` None when the START carried
         none, `framing` the START's `argv=` (UX-1554), None for a capture before it; `start` its `start=` (UX-1864).
-        `inv` the START's `inv=`: only with one does a ledger row bind (UX-1856). `line` its number among the log's."""
+        `inv` the START's `inv=`: only with one does a ledger row bind (UX-1856). `line` how many the hook had written with it."""
         element, pid, ppid, ts, cmd, jsauth, *rest = head
         framing = rest[0] if rest else None
         word, ident = split_auth(jsauth) if jsauth else (None, None)

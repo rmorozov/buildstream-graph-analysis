@@ -4950,7 +4950,7 @@ _U64 = (1 << 64) - 1
 
 def _number(digits: str) -> int:
     """A garbled line's number may have any length: past 64 bits it is the largest that fits."""
-    return min(int(digits[:20]), _U64)
+    return _U64 if digits[20:] else min(int(digits), _U64)
 
 
 #: An accumulator's ids are deduplicated once they reach twice the last
@@ -5020,11 +5020,8 @@ class OpensReader:
             spliced = _spliced_at(raw)
             if spliced >= 0:
                 pending.insert(0, raw[spliced:])  # the record that ran on from this cut one
-                self.unnamed_cuts += _hides_a_cut(raw[:spliced]) + raw.startswith(_SAID_AFTER, spliced)
-                if _is_a_stub(raw[:spliced], "OPENS "):
-                    self._cut_header(raw[:spliced])
-                elif raw[:1] != "/":
-                    self.unnamed_cuts += 1
+                self.unnamed_cuts += raw.startswith(_SAID_AFTER, spliced)
+                self._cut_by_a_splice(raw[:spliced])
                 continue
             if self._ended and not raw.endswith("\n") and _is_a_stub(raw, "START ", "END "):
                 self.unnamed_cuts += 1
@@ -5053,6 +5050,13 @@ class OpensReader:
                 self._add(text[:-1].split("\n"))
                 continue
             self._walk(block, remaining, pending)
+
+    def _cut_by_a_splice(self, raw: str) -> None:
+        self.unnamed_cuts += _hides_a_cut(raw)
+        if _is_a_stub(raw, "OPENS "):
+            self._cut_header(raw)
+        elif raw[:1] != "/":
+            self.unnamed_cuts += 1
 
     def _walk(self, block: list[str], remaining: int, pending: list[str]) -> None:
         """The slow walk: UX-169's per-line rules; what does not belong to the block goes back to `pending`."""
@@ -5137,7 +5141,8 @@ class OpensReader:
         # UX-3293: a sandbox named before, in a head with a field of each kind in its place, is read with no regex
         words = raw[gap + 1 : named].split() if box is not None and pid.isdecimal() else ()
         if (
-            len(words) != 2
+            box is None
+            or len(words) != 2
             or gap + 2 + len(words[0]) + len(words[1]) != named
             or not (words[0][:5] == "ppid=" < words[0] and words[1][:3] == "ts=" < words[1])
         ):
@@ -5940,7 +5945,7 @@ def shard_records(
     taken = JobserverReads()
     number = [0]  # the hook's START and END lines so far, every shard's
     if reads and escapes is not None:
-        taken.escapes = escape_fold(*escapes, shard, shards)
+        taken.escapes = escape_fold(escapes[0], escapes[1], shard, shards)
 
     def headed(head):
         feed_escapes(taken.escapes, head, number[0])
@@ -8505,19 +8510,15 @@ class _PerElementParallelism:
         for key, instances in timed.items():
             if len(instances) > 1:
                 parent[key] = (parent[key], instances)
-        dropped: dict[str, set[int]] = {}
         covered: dict[str, dict[int, list[tuple[float, float]]]] = {}
         for backend in backends:
             slots = self._waiting_on(rows, backend, lld, work_by_key, parent)
             if slots is None:
                 continue
             _, start, end, owner_at, element, _ = backend
-            dropped.setdefault(element, set()).add(owner_at)
+            self.owners[element][owner_at] = 0
             for at in slots:
                 covered.setdefault(element, {}).setdefault(at, []).append((start, end))
-        for element, gone in dropped.items():
-            for row in gone:
-                self.owners[element][row] = 0
         self._split(covered)
 
     def _split(self, covered: dict) -> None:
@@ -9867,28 +9868,40 @@ def _last_two(path: str) -> int:
     return hash(path[path.rfind("/", 0, path.rfind("/")) + 1 :])
 
 
+def _backwards(path: str) -> str:
+    return path[::-1]
+
+
 class _Aliases:
     """UX-3293: a dependency's files, asked which opened paths are one of them under an alias of a directory above it:
-    eight bytes a file, where every spelling of each was a string."""
+    sixteen bytes a file, where every spelling of each was a string."""
 
-    __slots__ = ("files",)
+    __slots__ = ("ends", "files")
 
     def __init__(self, files: set[str]):
-        self.files = sorted(files, key=_last_two)
+        self.files = sorted(files, key=_backwards)  # so the files one tail ends stand together
+        self.ends = array.array("q", sorted(set(map(_last_two, files))))
 
-    def among(self, opened: set[str]) -> set[str]:
-        asked: dict[int, set[str]] = {}
-        for path in opened:
-            if path.count("/") > 1:
-                asked.setdefault(_last_two(path), set()).add(path)
-        found: set[str] = set()
-        for key, paths in asked.items():
-            lengths = {len(path) for path in paths}
-            for at in range(bisect.bisect_left(self.files, key, key=_last_two), len(self.files)):
-                if _last_two(self.files[at]) != key:
-                    break
-                found |= paths.intersection([self.files[at][-length:] for length in lengths])
-        return found
+    def among(self, opened: dict[int, list[str]]) -> set[str]:
+        """The aliases among `_by_last_two`'s paths. Most have no file's last two components, which costs no path a look."""
+        if len(self.ends) < 8 * len(opened):
+            shared = [end for end in self.ends if end in opened]
+        else:
+            shared = [end for end in opened if _holds(self.ends, end)]
+        return {path for end in shared for path in opened[end] if self._has(path)}
+
+    def _has(self, tail: str) -> bool:
+        at = bisect.bisect_left(self.files, tail[::-1], key=_backwards)
+        return at < len(self.files) and self.files[at].endswith(tail)
+
+
+def _by_last_two(paths: set[str]) -> dict[int, list[str]]:
+    """The paths that could be an alias, by what `_Aliases` looks a file up by."""
+    out: dict[int, list[str]] = {}
+    for path in paths:
+        if path[:1] == "/" and path.count("/") > 1:
+            out.setdefault(_last_two(path), []).append(path)
+    return out
 
 
 def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], _Aliases, set[str]]:
@@ -9932,11 +9945,11 @@ def _what_was_read(touched: set[str], observed: dict, implementation: tuple, str
     return {**said, "interface_doubt": doubt} if doubt else said
 
 
-def _strays(opened, staged: list) -> tuple[set[str], set[str]]:
-    """The files opened that none of this consumer's own dependencies staged, by path and by name."""
+def _strays(opened, staged: list) -> tuple[dict[int, list[str]], set[str]]:
+    """The files opened that none of this consumer's own dependencies staged, by their last two components and by name."""
     known: set[str] = set().union(*staged)
     unknown = {path for path in opened if path not in known}
-    return unknown, {posixpath.basename(path) for path in unknown}
+    return _by_last_two(unknown), {posixpath.basename(path) for path in unknown}
 
 
 def _parents(path: str) -> Iterable[str]:

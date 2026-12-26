@@ -80,9 +80,23 @@ def test_any_shard_count_finds_the_escapes_of_one_pass(tmp_path, monkeypatch, li
         assert whole(str(kept), book) == one, "the spine's lines age no sandbox"
         bare += json.loads(one)[1]["bare_j_count"]
         for shards in (1, 2, 3, 8):
-            shared = {"a0": [0.0, 30.0]} if seed % 2 else None  # a shim pid two sandboxes had: the rows keep the pid
+            shared = {"a0": [0.0, 200.0]} if seed % 2 else None  # a shim pid two sandboxes had: the rows keep the pid
             assert sharded(log, book, shards, shared) == one, (seed, shards)
     assert found > 50 and bare > 50, "the logs hold too few escapes to compare"
+
+
+def test_a_child_that_ended_before_the_first_pool_was_named_keeps_its_cpu(tmp_path):
+    """A shell runs a compiler, then becomes the make that is the escape: the compiler's END is before any `jsauth=`."""
+    head, log = "element=e.bst inv=a", tmp_path / "early.log"
+    log.write_text(
+        f"START pid=10 ppid=1 ts=1.0 {head} start=1 argv=whole cmd=sh -c x\n"
+        f"START pid=11 ppid=10 ts=2.0 {head} start=2 argv=whole cmd=gcc -c x.c\n"
+        f"END pid=11 ppid=10 ts=5.0 {head} utime=2.500000 stime=0.500000 argv=whole cmd=gcc\n"
+        f"START pid=10 ppid=1 ts=6.0 {head} jsauth=none start=1 argv=whole cmd=make -j8\n"
+        f"END pid=10 ppid=1 ts=9.0 {head} utime=0.100000 stime=0.000000 argv=whole cmd=make\n"
+    )
+    (row,) = tracer.read_jobserver_escapes(str(log), None, CEILING, "staged", {})["e.bst"]
+    assert (row["pid"], row["descendant_cpu_us"], row["descendant_cpu_measured"]) == (10, 3_000_000, 1)
 
 
 def test_a_worker_that_dies_loses_no_escape(tmp_path):

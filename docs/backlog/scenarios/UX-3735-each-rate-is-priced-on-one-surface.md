@@ -41,6 +41,7 @@ read, checked once: a quota is in no count a host shows, so a declared `cpu_budg
 The verifier found that the report which ends `bga snapshot` had no day price, and that no line answered "what does build time cost". The first row of
 *Compute Cost* is the whole build, unless the build failed. The page prices each fix, not the build and not the fixes together, and says
 in the first *Why* where the core-hours come from. CI found the first wording too long for a phone and the figure too long for one: four decimals at most.
+On a phone the figure is in each *Why*: a line of its own cost 72 px of the way to the next step, whose budget allows 46.
 
 | # | mutation | reddened |
 |---|---|---|
@@ -54,3 +55,4 @@ in the first *Why* where the core-hours come from. CI found the first wording to
 | M8 | a rate past 1e12, or past a billion builds a day, accepted, 2 | `test_build_time_in_the_teams_units.py` |
 | M9 | the budget ignored; the host manifest not read; a count that is no count accepted, 3 | `test_build_time_in_the_teams_units.py` |
 | M10 | a tail's time not bounded, 2 | `test_the_queue_wait_reaches_the_terminal.py` |
+| M11 | the figure left on the row on a phone | `test_a_saving_is_priced_per_day.py` |

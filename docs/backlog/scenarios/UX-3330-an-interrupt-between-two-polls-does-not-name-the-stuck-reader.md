@@ -1,6 +1,6 @@
 # UX-3330: an interrupt between two polls of a stuck pipe does not name the reader, nor mute the stream
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward, main's CI at `b52d00810`, test (3.12), job 159226967826, 2026-12-24 | **Serves:** a session reading a red main | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward, main's CI at `b52d00810`, test (3.12), job 159226967826, 2026-12-24 | **Serves:** a session reading a red main | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py`
 
@@ -34,3 +34,17 @@ An interrupt before `write()`'s own `try` (`UX-2751`, not covered there either).
 
 A cell raises the interrupt between two polls, and reads the reader's name in the line and a muted stream; it reddens with today's
 `except` around the poll and the write alone.
+
+## Outcome (round 328, 2026-12-26)
+
+**Premise:** held. One `try` is now around the whole loop, and an interrupt in it asks once whether the pipe has room.
+
+```text
+$ python3 docs/audits/data/round-290-interrupt-gap/gap.py outside
+outside cut = True interrupted = True muted = True          (before: False, True, False)
+```
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | main's `except` around the poll and the write alone | `test_an_interrupt_between_two_polls_of_a_stuck_pipe_names_the_reader[stuck]` |
+| M2 | the reader called stuck without asking | the same, `[read meanwhile]` |

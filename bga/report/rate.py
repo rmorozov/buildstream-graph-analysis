@@ -40,8 +40,8 @@ _GRAMMAR = re.compile(r"^\s*(-?[0-9]+(?:\.[0-9]+)?)\s+([^/\s]+)\s*/\s*([a-z-]+)\
 
 #: What a build is taken to reserve; `decision.js` says it in the same words.
 _CPUS = {
-    "cpu_budget": "the {} CPUs declared for this build",
-    "host_cpu_count": "this host's {} logical CPUs, as if the build had them to itself",
+    "declared": "the {} CPUs declared for this build",
+    "detected": "this host's {} logical CPUs, as if the build had them to itself",
 }
 
 _EXAMPLE = "90 USD/machine-hour"

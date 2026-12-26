@@ -246,6 +246,26 @@ def test_a_ctrl_c_that_cuts_a_report_being_read_says_so(tmp_path):
         assert b"an interrupt came in a write: standard output may lack part" in got
 
 
+@pytest.mark.parametrize("room", [False, True], ids=["stuck", "read meanwhile"])
+def test_an_interrupt_between_two_polls_of_a_stuck_pipe_names_the_reader(monkeypatch, room):
+    """UX-3330: raised where the loop reads the clock, past its poll; the stream is mute then, unless there is room again."""
+    reader, writer, _ = _full_pipe()
+    quiet = stdio_sink.Quiet(writer)
+
+    def clock():
+        if room:
+            os.read(reader, 65536)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(stdio_sink, "time", types.SimpleNamespace(monotonic=clock, sleep=time.sleep))
+    with pytest.raises(KeyboardInterrupt):
+        quiet.write(b"r" * 9000)
+    assert (quiet.cut, quiet._muted(), quiet.interrupted) == (not room, not room, True)
+    quiet.release()
+    os.close(writer)
+    os.close(reader)
+
+
 def _cut_at(monkeypatch, nth: int) -> list:
     """`stdio_sink`'s `nth` write raises before it sends anything; what the others sent."""
     sent, calls = [], []

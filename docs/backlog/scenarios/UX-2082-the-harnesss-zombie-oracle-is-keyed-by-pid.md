@@ -1,8 +1,8 @@
 # UX-2082: the harness's zombie oracle is keyed by pid
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane C architect tracing seed 1009 (`/mnt/project-files/round-202-filings/seed1009/`), residual 4 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** lane C architect tracing seed 1009 (`/mnt/project-files/round-202-filings/seed1009/`), residual 4 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -26,3 +26,13 @@ The product's liveness reads (UX-1821).
 ## Acceptance Test
 
 A scripted reuse inside one `_is_gone` call raises no violation for the reusing process; seed 1009's drawonly schedule still reds on 973fd4d6's audit.py. Mutation: compare pids again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): called Harness._is_gone with the pid reaped and reused by another zombie between kill and check (UX-2671 covers only a second kill).
+
+```text
+["holder (7, '', '') judged alive; pid 7 is a zombie"]
+```

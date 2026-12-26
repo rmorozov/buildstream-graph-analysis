@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-1807, round 244, 2026-12-22 | **Serves:** R2 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
+**Lows:** `guides` · stops
+
 **Guard:** none — open; the Acceptance Test names the guard to write
 
 ## Motivation

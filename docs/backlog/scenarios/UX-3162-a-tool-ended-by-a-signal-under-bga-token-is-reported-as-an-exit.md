@@ -1,10 +1,8 @@
 # UX-3162: a tool ended by a signal under `bga-token run` is reported as an ordinary exit
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2758`'s breaker, round 281, 2026-12-23, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2758`'s breaker, round 281, 2026-12-23, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names it
-
-**Low:** `tools/jobserver/client/token.c` · signal
+**Guard:** none — joined into UX-3767; the guard is that row's
 
 ## Motivation
 
@@ -37,3 +35,7 @@ Round 245's Low.
 
 The wait status of each wrapped tool ended by a signal equals the bare tool's, in this container; a mutation that returns
 128+n reddens it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3767`](UX-3767-a-command-run-through-our-client-starts-ends-or-is-recorded-otherwise-than-without-it.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

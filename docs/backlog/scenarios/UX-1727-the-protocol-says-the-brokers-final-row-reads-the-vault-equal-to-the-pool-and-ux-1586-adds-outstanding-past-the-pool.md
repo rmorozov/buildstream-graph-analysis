@@ -1,8 +1,8 @@
 # UX-1727: `jobserver-protocol.md` says the broker's `final` row reads `vault == pool` with nothing lent, owed or minted, and `UX-1586` adds that `vault + outstanding` past the pool is never balanced
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader checking a broker's `balanced: true` against the page's check | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader checking a broker's `balanced: true` against the page's check | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard reads the page's `final` row sentence against `broker.py`
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -45,4 +45,14 @@ The `UX-1721` hold close, which is open and changes what `outstanding` counts, n
 
 A guard reads the conjuncts of `broker.py`'s `balanced` expression and requires the sentence to name each.
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): read the check sentence and broker.py's balanced expression.
+
+```text
+protocol:356-358  ... the broker's, written last, reads `vault == pool` with nothing `lent`, no `debt` and no `surplus`.
+broker.py:968  over = ... (vault or 0) + outstanding > pool
+broker.py:981  else vault == pool and not lent and not debt and not surplus and not over,
+```

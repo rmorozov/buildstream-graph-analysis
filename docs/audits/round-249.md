@@ -42,4 +42,4 @@ GB of processes, from 25 s to 4 to 7. The peak and the wall do not move past the
 
 ## Breaker Lows
 
-- low · `tools/jobserver/controller.py` · ordering · one shortage can take two tokens, the wait's and the ticket's · `over by one, pool 12: new 10, main 11`
+- low · `tools/jobserver/controller.py` · ordering · slow · one shortage can take two tokens, the wait's and the ticket's · `over by one, pool 12: new 10, main 11`

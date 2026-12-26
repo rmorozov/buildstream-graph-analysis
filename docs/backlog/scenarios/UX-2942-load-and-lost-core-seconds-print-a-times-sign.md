@@ -1,6 +1,6 @@
 # UX-2942: load and lost core-seconds print a times sign
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** a browser check of PR 487's page parts, round 276, 2026-12-23 | **Serves:** R1, R3 | **Topic:** viewer | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** a browser check of PR 487's page parts, round 276, 2026-12-23 | **Serves:** R1, R3 | **Topic:** viewer | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_fold_label_reads_as_its_cell.py`
 
@@ -28,3 +28,7 @@ The text report's own wording.
 ## Acceptance Test
 
 On a page with an overcommitted window, no cell under Load, Cores busy or Lost core-seconds ends in "×".
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3776`](UX-3776-a-command-does-not-say-what-the-run-beside-it-holds-or-answers-a-mistake-with-silence.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

@@ -53,5 +53,5 @@ and not on main, for the wait can take 25 ms once (`UX-3101`, Attack 42). No rea
 
 ## Breaker Lows
 
-- low · `tools/native_trace/hook.c` · unrun-mode · a program started through the loader by name keeps `UX-3101`'s race, on main too · `ld-linux-x86-64.so.2 ./y sharers 2 0: 4 of 40 hung, main 4`
-- low · `tools/native_trace/hook.c` · ordering · one CPU, a thread of FIFO 10 in the program's own `dlsym`: one of FIFO 20 that opens waits 24 ms once, not on main · `lat: 24 ms, main 0.0, 3 of 3`
+- low · `tools/native_trace/hook.c` · unrun-mode · hangs · a program started through the loader by name keeps `UX-3101`'s race, on main too · `ld-linux-x86-64.so.2 ./y sharers 2 0: 4 of 40 hung, main 4`
+- low · `tools/native_trace/hook.c` · ordering · slow · one CPU, a thread of FIFO 10 in the program's own `dlsym`: one of FIFO 20 that opens waits 24 ms once, not on main · `lat: 24 ms, main 0.0, 3 of 3`

@@ -1,8 +1,8 @@
 # UX-1925: a pid 1 CLONE_VM child that hides /proc writes its owner's paths a second time
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on `#380` at `ed19bbc7` (brk380h, `/mnt/project-files/steward-breaker-2026-12-04/brk380g/REPORT.md`), 2026-12-06, a regression against main | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker on `#380` at `ed19bbc7` (brk380h, `/mnt/project-files/steward-breaker-2026-12-04/brk380g/REPORT.md`), 2026-12-06, a regression against main | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1920; the guard is that row's
 
 ## Motivation
 
@@ -32,3 +32,14 @@ Losing a path to save a duplicate: the snapshot stays the fallback.
 ## Acceptance Test
 
 `nsone2c.sh` x1 each, 4 cells. Mutation: the fix removed (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1920`](UX-1920-with-no-proc-a-vfork-child-beside-a-leader-gone-by-pthread-exit-rewrites-its-owners-window.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): `HIDE=1 nsone2c.sh HOOK 10 _exit|exec`, page and pid-only: r1 and c1 twice, 10/10 in 4 cells.
+
+```text
+main:     10 written=r1:2,c1:2,c2:1
+efdcc922:  5 written=r1:1,c1:1,c2:0   (exec; _exit: c2:1)
+```

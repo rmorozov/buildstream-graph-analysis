@@ -39,4 +39,4 @@ four storms took 7.94-8.11 s of wall through FUSE and 1.09-1.16 s staged with `c
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · capacity · a refused sampler thread stops the build in `ElementCpuSampler` · `patch Thread.start to raise`
+- low · `tools/bst_native_build_tracer.py` · capacity · stops · a refused sampler thread stops the build in `ElementCpuSampler` · `patch Thread.start to raise`

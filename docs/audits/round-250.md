@@ -47,5 +47,5 @@ document cannot have.
 
 ## Breaker Lows
 
-- low · `tools/jobserver/bst_scheduler.py` · ordering · a vault churned by 0.01 s jobs lets a build past the floor now and then · `make of sleep 0.01`
-- low · `tools/jobserver/bst_scheduler.py` · signal · after SIGTSTP and SIGCONT the grace is already spent · `kill -CONT`
+- low · `tools/jobserver/bst_scheduler.py` · ordering · over-pool · a vault churned by 0.01 s jobs lets a build past the floor now and then · `make of sleep 0.01`
+- low · `tools/jobserver/bst_scheduler.py` · signal · slow · after SIGTSTP and SIGCONT the grace is already spent · `kill -CONT`

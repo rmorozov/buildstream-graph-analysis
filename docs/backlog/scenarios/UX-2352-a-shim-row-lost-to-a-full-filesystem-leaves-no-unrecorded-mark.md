@@ -1,8 +1,8 @@
 # UX-2352: a shim row lost to a full filesystem leaves no unrecorded mark
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** merged-head breaker on round 231 (UX-2140, cc0e8297c, 2026-12-19), `scratchpad/q/brk3/t5` | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** merged-head breaker on round 231 (UX-2140, cc0e8297c, 2026-12-19), `scratchpad/q/brk3/t5` | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -30,3 +30,7 @@ Making the row land.
 ## Acceptance Test
 
 Blocks and inodes both exhausted: the shim's row is refused and `joined_load` reads None (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

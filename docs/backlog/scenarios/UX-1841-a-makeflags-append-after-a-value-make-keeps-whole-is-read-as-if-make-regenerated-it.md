@@ -1,8 +1,8 @@
 # UX-1841: a MAKEFLAGS append after a value make keeps whole is read as if make regenerated it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's breaker on its own fix (`truth.sh`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's breaker on its own fix (`truth.sh`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1848; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +31,17 @@ GNUMAKEFLAGS' `+=`, which reads past `--` (UX-1710).
 
 `ASSIGNED` rows for the five first values above, each `("", ...)` or `("3", ...)` as make runs. Mutation: the
 current `--` reset restored (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1848`](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): bga_make_scan and preflight_word on 'MAKEFLAGS=-- k' 'MAKEFLAGS+=-j3' read 3; plain make runs 1. jobs_word now reads ''. Under the pool the peak is 4 either way.
+
+```text
+1841a [3]
+1841b [3]
+jobs_word='' preflight='3'
+1841 nowrap nopool 4.4.1 peak=1 (4.3 peak=1)
+1841 4.4.1 gate=1 peak=4; gate=0 relay peak=4
+```

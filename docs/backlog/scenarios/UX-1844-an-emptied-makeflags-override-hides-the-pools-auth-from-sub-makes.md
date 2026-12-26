@@ -1,6 +1,8 @@
-# UX-1844: an emptied MAKEFLAGS override hides the pool's auth from sub-makes
+# UX-1844: a make or a tool below a gated make takes no auth, or the wrong one, and leaves the pool
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`P2.mk`, `P3.mk`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Lows:** `make-client` · over-pool
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -15,6 +17,17 @@ pool of 4, 10/10 on 4.2.1, 4.3 and 4.4.1 under dash and bash, on main too.
 
 **Priority, 2026-12-25:** High until the gate; Ruslan lowered it to Medium. `jsgate.so` feeds the pool such a make mints (`UX-1854`), so this is left
 where the gate does not load: a static make, or a musl or older glibc sandbox (`UX-2045`).
+
+## Joined in round 325
+
+One cause: below the top make, whoever asks for a token is told by an inherited word or descriptor that something in between can hide, close or replace. **Seen again with the gate loaded:** `$(MAKE) -j6` under `MAKEFLAGS=-j3` ran 6 jobs over a pool of 4 on 4.2.1, 4.3 and 4.4.1, so the note of 2026-12-25 above, that this is left only where the gate does not load, does not hold.
+
+This row was "an emptied MAKEFLAGS override hides the pool's auth from sub-makes".
+
+- [`UX-1932`](UX-1932-a-relay-that-refuses-its-procfd-auth-runs-make-uncapped.md) a relay that refuses a `/proc/self/fd/N` auth still runs make on that pool, with no ceiling. *Seen again: wrapper trusts a procfd auth the relay then refuses.*
+- [`UX-2047`](UX-2047-an-auth-whose-fd-is-closed-on-entry-lets-a-sub-make-run-ungated-and-say-cannot-see-a-parents-pool-the-gate-nev.md) an auth whose fd is closed on entry lets a sub-make run ungated, and say() cannot see a parent's pool the gate never saw. *Seen again: a closed auth fd leaves the sub-make ungated, silently.*
+- [`UX-3540`](UX-3540-a-cargo-told-one-job-in-another-kinds-element-is-widened-by-the-pool.md) a cargo told one job in another kind's element is widened by the pool. *Filed after 2026-12-13, not run again.*
+- [`UX-3665`](UX-3665-a-wrapper-takes-another-programs-name-or-descriptor-for-the-pools.md) a wrapper takes another program's name or descriptor for the pool's. *Filed after 2026-12-13, not run again.*
 
 ## Decomposition
 
@@ -34,3 +47,5 @@ An override the user wrote with no `-j` (make's own behaviour).
 ## Acceptance Test
 
 `P2.mk`/`P3.mk` under a 4.4.1 `-j6` pool, `ceiling`, `MAKEFLAGS=-j3`: peak 3. Mutation: the fix undone (red).
+
+Each joined row's own case passes too, or has ended with a reason.

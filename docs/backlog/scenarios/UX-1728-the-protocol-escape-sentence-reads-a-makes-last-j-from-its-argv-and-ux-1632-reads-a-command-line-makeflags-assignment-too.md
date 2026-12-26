@@ -1,8 +1,8 @@
 # UX-1728: `jobserver-protocol.md` says an escape is a make whose argv carries `-jN`, its last `-j` read as the wrapper reads it, and `UX-1632` reads a command-line `MAKEFLAGS=` or `+=` width too
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader of a `pool-escape` row for a make whose width came in as `MAKEFLAGS=-j8` on its command line | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader of a `pool-escape` row for a make whose width came in as `MAKEFLAGS=-j8` on its command line | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard reads the escape paragraph against `pool_escapes.jobs_word`
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -46,4 +46,16 @@ The sentence adds that, with no `-j` in an option, a command-line `MAKEFLAGS` as
 
 A guard reads `_ASSIGNED`'s operators and requires the paragraph to name each it reads and the two it does not.
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): ran pool_escapes.jobs_word; UX-1859 J5 made the classifier options-only, so the page's 'argv carries -jN' is right.
+
+```text
+jobs_word(['MAKEFLAGS=-j8']) -> ''
+docstring: Options only: no assignment's text is read here (UX-1859, J5)
+classifier: pool_escapes.py:243  found = jobs_word(program_argv(cmd, framing)[1:])
+```
+
+Control: the file at the row's filing commit 2e7bff831: jobs_word(['MAKEFLAGS=-j8']) -> '8'

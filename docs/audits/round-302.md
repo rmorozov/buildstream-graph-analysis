@@ -47,14 +47,14 @@ build that was the killed shell's element alone; an element that lld links keeps
 
 ## Breaker Lows
 
-- low · `tools/native_trace/hook.c` · capacity · past some 800 supplementary groups `VmHWM:` is beyond the 8 KiB read and the parent's figure stands · `Groups:`
-- low · `tools/native_trace/hook.c` · capacity · a name with no end before an unmapped page gives 139 for EFAULT under a descriptor too, as under the cwd on main · `unterm`
-- low · `tools/native_trace/hook.c` · identity · a directory's name with a newline in it is written as two paths, as an absolute one is on main · `od $'nl\ndir'`
-- low · `tools/native_trace/hook.c` · signal · after a jump out of the hook's call a thread's opens under a descriptor from deeper frames are counted, not named · `aj`
-- low · `tools/native_trace/hook.c` · identity · a constructor that unmaps the program's own header page ends with 139, on main too · `munmap(__ehdr_start)`
-- low · `tools/native_trace/hook.c` · signal · a `daemon` that failed has said that its process leaves, and a kill after it reads as a clean exit · `dfail.c`
-- low · `bga/producer.py` · unrun-mode · an older capture extracted again is stamped `command_peaks: own`, and `bga compare` leaves out its note · `bga extract old.log`
-- low · `tools/jobserver/client/wrappers/_common.sh` · unrun-mode · with `--jobserver` and `--trace-opens` a ninja element whose sandbox has no `grep` loses its "never read" candidates · `ninja --help | grep -qi jobserver`
+- low · `tools/native_trace/hook.c` · capacity · wrong-figure · past some 800 supplementary groups `VmHWM:` is beyond the 8 KiB read and the parent's figure stands · `Groups:`
+- low · `tools/native_trace/hook.c` · capacity · stops · a name with no end before an unmapped page gives 139 for EFAULT under a descriptor too, as under the cwd on main · `unterm`
+- low · `tools/native_trace/hook.c` · identity · lost-data · a directory's name with a newline in it is written as two paths, as an absolute one is on main · `od $'nl\ndir'`
+- low · `tools/native_trace/hook.c` · signal · lost-data · after a jump out of the hook's call a thread's opens under a descriptor from deeper frames are counted, not named · `aj`
+- low · `tools/native_trace/hook.c` · identity · stops · a constructor that unmaps the program's own header page ends with 139, on main too · `munmap(__ehdr_start)`
+- low · `tools/native_trace/hook.c` · signal · wrong-figure · a `daemon` that failed has said that its process leaves, and a kill after it reads as a clean exit · `dfail.c`
+- low · `bga/producer.py` · unrun-mode · wrong-figure · an older capture extracted again is stamped `command_peaks: own`, and `bga compare` leaves out its note · `bga extract old.log`
+- low · `tools/jobserver/client/wrappers/_common.sh` · unrun-mode · lost-data · with `--jobserver` and `--trace-opens` a ninja element whose sandbox has no `grep` loses its "never read" candidates · `ninja --help | grep -qi jobserver`
 
 ## Agents
 

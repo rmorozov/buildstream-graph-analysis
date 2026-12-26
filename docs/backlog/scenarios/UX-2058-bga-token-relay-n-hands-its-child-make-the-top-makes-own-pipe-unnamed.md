@@ -1,8 +1,8 @@
 # UX-2058: `bga-token relay N --` hands its child make the top make's own pipe, unnamed
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1910 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 t12; UX-2054's walk) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1910 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 t12; UX-2054's walk) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is the 4.3 `wrap` seeds' pipe check in tests/unit/test_a_minted_pools_books_hold_under_every_fault.py, exempted by UX-2054
+**Guard:** none — joined into UX-3766; the guard is that row's
 
 ## Motivation
 
@@ -36,3 +36,15 @@ pool itself.
 `python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -q -k wrap` is green with the 4.3
 `wrap` exemption (`relayed`) removed. Restoring the inheritable parent-pool fds in the relay reddens the 4.3 `wrap`
 seeds.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3766`](UX-3766-a-make-that-passes-alone-fails-or-keeps-our-descriptor-at-the-edges-of-the-gate.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): top make -j8, + line `bga-token relay 4 -- make -f S`; child plain line's fds against the top's pipe. 4.2.1 does it too; 4.4.1 does not.
+
+```text
+4.3 top recipe  [(3,'pipe:[68038]'), (4,'pipe:[68038]'), ...]
+4.3 child plain [(3,'pipe:[68038]'), (4,'pipe:[68038]'), (900,..), (903,..)]
+4.4.1 child plain: no pipe of the top's
+```

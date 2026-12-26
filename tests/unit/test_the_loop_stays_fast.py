@@ -249,7 +249,8 @@ class TestTheSelectorStillSelects:
     # Round 313 adds two guards naming the token client: median 49 over 1310.
     # `UX-3621` adds one that compares two runs: median 49, p90 87, max 298 over 1315.
     # `UX-3703` adds one naming `bga.cli`: max 299.
-    CEILING = {"median": 49, "p90": 87, "max": 299}
+    # `UX-3751`'s guard names a line filed on `bga/cli.py`: max 300 over 1318.
+    CEILING = {"median": 49, "p90": 87, "max": 300}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

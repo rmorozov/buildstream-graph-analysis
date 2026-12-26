@@ -1,8 +1,8 @@
 # UX-1943: a status path linked to /dev/stdout makes the status dump raise where the old write went into the pipe
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's brk402 finding 4 on PR #402 head c388a190 (`/mnt/project-files/steward-breaker-2026-12-04/brk402/REPORT.md`, `h.py`); new in round 209 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's brk402 finding 4 on PR #402 head c388a190 (`/mnt/project-files/steward-breaker-2026-12-04/brk402/REPORT.md`, `h.py`); new in round 209 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -30,3 +30,15 @@ the device-node case (fixed in UX-1826); the full-disk residue (UX-1935).
 ## Acceptance Test
 
 a status path linked to `/dev/stdout`, stdout a pipe: the JSON arrives on the pipe, rc 0. Mutation: the resolved-path check removed (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): status path linked to /dev/stdout, `_dump_status` piped to cat.
+
+```text
+{"a": 1} rc=0
+```
+
+Control: 2a2d3144c tree: FileNotFoundError '/proc/N/fd/pipe:[...].tmp'.

@@ -51,10 +51,10 @@ exits 1; `bga wrap` over a script exits 2 before the build when nothing runs fro
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · an inner capture without a log hides the outer shim's own lines from the terminal; its log has them · `--inhibit refused, inner -- bst build with no --wrapped-log`
-- low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C while a sleep lock is waited for is told as a partial build, though none began · `SIGINT 1 s into a hanging inhibitor`
-- low · `tools/jobserver/bst_patch.py` · unrun-mode · an inner `--bst-patch jobserver` is refused inside a wrapped capture · `bga capture run -- sh -c 'bga capture run --bst-patch jobserver ...'`
-- low · `tools/bst_run_wrapped.py` · signal · an inner capture the script did not wait for gets 2 s to stop, not the grace, once the script is gone · `bga capture run -- a.sh &, bst by its path, 5 s to stop, one Ctrl-C`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a capture refused after its log was emptied and before its build loses the earlier log; a snapshot whose log's first line is refused is kept · `ENOSPC as the pool opens; .bga/runs filled to its last block`
-- low · `tools/bst_native_build_tracer.py` · signal · a samples path that is a FIFO without a reader hangs the capture and no Ctrl-C ends it; main does the same · `mkfifo f; --cpu-samples f`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a refused samples open is not said when the pool then fails to open · `EROFS on both samples files, ENOSPC as the pool opens`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · message · an inner capture without a log hides the outer shim's own lines from the terminal; its log has them · `--inhibit refused, inner -- bst build with no --wrapped-log`
+- low · `tools/bst_native_build_tracer.py` · signal · interrupt · a Ctrl-C while a sleep lock is waited for is told as a partial build, though none began · `SIGINT 1 s into a hanging inhibitor`
+- low · `tools/jobserver/bst_patch.py` · unrun-mode · stops · an inner `--bst-patch jobserver` is refused inside a wrapped capture · `bga capture run -- sh -c 'bga capture run --bst-patch jobserver ...'`
+- low · `tools/bst_run_wrapped.py` · signal · interrupt · an inner capture the script did not wait for gets 2 s to stop, not the grace, once the script is gone · `bga capture run -- a.sh &, bst by its path, 5 s to stop, one Ctrl-C`
+- low · `tools/bst_native_build_tracer.py` · failed-write · mixed-files · a capture refused after its log was emptied and before its build loses the earlier log; a snapshot whose log's first line is refused is kept · `ENOSPC as the pool opens; .bga/runs filled to its last block`
+- low · `tools/bst_native_build_tracer.py` · signal · hangs · a samples path that is a FIFO without a reader hangs the capture and no Ctrl-C ends it; main does the same · `mkfifo f; --cpu-samples f`
+- low · `tools/bst_native_build_tracer.py` · failed-write · message · a refused samples open is not said when the pool then fails to open · `EROFS on both samples files, ENOSPC as the pool opens`

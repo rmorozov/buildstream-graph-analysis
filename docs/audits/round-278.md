@@ -43,7 +43,7 @@ an upper bound at teardown and after a failed read too.
 
 ## Breaker Lows
 
-- low · `tools/sandbox_daemons.py` · identity · a child's CPU is taken from its first parent, whoever reaped it · `SIGCHLD ignored in casd: 0.40 s missed, unread 0`
-- low · `tools/sandbox_daemons.py` · failed-write · rows pile up in memory once the samples file refuses one · `/dev/full, 100,000 fuses: 57 MB`
-- low · `tools/sandbox_daemons.py` · failed-write · a second casd the search could not read leaves a number for the bound · `its stat failing on every tick: unread 0, 7 faults`
-- low · `tools/sandbox_daemons.py` · ordering · a sandbox that execs between its child's stat and its listing is followed · `real bwrap, a forced pause: unread 0.59 s, truth 0`
+- low · `tools/sandbox_daemons.py` · identity · wrong-element · a child's CPU is taken from its first parent, whoever reaped it · `SIGCHLD ignored in casd: 0.40 s missed, unread 0`
+- low · `tools/sandbox_daemons.py` · failed-write · slow · rows pile up in memory once the samples file refuses one · `/dev/full, 100,000 fuses: 57 MB`
+- low · `tools/sandbox_daemons.py` · failed-write · wrong-figure · a second casd the search could not read leaves a number for the bound · `its stat failing on every tick: unread 0, 7 faults`
+- low · `tools/sandbox_daemons.py` · ordering · wrong-figure · a sandbox that execs between its child's stat and its listing is followed · `real bwrap, a forced pause: unread 0.59 s, truth 0`

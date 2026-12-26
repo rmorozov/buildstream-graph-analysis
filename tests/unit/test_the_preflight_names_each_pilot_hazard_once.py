@@ -37,12 +37,12 @@ HOST = {
     "bound_by": "meminfo",
 }
 EXPECTED = {
-    "abs-make": ("jobserver-abs-make", "UX-3660", "--jobserver-auth-override fd:abs-make.bst"),
+    "abs-make": ("jobserver-abs-make", "UX-3766", "--jobserver-auth-override fd:abs-make.bst"),
     "makeflags-reset": ("jobserver-makeflags-reset", "UX-1844", "--jobserver-auth-override off:makeflags-reset.bst"),
-    "gnumakeflags": ("jobserver-gnumakeflags", "UX-1845", "--jobserver-auth-override off:gnumakeflags.bst"),
+    "gnumakeflags": ("jobserver-gnumakeflags", "UX-1848", "--jobserver-auth-override off:gnumakeflags.bst"),
     "eval": ("jobserver-eval", "UX-1846", "--jobserver-auth-override off:eval.bst"),
     "j1-append": ("jobserver-j1-append", "UX-1849", "--jobserver-auth-override off:j1-append.bst"),
-    "makeflags-append": ("jobserver-makeflags-append", "UX-1843", "--jobserver-auth-override off:makeflags-append.bst"),
+    "makeflags-append": ("jobserver-makeflags-append", "UX-1848", "--jobserver-auth-override off:makeflags-append.bst"),
 }
 
 

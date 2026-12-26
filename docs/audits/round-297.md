@@ -36,8 +36,8 @@ breaker found seven Mediums, and six more in the answers. All are answered: one 
 
 ## Breaker Lows
 
-- low · `tools/cache_watch.py` · identity · bga as pid 1 of a PID namespace takes another build's orphaned casd for its own, and does not count it · `unshare -pf --mount-proc`
-- low · `tools/cache_watch.py` · identity · a recc started through `ld.so`, or behind a script named `recc`, waits unseen and the stall reads 0 · `ld.so recc cc -c a.c`
+- low · `tools/cache_watch.py` · identity · wrong-element · bga as pid 1 of a PID namespace takes another build's orphaned casd for its own, and does not count it · `unshare -pf --mount-proc`
+- low · `tools/cache_watch.py` · identity · wrong-figure · a recc started through `ld.so`, or behind a script named `recc`, waits unseen and the stall reads 0 · `ld.so recc cc -c a.c`
 
 ## Agents
 

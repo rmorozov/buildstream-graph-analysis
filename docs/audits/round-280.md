@@ -61,10 +61,10 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 
 ## Breaker Lows
 
-- low · `tools/native_trace/hook.c` · signal · two jumps out of blocks from successively deeper frames refuse every block from a deeper one, said by `dropped` · `det.py mode 1: 192 of 200 lost, main 200 unsaid`
-- low · `tools/native_trace/hook.c` · identity · a fork child that opens only in a trapped call's handler and exits there loses it unsaid without a sandbox table · `det.py mode 2: 200 of 200, main the same`
-- low · `tools/native_trace/hook.c` · scale · an SA_NODEFER handler on a stack above its thread's that opens K files at each trap does K^3 of them · `K=30: 1,419,390 opens, main 390`
-- low · `tools/native_trace/hook.c` · identity · three processes on one storage refuse each other's blocks and relative opens, said by `dropped` · `61 to 161 of 6,000 paths, main 1,361 to 2,948 unsaid`
-- low · `tools/native_trace/hook.c` · unrun-mode · a fork child's first open under a filter that traps `kcmp` or `mmap`, with a handler that opens a file, is killed, on main too · `trap 312 abs 0 fork: exit 159`
-- low · `tools/native_trace/hook.c` · unrun-mode · a program that owns `strstr`, `getenv` or another libc name the hook's constructor calls, and readies it in a constructor of its own, dies at start, on main too · `tramp.py: exit 132 for 9 names, main 132`
-- low · `tools/native_trace/hook.c` · unrun-mode · a filter that allows `close` and kills `close(-1)` alone ends the program at END, for the hook asks that before each block; kept, for it is what keeps a trapped `close` from leaking (Codex, #502) · `exit 159, main 0`
+- low · `tools/native_trace/hook.c` · signal · lost-data · two jumps out of blocks from successively deeper frames refuse every block from a deeper one, said by `dropped` · `det.py mode 1: 192 of 200 lost, main 200 unsaid`
+- low · `tools/native_trace/hook.c` · identity · lost-data · a fork child that opens only in a trapped call's handler and exits there loses it unsaid without a sandbox table · `det.py mode 2: 200 of 200, main the same`
+- low · `tools/native_trace/hook.c` · scale · slow · an SA_NODEFER handler on a stack above its thread's that opens K files at each trap does K^3 of them · `K=30: 1,419,390 opens, main 390`
+- low · `tools/native_trace/hook.c` · identity · lost-data · three processes on one storage refuse each other's blocks and relative opens, said by `dropped` · `61 to 161 of 6,000 paths, main 1,361 to 2,948 unsaid`
+- low · `tools/native_trace/hook.c` · unrun-mode · stops · a fork child's first open under a filter that traps `kcmp` or `mmap`, with a handler that opens a file, is killed, on main too · `trap 312 abs 0 fork: exit 159`
+- low · `tools/native_trace/hook.c` · unrun-mode · stops · a program that owns `strstr`, `getenv` or another libc name the hook's constructor calls, and readies it in a constructor of its own, dies at start, on main too · `tramp.py: exit 132 for 9 names, main 132`
+- low · `tools/native_trace/hook.c` · unrun-mode · stops · a filter that allows `close` and kills `close(-1)` alone ends the program at END, for the hook asks that before each block; kept, for it is what keeps a trapped `close` from leaking (Codex, #502) · `exit 159, main 0`

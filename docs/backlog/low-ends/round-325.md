@@ -1,0 +1,44 @@
+# Low lines ended in round 325
+
+- 3fa8fab · dropped either exit code says that the capture was interrupted
+- b369817 · dropped no host gives a build 16 open files
+- c761808 · fixed UX-2654
+- 03ce13c · dropped BuildStream does it without bga too
+- ddcf96a · dropped the admission design left the tree in round 248
+- cbf1acd · dropped the admission design left the tree in round 248
+- d98a762 · dropped the admission design left the tree in round 248
+- 2c5ea06 · dropped the admission design left the tree in round 248
+- 4f44631 · dropped the admission design left the tree in round 248
+- 014c33c · dropped the admission design left the tree in round 248
+- 9fe94f8 · fixed UX-2650
+- 7df1d4f · dropped a second name of a replaced file keeps the old one, as with any program that replaces a file whole
+- 29d76a8 · fixed UX-2685
+- fecb849 · fixed UX-3200
+- 39279d8 · dropped the reader keeps one of the two rows, so no figure changes
+- 9bc2d89 · fixed UX-3007
+- 338a196 · fixed UX-3007
+- 0797d21 · dropped two short rows a second is what the ledger is for
+- 2a1dd9c · fixed UX-2800
+- a0476cb · fixed UX-2801
+- 52b5cdf · fixed UX-2802
+- 0dc2a15 · fixed UX-2962
+- f1bb0f7 · fixed UX-2965
+- a06d281 · dropped a reading, 60 ms of CPU in 8 s
+- d9f49f4 · fixed UX-3012
+- e3b7e23 · fixed UX-3013
+- ca3a99a · dropped no build step was seen to live in 6 MB of address space
+- d8c1600 · fixed UX-3007
+- 99d86cb · fixed UX-3012
+- 232203b · fixed UX-3013
+- 0f9869b · fixed UX-3083
+- 5bd4b98 · fixed UX-3088
+- 3e07379 · fixed UX-3184
+- d68baba · fixed UX-3201
+- 31fdad8 · dropped a sandbox that forges another's row cheats its own build alone
+- 4c88a2b · fixed UX-3230
+- fbab204 · dropped no build step was seen to run real-time threads of two priorities
+- 1ad6bde · dropped no build step was seen to run under an LD_AUDIT auditor
+- da27134 · dropped no library spans 32 GiB
+- 3f4ba56 · dropped no build user is in 800 groups
+- a235cb7 · dropped no program was seen to unmap its own header page
+- 27e2fcc · dropped no capture makes either

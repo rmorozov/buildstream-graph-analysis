@@ -37,10 +37,10 @@ A `cargo` element that BuildStream told to run one job ran as many as the pool h
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · a wheel's scrubbed auth is not warned about · `pyproject, MAXJOBS=4, make 4.3`
-- low · `tools/native_trace/bwrap_shim.py` · capacity · a make that times out is asked twice and scrubbed unsaid · `make --version over 5 s`
-- low · `tools/native_trace/bwrap_shim.py` · signal · a shim killed in the make probe leaves no decision row · `TERM during make --version`
-- low · `tools/native_trace/bwrap_shim.py` · identity · the row names the first line make prints, whatever it is · `a note before the version line`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · message · a wheel's scrubbed auth is not warned about · `pyproject, MAXJOBS=4, make 4.3`
+- low · `tools/native_trace/bwrap_shim.py` · capacity · message · a make that times out is asked twice and scrubbed unsaid · `make --version over 5 s`
+- low · `tools/native_trace/bwrap_shim.py` · signal · lost-data · a shim killed in the make probe leaves no decision row · `TERM during make --version`
+- low · `tools/native_trace/bwrap_shim.py` · identity · message · the row names the first line make prints, whatever it is · `a note before the version line`
 
 ## Agents
 

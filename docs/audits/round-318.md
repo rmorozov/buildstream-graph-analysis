@@ -52,5 +52,5 @@ Due at 29 rows closed since review 68. It filed none and added four missing stat
 
 ## Breaker Lows
 
-- low · `bga/refusal.py` · capacity · the 4096 limit is in characters, and a terminal or a small TCP socket can have less room than `poll` says, so a refusal waits for a stopped reader · `PYTHONIOENCODING=utf-16, one page free; a terminal with 15 to 19.4 kB unread and a 3 kB reason; TCP SO_RCVBUF=1`
-- low · `bga/refusal.py` · ordering · two refusals race for one free page and the second waits · `4 at once on a 4096-byte unread pipe, 1 of 24`
+- low · `bga/refusal.py` · capacity · hangs · the 4096 limit is in characters, and a terminal or a small TCP socket can have less room than `poll` says, so a refusal waits for a stopped reader · `PYTHONIOENCODING=utf-16, one page free; a terminal with 15 to 19.4 kB unread and a 3 kB reason; TCP SO_RCVBUF=1`
+- low · `bga/refusal.py` · ordering · hangs · two refusals race for one free page and the second waits · `4 at once on a 4096-byte unread pipe, 1 of 24`

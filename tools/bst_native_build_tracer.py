@@ -84,6 +84,7 @@ import os
 import platform
 import posixpath
 import re
+import select
 import shutil
 import signal as _signal
 import stat
@@ -93,6 +94,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 import zlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence, Set
@@ -106,7 +108,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, cache_watch, capture_folder, capture_owner, process_tree, sandbox_daemons
+from . import cache_servers, cache_watch, capture_folder, capture_owner, process_tree, sandbox_daemons, stdio_sink
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -684,6 +686,23 @@ def _move_in(new: str, run_dir: str) -> None:
 
 
 @contextlib.contextmanager
+def _extracting(near: str, run_dir: str, owner):
+    """A directory in `near` for the extraction of `run_dir`, whose lock this capture holds: one that is there already is a
+    killed capture's (UX-3774)."""
+    named = f".extracting-{os.path.basename(os.path.realpath(run_dir))}-"
+    for name in os.listdir(near):
+        if name.startswith(named) and re.fullmatch(r"[0-9a-f]{32}", name[len(named) :]):
+            shutil.rmtree(os.path.join(near, name), ignore_errors=True)
+    made = os.path.join(near, named + uuid.uuid4().hex)
+    try:
+        os.mkdir(made, 0o700)
+        yield made
+    finally:
+        with owner.held():
+            shutil.rmtree(made, ignore_errors=True)
+
+
+@contextlib.contextmanager
 def _whole_run_or_none(run_dir: str):
     """UX-3020: a new directory for an extraction, whose files are renamed into `run_dir` once it has ended: they write
     through no link. One that did not end leaves none, nor a directory it made, and `run_dir` is made at the end, in one
@@ -693,7 +712,7 @@ def _whole_run_or_none(run_dir: str):
     parents, whole = _missing_parents(near), False
     try:
         os.makedirs(near, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".extracting-", dir=near, ignore_cleanup_errors=True) as made:
+        with _extracting(near, run_dir, owner) as made:
             new = os.path.join(made, "run")  # the extraction drops the `.size` beside it, which here is no one's
             yield new
             with owner.held():  # a signal waits for all of it, and undoes no whole run
@@ -1655,15 +1674,73 @@ class _Samples:
     path: str
     refused: Optional[OSError] = None
     _handle = None
+    _own: Optional[int] = None  # the descriptor of a FIFO or a terminal, whose reader may have stopped (UX-3772)
+
+    def __init__(self):
+        self._lock = threading.Lock()  # UX-2440: the sandbox daemons' thread writes a file of samples too
 
     def claim(self) -> bool:
         """Open the file, once: from here no row in it is an earlier build's."""
         if self._handle is None and self.refused is None:
             try:
-                self._handle = open(self.path, "w", encoding="utf-8")
+                if _special(self.path):
+                    self._own = self._reached()
+                self._handle = open(self.path if self._own is None else self._own, "w", encoding="utf-8")
             except OSError as error:
                 self._refuse(NotOurs(error.errno, error.strerror))
         return self._handle is not None
+
+    def _reached(self) -> int:
+        """A descriptor that no write waits on. A FIFO is given `STALL_S` to be opened by a reader, or until a signal."""
+        until, owner = time.monotonic() + stdio_sink.STALL_S, capture_owner.current()
+        while True:
+            try:
+                return os.open(self.path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+            except OSError as error:
+                if error.errno != errno.ENXIO or not stat.S_ISFIFO(os.stat(self.path).st_mode):
+                    raise
+            if owner.seen or time.monotonic() >= until:
+                raise OSError(errno.ENXIO, "nothing reads it")
+            time.sleep(0.05)
+
+    def _write(self, row: dict) -> bool:
+        """One row, whole or, where its reader takes nothing for `STALL_S`, not at all; none after that or after the close."""
+        line = json.dumps(row, separators=(",", ":")) + "\n"
+        with self._lock:
+            if self._handle is None or self._handle.closed or self._own is not None and self.refused is not None:
+                return False
+            try:
+                if self._own is None:
+                    self._handle.write(line)
+                    self._handle.flush()
+                else:
+                    self._push(self._own, line.encode())
+            except OSError as error:
+                self._refuse(error)
+                return False
+        return True
+
+    @staticmethod
+    def _push(to: int, data: bytes) -> None:
+        room = select.poll()
+        room.register(to, select.POLLOUT)
+        until = time.monotonic() + stdio_sink.STALL_S
+        while data:
+            try:
+                data = data[os.write(to, data) :]  # whole: a row is shorter than PIPE_BUF
+            except BlockingIOError:
+                if (left := until - time.monotonic()) <= 0:
+                    raise OSError(errno.EAGAIN, f"its reader took nothing for {stdio_sink.STALL_S:g} s") from None
+                room.poll(left * 1000)
+
+    def _close(self) -> None:
+        """Under the writers' lock: a number that is free again may be another file's by the time one writes."""
+        with self._lock:
+            if self._handle is not None:
+                try:
+                    self._handle.close()
+                except OSError as error:
+                    self._refuse(error)
 
     def _refuse(self, error: OSError) -> None:
         if self.refused is None:
@@ -1690,11 +1767,11 @@ class HostSampler(_Samples):
     """
 
     def __init__(self, path: str, interval_s: float = HOST_SAMPLE_INTERVAL_S):
+        super().__init__()
         self.path = path
         self.interval_s = interval_s
         self._stop = threading.Event()
         self._thread = None
-        self._handle = None
         self.samples = 0
         # `UX-675`/`UX-796`: the (busy, total, t) triple `cpu_busy_cores`
         # is a delta over.
@@ -1730,23 +1807,8 @@ class HostSampler(_Samples):
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + 1.0)
-        if self._handle is not None:
-            try:
-                self._handle.close()
-            except OSError as error:
-                self._refuse(error)
+        self._close()
         return False
-
-    def _write(self, row: dict) -> None:
-        if self._handle is None:
-            return
-        try:
-            self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
-            self._handle.flush()
-        except OSError as error:
-            self._refuse(error)
-        except ValueError:  # closed under a thread the join gave up on
-            pass
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -1894,6 +1956,7 @@ class ElementCpuSampler(_Samples):
         proc_root: str = "/proc",
         invocations_path: Optional[str] = None,
     ):
+        super().__init__()
         self.path = path
         self.decisions_path = decisions_path
         # UX-1358: the shim's invocation log names the same host roots on every capture, `--jobserver` or not.
@@ -1902,8 +1965,6 @@ class ElementCpuSampler(_Samples):
         self.proc_root = proc_root
         self._stop = threading.Event()
         self._thread = None
-        self._handle = None
-        self._lock = threading.Lock()  # UX-2440: the sandbox daemons' thread writes this file too
         self._offset = 0
         self._invocations_offset = 0
         self._live: dict = {}
@@ -1929,26 +1990,8 @@ class ElementCpuSampler(_Samples):
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + 1.0)
-        if self._handle is not None:
-            try:
-                self._handle.close()
-            except OSError as error:
-                self._refuse(error)
+        self._close()
         return False
-
-    def _write(self, row: dict) -> bool:
-        if self._handle is None:
-            return False
-        with self._lock:
-            try:
-                self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
-                self._handle.flush()
-            except OSError as error:
-                self._refuse(error)
-                return False
-            except ValueError:
-                return False
-        return True
 
     def _follow(self) -> None:
         roots, self._offset = follow_sandbox_roots(self.decisions_path, self._offset)
@@ -13617,6 +13660,8 @@ def format_post_build_interrupt(
         lines.append("")
         lines.append("  Already on disk:")
         lines.extend(f"    {name}: {path}" for name, path in kept)
+    if report_path and not os.path.exists(report_path) and (aside := capture_folder.aside_of(report_path)):
+        lines += ["", f"  An earlier capture's report was set aside, and is not this build's: {aside}"]
     whole = all(os.path.isfile(path) and os.path.getsize(path) for path in _run_files(run_dir))
     if run_dir and not whole and wrapped_log_path and os.path.exists(wrapped_log_path) and project_dir:
         lines += [

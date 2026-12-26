@@ -15,7 +15,8 @@ import pytest
 
 from bga import bundle, run_store
 from bga.cli import main
-from tools import bga_snapshot, bst_show_beside, process_tree
+from tools import bga_snapshot, bst_show_beside, capture_folder, process_tree
+from tools import bst_native_build_tracer as tracer
 
 REPO = Path(__file__).resolve().parents[2]
 ENDS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
@@ -218,3 +219,27 @@ def test_the_kill_step_does_not_wait_for_the_machines_other_work(monkeypatch, tr
     finally:
         build.kill()
         build.wait()
+
+
+def test_an_extraction_sweeps_what_a_killed_one_left(tmp_path):
+    """And no directory of another run's, nor of the user's."""
+    run, end = tmp_path / "run", "0" * 32
+    kept = [f".extracting-run-1-{end}", ".extracting-run-mine", f".extracting-other-{end}"]
+    for name in (*kept, f".extracting-run-{end}"):
+        (tmp_path / name).mkdir()
+    with tracer._whole_run_or_none(str(run)) as new:
+        os.mkdir(new)
+        assert os.path.basename(os.path.dirname(new)).startswith(".extracting-run-")
+        Path(new, "graph.json").write_text("{}")
+    assert sorted(os.listdir(tmp_path)) == sorted([*kept, "run"]) and os.listdir(run) == ["graph.json"]
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_an_interrupted_analysis_says_where_the_earlier_report_is(tmp_path, written):
+    report = tmp_path / "plane2.json"
+    report.write_text("{}")
+    report.rename(aside := f"{report}{capture_folder.SUFFIX}")
+    if written:
+        report.write_text("{}")
+    said = tracer.format_post_build_interrupt(str(report), None, None, None)
+    assert (f"is not this build's: {aside}" in said) is not written

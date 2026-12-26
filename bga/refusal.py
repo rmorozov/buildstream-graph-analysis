@@ -6,8 +6,11 @@ One place for every command: what stderr said is the reason, so the two cannot d
 import contextlib
 import io
 import json
+import os
 import re
 import select
+import socket
+import stat
 import sys
 
 from . import schemas
@@ -138,8 +141,10 @@ def _print(code, out, said: list) -> None:
         out.flush()  # what a caller had printed takes room too
         if not _has_room(out):
             return  # nobody has read what is there: the code says enough, and this waits for no one
-        out.write(_fitting(refused, _reason(why), number))
-        out.flush()
+        text = _fitting(refused, _reason(why), number, getattr(out, "encoding", None) or "utf-8")
+        if not _at_once(out, text):
+            out.write(text)
+            out.flush()
     except (BrokenPipeError, KeyboardInterrupt) as error:
         out.refused = error  # a reader that left, or that nobody waits for any longer
 
@@ -148,15 +153,44 @@ def _print(code, out, said: list) -> None:
 WHOLE = 4096
 
 
-def _fitting(refused: str, reason: str, number: int) -> str:
-    """The document's text, its reason cut at the end where the whole would pass `WHOLE`."""
+def _fitting(refused: str, reason: str, number: int, encoding: str = "utf-8") -> str:
+    """The document's text, its reason cut at the end where the whole would pass `WHOLE` bytes in `encoding`."""
     kept = min(len(reason), WHOLE)
     while True:
         said = reason if kept == len(reason) else reason[:kept] + " ..."
         text = json.dumps(document(refused, said, number), indent=2) + "\n"
-        if len(text) <= WHOLE:
+        over = len(text.encode(encoding)) - WHOLE
+        if over <= 0:
             return text
-        kept -= max(1, (len(text) - WHOLE) // 12)  # one character is at most 12 bytes of JSON
+        kept -= max(1, over // 48)  # one character is at most 12 of JSON, and one of those at most 4 bytes
+
+
+def _at_once(out, text: str) -> bool:
+    """Whether stdout is Python's own stream over one that can keep a write waiting. Then `text` went to it without a wait: whole or not at all
+    into a pipe, and as far as there was room into a terminal or a socket (UX-3772)."""
+    if type(out.beneath) is not io.TextIOWrapper:  # a caller's own has to see what goes through it
+        return False
+    try:
+        fd = out.beneath.fileno()
+        mode = os.fstat(fd).st_mode
+    except (AttributeError, OSError, ValueError):
+        return False
+    data = text.encode(getattr(out, "encoding", None) or "utf-8")
+    with contextlib.suppress(BlockingIOError):
+        if stat.S_ISSOCK(mode):
+            with socket.socket(fileno=os.dup(fd)) as to:
+                while data:
+                    data = data[to.send(data, socket.MSG_DONTWAIT) :]
+            return True
+        own = _import_tool("tools.stdio_sink").own_description(fd)
+        if own == fd:
+            return False
+        try:
+            while data:
+                data = data[os.write(own, data) :]
+        finally:
+            os.close(own)
+    return True
 
 
 def _has_room(out) -> bool:

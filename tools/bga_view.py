@@ -36,13 +36,13 @@ import re
 import shlex
 import shutil
 import sys
-import tempfile
 import threading
 import urllib.parse
 import webbrowser
 from typing import Optional
 
 from bga import plane2 as _plane2_shape
+from bga import scratch as scratch_dirs
 
 HELP = """Open one run's report in a browser.
 
@@ -821,7 +821,7 @@ def trace_with_planes(run: str, planes: Optional[str] = None):
     than refusing a capture whose own recipe names the flag that would
     have fitted.
     """
-    scratch = tempfile.mkdtemp(prefix="bga-view-")
+    scratch = scratch_dirs.make("bga-view-")
     try:
         rendered = trace_render(run, os.path.join(scratch, "timeline.json.gz"), planes=planes)
         if rendered is None:
@@ -836,7 +836,7 @@ def trace_with_planes(run: str, planes: Optional[str] = None):
     except OSError:
         return None, None, None, None
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
 
 
 def schemas_payload(documents: Optional[dict[str, dict]] = None) -> dict:
@@ -1953,7 +1953,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         with cls.trace_lock:
             if cls.trace_path is None:
                 if cls.trace_scratch is None:
-                    cls.trace_scratch = tempfile.mkdtemp(prefix="bga-serve-")
+                    cls.trace_scratch = scratch_dirs.make("bga-serve-")
                 cls.trace_path = trace_file(cls.trace_run, os.path.join(cls.trace_scratch, TRACE_NAME)) or ""
         if not cls.trace_path:
             return self._refuse(
@@ -2079,7 +2079,7 @@ class _Server(http.server.ThreadingHTTPServer):
             handler = self.RequestHandlerClass
             scratch = getattr(handler, "trace_scratch", None)
             if scratch:
-                shutil.rmtree(scratch, ignore_errors=True)
+                scratch_dirs.remove(scratch)
                 # The rendered trace was inside it, so the path that
                 # named it is stale rather than merely unused.
                 handler.trace_scratch = handler.trace_path = None
@@ -2334,6 +2334,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(written))
         return 0
 
+    scratch_dirs.guard()  # the server's threads make a directory too
     try:
         httpd, url = serve(run, port=args.port, baseline=baseline, reanalyse=args.reanalyse)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:

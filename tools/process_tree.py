@@ -25,6 +25,7 @@ CONNECTION = re.compile(rb"^fuse_connection:\s*(\d+)", re.M)  # in the fdinfo of
 ROUNDS_S = 5.0
 TERM_S = 2.0
 KILLED_S = 1.0
+UNSEEN_LOOKS = 3  # how often the kill step looks again for one that was gone before its row was read
 
 LIBC = ctypes.CDLL(None)  # loaded before any handler needs it
 
@@ -372,9 +373,10 @@ def _unmount_as_user(point: bytes) -> None:
 
 def kill(members: Callable[[dict], set]) -> set:
     """SIGSTOP each of `members(rows)` until every one was seen halted and a scan begun after that found no new one, and
-    none that died while it ran, which may have forked behind it. Then SIGKILL them all, and unmount what a FUSE server
-    among them left mounted; those found."""
+    none of theirs that died while it ran, which may have forked behind it. Then SIGKILL them all, and unmount what a FUSE
+    server among them left mounted; those found."""
     frozen, refused, dead, settled = set(), set(), set(), False
+    looks, heirs = UNSEEN_LOOKS, (os.getpid(), 1)
     deadline = time.monotonic() + ROUNDS_S
     while time.monotonic() < deadline:
         try:
@@ -383,9 +385,12 @@ def kill(members: Callable[[dict], set]) -> set:
         except OSError:  # no free descriptor for /proc
             time.sleep(0.05)
             continue
-        died = {(pid, row.start) for pid, row in rows.items() if row.dead} - dead
-        if settled and whole and not new and not died:
-            break
+        above = {pid for pid, _start in frozen}.union(heirs)  # a dead one of another's is no kin
+        died = {(pid, row.start) for pid, row in rows.items() if row.dead and row.ppid in above} - dead
+        if settled and not new and not died:
+            looks -= 1  # one that left no row may have been kin: the machine's other work never lets that end
+            if whole or not looks:
+                break
         dead |= died
         refused |= {member for member in new if not send(member, signal.SIGSTOP)}
         frozen |= new

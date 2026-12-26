@@ -439,8 +439,7 @@ def blast_from_project(project_dir: str, target: str, targets=(), bst_bin: str =
 
     Raises `RuntimeError` (bst's own error) or `OSError` when the project cannot be read.
     """
-    import tempfile
-
+    from . import scratch
     from .ingest.loader import load_graph
 
     targets = list(targets) or declared_default_targets(project_dir)
@@ -451,8 +450,8 @@ def blast_from_project(project_dir: str, target: str, targets=(), bst_bin: str =
         [element["uid"] for element in document["elements"]],
         kind_map=extract._read_bga_source_kind_map(project_dir),
     )
-    with tempfile.TemporaryDirectory() as scratch:
-        path = Path(scratch) / "graph.json"
+    with scratch.directory("bga-blast-") as held:
+        path = Path(held) / "graph.json"
         path.write_text(json.dumps(document))
         graph = load_graph(path)
     return {

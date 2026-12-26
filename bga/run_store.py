@@ -19,17 +19,15 @@ everywhere it worked before, and a directory that happens to be a run
 directory is still one.
 """
 
-import atexit
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 from datetime import datetime, timezone
 from typing import Optional
 
-from . import progress
+from . import progress, scratch
 from .plural import plural
 
 # `UX-896`: `human_bytes` lives in `units` now; re-exported here so
@@ -211,10 +209,9 @@ def _open_bundle(path: str) -> str:
 
     real = os.path.realpath(path)
     if real not in _OPENED:
-        scratch = os.path.realpath(tempfile.mkdtemp(prefix="bga-bundle-"))
-        atexit.register(shutil.rmtree, scratch, ignore_errors=True)
+        copy = os.path.realpath(scratch.make("bga-bundle-"))
         try:
-            snapshot = bundle.unpack(path, scratch)
+            snapshot = bundle.unpack(path, copy)
         except bundle.BundleError as error:
             raise StoreError(str(error)) from error
         except OSError as error:

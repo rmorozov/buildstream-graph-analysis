@@ -27,8 +27,8 @@ track: judgement: one cause, so one design first; a case that turns out to have 
 
 ## Decision
 
-`Route:` (a) *A reader's scratch* (`UX-3740`): `bga/scratch.py` makes every directory that `bga` deletes at its end, and lists it in the step that makes it, signals blocked. From the first one, SIGTERM and SIGHUP at
-their default action have a handler that removes the list, gives the default back and sends the signal again, so the status is the signal's. `serve` installs it before its threads. Under a capture's owner the
+`Route:` (a) *A reader's scratch* (`UX-3740`): `bga/scratch.py` makes every directory that `bga` deletes at its end, and lists its name before it exists. From the first one, SIGTERM and SIGHUP at
+their default action have a handler that blocks all three signals, removes the list, gives the default back and sends the signal again, so the status is the signal's; pid 1, which no such signal ends, exits with 128 + its number. `serve` installs it before its threads. Under a capture's owner the
 handler is the owner's, which raises, and `finally` removes.
 (b) *A snapshot's directory*: `take_snapshot` removes the one it made if anything raises before the build began.
 (c) *The extraction's directory*: made with signals held, its name carrying the run directory's; whoever holds that directory's lock removes one that a `kill -9` left. An interrupted analysis says where the earlier report is.
@@ -36,10 +36,21 @@ handler is the owner's, which raises, and `finally` removes.
 (e) *The kill step on a busy host*: a death counts for another look only where the dead one's parent is a member, this process or init, and one that vanished unseen for three looks at most.
 `Files:` `bga/scratch.py`, `bga/run_store.py`, `bga/cli.py`, `tools/bga_view.py`, `tools/bga_timeline.py`, `tools/bga_snapshot.py`, `tools/bst_show_beside.py`, `tools/process_tree.py`, `tools/bst_native_build_tracer.py`
 `Guard:` `tests/unit/test_a_signal_leaves_nothing_of_ours_behind.py`
-`Mutation:` one directory not listed; no handler for SIGHUP; the default not given back; the signals open while it is made; the snapshot's kept; the sweep by rounds; any death counts
+`Mutation:` one directory not listed; no handler for SIGHUP; the signal not sent again; pid 1 left running; a second signal let in; the name listed late; the snapshot's kept; the sweep by rounds; any death counts
 `Class:` product
-`Invariant:` a directory, mount or process that a command made is listed from the instant it exists, and is gone at any end that is not `kill -9`, with the status the signal gives
+`Invariant:` a directory, mount or process that a command made is listed from the instant it exists, and is gone at an end by SIGINT, SIGTERM or SIGHUP, with the status the signal gives
 `Proof:` `bga view` and `bga analyze` of a bundle under each of the three signals: SIGTERM and SIGHUP leave the copy on main, SIGINT does not
+
+## Attacks
+
+The breaker's pass on the design, 2026-12-26, before any of it was built.
+
+- **Medium, measured.** As pid 1 of a container the process ran on with its directory deleted, since the kernel drops such a signal. It exits now.
+- **Medium, measured.** A second signal 30 ms into the removal left 13,400 of 20,000 files. All three are blocked now until the last file is gone.
+- **Medium.** Signals blocked in the main thread do not hold once a server has others: the name is listed before the directory is made.
+- **Medium, narrowed.** Nothing ends a `setsid` child of the `bst show` where the build ends by itself, for no signal made this process a subreaper. `bst` starts none, so the invariant names the three signals only.
+- **Low, narrowed.** SIGQUIT leaves the copy: it asks for a core as it stands.
+- **Suspect, not shown.** A chain of forks that uses up the three looks of (e). `ROUNDS_S` bounded the same chain before.
 
 ## Required Fix
 

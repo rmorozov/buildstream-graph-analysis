@@ -463,68 +463,79 @@ def take_snapshot(
     from .bst_native_build_tracer import main as capture_main
 
     apply_capture_env_flags(list(capture_env_flags))  # UX-2552: what these refuse has made no directory yet
-    snapshot = snapshot or run_store.new_snapshot_dir(project)
-    with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
-        handle.write(str(os.getpid()))
-    stamp = _producer_stamp()
-    progress.set_on_row(lambda: _write_tail(snapshot, stamp))
-    mode, ceiling, seed = resolve_jobserver_ceiling(jobserver, command, cpu_count=cpu_count, patched=bool(bst_patch))
-    ceiling, seed = _fitted(ceiling, seed, fit)
-    set_jobserver_mode_env(mode)
-    _set_baseline_run_dir_env(project)
-    with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:
-        handle.write(
-            _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
-            + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
-            + ("fresh_cache: yes\n" if fresh_cache else "")  # UX-3223: the step that repeats this capture reads it
-            + ("jobserver_fit: yes\n" if jobserver_fit else "")
+    owner = capture_owner.current()
+    try:
+        with owner.held():  # no signal raises between the directory and its name
+            snapshot = snapshot or run_store.new_snapshot_dir(project)
+        with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        stamp = _producer_stamp()
+        progress.set_on_row(lambda: _write_tail(snapshot, stamp))
+        mode, ceiling, seed = resolve_jobserver_ceiling(
+            jobserver, command, cpu_count=cpu_count, patched=bool(bst_patch)
         )
+        ceiling, seed = _fitted(ceiling, seed, fit)
+        set_jobserver_mode_env(mode)
+        _set_baseline_run_dir_env(project)
+        with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:
+            handle.write(
+                _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
+                + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
+                + ("fresh_cache: yes\n" if fresh_cache else "")  # UX-3223: the step that repeats this capture reads it
+                + ("jobserver_fit: yes\n" if jobserver_fit else "")
+            )
 
-    argv = [
-        "run",
-        "--wrapped-log",
-        os.path.join(snapshot, WRAPPED_LOG_NAME),
-        "--run-dir",
-        os.path.join(snapshot, RUN_SUBDIR),
-    ]
-    if keep_raw:
-        # Written uncompressed by the capture, then compressed in place
-        # below: the tracer streams into it for hours and gzip is the
-        # copy-out step, not the write path.
-        argv += ["--raw-log", os.path.join(snapshot, RAW_LOG_NAME[:-3])]
-    # `UX-378`: always, not behind a flag. One sample is 37 microseconds
-    # and the question it answers - was the host out of memory when the
-    # build slowed down - has no other source in a capture.
-    argv += ["--host-samples", os.path.join(snapshot, HOST_SAMPLES_NAME)]
-    if config.get("trace_opens", STICKY_DEFAULTS["trace_opens"]):
-        argv.append("--trace-opens")
-    # `=` rather than a separate token: `--trace-spine` takes an optional
-    # value, so `--trace-spine auto PROJECT` would be ambiguous with the
-    # positional that follows it (UX-113's own capture command hit this).
-    argv.append(f"--trace-spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}")
-    # UX-146: deliberately not sticky. These are for one debugging
-    # session, and a remembered `--no-inject` would silently stop
-    # capturing anything.
-    if diagnose:
-        argv.append("--diagnose")
-    if no_inject:
-        argv.append("--no-inject")
-    if recc_metrics != "off":
-        argv += ["--recc-metrics", recc_metrics]
-    if inhibit:
-        argv.append("--inhibit")
-    if mode and mode != "off":
-        argv += ["--jobserver", str(ceiling)]
-        if seed is not None:
-            argv += ["--jobserver-seed", str(seed)]
-        argv += ["--jobserver-auth", jobserver_auth]
-    if plan:
-        argv += ["--plan", plan]
-    argv += ["--bst-patch", bst_patch, "--bst-patch-version", _patch_version(bst_patch_version)] if bst_patch else []
-    argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
+        argv = [
+            "run",
+            "--wrapped-log",
+            os.path.join(snapshot, WRAPPED_LOG_NAME),
+            "--run-dir",
+            os.path.join(snapshot, RUN_SUBDIR),
+        ]
+        if keep_raw:
+            # Written uncompressed by the capture, then compressed in place
+            # below: the tracer streams into it for hours and gzip is the
+            # copy-out step, not the write path.
+            argv += ["--raw-log", os.path.join(snapshot, RAW_LOG_NAME[:-3])]
+        # `UX-378`: always, not behind a flag. One sample is 37 microseconds
+        # and the question it answers - was the host out of memory when the
+        # build slowed down - has no other source in a capture.
+        argv += ["--host-samples", os.path.join(snapshot, HOST_SAMPLES_NAME)]
+        if config.get("trace_opens", STICKY_DEFAULTS["trace_opens"]):
+            argv.append("--trace-opens")
+        # `=` rather than a separate token: `--trace-spine` takes an optional
+        # value, so `--trace-spine auto PROJECT` would be ambiguous with the
+        # positional that follows it (UX-113's own capture command hit this).
+        argv.append(f"--trace-spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}")
+        # UX-146: deliberately not sticky. These are for one debugging
+        # session, and a remembered `--no-inject` would silently stop
+        # capturing anything.
+        if diagnose:
+            argv.append("--diagnose")
+        if no_inject:
+            argv.append("--no-inject")
+        if recc_metrics != "off":
+            argv += ["--recc-metrics", recc_metrics]
+        if inhibit:
+            argv.append("--inhibit")
+        if mode and mode != "off":
+            argv += ["--jobserver", str(ceiling)]
+            if seed is not None:
+                argv += ["--jobserver-seed", str(seed)]
+            argv += ["--jobserver-auth", jobserver_auth]
+        if plan:
+            argv += ["--plan", plan]
+        argv += (
+            ["--bst-patch", bst_patch, "--bst-patch-version", _patch_version(bst_patch_version)] if bst_patch else []
+        )
+        argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
 
-    print(f"Capturing into {snapshot}", file=sys.stderr)
-    exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
+        print(f"Capturing into {snapshot}", file=sys.stderr)
+        exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
+    except BaseException:  # UX-3774: one that comes before the capture proper too
+        if snapshot and _no_build_began(snapshot):
+            _remove_run_dir(snapshot)
+        raise
     return snapshot, exit_code
 
 
@@ -2146,16 +2157,12 @@ def _tail_cell(row: dict) -> str:
 
 def _read_bundles(args: argparse.Namespace) -> int:
     """`UX-900`: a tree of bundles read as a store, from a copy deleted on exit."""
-    import shutil
-    import tempfile
-
-    from bga import bundle
+    from bga import bundle, scratch
 
     if args.capacity is None and not args.aggregate and not args.list:
         print("Error: --bundles reads a store: pass --list, --aggregate or --capacity N,RATE.", file=sys.stderr)
         return 2
-    project = tempfile.mkdtemp(prefix="bga-bundles-")
-    try:
+    with scratch.directory("bga-bundles-") as project:
         try:
             bundle.load_tree(args.bundles, project)
         except bundle.BundleError as error:
@@ -2166,8 +2173,6 @@ def _read_bundles(args: argparse.Namespace) -> int:
         if args.aggregate:
             return _aggregate(project, blend=args.blend, as_json=args.format == "json")
         return _list(project, as_json=args.format == "json", where=args.bundles)
-    finally:
-        shutil.rmtree(project, ignore_errors=True)
 
 
 def _list(project: str, as_json: bool = False, where: Optional[str] = None) -> int:

@@ -1,0 +1,220 @@
+"""UX-3774: what a command made is gone at any end that is not `kill -9`, with the status the signal gives."""
+
+import contextlib
+import io
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+from bga import bundle, run_store
+from bga.cli import main
+from tools import bga_snapshot, bst_show_beside, process_tree
+
+REPO = Path(__file__).resolve().parents[2]
+ENDS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
+
+#: Makes a directory from the main thread and one from another, then says so and waits.
+MAKER = """
+import sys, threading, time
+from bga import scratch
+scratch.guard()
+one = scratch.make("one-")
+other = threading.Thread(target=lambda: (scratch.make("two-"), time.sleep(60)), daemon=True)
+other.start()
+while len(scratch._made) < 2: time.sleep(0.01)
+print("made", flush=True)
+time.sleep(60)
+"""
+
+BGA = "import sys; from bga.cli import main; sys.exit(main())"
+
+#: The signal comes from inside `mkdir`, after the directory exists and before `make` returned.
+BETWEEN = """
+import os, sys
+from bga import scratch
+real = os.mkdir
+def mkdir(*args):
+    real(*args)
+    os.kill(os.getpid(), int(sys.argv[1]))
+os.mkdir = mkdir
+scratch.make("one-")
+"""
+
+#: One signal removes many files; a second of any kind comes while it does.
+MANY = """
+import os, signal, shutil, sys
+from bga import scratch
+path = scratch.make("one-")
+for n in range(50): open(f"{path}/{n}", "w").close()
+real = os.unlink
+def unlink(*args, **more):
+    real(*args, **more)
+    os.kill(os.getpid(), int(sys.argv[1]))
+os.unlink = unlink
+os.kill(os.getpid(), signal.SIGTERM)
+"""
+
+
+def _env(tmp_path):
+    return {**os.environ, "TMPDIR": str(tmp_path), "HOME": str(tmp_path), "PYTHONPATH": str(REPO)}
+
+
+@pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
+def test_a_signal_removes_what_was_made_and_keeps_its_status(tmp_path, sig):
+    proc = subprocess.Popen(
+        [sys.executable, "-c", MAKER], env=_env(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    )
+    assert proc.stdout.readline() == "made\n" and len(os.listdir(tmp_path)) == 2
+    proc.send_signal(sig)
+    assert proc.wait(20) == -sig
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
+def test_a_signal_in_the_instant_a_directory_is_made_finds_it_listed(tmp_path, sig):
+    done = subprocess.run(
+        [sys.executable, "-c", BETWEEN, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
+    )
+    assert done.returncode == -sig and os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
+def test_a_second_signal_waits_until_all_of_it_is_gone(tmp_path, sig):
+    done = subprocess.run(
+        [sys.executable, "-c", MANY, str(int(sig))], env=_env(tmp_path), capture_output=True, timeout=20
+    )
+    assert done.returncode in (-signal.SIGTERM, -sig) and os.listdir(tmp_path) == []
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("unshare"), reason="a pid namespace needs root")
+def test_pid_1_of_a_container_ends_too(tmp_path):
+    code = (
+        "import os, signal; from bga import scratch; scratch.make('one-'); os.kill(1, signal.SIGTERM); print('runs on')"
+    )
+    done = subprocess.run(
+        ["unshare", "-pf", sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, timeout=20
+    )
+    assert (done.returncode, done.stdout, os.listdir(tmp_path)) == (128 + signal.SIGTERM, b"", [])
+
+
+def test_a_fork_removes_nothing_of_its_parents(tmp_path):
+    code = """
+import os, sys
+from bga import scratch
+path = scratch.make("one-")
+if not os.fork():
+    sys.exit(0)
+os.wait()
+print(os.path.isdir(path))
+"""
+    done = subprocess.run([sys.executable, "-c", code], env=_env(tmp_path), capture_output=True, text=True, timeout=20)
+    assert done.stdout == "True\n" and os.listdir(tmp_path) == []
+
+
+@pytest.fixture(scope="module")
+def packed(tmp_path_factory):
+    """A bundle of one synthetic run."""
+    root = tmp_path_factory.mktemp("packed")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        main(["gen-synthetic", "--store", str(root / "demo")])
+    archive, _manifest = bundle.export(run_store.list_runs(str(root / "demo"))[0], str(root / "it.tgz"))
+    return archive
+
+
+@pytest.mark.parametrize("sig", ENDS, ids=lambda sig: sig.name)
+def test_a_viewed_bundle_leaves_no_copy(tmp_path, packed, sig):
+    """UX-3740."""
+    proc = subprocess.Popen(
+        [sys.executable, "-u", "-c", BGA, "view", packed, "--no-browser"],
+        env=_env(tmp_path),
+        cwd=tmp_path,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert any(line.startswith("Serving ") for line in proc.stdout)
+    made = os.listdir(tmp_path)
+    proc.send_signal(sig)
+    said = proc.communicate(timeout=20)[0]
+    assert [name for name in made if name.startswith("bga-bundle")], made
+    assert proc.returncode in ((0, 130, -sig) if sig == signal.SIGINT else (-sig,)), said
+    assert os.listdir(tmp_path) == []
+
+
+def test_a_bundle_is_loaded_whole_or_not_at_all(tmp_path, packed, monkeypatch):
+    """A part of one refused the next load as another capture."""
+
+    def stops(archive, infos, target):
+        os.makedirs(target)
+        Path(target, "part").write_text("x")
+        raise KeyboardInterrupt
+
+    (tmp_path / "project.conf").write_text("name: p\n")
+    with monkeypatch.context() as patch:
+        patch.setattr(bundle, "_write_members", stops)
+        with pytest.raises(KeyboardInterrupt):
+            bundle.load(packed, str(tmp_path))
+    assert run_store.list_runs(str(tmp_path)) == []
+    assert [name for name in os.listdir(run_store.store_dir(str(tmp_path))) if name.startswith(".loading-")] == []
+    target, _manifest = bundle.load(packed, str(tmp_path))
+    assert run_store.list_runs(str(tmp_path)) == [target]
+
+
+@pytest.mark.parametrize("where", ["_producer_stamp", "_capture_context"])
+def test_a_stop_before_the_capture_proper_leaves_no_snapshot(tmp_path, monkeypatch, where):
+    def stops(*_args, **_more):
+        raise KeyboardInterrupt
+
+    (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+    monkeypatch.setattr(bga_snapshot, where, stops)
+    with pytest.raises(KeyboardInterrupt):
+        bga_snapshot.take_snapshot(str(tmp_path), ["bst", "build", "a.bst"], {})
+    assert os.listdir(run_store.runs_dir(str(tmp_path))) == []
+
+
+def test_the_shows_sweep_ends_by_the_clock(monkeypatch):
+    """UX-2434: a member that SIGKILL does not end, as one in D, held it for 100 looks at /proc."""
+    beside = bst_show_beside.ShowBeside.__new__(bst_show_beside.ShowBeside)
+    beside.proc = types.SimpleNamespace(pid=2**22 + 1)
+
+    def looks(_sid):
+        time.sleep(0.05)
+        return [2**22 + 2]
+
+    monkeypatch.setattr(bst_show_beside, "session_pids", looks)
+    monkeypatch.setattr(bst_show_beside, "GRACE_S", 0.3)
+    start = time.monotonic()
+    beside._sweep()
+    assert 0.3 <= time.monotonic() - start < 1
+
+
+@pytest.mark.parametrize("trace", ["a corpse", "no row"])
+def test_the_kill_step_does_not_wait_for_the_machines_other_work(monkeypatch, trace):
+    """A process of another's dies in every scan: each held the step for one more look, up to `ROUNDS_S`."""
+    build = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    scanned, times = process_tree._scanned, []
+
+    def busy():
+        rows, whole = scanned()
+        times.append(1)
+        if trace == "no row":
+            return rows, False
+        other = next(iter(rows.values()))
+        return {**rows, 2**22 + len(times): other._replace(ppid=2**22, state="Z", threads=1, start=len(times))}, whole
+
+    monkeypatch.setattr(process_tree, "_scanned", busy)
+    try:
+        start = time.monotonic()
+        process_tree.kill(lambda rows: {(build.pid, rows[build.pid].start)} if not rows[build.pid].dead else set())
+        assert time.monotonic() - start < 2 and len(times) < 20
+        assert build.wait(5) == -signal.SIGKILL
+    finally:
+        build.kill()
+        build.wait()

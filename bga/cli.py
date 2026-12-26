@@ -488,6 +488,7 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     """
     from bga.correlate import compute_max_jobs_advice, jobserver_decisions_lost
     from bga.ingest.models import TaskKind
+    from bga.plane2 import jobserver_decisions
 
     host_samples = analyzer.read_host_samples()
     graph = getattr(analyzer, 'graph', None)
@@ -504,7 +505,7 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     # a pinned element's advice row refuses rather than guesses a number.
     pinned_elements = {
         name
-        for row in (native_report or {}).get("jobserver_decisions") or []
+        for row in jobserver_decisions(native_report)
         if row.get("decision") == "pinned"
         for name in [row.get("element"), *(row.get("candidates") or [])]  # UX-2187: a shared root pins each owner
         if name

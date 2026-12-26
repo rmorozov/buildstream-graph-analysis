@@ -2470,7 +2470,7 @@ def compute_jobserver_shares(ledger_rows: list, capacity: Optional[int]) -> tupl
     return idle / total, starved / total
 
 
-def jobserver_verdict(joined: str, peak: Optional[int], max_jobs: Optional[int]) -> Optional[str]:
+def jobserver_verdict(joined: Optional[str], peak: Optional[int], max_jobs: Optional[int]) -> Optional[str]:
     """UX-1012: `drew` only when joined and the peak width exceeded the
     element's own `max-jobs`; `yes` alone is the offer. `held` reads as
     itself; `None` when a joined element has no peak or no `max-jobs`.
@@ -2511,11 +2511,20 @@ def compute_jobserver_per_element(
     `decision` alone decides `yes` - a table-less kind that spent
     `JOBS` (`jobs_env`, UX-859) reads `joined`/`capped_pending` exactly
     as a table kind does, so it needs no policy name of its own here.
+
+    UX-3940: `held` is a tool that wrote what it held, never one that only ran. An element that ran and has no row,
+    where a row no one could name may be its own, reads `None`. A sandbox of the element's own build root speaks
+    for it before one with none (an integration sandbox), and for one whose own is unnamed none does.
     """
-    by_element = {}
+    by_element: dict = {}
+    known = set(elements)
+    theirs: dict = {True: set(), False: set()}  # by whether the row has a build root: whose an unnamed one may be
     for row in decision_rows or []:
         uid = row.get("element")
-        if uid:
+        owners = row.get("candidates")
+        if not uid or (row.get("qualified") is False and uid not in known):  # the shim's tag is no name
+            theirs[bool(row.get("build_root"))].update(owners if owners and isinstance(owners, list) else known)
+        elif uid not in by_element or row.get("build_root") or not by_element[uid].get("build_root"):
             by_element[uid] = row
     tokens_by_element = tokens_by_element or {}
     peak_by_element = peak_by_element or {}
@@ -2523,12 +2532,19 @@ def compute_jobserver_per_element(
     per_element = {}
     for uid in elements:
         decision_row = by_element.get(uid)
+        rooted = bool((decision_row or {}).get("build_root"))
+        untold = uid in peak_by_element and not rooted and uid in theirs[True]
+        untold = untold or (uid in peak_by_element and decision_row is None and uid in theirs[False])
+        decision_row = None if untold else decision_row
         decision = (decision_row or {}).get("decision")
-        held = uid in tokens_by_element
+        held = (tokens_by_element.get(uid) or {}).get("tokens_held_max") is not None
+        joined: Optional[str]
         if decision == "pinned":
             joined = "pinned"
         elif held:
             joined = "held"
+        elif untold:
+            joined = None
         elif (
             decision_row is None or decision_row.get("kind") == "unknown" or decision not in _JOBSERVER_JOINED_DECISIONS
         ):
@@ -2581,7 +2597,7 @@ def compute_jobserver_block(
     if not native_report or not native_report.get("jobserver"):
         return None
     pool = native_report.get("jobserver_pool") or {}
-    from .plane2 import jobserver_reductions
+    from .plane2 import jobserver_decisions, jobserver_reductions
 
     reductions = jobserver_reductions(native_report)  # UX-1524: published, or derived from a v3 raw ledger
     shares = reductions["jobserver_shares"]
@@ -2594,7 +2610,7 @@ def compute_jobserver_block(
     }
     per_element = compute_jobserver_per_element(
         elements,
-        native_report.get("jobserver_decisions") or [],
+        jobserver_decisions(native_report),
         tokens_by_element,
         peak_by_element=peak_by_element,
         admission_wait_by_element=reductions["jobserver_admission_wait_by_element"],

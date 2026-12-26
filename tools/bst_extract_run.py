@@ -56,6 +56,8 @@ from ._run_context_common import (
     typical_resolved_max_jobs,
 )
 from .bst_log_to_chrome_trace import (
+    ANSI_RE,
+    BST_LOG_RE,
     PREFIX_RE,
     WrapperTraceConverter,
     _resolve_start_time_source,
@@ -116,6 +118,41 @@ def pipeline_names(log_path: str) -> list:
                 break
             names.append(entry.group(1))
     return names
+
+
+#: What a log holds beside bst's own words: the wrapper's lines.
+_WRAPPERS_OWN_RE = re.compile(r"^(?:Executing command:|bga-clocks |Return code:)")
+_BST_FAILED_RE = re.compile(r"\]\s+(?:FAILURE|FAIL)\s")
+_BST_START_RE = re.compile(r"\]\s+START\s")
+_BST_MAIN = "main:core activity"
+
+
+def bst_refusal(log_path: str) -> Optional[str]:
+    """UX-3771: the error of a `bst` that ended before its header: the plain lines at the log's end, three at most.
+
+    `None` for a log that lacks its start or has an element's own line, and where none ended badly: by the wrapper's `Return code:` of a `bst` command, or by a failure bst itself logged."""
+    from .bst_run_wrapped import is_bst_command
+
+    said, bst_ran, failed, began = [], False, False, False
+    with open(log_path, encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            msg = PREFIX_RE.match(line)
+            text = ANSI_RE.sub("", msg.group(2) if msg else line).strip()
+            if text.startswith("Executing command:"):
+                words = text.split()[2:]
+                began = True
+                said, failed, bst_ran = [], False, is_bst_command(words)
+            elif BST_LOG_RE.search(text):
+                began = began or bool(_BST_START_RE.search(text))
+                if not began or _BST_MAIN not in text:
+                    return None
+                said, failed = [], failed or bool(_BST_FAILED_RE.search(text))
+            elif text.startswith("Return code:"):
+                failed = failed or (bst_ran and text.split()[-1] != "0")
+            elif text and not _WRAPPERS_OWN_RE.match(text):
+                said.append(text)
+    kept = said[-1:] if any(line.startswith("Traceback ") for line in said) else said[:3]
+    return " / ".join(kept) if failed and kept else None
 
 
 def qualify_from_pipeline(header_targets: Sequence[str], names: Sequence[str]) -> list:
@@ -708,6 +745,8 @@ def extract_run(
     converter.end_current_command(converter.last_known_ts)
 
     if not converter.targets:
+        if said := bst_refusal(log_path):
+            raise RuntimeError(f"bst ended before it built anything, so {log_path!r} holds no build. It said: {said}")
         raise RuntimeError(
             f"Could not find a 'Targets:' line in {log_path!r} - this log doesn't "
             "look like it came from a real `bst build`/`bst show` invocation "

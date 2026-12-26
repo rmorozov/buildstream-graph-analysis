@@ -705,6 +705,11 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     return safe
 
 
+def _make_in_wheel(element_kind: Optional[str], policy: Optional[str], opts: list[str]) -> bool:
+    """UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own."""
+    return element_kind == PYPROJECT_KIND and policy in ("make", "maxjobs_env") and not cargo_told_one(opts)
+
+
 def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
     """UX-1855: `dev:ino` of the pool the last `--jobserver-auth=` names, a `fifo:` under `bind_dst` read at its
     host path; `None` when it resolves to no FIFO or pipe."""
@@ -813,9 +818,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # that survives the sandbox boundary - `None` scrubs it outright
         # rather than hand a raw fd to a deep grandchild that cannot use
         # it.
-        # UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own.
-        in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
-        in_wheel = in_wheel and not cargo_told_one(opts)
+        in_wheel = _make_in_wheel(kind_context.get("element_kind"), policy, opts)
         safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
         auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
@@ -1384,6 +1387,7 @@ def record_jobserver_decision(
         if unresolved:
             record["element_unresolved"] = True
         record.update(_make_words(kind_context.get("make_probe")))
+        record.update(_wheel_words(record, opts))
         record.update(refusal())  # UX-2354: `await_show` dropped this sandbox's jobserver
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
@@ -1391,6 +1395,12 @@ def record_jobserver_decision(
         return _append_or_mark(log_path, record)
     except Exception:
         return _append_or_mark(log_path, None)
+
+
+def _wheel_words(record: dict, opts: list[str]) -> dict:
+    """UX-3771: marks a wheel's make that a pair of fds cannot reach: `policy` alone reads as one that keeps its auth."""
+    scrubbed = record.get("auth_style") == "fd" and _make_in_wheel(record["kind"], record["policy"], opts)
+    return {"wheel_scrubbed": True} if scrubbed else {}
 
 
 def _make_words(make_probe: Optional[dict]) -> dict:

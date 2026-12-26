@@ -453,7 +453,10 @@ _JOBSERVER = {
     **_counts("jobserver_waits", ("unmeasured", "unmapped", "malformed")),
     "jobserver_waits.unreadable": "B:jobserver_word",
     **{f"jobserver_decisions[].{name}": "A" for name in ("element", "candidates[]", "dir_tag", "build_root")},
-    **_counts("jobserver_decisions[]", ("max_jobs", "pid", "element_unresolved", "qualified", "kind_mismatch")),
+    **_counts(
+        "jobserver_decisions[]",
+        ("max_jobs", "pid", "element_unresolved", "qualified", "kind_mismatch", "wheel_scrubbed"),
+    ),
     **{
         f"jobserver_decisions[].{name}": "B:jobserver_word"
         for name in ("decision", "policy", "auth_style", "forced_style", "forced_by", "refused")

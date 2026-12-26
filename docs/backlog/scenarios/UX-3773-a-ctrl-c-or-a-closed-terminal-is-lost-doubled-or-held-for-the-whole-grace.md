@@ -80,6 +80,13 @@ CI's on the round's head, the same day:
 - **Medium, closed.** A step forked in the send that ran its program before the look after it was missed, for the look wanted one still before its program: `[the send-1]` red once in CI. Such a one is told now where
   `/proc/PID/status` has SIGINT neither caught, ignored, blocked nor pending: one that got it in that state is dead. One that catches it by then may have heard, and is left to the grace.
 
+The breaker's on that change, no High:
+
+- **Low, dropped.** A step begun in the send whose one-shot handler (`SA_RESETHAND`) heard, and has put SIGINT back to default before the look, is told again: 3 of 899 of a C program made for it, and main's look does it
+  too. A step that resets it later, in perl or in dash, was told in 0 of 25.
+- **Low, dropped.** With exactly one free descriptor `Starting` fails and keeps it, on the round's earlier head too; the signal goes out.
+- **Measured.** A real `Cell` with such a step: 0.16 s, and 10.2 s with a grace of 8 s before. 2 of 4,373 steps are still missed, each forked in a send of 0.1 ms or more, as decided.
+
 ## Required Fix
 
 After one Ctrl-C or a closed terminal the build ends within seconds of BuildStream's own stop, told once. Where BuildStream itself hangs, the capture says so and does not wait out the grace.

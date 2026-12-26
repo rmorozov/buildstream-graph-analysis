@@ -33,7 +33,8 @@ def _shell(pid: int) -> str:
 
 
 def _never_heard(pid: int, sig: int) -> bool:
-    """Whether `sig` would end `pid` and none waits for it: one that lives in this state got none since its program began."""
+    """Whether `sig` would end `pid` and none waits for it: one that lives in this state got none, or its own
+    handler has put that back since."""
     with contextlib.suppress(OSError), open(f"/proc/{pid}/status", "rb") as handle:
         masks = [
             int(line.split()[1], 16) for line in handle if line.startswith((b"Sig", b"Shd")) and line[:4] != b"SigQ"

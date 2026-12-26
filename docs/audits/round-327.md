@@ -47,6 +47,6 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 - low · `tools/capture_folder.py` · identity · two captures in two network namespaces share a folder unseen · `unshare -n`
 - low · `tools/capture_folder.py` · failed-write · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
 - low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
-- low · `tools/bst_native_build_tracer.py` · signal · `plane2-resource.json` is shared by each output in one directory · `--output a.json`, `--output b.json`
+- low · `tools/bst_native_build_tracer.py` · signal · `plane2-resource.json` is shared by each output in one directory · `--output a.json`
 - low · `tools/bst_native_build_tracer.py` · signal · a `.extracting-*` directory that a SIGKILL left is never swept, on main too · `kill -9`
 - low · `tools/bst_native_build_tracer.py` · failed-write · an element whose only sandbox left no record is absent from the report, not named, on main too · `/dev/full`

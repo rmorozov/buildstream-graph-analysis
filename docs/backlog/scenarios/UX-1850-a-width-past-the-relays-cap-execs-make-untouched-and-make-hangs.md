@@ -115,3 +115,5 @@ Files: the Decision's four, plus `docs/backlog/scenarios/UX-1850-*.md` and the r
 (the brief asked for `--move`). `dev_sizes.py --check` ok, nothing adopted. The retired test is
 `test_a_width_past_the_relay_is_left_to_make_and_said`. The per-step SIGKILL walk stays at width 4 (the seeded walk
 covers CAP_MAX). `tests/pool_escapes_frozen.py` keeps its old `width()` (a frozen copy, unread by this change).
+
+**Since `UX-2042` (2026-12-26)** the command-line `MAKEFLAGS=-j1000000` half holds only where the gate loads: the wrapper rewrites no such word. The option's half stands.

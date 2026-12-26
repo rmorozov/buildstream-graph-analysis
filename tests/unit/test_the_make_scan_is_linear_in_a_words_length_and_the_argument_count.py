@@ -70,7 +70,7 @@ def test_thirty_thousand_letters_cost_under_four_times_ten_thousand(shell):
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_32000_words_past_a_double_dash_are_read_inside_their_bound(shell):
-    """UX-1632: the words past `--` are read for a MAKEFLAGS assignment; an `eval` of `${i}` each was 15x in bash."""
+    """UX-1632: the words past `--` are handed on; an `eval` of `${i}` each was 15x in bash."""
     small, _ = _timed(shell, REFS, ["-j8", "--", *["t"] * 8000], bound={"dash": 10, "bash": 40}[shell])
     took, found = _timed(shell, REFS, ["-j8", "--", *["t"] * 32000], bound={"dash": 10, "bash": 40}[shell])
     assert found == "8|32001", (took, found)
@@ -78,14 +78,14 @@ def test_32000_words_past_a_double_dash_are_read_inside_their_bound(shell):
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_a_40000_word_makeflags_assignment_is_rewritten_in_linear_time(shell):
-    """UX-1668: a command-line `MAKEFLAGS=` whose -j is dropped is rewritten word by word; a per-word append was 10.8x."""
-    script = SRC + ' bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "${1%% *}"'
+def test_a_40000_word_makeflags_assignment_is_read_in_linear_time(shell):
+    """UX-1668, UX-2042: a command-line `MAKEFLAGS=` is read once, word by word, for the `-j1` pin."""
+    script = SRC + ' MAKEFLAGS=; bga_make_scan "$@"; bga_mf_args; printf "%s|%s" "$bga_aw" "${1%% *}"'
 
     def assignment(n):
         return _timed(shell, script, ["MAKEFLAGS=-j8 " + " ".join(["-k"] * n)], bound={"dash": 10, "bash": 40}[shell])
 
     small, _ = assignment(10000)
     took, found = assignment(40000)
-    assert found == "8|MAKEFLAGS=-k", (took, found)
+    assert found == "8|MAKEFLAGS=-j8", (took, found)
     assert took < 8 * max(small, 0.05), (small, took)

@@ -95,7 +95,7 @@ import threading
 import time
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from typing import Any, NamedTuple, Optional
 
 from bga import progress
@@ -4838,6 +4838,14 @@ class _PathTable:
 
 #: UX-1802: whose line it is.
 _IMAGE_RE = re.compile(r"(START|END) pid=(\d+) (?:ppid=\S+ ts=(\S+) )?element=(\S+)(?: inv=(\S+))?")
+
+
+def _sandbox_text(raw: str) -> str:
+    """What names the sandbox in a START's or an END's head: its element, ` inv=` and its id."""
+    named = raw.find(" element=") + 9
+    return raw[named : raw.find(" ", raw.find(" inv=", named) + 5)]
+
+
 _LINKER_RE = re.compile(r"(?:.*-)?(?:ld(?:\.\w+)?|collect2|lld|mold|gold)(?:-[\d.]+)?$")
 _LIBRARY_RE = re.compile(r"\.(?:so(?:\.\d[\w.]*)?|a)$")
 
@@ -4849,9 +4857,107 @@ def _collapsed(path: str) -> str:
     return "/" + posixpath.normpath(path).lstrip("/")
 
 
+class _PidNames:
+    """UX-3782: each pid's program as an index into `names`, in pages, four bytes a pid where pids are dense."""
+
+    __slots__ = ("pages",)
+    _PAGE = 32
+
+    def __init__(self):
+        self.pages: dict[int, array.array] = {}
+
+    def set(self, pid: int, name: int) -> None:
+        page = self.pages.get(pid >> 5)
+        if page is None:
+            page = self.pages[pid >> 5] = array.array("I", bytes(4 * self._PAGE))
+        page[pid & 31] = name
+
+    def get(self, pid: int) -> int:
+        page = self.pages.get(pid >> 5)
+        return page[pid & 31] if page is not None else 0
+
+
+class _ImageCounts:
+    """UX-3782: a counter each window re-reports, a row per window that has it above zero: `(pid, image, value)`.
+
+    An image's largest value is its total and a pid's images add (UX-1550)."""
+
+    __slots__ = ("compact_at", "images", "pids", "values")
+
+    def __init__(self):
+        self.pids, self.images, self.values = array.array("Q"), array.array("Q"), array.array("Q")
+        self.compact_at = _OPENS_COMPACT_FLOOR
+
+    def add(self, pid: int, image: int, value: int) -> None:
+        self.pids.append(pid)
+        self.images.append(image)
+        self.values.append(value)
+        if len(self.pids) >= self.compact_at:
+            self.compact()
+
+    def compact(self) -> None:
+        most: dict[tuple[int, int], int] = {}
+        for pid, image, value in zip(self.pids, self.images, self.values):
+            if value > most.get((pid, image), 0):
+                most[pid, image] = value
+        self.pids = array.array("Q", (pid for pid, _image in most))
+        self.images = array.array("Q", (image for _pid, image in most))
+        self.values = array.array("Q", most.values())
+        self.compact_at = max(2 * len(most), _OPENS_COMPACT_FLOOR)
+
+    def by_pid(self) -> dict[int, int]:
+        self.compact()
+        out: dict[int, int] = {}
+        for pid, value in zip(self.pids, self.values):
+            out[pid] = out.get(pid, 0) + value
+        return out
+
+
+class PidCounts(Mapping):
+    """One element's counter by pid, `{"12": 3}` to a reader: the pids that wrote a block, and the ones above zero."""
+
+    __slots__ = ("_above", "_pids", "_values")
+
+    def __init__(self, pids: array.array, above: dict[int, int]):
+        self._pids = pids  # sorted
+        self._above = array.array("Q", sorted(above))
+        self._values = array.array("Q", map(above.__getitem__, self._above))
+
+    def __len__(self) -> int:
+        return len(self._pids)
+
+    def __iter__(self):
+        return map(str, self._pids)
+
+    def __getitem__(self, pid) -> int:
+        number = int(pid)
+        if not _holds(self._pids, number):
+            raise KeyError(pid)
+        at = bisect.bisect_left(self._above, number)
+        return self._values[at] if at < len(self._above) and self._above[at] == number else 0
+
+    def total(self) -> int:
+        return sum(self._values)
+
+
+def _holds(ordered, value) -> bool:
+    at = bisect.bisect_left(ordered, value)
+    return at < len(ordered) and ordered[at] == value
+
+
+_U64 = (1 << 64) - 1
+
+
+def _number(digits: str) -> int:
+    """A garbled line's number may have any length: past 64 bits it is the largest that fits."""
+    return min(int(digits[:20]), _U64)
+
+
 #: An accumulator's ids are deduplicated once they reach twice the last
 #: deduplicated length, so memory stays O(distinct paths) amortized.
 _OPENS_COMPACT_FLOOR = 1 << 12
+_BY_PID = ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid")
+_NONE_RUNNING: set = set()
 
 
 class OpensReader:
@@ -4878,7 +4984,11 @@ class OpensReader:
         self.refused: set[str] = set()  # UX-3001: the pids the tracer said a refused line for
         self._ended = False
         #: UX-1802: per (element, invocation), each pid's program, and the processes that have not said they left (UX-3292).
-        self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[tuple]]] = {}
+        self._images: dict[tuple[str, Optional[str]], tuple[_PidNames, set[tuple]]] = {}
+        self._boxes: dict[str, tuple[_PidNames, set[tuple]]] = {}  # ... by the text that names it in a line's head
+        self._names = [""]  # each program once, by what `_PidNames` holds
+        self._name_ids = {"": 0}
+        self._links = [False]  # ... and whether it is a linker
         self._claims: Optional[tuple[str, str]] = (
             None  # what this block's next path can prove: ("linked"|"ran", program)
         )
@@ -4898,6 +5008,14 @@ class OpensReader:
                 raw = next(lines, None)
                 if raw is None:
                     return
+            # UX-3293: a whole record of one head, as nearly all are
+            if (raw[:10] == "START pid=" or raw[:8] == "END pid=") and raw[-1:] == "\n" and raw.find(" pid=", 6) < 0:
+                self._ended = True
+                text = _sandbox_text(raw)
+                if not _is_spines(raw) or " exit=signal:" in raw or text not in self._boxes:
+                    self._image(raw, text)  # else the kernel's own word on a process, which names no program
+                yield raw
+                continue
             self._ended |= raw.endswith("\n")  # a file's lines carry their newline; split lines do not
             spliced = _spliced_at(raw)
             if spliced >= 0:
@@ -5006,31 +5124,56 @@ class OpensReader:
             at = float(ts) if ts else None
         tags[element] = at
 
-    def _image(self, raw: str) -> None:
+    def _image(self, raw: str, text: Optional[str] = None) -> None:
         """A START names the program its pid runs from here on; the hook's own END says the process left by itself.
 
         The spine's END is the kernel's, and says nothing of what the hook wrote; its `exit=signal:` is a kill."""
-        match = _IMAGE_RE.match(raw)
-        if match is None:
-            return
-        event, pid, ts, element, invocation = match.groups()
-        invocation = self._own(invocation, ts)
-        self._met(element, invocation, ts)
-        command = raw.find(" cmd=", match.end())
+        at = 10 if raw[:1] == "S" else 8
+        gap = raw.find(" ", at)
+        named = raw.find(" element=", gap)
+        text = _sandbox_text(raw) if text is None else text
+        box, pid = self._boxes.get(text), raw[at:gap]
+        past = named + 9 + len(text)
+        # UX-3293: a sandbox named before, in a head with a field of each kind in its place, is read with no regex
+        words = raw[gap + 1 : named].split() if box is not None and pid.isdecimal() else ()
+        if (
+            len(words) != 2
+            or gap + 2 + len(words[0]) + len(words[1]) != named
+            or not (words[0][:5] == "ppid=" < words[0] and words[1][:3] == "ts=" < words[1])
+        ):
+            match = _IMAGE_RE.match(raw)
+            if match is None:
+                return
+            _event, pid, ts, element, invocation = match.groups()
+            past = match.end()
+            invocation = self._own(invocation, ts)
+            self._met(element, invocation, ts)
+            box = self._images.setdefault((element, invocation), (_PidNames(), set()))
+            if not self.windows and self.sandboxes.get(invocation or "", {}).get(element) is not None:
+                self._boxes[f"{element} inv={invocation}"] = box  # nothing of it is left to be met
+        command = raw.find(" cmd=", past)
         spine = raw.endswith(" src=spine", 0, command)
-        if spine and raw.find(" exit=signal:", match.end(), command) < 0:
+        if spine and raw.find(" exit=signal:", past, command) < 0:
             return
-        programs, running = self._images.setdefault((element, invocation), ({}, set()))
-        started = -1 if spine else raw.find(" start=", match.end(), command)
+        programs, running = box
+        started = -1 if spine else raw.find(" start=", past, command)
         # an exec keeps its start, a reused pid does not
         process = (pid, raw[started + 7 : raw.find(" ", started + 7)] if started >= 0 else None)
-        if event == "END" and not spine:
+        if at == 8 and not spine:
             running.discard(process)
             return
         running.add(process)
         if not spine:
             words = raw[command + 5 : command + 4096].split(None, 1) if command >= 0 else ()
-            programs[pid] = sys.intern(posixpath.basename(words[0])) if words else ""
+            programs.set(_number(pid), self._name_id(posixpath.basename(words[0]) if words else ""))
+
+    def _name_id(self, name: str) -> int:
+        found = self._name_ids.get(name)
+        if found is None:
+            found = self._name_ids[name] = len(self._names)
+            self._names.append(name)
+            self._links.append(_LINKER_RE.match(name) is not None)
+        return found
 
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
@@ -5074,9 +5217,9 @@ class OpensReader:
                 "no_stdio": 0,
                 "linked": set(),
                 "ran": set(),
-                "dropped_by_pid": {},
-                "relative_by_pid": {},
-                "dirfd_by_pid": {},
+                "pids": array.array("Q"),
+                "pids_at": _OPENS_COMPACT_FLOOR,
+                **{key: _ImageCounts() for key in _BY_PID},
             }
         return entry
 
@@ -5097,13 +5240,14 @@ class OpensReader:
         invocation = self._own(invocation)
         self._met(element, invocation)
         self._entry = entry = self._block_of(element, invocation)
-        programs, running = self._images.get((element, invocation), ({}, set()))
-        program = programs.get(pid, "")
+        programs, running = self._images.get((element, invocation), (None, _NONE_RUNNING))
+        named = programs.get(_number(pid)) if programs is not None else 0
+        program = self._names[named]
         if left:
             running.discard(
                 (pid, left)
             )  # a threaded `_exit` has no END; a fork child's word carries its parent's start
-        if _LINKER_RE.match(program):
+        if self._links[named]:
             self._claims = ("linked", program)
         else:  # the constructor records `/proc/self/exe` before anything else, so only a first window can open with it
             self._claims = ("ran", program) if program and part == "0" else None
@@ -5117,13 +5261,14 @@ class OpensReader:
         # a pid's next image under a new `img`, so a pid's images add; a
         # fork child's copy of its parent's window carries the parent's. The
         # pid's total moves by an image's growth, never a re-sum of its images.
-        seen = entry.setdefault("images", {}).setdefault((pid, img), [0, 0, 0])
-        keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
-        for at, (pid_key, value) in enumerate(keyed):
-            grown = max(0, int(value or 0) - seen[at])
-            seen[at] += grown
-            by_pid = entry[pid_key]
-            by_pid[pid] = by_pid.get(pid, 0) + grown
+        number = _number(pid)
+        entry["pids"].append(number)
+        if len(entry["pids"]) >= entry["pids_at"]:
+            entry["pids"] = array.array("Q", sorted(set(entry["pids"])))
+            entry["pids_at"] = max(2 * len(entry["pids"]), _OPENS_COMPACT_FLOOR)
+        for key, value in zip(_BY_PID, (dropped, relative, dirfd)):
+            if value and value != "0":
+                entry[key].add(number, min(int(img[:17], 16) + 1, _U64) if img else 0, _number(value))
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
@@ -5144,9 +5289,8 @@ class OpensReader:
             entry = merged.get(element)
             if entry is None:
                 merged[element] = entry = {"ids": part["ids"], "linked": set(), "ran": set()}
-                entry.update(windows=0, cut=0, no_stdio=0)
-                for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
-                    entry[pid_key] = {}
+                entry.update(windows=0, cut=0, no_stdio=0, pids=array.array("Q"))
+                entry.update((key, {}) for key in _BY_PID)
             else:
                 entry["ids"] = entry["ids"] + part["ids"]
             entry["windows"] += part["windows"]
@@ -5154,19 +5298,21 @@ class OpensReader:
             entry["no_stdio"] += part["no_stdio"]
             entry["linked"] |= part["linked"]
             entry["ran"] |= part["ran"]
-            for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
-                by_pid = entry[pid_key]
-                for pid, value in part[pid_key].items():
+            entry["pids"].extend(part["pids"])
+            for key in _BY_PID:
+                by_pid = entry[key]
+                for pid, value in part[key].by_pid().items():
                     by_pid[pid] = max(by_pid.get(pid, 0), value)
         self._keys.clear()
         per_element: dict[str, dict] = {}
         for element, entry in merged.items():
             ids = array.array("I", sorted(set(entry["ids"])))
+            pids = array.array("Q", sorted(set(entry["pids"])))
+            by_pid = {key: PidCounts(pids, entry.pop(key)) for key in _BY_PID}
             per_element[element] = {
                 "paths": OpenedPaths(ids, self.table),
-                "dropped": sum(entry["dropped_by_pid"].values()),
-                "processes": len(entry["dropped_by_pid"]),
-                "dropped_by_pid": entry["dropped_by_pid"],
+                "dropped": by_pid["dropped_by_pid"].total(),
+                "processes": len(pids),
                 "windows": entry["windows"],
                 "cut": entry["cut"],
                 "no_stdio": entry["no_stdio"],
@@ -5174,10 +5320,9 @@ class OpensReader:
                 "linked": OpenedPaths(array.array("I", sorted(entry["linked"])), self.table),
                 "ran": OpenedPaths(array.array("I", sorted(entry["ran"])), self.table),
                 "unended": unended.get(element, 0),
-                "relative": sum(entry["relative_by_pid"].values()),
-                "dirfd": sum(entry["dirfd_by_pid"].values()),
-                "relative_by_pid": entry["relative_by_pid"],
-                "dirfd_by_pid": entry["dirfd_by_pid"],
+                "relative": by_pid["relative_by_pid"].total(),
+                "dirfd": by_pid["dirfd_by_pid"].total(),
+                **by_pid,
             }
         return per_element
 
@@ -9610,15 +9755,44 @@ def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dic
     return counts
 
 
-def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], set[str], set[str]]:
+def _last_two(path: str) -> int:
+    """The hash of a path's last directory and name, which every alias of it with a directory of its own ends in."""
+    return hash(path[path.rfind("/", 0, path.rfind("/")) + 1 :])
+
+
+class _Aliases:
+    """UX-3293: a dependency's files, asked which opened paths are one of them under an alias of a directory above it:
+    eight bytes a file, where every spelling of each was a string."""
+
+    __slots__ = ("files",)
+
+    def __init__(self, files: set[str]):
+        self.files = sorted(files, key=_last_two)
+
+    def among(self, opened: set[str]) -> set[str]:
+        asked: dict[int, set[str]] = {}
+        for path in opened:
+            if path.count("/") > 1:
+                asked.setdefault(_last_two(path), set()).add(path)
+        found: set[str] = set()
+        for key, paths in asked.items():
+            lengths = {len(path) for path in paths}
+            for at in range(bisect.bisect_left(self.files, key, key=_last_two), len(self.files)):
+                if _last_two(self.files[at]) != key:
+                    break
+                found |= paths.intersection([self.files[at][-length:] for length in lengths])
+        return found
+
+
+def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], _Aliases, set[str]]:
     """The directories a dependency staged, which `list-contents` lists beside the files, and what it staged beside
-    its interface: its libraries' and programs' names, each such file as an alias of its directory spells it, and
+    its interface: its libraries' and programs' names, its files as an alias of a directory spells them, and
     the directories above them, both ways."""
     inside = {posixpath.dirname(path) for path in staged} & staged
     rest = {path for path in staged - inside if _interface_class(path) is None}
     programs = {posixpath.basename(path) for path in rest if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
     above = {parent for path in rest for parent in _parents(path)}
-    return inside, programs, {path for path in _tails(rest) if path.count("/") > 1}, above | _tails(above)
+    return inside, programs, _Aliases(rest), above | _tails(above)
 
 
 def _why_not_interface_only(observed: dict, implementation: tuple, strays: Callable[[], tuple]) -> Optional[str]:
@@ -9635,7 +9809,7 @@ def _why_not_interface_only(observed: dict, implementation: tuple, strays: Calla
     unknown, names = strays()
     if alias := programs & names:
         return f"a file named {min(alias)} was opened under a path no dependency staged"
-    if alias := aliases & unknown:
+    if alias := aliases.among(unknown):
         return f"{min(alias)} was opened, and this dependency staged a file whose path ends so"
     if observed.get("dirfd") and directories & observed["paths"]:
         return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"

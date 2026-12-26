@@ -2969,6 +2969,17 @@ def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
     return _say_doctor(fields, done.returncode)
 
 
+def _pool_kind(auth: str) -> str:
+    """`UX-3778`: a pair of numbers can be a make's own unnamed pipe, or a FIFO that a capture opened for it."""
+    end = auth.partition(',')[0]
+    try:
+        path = f'/proc/self/fd/{int(end)}' if end.isdigit() else end.removeprefix('fifo:')
+        unnamed = os.readlink(path).startswith('pipe:')
+    except OSError:
+        unnamed = False
+    return "one pipe" if unnamed else "one FIFO"
+
+
 def _say_doctor(fields: dict, code: int) -> int:
     """The doctor's lines, written at once: a stdout that refuses them (ENOSPC) is exit 2, never a verdict."""
 
@@ -2983,7 +2994,7 @@ def _say_doctor(fields: dict, code: int) -> int:
     if trusted:
         idle = get('idle')
         said = plural(int(idle), 'token') if idle.isdigit() else f"{idle or '?'} tokens"
-        what = f"a relay's pipe {pipe} of width {width}" if width else f"one FIFO {get('fifo')}"
+        what = f"a relay's pipe {pipe} of width {width}" if width else f"{_pool_kind(get('auth'))} {get('fifo')}"
         lines.append(f"verdict  trusted: {what}, {said} idle in it")
     else:
         lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")

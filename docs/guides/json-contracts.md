@@ -932,7 +932,8 @@ text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
 `weak_key`, `files`, `public_data`, each the first 16 characters, and `source`.
 It names the elements whose commands an action cache answered as `reused_commands.elements.<uid>`: `answered` and `ran` count them and
 `answered_at` says which, with `logs_read` and `logs_unread` for the build logs that say so (`UX-3621`). It is absent where no action cache
-was asked. An analysis carries the elements as `run_instance.reused_commands`, and the unread logs as `run_instance.reused_logs_unread`.
+was asked. `build_outcome` says how the build ended: `failed_count` and `failed_elements`, `interrupted` where it was stopped or its log has
+no end, and `replayed_failures`, the failed elements whose error BuildStream took from its cache (`UX-2226`). An analysis carries the elements as `run_instance.reused_commands`, and the unread logs as `run_instance.reused_logs_unread`.
 
 ### Why this one is ranked first (`UX-227`)
 

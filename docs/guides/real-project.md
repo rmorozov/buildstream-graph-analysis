@@ -648,6 +648,10 @@ then added two findings this block predates entirely.
 every number under it describes a trace with known gaps. A failed build
 is called out even louder, before any efficiency figure, because
 otherwise a build where four elements failed reports a perfect score.
+Where BuildStream replayed a failure from its cache, the report says so
+first: `X's failure was replayed from BuildStream's cache` is an earlier
+build's error, nothing ran for it in this one, and
+`bst build --retry-failed` builds it again (`UX-2226`).
 
 **`Biggest wait category` tells you which *kind* of problem you have.**
 It names the largest non-execution category — dependency wait, resource

@@ -1,6 +1,6 @@
 # UX-3774: a signal leaves a directory, a mount or a process behind
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Lows:** `capture` · mixed-files, `tracer` · mixed-files, `report` · mixed-files, `capture` · slow
 
@@ -94,7 +94,7 @@ SIGHUP       the unpacked copy         nothing left, status -1
 
 25 mutations, each red over a green baseline, one of them by a time limit.
 
-Lows: seven end with this row. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
+Lows: five end with this row, `c5aaf5e`, `0b3c537`, `9052541`, `2db0257` and `78a9560`. A dead FUSE mount after the kill step is not seen any more (0 of the mounts left where a stopped `bst` was killed). The rest are dropped: names that only a user's own link,
 hard link or network namespace gives, a read-only directory, a mode set by hand on a run file, a TERM in the copy of a script's books, and `plane2-resource.json`, whose one name for each directory is the layout's.
 
 Deviation: a new module, `bga/scratch.py`. `UX-2434`'s descendant that calls `setsid` is ended by the capture's own sweep at a signal and not at a normal end; `bst show` starts none.

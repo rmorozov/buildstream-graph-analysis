@@ -1,6 +1,6 @@
 # UX-3773: a Ctrl-C or a closed terminal is lost, doubled or held for the whole grace
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Lows:** `capture` · interrupt
 
@@ -107,6 +107,6 @@ The first row's loads differ: main's prototype slept between stops, so its rate 
 `UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 28 mutations, each red over a green baseline, two of them by a time limit.
 
 Lows of `capture` · interrupt: a TERM just after `bst` started with SIGINT ignored ends it in 1.7 s to 2.0 s now; `timeout --foreground` gives its program two SIGINTs without `bga` too (2, 1 without `timeout`);
-of the five others three were forced by a pause or a `kill -STOP` at one instant, one by a second Ctrl-C in the same tenth of a second and one by a wrapper named `bst` under `timeout`; they are dropped.
+of the five others three were forced by a pause or a `kill -STOP` at one instant, one by a Ctrl-C 0.5 s after the grace and a SIGTERM ended together, and one by a wrapper named `bst` under `timeout`; they are dropped.
 
 Deviation: a new module, `tools/stop_looks.py`. The summary of a stuck `bst` is lost, as at the end of the grace.

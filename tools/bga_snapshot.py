@@ -1166,6 +1166,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             except ValueError as error:
                 print(f"Error: {error}", file=sys.stderr)
                 return 2
+        if not pruned.dry_run:
+            run_store.sweep_loads(project)
         return _prune(project, pruned.keep, pruned.older_than, pruned.dry_run, max_store=budget)
 
     command = [token for token in args.cmd if token != "--"]
@@ -2344,8 +2346,6 @@ def _prune(
     2 GB makes `--keep 5` mean something different every month, and
     `--max-store 20G` means the same thing forever.
     """
-    if not dry_run:
-        run_store.sweep_loads(project)
     snapshots = run_store.list_snapshots(project)
     if not snapshots:
         print(f"No snapshots in {project}.")

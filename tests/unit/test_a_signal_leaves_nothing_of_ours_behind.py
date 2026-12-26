@@ -234,7 +234,8 @@ def test_what_a_killed_load_left_goes_with_the_next(tmp_path, packed, sweeps):
     if sweeps == "a load":
         bundle.load(packed, str(tmp_path))
     else:
-        bga_snapshot._prune(str(tmp_path), 5, None, sweeps == "a dry run")
+        dry = ["--dry-run"] if sweeps == "a dry run" else []
+        assert bga_snapshot.main(["--project", str(tmp_path), "--prune", "--keep", "5", *dry]) == 0
     left = {path.name[len(run_store.LOADING) :] for path in runs.glob(f"{run_store.LOADING}*")}
     assert left == ({"new", "old"} if sweeps == "a dry run" else {"new"})
 

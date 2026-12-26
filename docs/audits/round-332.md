@@ -59,8 +59,8 @@ The `sleep 5` told under `trap` is the step that lost the signal, not the cleanu
 
 ## Budgets raised, for the owner's veto
 
-- `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 14618 to 14672, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502 and its longest function 317 to 319, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
-  `tools/process_tree.py` 453 to 458 and its longest function 34 to 38; new: `tools/stop_looks.py` 179, `bga/scratch.py` 78 (`tests/quality_reference.json`).
+- `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 15022 to 15076, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502 and its longest function 317 to 319, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
+  `tools/process_tree.py` 453 to 458 and its longest function 34 to 38; new: `tools/stop_looks.py` 188, `bga/scratch.py` 78 (`tests/quality_reference.json`).
 - The selector's widest module 308 to 309 files of 1,338 (`tests/unit/test_the_loop_stays_fast.py`).
 
 ## Checks
@@ -68,7 +68,7 @@ The `sleep 5` told under `trap` is the step that lost the signal, not the cleanu
 - **Breaker**: one pass on the design, two High, closed before any code; five on the code, no High, three Medium and seventeen Low, closed or answered in the three rows but one, below.
 - **Verifier**, guard auditor too: three rows held, on the lint gate, on a refusal into a reset connection (a traceback, closed) and on traffic that `/proc/PID/io` does not count (measured on a real push, no case of `bst`'s); 15 of its
   mutations stayed green, twelve are red now. Three are read and not run: a shim and an inner capture judge their own `bst`, and init is an heir in the kill step.
-- **Mutations**: 78 over the three rows, each red over a green baseline.
+- **Mutations**: 80 over the three rows, each red over a green baseline.
 - **Tests**: the affected files, 9,244 cells, then 2,004 for the last fixes; the reds were one fault of the round, closed, and records that were not fetched.
 - **Lows**: 9 end as fixed, 18 as dropped with the reason (`docs/backlog/low-ends/round-332.md`).
 - **Not measured**: a real `bst` that waits longer than 20 s for a socket alone; none was found.

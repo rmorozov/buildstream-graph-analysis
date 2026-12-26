@@ -79,6 +79,8 @@ CI's on the round's head, the same day:
 
 - **Medium, closed.** A step forked in the send that ran its program before the look after it was missed, for the look wanted one still before its program: `[the send-1]` red once in CI. Such a one is told now where
   `/proc/PID/status` has SIGINT neither caught, ignored, blocked nor pending: one that got it in that state is dead. One that catches it by then may have heard, and is left to the grace.
+- **Medium, closed.** The kernel's exec changes the program, the flag and the handlers one after another, and a look between them took such a step for neither kind: 121 of 5,033 missed where the look came 0 to 0.6 ms after
+  the send. It looks up to 20 times now: 0 of 4,982 (`docs/audits/data/round-332/look_during_an_exec.py`).
 
 The breaker's on that change, no High:
 
@@ -118,7 +120,7 @@ Commands, fixtures and a second run's output: `docs/audits/round-332.md`, "The r
 
 The first row's loads differ: main's prototype slept between stops, so its rate is higher. Under `bash` 0 of 239 were lost, and none is looked for.
 
-`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 33 mutations, each red over a green baseline, two of them by a time limit.
+`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 35 mutations, each red over a green baseline, two of them by a time limit.
 
 Lows of `capture` · interrupt: a TERM just after `bst` started with SIGINT ignored ends it in 1.7 s to 2.0 s now; `timeout --foreground` gives its program two SIGINTs without `bga` too (2, 1 without `timeout`);
 of the five others three were forced by a pause or a `kill -STOP` at one instant, one by a Ctrl-C 0.5 s after the grace and a SIGTERM ended together, and one by a wrapper named `bst` under `timeout`; they are dropped.

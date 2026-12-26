@@ -97,8 +97,8 @@ import time
 import uuid
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence, Set
-from typing import Any, NamedTuple, Optional
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from typing import Any, NamedTuple, Optional, Union
 
 from bga import progress
 
@@ -2584,52 +2584,75 @@ def read_jobserver_escapes(
 
     UX-1543, UX-1856: a relay's pipe, named by its ledger rows, is inside the pool below the image they name.
     UX-1859: `ceiling` is the injected N, `gate` the shim's state; `notes`, when given, takes `Fold.notes()`."""
-    fold = pool_escapes.Fold(
-        pool_escapes.relay_bindings(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK, ceiling, gate
-    )
+    fold = escape_fold(ledger_path, ceiling)
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
+            number = 0
             for line in handle:
                 if line[:1] == "/" and " pid=" not in line:
                     continue  # an opened path
                 line, _cut = _last_record(line)  # UX-1610: `stream_trace_events` counts it
                 if not line.startswith(("START ", "END ")) or line[-1:] != "\n":
                     continue  # UX-1564: a record without its newline was cut short
-                if line[0] == "E" and not fold.authed:
-                    continue  # no auth seen yet: no END can belong to an escape's descendants
+                number += not _is_spines(line)
                 line = line.rstrip("\r\n")
                 head = _parse_event_head_fast(line) or _parse_event_head(line)
-                if head is None:
-                    continue
-                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
-                if source != "hook":
-                    continue  # the spine's record of the same pid carries no auth and is no exec
-                sandbox = invocation or element
-                try:
-                    pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
-                except (KeyError, ValueError):
-                    continue
-                if not _in_range({"pid": pid, "ppid": ppid, "ts": ts}, rusage):
-                    continue  # UX-1682
-                if event == "START":
-                    start = _start_word(fields).get("start")
-                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), inv=invocation)
-                else:
-                    cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
-                    fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
+                if head is not None:
+                    feed_escapes(fold, head, number)
     except OSError:
         return None
+    return said_escapes(fold, gate, notes)
+
+
+def escape_fold(ledger_path: Optional[str], ceiling: Optional[int], shard: int = 0, shards: int = 1):
+    """A `pool_escapes.Fold` that knows the ledger's relay rows, the shard's own sandboxes' alone."""
+    rows = iter_jsonl_rows(ledger_path)
+    if shards > 1:
+        rows = (r for r in rows if isinstance(r, dict) and _shard_of_sandbox(str(r.get("inv")), shards) == shard)
+    return pool_escapes.Fold(pool_escapes.relay_bindings(rows), pool_escapes.SLACK, ceiling)
+
+
+def _is_spines(line: str) -> bool:
+    """Whether the spine wrote this START or END: such a line ages no sandbox of `pool_escapes.Fold`."""
+    return line.endswith(" src=spine", 0, line.find(" cmd="))
+
+
+def feed_escapes(fold, head: tuple, number: int) -> None:
+    """UX-3781: one parsed START or END, `number` the hook's lines so far, into `fold`: the one reading both passes share."""
+    event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
+    if source != "hook":
+        return  # the spine's record of the same pid carries no auth and is no exec
+    sandbox = invocation or element
+    try:
+        pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
+    except (KeyError, ValueError):
+        return
+    if not _in_range({"pid": pid, "ppid": ppid, "ts": ts}, rusage):
+        return  # UX-1682
+    if event == "START":
+        start = _start_word(fields).get("start")
+        fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), invocation, number)
+    else:
+        cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
+        fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)), number)
+
+
+def said_escapes(fold, gate, notes: Optional[dict]) -> Optional[dict]:
+    """The rows of a fold that has read every line, `notes` filled beside them; None where no START carried an auth."""
+    fold.gate = gate
     if notes is not None:
         notes.update(fold.notes())
     return fold.escapes() if fold.authed else None
 
 
-def report_escapes(report: dict, jobserver, raw_log_path: str, ledger_path, gate_state_path) -> None:
+def report_escapes(report: dict, jobserver, raw_log_path: str, ledger_path, gate_state_path, fold=None) -> None:
     """UX-1859: `jobserver_escapes`, and `jobserver_gate` (the ceiling, the gate's state, the residue read) beside it:
-    null both where no `jsauth=` was read."""
+    null both where no `jsauth=` was read. `fold` (UX-3781) is the shards' own, read beside their records."""
     notes: dict = {}
     escapes = None
-    if jobserver:
+    if jobserver and fold is not None:
+        escapes = said_escapes(fold, read_gate_state(gate_state_path), notes)
+    elif jobserver:
         escapes = read_jobserver_escapes(raw_log_path, ledger_path, jobserver, read_gate_state(gate_state_path), notes)
     report["jobserver_escapes"] = escapes
     report["jobserver_gate"] = notes if escapes is not None else None
@@ -2645,7 +2668,9 @@ class JobserverReads:
     merging shards of any partition keeps the serial last writer. `tool_pids` and `ends` are a union and a max.
     """
 
-    def __init__(self):
+    def __init__(self, asks: Optional[tuple] = None):
+        self.asks = asks  # UX-3781: the ledger's path and the ceiling, when the shards read the escapes too
+        self.escapes: Optional[pool_escapes.Fold] = None
         self.tool_pids: dict = {}
         self.ends: dict = {}
         self.pids: dict = {}
@@ -2686,6 +2711,10 @@ class JobserverReads:
             self.pids[pid] = (rank, element)
 
     def merge(self, other: "JobserverReads") -> None:
+        if self.escapes is None:
+            self.escapes = other.escapes
+        elif other.escapes is not None:
+            self.escapes.absorb(other.escapes)
         for element, pids in other.tool_pids.items():
             self.tool_pids.setdefault(element, set()).update(pids)
         for element, ids in other.invocations.items():
@@ -4879,6 +4908,14 @@ class _PathTable:
 
 #: UX-1802: whose line it is.
 _IMAGE_RE = re.compile(r"(START|END) pid=(\d+) (?:ppid=\S+ ts=(\S+) )?element=(\S+)(?: inv=(\S+))?")
+
+
+def _sandbox_text(raw: str) -> str:
+    """What names the sandbox in a START's or an END's head: its element, ` inv=` and its id."""
+    named = raw.find(" element=") + 9
+    return raw[named : raw.find(" ", raw.find(" inv=", named) + 5)]
+
+
 _LINKER_RE = re.compile(r"(?:.*-)?(?:ld(?:\.\w+)?|collect2|lld|mold|gold)(?:-[\d.]+)?$")
 _LIBRARY_RE = re.compile(r"\.(?:so(?:\.\d[\w.]*)?|a)$")
 
@@ -4890,9 +4927,109 @@ def _collapsed(path: str) -> str:
     return "/" + posixpath.normpath(path).lstrip("/")
 
 
+class _PidNames:
+    """UX-3782: each pid's program as an index into `names`, in pages, four bytes a pid where pids are dense."""
+
+    __slots__ = ("pages",)
+    _PAGE = 32
+
+    def __init__(self):
+        self.pages: dict[int, array.array] = {}
+
+    def set(self, pid: int, name: int) -> None:
+        page = self.pages.get(pid >> 5)
+        if page is None:
+            page = self.pages[pid >> 5] = array.array("I", bytes(4 * self._PAGE))
+        page[pid & 31] = name
+
+    def get(self, pid: int) -> int:
+        page = self.pages.get(pid >> 5)
+        return page[pid & 31] if page is not None else 0
+
+
+class _ImageCounts:
+    """UX-3782: a counter each window re-reports, a row per window that has it above zero: `(pid, image, value)`.
+
+    An image's largest value is its total and a pid's images add (UX-1550)."""
+
+    __slots__ = ("compact_at", "images", "pids", "values")
+
+    def __init__(self):
+        self.pids, self.images, self.values = array.array("Q"), array.array("Q"), array.array("Q")
+        self.compact_at = _OPENS_COMPACT_FLOOR
+
+    def add(self, pid: int, image: int, value: int) -> None:
+        self.pids.append(pid)
+        self.images.append(image)
+        self.values.append(value)
+        if len(self.pids) >= self.compact_at:
+            self.compact()
+
+    def compact(self) -> None:
+        most: dict[tuple[int, int], int] = {}
+        for pid, image, value in zip(self.pids, self.images, self.values):
+            if value > most.get((pid, image), 0):
+                most[pid, image] = value
+        self.pids = array.array("Q", (pid for pid, _image in most))
+        self.images = array.array("Q", (image for _pid, image in most))
+        self.values = array.array("Q", most.values())
+        self.compact_at = max(2 * len(most), _OPENS_COMPACT_FLOOR)
+
+    def by_pid(self) -> dict[int, int]:
+        self.compact()
+        out: dict[int, int] = {}
+        for pid, value in zip(self.pids, self.values):
+            out[pid] = min(out.get(pid, 0) + value, _U64)
+        return out
+
+
+class PidCounts(Mapping):
+    """One element's counter by pid, `{"12": 3}` to a reader: the pids that wrote a block, and the ones above zero."""
+
+    __slots__ = ("_above", "_pids", "_values")
+
+    def __init__(self, pids: array.array, above: dict[int, int]):
+        self._pids = pids  # sorted
+        self._above = array.array("Q", sorted(above))
+        self._values = array.array("Q", map(above.__getitem__, self._above))
+
+    def __len__(self) -> int:
+        return len(self._pids)
+
+    def __iter__(self):
+        return map(str, self._pids)
+
+    def __getitem__(self, pid) -> int:
+        number = int(pid)
+        if not _holds(self._pids, number):
+            raise KeyError(pid)
+        at = bisect.bisect_left(self._above, number)
+        return self._values[at] if at < len(self._above) and self._above[at] == number else 0
+
+    def total(self) -> int:
+        return sum(self._values)
+
+
+def _holds(ordered, value) -> bool:
+    at = bisect.bisect_left(ordered, value)
+    return at < len(ordered) and ordered[at] == value
+
+
+_U64 = (1 << 64) - 1
+
+
+def _number(digits: str) -> int:
+    """A garbled line's number may have any length: past 64 bits it is the largest that fits."""
+    if digits[20:]:
+        digits = digits.lstrip("0") or "0"
+    return _U64 if digits[20:] else min(int(digits), _U64)
+
+
 #: An accumulator's ids are deduplicated once they reach twice the last
 #: deduplicated length, so memory stays O(distinct paths) amortized.
 _OPENS_COMPACT_FLOOR = 1 << 12
+_BY_PID = ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid")
+_NONE_RUNNING: set = set()
 
 
 class OpensReader:
@@ -4919,7 +5056,11 @@ class OpensReader:
         self.refused: set[str] = set()  # UX-3001: the pids the tracer said a refused line for
         self._ended = False
         #: UX-1802: per (element, invocation), each pid's program, and the processes that have not said they left (UX-3292).
-        self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[tuple]]] = {}
+        self._images: dict[tuple[str, Optional[str]], tuple[_PidNames, set[tuple]]] = {}
+        self._boxes: dict[str, tuple[_PidNames, set[tuple]]] = {}  # ... by the text that names it in a line's head
+        self._names = [""]  # each program once, by what `_PidNames` holds
+        self._name_ids = {"": 0}
+        self._links = [False]  # ... and whether it is a linker
         self._claims: Optional[tuple[str, str]] = (
             None  # what this block's next path can prove: ("linked"|"ran", program)
         )
@@ -4939,15 +5080,20 @@ class OpensReader:
                 raw = next(lines, None)
                 if raw is None:
                     return
+            # UX-3293: a whole record of one head, as nearly all are
+            if (raw[:10] == "START pid=" or raw[:8] == "END pid=") and raw[-1:] == "\n" and raw.find(" pid=", 6) < 0:
+                self._ended = True
+                text = _sandbox_text(raw)
+                if not _is_spines(raw) or " exit=signal:" in raw or text not in self._boxes:
+                    self._image(raw, text)  # else the kernel's own word on a process, which names no program
+                yield raw
+                continue
             self._ended |= raw.endswith("\n")  # a file's lines carry their newline; split lines do not
             spliced = _spliced_at(raw)
             if spliced >= 0:
                 pending.insert(0, raw[spliced:])  # the record that ran on from this cut one
-                self.unnamed_cuts += _hides_a_cut(raw[:spliced]) + raw.startswith(_SAID_AFTER, spliced)
-                if _is_a_stub(raw[:spliced], "OPENS "):
-                    self._cut_header(raw[:spliced])
-                elif raw[:1] != "/":
-                    self.unnamed_cuts += 1
+                self.unnamed_cuts += raw.startswith(_SAID_AFTER, spliced)
+                self._cut_by_a_splice(raw[:spliced])
                 continue
             if self._ended and not raw.endswith("\n") and _is_a_stub(raw, "START ", "END "):
                 self.unnamed_cuts += 1
@@ -4976,6 +5122,13 @@ class OpensReader:
                 self._add(text[:-1].split("\n"))
                 continue
             self._walk(block, remaining, pending)
+
+    def _cut_by_a_splice(self, raw: str) -> None:
+        self.unnamed_cuts += _hides_a_cut(raw)
+        if _is_a_stub(raw, "OPENS "):
+            self._cut_header(raw)
+        elif raw[:1] != "/":
+            self.unnamed_cuts += 1
 
     def _walk(self, block: list[str], remaining: int, pending: list[str]) -> None:
         """The slow walk: UX-169's per-line rules; what does not belong to the block goes back to `pending`."""
@@ -5047,31 +5200,58 @@ class OpensReader:
             at = float(ts) if ts else None
         tags[element] = at
 
-    def _image(self, raw: str) -> None:
+    def _image(self, raw: str, text: Optional[str] = None) -> None:
         """A START names the program its pid runs from here on; the hook's own END says the process left by itself.
 
         The spine's END is the kernel's, and says nothing of what the hook wrote; its `exit=signal:` is a kill."""
-        match = _IMAGE_RE.match(raw)
-        if match is None:
-            return
-        event, pid, ts, element, invocation = match.groups()
-        invocation = self._own(invocation, ts)
-        self._met(element, invocation, ts)
-        command = raw.find(" cmd=", match.end())
+        at = 10 if raw[:1] == "S" else 8
+        gap = raw.find(" ", at)
+        named = raw.find(" element=", gap)
+        text = _sandbox_text(raw) if text is None else text
+        box, pid = self._boxes.get(text), raw[at:gap]
+        past = named + 9 + len(text)
+        # UX-3293: a sandbox named before, in a head with a field of each kind in its place, is read with no regex
+        words = raw[gap + 1 : named].split() if box is not None and pid.isdecimal() else ()
+        if (
+            box is None
+            or len(words) != 2
+            or raw[:at] not in ("START pid=", "END pid=")
+            or raw[gap + 1 : named] != f"{words[0]} {words[1]}"
+            or not (words[0][:5] == "ppid=" < words[0] and words[1][:3] == "ts=" < words[1])
+        ):
+            match = _IMAGE_RE.match(raw)
+            if match is None:
+                return
+            _event, pid, ts, element, invocation = match.groups()
+            past = match.end()
+            invocation = self._own(invocation, ts)
+            self._met(element, invocation, ts)
+            box = self._images.setdefault((element, invocation), (_PidNames(), set()))
+            if not self.windows and self.sandboxes.get(invocation or "", {}).get(element) is not None:
+                self._boxes[f"{element} inv={invocation}"] = box  # nothing of it is left to be met
+        command = raw.find(" cmd=", past)
         spine = raw.endswith(" src=spine", 0, command)
-        if spine and raw.find(" exit=signal:", match.end(), command) < 0:
+        if spine and raw.find(" exit=signal:", past, command) < 0:
             return
-        programs, running = self._images.setdefault((element, invocation), ({}, set()))
-        started = -1 if spine else raw.find(" start=", match.end(), command)
+        programs, running = box
+        started = -1 if spine else raw.find(" start=", past, command)
         # an exec keeps its start, a reused pid does not
         process = (pid, raw[started + 7 : raw.find(" ", started + 7)] if started >= 0 else None)
-        if event == "END" and not spine:
+        if at == 8 and not spine:
             running.discard(process)
             return
         running.add(process)
         if not spine:
             words = raw[command + 5 : command + 4096].split(None, 1) if command >= 0 else ()
-            programs[pid] = sys.intern(posixpath.basename(words[0])) if words else ""
+            programs.set(_number(pid), self._name_id(posixpath.basename(words[0]) if words else ""))
+
+    def _name_id(self, name: str) -> int:
+        found = self._name_ids.get(name)
+        if found is None:
+            found = self._name_ids[name] = len(self._names)
+            self._names.append(name)
+            self._links.append(_LINKER_RE.match(name) is not None)
+        return found
 
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
@@ -5115,9 +5295,9 @@ class OpensReader:
                 "no_stdio": 0,
                 "linked": set(),
                 "ran": set(),
-                "dropped_by_pid": {},
-                "relative_by_pid": {},
-                "dirfd_by_pid": {},
+                "pids": array.array("Q"),
+                "pids_at": _OPENS_COMPACT_FLOOR,
+                **{key: _ImageCounts() for key in _BY_PID},
             }
         return entry
 
@@ -5138,13 +5318,14 @@ class OpensReader:
         invocation = self._own(invocation)
         self._met(element, invocation)
         self._entry = entry = self._block_of(element, invocation)
-        programs, running = self._images.get((element, invocation), ({}, set()))
-        program = programs.get(pid, "")
+        programs, running = self._images.get((element, invocation), (None, _NONE_RUNNING))
+        named = programs.get(_number(pid)) if programs is not None else 0
+        program = self._names[named]
         if left:
             running.discard(
                 (pid, left)
             )  # a threaded `_exit` has no END; a fork child's word carries its parent's start
-        if _LINKER_RE.match(program):
+        if self._links[named]:
             self._claims = ("linked", program)
         else:  # the constructor records `/proc/self/exe` before anything else, so only a first window can open with it
             self._claims = ("ran", program) if program and part == "0" else None
@@ -5158,13 +5339,14 @@ class OpensReader:
         # a pid's next image under a new `img`, so a pid's images add; a
         # fork child's copy of its parent's window carries the parent's. The
         # pid's total moves by an image's growth, never a re-sum of its images.
-        seen = entry.setdefault("images", {}).setdefault((pid, img), [0, 0, 0])
-        keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
-        for at, (pid_key, value) in enumerate(keyed):
-            grown = max(0, int(value or 0) - seen[at])
-            seen[at] += grown
-            by_pid = entry[pid_key]
-            by_pid[pid] = by_pid.get(pid, 0) + grown
+        number = _number(pid)
+        entry["pids"].append(number)
+        if len(entry["pids"]) >= entry["pids_at"]:
+            entry["pids"] = array.array("Q", sorted(set(entry["pids"])))
+            entry["pids_at"] = max(2 * len(entry["pids"]), _OPENS_COMPACT_FLOOR)
+        for key, value in zip(_BY_PID, (dropped, relative, dirfd)):
+            if value and value != "0":
+                entry[key].add(number, min(int(img[:17], 16) + 1, _U64) if img else 0, _number(value))
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
@@ -5185,9 +5367,8 @@ class OpensReader:
             entry = merged.get(element)
             if entry is None:
                 merged[element] = entry = {"ids": part["ids"], "linked": set(), "ran": set()}
-                entry.update(windows=0, cut=0, no_stdio=0)
-                for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
-                    entry[pid_key] = {}
+                entry.update(windows=0, cut=0, no_stdio=0, pids=array.array("Q"))
+                entry.update((key, {}) for key in _BY_PID)
             else:
                 entry["ids"] = entry["ids"] + part["ids"]
             entry["windows"] += part["windows"]
@@ -5195,19 +5376,21 @@ class OpensReader:
             entry["no_stdio"] += part["no_stdio"]
             entry["linked"] |= part["linked"]
             entry["ran"] |= part["ran"]
-            for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
-                by_pid = entry[pid_key]
-                for pid, value in part[pid_key].items():
+            entry["pids"].extend(part["pids"])
+            for key in _BY_PID:
+                by_pid = entry[key]
+                for pid, value in part[key].by_pid().items():
                     by_pid[pid] = max(by_pid.get(pid, 0), value)
         self._keys.clear()
         per_element: dict[str, dict] = {}
         for element, entry in merged.items():
             ids = array.array("I", sorted(set(entry["ids"])))
+            pids = array.array("Q", sorted(set(entry["pids"])))
+            by_pid = {key: PidCounts(pids, entry.pop(key)) for key in _BY_PID}
             per_element[element] = {
                 "paths": OpenedPaths(ids, self.table),
-                "dropped": sum(entry["dropped_by_pid"].values()),
-                "processes": len(entry["dropped_by_pid"]),
-                "dropped_by_pid": entry["dropped_by_pid"],
+                "dropped": by_pid["dropped_by_pid"].total(),
+                "processes": len(pids),
                 "windows": entry["windows"],
                 "cut": entry["cut"],
                 "no_stdio": entry["no_stdio"],
@@ -5215,10 +5398,9 @@ class OpensReader:
                 "linked": OpenedPaths(array.array("I", sorted(entry["linked"])), self.table),
                 "ran": OpenedPaths(array.array("I", sorted(entry["ran"])), self.table),
                 "unended": unended.get(element, 0),
-                "relative": sum(entry["relative_by_pid"].values()),
-                "dirfd": sum(entry["dirfd_by_pid"].values()),
-                "relative_by_pid": entry["relative_by_pid"],
-                "dirfd_by_pid": entry["dirfd_by_pid"],
+                "relative": by_pid["relative_by_pid"].total(),
+                "dirfd": by_pid["dirfd_by_pid"].total(),
+                **by_pid,
             }
         return per_element
 
@@ -5474,7 +5656,7 @@ def _in_range(record: dict, rusage: dict) -> bool:
     return fits
 
 
-def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None):
+def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None, heads=None):
     """Each trace event as it is parsed, holding none of them.
 
     `UX-297`'s open half. The measured floor of an extraction was the
@@ -5483,7 +5665,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
     pairing them added 1.2 MB net because the records replaced the
     events as they drained. Nothing needed the list; `pair_events`
     needed *order*, which is the next function's problem and not this
-    one's.
+    one's. `heads` (UX-3781) is called with each head as parsed.
     """
     unreadable = 0  # UX-1682: START/END lines dropped, `counts["unreadable"]` at the end
     # UX-183: a 200k-process trace holds `Analyzing the captured trace...`
@@ -5513,6 +5695,8 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
         if head is None:
             unreadable += 1
             continue
+        if heads is not None:
+            heads(head)
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
         argv_words = _spaced_words(cmd, framing)
         if framing is not None:
@@ -5813,6 +5997,7 @@ def shard_records(
     join: bool = True,
     reads: bool = False,
     windows: Optional[dict] = None,
+    escapes: Optional[tuple] = None,
 ) -> tuple:
     """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
 
@@ -5822,6 +6007,7 @@ def shard_records(
     nothing correlates, `(PackedRecords, None, counts, events)`.
     `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
     `windows` (UX-3200): `split_shared_pids`', by which an event takes its own sandbox; a pid's all route to one shard.
+    `escapes` (UX-3781): the ledger's path and the ceiling, for the pool escapes to be read off the same lines.
     """
     counts = {"fork_only": 0, "unmatched": 0, "unreadable": 0}
     positions = array.array("Q")
@@ -5830,6 +6016,12 @@ def shard_records(
 
     born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
     taken = JobserverReads()
+    number = [0]  # the hook's START and END lines so far, every shard's
+    if reads and escapes is not None:
+        taken.escapes = escape_fold(escapes[0], escapes[1], shard, shards)
+
+    def headed(head):
+        feed_escapes(taken.escapes, head, number[0])
 
     def routed(handle):
         for index, line in enumerate(handle):
@@ -5843,6 +6035,7 @@ def shard_records(
                 continue  # UX-1564: a record without its newline was cut short
             if not line.startswith(("START ", "END ")):
                 continue
+            number[0] += not _is_spines(line)
             line = taken.name(line) if reads else line
             if shards > 1 and _route(line, shards) != shard:
                 continue
@@ -5860,8 +6053,14 @@ def shard_records(
             yield event
 
     with _open_maybe_gzipped(raw_log_path, "surrogateescape" if reads else "ignore") as handle:
-        records = stream_records(tagged(stream_trace_events(routed(handle), counts=counts)), counts, positions)
+        records = stream_records(
+            tagged(stream_trace_events(routed(handle), counts=counts, heads=headed if taken.escapes else None)),
+            counts,
+            positions,
+        )
         packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
+    if taken.escapes is not None:
+        taken.escapes.settle()
     extra = (taken,) if reads else ()
     if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
         return (packed, None, counts, parsed[0], *extra)
@@ -5880,23 +6079,24 @@ class _FoldShard:
         join: bool = True,
         reads: bool = False,
         windows: Optional[dict] = None,
+        escapes: Optional[tuple] = None,
     ):
         self.path, self.shard, self.shards, self.join, self.reads = raw_log_path, shard, shards, join, reads
-        self.windows = windows
+        self.windows, self.escapes = windows, escapes
         self.store: Optional[PackedRecords] = None
 
     def parse(self) -> tuple:
         """Phase A: `(sandbox durations, counts, events, records, *anything else the shard returns)`; the store
         stays here."""
         # the call as before when neither is asked for
-        asked = {**({"reads": True} if self.reads else {}), **_asked(self.windows)}
+        asked = {**({"reads": True} if self.reads else {}), **_asked(self.windows, self.escapes)}
         if self.shards > 1:
             self.store, durations, counts, parsed, *extra = shard_records(self.path, self.shard, self.shards, **asked)
         else:
             self.store, durations, counts, parsed, *extra = shard_records(self.path, join=self.join, **asked)
         return durations, counts, parsed, len(self.store or ()), *extra
 
-    def fold(self, resolved: dict) -> "Plane2Fold":
+    def fold(self, resolved: dict, aside: Optional[str] = None) -> "Plane2Fold":
         """Phase B: the store folded in its merged order, then `Plane2Fold.partial`; the store is released."""
         store, self.store = self.store, None
         if store is None:
@@ -5904,12 +6104,12 @@ class _FoldShard:
         fold = Plane2Fold(resolved=resolved)
         for record in store.merged():
             fold.add(record)
-        return fold.partial(store.order_key if store._kind is not None else None)
+        return fold.partial(store.order_key if store._kind is not None else None, aside)
 
 
-def _asked(windows: Optional[dict]) -> dict:
-    """UX-3200: `windows` as a call's keyword, or no keyword where no pid is shared."""
-    return {"windows": windows} if windows else {}
+def _asked(windows: Optional[dict], escapes: Optional[tuple] = None) -> dict:
+    """UX-3200, UX-3781: `windows` and `escapes` as a call's keywords, none where there is none."""
+    return {**({"windows": windows} if windows else {}), **({"escapes": escapes} if escapes else {})}
 
 
 def fold_shard(
@@ -5934,15 +6134,15 @@ def _shard_main() -> None:
     import pickle
 
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-    windows = None
+    asked: dict = {}
     if len(sys.argv) > 6:
         with open(sys.argv[6], "rb") as handle:
-            windows = pickle.load(handle)  # our own parent's file
+            asked = pickle.load(handle)  # our own parent's file
     if job == "opens":
         with _open_maybe_gzipped(path) as handle:
-            result = read_opens(handle, windows)
+            result = read_opens(handle, asked.get("windows"))
     else:
-        work = _FoldShard(path, shard, shards, reads=job == "reads", windows=windows)
+        work = _FoldShard(path, shard, shards, reads=job == "reads", **asked)
         with open(out + ".a", "wb") as handle:
             pickle.dump(work.parse(), handle, protocol=pickle.HIGHEST_PROTOCOL)
         print(_PHASE_A_DONE, flush=True)
@@ -5950,7 +6150,7 @@ def _shard_main() -> None:
         if not shared:  # the parent gave up on this shard
             sys.exit(1)
         with open(shared, "rb") as handle:
-            result = work.fold(pickle.load(handle))  # our own parent's file
+            result = work.fold(pickle.load(handle), out)  # our own parent's file
     with open(out, "wb") as handle:
         pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -5961,9 +6161,9 @@ class _Workers:
     Not `multiprocessing`: spawn re-runs the caller's script, and fork copies UX-1430's thread.
     """
 
-    def __init__(self, raw_log_path: str, windows: Optional[dict] = None):
-        self.path, self.windows = raw_log_path, windows
-        self._told: Optional[str] = None  # `windows`' pickle, once a worker needs it
+    def __init__(self, raw_log_path: str, windows: Optional[dict] = None, escapes: Optional[tuple] = None):
+        self.path, self.asked = raw_log_path, _asked(windows, escapes)
+        self._told: Optional[str] = None  # `asked`'s pickle, once a worker needs it
         try:  # beside the log, not in a /tmp that may be memory
             self._scratch = tempfile.TemporaryDirectory(
                 prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
@@ -5981,8 +6181,8 @@ class _Workers:
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
         pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True} if job != "opens" else {}
         try:
-            if self.windows and self._told is None:
-                self._told = self.share(self.windows, "windows")  # once: an earlier worker may be reading it
+            if self.asked and self._told is None:
+                self._told = self.share(self.asked, "asked")  # once: an earlier worker may be reading it
             argv += [self._told] if self._told else []
             proc = subprocess.Popen(argv, env=self._env, **pipes)
         except OSError:  # EAGAIN at a process limit, or no room for the windows: the caller does this share itself
@@ -6388,7 +6588,7 @@ class FoldShards:
             merged.merge(part)
         return merged
 
-    def fold(self, resolved: dict) -> list:
+    def fold(self, resolved: dict) -> Iterator["Plane2Fold"]:
         """Phase B: `resolved` sent to every worker, the in-process shards folded meanwhile, the partials in shard order."""
         shards, self.shards, pool = self.shards, [], self.pool
         waiting = [worker for _shard, worker, _local in shards if worker is not None]
@@ -6401,17 +6601,17 @@ class FoldShards:
                 pool.send(worker, shared)
         local = {shard: work.fold(resolved) for shard, _worker, work in shards if work is not None}
         tick = progress.ticker("folding trace shards", total=len(shards))
-        partials, in_workers = [], 0
+        in_workers = 0
         for done, (shard, worker, _work) in enumerate(shards, 1):
             partial = local.pop(shard) if worker is None or pool is None else pool.result(worker)
             in_workers += partial is not None and worker is not None
             if partial is None:  # the worker failed in phase B
                 partial = fold_shard(self.path, shard, len(shards), resolved, **_asked(self.windows))
-            partials.append(partial)
+            yield partial
+            del partial
             tick.step(done)
         tick.done()
         progress.part_note(workers=max(1, in_workers))
-        return partials
 
 
 def parse_records(
@@ -6421,6 +6621,7 @@ def parse_records(
     correlating: bool = True,
     reads: bool = False,
     windows: Optional[dict] = None,
+    escapes: Optional[tuple] = None,
 ) -> tuple:
     """Phase A over the whole log, in `workers` sandbox shards from `pool` when there are several.
 
@@ -6428,11 +6629,11 @@ def parse_records(
     `reads` (UX-1440) has each shard take the jobserver's reads in phase A; they are `FoldShards.reads`.
     """
     if workers <= 1 or pool is None:
-        return _one_shard(raw_log_path, correlating, reads, windows)
+        return _one_shard(raw_log_path, correlating, reads, windows, escapes)
     started = [pool.start("reads" if reads else "fold", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
         progress.part_note(workers=1)  # one in-process pass is what ran
-        return _one_shard(raw_log_path, correlating, reads, windows)
+        return _one_shard(raw_log_path, correlating, reads, windows, escapes)
     tick = progress.ticker("parsing trace shards", total=workers)
     shards, durations, counts, parsed, sizes = (
         [],
@@ -6446,7 +6647,7 @@ def parse_records(
         result, local = pool.parsed(job), None
         ran += result is not None
         if result is None:
-            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads, windows=windows)
+            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads, windows=windows, escapes=escapes)
             result = local.parse()
         part_durations, part_counts, part_parsed, size, *extra = result
         extras.append(extra)
@@ -6463,8 +6664,14 @@ def parse_records(
     return FoldShards(raw_log_path, shards, durations, pool, extras, windows), counts, parsed
 
 
-def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False, windows: Optional[dict] = None) -> tuple:
-    local = _FoldShard(raw_log_path, join=correlating, reads=reads, windows=windows)
+def _one_shard(
+    raw_log_path: str,
+    correlating: bool,
+    reads: bool = False,
+    windows: Optional[dict] = None,
+    escapes: Optional[tuple] = None,
+) -> tuple:
+    local = _FoldShard(raw_log_path, join=correlating, reads=reads, windows=windows, escapes=escapes)
     durations, counts, parsed, _size, *extra = local.parse()
     return FoldShards(raw_log_path, [(0, None, local)], durations, extras=[extra], windows=windows), counts, parsed
 
@@ -7332,6 +7539,36 @@ def _rekey(first: dict, key_of) -> None:
         first[key] = key_of(at)
 
 
+def _digest(text: str) -> int:
+    """Eight bytes for a text, the same in every worker (`hash` is salted per process)."""
+    return int.from_bytes(hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=8).digest(), "little")
+
+
+def _put_aside(rows, path: Optional[str]):
+    """UX-3782: `rows` as pickled batches at `path`, a shard's scratch, or in memory with none; `_put_back` reads both."""
+    if path is None:
+        return list(rows)
+    import pickle
+
+    rows = iter(rows)
+    with open(path, "wb") as handle:
+        while batch := list(itertools.islice(rows, 1024)):
+            pickle.dump(batch, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    return path
+
+
+def _put_back(aside):
+    """The rows `_put_aside` took, one batch in memory at a time."""
+    if isinstance(aside, list):
+        yield from aside
+        return
+    import pickle
+
+    with open(aside, "rb") as handle:
+        while handle.peek(1):
+            yield from pickle.load(handle)  # our own worker's file
+
+
 class _RedundantOperations:
     """`detect_redundant_operations`, one record at a time.
 
@@ -7352,6 +7589,32 @@ class _RedundantOperations:
         # counted rather than silently dropped.
         self.unresolved_signatures: dict[str, set] = defaultdict(set)
         self.excluded_command_blocks = 0
+        # UX-3782: per shard, the digests of what one element alone ran there, sorted, and where the entries are
+        self.aside: list[tuple[array.array, Any]] = []
+
+    def put_aside(self, path: str) -> None:
+        """A signature one element ran is a finding only if another shard has it: its digest stays, its entry waits."""
+        alone = {signature: entry for signature, entry in self.by_signature.items() if len(entry[3]) < 2}
+        for signature in alone:
+            del self.by_signature[signature]
+        rows = _put_aside(((_digest(signature), signature, entry) for signature, entry in alone.items()), path)
+        self.aside.append((array.array("Q", sorted(map(_digest, alone))), rows))
+
+    def _put_back(self) -> None:
+        """The entries set aside that another shard or an unresolved bucket has too."""
+        aside, self.aside = self.aside, []
+        if not aside:
+            return
+        wanted = set(map(_digest, itertools.chain(self.by_signature, self.unresolved_signatures)))
+        last = None
+        for digest in heapq.merge(*(digests for digests, _rows in aside)):
+            if digest == last:
+                wanted.add(digest)
+            last = digest
+        for _digests, rows in aside:
+            for digest, signature, entry in _put_back(rows):
+                if digest in wanted:
+                    self._absorb(signature, entry)
 
     def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["element"] == "unknown":
@@ -7401,25 +7664,30 @@ class _RedundantOperations:
             entry[5] = key_of(entry[5])
             _rekey(entry[4], key_of)
 
+    def _absorb(self, signature: str, theirs: list) -> None:
+        entry = self.by_signature.get(signature)
+        if entry is None:
+            self.by_signature[signature] = theirs
+            return
+        entry[0] += theirs[0]
+        entry[1] += theirs[1]
+        if theirs[5] < entry[5]:
+            entry[2], entry[5] = theirs[2], theirs[5]
+        per_element = entry[3]
+        for element, ns in theirs[3].items():
+            per_element[element] = per_element.get(element, 0) + ns
+        _absorb_first(entry[4], theirs[4])
+
     def absorb(self, other: "_RedundantOperations") -> None:
+        self.aside += other.aside
         for signature, theirs in other.by_signature.items():
-            entry = self.by_signature.get(signature)
-            if entry is None:
-                self.by_signature[signature] = theirs
-                continue
-            entry[0] += theirs[0]
-            entry[1] += theirs[1]
-            if theirs[5] < entry[5]:
-                entry[2], entry[5] = theirs[2], theirs[5]
-            per_element = entry[3]
-            for element, ns in theirs[3].items():
-                per_element[element] = per_element.get(element, 0) + ns
-            _absorb_first(entry[4], theirs[4])
+            self._absorb(signature, theirs)
         for signature, buckets in other.unresolved_signatures.items():
             self.unresolved_signatures[signature] |= buckets
         self.excluded_command_blocks += other.excluded_command_blocks
 
     def reorder(self) -> None:
+        self._put_back()
         self.by_signature = dict(sorted(self.by_signature.items(), key=lambda kv: kv[1][5]))
 
     def finish(self):
@@ -7682,17 +7950,17 @@ def _covered(stretches: list[tuple[float, float]]):
     return covered
 
 
-def _serial_owners(stretches, candidates) -> list[dict]:
-    """Wall seconds each command signature was alive inside the serial stretches, most first."""
+def _serial_owners(stretches, candidates) -> list[tuple[Any, float]]:
+    """`(signature, wall seconds it was alive inside the serial stretches)` of the most costly, a tie with the last too."""
     covered = _covered(stretches)
-    by_signature: dict[str, list[float]] = {}
+    by_signature: dict[Any, list[float]] = {}
     for start, end, signature in candidates:
         seconds = covered(end) - covered(start)
         if seconds > 0:
             by_signature.setdefault(signature, []).append(seconds)
-    summed = ((signature, math.fsum(seconds)) for signature, seconds in by_signature.items())
-    ranked = sorted(summed, key=lambda kv: (-kv[1], kv[0]))[:SERIAL_OWNERS_SHOWN]
-    return [{"signature": signature, "wall_s": seconds} for signature, seconds in ranked]
+    summed = {signature: math.fsum(seconds) for signature, seconds in by_signature.items()}
+    least = heapq.nlargest(SERIAL_OWNERS_SHOWN, summed.values())[-1:]
+    return [(signature, seconds) for signature, seconds in summed.items() if seconds >= least[0]]
 
 
 def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[tuple[float, float]]]:
@@ -7719,29 +7987,30 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     return sampled, contended, stretches
 
 
-def _innermost_jobs_one(invocations) -> list[tuple[float, float, int]]:
+def _innermost_jobs_one(invocations) -> list[tuple[float, float, tuple[float, float]]]:
     """UX-1577 review: the sorted, disjoint stretches in which the innermost live make/ninja `-jN` - the latest
-    started of those alive, `(start, end, N, row)` - asked for one job, each with that invocation's row; a `-j8`
-    sub-make under a `-j1` owns its time. A tie goes to the one ending first, then to the wider: the -j1 claim is
+    started of those alive, `(start, end, N)` - asked for one job, each with that invocation's start and end, which two
+    of one element share as one (UX-3782: no shard's row decides); a `-j8` sub-make under a `-j1` owns its time. A tie goes to the one ending first, then to the wider: the -j1 claim is
     never made on a tie."""
     order = sorted(invocations)
     times = sorted({t for start, end, *_ in order for t in (start, end)})
-    live: list[tuple[float, float, int, int]] = []
-    out: list[tuple[float, float, int]] = []
+    live: list[tuple[float, float, int]] = []
+    out: list[tuple[float, float, tuple[float, float]]] = []
     nxt = 0
     for t0, t1 in zip(times, times[1:]):
         while nxt < len(order) and order[nxt][0] <= t0:
-            start, end, jobs, row = order[nxt]
-            heapq.heappush(live, (-start, end, -jobs, row))
+            start, end, jobs = order[nxt]
+            heapq.heappush(live, (-start, end, -jobs))
             nxt += 1
         while live and live[0][1] <= t0:
             heapq.heappop(live)
         if not live or live[0][2] != -1:
             continue
-        if out and out[-1][1] == t0 and out[-1][2] == live[0][3]:
-            out[-1] = (out[-1][0], t1, live[0][3])
+        make = (-live[0][0], live[0][1])
+        if out and out[-1][1] == t0 and out[-1][2] == make:
+            out[-1] = (out[-1][0], t1, make)
         else:
-            out.append((t0, t1, live[0][3]))
+            out.append((t0, t1, make))
     return out
 
 
@@ -7761,28 +8030,64 @@ def _parent_rows(starts, ends, pids, ppids, boxes) -> list[int]:
     return parents
 
 
-def _jobs_one_held(invocations, owners, parents) -> list[tuple[float, float]]:
-    """UX-1577, Codex on #366: the sorted, disjoint stretches in which the innermost live `-jN` is a `-j1` and an owner
-    descending from that invocation through `parents` is alive; an owner of unknown ancestry descends from none."""
-    if not any(jobs == 1 for _, _, jobs, _ in invocations):
-        return []
-    held: dict[int, list[tuple[float, float]]] = {}
+def _held_under(ones: dict[int, tuple[float, float]], owners, parents, innermost) -> dict:
+    """UX-3782: per `-j1` invocation of `ones` (`{process row: its start and end}`), the starts and the ends of its
+    descending owners, in order; of unknown ancestry, none. An owner is kept only where it shows in a stretch the
+    invocation is `innermost` in: another shard's makes only narrow those, and nested makes keep a process about once."""
+    under: dict[tuple[float, float], list[tuple[float, float]]] = {}
     for start, end, row in owners:
-        current = parents[row]
+        current, span = parents[row], (start, end)
         for _ in range(_ANCESTOR_DEPTH):
             if current < 0:
                 break
-            held.setdefault(current, []).append((start, end))
+            if current in ones:
+                under.setdefault(ones[current], []).append(span)
             current = parents[current]
-    out = []
-    for t0, t1, row in _innermost_jobs_one(invocations):
-        reach = t0
-        for a, b in sorted(held.get(row, ())):
-            a, b = max(a, reach), min(b, t1)
-            if b > a:
-                out.append((a, b))
-                reach = b
-    return out
+    held = {make: _reaching(under[make]) for make in list(under)}
+    shown: dict[tuple[float, float], list[int]] = {}
+    for t0, t1, make in innermost:
+        shown.setdefault(make, []).extend(at for at, _a, _b in _shown_in(t0, t1, held.get(make)))
+    return {
+        make: tuple(array.array("d", (side[at] for at in sorted(set(ats)))) for side in held[make])
+        for make, ats in shown.items()
+        if ats
+    }
+
+
+def _reaching(spans) -> tuple[array.array, array.array]:
+    """The starts and the ends of the intervals that end past every one before them, in order."""
+    starts, ends, reach = array.array("d"), array.array("d"), -math.inf
+    for a, b in sorted(spans):
+        if b > reach:
+            starts.append(a)
+            ends.append(b)
+            reach = b
+    return starts, ends
+
+
+def _shown_in(t0: float, t1: float, held) -> Iterator[tuple[int, float, float]]:
+    """The place of each `held` interval that adds to the ones before it inside [t0, t1], and what it adds."""
+    if not held:
+        return
+    starts, ends = held
+    reach = t0
+    for at in range(bisect.bisect_right(ends, t0), len(ends)):
+        if starts[at] >= t1:
+            return
+        a, b = max(starts[at], reach), min(ends[at], t1)
+        if b > a:
+            yield at, a, b
+            reach = b
+
+
+def _jobs_one_held(invocations, held: dict) -> list[tuple[float, float]]:
+    """UX-1577, Codex on #366: the sorted, disjoint stretches in which the innermost live `-jN` is a `-j1` and an owner
+    descending from that invocation (`_held_under`) is alive."""
+    if not held:
+        return []
+    return [
+        (a, b) for t0, t1, make in _innermost_jobs_one(invocations) for _at, a, b in _shown_in(t0, t1, held.get(make))
+    ]
 
 
 def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs_one=()) -> dict:
@@ -8072,17 +8377,20 @@ class _PerElementParallelism:
         self.requested: dict[str, Optional[int]] = {}
         # UX-1358: every process's span bounds the element; a non-orchestration one can own a serial stretch.
         self.span: dict[str, list[float]] = {}
-        # UX-1439: columns - starts, ends and an index into `signatures` - so a shard's partial pickles flat.
-        self.owners: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
-        self.signatures: list[str] = []
+        # UX-1439, UX-3782: per process row 0, or 1 + the owner's index into `signatures`: four bytes a process.
+        self.owners: dict[str, array.array] = {}
         self.signature_ids: dict[str, int] = {}
+        # UX-3782: `resolve` leaves a digest per signature, and the texts aside until the report names a few of them.
+        self.signatures = array.array("Q")
+        self.texts: list = []
         self.processes: dict[str, tuple[array.array, array.array]] = {}
         # UX-1577: each make/ninja `-jN` invocation's start, end, N and process row; owners carry their row too.
-        self.jobs: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
-        # Codex on #366: each process row's pid, ppid and sandbox (an index into `sandboxes`), for the -j1 ancestry.
+        self.jobs: dict[str, tuple[array.array, ...]] = {}
+        # Codex on #366: each process row's pid, ppid and sandbox (an index into `sandbox_ids`), for the -j1 ancestry;
+        # UX-3782: `resolve` turns them into `held` and drops them, for a chain never leaves its sandbox.
         self.lineage: dict[str, tuple[array.array, array.array, array.array]] = {}
-        self.sandboxes: list[str] = []
         self.sandbox_ids: dict[str, int] = {}
+        self.held: dict[str, dict[tuple[float, float], tuple[array.array, array.array]]] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
@@ -8091,18 +8399,10 @@ class _PerElementParallelism:
         self.unclassified_first: dict[tuple[str, str], int] = {}
 
     def _signature_id(self, signature: str) -> int:
-        found = self.signature_ids.get(signature)
-        if found is None:
-            found = self.signature_ids[signature] = len(self.signatures)
-            self.signatures.append(signature)
-        return found
+        return self.signature_ids.setdefault(signature, len(self.signature_ids))
 
     def _sandbox_id(self, sandbox: str) -> int:
-        found = self.sandbox_ids.get(sandbox)
-        if found is None:
-            found = self.sandbox_ids[sandbox] = len(self.sandboxes)
-            self.sandboxes.append(sandbox)
-        return found
+        return self.sandbox_ids.setdefault(sandbox, len(self.sandbox_ids))
 
     def _note_process(self, r, element: str) -> int:
         """The closed process's row: its span, and the pid, ppid and sandbox its -j1 ancestry is read from."""
@@ -8128,7 +8428,7 @@ class _PerElementParallelism:
             self.unclassified[element] = {}
             self.requested[element] = None
             self.span[element] = [r["start_ts"], r["end_ts"]]
-            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
+            self.owners[element] = array.array("I")
             self.processes[element] = (array.array("d"), array.array("d"))
             self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
             self.lineage[element] = (array.array("q"), array.array("q"), array.array("l"))
@@ -8140,12 +8440,10 @@ class _PerElementParallelism:
         name = facts.binary
         kind = classify_binary(name)
         self._note_thinlto(r, name, kind)
-        if kind != "orchestration":
-            owners = self.owners[element]
-            owners[0].append(r["start_ts"])
-            owners[1].append(r["end_ts"])
-            owners[2].append(self._signature_id(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS]))
-            owners[3].append(row)
+        owner = kind != "orchestration"
+        self.owners[element].append(
+            1 + self._signature_id(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS]) if owner else 0
+        )
         if kind == "work":
             self.starts[element].append(r["start_ts"])
             self.ends[element].append(r["end_ts"])
@@ -8171,7 +8469,7 @@ class _PerElementParallelism:
                 self.requested[element] = value if current is None else max(current, value)
 
     def _note_thinlto(self, r, name: str, kind: str) -> None:
-        """UX-1654: a work process's row and slot, an `ld.lld`'s row, a ThinLTO backend's owner slot - before they land."""
+        """UX-1654: a work process's row and slot, an `ld.lld`'s row, a ThinLTO backend's owner row - before they land."""
         if self.rows is None:
             return
         element, row = r["element"], self.clock[0]
@@ -8184,7 +8482,7 @@ class _PerElementParallelism:
             self.lld_rows.add(row)
         elif _THINLTO_INDEX in r["cmd"] and kind != "orchestration":
             named = _DTLTO_LINK_PID_RE.search(r["cmd"])
-            at = len(self.owners[element][0])
+            at = len(self.owners[element])
             self.backends.append((row, r["start_ts"], r["end_ts"], at, element, int(named.group(1)) if named else -1))
 
     def rekey(self, key_of) -> None:
@@ -8238,7 +8536,25 @@ class _PerElementParallelism:
         best = max((t for t in timed if t[0] <= start), default=None)
         return last if best is None else best[1]
 
-    def resolve(self) -> None:
+    def resolve(self, aside: Optional[str] = None) -> None:
+        """The answers that need a process's ancestry, read here and the ancestry dropped (UX-3782). Idempotent."""
+        self._resolve_backends()
+        if self.signature_ids:
+            texts, self.signature_ids = self.signature_ids, {}
+            self.signatures.extend(map(_digest, texts))
+            self.texts.append(_put_aside(((_digest(text), text) for text in texts), aside))
+        lineage, self.lineage, self.sandbox_ids = self.lineage, {}, {}
+        for element, pids in lineage.items():
+            jobs = self.jobs[element]
+            ones = {row: (start, end) for start, end, width, row in zip(*jobs) if width == 1}
+            if ones:
+                columns = self.processes[element]
+                parents = _parent_rows(*columns, *pids)
+                owners = ((*span, row) for row, span in enumerate(zip(*columns)) if self.owners[element][row])
+                self.held[element] = _held_under(ones, owners, parents, _innermost_jobs_one(zip(*jobs[:3])))
+        self.jobs = {element: jobs[:3] for element, jobs in self.jobs.items()}
+
+    def _resolve_backends(self) -> None:
         """UX-1654: a DTLTO backend belongs to the `ld.lld` that spawned it, which it is not a separate owner beside.
 
         The backend's wall is already inside the link's, so its owner entry is dropped (the link's stands) and every
@@ -8267,25 +8583,15 @@ class _PerElementParallelism:
         for key, instances in timed.items():
             if len(instances) > 1:
                 parent[key] = (parent[key], instances)
-        dropped: dict[str, set[int]] = {}
         covered: dict[str, dict[int, list[tuple[float, float]]]] = {}
         for backend in backends:
             slots = self._waiting_on(rows, backend, lld, work_by_key, parent)
             if slots is None:
                 continue
             _, start, end, owner_at, element, _ = backend
-            dropped.setdefault(element, set()).add(owner_at)
+            self.owners[element][owner_at] = 0
             for at in slots:
                 covered.setdefault(element, {}).setdefault(at, []).append((start, end))
-        for element, gone in dropped.items():
-            starts, ends, ids, rows = self.owners[element]
-            keep = [i for i in range(len(starts)) if i not in gone]
-            self.owners[element] = (
-                array.array("d", (starts[i] for i in keep)),
-                array.array("d", (ends[i] for i in keep)),
-                array.array("l", (ids[i] for i in keep)),
-                array.array("q", (rows[i] for i in keep)),
-            )
         self._split(covered)
 
     def _split(self, covered: dict) -> None:
@@ -8302,11 +8608,13 @@ class _PerElementParallelism:
     def absorb(self, other: "_PerElementParallelism") -> None:
         for element, delta in other.reshaped.items():
             self.reshaped[element] = self.reshaped.get(element, 0) + delta
-        ids = array.array("l", map(self._signature_id, other.signatures))
-        boxes = array.array("l", map(self._sandbox_id, other.sandboxes))
+        known = len(self.signatures)
+        self.signatures.extend(other.signatures)
+        self.texts += other.texts
         for element in other.starts:
             theirs = other.owners[element]
-            pids, ppids, their_boxes = other.lineage[element]
+            theirs = array.array("I", (at and at + known for at in theirs)) if known else theirs
+            held = other.held.get(element) or {}
             if element not in self.starts:
                 self.starts[element] = other.starts[element]
                 self.ends[element] = other.ends[element]
@@ -8316,19 +8624,9 @@ class _PerElementParallelism:
                 self.processes[element] = other.processes[element]
                 self.jobs[element] = other.jobs[element]
                 self.first[element] = other.first[element]
-                self.owners[element] = (
-                    theirs[0],
-                    theirs[1],
-                    array.array("l", map(ids.__getitem__, theirs[2])),
-                    theirs[3],
-                )
-                self.lineage[element] = (pids, ppids, array.array("l", map(boxes.__getitem__, their_boxes)))
+                self.owners[element] = theirs
+                self.held[element] = held
                 continue
-            offset = len(self.processes[element][0])
-            lineage = self.lineage[element]
-            lineage[0].extend(pids)
-            lineage[1].extend(ppids)
-            lineage[2].extend(map(boxes.__getitem__, their_boxes))
             self.starts[element].extend(other.starts[element])
             self.ends[element].extend(other.ends[element])
             span, own = self.span[element], other.span[element]
@@ -8340,15 +8638,15 @@ class _PerElementParallelism:
             self.requested[element] = max(requested, default=None)
             for column, values in zip(self.processes[element], other.processes[element]):
                 column.extend(values)
-            jobs, their_jobs = self.jobs[element], other.jobs[element]
-            for column, values in zip(jobs[:3], their_jobs[:3]):
+            mine = self.held.setdefault(element, {})
+            for make, found in held.items():
+                both = (
+                    [*zip(*mine[make]), *zip(*found)] if make in mine else None
+                )  # two sandboxes' makes at one instant
+                mine[make] = _reaching(both) if both else found
+            for column, values in zip(self.jobs[element], other.jobs[element]):
                 column.extend(values)
-            jobs[3].extend(row + offset for row in their_jobs[3])
-            owners = self.owners[element]
-            owners[0].extend(theirs[0])
-            owners[1].extend(theirs[1])
-            owners[2].extend(map(ids.__getitem__, theirs[2]))
-            owners[3].extend(row + offset for row in theirs[3])
+            self.owners[element].extend(theirs)
             self.first[element] = min(self.first[element], other.first[element])
         _absorb_first(self.unclassified_first, other.unclassified_first)
         for element, lost in other.unexited.items():
@@ -8373,6 +8671,18 @@ class _PerElementParallelism:
             maybe.extend((a, b, element) for a, b, *_ in rows)
         return _ActiveIntervals(self.processes, maybe)
 
+    def _name_owners(self, profiles: list[dict]) -> None:
+        """Each profile's serial owners by their text, a tie by it too, and the most costly kept."""
+        named = {digest: "" for profile in profiles for digest, _seconds in profile["serial_owners"]}
+        for digest, text in itertools.chain.from_iterable(map(_put_back, self.texts if named else ())):
+            if digest in named:
+                named[digest] = text
+        for profile in profiles:
+            ranked = sorted(((-seconds, named[digest]) for digest, seconds in profile["serial_owners"]))
+            profile["serial_owners"] = [
+                {"signature": text, "wall_s": -seconds} for seconds, text in ranked[:SERIAL_OWNERS_SHOWN]
+            ]
+
     def finish(self):
         self.resolve()
         profiles = []
@@ -8382,17 +8692,13 @@ class _PerElementParallelism:
             unclassified = self.unclassified[element]
             requested_jobs = self.requested[element]
             profile = _concurrency_profile(work_intervals)
-            starts, ends, ids, rows = self.owners[element]
-            invocations = list(zip(*self.jobs[element]))
-            parents = (
-                _parent_rows(*self.processes[element], *self.lineage[element]) if 1 in self.jobs[element][2] else []
-            )
+            owners = zip(*self.processes[element], self.owners[element])
             serial = _serial_fields(
                 self.cpu_windows.get(element),
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
-                zip(starts, ends, map(self.signatures.__getitem__, ids)),
-                _jobs_one_held(invocations, zip(starts, ends, rows), parents),
+                ((start, end, self.signatures[at - 1]) for start, end, at in owners if at),
+                _jobs_one_held(zip(*self.jobs[element]), self.held.get(element, {})),
             )
             profiles.append(
                 {
@@ -8428,6 +8734,7 @@ class _PerElementParallelism:
                     ),
                 }
             )
+        self._name_owners(profiles)
         # Two distinct real findings, decided across the whole trace rather
         # than per element in isolation:
         #
@@ -8584,6 +8891,7 @@ class _MaxConcurrency:
     def __init__(self):
         self.starts = array.array("d")
         self.ends = array.array("d")
+        self.runs: list[tuple[array.array, array.array]] = []  # UX-3782: settled shards' own, each column sorted
 
     def add(self, record):
         if record["open"]:
@@ -8591,9 +8899,16 @@ class _MaxConcurrency:
         self.starts.append(record["start_ts"])
         self.ends.append(record["end_ts"])
 
+    def settle(self) -> None:
+        """This shard's columns sorted, so `finish` merges them and copies none."""
+        if self.starts:
+            self.runs.append((array.array("d", sorted(self.starts)), array.array("d", sorted(self.ends))))
+            self.starts, self.ends = array.array("d"), array.array("d")
+
     def absorb(self, other: "_MaxConcurrency") -> None:
         self.starts.extend(other.starts)
         self.ends.extend(other.ends)
+        self.runs.extend(other.runs)
 
     def finish(self):
         """The same sweep, walked over two sorted arrays.
@@ -8606,22 +8921,17 @@ class _MaxConcurrency:
         first, which is what `sort(key=(ts, delta))` did with `-1`
         ordering before `+1`.
         """
-        if not self.starts:
-            return 0
-        starts = sorted(self.starts)
-        ends = sorted(self.ends)
+        self.settle()
+        ends = heapq.merge(*(ends for _starts, ends in self.runs))
         current = peak = 0
-        opened = closed = 0
-        total_starts, total_ends = len(starts), len(ends)
-        while opened < total_starts:
-            if closed < total_ends and ends[closed] <= starts[opened]:
+        closing = next(ends, math.inf)
+        for start in heapq.merge(*(starts for starts, _ends in self.runs)):
+            while closing <= start:
                 current -= 1
-                closed += 1
-            else:
-                current += 1
-                opened += 1
-                if current > peak:
-                    peak = current
+                closing = next(ends, math.inf)
+            current += 1
+            if current > peak:
+                peak = current
         return peak
 
 
@@ -9626,15 +9936,95 @@ def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dic
     return counts
 
 
-def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], set[str], set[str]]:
+_Paths = Union[str, set[str]]  # one path, or the several that end alike
+
+
+def _last_two(path: str) -> str:
+    """A path's last directory and name, which every alias of it with a directory of its own ends in."""
+    return path[path.rfind("/", 0, path.rfind("/")) + 1 :]
+
+
+def _backwards(path: str) -> str:
+    return path[::-1]
+
+
+class _Aliases:
+    """UX-3293: a dependency's files, asked which opened paths are one of them under an alias of a directory above it:
+    sixteen bytes a file, where every spelling of each was a string."""
+
+    __slots__ = ("ends", "files")
+
+    def __init__(self, files: set[str]):
+        self.files = sorted(files, key=_backwards)  # so the files one tail ends stand together
+        self.ends = array.array("q", sorted({hash(_last_two(path)) for path in files}))
+
+    def among(self, opened: dict[Optional[int], _Paths]) -> set[str]:
+        """The aliases among `_by_last_two`'s paths. Most have no file's last two components, which costs no path a look."""
+        if len(self.ends) < 8 * len(opened):
+            shared = [end for end in self.ends if end in opened]
+        else:
+            shared = [end for end in opened if end is not None and _holds(self.ends, end)]
+        found = {path for path in opened.get(None, ()) if self._has(path)}
+        for end in shared:
+            found |= self._aliased(opened[end])
+        return found
+
+    def _aliased(self, paths: _Paths) -> set[str]:
+        """The smaller side asks: the files that end as `paths` do spell their tails, or each path looks for its file."""
+        if isinstance(paths, str):
+            return {paths} if self._has(paths) else set()
+        if len(paths) > 8:
+            text = _last_two(next(iter(paths)))
+            start = self._at(f"{text[::-1]}/")
+            stop = self._at(f"{text[::-1]}0")  # "0" is what follows "/"
+            if 8 * (stop - start) < len(paths):
+                return {tail for file in self.files[start:stop] for tail in _tails_from(file, len(text))} & paths
+        return {path for path in paths if self._has(path)}
+
+    def _at(self, backwards: str) -> int:
+        return bisect.bisect_left(self.files, backwards, key=_backwards)
+
+    def _has(self, tail: str) -> bool:
+        at = self._at(tail[::-1])
+        return at < len(self.files) and self.files[at].endswith(tail)
+
+
+def _tails_from(path: str, length: int) -> Iterator[str]:
+    """`path`'s tails of more than `length` characters, each from a slash."""
+    at = len(path) - length - 1
+    while at >= 0:
+        yield path[at:]
+        at = path.rfind("/", 0, at)
+
+
+def _by_last_two(paths: Iterable[str]) -> dict[Optional[int], _Paths]:
+    """The paths that could be an alias, by the hash that `_Aliases` looks a file up by: nearly all alone, so with no
+    set of their own. A path whose hash is another text's stands under None."""
+    out: dict = {}
+    for path in paths:
+        if path[:1] == "/" and path.count("/") > 1:
+            text = _last_two(path)
+            held = out.setdefault(hash(text), path)
+            if held is path:
+                continue
+            if _last_two(held if isinstance(held, str) else next(iter(held))) != text:
+                out.setdefault(None, set()).add(path)
+            elif isinstance(held, str):
+                out[hash(text)] = {held, path}
+            else:
+                held.add(path)
+    return out
+
+
+def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], _Aliases, set[str]]:
     """The directories a dependency staged, which `list-contents` lists beside the files, and what it staged beside
-    its interface: its libraries' and programs' names, each such file as an alias of its directory spells it, and
+    its interface: its libraries' and programs' names, its files as an alias of a directory spells them, and
     the directories above them, both ways."""
     inside = {posixpath.dirname(path) for path in staged} & staged
     rest = {path for path in staged - inside if _interface_class(path) is None}
     programs = {posixpath.basename(path) for path in rest if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
     above = {parent for path in rest for parent in _parents(path)}
-    return inside, programs, {path for path in _tails(rest) if path.count("/") > 1}, above | _tails(above)
+    return inside, programs, _Aliases(rest), above | _tails(above)
 
 
 def _why_not_interface_only(observed: dict, implementation: tuple, strays: Callable[[], tuple]) -> Optional[str]:
@@ -9651,7 +10041,7 @@ def _why_not_interface_only(observed: dict, implementation: tuple, strays: Calla
     unknown, names = strays()
     if alias := programs & names:
         return f"a file named {min(alias)} was opened under a path no dependency staged"
-    if alias := aliases & unknown:
+    if alias := aliases.among(unknown):
         return f"{min(alias)} was opened, and this dependency staged a file whose path ends so"
     if observed.get("dirfd") and directories & observed["paths"]:
         return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"
@@ -9667,11 +10057,13 @@ def _what_was_read(touched: set[str], observed: dict, implementation: tuple, str
     return {**said, "interface_doubt": doubt} if doubt else said
 
 
-def _strays(opened, staged: list) -> tuple[set[str], set[str]]:
-    """The files opened that none of this consumer's own dependencies staged, by path and by name."""
+def _strays(opened, staged: list) -> tuple[dict[Optional[int], _Paths], set[str]]:
+    """The files opened that none of this consumer's own dependencies staged, by their last two components and by name."""
     known: set[str] = set().union(*staged)
-    unknown = {path for path in opened if path not in known}
-    return unknown, {posixpath.basename(path) for path in unknown}
+    return (
+        _by_last_two(path for path in opened if path not in known),
+        {posixpath.basename(path) for path in opened if path not in known},
+    )
 
 
 def _parents(path: str) -> Iterable[str]:
@@ -11809,13 +12201,17 @@ class Plane2Fold:
         *("blocked", "subtrees", "recc", "bazel"),
     )
 
-    def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
+    def partial(self, key_of: Optional[Callable[[int], int]] = None, aside: Optional[str] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
 
         The configure walk and the blocked-time chains finish here - a ppid chain never leaves its sandbox, so
         never its shard - and `key_of` turns each first-seen record index into the global order key, which
-        `merge` compares across shards. None keeps the indices: one shard, nothing to compare against."""
-        self.parallelism.resolve()
+        `merge` compares across shards. None keeps the indices: one shard, nothing to compare against.
+        `aside` (UX-3782): the scratch path a worker leaves the texts at that `merge` may not need."""
+        self.parallelism.resolve(aside and aside + ".texts")
+        self.concurrency.settle()
+        self.slot_memory.settle()
+        self.recc.settle()
         self.blocked = self.blocked.totals()
         self.configure = self.configure.totals()
         self.resolved = {}
@@ -11824,14 +12220,17 @@ class Plane2Fold:
             _rekey(self.first_element, key_of)
             for name in (*self._KEYED, "coverage"):
                 getattr(self, name).rekey(key_of)
+        if aside is not None:
+            self.redundancy.put_aside(aside + ".once")
         return self
 
     @classmethod
-    def merge(cls, partials: list["Plane2Fold"], cpu_windows: Optional[dict] = None) -> "Plane2Fold":
+    def merge(cls, partials: Iterable["Plane2Fold"], cpu_windows: Optional[dict] = None) -> "Plane2Fold":
         """UX-1439: the shards' partials as one fold over every record: integer sums, min and max, and each
         first-seen order by the least key any shard noted. `report` runs the cross-element finishes on it."""
-        fold, *others = partials
-        for other in others:
+        partials = iter(partials)
+        fold = next(partials)
+        while (other := next(partials, None)) is not None:
             fold.relabelled += other.relabelled
             fold.count += other.count
             fold.matched += other.matched
@@ -11851,6 +12250,7 @@ class Plane2Fold:
             for name in (*cls._KEYED, *cls._SUMMED):
                 getattr(fold, name).absorb(getattr(other, name))
             fold.sandboxes.merge(other.sandboxes)
+            del other
         fold.by_binary = _first_seen(fold.by_binary, fold.first_binary)
         fold.by_element = _first_seen(fold.by_element, fold.first_element)
         for name in cls._KEYED:
@@ -12093,7 +12493,8 @@ def load_and_summarize(
     if invocation_log_path and os.path.exists(invocation_log_path):
         sandboxes, unread_rows = read_sandbox_rows(invocation_log_path)
         sandboxes, windows = split_shared_pids(sandboxes)
-    pool = _Workers(raw_log_path, **_asked(windows)) if workers > 1 else None
+    asked = _asked(windows, jobserver_reads.asks if jobserver_reads is not None else None)
+    pool = _Workers(raw_log_path, **asked) if workers > 1 else None
     try:
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
         with progress.part("records"):
@@ -12109,7 +12510,7 @@ def load_and_summarize(
                     pool,
                     _correlates(invocation_log_path, plane1_log_path),
                     jobserver_reads is not None,
-                    **_asked(windows),
+                    **asked,
                 )
             )
             if jobserver_reads is not None:
@@ -12265,14 +12666,15 @@ def _summarize_records(
     cpu_windows = element_cpu_windows(samples, resolved)
     with progress.part("fold"):
         # UX-1439: each sandbox shard folds its own records, in a worker when it has one; the parent merges.
-        partials = records.fold(resolved)
+        fold = Plane2Fold.merge(records.fold(resolved), cpu_windows)
         del records
-        fold = Plane2Fold.merge(partials, cpu_windows)
-        del partials
         fold.recc.attach(rows, recc_cost.read_sidecar(invocation_log_path), resolved, reused, elements)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
+        element_coverage = fold.opens_coverage.finish()
+        observed = fold.observed_binaries()
+        del fold  # UX-3782: gone before the opens arrive
     if spine_policy:
         report["spine_policy"] = spine_policy
     report["junction_names"] = junction_names
@@ -12314,7 +12716,6 @@ def _summarize_records(
     # those in would report nine fully-traced elements as "may be built
     # entirely by statically-linked processes" - a wrong reason where
     # there had been no claim at all. Measured on `examples/06`.
-    element_coverage = fold.opens_coverage.finish()
     unmeasured = {
         element for element, entry in element_coverage.items() if element != "unknown" and not entry["opens_covered"]
     }
@@ -12366,7 +12767,7 @@ def _summarize_records(
             # the only thing a capture with the spine off can say about
             # a statically linked process.
             report["commands_not_observed"] = detect_named_but_unobserved(
-                project_dir, elements, fold.observed_binaries(), _all_reused(plane1_log_path, element_logs_dir)
+                project_dir, elements, observed, _all_reused(plane1_log_path, element_logs_dir)
             )
     elif opens_by_element:
         report["declared_vs_used"] = {
@@ -14448,7 +14849,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if needs_element_projects(invocation_log_path, args.project_dir)
                     else None
                 )
-                jobserver_reads = JobserverReads() if args.jobserver and jobserver_ledger_path else None
+                lost = {target for target, _error in lost_books} | ({raw_log_path} if trace_short else set())
+                read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
+                jobserver_reads = None
+                if args.jobserver:
+                    jobserver_reads = JobserverReads((jobserver_ledger_path, read_ledger) if read_ledger else None)
                 report = load_and_summarize(
                     raw_log_path,
                     project_dir=args.project_dir,
@@ -14469,7 +14874,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                         file=sys.stderr,
                     )
                 report["wrapped_command_exit_code"] = returncode
-                lost = {target for target, _error in lost_books} | ({raw_log_path} if trace_short else set())
                 if lost:  # UX-1827: no figure below may be read from one of these as if it had been empty
                     report["lost_records"] = sorted(os.path.basename(target) for target in lost)
                 # UX-1082: `{"sha256": ..., "elements": N}` from the build's
@@ -14482,7 +14886,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # itself, since it never reaches the tracer or `bga`.
                 pid_to_element = tool_pids = element_ends = None
                 held = {}
-                if jobserver_reads is not None:
+                if jobserver_reads is not None and jobserver_ledger_path:
                     # UX-847/UX-892: the raw ledger's own pid map and each
                     # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
                     with progress.part("jobserver readers"):
@@ -14528,9 +14932,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 report["jobserver_seed_bound"] = jobserver_seed_bound
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
-                read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
                 with progress.part("pool escapes") if read_ledger else contextlib.nullcontext():
-                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
+                    read = jobserver_reads.escapes if jobserver_reads is not None else None
+                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path, read)
                 if not _report_kept(args.output, report, model):
                     last_short_build_exit, short_book = returncode, True
                 # UX-296: and the two capacity scalars the store's aggregate

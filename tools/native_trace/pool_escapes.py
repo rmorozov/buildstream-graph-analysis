@@ -519,8 +519,9 @@ class _Stats:
 
 #: Released parents a sandbox keeps as ghosts (a late child's or END's), oldest dropped first: 4,096 x ~6 blocks.
 GHOSTS = 4096
-#: Lines a sandbox with every process ENDed may go unwritten before it is read to its end and dropped; one with a
-#: process that never ENDs (dash), `STALE_LINES`. A line of it after that starts it afresh.
+#: The hook's START and END lines a sandbox with every process ENDed may go unwritten before it is read to its end;
+#: one with a process that never ENDs (dash), `STALE_LINES`. A line of it after that starts it afresh: a rule on the
+#: whole log's lines, so a shard that reads one sandbox in four decides alike (UX-3781).
 IDLE_LINES, STALE_LINES = 1024, 65536
 
 
@@ -567,22 +568,38 @@ class Fold:
         self.bindings = bindings or {}
         self.slack = slack
         self.ceiling, self.gate = ceiling, gate  # UX-1859: the injected ceiling N, the gate's state, once per capture
-        self._residue: list = []
+        self._residue: list = []  # `(line, what it held)`, the first `RESIDUE`
         self._bare_n = 0
         self._sandboxes: dict = {}
         self._done: list = []  # the rows of sandboxes read to their end and dropped
         self._lines = 0
         self.authed = 0
 
-    def start(self, sandbox, head, inv=None):
+    def _box(self, sandbox, line):
+        """The sandbox's state, read to its end first when it has gone unwritten too long by the log's own lines."""
+        self._lines = self._lines + 1 if line is None else line
+        box = self._sandboxes.get(sandbox)
+        if box is not None and self.slack is not None and self._stale(box):
+            self._drop(sandbox)
+            return None
+        return box
+
+    def _stale(self, box) -> bool:
+        return self._lines - box.touched >= (STALE_LINES if box.open else IDLE_LINES)
+
+    def _drop(self, sandbox) -> None:
+        box = self._sandboxes.pop(sandbox)
+        self._done += [(box.touched, *found) for found in _emitted(box)]
+
+    def start(self, sandbox, head, inv=None, line=None):
         """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing[, start]])`; `jsauth` None when the START carried
         none, `framing` the START's `argv=` (UX-1554), None for a capture before it; `start` its `start=` (UX-1864).
-        `inv` the START's `inv=`: only with one does a ledger row bind (UX-1856)."""
+        `inv` the START's `inv=`: only with one does a ledger row bind (UX-1856). `line` how many the hook had written with it."""
         element, pid, ppid, ts, cmd, jsauth, *rest = head
         framing = rest[0] if rest else None
         word, ident = split_auth(jsauth) if jsauth else (None, None)
         self.authed += word is not None
-        box = self._sandboxes.get(sandbox)
+        box = self._box(sandbox, line)
         if box is None:
             box = self._sandboxes[sandbox] = _Sandbox(self.bindings.get(inv) if inv else None, self.ceiling)
             box.element, box.first = element, pid
@@ -620,11 +637,12 @@ class Fold:
         ):
             self._bare_n += 1  # every image's START: a reused pid is another make
             if len(self._residue) < RESIDUE:
-                self._residue.append({"element": element, "pid": pid, "cmd": " ".join(proc["argv"])[:120]})
+                found = {"element": element, "pid": pid, "cmd": " ".join(proc["argv"])[:120]}
+                self._residue.append((self._lines, found))
         self._advance(sandbox, box, ts)
 
-    def end(self, sandbox, pid, ts, cpu_us):
-        box = self._sandboxes.get(sandbox)
+    def end(self, sandbox, pid, ts, cpu_us, line=None):
+        box = self._box(sandbox, line)
         if box is None:
             return
         proc = box.current.get(pid)
@@ -647,34 +665,44 @@ class Fold:
             return
         if box.heap and box.heap[0][0] < box.newest - self.slack:
             _sweep(box, box.newest - self.slack)
-        self._lines += 1
         box.touched = self._lines
         boxes = self._sandboxes
         boxes[sandbox] = boxes.pop(sandbox)  # the least recently written first
         for _ in range(2):
             name, old = next(iter(boxes.items()))
-            idle = self._lines - old.touched
-            if idle < IDLE_LINES:
-                return
-            del boxes[name]
-            if old.open and idle < STALE_LINES:
-                boxes[name] = old  # a process of it may still END: look again later
+            if self._stale(old):
+                self._drop(name)
+            elif self._lines - old.touched >= IDLE_LINES:
+                boxes[name] = boxes.pop(name)  # a process of it may still END: look again later
             else:
-                self._done += _emitted(old)
+                return
 
     def notes(self) -> dict:
         """What the capture records beside its rows: the ceiling, the gate's state, the bare `-j` assignments read."""
         return {
             "ceiling": self.ceiling,
             "gate": self.gate,
-            "bare_j_assigned": list(self._residue),
+            "bare_j_assigned": [found for _line, found in self._residue],
             "bare_j_count": self._bare_n,
         }
 
+    def settle(self) -> None:
+        """Every sandbox read to its end: what is left is rows and counts, which `absorb` adds up."""
+        for sandbox in list(self._sandboxes):
+            self._drop(sandbox)
+        self.bindings = {}
+
+    def absorb(self, other: "Fold") -> None:
+        """UX-3781: another shard's settled fold; no sandbox is in two."""
+        self._done += other._done
+        self._residue = sorted(self._residue + other._residue, key=lambda held: held[0])[:RESIDUE]
+        self._bare_n += other._bare_n
+        self.authed += other.authed
+
     def escapes(self) -> dict:
+        self.settle()
         out: dict = {}
-        rows = [row for box in self._sandboxes.values() for row in _emitted(box)]
-        for element, row in [*self._done, *rows]:
+        for _line, element, row in sorted(self._done, key=lambda found: found[0]):
             out.setdefault(element, []).append(row)
         for rows in out.values():
             rows.sort(key=lambda row: row["pid"])

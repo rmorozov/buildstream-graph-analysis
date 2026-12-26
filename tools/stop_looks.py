@@ -12,6 +12,9 @@ from . import process_tree, stdio_sink
 
 EXEC_S = 0.1  # a step that lost the signal runs its program well within it: 1 ms on an idle host
 SEND_S = 0.0001  # a signal that took longer may have ended a step, whose script has begun its cleanup
+LOOKS = (
+    20  # the kernel's exec changes the program, the flag and the handlers one after another: one look can fall between
+)
 QUIET_S = 20  # looks a second apart; `bst` itself waits 15 s for a sandbox, then for its daemon, and one of them ends
 QUIET_TICKS = 5
 _FORKED = 0x40  # PF_FORKNOEXEC
@@ -72,13 +75,19 @@ class Starting:
     def _add(self, pids, sent: int = 0) -> None:
         """Those of `pids` before their program; after the signal `sent`, those too that began it since and never heard."""
         for pid in pids:
-            row = _stat(pid)
-            if row and row.group == self.group:
+            for _ in range(LOOKS if sent else 1):
+                row = _stat(pid)
+                if row is None or row.group != self.group:
+                    break
                 if row.flags & _FORKED:
                     if _shell(pid) == "dash":
                         self.members.add((pid, row.start))
-                elif sent and _shell(row.ppid) == "dash" and _never_heard(pid, sent):
+                        break
+                elif not sent or _shell(row.ppid) != "dash":
+                    break
+                elif _never_heard(pid, sent):
                     self.began.add((pid, row.start))
+                    break
 
     def _last_pid(self) -> int:
         return int(os.pread(self.pids, 99, 0).split()[-1])

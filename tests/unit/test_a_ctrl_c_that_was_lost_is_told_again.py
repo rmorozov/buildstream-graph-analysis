@@ -110,6 +110,8 @@ def test_one_forked_during_the_stop_is_told_unless_it_may_have_heard(tmp_path, m
 CATCHES = "import os, signal, sys, time; signal.signal(2, print); open(sys.argv[1], 'w'); time.sleep(60)"
 BEGAN = {
     "never heard": ("dash", ": > $1.ran; exec sleep 60", 1),
+    "its flag is behind": ("dash", ": > $1.ran; exec sleep 60", 1),
+    "its handlers are behind": ("dash", ": > $1.ran; exec sleep 60", 1),
     "it left the group": ("dash", ": > $1.ran; exec sleep 60", 0),
     "may have heard": ("dash", f'exec {sys.executable} -c "{CATCHES}" $1.ran', 0),
     "bash loses none": ("bash", ": > $1.ran; exec sleep 60", 0),
@@ -123,7 +125,17 @@ def test_one_whose_program_began_before_the_look_is_told_if_it_never_heard(tmp_p
     body = f"trap : INT; while [ ! -e $1 ]; do :; done; ( trap '{runs}' INT; : > $1.up; while :; do :; done ); :"
     body = body.replace(f"'{runs}'", shlex.quote(runs))
     script = subprocess.Popen([shell, "-c", body, shell, str(tmp_path / "go")], start_new_session=True)
-    killpg = os.killpg
+    killpg, looks = os.killpg, []
+
+    def behind(name, late):
+        """`name`'s first look at the step falls inside the kernel's exec."""
+        real = getattr(stop_looks, name)
+
+        def look(pid, *sig):
+            looks.append(pid)
+            return late(real(pid, *sig)) if looks.count(pid) == 1 else real(pid, *sig)
+
+        monkeypatch.setattr(stop_looks, name, look)
 
     def slow(*to):
         (tmp_path / "go").touch()
@@ -131,6 +143,10 @@ def test_one_whose_program_began_before_the_look_is_told_if_it_never_heard(tmp_p
         killpg(*to)
         until((tmp_path / "go.ran").exists)
         until(lambda: any(process_tree.words(pid)[1:2] in ([b"60"], [b"-c"]) for pid in _below(script)))
+        if step == "its flag is behind":
+            behind("_stat", lambda row: row and row._replace(flags=row.flags | stop_looks._FORKED))
+        elif step == "its handlers are behind":
+            behind("_never_heard", lambda _never: False)
 
     try:
         starting = stop_looks.Starting(script.pid)

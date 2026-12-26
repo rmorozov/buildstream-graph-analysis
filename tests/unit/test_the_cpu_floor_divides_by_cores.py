@@ -41,7 +41,8 @@ GOLDEN_NOTE = (
     "declared CPU budget — native build-system parallelism (--max-jobs) is a "
     "separate, currently unmodeled axis. Capacity checks "
     "(over/under-subscription, memory) did not run for this run — missing: "
-    "the --max-jobs value, a core count (the host or a CPU budget). They "
+    "the --max-jobs value (the 2 that the run context holds is the builder count), "
+    "the host's core count or a CPU budget (the build was given 2 of the host's CPUs, and how many it has is not recorded). They "
     "are inert here, not passing; a wrapped log records --max-jobs on its own "
     "first line, or declare the missing value explicitly at extraction time."
 )

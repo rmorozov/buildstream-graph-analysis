@@ -2369,7 +2369,7 @@ def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_repo
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357).
 
-    Exits 2 where an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
+    Exits 2 where nothing is asked, or an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
     `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
     from bga.edge_whatif import answer, native_report_beside, render, unresolved
@@ -3888,7 +3888,7 @@ def _add_whatif_subcommand(subparsers) -> None:
         description='Project the build for chosen fixes: one longest-path recompute with each --element zeroed, '
         'never a sum of their savings; or a replay without each --drop-edge, pruning what only it pulled in. '
         'Over this run\'s measured durations - an upper bound, not a forecast. A question: exits 0, or 2 '
-        'when an element or an edge asked about is not in the run.',
+        'when nothing is asked, or an element or an edge asked about is not in the run.',
     )
     whatif_parser.add_argument(
         'run', nargs='?', default='@last', metavar='RUN', help='The run to project over; `@last` by default.'

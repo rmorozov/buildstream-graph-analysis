@@ -94,7 +94,7 @@ def elsewhere(tmp_path, monkeypatch):
 @pytest.mark.parametrize("argv", READERS, ids=" ".join)
 def test_the_command_reads_every_form(captures, elsewhere, form, argv):
     code, said = _run([captures[form].get(word, word) for word in argv])
-    assert code == 0, said
+    assert code == (2 if argv == ["whatif", "P"] else 0), said
     assert " Run it in " not in said
     # An unpacked copy is gone when the command ends, so nothing printed or written may name it.
     page = elsewhere / "page.html"

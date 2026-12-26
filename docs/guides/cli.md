@@ -2638,7 +2638,7 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   declined before anything is written; and `bga blast` or `bga whatif` asked
   about a name that is not there (`UX-2193`). `whatif` returns it when any one
   of several names, or an edge asked about, is not in the run, and still
-  prints what it can answer; any other
+  prints what it can answer, and when it is given no name at all; any other
   refusal, such as an element with no measured duration, exits `0`.
 - `3`: Analysis failure (e.g., graph cycles detected).
 - `4`: **not "slower" alone.** `bga compare` returns it for any of three things, and a CI job that triages it as a duration regression will mis-read two of them:

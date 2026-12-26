@@ -342,7 +342,8 @@ is static):
          which the LD_PRELOAD hook structurally cannot see
            all.bst / runtime.bst / work-a.bst / …
          -> capture with `--trace-spine=auto` - it pays the ptrace cost only for
-            the elements the census says the hook is blind for
+            the elements the census says the hook is blind for and for a
+            sandbox that runs bazel
 
   Everything a capture needs is here. 2 warning(s) worth reading first.
 ```
@@ -1042,7 +1043,7 @@ does not read a typo as an answer (`UX-2193`):
 ```text
 $ bga whatif tests/fixtures/macro_micro/run --element nope.bst
 What if these were fixed: nope.bst
-  Refused: Not in this run's graph: nope.bst. A subset quietly missing a member projects a different question from the one asked.
+  Refused: Not in this run's graph: nope.bst. A subset quietly missing a member projects a different question from the one asked. Nearest to nope.bst: core.bst.
 ```
 
 (Against the committed fixture rather than `@last`, so this block is a

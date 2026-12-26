@@ -241,7 +241,7 @@ export function renderBandUnavailable(reason) {
 // chart that answers "is this project drifting" said nothing about
 // which way under `filter: grayscale`, a monochrome print, or the
 // muted palettes some themes produce. The precedent was already in
-// this function: an incomplete snapshot is a *square*, because that
+// this function: an incomplete snapshot is a *cross*, because that
 // difference survives anything.
 //
 // Shape, not colour, and named in a `data-marker` attribute so the
@@ -283,9 +283,15 @@ function markerPoint(marker, cx, cy, r, attrs) {
     ? [[cx, cy - r * 1.25], [cx + r * 1.2, cy + r], [cx - r * 1.2, cy + r]]
     : marker === "triangle-down"
       ? [[cx, cy + r * 1.25], [cx + r * 1.2, cy - r], [cx - r * 1.2, cy - r]]
-      : [[cx, cy - r * 1.4], [cx + r * 1.4, cy], [cx, cy + r * 1.4],
-         [cx - r * 1.4, cy]];
+      : marker.startsWith("square")
+        ? [[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]]
+        : marker === "cross"  // no verdict's shape: `square` is one (`UX-3776`)
+          ? [[-1, -.5], [-.5, -1], [0, -.5], [.5, -1], [1, -.5], [.5, 0], [1, .5], [.5, 1], [0, .5], [-.5, 1], [-1, .5], [-.5, 0]]
+            .map(([dx, dy]) => [cx + dx * r * 1.2, cy + dy * r * 1.2])
+          : [[cx, cy - r * 1.4], [cx + r * 1.4, cy], [cx, cy + r * 1.4],
+             [cx - r * 1.4, cy]];
   return svg("polygon", {
+    ...(marker === "square-open" ? { "stroke-width": 0.7, "fill-opacity": 0.25 } : {}),
     points: points.map(([px, py]) => `${px.toFixed(2)},${py.toFixed(2)}`)
       .join(" "),
     ...shaped,
@@ -364,10 +370,8 @@ export function renderTrend(store, schema = undefined,
     // answer the rest of the tool already gives for one pair.
     const verdict = row.verdict_kind ?? "";
     const point = reason
-      ? svg("rect", {
-          x: x(index) - dot, y: y(row.total_duration_us ?? 0) - dot,
-          width: dot * 2, height: dot * 2,
-          class: "trend-point incomplete", "data-marker": "square",
+      ? markerPoint("cross", x(index), y(row.total_duration_us ?? 0), dot, {
+          class: "trend-point incomplete",
           "data-stamp": row.stamp, "data-incomplete": reason })
       : markerPoint(verdictMarker(verdict, markers), x(index),
                     y(row.total_duration_us ?? 0), dot, {
@@ -404,7 +408,7 @@ export function renderTrend(store, schema = undefined,
     : `The store (${rows.length} snapshots)`;
   // UX-209: the shape, then one line. The reasons stay behind a fold
   // rather than leaving the page - a reader who wants to know why a
-  // square is a square is one click away, and a reader who does not is
+  // cross is a cross is one click away, and a reader who does not is
   // no longer scrolling past it.
   const caption = document.createElement("p");
   caption.className = "muted";
@@ -509,9 +513,9 @@ export function renderTrend(store, schema = undefined,
   if (incomplete.length) {
     const why = document.createElement("details");
     why.className = "muted";
-    why.setAttribute("data-fold", "trend-squares");
+    why.setAttribute("data-fold", "trend-crosses");
     const summary = document.createElement("summary");
-    summary.textContent = "What the squares are";
+    summary.textContent = "What the crosses are";
     const body = document.createElement("p");
     body.textContent =
       "Snapshots that are not measurements ("

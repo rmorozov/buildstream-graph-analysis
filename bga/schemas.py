@@ -2634,11 +2634,11 @@ _INTERVAL_COLUMNS = [
     # row for the Perfetto bounds and is not a column.
     {"key": "start_offset_us", "title": "From (after the run's start)", "quantity": "duration_us"},
     {"key": "duration_us", "title": "For", "quantity": "duration_us"},
-    {"key": "busy_cores", "title": "Cores busy", "quantity": "ratio", "sortable": True},
+    {"key": "busy_cores", "title": "Cores busy", "quantity": "count", "sortable": True},
     {"key": "capacity_cores", "title": "Of", "quantity": "count"},
     {"key": "busy_share", "title": "Share", "quantity": "share"},
-    {"key": "lost_core_seconds", "title": "Lost core-seconds", "quantity": "ratio", "sortable": True},
-    {"key": "load1", "title": "Load", "quantity": "ratio"},
+    {"key": "lost_core_seconds", "title": "Lost core-seconds", "quantity": "count", "sortable": True},
+    {"key": "load1", "title": "Load", "quantity": "count"},
     # `UX-860`: additive - `overcommitted`'s own test reads this,
     # `_row` only started publishing it.
     {"key": "swapped_out", "title": "Pages swapped out", "quantity": "count", "sortable": True},

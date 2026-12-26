@@ -42,7 +42,7 @@ def test_a_name_it_holds_exits_0(capsys):
         (["--drop-edge", "app.bst", "lib-a.bst"], 2),
         (["--drop-edge", "lib-a.bst", "app.bst"], 0),
         (["--element", "toolchain.bst"], 0),
-        ([], 0),
+        ([], 2),
     ],
     ids=[
         "one of two",

@@ -357,7 +357,7 @@ can look one up.
 | `element_exists` | Whether an element-named target is in the graph at all — so "rebuilds nothing" can be told from "is not there". |
 | `miss` | One sentence saying why nothing matched, where `direct_count` is 0: the target was not found, the run holds no includes to read, or `project.conf` can re-key every element (`UX-2845`). `null` where something matched. |
 | `read_under` | One sentence naming the project options an include's readers were found under, and whether each is the build's own, a default or this machine's, and what could not be read, so that a reader can be missing (`UX-2845`). `null` where there is neither, or the project's files were not asked. |
-| `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`); empty otherwise. Permitted rather than required, and written on every answer (`UX-629`). |
+| `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`), or else the three names nearest to it (`UX-3776`); empty where the target is found or nothing is near. Permitted rather than required, and written on every answer (`UX-629`). |
 | `namesakes` | When the target is a top-level element: the junction-qualified elements that ship the same name (`UX-2188`); empty otherwise. `whatif/v1` carries the same as an object, each selected top-level element to its namesakes. Permitted rather than required. |
 
 `correlate/v2`:
@@ -697,9 +697,9 @@ forecast. Where slots set the wall, the path is no bound: the
 same selection is replayed at the run's own builders beside it
 (`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an
-empty one is **refused by name** rather than projected. The first exits
-`2`, so a script does not read a typo as an answer (`UX-2193`); the other
-two exit 0.
+empty one is **refused by name** rather than projected. The first and the last
+exit `2`, so a script does not read a typo as an answer (`UX-2193`); one with
+no measured duration exits 0. An unknown name comes with the names nearest to it.
 
 The page has the same thing with checkboxes. A prefix of the published
 plan is read straight from `optimization_horizon` unless builder

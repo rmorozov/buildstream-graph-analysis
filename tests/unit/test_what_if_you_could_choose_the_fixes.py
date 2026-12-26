@@ -81,8 +81,9 @@ class TestTheProjectionIsThePipelines:
         argv = ["whatif", GOLDEN, "--format", "json"]
         for uid in elements:
             argv += ["--element", uid]
-        document = json.loads(_bga(argv).stdout)
-        assert document["projected"] is None
+        done = _bga(argv)
+        document = json.loads(done.stdout)
+        assert done.returncode == 2 and document["projected"] is None
         assert [r["check"] for r in document["refusals"]] == [check]
 
     def test_an_unknown_name_fails_and_still_prints_its_refusal(self):

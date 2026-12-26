@@ -797,7 +797,8 @@ def check_staged_sources(project_dir: str) -> list[dict]:
                 f"{plural(len(at_risk), 'element')} stage a statically-linked executable, "
                 f"which the LD_PRELOAD hook structurally cannot see",
                 remedy="capture with `--trace-spine=auto` - it pays the ptrace cost "
-                "only for the elements the census says the hook is blind for",
+                "only for the elements the census says the hook is blind for "
+                "and for a sandbox that runs bazel",
                 detail=at_risk[:6],
             )
         )

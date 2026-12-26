@@ -51,7 +51,7 @@ def _bst_on_path(tmp_path, monkeypatch):
 
 def test_an_empty_whatif_prints_two_that_answer(capsys):
     run = str(FIXTURE / "run")
-    assert main(["whatif", run]) == 0
+    assert main(["whatif", run]) == 2
     commands = _printed(capsys.readouterr().out)
     assert [("--element" in argv, "--drop-edge" in argv) for argv in commands] == [(True, False), (False, True)]
     for argv in commands:

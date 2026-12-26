@@ -336,7 +336,7 @@ export const READER_LABELS = {
   HIGH_SLOT_OCCUPANCY: "Builder slots full",
   CONCURRENT_TASKS_EXCEED_CPUS: "More tasks at once than cores",
   idle_no_tasks: "Idle, no task ready",
-  idle_underparallel: "Idle, too little parallel work",
+  idle_underparallel: "Idle, work ready",
   wasted_retry: "Wasted on retries",
   wasted_rebuild: "Wasted on rebuilds",
   "governing core count (host_cpu_count/cpu_budget)": "Governing core count",

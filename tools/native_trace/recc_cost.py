@@ -232,6 +232,10 @@ class ReccCost:
         self.reused: dict = {}
         self.window_of: dict = {}  # id(row) -> its sandbox's key
         self.elements: set = set()
+        self.settled: dict = {}  # UX-3782: `{element: counts}`, `due`, each sandbox's element: a shard's own answer
+        self.due: dict = {}
+        self.owners: dict = {}
+        self.seen: set = set()
 
     def add(self, record: dict, binary: str = "") -> None:
         element = record.get("element")
@@ -268,6 +272,21 @@ class ReccCost:
         self.procs.extend(other.procs)
         self.reccs.update(other.reccs)
         self.odd.extend(other.odd)
+        self.owners.update(other.owners)
+        self.seen |= other.seen
+        for element, counts in other.settled.items():
+            into = self.settled.setdefault(element, _blank())
+            for key, value in counts.items():
+                into[key] += value
+        for element, due in other.due.items():
+            self.due.setdefault(element, {}).update(due)  # a sandbox is one shard's
+
+    def settle(self) -> None:
+        """UX-3782: this shard's reccs classed now and its processes dropped: a recc's tree never leaves its sandbox."""
+        self.settled = self.stats()
+        self.owners = {str(proc[0]): proc[5] for proc in self.procs}
+        self.seen = {proc[5] for proc in self.procs}
+        self.procs, self.reccs = [], {}
 
     def attach(
         self, sandboxes: list, files: list, resolved: Optional[dict] = None, reused: Optional[dict] = None, elements=()
@@ -341,6 +360,8 @@ class ReccCost:
 
     def stats(self) -> dict:
         """`{element: counts}`, the integers `finish` publishes and `invariant_holds` checks."""
+        if self.settled:
+            return self.settled
         self._settle()
         self.due: dict = {}  # UX-1988: `{element: {sandbox: blocks its reccs wrote}}`
         parent = self._links()
@@ -411,7 +432,8 @@ class ReccCost:
         out = {}
         ran = {element for element, entry in stats.items() if entry["invocations"]}
         for element in sorted(ran | set(metrics)):  # absent, not zero, where recc did not run
-            due = {box: n for box, n in self.due.get(element, {}).items() if wrote.get(box, 0) is not None}
+            owed = {(box, 0) if box in self.reused else box: n for box, n in self.due.get(element, {}).items()}
+            due = {box: n for box, n in owed.items() if wrote.get(box, 0) is not None}
             short = any(wrote.get(box, 0) < n for box, n in due.items())
             entry = stats.get(element) or _blank()
             out[element] = _block(entry, metrics.get(element), modes.get(element, []), short)
@@ -432,9 +454,10 @@ class ReccCost:
         """`row -> element`: `resolved`, else the fold's own records. Where rows of several elements share a shim pid, each
         answers by its own window: the element its commands or project name, else its `dir_tag`, which its records carry too, when that is
         an element of the run, else none (UX-1973)."""
-        owners = {str(proc[0]): proc[5] for proc in self.procs if not isinstance(proc[0], tuple)}
+        owners = {box: element for box, element in self.owners.items() if box not in self.reused}
+        owners.update((str(proc[0]), proc[5]) for proc in self.procs if not isinstance(proc[0], tuple))
         ids = collections.Counter(str(row.get("invocation_id")) for row in self.sandboxes)
-        known = self.elements or {proc[5] for proc in self.procs}
+        known = self.elements or self.seen | {proc[5] for proc in self.procs}
 
         def owner(row: dict) -> Optional[str]:
             key, sandbox = str(row.get("invocation_id")), self._sandbox_of(row)

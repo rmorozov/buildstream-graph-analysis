@@ -104,3 +104,9 @@ The sentence behind a verdict that was read against the machine's ratio still na
 ### Codex on PR 560
 
 One finding, on `017294e491`: the 600 pairs had no command. Fixed: the script is committed, was run again from there, and its output stands above.
+
+### CI on `acc9903ca`
+
+Two older tests red, and the push gate had left both files to CI. `test_a_rekeyed_element_too_short_to_time_still_counts[all-slower]` asserted the defect: a `bga blast`
+step with every element x1.05 and 0.00 s beyond the ratio. It now asserts that there is none, and that the other case still names `e11.bst`.
+`test_the_changed_list_leads_with_the_longest` looked for `appeared` on elements that both graphs hold; it reads the new wording, its order unchanged.

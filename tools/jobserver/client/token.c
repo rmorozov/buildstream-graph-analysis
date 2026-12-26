@@ -872,10 +872,12 @@ static void relay_take(struct relay *r)
         return;
     g_want = 1;
     g_wait_ns = mono_ns() - r->want_since;
+    long most = g_most; /* the row counts its own token, unless it is refused */
     g_most = r->held + 1 > g_most ? r->held + 1 : g_most;
     r->refused = ledger_row("acquire", 1) != 0;
     if (r->refused) { /* the token went home: the demand is still unmet, its wait runs on */
         int why = errno;
+        g_most = most;
         if (give_back(r->vault, &c, 1) != 0)
             say("bga: %s: 1 token could not be written back\n", g_tool);
         say_refused(why, r->vault, r->held + 1);

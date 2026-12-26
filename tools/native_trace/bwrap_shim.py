@@ -499,8 +499,16 @@ def _pool_env(caps: dict) -> list[str]:
     if "pool_id" not in caps:
         return []
     if caps["pool_id"]:
+        # an outer capture's ledger path is no inner relay's
         named = caps.get("pool_path") and ["--setenv", "BGA_POOL", f"{caps['pool_id']}:{caps['pool_path']}"]
-        return ["--setenv", "BST_TRACE_JOBSERVER_POOL", caps["pool_id"], *(named or ["--unsetenv", "BGA_POOL"])]
+        return [
+            "--setenv",
+            "BST_TRACE_JOBSERVER_POOL",
+            caps["pool_id"],
+            "--unsetenv",
+            "BGA_ATTACHED",
+            *(named or ["--unsetenv", "BGA_POOL"]),
+        ]
     sys.stderr.write("bga: the injected auth names no FIFO or pipe: BST_TRACE_JOBSERVER_POOL unset\n")
     return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL", "--unsetenv", "BGA_POOL"]
 

@@ -542,7 +542,7 @@ static void stamp(void)
     errno = saved;
 }
 
-static char **g_envp; /* environ as make starts: argv lies below it */
+static char **g_argv, **g_envp; /* argv where libc hands it over; environ as make starts: argv lies below it */
 static void jsgate_body(int argc);
 static int is_vault(int fd);
 
@@ -581,6 +581,7 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
     int made = name && (!strcmp(name, "make") || !strcmp(name, "gmake"));
     if (argc < 0 || (uintptr_t)envp != (uintptr_t)argv + ((size_t)argc + 1) * sizeof *argv)
         argc = -1, argv = NULL; /* musl passes a constructor nothing */
+    g_argv = argv;
     if (made && var) { /* a `#!` pin's shell passes it on to its make */
         snprintf(mine, sizeof mine, "%s", var);
         unsetenv("BGA_JSGATE_PROBE");
@@ -594,12 +595,14 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
  * command-line MAKEFLAGS hides the auth from every make below. Its inode decides, never the path alone. */
 static int injected(void)
 {
-    const char *path = getenv("BGA_POOL"); /* dev:ino:path */
+    const char *named = getenv("BGA_POOL"), *path = named ? strchr(named, ':') : NULL; /* dev:ino:path */
+    char id[64] = "";
     struct stat st;
-    long long dev = path ? number(&path, ':') : -1, ino = dev >= 0 ? number(&path, ':') : -1;
-    int fd = ino >= 0 ? (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_NONBLOCK | O_CLOEXEC) : -1;
-    if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) || (long long)st.st_dev != dev ||
-                    (long long)st.st_ino != ino)) {
+    path = path ? strchr(path + 1, ':') : NULL;
+    int fd = path ? (int)syscall(SYS_openat, AT_FDCWD, path + 1, O_RDWR | O_NONBLOCK | O_CLOEXEC) : -1;
+    if (fd >= 0 && fstat(fd, &st) == 0 && S_ISFIFO(st.st_mode))
+        snprintf(id, sizeof id, "%llu:%llu:", (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
+    if (fd >= 0 && (!*id || strncmp(named, id, strlen(id)))) {
         r_close(fd);
         fd = -1;
     }
@@ -609,18 +612,21 @@ static int injected(void)
     return high(fd);
 }
 
-/* An assignment to MAKEFLAGS or GNUMAKEFLAGS, or to a name that make expands first. */
-static int sets_flags(const char *word)
+/* An assignment to MAKEFLAGS or GNUMAKEFLAGS, or to a name that make expands first. Make takes blanks around the name;
+ * inside a flags value (`in`) a word ends at the first one with no backslash. */
+static int sets_flags(const char *word, int in)
 {
     const char *end = word, *stop;
-    while (*end && *end != '=' && *end != ' ' && *end != '\t' && *end != '\n')
+    while (*end && *end != '=' && !(in && strchr(" \t\n", *end) && (end == word || end[-1] != '\\')))
         end++;
     if (*end != '=')
         return 0;
     if (memchr(word, '$', (size_t)(end - word)))
         return 1;
-    for (stop = end; stop > word && strchr("+:?!", stop[-1]);)
+    for (stop = end; stop > word && strchr("+:?! \t\n\\", stop[-1]);)
         stop--;
+    while (*word == ' ' || *word == '\t' || *word == '\n' || *word == '\\')
+        word++;
     word += !strncmp(word, "GNU", 3) ? 3 : 0;
     return stop - word == 9 && !memcmp(word, "MAKEFLAGS", 9);
 }
@@ -636,7 +642,7 @@ static void cut_auth(char *s, int pad)
         if (gap && !tail && p[0] == '-' && p[1] == '-' && (p[2] == ' ' || !p[2]))
             tail = 1, mine = 0;
         else if (gap && tail && (p - s < 2 || p[-2] != '\\'))
-            mine = sets_flags(p);
+            mine = sets_flags(p, 1);
         if (mine && (gap || was == '=') && (!strncmp(p, "--jobserver-auth=", 17) || !strncmp(p, "--jobserver-fds=", 16)))
             for (; *p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\\'; p++)
                 if (pad)
@@ -651,6 +657,8 @@ static void cut_auth(char *s, int pad)
 /* argv as make will read it, below the start's environ (musl hands a constructor none); NULL when it is not there. */
 static char **args(void)
 {
+    if (g_argv)
+        return g_argv;
     uintptr_t *at = (uintptr_t *)g_envp - 2, n = 0; /* argc, argv, NULL, envp */
     if (!g_envp || at[1])
         return NULL;
@@ -665,10 +673,10 @@ static int assigns(void)
     const char *in[] = {getenv("MAKEFLAGS"), getenv("GNUMAKEFLAGS")};
     for (int i = 0; i < 2; i++)
         for (const char *p = in[i]; p && *p; p++)
-            if ((p == in[i] || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && *p != '-' && sets_flags(p))
+            if ((p == in[i] || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && *p != '-' && sets_flags(p, 1))
                 return 1;
     for (char **a = args(); a && *a; a++)
-        if (sets_flags(*a))
+        if (sets_flags(*a, 0))
             return 1;
     return 0;
 }
@@ -683,7 +691,7 @@ static void hide(void)
     if (gnu)
         cut_auth(gnu, 0);
     for (char **a = args(); a && *a; a++)
-        if (sets_flags(*a))
+        if (sets_flags(*a, 0))
             cut_auth(*a, 1);
 }
 

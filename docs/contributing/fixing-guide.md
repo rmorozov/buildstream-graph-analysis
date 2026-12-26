@@ -756,6 +756,7 @@ docs/design/graph-narrowing.md  what a key covers against what an output depends
 docs/design/early-cutoff.md  what stops a rebuild whose inputs came out identical: routes tried, order, cost
 docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
+docs/backlog/parked.md             ideas judged and not filed, each with when to look again
 docs/backlog/scenarios/closed/     every closed row, verbatim: chunks, then a file each; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only
 CLAUDE.md                  the day-one page, loaded every session; this guide is the rule

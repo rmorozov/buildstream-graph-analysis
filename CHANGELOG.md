@@ -88,6 +88,14 @@ saving in core-hours, time x the CPUs declared for the build or else its host's,
 the whole build too (`UX-3735`; `run_instance.priced_cpus` in `analyze/v7`, an addition). The terminal's *In Your Units* block is now *Compute Cost*, `bga whatif`'s `In your units:` line `Compute cost:`, and
 both are there without `BGA_RATE`; a rate set there still adds its figure.
 
+`bga capture run` keeps what an earlier capture left at the names it writes as `<name>.bga-earlier` while its build runs, and puts it back if no build began. A
+second capture that names a file of one still running is refused with exit 1 before its build (`UX-3752`). An element is no longer named, or told that a
+dependency is never read, on a guess: where a sandbox's record is missing, no log describes it, or two elements share its short name, the report says so
+(`UX-3001`, `UX-3580`, `UX-3581`, `UX-3582`).
+
+`bga compare` calls an element that one run took from the cache *not built* there, no longer *disappeared* (`UX-3777`; two values of `presence` in `compare/v2`, an addition), and
+suggests `bga blast` for a grower only where it grew by more than the noise.
+
 A stopped capture waits less where waiting cannot help (`UX-3773`): a `bst` that does nothing at all for 20 s after a Ctrl-C, and cannot be asking what to do, gets its `SIGTERM` then, not after
 `BGA_INTERRUPT_GRACE_SECONDS`, and so does one whose terminal was closed. A `--cpu-samples` or `--host-samples` FIFO that nobody reads costs 2 s and is named as
 a lost record, exit 1; it held the capture for ever (`UX-3772`). `bga view` of a bundle, ended by `SIGTERM` or `SIGHUP`, removes its unpacked copy (`UX-3774`).

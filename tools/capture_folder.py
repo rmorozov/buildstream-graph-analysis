@@ -46,6 +46,15 @@ def _own_name(path: str) -> str:
     return os.path.join(os.path.realpath(where), name)
 
 
+def _links(path: str) -> set:
+    """The own name of `path` and of each link it leads through."""
+    seen: set = set()
+    while os.path.islink(path) and (name := _own_name(path)) not in seen:
+        seen.add(name)
+        path = os.path.join(os.path.dirname(name), os.readlink(name))
+    return seen
+
+
 def lock(names: Iterable[Optional[str]], anew: Iterable[Optional[str]] = ()) -> None:
     """Hold each of `names` until `releasing`'s `main` returns or this process ends, else `AnotherCapture`; a link at one of
     `anew` is replaced, so its name alone.
@@ -54,9 +63,10 @@ def lock(names: Iterable[Optional[str]], anew: Iterable[Optional[str]] = ()) -> 
     seen inside one network namespace alone, and a host that has none locks nothing."""
     named, anew = [name for name in names if name], [name for name in anew if name]
     ours = {os.path.realpath(name) for name in (*named, *anew) if is_callers(name)}
-    # a link's own name too, for one made anew takes its place; `/dev/stdout` is each capture's own
-    links = {_own_name(name) for name in (*anew, *filter(os.path.islink, named)) if not is_callers(name)} | ours
-    for path in sorted({os.path.realpath(name) for name in named} | links):
+    # each link's own name too, for one made anew takes its place; `/dev/stdout` is each capture's own
+    links = {link for name in named if not is_callers(name) for link in _links(name)}
+    links |= {_own_name(name) for name in anew if not is_callers(name)}
+    for path in sorted({os.path.realpath(name) for name in named} | links | ours):
         if os.path.exists(path) and not (os.path.isfile(path) or os.path.isdir(path)):
             continue  # a device: `/dev/null` is anyone's
         held = None

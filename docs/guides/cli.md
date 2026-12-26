@@ -1972,8 +1972,8 @@ bga capture run --wrapped-log /tmp/plane1.log --run-dir /tmp/run \
 bga correlate /tmp/run /tmp/plane2.json
 ```
 
-`/tmp/run` may be an earlier capture's directory: once the build begins, that capture's extracted files go, and a file
-of your own stays. An extraction that fails leaves none of its files there (`UX-3020`). When a script runs the `bst`,
+`/tmp/run` may be an earlier capture's directory: while the build runs that capture's extracted files stand
+beside their names as `<name>.bga-earlier`, and they go when it ends (`UX-3752`); a file of your own stays. An extraction that fails leaves none of its files there (`UX-3020`). When a script runs the `bst`,
 `--wrapped-log` must be a regular file or a new one: a FIFO, a device or a directory there is left alone and the capture
 exits `2` before it starts anything (`UX-3022`).
 

@@ -78,7 +78,7 @@ now, the first   drew 11, offered, not drawn 12          (run 51929247306: compo
 | an untold row reads `unknown_kind` | 1 |
 | an element that ran nothing reads untold | 1 |
 | the last row speaks, an integration sandbox's too | 1 |
-| the advice reads the raw rows | 1 |
+| the advice reads the raw rows; a pin with no owner holds nobody | 1, 1 |
 | the capture's records name none; the run hands no names over; the report leaves its rows | 2, 1, 2 |
 | `unknown` taken as a name | 1 |
 | a row the capture left unnamed not marked, or the mark unread | 1, 1 |
@@ -87,8 +87,8 @@ now, the first   drew 11, offered, not drawn 12          (run 51929247306: compo
 | tokens credited by the named rows | 1 |
 | the last row speaks to `tools/vcpu/checks.py` | 1 |
 
-**The breaker** on `27d87c230`: 0 High, 5 Medium, 3 Low, each reproduced. All five Mediums and two Lows are fixed in the same change: a reader named a row that the capture had refused to
-name; an integration row spoke for a build row no one could place (two forms); the naming withheld tokens that an element had really held; with no `bst show` the shim's tag passed for a name.
+**The breaker** on `27d87c230`: 0 High, 5 Medium, 3 Low, each reproduced. All are fixed in the same change: a reader named a row that the capture had refused to
+name; an integration row spoke for a build row no one could place (two forms); the naming withheld tokens that an element had really held; with no `bst show` the shim's tag passed for a name; a pin with no owner refused the advice to nobody.
 A row the capture could not name now carries `unplaced`, which an earlier reader ignores.
 
 **Deviation:** none. That `drew` compares with `max-jobs` and not with the pool is `UX-3742`'s.

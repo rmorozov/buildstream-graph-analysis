@@ -2568,6 +2568,21 @@ def compute_jobserver_per_element(
     return per_element
 
 
+def jobserver_pinned(native_report: Optional[dict]) -> set:
+    """The elements that a `-j1` pin holds, or may hold: the row's own, or each owner of a root it shares (UX-2187), or
+    with neither each that ran with no row of its own build root (UX-3940)."""
+    from .plane2 import jobserver_decisions
+
+    rows = jobserver_decisions(native_report)
+    known = {row.get("element") for row in rows if row.get("build_root")}
+    ran = {row.get("element") for row in (native_report or {}).get("per_element_parallelism") or []}
+    pinned: set = set()
+    for row in rows:
+        if row.get("decision") == "pinned":
+            pinned.update([row["element"]] if row.get("element") else row.get("candidates") or ran - known)
+    return pinned - {None}
+
+
 def jobserver_decisions_lost(native_report: Optional[dict]) -> bool:
     """UX-1827: a pool ran and its decisions are null, their copy lost; absent is a report older than the key."""
     report = native_report or {}

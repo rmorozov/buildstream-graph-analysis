@@ -6,8 +6,7 @@ import json
 
 import pytest
 
-from bga.cli import _max_jobs_advice
-from bga.correlate import compute_jobserver_block, compute_jobserver_per_element
+from bga.correlate import compute_jobserver_block, compute_jobserver_per_element, jobserver_pinned
 from bga.plane2 import jobserver_decisions, name_decisions
 from tests.unit.test_two_sandboxes_of_one_pid_are_two_everywhere import ELEMENTS, ROOT, _capture
 from tools import bst_native_build_tracer as tracer
@@ -47,15 +46,13 @@ def test_elements_of_one_build_root_are_each_told_that_they_joined():
     assert [row["joined"] for row in table.values()] == ["yes", "yes", "pinned"]
 
 
-def test_only_the_element_that_is_pinned_is_refused_advice(monkeypatch):
-    seen = {}
-    monkeypatch.setattr("bga.correlate.compute_max_jobs_advice", lambda *_a, **named: seen.update(named) or {})
-    analyzer = type("A", (), {"read_host_samples": lambda _self: {"samples": [1]}, "normalized_tasks": []})()
-    analyzer.graph = type("G", (), {"elements": []})()
-    _max_jobs_advice(analyzer, _report([_row(7), _row(9, "pinned")], {"7": "a.bst", "9": "c.bst"}))
-    assert seen["pinned_elements"] == {"c.bst"}
-    _max_jobs_advice(analyzer, _report([_row(7), _row(9, "pinned")], {"7": "a.bst"}))
-    assert seen["pinned_elements"] == set(ELEMENTS), "a pin no one can place holds each that may have it"
+def test_only_the_element_that_is_pinned_is_refused_advice():
+    pins = lambda *rows, **named: jobserver_pinned(_report(rows, {key[1:]: name for key, name in named.items()}))
+    assert pins(_row(7), _row(9, "pinned"), _7="a.bst", _9="c.bst") == {"c.bst"}
+    assert pins(_row(7), _row(9, "pinned"), _7="a.bst") == set(ELEMENTS), "each that may have the pin no one can place"
+    nobodys = _row(9, "pinned", candidates=[])
+    assert pins(_row(7), nobodys, _7="a.bst") == {"b.bst", "c.bst"}, "a.bst has a row of its own"
+    assert jobserver_pinned(None) == set()
 
 
 def test_an_element_whose_row_no_one_can_place_is_not_called_outside_the_pool():

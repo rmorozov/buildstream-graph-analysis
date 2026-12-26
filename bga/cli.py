@@ -486,9 +486,8 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     second, thinly-evidenced row per element and does not count as
     "building" for `_building`'s overlap check.
     """
-    from bga.correlate import compute_max_jobs_advice, jobserver_decisions_lost
+    from bga.correlate import compute_max_jobs_advice, jobserver_decisions_lost, jobserver_pinned
     from bga.ingest.models import TaskKind
-    from bga.plane2 import jobserver_decisions
 
     host_samples = analyzer.read_host_samples()
     graph = getattr(analyzer, 'graph', None)
@@ -503,19 +502,12 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     peak_rss_bytes, host_memory_bytes = _peak_rss_and_host_memory(host_samples, native_report)
     # UX-847: the shim's own pin reading (UX-842), not a re-derivation -
     # a pinned element's advice row refuses rather than guesses a number.
-    pinned_elements = {
-        name
-        for row in jobserver_decisions(native_report)
-        if row.get("decision") == "pinned"
-        for name in [row.get("element"), *(row.get("candidates") or [])]  # UX-2187: a shared root pins each owner
-        if name
-    }
     advice = compute_max_jobs_advice(
         host_samples,
         tasks,
         max_jobs,
         memory=(peak_rss_bytes, host_memory_bytes),
-        pinned_elements=pinned_elements,
+        pinned_elements=jobserver_pinned(native_report),
     )
     if jobserver_decisions_lost(native_report):  # UX-1827: any of them may be pinned
         for row in advice.get("elements") or []:

@@ -128,7 +128,8 @@ The build gets a grace period to stop on its own before `bga`
 escalates, because a big build's `queue_summary` — which the whole
 comparison is built from — is written during that shutdown. Five
 minutes by default; raise it with `BGA_INTERRUPT_GRACE_SECONDS` if your
-build's own teardown is slower than that. A second Ctrl-C ends that wait
+build's own teardown is slower than that. A `bst` that does nothing at all for
+20 s, and cannot be asking you what to do, is stuck: `bga` says so and ends the wait. A second Ctrl-C ends that wait
 and costs the summary; a third kills the build ([the exit-code table](cli.md#exit-codes)
 says what is ended and what is left).
 

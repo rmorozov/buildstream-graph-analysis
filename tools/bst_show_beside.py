@@ -31,7 +31,6 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader: 999 records cost 1.16 s in pure Python
 GRACE_S = 2.0  # SIGINT to the show's group, then SIGKILL to its session (buildbox-casd calls setpgrp)
 CASD_KEPT = 8  # bst keeps 10 (_CASD_MAX_LOGFILES): two new logs make 10, so no rotation removes
-SWEEPS = 100  # rounds of the session sweep: a forking member needs more than one snapshot
 
 
 def _option_values(cmd: list[str], *names: str) -> list[str]:
@@ -288,8 +287,8 @@ class ShowBeside:
 
     def _sweep(self) -> None:
         """SIGKILL the show's session but its leader, in rounds while a member forks; its zombie pins the sid."""
-        pid = getattr(self.proc, "pid", 0)
-        for _ in range(SWEEPS):
+        pid, deadline = getattr(self.proc, "pid", 0), time.monotonic() + GRACE_S  # one in D or held by a tracer stays
+        while time.monotonic() < deadline:
             members = [p for p in session_pids(pid) if p != pid]
             for member in members:
                 with contextlib.suppress(OSError):

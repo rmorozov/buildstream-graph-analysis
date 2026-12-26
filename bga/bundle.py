@@ -27,6 +27,7 @@ that rewrote it would turn that refusal off by accident.
 import codecs
 import collections
 import decimal
+import errno
 import functools
 import gzip
 import io
@@ -35,7 +36,6 @@ import os
 import re
 import shutil
 import tarfile
-import tempfile
 import unicodedata
 import zlib
 from collections.abc import Callable
@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 from typing import NamedTuple, Optional
 
 from . import __version__, anonymize, contracts, disclosure, jsonstream, log_dates, public_names, run_store
+from . import scratch as scratch_dirs
 from .plural import plural
 
 SCHEMA = "bundle-manifest/v1"
@@ -948,7 +949,7 @@ def export_anonymized(
         raise BundleError(str(error)) from error
     destination = output or anonymized_output()
     # beside the destination, so publishing is one rename on one file system
-    scratch = tempfile.mkdtemp(prefix=".bga-bundle-", dir=os.path.dirname(os.path.abspath(destination)))
+    scratch = scratch_dirs.make(".bga-bundle-", os.path.dirname(os.path.abspath(destination)))
     try:
         pmap.mark()
         built = _built_clear(
@@ -971,7 +972,7 @@ def export_anonymized(
         pmap.save()
         os.replace(built.archive, destination)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
     return destination, built.manifest
 
 
@@ -1126,8 +1127,17 @@ def load(bundle: str, project: str) -> tuple[str, dict]:
         infos = _members_of(bundle, archive, manifest)
         _refuse_a_different_capture(project, stamp, target, archive, infos)
         os.makedirs(run_store.runs_dir(project), exist_ok=True)
+        run_store.sweep_loads(project)
         run_store.ensure_store_ignored(project)
-        _write_members(archive, infos, target)
+        if not os.path.exists(target):  # whole or not at all: a part would refuse the next load as another capture
+            with scratch_dirs.directory(run_store.LOADING, os.path.dirname(target)) as held:
+                _write_members(archive, infos, os.path.join(held, stamp))
+                try:
+                    os.rename(os.path.join(held, stamp), target)
+                except OSError as error:
+                    if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                        raise BundleError(f"{bundle} could not be loaded into {target}: {error.strerror}") from error
+                    _refuse_a_different_capture(project, stamp, target, archive, infos)  # another load came first
     return target, manifest
 
 

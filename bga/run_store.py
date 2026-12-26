@@ -19,17 +19,18 @@ everywhere it worked before, and a directory that happens to be a run
 directory is still one.
 """
 
-import atexit
+import contextlib
 import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from typing import Optional
 
-from . import progress
+from . import progress, scratch
 from .plural import plural
 
 # `UX-896`: `human_bytes` lives in `units` now; re-exported here so
@@ -147,6 +148,9 @@ def ensure_store_ignored(project: str) -> None:
     _write_gitignore(project)
 
 
+LOADING, LOADING_S = ".loading-", 3600  # no bundle takes an hour to unpack
+
+
 def list_snapshots(project: str) -> list[str]:
     """Every snapshot directory, oldest first.
 
@@ -157,7 +161,18 @@ def list_snapshots(project: str) -> list[str]:
     root = runs_dir(project)
     if not os.path.isdir(root):
         return []
-    return [os.path.join(root, name) for name in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, name))]
+    names = [name for name in sorted(os.listdir(root)) if not name.startswith(LOADING)]
+    return [os.path.join(root, name) for name in names if os.path.isdir(os.path.join(root, name))]
+
+
+def sweep_loads(project: str) -> None:
+    """Remove what a bundle's load left when it was killed."""
+    root = runs_dir(project)
+    for name in os.listdir(root) if os.path.isdir(root) else ():
+        path = os.path.join(root, name)
+        with contextlib.suppress(OSError):  # another load's end
+            if name.startswith(LOADING) and time.time() - os.stat(path).st_mtime > LOADING_S:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def has_run(snapshot: str) -> bool:
@@ -211,10 +226,9 @@ def _open_bundle(path: str) -> str:
 
     real = os.path.realpath(path)
     if real not in _OPENED:
-        scratch = os.path.realpath(tempfile.mkdtemp(prefix="bga-bundle-"))
-        atexit.register(shutil.rmtree, scratch, ignore_errors=True)
+        copy = os.path.realpath(scratch.make("bga-bundle-"))
         try:
-            snapshot = bundle.unpack(path, scratch)
+            snapshot = bundle.unpack(path, copy)
         except bundle.BundleError as error:
             raise StoreError(str(error)) from error
         except OSError as error:

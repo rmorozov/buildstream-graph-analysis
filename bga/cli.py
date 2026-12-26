@@ -2311,15 +2311,11 @@ def cmd_compare(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return EXIT_GENERAL
-    import shutil
-    import tempfile
+    from . import scratch
 
     # UX-1286: the tree is read through a store deleted on exit, as `bga snapshot --bundles` reads it.
-    args.band_store = tempfile.mkdtemp(prefix="bga-bundles-")
-    try:
+    with scratch.directory("bga-bundles-") as args.band_store:
         return _execute_compare_and_write(args)
-    finally:
-        shutil.rmtree(args.band_store, ignore_errors=True)
 
 
 def _whatif_examples(run: str, graph, result) -> list[str]:
@@ -2937,17 +2933,18 @@ def _token_helper(named: Optional[str]) -> tuple:
     for path in (named, os.environ.get('BGA_TOKEN')):
         if path and os.path.isfile(path) and os.access(path, os.X_OK):
             return path, None
-    import tempfile
-
+    from . import scratch
     from .tools_dispatch import _import_tool
 
-    scratch = tempfile.TemporaryDirectory(prefix='bga-doctor-')
-    return _import_tool('tools.bst_native_build_tracer').compile_token(scratch.name), scratch
+    held = scratch.make('bga-doctor-')
+    return _import_tool('tools.bst_native_build_tracer').compile_token(held), held
 
 
 def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
     """`bga jobserver doctor` (UX-1516): `bga-token check` in this environment, inherited fds and all."""
     import subprocess
+
+    from . import scratch as scratch_dirs
 
     try:
         helper, scratch = _token_helper(args.helper)
@@ -2964,7 +2961,7 @@ def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
         return 2
     finally:
         if scratch is not None:
-            scratch.cleanup()
+            scratch_dirs.remove(scratch)
     fields: dict = {}
     for line in done.stdout.split('\n'):  # check escapes control bytes; a line it did not write is not read
         key, _, rest = line.partition('\t')

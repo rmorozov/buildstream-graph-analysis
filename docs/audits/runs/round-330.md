@@ -9,3 +9,4 @@
 | 330 | session | opus-5-6 | UX-1844 | 956k | 245 | 251.8 m | $18.81 | one design for six rows: the pool by name, one read of it, and a report that names only what was not paid for | the prototype's test selection left out the file that was red |
 | 330 | breaker | opus-5-6 | UX-1844 | 88k | 17 | 6.2 m | $0.98 | the fixes: no High, two Mediums (one a crash of make 4.4.1), three Lows |  |
 | 330 | advisor | fable-5-2 | UX-1844 | 203k | 14 | 10.1 m | $3.00 | merge, no must-fix; stop extending the assignment reader, report a make that failed closed, capture a real project |  |
+| 330 | breaker | opus-5-6 | UX-3921 | 165k | 42 | 18.4 m | $2.05 | the joined head and the alone row: no High, two Mediums new, one older |  |

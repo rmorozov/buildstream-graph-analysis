@@ -57,4 +57,6 @@ A make whose relay exited has its row too, by the copy's ledger (`BGA_ATTACHED`)
 | `BGA_ATTACHED` unread | the exited relay's |
 | `alone` unread by the classifier | the three above |
 
+**The breaker on it** (33700e5f5): no High; no ledger path blocked, killed or changed a make. Filed: [`UX-3924`](UX-3924-a-shell-function-in-a-recipe-reads-as-one-job-past-the-relay.md), [`UX-3925`](UX-3925-a-pool-below-a-make-that-lost-its-own-is-read-as-that-makes.md).
+
 **Deviation:** none. The report does not say how many makes ran alone: [`UX-3923`](UX-3923-the-report-does-not-say-which-makes-lost-the-pool.md).

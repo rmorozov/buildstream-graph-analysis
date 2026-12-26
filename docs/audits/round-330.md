@@ -5,7 +5,7 @@ One design carries all six rows; it was measured as a prototype and attacked bef
 
 ```text
 closed        UX-1844, UX-3783, UX-1848, UX-2044, UX-3662, UX-3920 and UX-3921 (filed here)
-filed         UX-3920 to UX-3923; UX-3924 to UX-3939 unused
+filed         UX-3920 to UX-3925; UX-3926 to UX-3939 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -28,6 +28,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## Breaker Lows
 
 - low · `tools/jobserver/client/jsgate.c` · identity · over-pool · a script that puts its own pipe on both of a pair's numbers has it read as the pool: 5 jobs over 4, its bytes moved · `exec 7<>own; make -j8 under --jobserver-auth=7,7`
+- low · `tools/jobserver_preflight.py` · unrun-mode · over-pool · a bare `-j` in the flags, uncapped by the owner's word, has no warning before the build any more: 6 jobs on a pool of 3 · `make MAKEFLAGS=-j`
+- low · `tools/jobserver/client/jsgate.c` · unrun-mode · over-pool · more spellings hand make the auth twice, 10 jobs on a pool of 3, on main too · `make -j3 --eval="export MAKEFLAGS += $MAKEFLAGS"`
 
 ## Agents
 
@@ -38,5 +40,6 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | breaker | opus-5-6 | high | UX-1844 | the code: no High, three Mediums, two Lows | 162k | 36 | 11 m | $1.97 |
 | verifier | opus-5-6 | high | UX-1844 | held on a wrapped make below a pin that died with no BGA_POOL | 1367k | 46 | 75 m | $8.17 |
 | breaker | opus-5-6 | high | UX-1844 | the fixes: no High, two Mediums (one a crash of make 4.4.1), three Lows | 88k | 17 | 6.2 m | $0.98 |
+| breaker | opus-5-6 | high | UX-3921 | the joined head and the `alone` row: no High, two Mediums new, one older | 165k | 42 | 18.4 m | $2.05 |
 | advisor | fable-5-2 | - | UX-1844 | merge, no must-fix; four proposals | 203k | 14 | 10.1 m | $3.00 |
 | session | opus-5-6 | - | UX-1844 | one design for six rows: the pool by name, one read of it, and a report that names only what was not paid for | 956k | 245 | 251.8 m | $18.81 |

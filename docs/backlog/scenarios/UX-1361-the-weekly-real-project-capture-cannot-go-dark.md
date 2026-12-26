@@ -1,6 +1,6 @@
 # UX-1361: the weekly real-project capture cannot go dark without someone hearing
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** the freedesktop-sdk field test (2026-10-30), capture `captures/fdsdk-cold-latest` (run 36850726112) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the freedesktop-sdk field test (2026-10-30), capture `captures/fdsdk-cold-latest` (run 36850726112) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_dark_scheduled_capture_is_reported.py`
 
@@ -99,3 +99,16 @@ Owner review of #352: the lag now walks `--first-parent`, so a merged topic's ol
 | reverted | 10 passed |
 
 `test_the_pinned_ref_is_a_decision.py`: the pin-copy check skips under `advanced`; its mechanism check passes. Open until three consecutive green scheduled runs.
+
+**Close (round 326, 2026-12-26).** The condition was three consecutive green scheduled runs after rework 3; there are five, read with
+`gh api repos/rmorozov/buildstream-graph-analysis/actions/runs/<id>`:
+
+```text
+46255895930  2026-11-29  success
+46757126385  2026-12-01  success  (the monthly cold run)
+47641717060  2026-12-06  success
+49136259196  2026-12-13  success
+50603910266  2026-12-20  success
+```
+
+Issue #347, "Real-project capture is dark", got its last failure comment on 2026-11-22 and nothing since; this round's pull request closes it.

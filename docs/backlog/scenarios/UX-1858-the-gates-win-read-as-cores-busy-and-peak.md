@@ -1,6 +1,6 @@
 # UX-1858: the gate's win, read as cores busy and peak
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1856 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** runner:bst-examples
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1856 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** runner:bst-examples
 
 **Guard:** test_the_gates_win_is_read_as_peak_and_cores_busy.py
 
@@ -123,3 +123,31 @@ readings are not taken: 4 vCPU CI on push, the 16-core graviton `gate` leg, fdsd
 | partial by `is None` only | measured-count row red |
 | census accepts a missing sha | red |
 | CI leg as `test $rc -eq 1` only | missing-dir run red |
+
+### The last two readings, and the close (round 326, 2026-12-26)
+
+**4 vCPU**, main's CI, run 51828186293, job 160296884464 (`bst-examples`, `aa8cbf58f`). Ceiling 4, forced width 8, bound max(seed 3, pool_max 2) + 1 = 4:
+
+```text
+repeat   job peak ungated             gated     bound   cores busy p95   psi some avg10 max
+1        makefile 8 expand 8 eval 2   2, 2, 2   4       4.00 -> 2.19     95.17 -> 58.75
+2        the same                     2, 2, 2   4       4.00 -> 2.17     95.07 -> 57.46
+3        the same                     2, 2, 2   4       4.00 -> 2.19     96.11 -> 58.56
+```
+
+Holds on 3 of 3. The leg with the gate off in both arms exits 1: `FAIL gate: ... peak 8 over max(seed, pool_max) + 1 = 4`. `busy_over` barely moves (426 of 436 ticks, 429 of 437).
+
+**freedesktop-sdk**, `real-project-capture.yml` on `e9256cf33`, `fdsdk_ref` `a5eb956a`, `components/libxml2.bst`, `jobserver=auto`, 4 vCPU, the same cache keys and 129,610
+processes in both: run 51929245489 (gate off), run 51929247306 (gate on, `jobserver_gate` `staged`). `census.py OFF ON`, exit 0:
+
+```text
+reason                     minter   width     gate off -> gate on
+sandbox over the ceiling   unread   unknown   2 pools, 0.0 CPU-s (2 partial, left out) -> 1 pools, 0.0 CPU-s (1 partial, left out)
+residue (gate on, priced): 1 pools, 0.0 CPU-s (1 partial, left out)
+```
+
+So this project's build has nothing for the gate to win: no make in it minted a pool of its own, gate on or off, and none of its element logs (180 a run) shows a
+`MAKEFLAGS` word on a make command line. The row left is one sandbox at 5 job slots over a ceiling of 4, for an instant, with no make to blame and no CPU to price.
+
+**What the three hosts say together:** where a makefile forces its width, the gate brings the jobs from 8 to 2 on 4 vCPU and from 64 to 8-15 on 16 cores. Where none does, it
+costs no row and no pool. The wall is not compared.

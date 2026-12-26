@@ -275,7 +275,10 @@ VOCABULARIES = {
         None,
     ),
     "tail_part": Vocabulary(
-        frozenset({"records", "correlation", "fold", "opens wait", "declared-vs-used", "jobserver readers"}), None
+        frozenset(
+            {"records", "correlation", "fold", "opens wait", "declared-vs-used", "jobserver readers", "pool escapes"}
+        ),
+        None,
     ),
     "tail_stage": Vocabulary(frozenset({"before", "after"}), None),
     "phase": Vocabulary(

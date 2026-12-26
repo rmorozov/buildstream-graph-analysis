@@ -476,55 +476,109 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
 
 
-#: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
-#: args the wrapper hands make with every -j dropped from the assignment. The classifier reads none (UX-1859).
+#: UX-2042: a command-line MAKEFLAGS assignment is make's own to read: its width, and the args handed on, are the options'.
 ASSIGNED = {
-    ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
-    ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
-    ("MAKEFLAGS=kj8",): ("8", "[MAKEFLAGS=-k]"),
-    ("MAKEFLAGS=k -j8 X=1",): ("8", "[MAKEFLAGS=-k X=1]"),
-    ("MAKEFLAGS=-j 8\t-k",): ("8", "[MAKEFLAGS=-k]"),
-    ("MAKEFLAGS += -j8",): ("8", ""),
-    ("--", "MAKEFLAGS+=-j8", "all"): ("8", "[--][all]"),
-    ("MAKEFLAGS:::=-j5",): ("5", "[MAKEFLAGS:::=]"),
-    ("MAKEFLAGS=-j0 -j8",): ("8", "[MAKEFLAGS=-j0]"),
-    ("MAKEFLAGS=-j8 -- -j3",): ("8", "[MAKEFLAGS=-- -j3]"),
-    ("MAKEFLAGS=-j8", "MAKEFLAGS+=-k"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=-k]"),
-    ("MAKEFLAGS=-j",): ("unlimited", "[MAKEFLAGS=]"),
-    ("-j3", "MAKEFLAGS=-j8"): ("3", "[MAKEFLAGS=]"),
-    ("--", "MAKEFLAGS=-j8"): ("8", "[--][MAKEFLAGS=]"),
-    ("MAKEFLAGS=X=1 j8",): ("", "[MAKEFLAGS=X=1 j8]"),
-    ("MAKEFLAGS=-- -j8",): ("", "[MAKEFLAGS=-- -j8]"),
-    ("MAKEFLAGS=-j8", "MAKEFLAGS=-k"): ("", "[MAKEFLAGS=][MAKEFLAGS=-k]"),
-    ("MAKEFLAGS=-I", "MAKEFLAGS+=-j8"): ("", "[MAKEFLAGS=-I][MAKEFLAGS+=-j8]"),
-    ("MAKEFLAGS=-j8\n-k",): ("", "[MAKEFLAGS=-j8\n-k]"),
-    ("-C", "MAKEFLAGS=-j8"): ("", "[-C][MAKEFLAGS=-j8]"),
-    ("MAKEFLAGS?=-j8",): ("", "[MAKEFLAGS?=-j8]"),
-    ("MAKEFLAGS=-j8 n", "all"): ("8", "[MAKEFLAGS=- n][all]"),
-    ("MAKEFLAGS=-j8", "MAKEFLAGS+=n"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=- n]"),
-    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
-    (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
-    ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
-    ("MAKEFLAGS+=j8",): ("8", ""),
-    ("MAKEFLAGS=-j -j0",): ("unlimited", "[MAKEFLAGS=-j0]"),
-    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k]"),
+    ("MAKEFLAGS=-j8", "all"): "|[MAKEFLAGS=-j8][all]",
+    ("MAKEFLAGS+=-j8", "all"): "|[MAKEFLAGS+=-j8][all]",
+    ("-j3", "MAKEFLAGS=-j8 n"): "3|[MAKEFLAGS=-j8 n]",
+    ("MAKEFLAGS=$(J) -j8", "J=-n"): "|[MAKEFLAGS=$(J) -j8][J=-n]",
+    ("-kj3", "--", "MAKEFLAGS+=-j8", "all"): "3|[-k][--][MAKEFLAGS+=-j8][all]",
+    ("-C", "MAKEFLAGS=-j8", "-j2"): "2|[-C][MAKEFLAGS=-j8]",
 }
 
 
 @pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
 @pytest.mark.parametrize("args", ASSIGNED, ids=repr)
-def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
+def test_a_command_line_makeflags_assignment_is_handed_on_as_written(shell, args):
     script = (
         f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|" "$bga_mw"; '
         'for a do printf "[%s]" "$a"; done'
     )
     out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
-    assert out.stdout == "|".join(ASSIGNED[args]), out
+    assert out.stdout == ASSIGNED[args], out
 
 
-@pytest.mark.parametrize(
-    "word, width", [("MAKEFLAGS=-j8", "8"), ("MAKEFLAGS+=-j8", "8"), ("GNUMAKEFLAGS=-j8", ""), ("MAKEFLAGS=-j$(N)", "")]
-)
+#: UX-2042: what the assignments of one command line leave, read for the `-j1` pin alone.
+PIN_READ = {
+    ("MAKEFLAGS=-j1",): "1",
+    ("MAKEFLAGS+=-k -j1", "all"): "1",
+    ("MAKEFLAGS=-j1", "MAKEFLAGS+=-k"): "1",
+    ("MAKEFLAGS=-j1", "MAKEFLAGS=-k"): "",
+    ("MAKEFLAGS=-j1", "MAKEFLAGS+=-j8"): "8",
+    ("MAKEFLAGS:=kj1",): "1",
+    ("X=MAKEFLAGS=-j1", "GNUMAKEFLAGS=-j1"): "",
+    ("MAKEFLAGS=-j$(N)", "N=1"): "",
+    ("MAKEFLAGS =-j1",): "1",
+    ("--", " MAKEFLAGS += -j1"): "1",
+    ("-I", "MAKEFLAGS=-j1"): "",
+    ("MAKEFLAGSX=-j1", "XMAKEFLAGS=-j1"): "",
+}
+
+
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("args", PIN_READ, ids=repr)
+def test_the_assignments_are_read_for_the_pin_and_nothing_else_moves(shell, args):
+    script = f'. "{WRAPPERS}/_common.sh"; MAKEFLAGS=before; bga_make_scan "$@"; bga_mf_args; printf "%s|%s" "$bga_aw" "$MAKEFLAGS$bga_mw"'
+    out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
+    assert out.stdout == f"{PIN_READ[args]}|before", out
+
+
+#: UX-2042: whether a word may give make a width; breaker pass 2's harmless ones cost a make its relay.
+MAY = {
+    "MAKEFLAGS=-j8": 1,
+    "GNUMAKEFLAGS =kj8": 1,
+    " MAKEFLAGS += -k\t--jobs=8": 1,
+    "MAKEFLAGS=-k\\ -j8": 1,
+    "MAKEFLAGS=-k\n-j8": 1,
+    "MAKEFLAGS=-k\nj8": 1,
+    "MAKEFLAGS=:j8": 1,
+    "MAKEFLAGS= \n j8": 1,
+    "MAKEFLAGS=k j8": 0,
+    "MAKEFLAGS=-j$(N)": 1,
+    "MAKEFLAGS=--j 8": 1,
+    "MAKEFLAGS!=cat file": 1,
+    "MAKE$(E)FLAGS=x": 1,
+    "MAKEFLAGS= --jobserver-auth=fifo:/x -k": 0,
+    "MAKEFLAGS=-I/usr/java V=-j8": 0,
+    "MAKEFLAGS+=--no-print-directory --just-print": 1,
+    "AM_MAKEFLAGS=-j4": 0,
+    "MAKEFLAGSX=-j4": 0,
+    "V=$(x) -j8": 0,
+    "MAKEFLAGS": 0,
+    "\nMAKEFLAGS=-j8": 1,
+    "GNUMAKEFLAGS?=-j8": 1,
+    "MAKEFLAGS=-hj8": 1,
+    "MAKEFLAGS=xj8": 1,
+    "MAKEFLAGS=-k,j8": 1,
+    "MAKEFLAGS=-k=j8": 1,
+    "MAKEFLAGS=-k\r-j8": 1,
+    "MAKEFLAGS=-lj8 -fj8 -Oj": 0,
+    "MAKEFLAGS=k -I /usr/java": 0,
+    "MAKEFLAGS=k -- CFLAGS=-O2\\ -g V=-j8": 0,
+    "MAKEFLAGS= --jobserver-auth=fifo:/x -- V=java": 0,
+    "MAKEFLAGS=-I -- -j8": 1,
+    "MAKEFLAGS=--directory -- -j8": 1,
+    "MAKEFLAGS+=-- -j8": 1,
+    "MAKEFLAGS=k --no-print-directory -- CFLAGS=-O2\\ -g V=-j8": 0,
+    "MAKEFLAGS= --trace -- V=-j8": 0,
+    "MAKEFLAGS= --warn-undefined-variables -- V=-j8": 0,
+    "MAKEFLAGS=k -- MAKEFLAGS=-j8": 1,
+    "MAKEFLAGS=k -- MAK\\EFLAGS=-j8": 1,
+    "MAKEFLAGS=k -- V=$(eval": 1,
+    "MAKEFLAGS=--eval=MAKEFLAGS+=-j8": 1,
+}
+
+
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("word", MAY, ids=repr)
+def test_only_a_word_that_may_give_a_width_costs_a_make_its_relay(shell, word):
+    script = f'. "{WRAPPERS}/_common.sh"; IFS=:; bga_make_scan "$@"; printf "%s|%s|%s" "$bga_as" "$IFS" "$-"'
+    out = subprocess.run([shell, "-c", script, "make", word], capture_output=True, text=True, check=True).stdout
+    found, ifs, flags = out.split("|")
+    assert (found, ifs, "f" in flags) == ("1" if MAY[word] else "", ":", False), out
+
+
+@pytest.mark.parametrize("word, width", [("-j8", "8"), ("MAKEFLAGS=-j8", ""), ("GNUMAKEFLAGS=-j8", "")])
 def test_the_guide_says_which_words_the_wrapper_reads_a_width_from(word, width):
     """UX-1790: the guide's sentence and the protocol's relay row, against the scan."""
     script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf "%s" "$bga_mw"'
@@ -532,27 +586,12 @@ def test_the_guide_says_which_words_the_wrapper_reads_a_width_from(word, width):
     assert out.stdout == width, word
     docs = Path(__file__).resolve().parents[2] / "docs"
     guide = re.sub(r"\s+", " ", (docs / "guides/jobserver.md").read_text(encoding="utf-8"))
-    read, left = re.search(r"The wrapper finds the `-jN` (.*?)\. It leaves to make (.*?)\. Make then", guide).groups()
-    named = {"MAKEFLAGS=-j8": "`MAKEFLAGS=`", "MAKEFLAGS+=-j8": "`+=`", "GNUMAKEFLAGS=-j8": "`GNUMAKEFLAGS=`"}
-    assert named.get(word, f"`{word}`") in (read if width else left)
-    assert "(not `GNUMAKEFLAGS`, nor a value make expands)" in (docs / "design/jobserver-protocol.md").read_text()
-
-
-@pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
-def test_a_dropped_width_promotes_no_word_to_a_switch(tmp_path, helper, make44, args):
-    """Breaker, round 194: `MAKEFLAGS=n` reads as `-n`, so every recipe was a dry run (no `+` here to hide it)."""
-    peak, vault, rows, stderr = _build(tmp_path, helper, make44, args, recipe="ld.lld", acquire_ms=50)
-    assert 0 < peak <= 4, f"{peak} at once under a pool of 4"
-    _balanced(rows, vault, 8)
-
-
-@pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8"])
-def test_a_command_line_makeflags_width_is_a_ceiling_inside_the_pool(tmp_path, helper, make44, word):
-    """make reads the assignment's -j8 beside an inherited auth as a pool of its own (peak 11 before UX-1632)."""
-    peak, vault, rows, stderr = _build(tmp_path, helper, make44, [word, "all"], acquire_ms=50)
-    assert peak <= 4, f"{peak} at once under a pool of 4 with {word}"
-    assert "resetting jobserver mode" not in stderr, stderr
-    _balanced(rows, vault, 8)
+    read, left = re.search(r"The wrapper finds the (.*?)\. It leaves to make (.*?)\. Make then", guide).groups()
+    named = {"-j8": "`-jN`", "MAKEFLAGS=-j8": "`MAKEFLAGS=`", "GNUMAKEFLAGS=-j8": "`GNUMAKEFLAGS=`"}
+    assert named[word] in (read if width else left)
+    assert "in its arguments (not in a `MAKEFLAGS` or `GNUMAKEFLAGS` word" in (
+        docs / "design/jobserver-protocol.md"
+    ).read_text(encoding="utf-8")
 
 
 def _scanned(args, shell="sh"):

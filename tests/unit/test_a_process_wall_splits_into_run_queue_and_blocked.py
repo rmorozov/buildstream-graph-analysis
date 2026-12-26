@@ -192,23 +192,6 @@ def _four_spinners(built):
             spinner.wait()
 
 
-def test_a_hundred_short_spinners_all_carry_a_window_that_holds_their_run_and_wait(built, tmp_path):
-    log = tmp_path / "trace.log"
-    with _four_spinners(built):
-        for at in range(0, 100, 4):
-            argv = [[str(built / "probe"), "spin", "0.006", "_exit" if (at + i) % 2 else "exit"] for i in range(4)]
-            batch = [subprocess.Popen(each, env=_env(built, log), preexec_fn=_pin) for each in argv]
-            assert [each.wait(60) for each in batch] == [3] * 4
-    ends = _ends(log)
-    words = [each for _, each in ends if each]
-    moved = [line for line, _ in ends if " sched=moved " in line]  # UX-3084: off the CPU across all eight tries
-    if moved:
-        warnings.warn(f"{len(moved)} of 100 left the CPU at every try", stacklevel=1)
-    assert len(moved) <= 2 and (len(ends), len(words)) == (100, 100 - len(moved)), ends
-    assert [each for each in words if each[0] + each[1] > each[2]] == []
-    assert sum(each[1] for each in words) > sum(each[0] for each in words) > 0
-
-
 def _until(measure, holds):
     """Three tries: steal and a throttled runner are off_cpu too, and no try of a wrong reading holds."""
     seen = []
@@ -217,6 +200,28 @@ def _until(measure, holds):
         if holds(*seen[-1]):
             return
     pytest.fail(f"(run, runq, span, life) {seen}")
+
+
+def test_a_hundred_short_spinners_all_carry_a_window_that_holds_their_run_and_wait(built, tmp_path):
+    def measure():
+        log = tmp_path / "trace.log"
+        log.unlink(missing_ok=True)
+        with _four_spinners(built):
+            for at in range(0, 100, 4):
+                argv = [[str(built / "probe"), "spin", "0.006", "_exit" if (at + i) % 2 else "exit"] for i in range(4)]
+                batch = [subprocess.Popen(each, env=_env(built, log), preexec_fn=_pin) for each in argv]
+                assert [each.wait(60) for each in batch] == [3] * 4
+        ends = _ends(log)
+        words = [each for _, each in ends if each]
+        moved = [line for line, _ in ends if " sched=moved " in line]  # UX-3084: off the CPU across all eight tries
+        if moved:
+            warnings.warn(f"{len(moved)} of 100 left the CPU at every try", stacklevel=1)
+        assert len(moved) <= 2 and (len(ends), len(words)) == (100, 100 - len(moved)), ends
+        assert [each for each in words if each[0] + each[1] > each[2]] == []
+        return tuple(sum(column) for column in zip(*words))
+
+    # UX-3826: how a spinner's wall splits is the scheduler's; that run and wait fill it is the hook's
+    _until(measure, lambda run, runq, span, _life: runq >= 0.1 * span and span - run - runq <= 0.1 * span)
 
 
 def test_a_spinner_beside_four_waits_near_half_its_wall(built, tmp_path):

@@ -324,8 +324,8 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 | `widen` | the `-jN` dropped: make joins the pool uncapped | a `-jN` known to be a habit |
 | `off` | the `-jN` stands: a pool of its own beside ours | comparing against the unwrapped build |
 
-The wrapper finds the `-jN` among make's own arguments and in a `MAKEFLAGS=` or `+=` word there. It leaves to make a width in
-a `GNUMAKEFLAGS=` word, and one make must work out itself (`MAKEFLAGS=-j$(N)`). Make then opens a pool of its own, which the
+The wrapper finds the `-jN` among make's own arguments. It leaves to make a width in a `MAKEFLAGS=` or `GNUMAKEFLAGS=` word
+there (`+=` too), except `-j1` in a `MAKEFLAGS` one, which is a pin (below). Make then opens a pool of its own, which the
 gate feeds from ours as it does for one a Makefile sets; where the gate cannot load, that pool is reported (both below).
 
 Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
@@ -333,10 +333,11 @@ Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token 
 assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`). Make's own `-jN forced in submake:
 resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`) over that pool is left out, as with no capture there is
 no pool to reset (`UX-2758`); a make inside another make's pool still prints it. A
-make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed. A handed-off
+make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed, or, when a
+`MAKEFLAGS=` or `GNUMAKEFLAGS=` word beside its `-jN` may give a width, runs on its own argv with a pool of its own (`UX-2042`). A handed-off
 make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
 runs one job at a time inside the pool, never ungated.
-A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: for a make with its own `-jN`, an earlier `fifo:` auth word that names a live pool takes its place (`UX-2391`); with none make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`).
+A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: for a make with its own `-jN`, or a `MAKEFLAGS=` word that may give one, an earlier `fifo:` auth word that names a live pool takes its place (`UX-2391`); with none make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`).
 `-j1`, on argv or in a `MAKEFLAGS` assignment there, is a pin under every policy: that make gets no auth, whatever it
 appends to `MAKEFLAGS`, and a wrapped make below it is as serial, or with its own `-jN` runs inside the pool (`UX-1849`). A bare `-j` joins the pool uncapped, under every policy but
 `off`. A relay whose ledger refuses rows takes no token and says so once, naming the ledger, the errno and the width it

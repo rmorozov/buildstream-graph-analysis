@@ -1,6 +1,6 @@
 # UX-1680: analyze attaches the Plane 2 report beside a published capture instead of only naming it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 192's architect, shaping UX-1572/UX-1574 (2026-12-04) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 192's architect, shaping UX-1572/UX-1574 (2026-12-04) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_analyze_finds_the_report_beside_a_capture.py
 
@@ -51,3 +51,30 @@ Class:     product
 Split:     none
 Question:  none
 ```
+
+## Outcome (round 336, 2026-12-26) — 🟢 Done
+
+**The gap**, `bga analyze run` on the newest published capture (`a5eb956a-incremental_jsauto-b4j4-51992599427`): 213 lines, no detailed figure, and a sentence that
+names the file it did not read. **The close**: 254 lines, equal to `bga analyze run --plane2 native-report.json` but for the path in one suggested command. The row's own capture (`5ec57a69`) prints
+`host-saturated` and the job sizes now, without the flag. `bga view` uses the report as well, through the same function.
+
+**Whose report it is**, over the 40 published freedesktop-sdk captures, each run against every report:
+
+```text
+the run's own report      15 used; 11 from before the element times and 7 over the 64 MB that the viewer reads are named with that reason;
+                          7 hold nothing of an element that the run built for minutes, so they are incomplete, and say so
+another run's report      1,560 of 1,560 refused
+```
+
+Over the 22 captures with element times (541 elements), an element's processes ran at most 0.51 s longer than its task, and 7.6 s or 0.9% shorter.
+
+### Mutations verified red and reverted (10)
+
+Each reddens the file that `Guard:` names: the element test dropped, a missing element accepted, a longer element accepted, a shorter one accepted, no identity at all, the size bound dropped, the
+fingerprint blind to the report that is not used, a stored page analysis from before the report was used kept, no cap on a long build, the page without the reason.
+
+### What a user sees that is new
+
+- A finding can go as well as come: "86.2% of the replayed build is pulled in by one edge" is not said on that capture, since the detailed report saw that edge read.
+- Two short builds of one commit whose times agree within 10 seconds are not told apart.
+- `bga correlate RUN` still wants the report named.

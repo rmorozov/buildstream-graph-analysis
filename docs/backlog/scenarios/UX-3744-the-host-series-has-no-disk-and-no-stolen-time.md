@@ -1,6 +1,6 @@
 # UX-3744: the host samples hold no disk activity and no stolen CPU time
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the state overview of 2026-11-22 and `UX-2283`'s design; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R5, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the state overview of 2026-11-22 and `UX-2283`'s design; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R5, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_the_host_series_names_what_slowed_it.py
 
@@ -85,3 +85,36 @@ A breaker's pass over the design, 2026-12-26, before any code. "Changed" is the 
 - NVMe multipath, one write on the disk and on its path - suspected; the path counts and the disk does not
 - a hypervisor that does not report stolen time - reads 0, and the guide says so
 - the pool's 250 ms tick - held: keys are read by name, and the disks are read by the host's sampler alone
+
+## Outcome (round 336, 2026-12-26) — 🟢 Done
+
+**The gap**: a build that waits for its disk, or lost CPU to a neighbour, had no figure for either. Stolen time was inside "cores busy", so it read as the build's own work.
+
+**The close**, a real series beside a fixture's run, while 1,000 MB went to the disk with `dd oflag=direct`, this container:
+
+```text
+planted 1,048,576,000 bytes, the kernel's counter 1,048,748,032, the series 1,048,748,032
+$ bga analyze run
+  11.1% or more of the core time asked for was idle, waiting for a disk
+    -> Put BuildStream's cache directory on a faster disk, then build again.
+    0.23 of 4 cores on average; the busiest disk was busy 40.6% of the time at p95; the host's disks read 4.0 KiB and wrote 1000.2 MiB
+```
+
+A constructed CPU line with 40 of 200 jiffies stolen gives 0.4 of 2 cores. An older series gives null in all eight new fields and no finding.
+
+### Mutations verified red and reverted (20)
+
+Each reddens the file that `Guard:` names: partitions, stacked disks, loop devices and a multipath disk counted twice; the wrong CPU column; a short CPU line; no last sample; a rate over the last sliver; a new
+disk's total since boot; a counter that falls, of a disk and of iowait; a share over 1; the two floors; a wait with no active disk; a series that was not measured; the findings left out of the report;
+the timeline without the tracks; swapped-in pages not counted; any swapping named first.
+
+### Not shown
+
+No host here reports stolen time to speak of (0.006 of a core), so the finding `cpu-stolen` was seen on constructed input alone. The published freedesktop-sdk captures hold no
+host series: their job runs the tracer without `--host-samples`.
+
+### After the reviews
+
+- The breaker, on the built code: a last sample a few milliseconds after the one before changed the p95 and the verdict. `Restores:` a sample's figure is a difference over the
+  gap between its own two reads, and that gap is comparable with the others.
+- The verifier: a host that swapped only in, or outside the 40 windows listed, was told to buy a faster disk. The advice reads the whole series now.

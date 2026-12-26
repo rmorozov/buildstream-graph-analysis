@@ -397,6 +397,28 @@ def test_a_device_is_locked_by_none_and_a_name_by_one(tmp_path):
     assert main([str(tmp_path / "a"), str(tmp_path / "a")]) == 0, "given up at the end of each"
 
 
+def test_a_links_own_name_is_locked_but_not_that_of_the_callers_output(tmp_path):
+    """A script's log takes the link's place; `/dev/stdout` is one name and each capture's own file."""
+    log, stdout = tmp_path / "log", tmp_path / "stdout"
+    (tmp_path / "dir").symlink_to(tmp_path)
+    log.symlink_to(tmp_path / "target")
+    with (tmp_path / "ours").open("w") as ours, (tmp_path / "theirs").open("w") as theirs:
+        stdout.symlink_to(ours.name)
+
+        @capture_folder.releasing
+        def main(_argv):
+            capture_folder.lock([str(tmp_path / "dir" / "log"), str(stdout)])
+            log.unlink()
+            log.touch()
+            stdout.unlink()
+            stdout.symlink_to(theirs.name)
+            capture_folder.lock([str(stdout)])
+            with pytest.raises(capture_folder.AnotherCapture):
+                capture_folder.lock([str(log)])
+
+        main([])
+
+
 def test_a_name_too_long_to_move_aside_is_emptied_as_before(tmp_path):
     long = tmp_path / ("n" * 250)
     long.write_text(OLD)

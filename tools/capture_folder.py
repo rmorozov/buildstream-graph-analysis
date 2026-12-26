@@ -40,12 +40,21 @@ class AnotherCapture(Exception):
     """Another capture writes one of the files this one names."""
 
 
+def _own_name(path: str) -> str:
+    """`path` with each link before its last name followed."""
+    where, name = os.path.split(os.path.abspath(path))
+    return os.path.join(os.path.realpath(where), name)
+
+
 def lock(names: Iterable[Optional[str]]) -> None:
     """Hold each of `names` until `releasing`'s `main` returns or this process ends, else `AnotherCapture`.
 
     An abstract socket's name: gone with its process, on no filesystem, and there for a directory not made yet. It is
     seen inside one network namespace alone, and a host that has none locks nothing."""
-    for path in sorted({os.path.realpath(name) for name in names if name}):
+    named = [name for name in names if name]
+    # a link's own name too, for a script's log takes its place; `/dev/stdout` is each capture's own
+    links = {_own_name(name) for name in named if os.path.islink(name) and not is_callers(name)}
+    for path in sorted({os.path.realpath(name) for name in named} | links):
         if os.path.exists(path) and not (os.path.isfile(path) or os.path.isdir(path)):
             continue  # a device: `/dev/null` is anyone's
         held = None

@@ -18,6 +18,8 @@ Paste this into the `AGENTS.md` or `CLAUDE.md` of a project you build with Build
 - `bga snapshot -- bst build TARGET` runs that build and captures it. Ask before a long one.
 - For a verdict on a change, capture the build before and after it with `bga snapshot --fresh-cache -- bst build TARGET`,
   then `bga compare @prev @last`; do not compare totals yourself. It refuses a full build beside a rebuild, and says so.
+- `bga --help` lists the questions it answers, each with its commands: across builds too, such as the wait in the queue,
+  the worst build time and what a fix is worth in core-hours.
 - An answer may end in `Next:` (`next_steps` in JSON): commands spelled in full, each with the measurement that chose it.
 - A command that cannot answer says why; with `--format json` that is a `refusal/v1` document on stdout.
 ```

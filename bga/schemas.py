@@ -4411,6 +4411,19 @@ _RUN_INSTANCE_HINT = {
             "than a span — the unit is the same and "
             "the reading is not.",
         },
+        "queue_wait_us": {
+            QUANTITY: "duration_us",
+            "description": "From the instant this build was asked for to the instant it started; no part of its "
+            "duration. Absent when the capture was not told when it was asked for.",
+        },
+        "priced_cpus": {
+            "description": "The CPUs a build is taken to reserve, which core-hours are time multiplied by: the declared "
+            "budget, else every logical CPU the host showed. Absent when neither was recorded.",
+            "properties": {
+                "count": {QUANTITY: "count", "description": "How many CPUs the core-hours count."},
+                "source": {"description": "Whether the count was declared for the capture or detected on its host."},
+            },
+        },
         "host_manifest": {
             "properties": {
                 "cpu_count": {
@@ -7286,7 +7299,8 @@ _COMPARE_HINTS = {
                 # `UX-404`: five counts, none of them declared.
                 "additionalProperties": {QUANTITY: "count"},
                 "description": "How many elements grew, shrank, stayed "
-                "put, appeared and disappeared — the shape "
+                "put, appeared and disappeared, and where there are any, how many one run did not "
+                "build or reused — the shape "
                 "of the change before any single row.",
             },
             "rows": {
@@ -7313,12 +7327,12 @@ _COMPARE_HINTS = {
                         "baseline_us": {
                             QUANTITY: "duration_us",
                             "description": "What this element cost in the "
-                            "baseline run. Absent if it did "
-                            "not exist there.",
+                            "baseline run. Absent if it was "
+                            "not built there.",
                         },
                         "candidate_us": {
                             QUANTITY: "duration_us",
-                            "description": "What it cost in the candidate run. Absent if it is gone.",
+                            "description": "What it cost in the candidate run. Absent if it was not built there.",
                         },
                         "delta_us": {
                             QUANTITY: "duration_us",
@@ -7334,9 +7348,18 @@ _COMPARE_HINTS = {
                             "where the element is in one run only or no median ratio was taken.",
                         },
                         "presence": {
-                            "enum": ["both", "appeared", "disappeared", "reused"],
-                            "description": "Whether both runs had this "
-                            "element; `reused` where one took stored output for it. An element in one run "
+                            "enum": [
+                                "both",
+                                "appeared",
+                                "disappeared",
+                                "not_built_in_candidate",
+                                "not_built_in_baseline",
+                                "reused",
+                            ],
+                            "description": "Whether both runs built this "
+                            "element. `appeared` and `disappeared` where only one run's graph has it; "
+                            "`not_built_in_*` where both have it and that run did not build it, in most runs because "
+                            "its cache had it; `reused` where one took stored output for it. An element in one run "
                             "only has no delta at all — "
                             "reading it as a change from "
                             "zero would make a removed "

@@ -263,7 +263,7 @@ def main(argv=None, quiet=False) -> int:
     combined_parser.add_argument(
         "plane1_json", help="Path to Plane 1's own Chrome Trace JSON (bst_log_to_chrome_trace.py)"
     )
-    combined_parser.add_argument("raw_log", help="Path to a Plane 2 raw trace log (element-tagged, UX-23)")
+    combined_parser.add_argument("raw_log", help="Path to a Plane 2 raw trace log (element-tagged)")
     combined_parser.add_argument("output", help="Path to write the combined Chrome Trace JSON to")
     combined_parser.add_argument(
         "--anchor-element",

@@ -910,10 +910,16 @@ h3.category { letter-spacing: .04em;
 .decision .diagnosis { font-size: var(--font-body); margin: var(--space-1) 0 var(--space-2); }
 .decision .opportunity { margin: var(--space-1) 0 var(--space-2); }
 .decision .actions { margin: 0; padding-left: var(--space-5); }
-.decision .action { margin: var(--space-1) 0; display: flex; gap: var(--space-2);
+.decision .action { margin: var(--space-1) 0; display: flex; gap: 0 var(--space-2);
                     align-items: baseline; flex-wrap: wrap; }
 .decision .action .worth { color: var(--muted); font-size: var(--font-small); }
 .decision .action .why { font-size: var(--font-small); }
+/* UX-3735: on a phone the core-hours are in the Why, not on a line of their own that pushes the next step down. */
+.decision .action .core-hours-narrow { display: none; }
+@media screen and (max-width: 60rem) {
+  .decision .action:has(> details.why-ranked) > .core-hours { display: none; }
+  .decision .action .core-hours-narrow { display: block; }
+}
 /* `UX-1152`: every Why opens on a row of its own, below its element - not beside it where there is room. */
 .decision .action > details.why-ranked[open] { flex-basis: 100%; }
 /* UX-669 (§1e): the runbook. Three blocks a reader reads downward -

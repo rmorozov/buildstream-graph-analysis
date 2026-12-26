@@ -70,7 +70,7 @@ def test_the_listing_carries_the_sum(project, capsys):
         assert row["bga_tail_us"] == sum(p["wall_us"] for p in tail["phases"] if p.get("stage") != "before")
     assert main(["--list"]) == 0
     text = capsys.readouterr().out
-    assert text.count("  bga ") == 2, text
+    assert text.count(" + bga ") == 2, text
 
 
 def test_a_nonzero_pre_build_duration_stays_out_of_the_post_build_sum(tmp_path, capsys, monkeypatch):

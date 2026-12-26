@@ -342,7 +342,7 @@ is static):
          which the LD_PRELOAD hook structurally cannot see
            all.bst / runtime.bst / work-a.bst / …
          -> capture with `--trace-spine=auto` - it pays the ptrace cost only for
-            the elements the census says the hook is blind for (UX-105/UX-113)
+            the elements the census says the hook is blind for
 
   Everything a capture needs is here. 2 warning(s) worth reading first.
 ```
@@ -492,7 +492,7 @@ fix. Both are described under
 **`--diagnose`** (`bga snapshot --diagnose`, `bga capture run --diagnose`)
 records one JSON line per sandbox the shim received, in
 `<plane2 output>.diagnostics.jsonl`, and prints a block headed
-`Capture diagnostics (UX-146)`. Its first line is the invocation count:
+`Capture diagnostics`. Its first line is the invocation count:
 
 | first line | reading |
 |---|---|

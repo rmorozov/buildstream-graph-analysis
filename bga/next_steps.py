@@ -413,8 +413,10 @@ def _same_work(baseline: str, candidate: str) -> bool:
 
 def _same_work_run(project: str, comparison, candidate: str):
     """The newest run before `candidate` that did the same work, by `compare`'s own reading."""
+    from .compare import BASELINE_ONLY
+
     rows = (comparison.element_deltas or {}).get('rows', [])
-    built = {row['element_uid'] for row in rows if row['presence'] != 'disappeared'}
+    built = {row['element_uid'] for row in rows if row['presence'] not in BASELINE_ONLY}
     newest = os.path.basename(os.path.dirname(os.path.abspath(candidate)))
     try:
         snapshots = run_store.list_runs(project)
@@ -451,11 +453,16 @@ def _correlate_argv(candidate: str, run: str, report):
 
 def _why_it_regressed(comparison, candidate: str, report) -> list:
     """The element furthest above what compare ranks by, then what Plane 2 measured."""
+    from .compare import within_noise
+
     run, where = _spelled(candidate)
     deltas = comparison.element_deltas or {}
+    total_us = comparison.baseline_metrics.get('total_duration_us') or 0
     ratio = deltas.get('median_ratio')
     moved = 'delta_us' if ratio is None else 'residual_us'
     grew = [row for row in deltas.get('rows', []) if row.get('presence') == 'both' and (row.get(moved) or 0) > 0]
+    # `UX-3777`: every element slower by the machine's ratio leaves only rounding above it.
+    grew = [row for row in grew if not within_noise(row[moved] / (ratio or 1), total_us, comparison.baseline_band)]
     steps = []
     # `UX-3416`: where no element was re-keyed, none grew because of a change, so there is nothing to open up.
     if grew and not getattr(comparison, 'nothing_rekeyed', False):

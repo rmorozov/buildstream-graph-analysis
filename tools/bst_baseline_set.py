@@ -393,7 +393,7 @@ def _host_drift(members: list[dict]) -> Optional[dict]:
         'message': (
             f"this set spans {len(models)} CPU model(s) and {len(counts)} core "
             f"count(s) - a band over runs from different machines describes the "
-            f"fleet, not the build (UX-92 measured 33% spread on one machine)"
+            f"fleet, not the build (one machine alone was measured to spread 33%)"
         ),
         'cpu_models': models,
         'cpu_counts': list(counts),
@@ -568,7 +568,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         help='A candidate run directory. Given one, this runs the band '
         'compare against the fetched set and returns its exit code. '
         'Takes a snapshot alias (`@last`, `@prev`, '
-        '`@<stamp-prefix>`) as well as a path (UX-145).',
+        '`@<stamp-prefix>`) as well as a path.',
     )
     parser.add_argument('-f', '--format', choices=['text', 'json'], default='text')
     parser.add_argument('--band-k', default=None, help='Passed through to `bga compare --band-k`.')

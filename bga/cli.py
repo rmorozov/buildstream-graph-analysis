@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, needs, next_steps, producer, refusal, run_store, schemas
+from . import __version__, build_rate, contracts, hostinfo, needs, next_steps, producer, refusal, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -70,6 +70,7 @@ from .exceptions import (
     AnalysisError,
     IngestionError,
 )
+from .findings import READERS
 from .floors.cpu import effective_max_jobs
 from .help_format import CompactHelp
 from .ingest.loader import load_historical_runs
@@ -86,6 +87,8 @@ from .report import (
 from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
 from .report.json import BRIEF, build_document
+from .report.rate import cores_held
+from .report.text import format_for_reader
 from .run_store import (
     StoreError,
     as_typed,
@@ -556,7 +559,7 @@ def _capacity_recommendation(analyzer, result, context, native_report: Optional[
             host_memory_bytes=host_memory_bytes,
         )
     except (AttributeError, ValueError) as exc:
-        logger.info("UX-116: no capacity sweep available (%s)", exc)
+        logger.info("No capacity sweep available (%s)", exc)
         return {}
 
     recommendation = compute_capacity_recommendation(
@@ -756,7 +759,7 @@ def _own_sweep(
             resource='PROCESS', min_capacity=1, max_capacity=top, step=1, contention_calibration=calibration
         )
     except (AttributeError, ValueError) as exc:
-        logger.info("UX-1363: no capacity sweep for the builders line (%s)", exc)
+        logger.info("No capacity sweep for the builders line (%s)", exc)
         return None
     walls = sweep_curve.curve(sweep.sweeps)
     knee = (sweep.knee_points or {}).get('PROCESS')
@@ -800,7 +803,7 @@ def _unbounded_builders_projection(analyzer) -> dict:
             step=unbounded - current,
         )
     except (AttributeError, ValueError) as exc:
-        logger.info("UX-680: no capacity sweep available (%s)", exc)
+        logger.info("No capacity sweep available (%s)", exc)
         return {}
     if not sweep.sweeps:
         return {}
@@ -957,7 +960,22 @@ def analyzed_with_analyzer(args: argparse.Namespace, section: Optional[str] = No
     # safe builder cap reads the critical path's own widest max-jobs.
     result.builder_pool_recommendation = _builder_pool_recommendation(analyzer, result)
     result.fingerprint = stamp
+    result.build_rate = build_rate.of_run(args.directory)
     return analyzer, result
+
+
+def _refuse_with_reader(args: argparse.Namespace) -> None:
+    """`--reader` prints findings alone, so an option that shapes another part of the report would change nothing."""
+    if not getattr(args, 'reader', None):
+        return
+    if args.format != 'text':
+        raise ValueError(
+            f"--reader restricts the text report. --format {args.format} holds every finding: in JSON each one names "
+            f"its `reader`, and `readers` lists them."
+        )
+    for name in ('explain', 'diagnostics', 'full_path', 'full_sources'):
+        if getattr(args, name, False):
+            raise ValueError(f"--{name.replace('_', '-')} adds to a part that --reader leaves out; use one of the two.")
 
 
 def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -> str:
@@ -972,6 +990,7 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
     if getattr(args, 'allow_partial_cold', False) and not getattr(args, 'cold', False):
         logger.warning("--allow-partial-cold has no effect without --cold; ignoring")
 
+    _refuse_with_reader(args)
     result = analyzed(args, section)
     by_kind = getattr(args, 'by_kind', False)
 
@@ -987,6 +1006,11 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
         return json.dumps(build_document(result, section=BRIEF), indent=2, default=str)
     if args.format == 'csv':
         return format_csv(result)
+    reader = getattr(args, 'reader', None)
+    if reader:
+        text = format_for_reader(result, reader)
+        # The builders and pool lines are an answer to who owns the machines.
+        return _with_builder_pool_text(text, result) if reader == 'capacity-operator' else text
     text = format_text(
         result,
         section=section,
@@ -1103,9 +1127,9 @@ _OFF_BECAUSE = {
 }
 #: UX-1368: the reading each regime's auto row stands on, never this run's.
 _AUTO_READ = {
-    'small': "a 4-vCPU (2-core SMT) auto pair read 235 s -> 233 s, -1%, inside noise (UX-1004)",
-    'serial': "a serial chain of -j1 elements read 30.25 s off, 30.46 s auto (UX-679)",
-    'fat': "read on 13-mixed-graph, 16 Graviton cores: 143.6 s -> 118.3 s (UX-1005), not on this run",
+    'small': "a 4-vCPU (2-core SMT) auto pair read 235 s -> 233 s, -1%, inside noise",
+    'serial': "a serial chain of -j1 elements read 30.25 s off, 30.46 s auto",
+    'fat': "read on 13-mixed-graph, 16 Graviton cores: 143.6 s -> 118.3 s, not on this run",
 }
 
 
@@ -1324,7 +1348,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     calibration_capacities: list[int] = []
     if getattr(args, 'calibration_dir', None):
         calibration_runs = load_historical_runs([Path(p) for p in args.calibration_dir])
-        logger.info("Loaded calibration %s for UX-14 tier 2 contention modeling", plural(len(calibration_runs), "run"))
+        logger.info("Loaded calibration %s for contention modeling", plural(len(calibration_runs), "run"))
         contention_calibration = build_contention_calibration(calibration_runs, args.resource)
         raw_capacities = [
             (hist_context.resource_capacities or {}).get(args.resource) for hist_context, _g, _t in calibration_runs
@@ -2086,7 +2110,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
                 f"{(baseline - candidate) * 100:.1f}pp ({baseline * 100:.1f}% -> "
                 f"{candidate * 100:.1f}%), beyond {threshold_desc}. The build may or may "
                 f"not be slower - this gate is about whether the work it does is being "
-                f"done efficiently (see UX-39).",
+                f"done efficiently.",
                 file=sys.stderr,
             )
             return EXIT_CODE_EFFICIENCY_REGRESSION
@@ -2350,7 +2374,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     dependencies = analyzer.graph.dependencies if analyzer.graph else []
     runtime_edges = {(d.predecessor, d.successor) for d in dependencies if d.dependency_type == 'runtime'}
     if args.split is None:
-        lines = render(document, runtime_edges)
+        lines = render(document, runtime_edges, build_rate.of_run(run_dir), cores_held(result.run_instance))
     else:
         lines = _split_lines(args, analyzer, document, native_report)
     if not args.element and not args.drop_edge and args.split is None:
@@ -3235,7 +3259,7 @@ def _add_common_arguments(
         subparser.add_argument(
             '--cold',
             action='store_true',
-            help='Enable the advisory cold structural floor (T-infinity,cold, Part 15). Requires --history-dir to produce anything but "unavailable".',
+            help='Enable the advisory cold structural floor (T-infinity,cold). Requires --history-dir to produce anything but "unavailable".',
         )
 
         subparser.add_argument(
@@ -3249,7 +3273,7 @@ def _add_common_arguments(
             action='append',
             default=[],
             metavar='PATH',
-            help='Path to a prior run directory to use as cold-floor duration history (Part 15.2). Repeatable. Only consulted with --cold.',
+            help='Path to a prior run directory to use as cold-floor duration history. Repeatable. Only consulted with --cold.',
         )
 
     subparser.add_argument('-v', '--verbose', action='store_true', help='Verbose (DEBUG) logging.')
@@ -3284,7 +3308,9 @@ class _CompactSubParser(_UsageErrorParser):
         super().__init__(*args, **kwargs)
 
     def format_help(self) -> str:
-        return f"{needs.line(*self.prog.split()[1:3])}\n{super().format_help()}"
+        named = self.prog.split()[1:3]
+        said = f"{needs.line(*named)}\n{super().format_help()}"
+        return f"{said}\n{ends}\n" if (ends := needs.settings(*named)) else said
 
 
 def _start_here() -> str:
@@ -3410,6 +3436,11 @@ def _add_analyze_subcommand(subparsers) -> None:
     _add_common_arguments(
         analyze_parser, include_replay=True, include_diagnostics=True, include_cold=True, include_brief=True
     )
+    analyze_parser.add_argument(
+        '--reader',
+        choices=[uid for uid, _role, _label, _question in READERS],
+        help='Print only what this run says to one reader, their biggest lever first.',
+    )
     analyze_parser.set_defaults(func=cmd_analyze)
 
 
@@ -3418,7 +3449,7 @@ def _add_graph_subcommand(subparsers) -> None:
     graph_parser = subparsers.add_parser(
         'graph',
         help='Dependency graph, critical path, structural metrics.',
-        description='Report the static dependency graph (Part 5), critical path (Part 14.1), and structural metrics (M6).',
+        description='Report the static dependency graph, critical path, and structural metrics.',
     )
     _add_common_arguments(graph_parser)
     graph_parser.add_argument(
@@ -3437,8 +3468,7 @@ def _add_floors_subcommand(subparsers) -> None:
         help='Certified and advisory floors only.',
         # UX-220: what a floor *is* comes from the schema, so `--help`
         # and the report cannot end up explaining it two ways.
-        description='Report certified/advisory floors (Parts 14-17) - matches spec Part 37.1\'s "bga floors RUN [--cold] [--allow-partial-cold]". '
-        + schemas.description(schemas.ANALYZE, 'floors'),
+        description='Report certified/advisory floors. ' + schemas.description(schemas.ANALYZE, 'floors'),
     )
     _add_common_arguments(floors_parser, include_cold=True)
     floors_parser.set_defaults(func=cmd_floors)
@@ -3449,7 +3479,7 @@ def _add_replay_subcommand(subparsers) -> None:
     replay_parser = subparsers.add_parser(
         'replay',
         help='Replay makespan (T_C) only.',
-        description='Run the deterministic replay scheduler (Part 18) and report T_C/model slack only.',
+        description='Run the deterministic replay scheduler and report T_C/model slack only.',
     )
     _add_common_arguments(replay_parser, include_replay=True)
     replay_parser.set_defaults(func=cmd_replay)
@@ -3528,7 +3558,7 @@ def _add_utilisation_subcommand(subparsers) -> None:
     utilisation_parser = subparsers.add_parser(
         'utilisation',
         help='CPU utilisation accounting only.',
-        description='Report CPU utilisation accounting (Part 30, M4) only.',
+        description='Report CPU utilisation accounting only.',
     )
     _add_common_arguments(utilisation_parser)
     utilisation_parser.set_defaults(func=cmd_utilisation)
@@ -3539,7 +3569,7 @@ def _add_diagnostics_subcommand(subparsers) -> None:
     diagnostics_parser = subparsers.add_parser(
         'diagnostics',
         help='Advanced diagnostics only.',
-        description='Report advanced diagnostics (Parts 20-29, M5) only.',
+        description='Report advanced diagnostics only.',
     )
     _add_common_arguments(diagnostics_parser)
     diagnostics_parser.set_defaults(func=cmd_diagnostics)
@@ -4024,13 +4054,13 @@ def _add_compare_subcommand(subparsers) -> None:
     compare_parser.add_argument(
         '--allow-cross-host',
         action='store_true',
-        help='UX-186: let the CI gates judge runs measured on different '
+        help='Let the CI gates judge runs measured on different '
         'machines. For a farm of uniform runners, opted into once.',
     )
     compare_parser.add_argument(
         '--discount-shift',
         choices=shift_rule.MODES,
-        help='UX-2850: what to take out of the total before judging it. proven (the default): what '
+        help='What to take out of the total before judging it. proven (the default): what '
         'elements with the same cache key in both runs moved, which the change did not reach. always: the '
         'shift the slowest elements share, for a change that you know is local. never: nothing, for a '
         'flag or a toolchain. The regression gate follows proven unasked, the others when passed.',
@@ -4038,7 +4068,7 @@ def _add_compare_subcommand(subparsers) -> None:
     compare_parser.add_argument(
         '--blend',
         action='store_true',
-        help='UX-898/UX-903: let the CI gates judge runs declaring '
+        help='Let the CI gates judge runs declaring '
         'different build types or variants. The same word `bga '
         'snapshot --aggregate` already uses for taking a mixed claim '
         'yourself.',
@@ -4096,7 +4126,7 @@ def _add_compare_subcommand(subparsers) -> None:
         '--bundles',
         default=None,
         metavar='DIR',
-        help='UX-1286: with --band-from-class, select the band from the bundles '
+        help='With --band-from-class, select the band from the bundles '
         'kept under DIR, read through a temporary store deleted on exit.',
     )
     # UX-104 item 2: a memory *note*, not a gate. Two flags rather than
@@ -4110,7 +4140,7 @@ def _add_compare_subcommand(subparsers) -> None:
         '--candidate-plane2',
         default=None,
         metavar='PATH',
-        help='UX-104: the candidate run\'s Plane 2 report. See --baseline-plane2.',
+        help='The candidate run\'s Plane 2 report. See --baseline-plane2.',
     )
     compare_parser.add_argument(
         '--reanalyse', action='store_true', help='Analyze both runs, never reading a published analyze.json.'
@@ -4268,7 +4298,7 @@ def create_parser() -> argparse.ArgumentParser:
     from .tools_dispatch import format_tool_help
 
     parser.epilog = (
-        f"{format_tool_help(listed)}\n"
+        f"{needs.asks()}\n{format_tool_help(listed)}\n"
         f"What each needs opens its --help; --schema prints its JSON's shape; tools/ names also run alone "
         f"(`python3 -m MODULE`). Guide, with examples:\n"
         f"{needs.DOCS}guides/cli.md"
@@ -4417,7 +4447,7 @@ def _maybe_warn_wrong_checkout() -> None:
     print(
         f"bga: imported from {import_root}, but the working directory is "
         f"inside a different checkout of this repository at {cwd_root} - "
-        "commands may run against the wrong copy (UX-728).",
+        "commands may run against the wrong copy.",
         file=sys.stderr,
     )
 
@@ -4860,7 +4890,7 @@ def capture_run_epilog() -> str:
     """The lines `bga capture run --help` appends after the tracer's own."""
     lines = ["\nbga's own flags, resolved before the tracer parses:"]
     lines += [f'  {flag} {text}' for flag, text in CAPTURE_RUN_BGA_FLAGS.items()]
-    return '\n'.join(lines)
+    return '\n'.join([*lines, '', needs.settings('capture', 'run') or ''])
 
 
 def _maybe_print_schema(argv: list) -> Optional[int]:
@@ -4929,7 +4959,7 @@ def _refuse_schema(command, argv) -> int:
         lines.append(
             f"  `bga {command} --format json` prints "
             f"{_EMITS_NO_CONTRACT[command]}, and that document carries no "
-            f"schema id yet - so there is no contract to print. UX-339."
+            f"schema id yet - so there is no contract to print."
         )
     else:
         lines.append(f"  {command or 'no command'} produces no versioned JSON output.")

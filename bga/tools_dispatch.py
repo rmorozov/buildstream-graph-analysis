@@ -186,12 +186,12 @@ def _import_tool(module_name: str):
         return importlib.import_module(_INSTALLED_PREFIX + module_name)
 
 
-def _help_asked(argv: list[str]) -> Optional[str]:
-    """The `Needs:` line when `argv` asks for this alias's help. A `-h` further on may be the wrapped build's."""
+def _help_asked(argv: list[str]) -> Optional[tuple[str, ...]]:
+    """The command, and its subcommand, whose help `argv` asks for. A `-h` further on may be the wrapped build's."""
     asked = ("-h", "--help")
     if argv[1:2] and argv[1] in asked:
-        return needs.line(argv[0])
-    return needs.line(argv[0], argv[1]) if argv[2:3] and argv[2] in asked and not argv[1].startswith("-") else None
+        return (argv[0],)
+    return (argv[0], argv[1]) if argv[2:3] and argv[2] in asked and not argv[1].startswith("-") else None
 
 
 def dispatch(argv: list[str]) -> Optional[int]:
@@ -233,11 +233,14 @@ def dispatch(argv: list[str]) -> Optional[int]:
     main = getattr(module, "main", None)
     if main is None:  # pragma: no cover - every listed tool has one
         raise SystemExit(f"{module_name} has no main() to dispatch to")
-    if needed := _help_asked(argv):
-        print(needed, flush=True)
+    if named := _help_asked(argv):
+        print(needs.line(*named), flush=True)
     saved = sys.argv
     sys.argv = [f"bga {alias}"] + list(argv[1:])
     try:
         return int(main() or 0)
     finally:
         sys.argv = saved
+        # `capture run` ends in `cli.capture_run_epilog`, which holds its own.
+        if named and len(named) == 1 and (ends := needs.settings(*named)):  # argparse exits on --help
+            print(f"\n{ends}")

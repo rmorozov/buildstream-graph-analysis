@@ -49,7 +49,8 @@ Line:      a whole line of one head goes straight to its reader. A spine line wi
            `element=E inv=I` text was read before, with `ppid=` and `ts=` in place, is cut by its words; any other takes the expression as today
            and its sandbox is then known. A capture with a shared shim pid always takes the expression
 Aliases:   a dependency's files read backwards in order, and the hashes of their last directory and name, sixteen bytes a file. A consumer's unknown
-           paths are grouped by the same hash once; a path whose hash the files share is found by bisection from its end. All of a dependency's files
+           paths are grouped by the same two once; where the files share them, the smaller side asks: the files spell their tails, or each path is
+           found by bisection from its end. All of a dependency's files
            stay, not the filed "only the consumer's names"; what is bounded is what each file costs
 Numbers:   a pid, a counter or an image past 64 bits is the largest that fits, so a garbled line costs no report
 Rejected:  hash runs alone, each path cut and bisected per pair: 10 to 36 times the CPU (built, then attacked)
@@ -78,3 +79,11 @@ A breaker's pass over the design and its prototype, 2026-12-26: one new High. "C
 - 100,000 files sharing their last two components, 200 opened paths: near main's cost - 11.3 s, then 0.10 s once a run is asked for all its paths together
 - seeded trees with empty, repeated and accented names: every alias main finds - held, 3,000 trees
 - pages of 128 pids where pids are sparse: 701 bytes a pid against 73 - changed to pages of 32
+
+The built change was attacked twice: no High.
+
+- 1,000 consumers of 10 dependencies, 1,500 unknown paths each: base's cost - failed, 44.3 s against 3.6 s; the paths are grouped once a consumer
+- the grouped form, 30 consumers of 50 dependencies, each with 5,000 `lib/index.js` of its own - failed, 10.3 s against 0.3 s; the smaller side asks, 0.22 s against 0.14 s
+- two images of one pid whose counters add past 64 bits - failed with `OverflowError`; the sum is clamped as each number is
+- `dropped=` of 22 digits, all but one a leading zero: 5 - failed; the zeros go first
+- 60,000 seeded trees and 60,000 torn or spliced logs against base - held

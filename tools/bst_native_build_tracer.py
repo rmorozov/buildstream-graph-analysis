@@ -4909,7 +4909,7 @@ class _ImageCounts:
         self.compact()
         out: dict[int, int] = {}
         for pid, value in zip(self.pids, self.values):
-            out[pid] = out.get(pid, 0) + value
+            out[pid] = min(out.get(pid, 0) + value, _U64)
         return out
 
 
@@ -4950,6 +4950,8 @@ _U64 = (1 << 64) - 1
 
 def _number(digits: str) -> int:
     """A garbled line's number may have any length: past 64 bits it is the largest that fits."""
+    if digits[20:]:
+        digits = digits.lstrip("0") or "0"
     return _U64 if digits[20:] else min(int(digits), _U64)
 
 
@@ -9863,9 +9865,9 @@ def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dic
     return counts
 
 
-def _last_two(path: str) -> int:
-    """The hash of a path's last directory and name, which every alias of it with a directory of its own ends in."""
-    return hash(path[path.rfind("/", 0, path.rfind("/")) + 1 :])
+def _last_two(path: str) -> str:
+    """A path's last directory and name, which every alias of it with a directory of its own ends in."""
+    return path[path.rfind("/", 0, path.rfind("/")) + 1 :]
 
 
 def _backwards(path: str) -> str:
@@ -9880,27 +9882,52 @@ class _Aliases:
 
     def __init__(self, files: set[str]):
         self.files = sorted(files, key=_backwards)  # so the files one tail ends stand together
-        self.ends = array.array("q", sorted(set(map(_last_two, files))))
+        self.ends = array.array("q", sorted({hash(_last_two(path)) for path in files}))
 
-    def among(self, opened: dict[int, list[str]]) -> set[str]:
+    def among(self, opened: dict[int, dict[str, set[str]]]) -> set[str]:
         """The aliases among `_by_last_two`'s paths. Most have no file's last two components, which costs no path a look."""
         if len(self.ends) < 8 * len(opened):
             shared = [end for end in self.ends if end in opened]
         else:
             shared = [end for end in opened if _holds(self.ends, end)]
-        return {path for end in shared for path in opened[end] if self._has(path)}
+        found: set[str] = set()
+        for end in shared:
+            for text, paths in opened[end].items():
+                found |= self._aliased(text, paths)
+        return found
+
+    def _aliased(self, text: str, paths: set[str]) -> set[str]:
+        """The smaller side asks: the files that end in `text` spell their tails, or each path looks for its file."""
+        if len(paths) > 8:
+            start = self._at(f"{text[::-1]}/")
+            stop = self._at(f"{text[::-1]}0")  # "0" is what follows "/"
+            if 8 * (stop - start) < len(paths):
+                return {tail for file in self.files[start:stop] for tail in _tails_from(file, len(text))} & paths
+        return {path for path in paths if self._has(path)}
+
+    def _at(self, backwards: str) -> int:
+        return bisect.bisect_left(self.files, backwards, key=_backwards)
 
     def _has(self, tail: str) -> bool:
-        at = bisect.bisect_left(self.files, tail[::-1], key=_backwards)
+        at = self._at(tail[::-1])
         return at < len(self.files) and self.files[at].endswith(tail)
 
 
-def _by_last_two(paths: set[str]) -> dict[int, list[str]]:
-    """The paths that could be an alias, by what `_Aliases` looks a file up by."""
-    out: dict[int, list[str]] = {}
+def _tails_from(path: str, length: int) -> Iterator[str]:
+    """`path`'s tails of more than `length` characters, each from a slash."""
+    at = len(path) - length - 1
+    while at >= 0:
+        yield path[at:]
+        at = path.rfind("/", 0, at)
+
+
+def _by_last_two(paths: set[str]) -> dict[int, dict[str, set[str]]]:
+    """The paths that could be an alias, by the hash that `_Aliases` looks a file up by, then by what was hashed."""
+    out: dict[int, dict[str, set[str]]] = {}
     for path in paths:
         if path[:1] == "/" and path.count("/") > 1:
-            out.setdefault(_last_two(path), []).append(path)
+            text = _last_two(path)
+            out.setdefault(hash(text), {}).setdefault(text, set()).add(path)
     return out
 
 
@@ -9945,7 +9972,7 @@ def _what_was_read(touched: set[str], observed: dict, implementation: tuple, str
     return {**said, "interface_doubt": doubt} if doubt else said
 
 
-def _strays(opened, staged: list) -> tuple[dict[int, list[str]], set[str]]:
+def _strays(opened, staged: list) -> tuple[dict[int, dict[str, set[str]]], set[str]]:
     """The files opened that none of this consumer's own dependencies staged, by their last two components and by name."""
     known: set[str] = set().union(*staged)
     unknown = {path for path in opened if path not in known}

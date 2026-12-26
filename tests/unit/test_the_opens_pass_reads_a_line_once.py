@@ -127,11 +127,13 @@ def test_a_number_past_64_bits_costs_no_report(tmp_path):
         f"OPENS pid={huge} {line} unique=1 dropped={huge} part=0 relative=0 dirfd=0 img={'f' * 40} stdio=1\n/a\n",
         f"START pid={'9' * 4400} ppid=1 ts=1.0 {line} argv=whole cmd=cc\n",
         f"START pid=2 ppid=1 ts=1.0 {line} argv=whole cmd=cc\n",
+        f"OPENS pid=2 {line} unique=1 dropped={huge} part=0 relative=0 dirfd=0 img=2 stdio=1\n/b\n",
         f"OPENS pid=2 {line} unique=1 dropped=1 part=0 relative=0 dirfd=0 img=1 stdio=1\n/b\n",
     ]
     (tmp_path / "plane2.log").write_text("".join(log))
     captured = tracer.load_and_summarize(str(tmp_path / "plane2.log"))["opens_captured"]["a.bst"]
     assert (captured["paths"], captured["processes"]) == (2, 2)
+    assert (tracer._number("0" * 30 + "5"), tracer._number("0" * 30), tracer._number("1" * 21)) == (5, 0, (1 << 64) - 1)
 
 
 def test_a_file_is_found_by_every_tail_of_its_path():
@@ -148,6 +150,8 @@ def test_a_file_is_found_by_every_tail_of_its_path():
         spelled = {tail for tail in tracer._tails(staged) if tail.count("/") > 1}
         opened |= {path[1:] for path in list(opened)[:2]}  # a path with no root is no alias
         assert tracer._Aliases(staged).among(tracer._by_last_two(opened)) == spelled & opened, (staged, opened)
+        many = opened | {f"/own{n}{path}" for n in range(30) for path in opened if path[:1] == "/"}
+        assert tracer._Aliases(staged).among(tracer._by_last_two(many)) == spelled & many, (staged, many)
 
 
 def test_the_aliases_of_a_large_dependency_cost_few_bytes_a_file():
@@ -193,3 +197,12 @@ def test_files_of_one_name_cost_a_path_a_bisection():
     calls, found = _calls(lambda: aliases.among(tracer._by_last_two(asked)))
     assert found == {"/m7/lib/index.js"}
     assert calls < 40 * len(asked)
+
+
+def test_a_consumers_own_files_of_one_name_cost_each_dependency_no_look_apiece():
+    """5,000 `lib/index.js` of its own against dependencies that hold one each: base intersected two sets."""
+    aliases = tracer._Aliases({"/usr/lib/node/m/lib/index.js", *(f"/usr/include/h{n}/h.h" for n in range(300))})
+    opened = tracer._by_last_two({f"/b/node_modules/p{n}/lib/index.js" for n in range(5000)} | {"/m/lib/index.js"})
+    calls, found = _calls(lambda: aliases.among(opened))
+    assert found == {"/m/lib/index.js"}
+    assert calls < 200

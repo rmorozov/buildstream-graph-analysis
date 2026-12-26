@@ -91,7 +91,7 @@ static const char *g_ledger;
 static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
 static char g_fifo[64];    /* UX-1721: the FIFO its vault reads, `dev:ino`, named on each acquire and release row */
-static long g_width;
+static long g_width, g_most; /* the most tokens a relay held at once */
 static const char *g_make; /* UX-1856: the `attached` row's make, `pid:start:t[:r,w]` as the gate measured it */
 static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wait: */
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
@@ -227,7 +227,7 @@ static int ledger_row(const char *kind, long tokens)
     if (*g_subpool) {
         put(row, &n, "\",\"subpool\":\"");
         put(row, &n, g_subpool);
-        snprintf(num, sizeof num, "\",\"width\":%ld}\n", g_width);
+        snprintf(num, sizeof num, "\",\"width\":%ld,\"held\":%ld}\n", g_width, g_most);
         put(row, &n, num);
     } else {
         put(row, &n, "\"}\n");
@@ -872,6 +872,7 @@ static void relay_take(struct relay *r)
         return;
     g_want = 1;
     g_wait_ns = mono_ns() - r->want_since;
+    g_most = r->held + 1 > g_most ? r->held + 1 : g_most;
     r->refused = ledger_row("acquire", 1) != 0;
     if (r->refused) { /* the token went home: the demand is still unmet, its wait runs on */
         int why = errno;
@@ -1379,10 +1380,15 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     int sig = pending(catch), status = 0;
     pid_t child = sig ? -1 : fork();
     if (child == 0) {
-        char relay[96];
+        char relay[96], pool[128];
         snprintf(relay, sizeof relay, "%ld@%s", r.width, g_subpool);
         setenv("MAKEFLAGS", child_mf, 1);
         setenv("BGA_TOKEN_RELAY", relay, 1); /* `N@dev:ino`: the doctor names the relay its pipe belongs to */
+        /* UX-1844: the subtree's pool by name is this one, for a make whose MAKEFLAGS lost it */
+        snprintf(pool, sizeof pool, "%s:/proc/%ld/fd/%d", g_subpool, (long)getppid(), r.own);
+        setenv("BGA_POOL", pool, 1);
+        if (g_ledger && *g_ledger)
+            setenv("BGA_ATTACHED", g_ledger, 1); /* its gates' `attached` rows alone */
         unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
         if (hold)
@@ -1421,6 +1427,10 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             relay_step(&r);
     }
     close(woken);
+    if (!g_ledger && (g_ledger = getenv("BGA_ATTACHED"))) { /* below a relay: its tokens have no row, its bound one */
+        ledger_row("attached", 0);
+        g_ledger = NULL;
+    }
     int late = relay_handoff(&r, life[0], catch);
     sig = sig ? sig : late ? late : pending(catch);
     if (sig)
@@ -1526,7 +1536,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         say("bga: %s: --ctl or --done is the vault\n", g_tool); /* a ctl read off the vault eats its tokens */
         return 2;
     }
-    const char *ledger = g_ledger; /* UX-1856: the `attached` row moves no token, so a copy's relay names its make too */
+    const char *ledger = g_ledger ? g_ledger : getenv("BGA_ATTACHED"); /* UX-1856: the `attached` row moves no token, so a copy's relay names its make too */
     if (r.vault >= 0)
         book_injected_only(&id);
     if (ar >= 0) /* make's read-to-EOF ends only when no copy of its write end is left here */

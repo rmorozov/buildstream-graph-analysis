@@ -380,14 +380,18 @@ static const char *long_entry(const char *name, size_t len)
  * make 4.4.1's getopt; 2 for an unread or cut cmdline, or any word in doubt. argc -1 (UX-2045): all but the first. */
 static int may_set_width(int argc)
 {
-    char *buf = malloc(ARGS_MAX);
-    long n = 0, k = 0;
+    long n = 0, k = 0, room = ARGS_MAX;
+    char *buf = malloc((size_t)room), *more = NULL;
     int fd = buf ? (int)syscall(SYS_openat, AT_FDCWD, "/proc/self/cmdline", O_RDONLY | O_CLOEXEC) : -1;
-    while (fd >= 0 && n < ARGS_MAX && (k = syscall(SYS_read, fd, buf + n, ARGS_MAX - n)) > 0)
-        n += k;
+    while (fd >= 0 && n < room && (k = syscall(SYS_read, fd, buf + n, room - n)) > 0)
+        if ((n += k) == room && (more = malloc((size_t)room * 2))) { /* no realloc: what musl 1.1 exports is listed */
+            memcpy(more, buf, (size_t)n);
+            free(buf);
+            buf = more, room *= 2;
+        }
     if (fd >= 0)
         syscall(SYS_close, fd);
-    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || !argc ? 2 : 0;
+    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= room || n == 0 || buf[n - 1] || !argc ? 2 : 0;
     for (long i = 0; !width && i < n; i++)
         words += !buf[i];
     argc = argc < 0 ? words : argc;
@@ -538,7 +542,9 @@ static void stamp(void)
     errno = saved;
 }
 
+static char **g_envp; /* environ as make starts: argv lies below it */
 static void jsgate_body(int argc);
+static int is_vault(int fd);
 
 /* 1 when the one word past argv[0] is PROBE; with no argv (argc -1), when cmdline's last one is. */
 #define PROBE "--bga-jsgate-probe"
@@ -571,6 +577,7 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
 {
     const char *name = program_invocation_short_name, *var = getenv("BGA_JSGATE_PROBE");
     char mine[64] = "";
+    g_envp = environ;
     int made = name && (!strcmp(name, "make") || !strcmp(name, "gmake"));
     if (argc < 0 || (uintptr_t)envp != (uintptr_t)argv + ((size_t)argc + 1) * sizeof *argv)
         argc = -1, argv = NULL; /* musl passes a constructor nothing */
@@ -581,6 +588,103 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
     jsgate_body(argc);
     if (*mine)
         probe(argc, argv, mine);
+}
+
+/* UX-1844: the pool the capture injected, by the shim's own name for it, when no word of make's own names a live one: a
+ * command-line MAKEFLAGS hides the auth from every make below. Its inode decides, never the path alone. */
+static int injected(void)
+{
+    const char *path = getenv("BGA_POOL"); /* dev:ino:path */
+    struct stat st;
+    long long dev = path ? number(&path, ':') : -1, ino = dev >= 0 ? number(&path, ':') : -1;
+    int fd = ino >= 0 ? (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_NONBLOCK | O_CLOEXEC) : -1;
+    if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) || (long long)st.st_dev != dev ||
+                    (long long)st.st_ino != ino)) {
+        r_close(fd);
+        fd = -1;
+    }
+    if (fd < 0)
+        return -1;
+    g_adev = st.st_dev, g_aino = st.st_ino, g_aset = 1;
+    return high(fd);
+}
+
+/* An assignment to MAKEFLAGS or GNUMAKEFLAGS, or to a name that make expands first. */
+static int sets_flags(const char *word)
+{
+    const char *end = word, *stop;
+    while (*end && *end != '=' && *end != ' ' && *end != '\t' && *end != '\n')
+        end++;
+    if (*end != '=')
+        return 0;
+    if (memchr(word, '$', (size_t)(end - word)))
+        return 1;
+    for (stop = end; stop > word && strchr("+:?!", stop[-1]);)
+        stop--;
+    word += !strncmp(word, "GNU", 3) ? 3 : 0;
+    return stop - word == 9 && !memcmp(word, "MAKEFLAGS", 9);
+}
+
+/* The auth words of `s` out, in place: by blanks, its length kept, with `pad`. Past ` -- `, only out of such an assignment. */
+static void cut_auth(char *s, int pad)
+{
+    int tail = 0, mine = 1;
+    char *out = s;
+    for (char *p = s; p && *p;) {
+        char was = p == s ? ' ' : p[-1];
+        int gap = was == ' ' || was == '\t' || was == '\n';
+        if (gap && !tail && p[0] == '-' && p[1] == '-' && (p[2] == ' ' || !p[2]))
+            tail = 1, mine = 0;
+        else if (gap && tail && (p - s < 2 || p[-2] != '\\'))
+            mine = sets_flags(p);
+        if (mine && (gap || was == '=') && (!strncmp(p, "--jobserver-auth=", 17) || !strncmp(p, "--jobserver-fds=", 16)))
+            for (; *p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\\'; p++)
+                if (pad)
+                    *out++ = ' ';
+        if (*p)
+            *out++ = *p++;
+    }
+    if (out)
+        *out = 0;
+}
+
+/* argv as make will read it, below the start's environ (musl hands a constructor none); NULL when it is not there. */
+static char **args(void)
+{
+    uintptr_t *at = (uintptr_t *)g_envp - 2, n = 0; /* argc, argv, NULL, envp */
+    if (!g_envp || at[1])
+        return NULL;
+    while (at[0] != n && at[0] > 65536 * 64)
+        at--, n++;
+    return at[0] == n ? (char **)at + 1 : NULL;
+}
+
+/* A command-line assignment to make's flags, on argv or handed down in them: its value is what make reads again. */
+static int assigns(void)
+{
+    const char *in[] = {getenv("MAKEFLAGS"), getenv("GNUMAKEFLAGS")};
+    for (int i = 0; i < 2; i++)
+        for (const char *p = in[i]; p && *p; p++)
+            if ((p == in[i] || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && *p != '-' && sets_flags(p))
+                return 1;
+    for (char **a = args(); a && *a; a++)
+        if (sets_flags(*a))
+            return 1;
+    return 0;
+}
+
+/* UX-3783: make's own -jN resets the inherited jobserver, but it can read the word again after that (`MAKEFLAGS+=-k`) and
+ * is left with no jobserver and no limit: the word goes wherever make finds it. */
+static void hide(void)
+{
+    char *flags = getenv("MAKEFLAGS"), *gnu = getenv("GNUMAKEFLAGS");
+    if (flags)
+        cut_auth(flags, 0);
+    if (gnu)
+        cut_auth(gnu, 0);
+    for (char **a = args(); a && *a; a++)
+        if (sets_flags(*a))
+            cut_auth(*a, 1);
 }
 
 static void jsgate_body(int argc)
@@ -634,17 +738,27 @@ static void jsgate_body(int argc)
     for (const char *at = NULL; g_par < 0 && last_auth(getenv("MAKEFLAGS"), auth, &at) && strcmp(auth, "-2,-2");)
         g_par = strncmp(auth, "fifo:", 5) ? -1 : reopen(auth);
     if (g_par < 0)
-        return;
+        g_par = injected();
+    if (image < 0)
+        dl_iterate_phdr(image_scan, &image);
     const char *ours = getenv("BST_TRACE_JOBSERVER_POOL");
     snprintf(now, sizeof now, "%llu:%llu", (unsigned long long)g_adev, (unsigned long long)g_aino);
-    g_ours = ours && !strcmp(ours, now);
+    g_ours = g_par >= 0 && ours && !strcmp(ours, now);
+    /* under `off` too; another make's word only where make can read it twice, or its line on the reset is lost */
+    if ((image & 3) == 3 && (width < 0 ? (width = may_set_width(argc)) : width) == 1 && (g_ours || assigns())) {
+        for (int i = 0; i < 2; i++)
+            if (g_named[i] > 2 && is_vault(g_named[i]))
+                r_fcntl(g_named[i], F_SETFD, FD_CLOEXEC);
+        hide();
+    }
+    const char *lost = getenv("BGA_POOL"); /* named and gone: no seed, so make's own slot */
+    if (g_par < 0 && !(gates && lost && *lost))
+        return;
     g_pid = getpid();
     if (!gates)
         return;
     char abs[PATH_MAX]; /* UX-2018: x86_64's unversioned realpath is the 2.2.5 one, which refuses NULL */
     g_token = strdup(realpath(token, abs) ? abs : token); /* make -C moves the cwd before the seed */
-    if (image < 0)
-        dl_iterate_phdr(image_scan, &image);
     g_sniped = (image & 31) == 19; /* with no pselect its read is the wait itself */
     g_on = g_token != NULL;
     if (g_on)
@@ -1006,7 +1120,7 @@ static ssize_t swallow(int fd)
         g_frozen = 1;
         g_w = fd;
         sigprocmask(SIG_BLOCK, NULL, &g_start);
-        if (spawn(fd) != 0) { /* UX-1859: fail closed - the seed swallowed, the stop still armed: make's own slot */
+        if (g_par < 0 || spawn(fd) != 0) { /* UX-1859: fail closed - the seed swallowed, the stop still armed: make's own slot */
             ungated();
             g_dead = 1;
         }
@@ -1068,11 +1182,16 @@ static int reset_line(const char *s, size_t n)
             ends_in(s, n, " forced in submake: disabling jobserver mode.\n"));
 }
 
+static int is_vault(int fd)
+{
+    struct stat st;
+    return g_par >= 0 && fstat(fd, &st) == 0 && st.st_dev == g_adev && st.st_ino == g_aino;
+}
+
 /* Make's own fd of the inherited pool, in make itself. */
 static int lends(int fd)
 {
-    struct stat st;
-    return g_par >= 0 && getpid() == g_pid && fstat(fd, &st) == 0 && st.st_dev == g_adev && st.st_ino == g_aino;
+    return getpid() == g_pid && is_vault(fd);
 }
 
 /* make's fatal signals, as it installs them; its handler runs with its own signal blocked */

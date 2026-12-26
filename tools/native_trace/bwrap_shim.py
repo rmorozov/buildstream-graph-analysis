@@ -499,9 +499,10 @@ def _pool_env(caps: dict) -> list[str]:
     if "pool_id" not in caps:
         return []
     if caps["pool_id"]:
-        return ["--setenv", "BST_TRACE_JOBSERVER_POOL", caps["pool_id"]]
+        named = caps.get("pool_path") and ["--setenv", "BGA_POOL", f"{caps['pool_id']}:{caps['pool_path']}"]
+        return ["--setenv", "BST_TRACE_JOBSERVER_POOL", caps["pool_id"], *(named or ["--unsetenv", "BGA_POOL"])]
     sys.stderr.write("bga: the injected auth names no FIFO or pipe: BST_TRACE_JOBSERVER_POOL unset\n")
-    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL"]
+    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL", "--unsetenv", "BGA_POOL"]
 
 
 def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:
@@ -723,6 +724,20 @@ def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
     return f"{st.st_dev}:{st.st_ino}" if stat.S_ISFIFO(st.st_mode) else None
 
 
+def injected_pool_path(makeflags: Optional[str], binds: tuple, ctx: dict) -> Optional[str]:
+    """UX-1844: the injected pool's FIFO as the sandbox names it, for a make whose MAKEFLAGS lost the auth; `None` when
+    no FIFO under the bind is that pool."""
+    host, pool_id = _compiler_safe_fifo_host(ctx["pool"], ctx.get("element")) or "", injected_pool_id(makeflags, binds)
+    try:
+        st = os.stat(host)
+    except OSError:
+        return None
+    path = _sandbox_fifo_path(binds[0], binds[1], host)
+    if pool_id != f"{st.st_dev}:{st.st_ino}" or not path.startswith(f"{binds[1]}/") or "/../" in path:
+        return None
+    return path
+
+
 def _farm_mount(opts: list[str], jobserver: list[str], binds: tuple, wrapper_dir: Optional[str]) -> list[str]:
     """UX-3182: bga's `recc` ahead of the project's, in a sandbox that is set up for recc, while the lender listens; its
     socket is there only with `--jobserver-farm` and a configuration that has a farm. `jobserver`: the words that already set PATH."""
@@ -855,6 +870,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
                 "wrapper_dir_override": kind_context.get("wrapper_dir_override"),
                 "wrapper_mode": kind_context.get("wrapper_mode"),
                 "pool_id": injected_pool_id(dict(pairs).get("MAKEFLAGS"), binds),
+                "pool_path": injected_pool_path(dict(pairs).get("MAKEFLAGS"), binds, ctx),
             },
         )
     return tokens

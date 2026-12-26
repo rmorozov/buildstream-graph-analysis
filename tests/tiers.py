@@ -553,6 +553,7 @@ LARGE = (
     # `UX-3710`: nine more, each over the floor alone too. Seconds are CI's own record.
     "tests/unit/test_a_capture_reports_its_own_build.py",  # 197.5s
     "tests/unit/test_a_bst_a_script_runs_by_its_path_stops_cleanly.py",  # 173.7s
+    "tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py",  # 103.8s
     "tests/unit/test_a_stalled_reader_costs_a_stop_a_bound.py",  # 68.3s
     "tests/unit/test_a_make_read_as_j1_runs_one_job.py",  # 50.1s
     "tests/unit/test_the_changed_elements_are_judged_by_themselves.py",  # 44.9s
@@ -1465,7 +1466,7 @@ MEDIUM = (
     "tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py",  #    8.1s
     "tests/unit/test_the_patched_pool_fits_the_memory.py",  #    8.1s
     "tests/unit/test_doctor_says_what_can_be_done_here.py",  #    7.7s
-    "tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py",  #    7.6s
+    "tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py",  #   12.9s
     "tests/unit/test_a_traced_sandbox_keeps_the_signals_it_was_started_with.py",  #    7.3s
     "tests/unit/test_every_core_count_reader_is_named_by_the_model.py",  #    7.2s
     "tests/unit/test_a_ready_build_waits_for_the_running_makes.py",  #    7.1s

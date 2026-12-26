@@ -1,6 +1,6 @@
 # UX-1844: a make or a tool below a gated make takes no auth, or the wrong one, and leaves the pool
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`P2.mk`, `P3.mk`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`P2.mk`, `P3.mk`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `make-client` · over-pool
 
@@ -17,6 +17,8 @@ pool of 4, 10/10 on 4.2.1, 4.3 and 4.4.1 under dash and bash, on main too.
 
 **Priority, 2026-12-25:** High until the gate; Ruslan lowered it to Medium. `jsgate.so` feeds the pool such a make mints (`UX-1854`), so this is left
 where the gate does not load: a static make, or a musl or older glibc sandbox (`UX-2045`).
+
+**Priority, 2026-12-26:** High again, Ruslan's decision. The case above also escapes with the gate loaded, so the reason for Medium is gone.
 
 ## Joined in round 325
 

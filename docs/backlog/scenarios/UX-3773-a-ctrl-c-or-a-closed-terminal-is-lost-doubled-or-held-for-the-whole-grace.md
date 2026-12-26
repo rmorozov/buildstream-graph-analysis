@@ -31,7 +31,7 @@ track: judgement: one cause, so one design first; a case that turns out to have 
 `Route:` three looks during a stop, each on positive evidence, none on a guess.
 (a) *Lost at a step's start* (`UX-2804`): dash alone loses a SIGINT, in a child between its fork and its exec. Just before the group's SIGINT the stop lists the processes of the script's own group that run dash, were
 forked and have run no program since (`PF_FORKNOEXEC` in their flags), and have no child; those forked before that scan ended or while the signal was sent, if that took under 0.1 ms, are found just after it. One of
-these that runs another program within 0.1 s did not hear: SIGINT once more, to it alone; a `bst build` among them gets SIGTERM, since it has begun nothing.
+these that runs another program within 0.1 s did not hear; nor did one, under a dash, that ran it by then and that a SIGINT would have ended: SIGINT once more, to it alone; a `bst build` among them gets SIGTERM, since it has begun nothing.
 (b) *The terminal is gone* (`UX-3520`): `bst` raises EIO at its own question, leaves its loop and waits for its jobs to end by themselves. It asks only where its stdout and stderr are both terminals and it was not told
 `--no-interactive`. Where both are on one that says EIO, and it still runs 1 s after its SIGINT, it gets one SIGTERM.
 (c) *`bst` hangs* (`UX-2430`): after its SIGINT, a `bst` that is stuck is said to be, and the SIGTERM comes then. Stuck is `QUIET_S` = 20 s of looks, one a second, at its whole tree: the same processes each time, none in
@@ -75,6 +75,11 @@ The breaker's on the fixes, the same day, no High:
 
 - **Low, measured, on main too.** A capture inside a capture waited out its grace when the terminal closed, for it is told with a SIGINT, as by a Ctrl-C. A terminal of its own that is gone says as much as a SIGHUP does now.
 
+CI's on the round's head, the same day:
+
+- **Medium, closed.** A step forked in the send that ran its program before the look after it was missed, for the look wanted one still before its program: `[the send-1]` red once in CI. Such a one is told now where
+  `/proc/PID/status` has SIGINT neither caught, ignored, blocked nor pending: one that got it in that state is dead. One that catches it by then may have heard, and is left to the grace.
+
 ## Required Fix
 
 After one Ctrl-C or a closed terminal the build ends within seconds of BuildStream's own stop, told once. Where BuildStream itself hangs, the capture says so and does not wait out the grace.
@@ -102,9 +107,11 @@ a `bst` that hung as it was stopped, grace 300 s     the whole grace          21
 `bst` in a push at 20 kB/s, 1 kB/s, 200 B/s          -                        20.0 s, never called stuck, its summary kept
 ```
 
+Commands, fixtures and a second run's output: `docs/audits/round-332.md`, "The real builds, again", with its scripts in `docs/audits/data/round-332/`.
+
 The first row's loads differ: main's prototype slept between stops, so its rate is higher. Under `bash` 0 of 239 were lost, and none is looked for.
 
-`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 28 mutations, each red over a green baseline, two of them by a time limit.
+`UX-2430`'s, `UX-2804`'s and `UX-3520`'s cases are the first, second and fourth part of the table. 33 mutations, each red over a green baseline, two of them by a time limit.
 
 Lows of `capture` · interrupt: a TERM just after `bst` started with SIGINT ignored ends it in 1.7 s to 2.0 s now; `timeout --foreground` gives its program two SIGINTs without `bga` too (2, 1 without `timeout`);
 of the five others three were forced by a pause or a `kill -STOP` at one instant, one by a Ctrl-C 0.5 s after the grace and a SIGTERM ended together, and one by a wrapper named `bst` under `timeout`; they are dropped.

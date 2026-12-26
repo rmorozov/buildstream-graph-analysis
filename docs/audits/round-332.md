@@ -24,10 +24,43 @@ a Ctrl-C while a bundle is loaded a second time    a file of the capture emptied
 
 `bst` is BuildStream 2.8.2. Its own stop was let run in every case measured: a slow download, a sandbox deaf to signals, and a push at 20 kB/s, 1 kB/s and 200 B/s each kept the summary.
 
+## The real builds, again
+
+Run again on 2026-12-26 on this round's head and on main `24a3b8fce` (4 cores, `bst` 2.8.2 and its own `buildbox-casd`, a static busybox 1.36); the two scripts beside this file build their own projects.
+
+```text
+$ S=docs/audits/data/round-332/stop_a_real_bst.py    # BST_BIN and BUSYBOX name the two programs
+$ for c in download deaf push-1000 push-200 terminal; do python3 $S . $c & done; wait
+deaf exit 130 after 0.3 s, stuck: no, summary: kept
+download exit 130 after 0.7 s, stuck: no, summary: kept
+terminal exit 129 after 1.3 s, stuck: no, summary: none
+push-1000 exit 130 after 15.8 s, stuck: no, summary: kept
+push-200 exit 130 after 15.9 s, stuck: no, summary: kept
+$ for i in 1 2 3; do python3 $S . fetch 4; done
+fetch exit 130 after 0.3 s to 0.9 s, stuck: no       7 of 12, the summary kept in 2
+fetch exit 130 after 20.2 s to 21.3 s, stuck: said   5 of 12, no summary; the default grace, 300 s
+$ BGA_INTERRUPT_GRACE_SECONDS=20 python3 $S MAIN terminal
+terminal exit 129 after 20.3 s, stuck: no, summary: none
+$ for i in 1 2; do BGA_INTERRUPT_GRACE_SECONDS=30 python3 $S MAIN fetch 4; done
+fetch exit 130 after 0.3 s to 0.9 s, stuck: no       5 of 8, the summary kept in 3
+fetch exit 130 after 30.1 s to 30.4 s, stuck: no     3 of 8, the whole grace, the summary kept in 1
+$ S=docs/audits/data/round-332/interrupt_a_dash_step.py
+$ for c in step trap trap busy; do python3 $S . $c 50 & done; wait
+step: 1250 stops, told again {'sleep 5': 12, '': 3}, 1 still running
+trap: 118 stops, told again {'sleep 5': 1}, 0 still running
+trap: 118 stops, told again {}, 0 still running
+busy: 118 stops, told again {}, 0 still running
+$ for c in trap busy sub bash; do python3 $S . $c 40 & done; wait
+sub: 679 stops, 0 told again, 0 still running
+bash: 85 stops, 0 told again, 0 still running
+```
+
+The `sleep 5` told under `trap` is the step that lost the signal, not the cleanup. The pushes took 20.0 s in the first run and 15.8 s here; `bst` gives `buildbox-casd` 15 s of either.
+
 ## Budgets raised, for the owner's veto
 
 - `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 14600 to 14654, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502 and its longest function 317 to 319, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
-  `tools/process_tree.py` 453 to 458 and its longest function 34 to 38; new: `tools/stop_looks.py` 155, `bga/scratch.py` 78 (`tests/quality_reference.json`).
+  `tools/process_tree.py` 453 to 458 and its longest function 34 to 38; new: `tools/stop_looks.py` 179, `bga/scratch.py` 78 (`tests/quality_reference.json`).
 - The selector's widest module 305 to 306 files of 1,332 (`tests/unit/test_the_loop_stays_fast.py`).
 
 ## Checks
@@ -35,7 +68,7 @@ a Ctrl-C while a bundle is loaded a second time    a file of the capture emptied
 - **Breaker**: one pass on the design, two High, closed before any code; four on the code, no High, three Medium and fifteen Low, closed or answered in the three rows but one, below.
 - **Verifier**, guard auditor too: three rows held, on the lint gate, on a refusal into a reset connection (a traceback, closed) and on traffic that `/proc/PID/io` does not count (measured on a real push, no case of `bst`'s); 15 of its
   mutations stayed green, twelve are red now. Three are read and not run: a shim and an inner capture judge their own `bst`, and init is an heir in the kill step.
-- **Mutations**: 73 over the three rows, each red over a green baseline.
+- **Mutations**: 78 over the three rows, each red over a green baseline.
 - **Tests**: the affected files, 9,244 cells, then 2,004 for the last fixes; the reds were one fault of the round, closed, and records that were not fetched.
 - **Lows**: 9 end as fixed, 18 as dropped with the reason (`docs/backlog/low-ends/round-332.md`).
 - **Not measured**: a real `bst` that waits longer than 20 s for a socket alone; none was found.

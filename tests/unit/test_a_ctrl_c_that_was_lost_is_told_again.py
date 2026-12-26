@@ -2,6 +2,7 @@
 not waited for; none of the three meets a process that heard and works."""
 
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -95,6 +96,49 @@ def test_one_forked_during_the_stop_is_told_unless_it_may_have_heard(tmp_path, m
         assert len(list(starting.lost())) == told
     finally:
         os.killpg(script.pid, signal.SIGKILL)
+        script.wait()
+
+
+#: A step forked in the send that runs its program before anyone looks: its shell, the program, and whether it is told.
+CATCHES = "import os, signal, sys, time; signal.signal(2, print); open(sys.argv[1], 'w'); time.sleep(60)"
+BEGAN = {
+    "never heard": ("dash", ": > $1.ran; exec sleep 60", 1),
+    "it left the group": ("dash", ": > $1.ran; exec sleep 60", 0),
+    "may have heard": ("dash", f'exec {sys.executable} -c "{CATCHES}" $1.ran', 0),
+    "bash loses none": ("bash", ": > $1.ran; exec sleep 60", 0),
+}
+
+
+@needs_dash
+@pytest.mark.parametrize("step", BEGAN)
+def test_one_whose_program_began_before_the_look_is_told_if_it_never_heard(tmp_path, monkeypatch, step):
+    shell, runs, told = BEGAN[step]
+    body = f"trap : INT; while [ ! -e $1 ]; do :; done; ( trap '{runs}' INT; : > $1.up; while :; do :; done ); :"
+    body = body.replace(f"'{runs}'", shlex.quote(runs))
+    script = subprocess.Popen([shell, "-c", body, shell, str(tmp_path / "go")], start_new_session=True)
+    killpg = os.killpg
+
+    def slow(*to):
+        (tmp_path / "go").touch()
+        until((tmp_path / "go.up").exists)
+        killpg(*to)
+        until((tmp_path / "go.ran").exists)
+        until(lambda: any(process_tree.words(pid)[1:2] in ([b"60"], [b"-c"]) for pid in below()))
+
+    def below():
+        return process_tree.below(process_tree.scan(), script.pid)
+
+    try:
+        starting = stop_looks.Starting(script.pid)
+        monkeypatch.setattr(stop_looks, "SEND_S", 99)
+        monkeypatch.setattr(os, "killpg", slow)
+        starting.sent(INT)
+        monkeypatch.setattr(os, "killpg", killpg)
+        if step == "it left the group":
+            starting.group = 1
+        assert len(list(starting.lost())) == told
+    finally:
+        killpg(script.pid, signal.SIGKILL)
         script.wait()
 
 
@@ -231,6 +275,7 @@ def test_only_a_bst_with_both_outputs_on_a_terminal_may_ask(flag, asks):
     for err in (slave, subprocess.DEVNULL):
         proc = subprocess.Popen(argv, stdout=slave, stderr=err)
         try:
+            until(lambda pid=proc.pid: flag.encode() in process_tree.words(pid))  # empty for a moment after the exec
             assert stop_looks.may_ask(proc.pid) is (asks and err == slave)
         finally:
             proc.kill()

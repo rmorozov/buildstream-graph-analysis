@@ -26,6 +26,22 @@ class _Stat(NamedTuple):
     start: int
 
 
+def _shell(pid: int) -> str:
+    with contextlib.suppress(OSError):
+        return os.path.basename(os.readlink(f"/proc/{pid}/exe"))
+    return ""
+
+
+def _never_heard(pid: int, sig: int) -> bool:
+    """Whether `sig` would end `pid` and none waits for it: one that lives in this state got none since its program began."""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/status", "rb") as handle:
+        masks = [
+            int(line.split()[1], 16) for line in handle if line.startswith((b"Sig", b"Shd")) and line[:4] != b"SigQ"
+        ]
+        return bool(masks) and not any(mask >> (sig - 1) & 1 for mask in masks)
+    return False
+
+
 def _stat(pid: int) -> Optional[_Stat]:
     try:
         with open(f"/proc/{pid}/stat", "rb") as handle:
@@ -48,18 +64,21 @@ class Starting:
         self.group, self.pids = group, os.open("/proc/loadavg", os.O_RDONLY | os.O_CLOEXEC)
         last = self._last_pid()
         rows = {int(name): _stat(int(name)) for name in os.listdir("/proc") if name.isdigit()}
-        self.members, parents = set(), {row.ppid for row in rows.values() if row}
+        self.members, self.began, parents = set(), set(), {row.ppid for row in rows.values() if row}
         self._add(pid for pid in rows if pid not in parents)
         self.last = self._last_pid()
         self._add(range(last + 1, self.last + 1))
 
-    def _add(self, pids) -> None:
+    def _add(self, pids, sent: int = 0) -> None:
+        """Those of `pids` before their program; after the signal `sent`, those too that began it since and never heard."""
         for pid in pids:
             row = _stat(pid)
-            if row and row.group == self.group and row.flags & _FORKED:
-                with contextlib.suppress(OSError):
-                    if os.path.basename(os.readlink(f"/proc/{pid}/exe")) == "dash":
+            if row and row.group == self.group:
+                if row.flags & _FORKED:
+                    if _shell(pid) == "dash":
                         self.members.add((pid, row.start))
+                elif sent and _shell(row.ppid) == "dash" and _never_heard(pid, sent):
+                    self.began.add((pid, row.start))
 
     def _last_pid(self) -> int:
         return int(os.pread(self.pids, 99, 0).split()[-1])
@@ -72,10 +91,15 @@ class Starting:
         after = self._last_pid()
         took = time.perf_counter() - began
         os.close(self.pids)
-        self._add(range(self.last + 1, (after if took < SEND_S else before) + 1))
+        self._add(range(self.last + 1, (after if took < SEND_S else before) + 1), sig)
+
+    def _ours(self, member: tuple) -> bool:
+        row = _stat(member[0])
+        return row is not None and (row.start, row.group) == (member[1], self.group)
 
     def lost(self) -> Iterator[tuple]:
         """Each that runs a program now, as it is seen to. One that heard is dead, or is its shell's still."""
+        yield from (member for member in self.began if self._ours(member))
         until = time.monotonic() + EXEC_S
         while self.members and time.monotonic() < until:
             for member in tuple(self.members):

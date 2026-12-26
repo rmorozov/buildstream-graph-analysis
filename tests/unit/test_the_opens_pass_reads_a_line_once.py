@@ -83,6 +83,8 @@ ODD = [
     "{kind} pid={pid} ppid=1 ts= element={e} inv={i} cmd={c}",
     "{kind} pid={pid} ppid=1 ts={t}.0 element={e} inv={i}\tstart={n} cmd={c}",
     "{kind} pid={pid}x ppid=1 ts={t}.0 element={e} inv={i} cmd={c}",
+    "{kind} pid={pid} ppid=1\tts={t}.0 element={e} inv={i} cmd={c}",
+    "{kind}  id={pid} ppid=1 ts={t}.0 element={e} inv={i} cmd={c}",
     "{kind} pid= ppid=1 ts={t}.0 element={e} inv={i} cmd={c}",
     "{kind} pid={pid} ppid=1 ts={t}.0 element={e} inv={i} argv=whole cmd=sh -c x element=f.bst inv=j start=9 cmd=y",
     "{kind} pid={pid} ppid=1 ts={t}.0 inv={i} element={e} cmd={c}",
@@ -152,6 +154,18 @@ def test_a_file_is_found_by_every_tail_of_its_path():
         assert tracer._Aliases(staged).among(tracer._by_last_two(opened)) == spelled & opened, (staged, opened)
         many = opened | {f"/own{n}{path}" for n in range(30) for path in opened if path[:1] == "/"}
         assert tracer._Aliases(staged).among(tracer._by_last_two(many)) == spelled & many, (staged, many)
+
+
+def test_what_a_dependency_staged_holds_no_spelling_of_each_file():
+    files = {f"/usr/lib/python3/dist-packages/pkg{n % 70}/module{n}.py" for n in range(20_000)}
+    tracer._implementation_of(files)  # the interpreter's own caches first
+    tracemalloc.start()
+    try:
+        kept = tracer._implementation_of(files)
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert kept[2].files and held / len(files) < 30
 
 
 def test_the_aliases_of_a_large_dependency_cost_few_bytes_a_file():

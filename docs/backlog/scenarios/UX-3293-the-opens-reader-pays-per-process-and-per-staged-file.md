@@ -4,7 +4,7 @@
 
 **Lows:** `tracer` · slow
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_opens_pass_reads_a_line_once.py`
 
 ## Motivation
 
@@ -86,4 +86,55 @@ The built change was attacked twice: no High.
 - the grouped form, 30 consumers of 50 dependencies, each with 5,000 `lib/index.js` of its own - failed, 10.3 s against 0.3 s; the smaller side asks, 0.22 s against 0.14 s
 - two images of one pid whose counters add past 64 bits - failed with `OverflowError`; the sum is clamped as each number is
 - `dropped=` of 22 digits, all but one a leading zero: 5 - failed; the zeros go first
+- damaged heads, 20,000 logs - 394 differed (`START  id=4`, a tab for a space), found by the verifier; both are now asked, 0 differ
 - 60,000 seeded trees and 60,000 torn or spliced logs against base - held
+
+## Outcome (round 331, 2026-12-26) — 🟢 Done
+
+**The gap and the close, measured** (`docs/audits/data/round-331/budget_slopes.py`, `report_memory.py`):
+
+```text
+                                                       base            this
+expressions per START or END, plain log                  1               0
+calls a process, opens reader                        143.6           125.7
+peak of the opens reader, 2M processes            2,270 MB          704 MB
+aliases of a dependency, bytes a file          about 520 (471 MB / 900,000)   under 20
+```
+
+CPU of `compute_declared_vs_used`, seconds, base and this:
+
+```text
+300 consumers, 10 dependencies, 1,500 unknown paths each              0.37    0.77
+30 consumers, 50 dependencies, 5,000 `lib/index.js` of their own      0.14    0.22
+20 consumers, 10 dependencies of 3,000 `lib/index.js`, 5,000 paths    0.44    2.3
+```
+
+The strings that made it faster are the memory that this row was filed for. The report is the same on every log compared.
+
+### Mutations verified red and reverted (18)
+
+Each reddens the file that `Guard:` names.
+
+- every alias built
+- the head's place not checked
+- `ppid=` not checked
+- a spine line that says a signal passed over
+- a sandbox read before its first instant is known
+- words cut without `ts=`
+- pids not digits
+- a number not clamped
+- a sum of two not clamped
+- leading zeros counted
+- a head that does not begin `START pid=`, or with a tab between its words, cut by its words
+- every spelling kept beside `_Aliases`
+- each path asked of every dependency
+- the smaller side never asks
+- a run read to its wrong end
+- a path with no root asked
+- a file's tails cut to one
+
+### Deviation from the Required Fix
+
+It asks for an alias set of the consumer's names alone. That set is built again for each consumer, and 500 consumers of one large dependency scan it 500 times;
+so all its files stay, at a bounded cost each. A block of one path still costs seven times a path of a long block; with three smaller costs it is
+[`UX-3860`](UX-3860-four-readers-of-the-report-still-pay-more-than-once-for-a-line.md). A pid or a counter past 64 bits reads as the largest that fits.

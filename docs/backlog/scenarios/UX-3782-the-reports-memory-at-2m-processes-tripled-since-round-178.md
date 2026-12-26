@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-1437`'s closing reading, round 326 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_report_fits_a_budget_per_process.py`
 
 ## Motivation
 
@@ -107,3 +107,54 @@ A breaker's pass over the design and its prototype, 2026-12-26: one new High. "C
 - a worker killed at its phase-A pickle, its aside file or its result, or `/dev/full` under any of them: the serial report, no scratch left - held
 - a shared shim pid with recc, no `inv=`, raw bytes, torn and spliced lines: 1 to 8 shards as serial - held
 - an aside file that vanishes after its worker's exit 0: raises, as a vanished pickle does - not reproduced, accepted
+
+## Outcome (round 331, 2026-12-26) — 🟢 Done
+
+**The gap and the close, measured** at 2M processes, peak RSS every 50 ms, one run a cell, `docs/audits/data/round-331/`:
+
+```text
+$ python3 report_memory.py <tree> <log>
+log                          tree         parent      opens worker   all at once   report
+November (p2m)               e9fc7c600    1,844 MB      1,047 MB       2,616 MB    9335bbe55a501fa7
+                             this           340 MB        211 MB       1,955 MB    9335bbe55a501fa7
+today, one-off (u2m)         e9fc7c600    2,667 MB      2,270 MB       4,375 MB    24f18ef1d7c153cc
+                             this           732 MB        704 MB       2,693 MB    24f18ef1d7c153cc
+```
+
+The filed bound, 1,000 MB with the report unchanged, holds on both. What is left at once is the four fold workers, 430 to 710 MB each.
+Wall time is not a reading of the last two rows: a breaker ran beside them. The prototype on a quiet host took 160.5 s against 224.9 s on `u2m`.
+
+**The budget** a later change has to meet, bytes and calls a process as slopes between two generated logs (`budget_slopes.py`), Python 3.11 to 3.14:
+
+```text
+                               base    this         budget
+parent, bytes                1,017     210 to 244      255
+opens reader, bytes            440      31              35
+fold worker, bytes           1,100     1,100         1,130
+fold worker's store, bytes     247     247             275
+fold, calls                    696     723 to 731      745
+opens reader, calls            143.6   125.7           128
+```
+
+A change moves a budget by editing the number, with its reason in that change's task file.
+
+### Mutations verified red and reverted (12)
+
+Each reddens the file that `Guard:` names.
+
+- one more string kept per record, in the store and where partials meet
+- the partials held in a list
+- the fold kept past its report
+- every signature kept
+- the texts kept in memory
+- an entry two shards share not read back
+- nested makes not clipped
+- two equal makes told apart by row
+- the partials held by `FoldShards.fold`, or listed by its caller
+- one more expression per START
+
+### Deviations
+
+- Two `make -j1` of one element that share their start and their end are one make in `serial_wall_under_jobs_one_s`; the row that a shard gave them picked one before.
+- The fold makes more calls than base (728 against 696), for the smaller partial; the wall is lower because the parent merges less.
+- An unresolved bucket keeps each signature's text, 359 bytes a process.

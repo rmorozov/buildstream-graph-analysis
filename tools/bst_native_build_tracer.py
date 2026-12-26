@@ -5145,7 +5145,8 @@ class OpensReader:
         if (
             box is None
             or len(words) != 2
-            or gap + 2 + len(words[0]) + len(words[1]) != named
+            or raw[:at] not in ("START pid=", "END pid=")
+            or raw[gap + 1 : named] != f"{words[0]} {words[1]}"
             or not (words[0][:5] == "ppid=" < words[0] and words[1][:3] == "ts=" < words[1])
         ):
             match = _IMAGE_RE.match(raw)

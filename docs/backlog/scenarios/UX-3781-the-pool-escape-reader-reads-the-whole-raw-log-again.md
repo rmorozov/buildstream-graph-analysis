@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-1438`'s closing reading, round 326 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_escapes_come_from_the_shards.py`
 
 ## Motivation
 
@@ -76,3 +76,40 @@ A breaker's pass over the design and its prototype, 2026-12-26: one new High. "C
 - a worker dead in phase A: its escapes are read again, once - held
 - a bare `MAKEFLAGS=-j` in several shards: the same first rows and count - held
 - a capture with no `jsauth=`: null, at no more than main's cost - null held; the one-pass reader folds every END, 2.1 to 2.9 s against 1.3 to 1.5 s at 48,000 processes, accepted: `main` reads the shards' folds
+
+## Outcome (round 331, 2026-12-26) — 🟢 Done
+
+**The gap and the close, measured**, 237,059 processes in today's format with a real capture's ledger, interleaved, four cores, `docs/audits/data/round-331/`:
+
+```text
+$ python3 report_with_jobserver.py <tree> m250k.log <ledger>
+e9256cf33    wall 45.6  49.1 s   of it the escapes 18.4  19.2 s   CPU 85.8  82.3 s
+this         wall 24.8  35.2 s                      0.0   0.0 s   CPU 76.0  78.2 s
+```
+
+20.8 s and 13.9 s shorter, against the 4 s asked. The report without its escapes has the sha256 of the base (`de36253c6`), and the escapes hold the same
+rows. Their order differs; see below.
+
+### What a user sees that is new
+
+- A child that ended before the log's first `jsauth=` keeps its CPU. One such log: `descendant_cpu_us` was null with 1 of 2 measured, and is 4,000,000 with 2 of 2.
+- An element's escapes are listed by pid, and elements by when their sandbox last wrote. The rows themselves are the same.
+
+### Mutations verified red and reverted (10)
+
+Each reddens the file that `Guard:` names.
+
+- the shard's own lines counted
+- the test at the next line dropped
+- the spine's lines counted, in a shard and in one pass
+- the head fed after `own_sandbox`
+- the first shard's residue alone
+- the ledger's rows not told apart by shard
+- a dead worker's lines read again without the escapes
+- a second pass over the log
+- an END before the first `jsauth=` skipped
+
+### Deviation from the Acceptance Test
+
+It asks for one sha256 of the whole report. The two changes above move it, so the guard compares the shards with the one-pass reader, for 1 to 8 shards.
+Each shard reads the whole ledger: 1.25 s of CPU a shard at 400,000 rows, in [`UX-3860`](UX-3860-four-readers-of-the-report-still-pay-more-than-once-for-a-line.md).

@@ -19,7 +19,7 @@ SMALL, LARGE = 1500, 6000
 #: Bytes a process, as the slope between two logs: a change that needs more has to say why here.
 PARENT_BYTES = 255
 WORKER_BYTES, STORE_BYTES = 1130, 275
-OPENS_BYTES = 30
+OPENS_BYTES = 35
 #: Python and C calls a process, the shards' and the parent's together, then the opens reader's.
 FOLD_CALLS = 745
 OPENS_CALLS = 128
@@ -52,9 +52,8 @@ def write_log(path, processes, elements=8, sandboxes=3, seed=5):
             usage = "utime=0.010000 stime=0.001000 maxrss_kb=2332 inblock=0 oublock=0 majflt=0 minflt=146"
             for tail in ("argv=whole", "src=spine"):
                 lines.append((start, f"START {head} ts={start:.9f} {name} start={nth} {tail} cmd={cmd}\n"))
-            lines.append(
-                (end, f"OPENS pid={pid} {name} unique=1 dropped=0 part=0 relative=0 dirfd=0 {image} stdio=1\n")
-            )
+            seen = f"dropped=0 part=0 relative={2 * (nth % 5 < 2)} dirfd=0"
+            lines.append((end, f"OPENS pid={pid} {name} unique=1 {seen} {image} stdio=1\n"))
             lines.append((end, f"/usr/include/h{rnd.randrange(60)}.h\n"))
             lines.append(
                 (end, f"END {head} ts={end:.9f} {name} {usage} nvcsw=7 nivcsw=2 start={nth} argv=whole cmd={cmd}\n")
@@ -254,6 +253,33 @@ def test_the_partials_are_absorbed_one_at_a_time(tmp_path):
             del partial
 
     assert tracer.Plane2Fold.merge(one_by_one()).count
+    assert len(seen) == 4
+
+
+def test_a_partial_a_worker_returns_is_held_by_nobody_else(tmp_path, monkeypatch):
+    log, seen = write_log(tmp_path / "plane2.log", 600), []
+
+    class Pool:
+        """Workers that answer when asked, as real ones do."""
+
+        def share(self, _resolved):
+            return ""
+
+        def send(self, _worker, _path):
+            pass
+
+        def result(self, shard):
+            assert not any(ref() for ref in seen[1:]), "an absorbed partial is still held"
+            work = tracer._FoldShard(log, shard, 4)
+            work.parse()
+            partial = work.fold({})
+            seen.append(weakref.ref(partial))
+            return partial
+
+    _one, *rest = tracer.parse_records(log)
+    records = tracer.FoldShards(log, [(shard, shard, None) for shard in range(4)], None, Pool())
+    monkeypatch.setattr(tracer, "parse_records", lambda *_args, **_asked: (records, *rest))
+    assert tracer.load_and_summarize(log)["process_count"]
     assert len(seen) == 4
 
 

@@ -8,3 +8,4 @@
 | 331 | verifier | sonnet-5-6 | UX-3782 | 1107k | 91 | 83.7 m | $4.77 | hold: lint red, damaged heads read otherwise, one held partial unguarded; all fixed | the touching tests took 32 min beside its mutations; the branch moved under it |
 | 331 | breaker | opus-5-6 | UX-3782 | 232k | 56 | 30.8 m | $3.37 | the built change: no High; declared-vs-used 10 to 36 times slower, fixed | no budget reads declared-vs-used |
 | 331 | breaker | opus-5-6 | UX-3293 | 186k | 22 | 17.4 m | $1.54 | the fixes: no High; the same cost for files of one name, and a sum past 64 bits, fixed | a comparison across trees needs one hash seed |
+| 331 | breaker | opus-5-6 | UX-3293 | 66k | 19 | 5.9 m | $0.79 | the second fixes: no High; a set for each of a consumer's own files, 448 MB against 188, fixed | the memory guards read a dependency's side only |

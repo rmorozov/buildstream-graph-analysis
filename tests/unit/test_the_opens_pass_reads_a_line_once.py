@@ -220,3 +220,21 @@ def test_a_consumers_own_files_of_one_name_cost_each_dependency_no_look_apiece()
     calls, found = _calls(lambda: aliases.among(opened))
     assert found == {"/m/lib/index.js"}
     assert calls < 200
+
+
+def test_a_consumers_own_files_hold_no_set_each():
+    """Nearly every path an element opens of its own is the one with its last two components."""
+    opened = {f"/b/src/m{n}/file{n}.o" for n in range(50_000)}
+    tracemalloc.start()
+    try:
+        asked = tracer._by_last_two(opened)
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert len(asked) == len(opened)
+    assert held / len(opened) < 140
+
+
+def test_two_names_of_one_hash_are_both_found(monkeypatch):
+    monkeypatch.setattr(tracer, "hash", lambda _text: 7, raising=False)
+    test_a_file_is_found_by_every_tail_of_its_path()

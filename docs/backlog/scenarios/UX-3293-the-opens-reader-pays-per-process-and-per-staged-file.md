@@ -80,12 +80,13 @@ A breaker's pass over the design and its prototype, 2026-12-26: one new High. "C
 - seeded trees with empty, repeated and accented names: every alias main finds - held, 3,000 trees
 - pages of 128 pids where pids are sparse: 701 bytes a pid against 73 - changed to pages of 32
 
-The built change was attacked twice: no High.
+The built change was attacked three times: no High.
 
 - 1,000 consumers of 10 dependencies, 1,500 unknown paths each: base's cost - failed, 44.3 s against 3.6 s; the paths are grouped once a consumer
 - the grouped form, 30 consumers of 50 dependencies, each with 5,000 `lib/index.js` of its own - failed, 10.3 s against 0.3 s; the smaller side asks, 0.22 s against 0.14 s
 - two images of one pid whose counters add past 64 bits - failed with `OverflowError`; the sum is clamped as each number is
 - `dropped=` of 22 digits, all but one a leading zero: 5 - failed; the zeros go first
+- 500,000 files of one consumer's own: base's memory - failed, 448 MB against 188; a path alone has no set now, 45 MB beside base's 14 for that step
 - damaged heads, 20,000 logs - 394 differed (`START  id=4`, a tab for a space), found by the verifier; both are now asked, 0 differ
 - 60,000 seeded trees and 60,000 torn or spliced logs against base - held
 
@@ -104,14 +105,14 @@ aliases of a dependency, bytes a file          about 520 (471 MB / 900,000)   un
 CPU of `compute_declared_vs_used`, seconds, base and this:
 
 ```text
-300 consumers, 10 dependencies, 1,500 unknown paths each              0.37    0.77
+300 consumers, 10 dependencies, 1,500 unknown paths each              0.36    0.51
 30 consumers, 50 dependencies, 5,000 `lib/index.js` of their own      0.14    0.22
 20 consumers, 10 dependencies of 3,000 `lib/index.js`, 5,000 paths    0.44    2.3
 ```
 
 The strings that made it faster are the memory that this row was filed for. The report is the same on every log compared.
 
-### Mutations verified red and reverted (18)
+### Mutations verified red and reverted (20)
 
 Each reddens the file that `Guard:` names.
 
@@ -126,6 +127,7 @@ Each reddens the file that `Guard:` names.
 - a sum of two not clamped
 - leading zeros counted
 - a head that does not begin `START pid=`, or with a tab between its words, cut by its words
+- a set for every path a consumer opened; the second of two names of one hash dropped
 - every spelling kept beside `_Aliases`
 - each path asked of every dependency
 - the smaller side never asks

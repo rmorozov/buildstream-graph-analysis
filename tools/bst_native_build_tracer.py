@@ -96,7 +96,7 @@ import time
 import zlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 from bga import progress
 
@@ -9866,6 +9866,9 @@ def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dic
     return counts
 
 
+_Paths = Union[str, set[str]]  # one path, or the several that end alike
+
+
 def _last_two(path: str) -> str:
     """A path's last directory and name, which every alias of it with a directory of its own ends in."""
     return path[path.rfind("/", 0, path.rfind("/")) + 1 :]
@@ -9885,21 +9888,23 @@ class _Aliases:
         self.files = sorted(files, key=_backwards)  # so the files one tail ends stand together
         self.ends = array.array("q", sorted({hash(_last_two(path)) for path in files}))
 
-    def among(self, opened: dict[int, dict[str, set[str]]]) -> set[str]:
+    def among(self, opened: dict[Optional[int], _Paths]) -> set[str]:
         """The aliases among `_by_last_two`'s paths. Most have no file's last two components, which costs no path a look."""
         if len(self.ends) < 8 * len(opened):
             shared = [end for end in self.ends if end in opened]
         else:
-            shared = [end for end in opened if _holds(self.ends, end)]
-        found: set[str] = set()
+            shared = [end for end in opened if end is not None and _holds(self.ends, end)]
+        found = {path for path in opened.get(None, ()) if self._has(path)}
         for end in shared:
-            for text, paths in opened[end].items():
-                found |= self._aliased(text, paths)
+            found |= self._aliased(opened[end])
         return found
 
-    def _aliased(self, text: str, paths: set[str]) -> set[str]:
-        """The smaller side asks: the files that end in `text` spell their tails, or each path looks for its file."""
+    def _aliased(self, paths: _Paths) -> set[str]:
+        """The smaller side asks: the files that end as `paths` do spell their tails, or each path looks for its file."""
+        if isinstance(paths, str):
+            return {paths} if self._has(paths) else set()
         if len(paths) > 8:
+            text = _last_two(next(iter(paths)))
             start = self._at(f"{text[::-1]}/")
             stop = self._at(f"{text[::-1]}0")  # "0" is what follows "/"
             if 8 * (stop - start) < len(paths):
@@ -9922,13 +9927,22 @@ def _tails_from(path: str, length: int) -> Iterator[str]:
         at = path.rfind("/", 0, at)
 
 
-def _by_last_two(paths: set[str]) -> dict[int, dict[str, set[str]]]:
-    """The paths that could be an alias, by the hash that `_Aliases` looks a file up by, then by what was hashed."""
-    out: dict[int, dict[str, set[str]]] = {}
+def _by_last_two(paths: Iterable[str]) -> dict[Optional[int], _Paths]:
+    """The paths that could be an alias, by the hash that `_Aliases` looks a file up by: nearly all alone, so with no
+    set of their own. A path whose hash is another text's stands under None."""
+    out: dict = {}
     for path in paths:
         if path[:1] == "/" and path.count("/") > 1:
             text = _last_two(path)
-            out.setdefault(hash(text), {}).setdefault(text, set()).add(path)
+            held = out.setdefault(hash(text), path)
+            if held is path:
+                continue
+            if _last_two(held if isinstance(held, str) else next(iter(held))) != text:
+                out.setdefault(None, set()).add(path)
+            elif isinstance(held, str):
+                out[hash(text)] = {held, path}
+            else:
+                held.add(path)
     return out
 
 
@@ -9973,11 +9987,13 @@ def _what_was_read(touched: set[str], observed: dict, implementation: tuple, str
     return {**said, "interface_doubt": doubt} if doubt else said
 
 
-def _strays(opened, staged: list) -> tuple[dict[int, dict[str, set[str]]], set[str]]:
+def _strays(opened, staged: list) -> tuple[dict[Optional[int], _Paths], set[str]]:
     """The files opened that none of this consumer's own dependencies staged, by their last two components and by name."""
     known: set[str] = set().union(*staged)
-    unknown = {path for path in opened if path not in known}
-    return _by_last_two(unknown), {posixpath.basename(path) for path in unknown}
+    return (
+        _by_last_two(path for path in opened if path not in known),
+        {posixpath.basename(path) for path in opened if path not in known},
+    )
 
 
 def _parents(path: str) -> Iterable[str]:

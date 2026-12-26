@@ -29,13 +29,16 @@ unused        UX-3861..3879
 ## Checks
 
 Seven readers, one of them before the build. One High, in the design. The built change had none: its faults were a comparison of declared and used files
-10 to 37 times slower than main in two shapes, and damaged lines read otherwise than on main in 394 of 20,000 logs. Both are fixed and guarded.
+10 to 37 times slower than main in two shapes, then holding twice main's memory in a third, and damaged lines read otherwise than on main in 394 of 20,000
+logs. All are fixed and guarded. The last fix was read by no other reader, only by 75,000 random trees against a reading of every tail.
 The mutations are in the task files.
 
 ## Breaker Lows
 
 - low · `tools/bst_native_build_tracer.py` · scale · slow · one shared shim pid puts the opened-files reader back on its expression, 0.72 s against 0.60 s · `30,000 processes`
 - low · `tools/bst_native_build_tracer.py` · scale · slow · each shard reads the whole jobserver ledger, 1.25 s of CPU a shard · `400,000 rows`
+- low · `tools/bst_native_build_tracer.py` · scale · slow · a path that shares its last two components with a staged file costs a search per consumer and dependency · `20 x 10, 5,000 sN/fN.js each side`
+- low · `tools/bst_native_build_tracer.py` · identity · wrong-figure · in a damaged line `pid=06` is counted as pid 6 · `OPENS pid=06`
 
 ## Agents
 
@@ -47,3 +50,4 @@ The mutations are in the task files.
 | verifier | sonnet-5-6 | high | UX-3782 | hold: lint red, damaged heads read otherwise, one held partial unguarded; all fixed | 1107k | 91 | 83.7 m | $4.77 |
 | breaker | opus-5-6 | - | UX-3782 | the built change: no High; declared-vs-used slower, fixed | 232k | 56 | 30.8 m | $3.37 |
 | breaker | opus-5-6 | - | UX-3293 | the fixes: no High; files of one name slower, a sum past 64 bits, fixed | 186k | 22 | 17.4 m | $1.54 |
+| breaker | opus-5-6 | - | UX-3293 | the second fixes: no High; a set for each of a consumer's own files, fixed | 66k | 19 | 5.9 m | $0.79 |

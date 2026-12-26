@@ -203,8 +203,7 @@ def test_the_served_manifest_carries_both_rates(tmp_path, monkeypatch):
 
     from tools.bga_view import serve
 
-    run = tmp_path / ".bga/runs/20260301T000000Z/run"
-    shutil.copytree(REPO / "tests/fixtures/macro_micro/run", run)
+    run = pages.snapshot_copy(REPO / "tests/fixtures/macro_micro/run", tmp_path / ".bga/runs/20260301T000000Z")
     (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
     _declare(tmp_path, {"builds_per_day": RATE})
     monkeypatch.setenv("BGA_RATE", "90 USD/machine-hour")

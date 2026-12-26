@@ -764,6 +764,14 @@ LARGE = (
     "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",  #   17.6s
     # `UX-2440`: real renamed processes burn known CPU under the daemons' thread; one process, no `bst` cell. `UX-2752`: 75 cells, alone.
     "tests/unit/test_the_sandbox_daemons_cpu_is_named.py",  #   38.7s
+    # `UX-3821`: CI's record at 81932fdbf.
+    "tests/unit/test_a_refusal_says_what_to_do.py",  #   28.5s
+    "tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py",  #   23.3s
+    "tests/unit/test_an_old_run_directory_is_not_this_builds.py",  #   18.3s
+    "tests/unit/test_a_split_moves_only_the_consumers_that_read_the_interface.py",  #   18.2s
+    "tests/unit/test_a_dtlto_backend_holds_one_token.py",  #   18.0s
+    "tests/unit/test_a_dead_cache_server_is_named_before_the_build.py",  #   17.6s
+    "tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py",  #   15.0s
 )
 
 MEDIUM = (
@@ -1423,4 +1431,62 @@ MEDIUM = (
     "tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py",  #    5.0s
     # `UX-2234`: a real keeper and a paused child per signal, at -n 4.
     "tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py",  # 2.5s
+    # `UX-3821`: every small file CI records at 5 s or more, 2026-12-26; the tier was 57 s from its bound.
+    "tests/unit/test_a_cargo_pinned_at_one_stays_serial.py",  #   14.7s
+    "tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py",  #   14.6s
+    "tests/unit/test_the_fast_check_holds_what_the_suite_holds.py",  #   14.6s
+    "tests/unit/test_a_record_cites_reachable_commits.py",  #   14.5s
+    "tests/unit/test_the_doctor_names_each_refusal.py",  #   14.1s
+    "tests/unit/test_a_modelled_capture_reads_only_the_accountants_sensors.py",  #   13.9s
+    "tests/unit/test_a_repeat_unwind_signal_never_kills_the_lab.py",  #   13.6s
+    "tests/unit/test_a_row_names_a_token_of_the_injected_pool.py",  #   13.2s
+    "tests/unit/test_the_closed_index_reads_as_one.py",  #   13.2s
+    "tests/unit/test_a_held_off_client_reads_back_its_wait.py",  #   13.2s
+    "tests/unit/test_a_dead_holders_token_comes_home_at_quiet.py",  #   13.1s
+    "tests/unit/test_a_run_is_priced.py",  #   12.9s
+    "tests/unit/test_a_relay_row_costs_the_holds_it_closes.py",  #   12.8s
+    "tests/unit/test_a_width_the_pool_cannot_honour_is_refused.py",  #   12.7s
+    "tests/unit/test_the_walk_draws_a_host_client_on_a_proxy.py",  #   12.6s
+    "tests/unit/test_replace_mode_hands_no_make_an_auth_it_cannot_read.py",  #   11.8s
+    "tests/unit/test_reused_elements_are_not_a_speedup.py",  #   11.4s
+    "tests/unit/test_each_sandbox_answers_for_its_own_make.py",  #   11.4s
+    "tests/unit/test_the_records_parse_in_pid_shards.py",  #   11.0s
+    "tests/unit/test_the_ninja_pool_script_joins_our_pool.py",  #   10.4s
+    "tests/unit/test_a_scenario_is_named_by_its_seed.py",  #   10.3s
+    "tests/unit/test_the_size_ledger_only_shrinks.py",  #    9.6s
+    "tests/unit/test_a_ledger_that_refuses_rows_is_named_once.py",  #    9.5s
+    "tests/unit/test_a_clause_names_where_its_reading_is_taken.py",  #    9.5s
+    "tests/unit/test_a_scripts_log_path_that_is_no_file_is_left_alone.py",  #    9.1s
+    "tests/unit/test_a_run_names_the_records_it_read.py",  #    8.9s
+    "tests/unit/test_a_fork_childs_own_opens_count_beside_its_parents.py",  #    8.6s
+    "tests/unit/test_the_payload_charges_then_runs_the_real_compiler.py",  #    8.2s
+    "tests/unit/test_a_refused_pair_names_the_run_that_pairs.py",  #    8.1s
+    "tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py",  #    8.1s
+    "tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py",  #    8.1s
+    "tests/unit/test_the_patched_pool_fits_the_memory.py",  #    8.1s
+    "tests/unit/test_doctor_says_what_can_be_done_here.py",  #    7.7s
+    "tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py",  #    7.6s
+    "tests/unit/test_a_traced_sandbox_keeps_the_signals_it_was_started_with.py",  #    7.3s
+    "tests/unit/test_every_core_count_reader_is_named_by_the_model.py",  #    7.2s
+    "tests/unit/test_a_ready_build_waits_for_the_running_makes.py",  #    7.1s
+    "tests/unit/test_while_memory_binds_a_token_starts_a_build.py",  #    7.0s
+    "tests/unit/test_a_cross_host_verdict_reads_against_the_median_ratio.py",  #    6.9s
+    "tests/unit/test_a_capture_opens_by_folder_or_bundle.py",  #    6.7s
+    "tests/unit/test_a_commits_rekeyed_set_is_read_from_the_project.py",  #    6.7s
+    "tests/unit/test_the_fold_merges_from_sandbox_shards.py",  #    6.6s
+    "tests/unit/test_a_live_worker_keeps_its_fds.py",  #    6.6s
+    "tests/unit/test_the_python_floor_is_a_guard.py",  #    6.3s
+    "tests/unit/test_the_jobserver_reads_come_from_the_shards.py",  #    6.2s
+    "tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py",  #    6.2s
+    "tests/unit/test_a_held_tool_returns_its_tokens.py",  #    6.1s
+    "tests/unit/test_a_wrapper_returns_the_bytes_it_read.py",  #    6.0s
+    "tests/unit/test_width_used_reads_drivers_by_name_and_work_beside_them.py",  #    5.8s
+    "tests/unit/test_the_builders_replay_says_its_durations_were_contended.py",  #    5.8s
+    "tests/unit/test_an_open_is_recorded_whoever_is_in_the_hook.py",  #    5.8s
+    "tests/unit/test_the_release_body_is_generated.py",  #    5.7s
+    "tests/unit/test_only_the_tracer_reaches_the_jobserver.py",  #    5.5s
+    "tests/unit/test_every_drawing_has_a_name_and_a_data_route.py",  #    5.4s
+    "tests/unit/test_a_token_costs_a_bounded_number_of_operations.py",  #    5.3s
+    "tests/unit/test_a_proc_less_middle_makes_inner_pools_are_named.py",  #    5.3s
+    "tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py",  #    5.1s
 )

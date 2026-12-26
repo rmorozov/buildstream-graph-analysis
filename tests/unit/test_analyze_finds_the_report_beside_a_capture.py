@@ -99,6 +99,12 @@ def _short_of_one(document):
     ]
 
 
+def _untimed(document):
+    """Named among the elements, with no time: its processes never ended in the report."""
+    _short_of_one(document)
+    document["by_element"]["codegen.bst"] = 3
+
+
 def _endless(document):
     document["per_element_parallelism"][0]["element_span_s"] = float("inf")
 
@@ -117,7 +123,8 @@ def _broken(document):
         (_another_build, "it traced zlib.bst, which this run did not build"),
         (_slower, "so it is from another run"),
         (_faster, "so it is from another run"),
-        (_short_of_one, "it holds nothing of codegen.bst, which this run built for 7.0 s"),
+        (_short_of_one, "it holds no time of codegen.bst, which this run built for 7.0 s"),
+        (_untimed, "it holds no time of codegen.bst, which this run built for 7.0 s"),
         (_endless, "could not be compared"),
         (_unattributed, "names no element"),
         (_broken, "could not be compared"),

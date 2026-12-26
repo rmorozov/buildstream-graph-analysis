@@ -565,7 +565,7 @@ def not_attached(run_dir: str, report: str, why: Optional[str] = None) -> str:
 #: UX-1680: an element's processes run inside its BUILD task. How far past it their span may read, on two clocks,
 #: and how much of it may pass before the first and after the last of them: a share of a long one, to a cap. 22 captures:
 #: 0.51 s, and 7.6 s, or 0.9% and 17.3 s at most.
-#: An element that ran longer than `UNTRACED_S` and is not in the report is missing from it.
+#: An element that ran longer than `UNTRACED_S` and has no time in the report is missing from it.
 TASK_SLACK_S = 1.0
 TASK_REST_S = 10.0
 TASK_REST_SHARE = 0.01
@@ -618,11 +618,12 @@ def _another_run(native: dict, built: dict) -> Optional[str]:
     for name, task, span in timed:
         if not -TASK_SLACK_S <= task - span <= max(TASK_REST_S, min(TASK_REST_CAP_S, TASK_REST_SHARE * task)):
             return f"its {name} ran for {duration(span * 1e6)} and this run's for {duration(task * 1e6)}, so it is from another run"
-    known = {_last_name(name) for name in traced}
+    # `by_element` also names an element whose processes never ended, with no time to compare
+    known = {_last_name(name) for name, _task, _span in timed}
     untraced = {name: task for name, task in built.items() if name not in known and task > UNTRACED_S}
     if untraced:
         name = max(untraced, key=lambda n: untraced[n])
-        return f"it holds nothing of {name}, which this run built for {duration(untraced[name] * 1e6)}"
+        return f"it holds no time of {name}, which this run built for {duration(untraced[name] * 1e6)}"
     return None
 
 

@@ -20,8 +20,9 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Whose report**: 40 published freedesktop-sdk captures against each other's reports. Own used 15 of 40, each other one with its reason; foreign used 0 of 1,560.
 - **A planted write** of 1,048,576,000 bytes: the kernel counted 1,048,748,032 and so did the series.
-- **Mutations**: 30 red, in the two task files.
+- **Mutations**: 31 red, in the two task files.
 - **The whole suite** runs in CI. The gate here ran 10,950 tests of it; eight failed on documents and tables that the new fields had not reached, all repaired.
+- **Codex** on PR 574: one P1, an element that the report names and does not time passed as covered; repaired with its guard.
 - **Not shown**: stolen time on a real host that loses it, and disk figures of a freedesktop-sdk capture, whose job does not pass `--host-samples`.
 
 ## Breaker Lows

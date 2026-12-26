@@ -371,7 +371,7 @@ A published capture keeps its report as `native-report.json`, in the run
 folder, beside it or one folder up, and nothing in either file names the
 other. `bga analyze` and `bga view` use it when it is this run's
 (`UX-1680`): the run built every element that the report traced, the report
-holds every element that the run built for over 5 seconds, and each
+holds the time of every element that the run built for over 5 seconds, and each
 element's time agrees with its build task: within 10 seconds, or 1% up to 20
 seconds for a long one. Otherwise the report says why it was not joined. Pass
 `--plane2` to use it anyway. Two builds of the same elements that agree that

@@ -6628,9 +6628,9 @@ _ANALYZE_HINTS = {
                     },
                     "idle_underparallel": {
                         QUANTITY: "duration_us",
-                        "description": "Slot-time with work ready and too "
-                        "few slots to take it. The "
-                        "capacity, not the graph.",
+                        "description": "Slot-time with work ready, a slot free and nothing "
+                        "dispatched. Not the graph's shape; whether more builders "
+                        "would take it is the builders recommendation's answer.",
                     },
                     "wasted_rebuild": {
                         QUANTITY: "duration_us",

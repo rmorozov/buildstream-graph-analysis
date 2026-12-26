@@ -234,7 +234,7 @@ bga/schema_hints.py    the `bga:*` view-hint vocabulary and its checker; re-expo
 bga/contracts.py       the derived inventory of every contract, printable or not (UX-248)
 bga/producer.py        which build wrote an artifact, and the contract set it had (UX-249)
 bga/fingerprint.py     what one analysis was computed from; compare reuses it on equal
-bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py the section names they share · rate.py converts build seconds into the reader's unit (UX-596)
+bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py the section names they share · rate.py converts build seconds into the reader's unit (UX-596) · ready_work.py whether more builders would take the ready work (UX-3725)
 --format               text, json, json-brief, csv, ci-comment - what a run can be asked for
 ```
 

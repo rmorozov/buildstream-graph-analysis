@@ -8,4 +8,5 @@
 | 327 | breaker | opus-5-6 | UX-3752 | 71k | 11 | 5.1 m | $0.79 | the fix for Codex's finding: no High, a Medium main has too, closed | none |
 | 327 | breaker | opus-5-6 | UX-3752 | 89k | 16 | 3.7 m | $0.84 | the fix for the second finding: no High, two Mediums and a Low closed | none |
 | 327 | breaker | opus-5-6 | UX-3752 | 81k | 11 | 3.2 m | $0.72 | the answers to the fourth pass: no High, three Mediums closed | none |
+| 327 | breaker | opus-5-6 | UX-3001 | 117k | 25 | 4 m | $1.26 | the hook joined with UX-3667: no High, a Medium main has too, closed | none |
 | 327 | session | opus-5-6 | UX-3580,UX-3581,UX-3582,UX-3001,UX-3752,UX-3800 | 936k | 194 | 88 m | $17.44 | designed, built, measured, closed | the hook run started in the background ignored SIGINT and SIGHUP: 19 false reds |

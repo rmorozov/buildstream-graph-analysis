@@ -40,6 +40,7 @@ Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows
 4. **Medium · identity** - one pid, two sandboxes. A: each is marked.
 5. **Medium** - the spine writes START and END too, and left no file. A: its `emit` leaves the same one.
 6. **Low** - the disk refuses the note itself: the capture exits 1 where it passed. Kept: that is `UX-1827`'s rule for a lost record.
+7. **Medium · unrun-mode**, on the join with `UX-3667` (no new High; main too) - with opens recorded a refused START or END counts as an `opens_blocks`, and `job_sizes_whole` read `trace_lines` alone. A: it reads both.
 
 ## Required Fix
 
@@ -68,7 +69,7 @@ a block said already                    1 cut block                        -> 1 
 160 test files name the hook: 6,752 cells, 6,692 passed, 27 failed. 19 are signal cells that a run started in the background cannot pass, for it ignores SIGINT and SIGHUP; run again
 with both at their default they pass, as do five more, run alone. Two read the open task files of this round, one is `UX-3582`'s Deviation.
 
-15 mutations, each red over a green baseline, over the file read, the note, its count, the cut end, the hook, the spine and the shim.
+16 mutations, each red over a green baseline, over the file read, the note, its count, the cut end, the hook, the spine and the shim.
 One was green at first, the cut end inside an OPENS block; it has cells now.
 
 Deviation: `spine.c` is in the diff, which the design did not name. The fuzz of `test_the_opens_pass_holds_paths_as_ids.py` draws pids from 1: pid 0 is the tracer's own.

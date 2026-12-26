@@ -36,11 +36,11 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 
 ## Checks
 
-- **Breaker**: one pass on the design, 22 findings; five on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High; the third, on the fix for Codex's finding, no High and one Medium that main has too, closed; the fourth, on the fix for the second, no High and two Mediums, closed; the fifth, on those answers, no High and three Mediums, closed.
+- **Breaker**: one pass on the design, 22 findings; six on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High; the third, on the fix for Codex's finding, no High and one Medium that main has too, closed; the fourth, on the fix for the second, no High and two Mediums, closed; the fifth, on those answers, no High and three Mediums, closed; the sixth, on the hook joined with `UX-3667`, no High and one Medium that main has too, closed.
 - **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
 - **Codex**, on `10f1400cc`: one finding (P2), a second capture let in through a linked `--wrapped-log`; closed in `UX-3752` with a cell. On `24a3b8fce`: one (P2), the sidecars moved aside were not locked; closed there too. On `e8af3a8e3`: none, `dev_codex_status.py 559` exits 0.
 - **Lows**: eight older lines of `tracer` · mixed-files end with `UX-3752`; the six that stay wait with `UX-3774`.
-- **Mutations**: 97, each red over a green baseline.
+- **Mutations**: 98, each red over a green baseline.
 - **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
 - **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.
 
@@ -51,6 +51,8 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 - low · `tools/capture_folder.py` · identity · mixed-files · two hard links to one raw log are two names, so both captures run, on main too · `ln a b`
 - low · `tools/capture_folder.py` · ordering · mixed-files · a link made after the lock was taken leads a second capture to the first's log, on main too · `ln -s B A`
 - low · `tools/capture_folder.py` · identity · mixed-files · a log that the user names `<report>.bga-earlier` is dropped as one of ours when that report is made again · `--wrapped-log a.json.bga-earlier`
+- low · `tools/native_trace/hook.c` · capacity · stops · at the fd limit a refused line calls `mknodat` with opens off too, and a filter that kills on it ends the program · `RLIMIT_NOFILE=0`
+- low · `tools/native_trace/hook.c` · failed-write · lost-data · an END lost after `chroot`, or after `setuid` in a directory of root's, leaves no mark, on main too · `chroot`
 - low · `tools/capture_folder.py` · failed-write · mixed-files · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
 - low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
 - low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a TERM as a script with no build has its books copied writes a report and drops the one set aside; main writes over it · `kill -TERM`
@@ -68,4 +70,5 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 | breaker | opus-5-6 | - | UX-3752 | the fix for Codex's finding: no High, a Medium main has too, closed | 71k | 11 | 5.1 m | $0.79 |
 | breaker | opus-5-6 | - | UX-3752 | the fix for the second finding: no High, two Mediums and a Low closed | 89k | 16 | 3.7 m | $0.84 |
 | breaker | opus-5-6 | - | UX-3752 | the answers to the fourth pass: no High, three Mediums closed | 81k | 11 | 3.2 m | $0.72 |
+| breaker | opus-5-6 | - | UX-3001 | the hook joined with UX-3667: no High, a Medium main has too, closed | 117k | 25 | 4 m | $1.26 |
 | session | opus-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752, UX-3800 | designed, built, measured, closed | 936k | 194 | 88 m | $17.44 |

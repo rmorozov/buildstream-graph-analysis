@@ -70,7 +70,7 @@ a.bst       4 processes of sub/a.bst        -> under unknown
 
 The guard also spells every pair of names of up to three segments under both kinds of root through the shim's own `element_from_build_root`.
 
-5 mutations, each red over a green baseline: whole spellings alone counted; the project ignored; the project believed always; the processes left under the tag; a unique end taken for
+6 mutations, each red over a green baseline: rows are made up where no log of them was kept; whole spellings alone counted; the project ignored; the project believed always; the processes left under the tag; a unique end taken for
 a name.
 
 Deviation: `test_plane2_keys_a_junctioned_element_by_its_full_name.py` merged three projects' `pkgs/zlib.bst` under the short name when the log has no project. They are `unknown` now.

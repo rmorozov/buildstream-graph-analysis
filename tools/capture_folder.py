@@ -78,9 +78,9 @@ def releasing(main: Callable) -> Callable:
     return run
 
 
-def is_stdio(path: str) -> bool:
-    """Whether `path` is the file of this process's stdin, stdout or stderr: `/dev/stdout` finds it under any name."""
-    for fd in (0, 1, 2):
+def is_callers(path: str) -> bool:
+    """Whether `path` is a file this process has open: `/dev/stdout` or `/dev/fd/9` finds the caller's under any name."""
+    for fd in range(3) if not os.path.isdir("/proc/self/fd") else map(int, os.listdir("/proc/self/fd")):
         with contextlib.suppress(OSError):
             if os.path.samestat(os.stat(path), os.fstat(fd)):
                 return True
@@ -176,7 +176,7 @@ class Earlier:
                 if path in self.again:
                     _made_like(path, os.stat(path + suffix))
         for path, aside in sorted(self.moved.items(), key=lambda pair: -os.lstat(pair[1]).st_size):
-            if not os.path.islink(aside) and _no_room(aside):
+            if path != self.report and path not in self.anew and os.stat(aside).st_nlink == 1 and _no_room(aside):
                 with contextlib.suppress(OSError):
                     os.truncate(aside, 0)
                     self.emptied.append(path)
@@ -187,7 +187,7 @@ class Earlier:
             found = os.lstat(path)
         except OSError:
             return False
-        if is_stdio(path):
+        if is_callers(path):
             return False
         if path in self.anew:
             return stat.S_ISREG(found.st_mode) or stat.S_ISLNK(found.st_mode)

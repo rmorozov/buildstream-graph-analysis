@@ -293,11 +293,14 @@ def test_a_script_that_failed_before_its_build_costs_no_earlier_file(tmp_path, d
 
 
 @pytest.mark.parametrize("wrapper", (None, WRAPPERS["wrapper"]), ids=("a build", "a script"))
-def test_a_log_that_is_the_callers_own_output_stays_its_file(tmp_path, wrapper):
-    """What `--wrapped-log /dev/stdout >> ci.log` names."""
+@pytest.mark.parametrize("fd", (1, 9))
+def test_a_log_that_is_the_callers_own_output_stays_its_file(tmp_path, wrapper, fd):
+    """What `--wrapped-log /dev/stdout >> ci.log` names, or `/dev/fd/9`."""
     cell, names = _cell(tmp_path, wrapper=wrapper)
     with cell, names["log"].open("a") as ours:
         inode = os.fstat(ours.fileno()).st_ino
+        if fd == 9:
+            cell.argv = ["sh", "-c", 'exec "$@" 9>&1 >/dev/null', "sh", *cell.argv]
         cell.start(stdout=ours)
         cell.wait()
         assert names["log"].stat().st_ino == inode and names["log"].stat().st_size and "log" not in _asides(names)
@@ -315,6 +318,20 @@ def test_an_earlier_log_the_disk_has_no_room_beside_is_emptied_and_named(tmp_pat
         aside = names["raw"].with_name("raw.bga-earlier")
         assert aside.stat().st_size == 0 and names["log"].with_name("log.bga-earlier").stat().st_size
         assert f"no room for an earlier capture's log beside this one's, so it is gone: {names['raw']}" in cell.said()
+
+
+def test_nothing_but_a_log_of_its_own_is_emptied_for_room(tmp_path, monkeypatch):
+    names = {name: tmp_path / name for name in ("raw", "out.json", "graph.json", "linked", "argv")}
+    for path in names.values():
+        path.write_text(OLD)
+    os.link(names["linked"], tmp_path / "backup")
+    monkeypatch.setattr(capture_folder, "_no_room", lambda _path: True)
+    logs, run = [str(names["linked"]), str(names["argv"])], [str(names["graph.json"])]
+    earlier = capture_folder.Earlier(logs, run, str(names["raw"]), str(names["out.json"]))
+    earlier.set_aside()
+    assert set(earlier.emptied) == {str(names["raw"]), str(names["argv"])}
+    earlier.settle(False)
+    assert {name for name, path in names.items() if path.read_text() == OLD} == {"out.json", "graph.json", "linked"}
 
 
 def test_there_is_room_where_twice_the_file_is_free(tmp_path, monkeypatch):

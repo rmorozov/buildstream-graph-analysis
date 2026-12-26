@@ -70,6 +70,8 @@ Breaker (opus, 2026-12-26), **new Highs: 1**.
 11. **Medium · capacity** - the old log kept can fill a disk that held the new one alone. A: it is emptied, as on main, and named where less than twice its size is free.
 12. **Medium** - a script that reads the last report finds it only under `.bga-earlier`. Kept: at its own name beside a build it is another build's. `cli.md` says it.
 13. **Low** - a user's `out.json.bga-earlier-20261226` was dropped as one of ours; `--host-samples` was not locked. A: three digits at most; it is.
+14. **Medium · capacity**, pass 2 (no new High) - the emptying took the report, the run files and a file with a second name as well, though main keeps them. A: a log with one name alone.
+15. **Low · identity**, pass 2 - `/dev/fd/9` is the caller's output too. A: any file this process has open.
 
 ## Required Fix
 
@@ -101,7 +103,7 @@ Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`
 With the guard file and `capture_folder.py` copied to main `e9256cf33` the cells of all nine are red; the first case alone, a log emptied before the build, `UX-2802` had mended already, and one cell
 holds it with the second. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
 
-24 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
+32 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
 
 Deviation: a new module, `tools/capture_folder.py`. The cells of `test_a_capture_reports_its_own_build.py` and `test_an_old_run_directory_is_not_this_builds.py` that a kill or a
 script with no build leaves behind look for the earlier files under `.bga-earlier`, and a parent a refused extraction made is gone.

@@ -65,6 +65,6 @@ records of its gone      offered as never read        -> uncovered
 
 A real build of `examples/06` under `bst` 2.8.1 with `--trace-opens`, 9 sandboxes: `uncovered_elements []`, `skipped []`, so a build that lost nothing withholds nothing. c.bst, whose one sandbox is the one with a record gone, is absent from both reports.
 
-4 mutations, each red over a green baseline: an empty log is no log; a row whose sandbox left nothing is passed over; records with no row are passed over; the pid's row stands for both sandboxes.
+5 mutations, each red over a green baseline: an empty log is no log; `unknown` is a tag; a row whose sandbox left nothing is passed over; records with no row are passed over; the pid's row stands for both sandboxes.
 
 Deviation: none.

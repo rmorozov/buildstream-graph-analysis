@@ -51,7 +51,9 @@ def test_on_a_pid_they_shared_it_names_neither_too(tmp_path, monkeypatch):
 
 def test_with_no_log_of_the_rows_nothing_is_said_missing(tmp_path, monkeypatch):
     trace, named = _capture_of(tmp_path, monkeypatch, "a project's own", 1)
-    judged, _uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, {**named, "invocation_log_path": None})
+    judged, _uncovered = listed._verdict_of(
+        tmp_path, monkeypatch, trace, {**named, "invocation_log_path": None}, dict.fromkeys(two.ELEMENTS, "p")
+    )
     assert "a.bst" in judged
 
 

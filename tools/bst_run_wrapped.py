@@ -873,7 +873,7 @@ def refuse_no_file(path: str) -> None:
 
 def _made_anew(log_path: str) -> None:
     """No earlier log at `log_path`. UX-3800: `/dev/stdout` stays, for it is the machine's and its file the caller's."""
-    if not capture_folder.is_stdio(log_path):
+    if not capture_folder.is_callers(log_path):
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
 

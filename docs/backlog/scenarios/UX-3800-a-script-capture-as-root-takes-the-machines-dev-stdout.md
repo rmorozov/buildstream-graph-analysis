@@ -20,7 +20,7 @@ track: mechanical
 
 ## Decision
 
-`Route:` a path that leads to the file of this process's stdin, stdout or stderr is not removed; the shim's `bst` writes into it. Any other link is replaced, as before.
+`Route:` a path that leads to a file this process has open, its stdout or `/dev/fd/9`, is not removed; the shim's `bst` writes into it. Any other link is replaced, as before.
 `Files:` `tools/bst_run_wrapped.py`, `tools/capture_folder.py`
 `Guard:` `tests/unit/test_a_scripts_log_path_that_is_no_file_is_left_alone.py`
 `Mutation:` remove it as any other

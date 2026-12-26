@@ -67,10 +67,12 @@ def test_one_whose_tag_is_its_elements_name_needs_no_row(tmp_path, monkeypatch):
 def test_a_whole_one_without_a_label_or_a_row_withholds_nobody(tmp_path, monkeypatch):
     """What it opened stands under `unknown`, and is counted as read by any of them."""
     trace, named = _capture(tmp_path / "x", 3, False, change=_twice)
+    with open(trace) as log:
+        now = re.search(r"ts=(\S+)", log.read())[1]
     with open(trace, "a") as log:
-        log.write("START pid=5 ppid=1 ts=1.0 element=unknown inv=77 cmd=/bin/x\n")
+        log.write(f"START pid=5 ppid=1 ts={now} element=unknown inv=77 cmd=/bin/x\n")
         log.write("OPENS pid=5 element=unknown inv=77 unique=1 dropped=0 part=0\n/usr/x\n")
-        log.write("END pid=5 ppid=1 ts=1.5 element=unknown inv=77 exit=0 cmd=/bin/x\n")
+        log.write(f"END pid=5 ppid=1 ts={now} element=unknown inv=77 exit=0 cmd=/bin/x\n")
     judged, _uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, named)
     assert {"a.bst", "c.bst"} <= judged
 

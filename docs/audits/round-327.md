@@ -36,9 +36,9 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 
 ## Checks
 
-- **Breaker**: one pass on the design, 22 findings; one on the code, which found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`).
+- **Breaker**: one pass on the design, 22 findings; two on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High.
 - **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
-- **Mutations**: 51, each red over a green baseline.
+- **Mutations**: 63, each red over a green baseline.
 - **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
 - **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.
 
@@ -47,6 +47,16 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 - low · `tools/capture_folder.py` · identity · two captures in two network namespaces share a folder unseen · `unshare -n`
 - low · `tools/capture_folder.py` · failed-write · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
 - low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
-- low · `tools/bst_native_build_tracer.py` · signal · `plane2-resource.json` is shared by each output in one directory · `--output a.json`
+- low · `tools/bst_native_build_tracer.py` · signal · a TERM as a script with no build has its books copied writes a report and drops the one set aside; main writes over it · `kill -TERM`
+- low · `tools/bst_native_build_tracer.py` · identity · `plane2-resource.json` is shared by each output in one directory · `--output a.json`
 - low · `tools/bst_native_build_tracer.py` · signal · a `.extracting-*` directory that a SIGKILL left is never swept, on main too · `kill -9`
 - low · `tools/bst_native_build_tracer.py` · failed-write · an element whose only sandbox left no record is absent from the report, not named, on main too · `/dev/full`
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752 | 22 findings on the design, no new High | 145k | 22 | 18.2 m | $1.42 |
+| verifier | sonnet-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752 | PASS on three, two held; no code at fault but an unlocked file, all answered | 140k | 50 | 21.2 m | $1.06 |
+| breaker | opus-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752, UX-3800 | two passes on the code: one new High and one on main, closed; the second no High | 381k | 39 | 35 m | $3.50 |
+| session | opus-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752, UX-3800 | designed, built, measured, closed | 936k | 194 | 88 m | $17.44 |

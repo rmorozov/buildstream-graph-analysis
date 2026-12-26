@@ -284,7 +284,11 @@ def relay_bindings(rows) -> dict:
         pool, made = (int(dev), int(ino)), str(row.get("make") or "").split(":")
         held = row.get("held")
         paid = max(row["width"], held + 1 if type(held) is int else 0)  # UX-3920: an adaptive relay lends past -jN
-        if row.get("event") in ("attached", "alone") and len(made) in (3, 4) and all(_DIGITS.match(m) for m in made[:3]):
+        if (
+            row.get("event") in ("attached", "alone")
+            and len(made) in (3, 4)
+            and all(_DIGITS.match(m) for m in made[:3])
+        ):
             word = made[3] if len(made) == 4 and _PAIR.match(made[3]) else None
             key, binding = (int(made[0]), int(made[1])), (int(made[2]) / 1e9, pool, paid, word)
         elif (row.get("event") == "acquire" or (row.get("event") == "attached" and made == [""])) and all(

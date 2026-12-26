@@ -575,7 +575,9 @@ def test_a_make_the_gate_left_on_its_own_slot_is_no_escape(tmp_path, version):
     assert sorted(row["element"] for row in alone) == sorted(ALONE) and attached == []
     assert {(row["inv"], *map(int, row["make"].split(":")[:2])) for row in alone} <= _make_starts(log)
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows if row not in alone))
-    assert sorted(tracer.read_jobserver_escapes(str(log), str(ledger))) == ["dead.bst", "deep.bst", "low.bst"], "orphan aside"
+    assert sorted(tracer.read_jobserver_escapes(str(log), str(ledger))) == ["dead.bst", "deep.bst", "low.bst"], (
+        "orphan aside"
+    )
 
 
 def _unheld(log, ledger):

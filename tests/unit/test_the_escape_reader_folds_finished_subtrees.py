@@ -106,12 +106,12 @@ class Twin:
     def notes(self):
         return self.new.notes()
 
-    def start(self, sandbox, head, inv=None):
-        self.new.start(sandbox, head, inv=inv)
+    def start(self, sandbox, head, inv=None, line=None):
+        self.new.start(sandbox, head, inv=inv, line=line)
         self.old.start(sandbox, head)
 
-    def end(self, sandbox, pid, ts, cpu_us):
-        self.new.end(sandbox, pid, ts, cpu_us)
+    def end(self, sandbox, pid, ts, cpu_us, line=None):
+        self.new.end(sandbox, pid, ts, cpu_us, line=line)
         self.old.end(sandbox, pid, ts, cpu_us)
 
     def escapes(self):

@@ -59,13 +59,13 @@ def format_text(clients: dict) -> list:
     if hidden:
         lines.append(
             f"  bazel ran in {_names(hidden)} and its actions are NOT in this report: bazel starts them without "
-            f"LD_PRELOAD, so the hook saw only its client. Capture with `--trace-spine=auto` to record them, or `on` where a script or a make starts bazel (UX-3062)."
+            f"LD_PRELOAD, so the hook saw only its client. Capture with `--trace-spine=auto` to record them, or `on` where a script or a make starts bazel."
         )
     if unbounded:
         lines.append(
             f"  bazel ran with no `--jobs=N` on its command line in {_names(unbounded)}: it takes no jobserver token and "
             f"does not read max-jobs, so unless a .bazelrc says otherwise it may use every core. To hold it to max-jobs with the cache key unmoved by a "
             f"host's width, set `JOBS: \"%{{max-jobs}}\"` in the element's `environment:`, list JOBS in "
-            f"`environment-nocache:` and pass `--jobs=${{JOBS}}` (UX-3063)."
+            f"`environment-nocache:` and pass `--jobs=${{JOBS}}`."
         )
     return ["", "Bazel:", *lines] if lines else []

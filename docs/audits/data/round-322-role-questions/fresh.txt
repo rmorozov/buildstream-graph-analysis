@@ -1,0 +1,10 @@
+71|R1|I just waited ages for a build of this project. What would I have to touch to get it noticeably quicker?
+72|R2|We are about to bump the version in layer01/mod001.bst. What will that trigger?
+73|R3|Is it our structure that keeps the build long, and between which two elements would a cut help?
+74|R4|A colleague's change just got built as the last stored build. Did it make things worse than the one before?
+75|R5|Finance offers us bigger servers. Would this project get anything out of more builders on one server?
+76|R6|I pushed at nine and got my result far too late, though they say the build is short. Where did the time go before the last build started?
+77|R7|I have to promise a customer an hour by which a rebuild is certainly done. What duration is safe?
+78|R8|I'm an engineering manager. I have to justify two weeks of work on this build to my director, who only understands euros. A machine-hour costs 60 EUR. What do I show?
+79|R8|I'm an engineering manager. We run this 150 times a day. How much machine time a day does the best fix give back?
+80|R6|I'm a developer. I want the time between my push and the start of the build to be on record for future builds. How?

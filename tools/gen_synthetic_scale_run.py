@@ -487,7 +487,7 @@ def _plant_store(output, args):
     # purpose: it is a marker, not a buildable project, and pretending
     # otherwise would invite `bst build` against it.
     (output / "project.conf").write_text(
-        "# Planted by `bga gen-synthetic --store` (UX-330).\n"
+        "# Planted by `bga gen-synthetic --store`.\n"
         "# A marker so `bga`'s store resolution finds this directory; it\n"
         "# is not a buildable BuildStream project and `bst` will refuse\n"
         "# it, which is the honest state of a no-BuildStream seed.\n"
@@ -604,7 +604,7 @@ def main():
     parser.add_argument(
         "--store",
         action="store_true",
-        help="UX-330: plant a whole store rather than one run directory - "
+        help="Plant a whole store rather than one run directory - "
         "a project root, two snapshots, and per snapshot the wrapped "
         "log, the Plane 2 records and the report made from them, so "
         "every command that reads a capture answers. This is the no-BuildStream seed the README's quick "

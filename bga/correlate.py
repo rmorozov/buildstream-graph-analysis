@@ -2111,7 +2111,7 @@ def builders_starve_chain(run_context, element: str, cores_busy, declared) -> Op
         return None
     return (
         f"{builders} builders on {cpus} usable CPUs under --jobserver {mode}: {element} on the critical path "
-        f"kept {cores_busy:.1f} of its declared {declared} cores busy; this capture does not say why (UX-2016); "
+        f"kept {cores_busy:.1f} of its declared {declared} cores busy; this capture does not say why; "
         f"the sizing rule would use {safe_builder_cap(cpus, declared)} builders"
     )
 

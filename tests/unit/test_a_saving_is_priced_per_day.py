@@ -40,7 +40,7 @@ _READ = r"""
 """
 
 
-#: The cores the served store's host manifest names.
+#: The CPUs the served store's builds were given.
 CORES = 6
 
 
@@ -69,7 +69,7 @@ def served(tmp_path_factory):
     project = root / "store"
     context = pathlib.Path(newest) / "run-context.json"
     told = json.loads(context.read_text())
-    context.write_text(json.dumps({**told, "host_manifest": {**(told.get("host_manifest") or {}), "cpu_count": CORES}}))
+    context.write_text(json.dumps({**told, "cpu_budget": CORES}))
     for snapshot in run_store.list_runs(str(project)):
         write_element_slice(str(snapshot), str(pathlib.Path(snapshot) / run_store.RUN_SUBDIR))
     got = {}
@@ -118,7 +118,7 @@ def test_the_page_shows_the_core_hours_with_no_setting(served):
     assert priced, rows
     for row in priced:
         assert float(row["cores"]) == pytest.approx(float(row["saving"]) / 3.6e9 * CORES), row
-    assert [i for i, row in enumerate(rows) if f"this machine's {CORES} cores" in row["text"]] == [0], rows
+    assert [i for i, row in enumerate(rows) if f"the {CORES} CPUs declared for this build" in row["text"]] == [0], rows
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
@@ -167,7 +167,8 @@ def test_the_replayed_delta_is_priced_beside_the_builders_step(rate):
 def test_the_page_prices_a_saving_in_core_hours_as_the_terminal_does(rate, cores):
     """`UX-3735`: 2,435.3 s of a 4-core machine is 2.71 core-hours, and 300 of them a day 812."""
     probe = _PROBE.replace(
-        "const payload = {", f"const payload = {{ run_instance: {json.dumps({'host_manifest': {'cpu_count': cores}})},"
+        "const payload = {",
+        f"const payload = {{ run_instance: {json.dumps({'priced_cpus': cores and {'count': cores, 'source': 'host_cpu_count'}})},",
     )
     done = subprocess.run(
         [shutil.which("node"), "--input-type=module", "-e", probe],

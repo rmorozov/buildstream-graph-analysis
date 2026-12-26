@@ -23,7 +23,7 @@ from .floors import (
     compute_exclusive_serialization_bound,
     compute_t_infinity_observed,
 )
-from .floors.cpu import CAPACITY_SOURCE
+from .floors.cpu import CAPACITY_SOURCE, priced_cpus
 from .floors.cpu import governing_cores as _governing_cores
 from .graph.edg import (
     JOINT_SAVING_SET_SIZE,
@@ -138,7 +138,7 @@ def _run_instance(run_context, loaded_from) -> dict:
     printing "unknown" beside a real path is worse than printing the
     path alone.
     """
-    instance = _queue_wait(run_context)
+    instance = {**_queue_wait(run_context), **priced_cpus(run_context)}
     start_us = getattr(run_context, 'wall_start_us', None) if run_context else None
     if start_us:
         instance['started_at_us'] = start_us

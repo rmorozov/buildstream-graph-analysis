@@ -761,7 +761,8 @@ export function renderDecision(payload, investigate = null, copy = null,
     const common = [...namedBy.values()].filter((entry) => entry.ranks.length > 1);
     const list = document.createElement("ol");
     list.className = "actions";
-    const cores = payload.run_instance?.host_manifest?.cpu_count;
+    const cpus = payload.run_instance?.priced_cpus;
+    const cores = cpus?.count;
     for (const [index, action] of actions.entries()) {
       // UX-227: the row names the element; the fold under it answers
       // *why this one*, from the same published fields the rest of the
@@ -773,7 +774,9 @@ export function renderDecision(payload, investigate = null, copy = null,
       // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
       if (index === 0 && cores > 0) {
         why?.append(el("p", { class: "muted" },
-          `Core-hours: the time saved x this machine's ${tally(cores)} cores, which a build holds whether busy or not.`));
+          "Core-hours: an estimate, the time saved x " + (cpus.source === "cpu_budget"
+            ? `the ${tally(cores)} CPUs declared for this build.`
+            : `this host's ${tally(cores)} logical CPUs, as if the build had them to itself.`)));
       }
       list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, cores));
     }
@@ -897,11 +900,12 @@ function agentHours(field, savingUs, rate) {
     + `(${tally(rate.per_day)} builds/day, ${rate.source})`);
 }
 
-/** One build's saving in core-hours, the machine's cores held for that long, and a day's at the declared rate. */
+/** One build's saving in core-hours, the CPUs it reserves for that long, and a day's at the declared rate. */
 function coreHours(field, savingUs, cores, rate) {
   if (typeof savingUs !== "number" || !(cores > 0)) return null;
   const said = (us) => {
     const value = us / 3.6e9 * cores;
+    if (value > 0 && value < 0.00005) return "under 0.0001";
     return value >= 100 ? tally(Math.round(value)) : String(Number(Number(value.toPrecision(3)).toFixed(4)));
   };
   const day = typeof rate?.per_day === "number" ? `, ${said(savingUs * rate.per_day)} a day` : "";

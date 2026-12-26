@@ -33,14 +33,30 @@ One line an answer: question `q`, role, try `r`, the answer, and each call with 
 | 51 to 56, R6 to R8 | 6 of 18 | 18 of 18 |
 | 61 to 66, held out | 9.5 of 18 | 18 of 18 |
 
+These are the adjusted scores: an answer gets the point where it gives what was asked for. By the letter of the key alone, written for a `bga` that had
+these answers only in JSON or on the page, `after` has less:
+
+| question | the key names | accepted instead, 3 answers each | off by the letter |
+|---|---|---|---|
+| 46 | `analyze`; half for `whatif --drop-edge` | `whatif --drop-edge`: the finding the key names does not fire here | 1.5 (before: 1) |
+| 51, 54, 76 | `snapshot --list --format json` | `snapshot --list`, which prints the wait and the times now | 9 |
+| 65, 79 | `builds_per_day`, then `view` | `builds_per_day`, then `analyze`, which prices a day now | 6 |
+
+| | before, adjusted | before, by the letter | after, adjusted | after, by the letter |
+|---|---|---|---|---|
+| 41 to 56 | 35 of 48 | 34 | 48 | 40.5 |
+| 61 to 66 | 9.5 of 18 | 9.5 | 18 | 15 |
+| 71 to 80 | 19.5 of 30 | 19.5 | 30 | 24 |
+
 Read them with this in mind:
 
 - The author of the change wrote the questions and the key, and scored alone, knowing which version answered.
 - Six answers got the point with a command that the key does not name, because they gave the right elements: `rebuild-set` on 72 (titles 3, questions 2) and
-  `blast` on 71 (questions 1), so by the key's letter titles are at 26 and questions at 26.5. Before and after have none on the fresh set.
-- Decided after reading: 46 takes `whatif --drop-edge`, since the finding the key names does not fire here; 54 takes `snapshot --list`, which prints times now.
+  `blast` on 71 (questions 1), so by the key's letter titles are at 26 and questions at 26.5.
+- One small model, one synthetic project; no person was asked.
 - 55, 64 and 78 ask for a currency, and their key is `BGA_RATE`. The owner then took currencies out of the help, so those 9 of the 96 answers belong to the
   version before that. The compute set was scored 18 of 18: `builds_per_day` with `analyze` or `whatif` on 56, 65, 79 and 93; `analyze` on 91; `whatif` on 92.
+  The rig refused to write the setting, so no answer there shows a day's figure from `bga`.
 - The rig refuses a command that starts with a variable, so those answers are judged as written.
 
 The characters read are the sum of the lengths (before 1007254, after 487838):

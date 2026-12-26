@@ -24,8 +24,9 @@ import sys
 
 import pytest
 
-from bga.analyzer import BuildEfficiencyAnalyzer
+from bga.analyzer import BuildEfficiencyAnalyzer, _run_instance
 from bga.findings import compute_findings
+from bga.ingest.models import RunContext
 from bga.report import rate
 from bga.report.text import _format_compute_cost, format_text
 
@@ -55,21 +56,54 @@ class TestWithNoRateNothingIsInvented:
     def test_the_machines_own_core_hours_are_said_and_nothing_else(self, analysis, monkeypatch):
         """`UX-3735`: 46.13 s on the capture's 4 cores is 0.0513 core-hours, with no setting."""
         lines = _block(analysis, None, monkeypatch)
-        assert "time x the 4 cores of the machine" in lines[1]
+        assert "an estimate, time x this host's 4 logical CPUs" in lines[1]
         assert lines[2].endswith("46.13s = 0.0513 core-hours") and "the whole build" in lines[2]
         assert lines[3].endswith("12.05s = 0.0134 core-hours")
 
-    @pytest.mark.parametrize(
-        "instance", [None, {}, {"host_manifest": {"cpu_count": None}}, {"host_manifest": {"cpu_count": 0}}]
-    )
-    def test_a_capture_that_names_no_cores_prices_nothing(self, analysis, monkeypatch, instance):
+    @pytest.mark.parametrize("instance", [None, {}, {"host_manifest": {"cpu_count": 4}}])
+    def test_a_capture_that_names_no_cpus_prices_nothing(self, analysis, monkeypatch, instance):
         monkeypatch.setattr(analysis, "run_instance", instance)
         assert _block(analysis, None, monkeypatch) == []
 
+    @pytest.mark.parametrize(
+        "recorded, priced",
+        [
+            ({"host_cpu_count": 64, "host_physical_cores": 32}, (64, "host_cpu_count")),
+            ({"host_cpu_count": 64, "host_physical_cores": 32, "cpu_budget": 4}, (4, "cpu_budget")),
+            ({"host_manifest": {"cpu_count": 8}}, (8, "host_cpu_count")),
+            ({}, None),
+            *(({"host_manifest": {"cpu_count": bad}}, None) for bad in (True, "4", 2.5, 0, -1, 10**310)),
+            *(({"host_cpu_count": bad}, None) for bad in (True, "4", 2.5, 0, -1, 10**310)),
+        ],
+    )
+    def test_the_cpus_priced_are_the_declared_ones_else_the_hosts(self, analysis, monkeypatch, recorded, priced):
+        """A quota is in no count a host shows, so a declared budget wins, and the host's count says what it assumes."""
+        instance = _run_instance(RunContext(**recorded), None)
+        assert instance.get("priced_cpus") == (priced and {"count": priced[0], "source": priced[1]})
+        monkeypatch.setattr(analysis, "run_instance", instance)
+        said = "\n".join(_block(analysis, None, monkeypatch))
+        assert bool(said) == bool(priced)
+        if priced:
+            assert ("4 CPUs declared for this build" in said) == (priced[1] == "cpu_budget")
+            assert ("an estimate" in said) and ("as if the build had them to itself" in said) == (
+                priced[1] != "cpu_budget"
+            )
+
+    def test_a_synthetic_run_is_priced(self, tmp_path):
+        """It records `host_cpu_count` and no host manifest."""
+        from tests import pages
+
+        run = pages.two_plane_run(tmp_path, name="store", runs=1)
+        analyzer = BuildEfficiencyAnalyzer()
+        analyzer.load(pathlib.Path(run))
+        assert "host_manifest" not in json.loads((pathlib.Path(run) / "run-context.json").read_text())
+        assert "core-hours: an estimate" in format_text(analyzer.analyze())
+
     def test_a_large_figure_is_a_count(self):
-        assert rate.core_hours(3_600_000_000 * 1234, 10) == "12,340 core-hours"
-        assert rate.core_hours(4_000_000, 4) == "0.0044 core-hours"
-        assert rate.core_hours(1_800_000_000, 16) == "8 core-hours"
+        assert rate.core_hours(3_600_000_000 * 1234, {"count": 10}) == "12,340 core-hours"
+        assert rate.core_hours(44_000, {"count": 4}) == "under 0.0001 core-hours"
+        assert rate.core_hours(4_000_000, {"count": 4}) == "0.0044 core-hours"
+        assert rate.core_hours(1_800_000_000, {"count": 16}) == "8 core-hours"
 
     def test_and_the_report_says_nothing_about_units(self, analysis, monkeypatch):
         monkeypatch.delenv(rate.ENV_VAR, raising=False)

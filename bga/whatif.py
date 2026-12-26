@@ -183,7 +183,7 @@ def _saved(saving_us: int) -> str:
     return f"{-saving_us / 1e6:.3f}s longer: the builders then start the other builds in a worse order"
 
 
-def render(document: dict, builds: Optional[dict] = None, cores: Optional[int] = None) -> list[str]:
+def render(document: dict, builds: Optional[dict] = None, cores: Optional[dict] = None) -> list[str]:
     """The answer as text. One renderer, so `bga whatif` and
     `bga whatif --format json` cannot describe one selection two ways."""
     chosen = ", ".join(document["selected"]) or "(nothing selected)"
@@ -223,7 +223,7 @@ def render(document: dict, builds: Optional[dict] = None, cores: Optional[int] =
     return lines
 
 
-def _compute_cost(projected: dict, builds: Optional[dict], cores: Optional[int]) -> list[str]:
+def _compute_cost(projected: dict, builds: Optional[dict], cores: Optional[dict]) -> list[str]:
     """`UX-611`: the projected saving in core-hours, and in the unit the reader supplied.
 
     Through `report.rate` - the converter the headline and the plan

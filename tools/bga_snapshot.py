@@ -1947,14 +1947,14 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
 def _tail_measurements(snapshot: str) -> dict:
     """`bga_tail_us` (the phases' sum) and `build_wall_us`, each absent
     where `tail/v1` does not carry it."""
+    from bga.ingest.loader import MAX_SPAN_US
+
     tail = run_store.read_tail(snapshot) or {}
-    phases, build = tail.get("phases"), tail.get("build_wall_us")
-    out = {}
+    phases = tail.get("phases")
+    out = {"build_wall_us": tail.get("build_wall_us")}
     if isinstance(phases, list):
         out["bga_tail_us"] = progress.tail_us(phases)
-    if isinstance(build, int):
-        out["build_wall_us"] = build
-    return out
+    return {key: us for key, us in out.items() if type(us) is int and 0 <= us <= MAX_SPAN_US}
 
 
 def _mapping(value) -> dict:

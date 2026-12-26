@@ -106,3 +106,13 @@ def test_a_damaged_clock_does_not_stop_the_list(project, capsys):
     path.write_text(json.dumps({**json.loads(path.read_text()), "wall_clock": {"start_us": 0, "end_us": 10**310}}))
     rows = [r for r in _said(capsys, "snapshot", "--project", project, "--list").splitlines() if "Z  " in r]
     assert ["build " in row for row in rows] == [True, False]
+
+
+@pytest.mark.parametrize("bad", [10**310, -1_000_000, True, "9"])
+def test_a_damaged_tail_leaves_the_valid_duration(project, capsys, bad):
+    snapshot = project / ".bga/runs/20260302T000000Z"
+    (snapshot / "tail.json").write_text(json.dumps({"build_wall_us": bad, "phases": [{"wall_us": 10**310}]}))
+    [row] = [
+        r for r in _said(capsys, "snapshot", "--project", project, "--list").splitlines() if "20260302T000000Z  " in r
+    ]
+    assert "K  build 46.1s  @last" in row, row

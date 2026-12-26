@@ -192,4 +192,4 @@ class TestTheCommandItself:
         monkeypatch.delenv(rate.ENV_VAR, raising=False)
         assert main(["whatif", str(FIXTURE), "--element", "core.bst"]) == 0
         out = capsys.readouterr().out
-        assert "Compute cost: saves 12.050s = 0.0134 core-hours" in out and "the 4 cores of the machine" in out
+        assert "Compute cost: saves 12.050s = 0.0134 core-hours" in out and "this host's 4 logical CPUs" in out

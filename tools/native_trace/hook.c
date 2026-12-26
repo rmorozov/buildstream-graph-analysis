@@ -1435,6 +1435,8 @@ static int open_log(void) {
 
 static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
 
+static int refused_file(int make);
+
 static void write_trace_line(const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
@@ -1523,9 +1525,13 @@ static void write_trace_line(const char *event, int with_rusage) {
     int held = len > 0 && hold_block(&h, SYS_write);
     if (held) {
         int fd = open_log();
+        long written = 0;
         if (fd >= 0) {
-            write_log(&h, fd, &(struct iovec){line, len}, 1);
+            written = write_log(&h, fd, &(struct iovec){line, len}, 1);
             syscall(SYS_close, fd);
+        }
+        if (written <= 0) { /* UX-3001: a short one is a cut the reader sees */
+            refused_file(1);
         }
         release_signals(&h);
     }
@@ -1566,11 +1572,15 @@ static int allocate(int fd, size_t bytes) {
     return result == 0;
 }
 
-/* From the constructor alone: a program may later lose its descriptors, its environment or the right to call these. */
-static void map_seen_table(const char *path, const char *refused) {
+/* From the constructor alone, as `map_seen_table`; UX-3001: also where no open is recorded. */
+static void name_refused_file(const char *refused) {
     if (refused != NULL && strlen(refused) < sizeof(g_refused_path)) {
         strcpy(g_refused_path, refused);
     }
+}
+
+/* From the constructor alone: a program may later lose its descriptors, its environment or the right to call these. */
+static void map_seen_table(const char *path) {
     if (path == NULL || path[0] == '\0') {
         return;
     }
@@ -1638,7 +1648,7 @@ static size_t unseen_lines(char *lines, size_t used, int add) {
     return kept;
 }
 
-/* UX-2680: an empty file says a block of this sandbox was refused: a name takes no data block, so a
+/* UX-2680, UX-3001: an empty file says a block or a line of this sandbox was refused: a name takes no data block, so a
  * full disk holds it, and it is never taken back. Only calls a window's write already makes, but at the fd limit. */
 static int refused_file(int make) {
     if (g_refused_path[0] == '\0') {
@@ -2313,9 +2323,10 @@ __attribute__((constructor)) static void bst_trace_start(int argc, char **argv, 
      * how a caller turns a feature *off*, and getenv returns "" for it. */
     const char *opens = getenv("BST_TRACE_OPENS");
     g_record_opens = (opens != NULL && opens[0] != '\0');
+    name_refused_file(getenv("BST_TRACE_OPENS_REFUSED"));
     if (g_record_opens && g_trace_log != NULL) {
         int saved = errno;
-        map_seen_table(getenv("BST_TRACE_OPENS_SEEN"), getenv("BST_TRACE_OPENS_REFUSED"));
+        map_seen_table(getenv("BST_TRACE_OPENS_SEEN"));
         errno = saved;
     }
     g_pid = getpid();

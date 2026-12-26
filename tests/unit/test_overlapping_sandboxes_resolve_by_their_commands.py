@@ -573,9 +573,10 @@ def _unknown_digest_among(holders, settled):
     return correlate_invocations([invocation], spans, durations={"1": 5.0}, command_digests={}, settled=set(settled))
 
 
-def test_an_unknown_digest_among_settled_and_unsettled_holders_resolves_to_the_one_unsettled():
+def test_an_unknown_digest_among_settled_and_unsettled_holders_is_not_the_one_unsettleds():
+    """UX-3581: a settled log may lack a sandbox its element's plugin ran."""
     result = _unknown_digest_among(["S1", "S2", "U1"], {"S1", "S2"})
-    assert (result["resolved"], result["by_timing"], result["ruled_out_by_logs"]) == ({"1": "U1"}, 1, 0)
+    assert (result["resolved"], result["ambiguous"], result["ruled_out_by_logs"]) == ({}, ["1"], 0)
 
 
 def test_an_unknown_digest_among_one_settled_and_two_unsettled_holders_is_ambiguous():

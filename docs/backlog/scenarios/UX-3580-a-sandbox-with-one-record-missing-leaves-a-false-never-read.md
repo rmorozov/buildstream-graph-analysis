@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3430`'s breaker, round 310, 2026-12-25, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_sandbox_with_a_record_missing_is_doubted.py`
 
 ## Motivation
 
@@ -18,6 +18,27 @@ journey: read "never read" for an element that ran twice, and drop the edge
 gap: a sandbox's row and its trace are not matched to each other
 track: judgement
 
+## Decision
+
+`Route:` match the two by sandbox id. The opens pass sees every START, END and OPENS line, so it lists each sandbox that left one, with the tag and its first
+instant. A row whose sandbox is not in that list withholds its element: the named one, else each `_owners_of` says. A sandbox in that list with no row gets one,
+made of its tag and its first instant on the rows' clock, with no commands; then `_nameless_sandboxes` judges it as any other.
+`Files:` `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_a_sandbox_with_a_record_missing_is_doubted.py`
+`Mutation:` drop either half; doubt a sandbox whose both halves are there; let what an untagged silent sandbox opened stand for whole
+`Class:` product
+`Invariant:` no dependency is offered as never read for an element that may own a sandbox whose row or whose trace is missing
+`Proof:` a capture of three sandboxes with each row and each trace removed in turn
+
+## Attacks
+
+Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows), **new Highs: 0**. The design answers them.
+
+1. **Medium · proxy** - a record tagged `unknown` was taken for an element of that name. A: it is no tag; and with no invocation log at all no row is made up.
+2. **Medium · identity** - one pid has two sandboxes, and only one of them left a row. A: a record of another tag, or older than the pid's row, is another sandbox's.
+3. **Low · ordering** - a made row could name processes. A: it only doubts, and relabels none.
+4. **Low** - an element whose one sandbox was silent is absent from the report, not said. Not taken: it is a Low of the round document.
+
 ## Required Fix
 
 A sandbox whose row or whose trace is missing raises the doubt a nameless one does: for its own element when it is named, else for each that may own it.
@@ -30,3 +51,19 @@ Finding the lost record.
 ## Acceptance Test
 
 Both captures above propose no dependency for a.bst, and with every record present a.bst is judged. Dropping either half reddens it.
+
+## Outcome
+
+Closed in round 327, 2026-12-26. Three sandboxes, two of a.bst, each with its row or its records removed in turn; `unused_candidates` for the owner, main then this row:
+
+```text
+every record there       judged                       -> judged
+a row gone, each of 3    offered as never read        -> uncovered
+records gone, each of 3  offered as never read        -> uncovered
+```
+
+A real build of `examples/06` under `bst` 2.8.1 with `--trace-opens`, 9 sandboxes: `uncovered_elements []`, `skipped []`, so a build that lost nothing withholds nothing.
+
+3 mutations, each red over a green baseline: a row whose sandbox left nothing is passed over; records with no row are passed over; the pid's row stands for both sandboxes.
+
+Deviation: none.

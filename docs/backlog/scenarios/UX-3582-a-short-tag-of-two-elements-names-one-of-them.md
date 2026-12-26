@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3430`'s breaker, round 310, 2026-12-25, pre-existing | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_tag_two_elements_share_names_neither.py`
 
 ## Motivation
 
@@ -24,6 +24,27 @@ journey: read declared against used in a project that sets its own build root
 gap: a tag is matched to whole names only, whatever root it came from
 track: judgement
 
+## Decision
+
+`Route:` one function says whether a row's tag is one element's name. With a `project` the tag is a whole name: it is one listed element's, junctions counted. With none
+it may be a name's last segments: exactly one listed name ends in it. A tag that two listed names end in names nobody, and its processes go under `unknown`,
+since the shim wrote the one's whole name on them. Under a `project` a tag that ends a listed name but is not one is an unlisted element's own.
+`Files:` `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_a_tag_two_elements_share_names_neither.py`
+`Mutation:` count whole spellings alone; ignore the project; leave the processes under the tag
+`Class:` product
+`Invariant:` a tag names an element only when no other listed element's name could have left it
+`Proof:` every pair of names of up to three segments over two spellings, under both kinds of root, against the shim's own `element_from_build_root`
+
+## Attacks
+
+Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows), **new Highs: 0**. The design answers them.
+
+1. **Medium · proxy** - a project called `buildstream` with a root of its own, `/buildstream/%{element-name}`, has a row whose `project` is an element's first directory. A: the
+   project is believed only where `<project>/<tag>` spells no listed name.
+2. **Medium** - a tag that is the end of one listed name alone, under a root of the project's own. A: it stays nameless, as `UX-3430` left it: an unlisted element can have it.
+3. **Low · ordering** - the nameless were counted after the relabel took their tags. A: before.
+
 ## Required Fix
 
 A tag from a root that need not hold the whole name is one element's alone only when no other listed name ends in it. The row's `project` tells the two
@@ -36,3 +57,19 @@ What the shim records as the element's name.
 ## Acceptance Test
 
 The capture above names the sandbox after neither and withholds both. Counting whole spellings alone reddens it.
+
+## Outcome
+
+Closed in round 327, 2026-12-26. The capture of the Motivation, main then this row:
+
+```text
+sub/a.bst   offered dep.bst as never read   -> uncovered, with a.bst
+a.bst       4 processes of sub/a.bst        -> under unknown
+```
+
+The guard also spells every pair of names of up to three segments under both kinds of root through the shim's own `element_from_build_root`.
+
+5 mutations, each red over a green baseline: whole spellings alone counted; the project ignored; the project believed always; the processes left under the tag; a unique end taken for
+a name.
+
+Deviation: `test_plane2_keys_a_junctioned_element_by_its_full_name.py` merged three projects' `pkgs/zlib.bst` under the short name when the log has no project. They are `unknown` now.

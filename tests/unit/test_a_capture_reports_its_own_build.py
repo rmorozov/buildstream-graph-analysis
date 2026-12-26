@@ -324,7 +324,8 @@ def test_a_capture_killed_mid_build_leaves_no_earlier_record_beside_its_own(tmp_
         cell.kill(signal.SIGKILL)
         cell.wait()
         left = {path.name for path in earlier if path.exists() and "old.bst" in path.read_text()}
-        assert left == {cell.out.name}, "the earlier report stays until this one's is written"
+        assert left == set(), "UX-3752: the earlier files are all aside, its report too"
+        assert (cell.where / "out.json.bga-earlier").read_text() == earlier[cell.out]
 
 
 def test_a_device_is_left_where_it_is(tmp_path):
@@ -452,7 +453,9 @@ def test_nor_does_a_refused_log_lose_it(tmp_path):
         assert cell.wait() == 1 and host.stat().st_size and "old.bst" not in host.read_text(), cell.said()
         assert pathlib.Path(f"{cell.out}.diagnostics.jsonl").exists() and "Traceback" not in cell.said()
         assert "the script ran to its end" in cell.said() and "bga saw no build start" in cell.said()
-        assert f"lost: {cell.log}" in cell.said() and cell.out.read_text() == earlier[cell.out]
+        assert f"lost: {cell.log}" in cell.said() and not cell.out.exists()
+        aside = cell.where / "out.json.bga-earlier"  # UX-3752: beside these samples it would read as their build's
+        assert aside.read_text() == earlier[cell.out] and str(aside) in cell.said()
 
 
 @pytest.mark.parametrize("name", ["7.stderr", "x.txt"])

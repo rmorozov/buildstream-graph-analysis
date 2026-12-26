@@ -52,12 +52,12 @@ def test_every_element_is_keyed_by_its_full_plane1_name(tmp_path):
     assert report["junction_names"] == {"projects": 3, "relabelled_sandboxes": 3, "ambiguous_projects": []}
 
 
-def test_a_log_without_the_project_keeps_the_short_names(tmp_path):
+def test_a_log_without_the_project_keeps_the_short_names_one_element_has(tmp_path):
     raw, invocations = _capture(tmp_path, SANDBOXES, with_project=False)
 
     report = load_and_summarize(raw, invocation_log_path=invocations, element_projects=PROJECTS)
 
-    assert report["by_element"] == {"pkgs/zlib.bst": 3, "pkgs/gcc-libs.bst": 1, "apps/browser.bst": 1}
+    assert report["by_element"] == {"unknown": 3, "pkgs/gcc-libs.bst": 1, "apps/browser.bst": 1}
 
 
 def test_one_project_behind_two_junctions_is_reported_and_never_merged(tmp_path):

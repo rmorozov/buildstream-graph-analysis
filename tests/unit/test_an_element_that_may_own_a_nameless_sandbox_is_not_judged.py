@@ -60,9 +60,11 @@ def test_a_sandbox_whose_commands_no_log_holds_was_some_builders():
     assert _owners(spans=[]) == {"z.bst"}, "no Plane 1: any with opened paths"
 
 
-def test_an_element_whose_whole_log_holds_other_commands_is_not_doubted():
-    """a.bst's and c.bst's logs are whole, b.bst's was cut."""
-    assert _owners(logs=LOGS._replace(settled=LOGS.settled - {"b.bst"})) == {"b.bst"}
+def test_an_element_whose_whole_log_holds_other_commands_is_not_doubted_of_ones_a_log_holds():
+    """a.bst's log is whole, c.bst's was cut and b.bst's holds these; UX-3581: ones no log holds may be a plugin's of any."""
+    logs = LOGS._replace(settled=LOGS.settled - {"c.bst"})
+    assert _owners(logs=logs, commands_digest="b" * 64) == {"b.bst", "c.bst"}
+    assert _owners(logs=logs) == set(ELEMENTS)
 
 
 @pytest.mark.parametrize("tag", ("a.bst", "a.bst/build"), ids=("a junction's", "a command-subdir"))

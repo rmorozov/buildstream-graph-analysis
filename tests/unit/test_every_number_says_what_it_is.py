@@ -240,7 +240,7 @@ CONTRACT_RUNS = {
         "json",
     ],
     "blast/v2": ["blast", "base.bst", str(FIXTURES["golden"]), "--format", "json"],
-    "whatif/v1": ["whatif", str(FIXTURES["macro_micro"]), "--format", "json"],
+    "whatif/v1": ["whatif", str(FIXTURES["macro_micro"]), "--element", "core.bst", "--format", "json"],
     "churn/v1": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "moves/v1": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "interface-churn/v1": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],

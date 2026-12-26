@@ -236,6 +236,7 @@ def test_the_captures_small_file_holds_them_and_names_nothing_a_bundle_would_not
     [
         {"lost_records": ["trace.log"]},
         {"unreadable": {"trace_lines": 1}},
+        {"unreadable": {"trace_lines": 0, "opens_blocks": 1}},
         {"peak_memory": PEAKS | {"element_job_sizes": {"a.bst": [], "buildstream-build": [[KB, 1]]}}},
     ],
 )

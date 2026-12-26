@@ -10,7 +10,6 @@ into work removed (a replay with only the pruned elements gone) and work
 moved alongside, which spare physical cores cap.
 """
 
-import difflib
 import math
 from dataclasses import replace
 from typing import Optional
@@ -34,24 +33,20 @@ def _edge_set(graph) -> set[tuple[str, str]]:
     return {(d.predecessor, d.successor) for d in getattr(graph, "dependencies", None) or []}
 
 
-def _nearest(name: str, pool) -> list[str]:
-    return difflib.get_close_matches(name, sorted(pool), n=3, cutoff=0.4)
-
-
 def refusals(graph, edges) -> list[dict]:
     """An edge the graph does not hold is refused with the nearest names it does."""
+    from .whatif import nearest
+
     known, present, out = _known(graph), _edge_set(graph), []
     for predecessor, successor in edges:
         if (predecessor, successor) in present:
             continue
         if predecessor in known and successor in known:
             near = [p for p, s in present if s == successor]
-            hint = (
-                f" {successor} depends on: {', '.join(_nearest(predecessor, near) or sorted(near)[:3]) or 'nothing'}."
-            )
+            hint = f" {successor} depends on: {', '.join(nearest(predecessor, near) or sorted(near)[:3]) or 'nothing'}."
         else:
             hint = "".join(
-                f" Nearest to {name}: {', '.join(_nearest(name, known)) or 'none'}."
+                f" Nearest to {name}: {', '.join(nearest(name, known)) or 'none'}."
                 for name in (predecessor, successor)
                 if name not in known
             )
@@ -853,8 +848,8 @@ def _price_at_builders(document: dict, result, scheduler, dependencies) -> None:
         document["convention"] = CONVENTION_AT_BUILDERS
 
 
-#: UX-2193: the refusals that say an element or an edge asked about is not in the run, against those that say why one has no price.
-_UNRESOLVED = ("unknown_element", "unknown_edge")
+#: UX-2193: the refusals that name nothing this run holds (`UX-3776`: nor asks for anything), against those that say why one has no price.
+_UNRESOLVED = ("empty_selection", "unknown_element", "unknown_edge")
 
 
 def unresolved(document: dict) -> bool:

@@ -95,7 +95,7 @@ cold capture (4 cores, chain at 4, run 41226762092):
 ```text
 Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more than the critical path's max-jobs=4, ...
     off: --builders 3 --max-jobs 4 - 3.1 h; proposed
-    auto: --builders 1 --max-jobs 4 --jobserver auto - 4.8 h; a 4-vCPU (2-core SMT) auto pair read ... -1%, inside noise (UX-1004); ...
+    auto: --builders 1 --max-jobs 4 --jobserver auto - 4.8 h; a 4-vCPU (2-core SMT) auto pair read ... -1%, inside noise; ...
 ```
 
 ## What it costs
@@ -350,7 +350,9 @@ is left with, unless its stderr has no room (`UX-1933`). With no `$BGA_TOKEN`,
 or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped as under `widen` and stderr says
 the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no
 `$BGA_TOKEN` a make before 4.4 under a FIFO pool, which cannot read it, still runs `-j1`. An idle relay holds
-at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach; under `--jobserver` the gate
+at most one token. A make started with a closed standard stream would open its pool on that stream, where a recipe's output can replace it; the
+gate moves the pool above fd 2, and a make without the gate starts through `bga-token as --hold`, which first fills all but one of
+the closed streams from `/dev/null` (`UX-2063`). A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach; under `--jobserver` the gate
 (`jsgate.so`) feeds the pool make mints from ours (under every policy but `off`), and a make before 4.4 run by absolute path gets the `fifo:` auth as
 a pair on the same FIFO (`UX-1856`). Still reported: a make started with an emptied environment, a static or renamed make, a recipe that resets `LD_PRELOAD` (an
 absolute one before 4.4 there still stops with rc 2; `fd:` is the remedy), and a relay killed before its row.
@@ -604,6 +606,12 @@ ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), 
 reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
 
 What the patch does not cover yet: an element that goes whole to a remote execution service still takes a local token and under-uses it.
+
+## When a tool does not join the pool
+
+Run `bga jobserver doctor` where the tool runs, such as in a recipe line (`+@bga jobserver doctor`), since a pool can be two open files of the make that runs there, which another shell does not have. It makes the check that a wrapper
+makes before it takes a token, and says whether the pool can be trusted, whether it is a FIFO or a pipe, how many tokens are idle in it, or why it was refused
+([its answers](cli.md#bga-jobserver)).
 
 ## Before the first capture
 

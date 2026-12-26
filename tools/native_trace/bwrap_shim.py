@@ -714,6 +714,11 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     return safe
 
 
+def _make_in_wheel(element_kind: Optional[str], policy: Optional[str], opts: list[str]) -> bool:
+    """UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own."""
+    return element_kind == PYPROJECT_KIND and policy in ("make", "maxjobs_env") and not cargo_told_one(opts)
+
+
 def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
     """UX-1855: `dev:ino` of the pool the last `--jobserver-auth=` names, a `fifo:` under `bind_dst` read at its
     host path; `None` when it resolves to no FIFO or pipe."""
@@ -836,9 +841,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # that survives the sandbox boundary - `None` scrubs it outright
         # rather than hand a raw fd to a deep grandchild that cannot use
         # it.
-        # UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own.
-        in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
-        in_wheel = in_wheel and not cargo_told_one(opts)
+        in_wheel = _make_in_wheel(kind_context.get("element_kind"), policy, opts)
         safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
         auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
@@ -1000,6 +1003,8 @@ def build_shim_argv(
     # setenv and is what makes the group recoverable at all.
     if invocation_id is not None:
         injected += ["--setenv", "BST_TRACE_INVOCATION", str(invocation_id)]
+        # UX-3001: a START or END the log refused leaves it too, with no opens traced
+        injected += ["--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
     # UX-46: opened-path recording is opt-in and must be propagated into
     # the sandbox the same way BST_TRACE_LOG is - the hook reads its own
     # environment inside bwrap, where the outer process's env does not
@@ -1012,7 +1017,7 @@ def build_shim_argv(
             # UX-3004: on a tmpfs of the sandbox's own, whose pages no full disk can refuse once allocated. Beside the
             # bind and not in it: there bwrap would make the mount point on the capture's disk, and end on a full one.
             table = ["--tmpfs", f"{bind_dst}-seen", "--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}-seen/table"]
-            injected += [*table, "--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
+            injected += table
     injected += jobserver
     if any("--jobserver-auth=" in word for word in jobserver):
         # UX-3181: casd runs a local sandbox's nested actions on this host, so recc keeps its job's token; the
@@ -1410,9 +1415,17 @@ def record_jobserver_decision(
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
             record["forced_style"], record["forced_by"] = forced
+        else:
+            record.update(_wheel_words(record, opts))
         return _append_or_mark(log_path, record)
     except Exception:
         return _append_or_mark(log_path, None)
+
+
+def _wheel_words(record: dict, opts: list[str]) -> dict:
+    """UX-3771: marks a wheel's make that a pair of fds cannot reach: `policy` alone reads as one that keeps its auth."""
+    scrubbed = record.get("auth_style") == "fd" and _make_in_wheel(record["kind"], record["policy"], opts)
+    return {"wheel_scrubbed": True} if scrubbed else {}
 
 
 def _make_words(make_probe: Optional[dict]) -> dict:

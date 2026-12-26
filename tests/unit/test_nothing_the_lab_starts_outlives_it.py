@@ -509,8 +509,6 @@ def test_a_frozen_stale_member_is_reported_stuck_within_a_second_and_the_sweep_g
     }
 
 
-@pytest.mark.lab_root
-@pytest.mark.skipif(not ROOT or not os.path.isdir(FREEZER), reason="not root: acct cells")
 def hush(monkeypatch, times) -> None:
     """The meter silent at the end of the first `times` captures: the run is refused as `meter`."""
     said, real = [], lab.Driver.unheard
@@ -554,16 +552,19 @@ def stuck(base) -> tuple:
     return first, again
 
 
-@SILENT
+@pytest.mark.lab_root
+@pytest.mark.skipif(not ROOT or not os.path.isdir(FREEZER), reason="not root: acct cells")
+@pytest.mark.filterwarnings("ignore:lab attempt")
 def test_a_member_stuck_past_reap_s_is_unreaped_the_next_mark_refuses_and_its_cgroup_is_kept(
-    tmp_path, lab_cgroup, monkeypatch, silent
+    tmp_path, lab_cgroup, monkeypatch
 ):
-    """A5: the frozen orphan stays `populated 1` past REAP_S; nothing hangs."""
-    hush(monkeypatch, silent)
+    """A5: the frozen orphan stays `populated 1` past REAP_S; nothing hangs. One cell, its first capture silent: the root
+    step allows two freezer skips."""
+    hush(monkeypatch, 1)
     made = []
     heard(lambda n: made.append(stuck(tmp_path / str(n))) or made[-1][0])
     again = made[-1][1]
-    assert len(made) > silent and again["refused"] == ["mark"] and "kept live members" in again["why"]
+    assert len(made) > 1 and again["refused"] == ["mark"] and "kept live members" in again["why"]
 
 
 @SILENT
@@ -852,6 +853,13 @@ def test_the_lab_root_step_passes_bga_expect_dev_through_sudos_env_reset():
     step = next(s for j in jobs.values() for s in j.get("steps", []) if s.get("name") == "Lab root cells")
     after_env = step["run"].split("sudo -n env ", 1)[1].split(" python ", 1)[0].split()
     assert 'BGA_EXPECT_DEV="$BGA_EXPECT_DEV"' in after_env, step["run"]
+
+
+def test_no_mark_sits_on_a_helper():
+    """UX-3827: pytest reads a mark off a test only; `lab_root` left on a helper sent a root cell to every `make test`."""
+    helpers = [f for f in ast.parse(pathlib.Path(__file__).read_text()).body if isinstance(f, ast.FunctionDef)]
+    helpers = {f.name: [ast.unparse(d) for d in f.decorator_list] for f in helpers if not f.name.startswith("test_")}
+    assert {n: d for n, d in helpers.items() if any(not each.startswith("pytest.fixture") for each in d)} == {}
 
 
 def test_a_lab_root_run_fails_on_a_skip_past_the_two_freezer_cells():

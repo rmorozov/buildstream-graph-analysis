@@ -404,6 +404,7 @@ tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace sp
 tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max-jobs is predictable - UX-2354 (open)
 tools/capture_owner.py       one owner of SIGHUP, SIGINT and SIGTERM per process, entry to exit
 tools/stdio_sink.py          stdout and stderr that go quiet instead of raising
+tools/capture_folder.py      the names a capture writes: its lock, and what an earlier one left there
 tools/process_tree.py        which processes are the capture's, and their end
 tools/sandbox_daemons.py     the CPU of buildbox-casd and buildbox-fuse, outside every element (UX-2440)
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs

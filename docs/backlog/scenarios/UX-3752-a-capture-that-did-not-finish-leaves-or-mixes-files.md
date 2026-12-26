@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breakers of rounds 260, 272 and 299, grouped by the owner's rule of 2026-12-26; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_folder_holds_one_builds_files.py`
 
 ## Motivation
 
@@ -30,6 +30,36 @@ surfaces: `tools/bst_native_build_tracer.py`, the extraction into the run direct
 inputs: the nine lines; a snapshot, which has a directory of its own; a capture into a directory the user names
 track: judgement: one cause, so one design: write aside and swap, or a stamp every file carries and every reader checks
 
+## Decision
+
+`Route:` move aside and swap. At the claim (pool open, locks waited for) each file an earlier capture may have left at a name this one writes is renamed to
+`<name>.bga-earlier` (`-2` and on where a killed capture left a set): the four run files, the raw, wrapped, argv, invocation and sample logs, every `<output>.*` sidecar of a closed list whether or not its flag is given, and
+the report. No build began: each is renamed back. One began: they are dropped before the books are copied out, the report's own once the
+new report is written. A script that ended with no build seen: all go back where this run left no file, else all stay aside and that is said.
+An extraction into no directory is one rename of a whole directory; into one that is there, four renames under held signals, `graph.json` last. Each name
+is locked by an abstract socket from the start of `main` to its end; a second capture that names one is refused before its build. Parents that a refused
+extraction made go again.
+`Rejected:` a stamp in every file: each reader of each file would have to ask. A mark file that readers refuse: it outlives a kill and condemns a whole run.
+`Files:` `tools/bst_native_build_tracer.py`, `tools/capture_folder.py`
+`Guard:` `tests/unit/test_a_folder_holds_one_builds_files.py`
+`Mutation:` keep a sidecar whose flag is not given; restore nothing; drop before the build; rename in place with signals open; `graph.json` first; no lock; keep the parents
+`Class:` product
+`Invariant:` at any instant, a `SIGKILL` included, the files at the names a capture writes are of one build, and an earlier build's stand whole there or under `.bga-earlier`
+`Proof:` the nine cells of the Acceptance Test through `main` with a fake `bst`, killed at each rename
+
+## Attacks
+
+Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows), **new Highs: 0**. The design answers them.
+
+1. **Medium · ordering** - a capture after a killed one moved its files over the ones set aside. A: each set has a free suffix; a refused capture puts back its own, a begun build drops all.
+2. **Medium** - putting back file by file mixes two builds. A: all or none, and stderr says where they are.
+3. **Medium · identity** - `<output>.*` matched files of the user. A: a closed list.
+4. **Medium · failed-write** - a name that cannot be moved (its length, a mount) refused the capture. A: it is emptied, as before.
+5. **Medium · ordering** - `flock` needs the directory, which is not there yet, and was free between build and extraction. A: an abstract socket keyed by the real path, held throughout.
+6. **Low · identity** - two containers with a network each see no lock of the other. Kept.
+7. **Low · ordering** - "did a build begin" was asked twice and could differ. A: once.
+8. **Medium** - a rename breaks a link, an owner, a mode. A: what a link leads to is moved, owner and mode are carried, a read-only file is left.
+
 ## Required Fix
 
 After any end of a capture, its folder holds one build's files or says that it does not, and a refused capture leaves the earlier one whole.
@@ -41,3 +71,25 @@ After any end of a capture, its folder holds one build's files or says that it d
 ## Acceptance Test
 
 The nine cases as cells of one table, each red on `415f9cee5` or shown to be mended since: the folder afterwards is one build's, or a reader refuses it by name.
+
+## Outcome
+
+Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`, main then this row:
+
+```text
+1, 2  refused before its build      earlier logs emptied or gone        -> back whole
+3     no --jobserver this time      the earlier ledger beside it        -> gone
+4     Ctrl-C as a refusal is cleared  cut files kept                    -> none
+5     SIGKILL in the build          the last build's run files          -> under .bga-earlier
+6     full disk, then Ctrl-C        some of the four                    -> none
+7     two captures, one folder      mixed, or the other's cleared       -> the second exits 1, the first whole
+8     SIGKILL between the moves     some of the four                    -> no graph.json, so no run, or all
+9     a refused extraction          the parents it made                 -> none
+```
+
+All nine are red on main `e9256cf33` with the guard file copied there. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
+
+18 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
+
+Deviation: a new module, `tools/capture_folder.py`. The cells of `test_a_capture_reports_its_own_build.py` and `test_an_old_run_directory_is_not_this_builds.py` that a kill or a
+script with no build leaves behind look for the earlier files under `.bga-earlier`, and a parent a refused extraction made is gone.

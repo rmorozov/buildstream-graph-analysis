@@ -106,7 +106,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, cache_watch, capture_owner, process_tree, sandbox_daemons
+from . import cache_servers, cache_watch, capture_folder, capture_owner, process_tree, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -529,6 +529,15 @@ def _book(target: str, failed: Optional[list]):
         failed.append((target, error))
 
 
+@contextlib.contextmanager
+def _lost_when_refused(target: str, failed: list):
+    """`_book` for a write that leaves what is at `target` as it is."""
+    try:
+        yield
+    except OSError as error:
+        failed.append((target, error))
+
+
 def _special(path: str) -> bool:
     """Whether `path` is there and is no regular file: a device or a FIFO is opened once, by its writer."""
     return os.path.exists(path) and not os.path.isfile(path)
@@ -590,6 +599,29 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     return [invocation_log_path, diagnostics_path, *beside]
 
 
+def _earlier_files(books: list, run_dir, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
+    """UX-3752: what an earlier capture may have left at this one's names, whatever flags either was given."""
+    beside = []
+    if report:
+        from bga.run_store import RESOURCE_NAME
+
+        beside = [f"{report}{end}" for end in (*capture_folder.SIDECARS, f".{RESOURCE_NAME}")]
+        beside += [os.path.join(os.path.dirname(os.path.abspath(report)), RESOURCE_NAME)]
+        said = f"{report}{capture_folder.SIDECARS[0]}.stderr"
+        names = {capture_folder.base_of(name) for name in os.listdir(said)} if os.path.isdir(said) else set()
+        beside += [os.path.join(said, name) for name in sorted(names) if name.endswith(".stderr")]
+    # a link beside the diagnostics is a sandbox's, and what it leads to is anyone's
+    books = [path for path in (*books, *beside) if path and not (_in_said(path) and os.path.islink(path))]
+    books, again = (
+        [path for path in some if path and os.path.dirname(path) not in _OUR_SCRATCH] for some in (books, again)
+    )
+    return capture_folder.Earlier(books, _run_files(run_dir), raw_log_path, report, again)
+
+
+def _in_said(path: str) -> bool:
+    return os.path.dirname(path).endswith(".stderr")
+
+
 def _run_files(run_dir: Optional[str]) -> list:
     """UX-3020: the files an extraction writes in `run_dir`."""
     from .bst_extract_run import RUN_FILES
@@ -611,40 +643,63 @@ def _clear_run(run_dir: Optional[str]) -> None:
                     os.truncate(path, 0)
 
 
+def _missing_parents(path: str) -> list:
+    """The directories that `os.makedirs(path)` will make, the deepest first."""
+    missing = []
+    while path and not os.path.lexists(path):
+        missing.append(path)
+        path = os.path.dirname(path)
+    return missing
+
+
+def _move_in(new: str, run_dir: str) -> None:
+    """The run files of `new` into `run_dir`, which is there: `graph.json` last, for no run is read without it."""
+    for path in reversed(_run_files(run_dir)):
+        if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
+            raise FileExistsError(errno.EEXIST, "not a regular file", path)
+        with contextlib.suppress(FileNotFoundError):
+            os.replace(os.path.join(new, os.path.basename(path)), path)
+
+
 @contextlib.contextmanager
 def _whole_run_or_none(run_dir: str):
     """UX-3020: a new directory for an extraction, whose files are renamed into `run_dir` once it has ended: they write
-    through no link. One that did not end leaves none, and `run_dir` is made at the end: being there is being whole."""
-    was_there = os.path.isdir(run_dir)
+    through no link. One that did not end leaves none, nor a directory it made, and `run_dir` is made at the end, in one
+    rename: being there is being whole (UX-3752)."""
+    was_there, owner = os.path.isdir(run_dir), capture_owner.current()
+    near = run_dir if was_there else os.path.dirname(os.path.abspath(run_dir))
+    parents, whole = _missing_parents(near), False
     try:
-        near = run_dir if was_there else os.path.dirname(os.path.abspath(run_dir))
         os.makedirs(near, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".extracting-", dir=near, ignore_cleanup_errors=True) as made:
             new = os.path.join(made, "run")  # the extraction drops the `.size` beside it, which here is no one's
             yield new
-            os.makedirs(run_dir, exist_ok=True)
-            for path in _run_files(run_dir):
-                if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
-                    raise FileExistsError(errno.EEXIST, "not a regular file", path)
-                with contextlib.suppress(FileNotFoundError):
-                    os.replace(os.path.join(new, os.path.basename(path)), path)
+            with owner.held():  # a signal waits for all of it, and undoes no whole run
+                if was_there:
+                    _move_in(new, run_dir)
+                else:
+                    os.rename(new, run_dir)  # over no other capture's: a directory that holds anything refuses it
+                whole = True
     except BaseException:
-        _clear_run(run_dir)
-        with contextlib.suppress(OSError):
-            if not was_there:
-                os.rmdir(run_dir)
+        with owner.held():
+            if not whole and was_there:
+                _clear_run(run_dir)
+            for path in parents if not whole else ():
+                with contextlib.suppress(OSError):
+                    os.rmdir(path)
         raise
 
 
 @contextlib.contextmanager
-def _claimed(owner, raw_log_path: str, books: list):
+def _claimed(owner, raw_log_path: str, books: list, earlier: capture_folder.Earlier):
     """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
     build's (UX-2803), whatever ends this process."""
     owner.opened(bool)
+    earlier.set_aside()
     if not _special(raw_log_path):
         open(raw_log_path, "w").close()
     for path in filter(None, books):
-        if os.path.dirname(path).endswith(".stderr") and os.path.islink(path):
+        if _in_said(path) and os.path.islink(path):
             with contextlib.suppress(OSError):
                 os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
         else:
@@ -885,7 +940,8 @@ def say_the_refused(captured_log: str, bind_dir: str, invocations: str) -> None:
     ).encode("utf-8", "surrogateescape")
     try:
         with open(regular_file(captured_log, os.O_WRONLY | os.O_APPEND), "ab", buffering=0) as log:
-            if log.seek(0, os.SEEK_END) and log.write(said) == len(said):  # an empty log is no trace to add to: all of it was refused
+            # an empty log is no trace to add to: all of it was refused
+            if log.seek(0, os.SEEK_END) and log.write(said) == len(said):
                 return
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
     except OSError as error:
@@ -921,6 +977,9 @@ def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str]
     return f"{captured_log} was not a regular file, so no Plane 2 trace was captured; Plane 1 is kept"
 
 
+_OUR_SCRATCH: set[str] = set()  # each directory `scratch_mkdtemp` made
+
+
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
     """A scratch directory that has to outlive its `with` block.
 
@@ -938,6 +997,7 @@ def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
     """
     root = scratch_dir_or_fallback(project_dir) if project_dir else None
     tmp = tempfile.mkdtemp(prefix=prefix, dir=root)
+    _OUR_SCRATCH.add(tmp)
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     return tmp
 
@@ -3228,6 +3288,7 @@ def _rows_of_the_rowless(rows: list, left: dict) -> list:
         if not of_its_row(sandbox, tag, at)
     ]
 
+
 def _nameless_sandboxes(rows: list, resolved: Optional[dict], elements: set, sole: set, reused: set) -> list:
     """UX-3430: the rows of the sandboxes whose records carry no element's name: nothing resolved one, and its `dir_tag`
     is not one element's alone. A pid of its own with the `.bst` tag of an element the run does not list has that name:
@@ -3272,11 +3333,9 @@ def _doubt_the_opens(
     owners: Callable[[dict], set],
     reused: set,
     coverage: dict,
-    silent: Iterable[tuple[dict, Optional[str]]] = (),
 ) -> None:
     """UX-3088, UX-3430: an element that may own a sandbox no name was found for has reads that stand under none.
-    A sandbox with no `--dir` ran an integration or a script: what it opened, when it is whole, stands under `unknown`.
-    `silent` (UX-3580): `(row, element)` of each sandbox that left no record, `None` where nothing names it."""
+    A sandbox with no `--dir` ran an integration or a script: what it opened, when it is whole, stands under `unknown`."""
     loose = opens_by_element.get("unknown")
     seen = coverage.get("unknown") or {"processes": 0, "opens_covered": 0}
     whole = seen["opens_covered"] == seen["processes"]
@@ -3290,6 +3349,10 @@ def _doubt_the_opens(
                 mine.setdefault(element, []).append(row)
     for element, rows in mine.items():
         opens_by_element[element]["nameless"] = _why_nameless(rows, reused)
+
+
+def _doubt_the_silent(opens_by_element: dict, silent: Iterable[tuple], owners: Callable[[dict], set]) -> None:
+    """UX-3580: `silent`, `(row, element)` of each sandbox that left no record; the element is None where nothing names it."""
     for row, named in silent:
         for element in (owners(row) if named is None else {named}) & opens_by_element.keys():
             opens_by_element[element].setdefault("nameless", "of this capture left no record of what it ran")
@@ -3690,7 +3753,7 @@ def _write_in_place(path: str, dump) -> None:
 
 
 def _replace_whole(path: str, dump, before: Optional[os.stat_result]) -> None:
-    if before is not None and before.st_uid == os.geteuid() and not os.access(path, os.W_OK):
+    if before is not None and before.st_uid == os.geteuid() and os.path.exists(path) and not os.access(path, os.W_OK):
         return _write_in_place(path, dump)  # ours and read-only on purpose: refused as the old write was
     umask = os.umask(0)
     os.umask(umask)
@@ -3727,7 +3790,8 @@ def _dump_whole(path: str, dump, keep: bool = False) -> None:
     try:
         before = os.stat(path)  # before `realpath`: `/dev/fd/3` over a pipe names nothing that exists
     except FileNotFoundError:
-        before = None
+        aside = capture_folder.aside_of(path)  # UX-3752: its owner and its mode are the ones to keep
+        before = os.stat(aside) if aside else None
     if before is not None and not stat.S_ISREG(before.st_mode):
         return _write_in_place(path, dump)  # a device or FIFO the user named: written, never replaced
     path = os.path.realpath(path)  # a link is written through, never replaced
@@ -3825,6 +3889,7 @@ def run_traced_build(
     show_beside: Optional[ShowBeside] = None,
     lost_books: Optional[list] = None,
     run_dir: Optional[str] = None,
+    report_path: Optional[str] = None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3843,6 +3908,7 @@ def run_traced_build(
 
     `lost_books` (UX-1827), when given, takes `(target, error)` per teardown write that failed.
     `run_dir` (UX-3020): where the caller extracts this build's run; an earlier one's files there go with the books.
+    `report_path` (UX-3752): the caller's report, which an earlier capture may have left there with files beside it.
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
@@ -4243,10 +4309,8 @@ def run_traced_build(
             nonlocal interrupted
             captured_log = os.path.join(bind_dir, "trace.log")
             published, signals = False, progress.raw_log_signals()
-            try:
+            with _lost_when_refused(raw_log_path, failed):
                 say_the_refused(captured_log, bind_dir, captured_invocations)
-            except OSError as unsaid:
-                failed.append((raw_log_path, unsaid))
             try:
                 # UX-1590: the one span a second interrupt may cut; the rest runs held
                 refused[0] = interrupts.cut(publish_raw_log, captured_log, raw_log_path, scratch=tmp)
@@ -4317,6 +4381,8 @@ def run_traced_build(
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
         books += _books_beside(invocation_log_path, diagnostics_path)
+        in_place = [wrapped_log_path if direct else None, host_samples_path, cpu_samples_path]
+        earlier = _earlier_files([*books, wrapped_log_path], run_dir, raw_log_path, report_path, in_place)
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -4345,7 +4411,7 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    own = _claimed(owner, raw_log_path, books)
+                    own = _claimed(owner, raw_log_path, books, earlier)
                     net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
                     with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
@@ -4405,8 +4471,11 @@ def run_traced_build(
                     if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
-                        torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
-                        if begun():
+                        began = begun()  # read once: one that a script left in the background may start from here on
+                        torn = ended or began  # else nothing is copied out over an earlier build's (UX-2802)
+                        if aside := earlier.settle(began, ended or interrupted and not direct):
+                            print(f"Warning: {aside}", file=sys.stderr)
+                        if began:
                             _clear_run(run_dir)  # UX-3020: where no build started, the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
@@ -4897,6 +4966,11 @@ class OpensReader:
         entry["ids"] = block = array.array("I", sorted(set(entry["ids"])))
         entry["compact_at"] = max(2 * len(block), _OPENS_COMPACT_FLOOR)
 
+    def _drop_the_said_alone(self) -> None:
+        """UX-3001: a capture without opens has no read set to doubt."""
+        if not self.opens_said:
+            self._keys.clear()
+
     @property
     def opens_said(self) -> bool:
         """Whether a block of opens is on record, whole or cut."""
@@ -4975,8 +5049,7 @@ class OpensReader:
                 element = open_element_overrides.get(invocation, element)
             unended[element] = unended.get(element, 0) + len({pid for pid, _start in running})
         self._images.clear()
-        if not self.opens_said:  # UX-3001: a capture without opens has no read set to doubt
-            self._keys.clear()
+        self._drop_the_said_alone()
         for (element, invocation), part in self._keys.items():
             # UX-56: when the element name collapsed, the sandbox id is
             # what lets the correlation relabel this block too.
@@ -6052,8 +6125,12 @@ def _report_kept(path: str, report: dict, model, again: bool = False) -> bool:
     try:
         _dump_report(path, report, model, again)
     except OSError as error:
-        print(f"Warning: the report could not be written to {path} ({error}).", file=sys.stderr)
+        aside = capture_folder.aside_of(path)
+        kept = f" An earlier capture's is at {aside}." if aside else ""
+        print(f"Warning: the report could not be written to {path} ({error}).{kept}", file=sys.stderr)
         return False
+    if os.path.isfile(path):
+        capture_folder.drop(path)
     return True
 
 
@@ -12075,7 +12152,9 @@ def _summarize_records(
         with_row = {str(row.get("invocation_id")).partition(".")[0] for row in rows}
         reader.unnamed_cuts += trace_short + len(reader.refused - with_row)
         left = reader.sandboxes
-        lost = _nameless_sandboxes(_rows_of_the_rowless(rows, left), resolved, elements, sole, reused_pids) if rows else []
+        lost = (
+            _nameless_sandboxes(_rows_of_the_rowless(rows, left), resolved, elements, sole, reused_pids) if rows else []
+        )
         opens_by_element = reader.finish(resolved)
     if any(unreadable.values()):
         report["unreadable"] = unreadable
@@ -12113,7 +12192,8 @@ def _summarize_records(
                 for row in rows
                 if (key := str(row.get("invocation_id"))) not in left
             ]
-            _doubt_the_opens(opens_by_element, nameless + lost, owners, reused_pids, element_coverage, silent)
+            _doubt_the_opens(opens_by_element, nameless + lost, owners, reused_pids, element_coverage)
+            _doubt_the_silent(opens_by_element, silent, owners)
             report["declared_vs_used"] = compute_declared_vs_used(
                 opens_by_element,
                 declared,
@@ -13667,6 +13747,7 @@ def _jobserver_width(text: str) -> int:
 
 
 @capture_owner.owned
+@capture_folder.releasing
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -13989,6 +14070,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         invocation_log_path = resolve_invocation_log_path(args)
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
+        try:
+            capture_folder.lock(
+                [args.output, args.run_dir, args.raw_log, args.wrapped_log, args.argv_log, invocation_log_path]
+            )
+        except capture_folder.AnotherCapture as other:
+            print(f"Error: {other}", file=sys.stderr)
+            return 1
         interrupted = short_book = stopped = False
         lost_books: list = []
         # UX-841: resolved once, here - `run_traced_build` and the report
@@ -14099,6 +14187,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 model=model,
                 show_beside=beside,
                 lost_books=lost_books,
+                report_path=args.output,
                 run_dir=args.run_dir,
             )
         except CaptureInterrupted as stop:

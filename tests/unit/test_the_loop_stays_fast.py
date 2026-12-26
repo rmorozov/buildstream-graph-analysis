@@ -253,7 +253,7 @@ class TestTheSelectorStillSelects:
     # `UX-3725` adds one naming `bga.cli`: max 300 over 1319.
     # Both on one tree: max 301 over 1319.
     # Round 322 adds four naming `bga.cli`: max 305 over 1323.
-    # `UX-3774`'s guard names `bga.cli`: max 306 over 1332; with round 333, max 309 over 1336.
+    # `UX-3774`'s guard names `bga.cli`: max 306 over 1332; with round 333, max 309 over 1338.
     # Round 333 adds three naming `bga.cli`: max 308 over 1335.
     CEILING = {"median": 49, "p90": 87, "max": 309}
     POPULATION_FLOOR = 60

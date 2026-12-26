@@ -918,6 +918,20 @@ def judged(make, want=()):
     raise AssertionError(f"the harness refused every attempt: {said}")
 
 
+def executed(rig, specs):
+    """The first of three labs, a new one for each attempt, whose runs of `specs(lab)` the harness did not refuse."""
+    labs = []
+
+    def execute(_):
+        for lb in labs[-1:]:
+            lb.close()
+        labs.append(rig.make())
+        return labs[-1].execute(specs(labs[-1]))
+
+    judged(execute)
+    return labs[-1]
+
+
 @pytest.mark.parametrize("refusals, tried", [(0, 1), (2, 3)])
 def test_a_refused_run_is_made_again(refusals, tried):
     runs = [{"id": "r", "refused": ["exit"], "harness": {"exit": {"value": 1}}}] * refusals
@@ -927,6 +941,20 @@ def test_a_refused_run_is_made_again(refusals, tried):
         warnings.simplefilter("always")
         assert judged(lambda n: made.append(n) or runs[n])["refused"] == []
     assert len(made) == tried and len(caught) == refusals
+
+
+@pytest.mark.filterwarnings("ignore:lab attempt")
+def test_a_refused_execute_is_made_again_in_a_new_lab():
+    """UX-3726: `execute` keeps a refused run in its list, so the next attempt needs a lab of its own."""
+    labs, closed = [], []
+
+    def make():
+        name, run = len(labs), {"id": "r", "refused": [] if labs else ["mark"], "why": "silent"}
+        labs.append(types.SimpleNamespace(execute=lambda specs: [run], close=lambda: closed.append(name)))
+        return labs[-1]
+
+    assert executed(types.SimpleNamespace(make=make), lambda lb: [spec()]) is labs[1]
+    assert len(labs) == 2 and closed == [0]
 
 
 @pytest.mark.filterwarnings("ignore:lab attempt")
@@ -941,7 +969,8 @@ class TestARealRunThroughTheLab:
     def test_a_cc1_of_two_seconds_then_as_has_a_start_lag_of_milliseconds_labelled_post_exec(self, rig):
         rig.steps(gcc_step(rig.tools, rig.topo_dir))
         lb = rig.make()
-        run = lb.run_one(spec(), meter=self._meter(lb, rig), run_dir=self._dir(rig, "a"))
+        meter = self._meter(lb, rig)
+        run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         records_ = lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl"))
         charges = [r for r in records_ if r.get("row") == "charge"]
         assert [c["kind"] for c in charges] == ["cc1", "as"] and charges[0]["virtual_s"] > 1.9
@@ -956,7 +985,7 @@ class TestARealRunThroughTheLab:
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
         lb = rig.make()
         meter = self._meter(lb, rig)
-        first = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        first = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         assert first["reap_count"] >= 1 and first["checks"]["C6"]["verdict"] == "fail"
         pid = first["checks"]["C6"]["outlived"][0]["pid"]
         assert not alive(pid)
@@ -978,8 +1007,7 @@ class TestARealRunThroughTheLab:
 
     def test_lab_json_is_stamped_modelled_and_carries_no_wall_delta_or_order(self, rig):
         rig.steps(gcc_step(rig.tools, rig.topo_dir))
-        lb = rig.make()
-        lb.execute([spec()])
+        lb = executed(rig, lambda lb: [spec()])
         doc = json.loads(lb.write().read_text())
         assert doc["schema"] == "bga-lab/1" and doc["modelled"] is True
         assert not [k for k in lab._keys(doc) if lab.TIME_KEYS.search(k)], sorted(set(lab._keys(doc)))
@@ -999,22 +1027,38 @@ class TestARealRunThroughTheLab:
         clone = lb.root / "runs" / lb.run_id(spec()) / "project" / "bga-topology.json"
         assert clone.stat().st_ino == (rig.topo_dir / "bga-topology.json").stat().st_ino
 
-    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig, monkeypatch):
-        """Codex on #427: every run shared ~/.cache/buildstream, so a repeat reused the first run's artifacts."""
+    @pytest.mark.filterwarnings("ignore:lab attempt")
+    @pytest.mark.parametrize("silent_mark", [False, True])
+    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig, monkeypatch, silent_mark):
+        """Codex on #427: every run shared ~/.cache/buildstream, so a repeat reused the first run's artifacts.
+
+        UX-3726: a second run refused at its mark builds nothing, and is made again."""
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", CACHE_WRITER]})
         lb = rig.make()
         meter = self._meter(lb, rig)
         depth, real = [], lab.rmtree
         monkeypatch.setattr(lab, "rmtree", lambda path, **k: depth.append(lab._depth[0]) or real(path, **k))
+        real_mark, dirs = lb.driver.mark, []
+
+        def mark(run_id):
+            if silent_mark and len(dirs) == 2:
+                raise lab.Silent("mark: the meter gave no answer in 5 s")
+            return real_mark(run_id)
+
+        def made(name, n):
+            dirs.append(self._dir(rig, f"{name}{n}"))
+            return lb.run_one(spec(), meter=meter, run_dir=dirs[-1])
+
+        monkeypatch.setattr(lb.driver, "mark", mark)
         for name in ("a", "b"):
-            run_dir = self._dir(rig, name)
-            run = lb.run_one(spec(), meter=meter, run_dir=run_dir)
+            run = judged(lambda n, name=name: made(name, n))
+            run_dir = dirs[-1]
             env = json.loads(rig.env.read_text())
             conf = (run_dir / "xdg" / "buildstream2.conf").read_text()
             assert env["XDG_CACHE_HOME"] == str(run_dir / "cache"), env.get("XDG_CACHE_HOME")
             assert f'cachedir: "{run_dir / "cache" / "buildstream"}"\n' in conf
             assert run["cache"] == "removed" and not (run_dir / "cache").exists()
-        assert depth == [1, 1], depth  # removed inside critical()
+        assert len(depth) >= 2 and set(depth) == {1}, depth  # removed inside critical()
 
     def test_the_hook_off_run_drops_the_hook_from_the_preload_and_the_normal_run_keeps_it(self, rig):
         rig.steps()
@@ -1048,7 +1092,8 @@ class TestARealRunThroughTheLab:
         monkeypatch.setattr(lab, "deadline_s", lambda *a, **k: 1.5)
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "import time; time.sleep(60)"]})
         lb = rig.make()
-        run = lb.run_one(spec(), meter=self._meter(lb, rig), run_dir=self._dir(rig, "a"))
+        meter = self._meter(lb, rig)
+        run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["exit"])
         label = run["harness"]["exit"]["label"]
         assert (
             run["refused"] == ["exit"]
@@ -1086,8 +1131,7 @@ class TestARealRunThroughTheLab:
 
     def test_the_meter_dir_says_modelled_and_the_sampler_stamps_are_not_in_lab_json(self, rig):
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "pass"]})
-        lb = rig.make()
-        lb.execute([spec()])
+        lb = executed(rig, lambda lb: [spec()])
         doc = json.loads(lb.write().read_text())
         run = doc["runs"][0]
         assert (pathlib.Path(run["model_dir"]) / "MODELLED").read_text().startswith("modelled")
@@ -1154,17 +1198,12 @@ class TestC5aOnRealRuns:
             {"element": "planted.bst", "argv": [rig.tools.affine], "wait": False},
             {"element": "planted.bst", "argv": [rig.tools.online], "wait": False},
         )
-        made = []
 
-        def points(_):
-            for lb, _specs in made[-1:]:
-                lb.close()
-            lb = rig.make()
-            made.append((lb, lab.expand(lb.topo, [], ["off"], [1], 1, c5=True, c0=C0)))
-            return lb.execute(made[-1][1])
+        def specs(lb):
+            return lab.expand(lb.topo, [], ["off"], [1], 1, c5=True, c0=C0)
 
-        judged(points)
-        return made[-1]
+        lb = executed(rig, specs)
+        return lb, specs(lb)
 
     def test_the_affinity_tool_reads_4_2_3_and_is_flagged_the_online_tool_is_only_a_suspect(self, rig, monkeypatch):
         lb, specs = self.run_points(rig, monkeypatch)

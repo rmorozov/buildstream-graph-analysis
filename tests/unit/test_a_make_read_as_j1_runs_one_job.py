@@ -29,7 +29,7 @@ PINS = {
 }
 
 
-def _run(tmp_path, make_dir, helper, args, flags="", **extra):  # noqa: F811
+def _run(tmp_path, make_dir, helper, args, flags="", refused="", **extra):  # noqa: F811
     """(peak, jobs run, flags a recipe saw, vault, proc) of `make ARGS` through the wrapper beside a pool of 4."""
     (tmp_path / "Makefile").write_text(f"all: {NAMES}\n\t@echo $$MAKEFLAGS > flags\n{NAMES}:\n\t{JOB}\n")
     os.mkfifo(tmp_path / "vault")
@@ -37,7 +37,7 @@ def _run(tmp_path, make_dir, helper, args, flags="", **extra):  # noqa: F811
     os.write(fd, b"abc")
     env = jobserver_peak.clean_env([jobserver_peak.WRAPPERS, make_dir])
     env.update(BGA_TOKEN=helper, LOG=str(tmp_path / "log"), **extra)
-    env["MAKEFLAGS"] = f" {flags}--jobserver-auth=fifo:{tmp_path / 'vault'}"
+    env["MAKEFLAGS"] = f" {flags}" + (refused or f"--jobserver-auth=fifo:{tmp_path / 'vault'}")
     try:
         proc = subprocess.run(["make", *args], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
         vault = os.read(fd, 9)
@@ -82,6 +82,14 @@ def test_a_make_below_the_pin_is_as_serial_or_a_ceiling_inside_the_pool(tmp_path
         args = _below(work, f"$(MAKE) {width} -f Top.mk SUB=1")
         peak, ran, _, vault = _run(work, makes(version), helper, [*args, *pin], flags="-j4 ")
         assert low <= peak <= high and (ran, sorted(vault)) == (8, sorted(b"abc")), (name, peak)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_an_assignment_below_the_pin_takes_the_pools_width(tmp_path, makes, helper, gate, version):  # noqa: F811
+    """UX-2042: with the pool not named to it again, the gate had none to feed its 16 from."""
+    args = [*_below(tmp_path, "$(MAKE) MAKEFLAGS=-j16 -f Top.mk SUB=1"), "-j1"]
+    peak, ran, _, vault = _run(tmp_path, makes(version), helper, args, LD_PRELOAD=gate)
+    assert 2 <= peak <= 4 and (ran, len(vault)) == (8, 3), peak  # 4.2.1 writes its own bytes home
 
 
 @pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])

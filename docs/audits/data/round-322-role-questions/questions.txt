@@ -1,0 +1,16 @@
+41|R1|I work on this project every day and its builds are slow. Which element should I make faster first, and how much shorter would the build get?
+42|R1|Suppose I got both layer00/mod003.bst and layer01/mod000.bst down to practically nothing. How long would the whole build then take?
+43|R2|I only own layer02/mod002.bst. While it builds, does it keep the processor busy or is it mostly sitting around?
+44|R2|I only own layer02/mod002.bst. When I change it, which other people's elements have to be built again and how much work is that?
+45|R3|I own the dependency structure of this project. Is there a proven limit under which this build cannot go however many builders we add?
+46|R3|I own the dependency structure. Which single dependency between two elements holds the last build back the most?
+47|R4|I decide whether a change may go in. Is the duration of the last build normal for this project given all the earlier stored builds, or is it out of the ordinary?
+48|R4|I own the merge pipeline. I want its job to fail when a build keeps its builders busy less than half of the time, whatever the previous build did. What does the job run?
+49|R5|I run the build machines. How many elements should one machine build at the same time, and what stops it from being more?
+50|R5|I run the build machines and must size new ones. How much memory and how many cores did our stored builds really use, typically and at worst?
+51|R6|I am a contributor waiting for my result. How long did the last build wait in the queue before it even started?
+52|R6|Our CI is Jenkins. From now on every recorded build should also say how long it waited in the CI queue before starting. How do I set that up?
+53|R7|I plan the release date. What build duration should I count on in the worst case, judging by all the builds we have stored?
+54|R7|I plan the release date. Over the stored builds, from oldest to newest, is the total build time creeping up?
+55|R8|I decide where the team's effort goes. One machine-hour costs us 90 USD. What is each of the top fixes for the last build worth in money?
+56|R8|I decide where the team's effort goes. We build this 40 times a day. How do I make the report show what a fix saves us per day?

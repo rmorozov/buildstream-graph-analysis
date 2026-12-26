@@ -1016,8 +1016,8 @@ def probe_bwrap_shim(shim_path: str) -> None:
             f"({error.strerror}). That is the filesystem it sits on, not bga: a "
             f"noexec mount or an AppArmor rule on executing from it will fail "
             f"the same way inside the sandbox layer, where the error is "
-            f"swallowed. bga writes this shim under the project's `.bga/tmp` "
-            f"(UX-155), so mounting the project - or wherever `--run-dir` "
+            f"swallowed. bga writes this shim under the project's `.bga/tmp`"
+            f", so mounting the project - or wherever `--run-dir` "
             f"points - with exec permitted is what fixes it. Do not reach for "
             f"TMPDIR: `bst` starts helper daemons that inherit it, and this "
             f"error text used to say otherwise."
@@ -2216,13 +2216,12 @@ def lto_preflight_warnings(decisions: list) -> list[str]:
             lines.append(
                 f"Note: {element} keeps its jobserver auth (sandbox make "
                 f"<4.4, {policy}); make reads the fd directly. An element "
-                f"that also drives LTO needs the flto override (UX-913)"
+                f"that also drives LTO needs the flto override"
             )
             continue
         lines.append(
             f"Warning: {element} scrubbed to recipe -jN (sandbox make <4.4); "
-            f"move it to make >=4.4 for fifo pool-fill, or force fd/flto "
-            f"(UX-879/880)"
+            f"move it to make >=4.4 for fifo pool-fill, or force fd/flto"
         )
     return list(dict.fromkeys(lines))
 
@@ -2589,7 +2588,7 @@ def admission_refusal(jobserver) -> Optional[str]:
     if not jobserver or os.environ.get("BGA_ADMISSION") != "1":
         return None
     return (
-        "bga: BGA_ADMISSION=1 was removed (UX-2611): it could hang and was slower than --jobserver auto alone; unset "
+        "bga: BGA_ADMISSION=1 was removed: it could hang and was slower than --jobserver auto alone; unset "
         "it (without --plan, --bst-patch jobserver gives one pool over builders and recipes); nothing was captured"
     )
 
@@ -2623,7 +2622,7 @@ def bst_patch_refusal(jobserver, pool, plan, cmd, cwd=None) -> Optional[str]:
     elif plan:
         why = "does not run with --plan: its Broker moves the vault into proxies every 0.1 s"
     elif not _own_proc():
-        why = "needs this pid namespace's /proc: bst's keeper finds its orphans there (UX-2220)"
+        why = "needs this pid namespace's /proc: bst's keeper finds its orphans there"
     return f"bga: --bst-patch: {why}; nothing was captured" if why else None
 
 
@@ -5078,6 +5077,8 @@ def _is_a_stub(line: str, *heads: str) -> bool:
 
 
 _HEADS = ("START ", "END ", "OPENS ")
+#: where a second ` pid=` may start: past `OPENS pid=`'s own, the longest head's
+_PAST_HEAD = 6
 _STUB_RE = re.compile("(?:START|END|OPENS) |(?:S(?:T(?:A(?:RT?)?)?)?|E(?:ND?)?|O(?:P(?:E(?:NS?)?)?)?)$")
 
 
@@ -5091,7 +5092,7 @@ def _last_record(line: str) -> tuple[str, int]:
 
     A path's or an OPENS header's cut is `OpensReader`'s to count."""
     cut = 0
-    if line.startswith(_HEADS) and line.find(" pid=", 6) < 0:
+    if line.find(" pid=", _PAST_HEAD) < 0 and line.startswith(_HEADS):  # both loops ask it before the call (UX-3780)
         return line, cut
     while (at := _spliced_at(line)) >= 0:
         cut += line[:1] != "/" and not _is_a_stub(line[:at], "OPENS ")
@@ -5101,16 +5102,21 @@ def _last_record(line: str) -> tuple[str, int]:
 
 #: UX-1682: a second past this is no 64-bit nanosecond count, and `round(x * 1e9)` of inf or nan raises.
 _SECONDS_MAX = 2**63 / 1e9
+_SECONDS_HALF = _SECONDS_MAX / 2
 #: UX-1682: an integer field past this leaves 64 bits once scaled to bytes.
 _INT_MAX = 2**63 // _IO_BLOCK_BYTES
 
 
 def _in_range(record: dict, rusage: dict) -> bool:
     """UX-1682: whether every number of one line can be summed; `nan` fails every comparison."""
-    seconds = [record["ts"], *(rusage[key] for key in _RUSAGE_KEYS if key in rusage)]
-    whole = [record["pid"], record["ppid"], record.get("start", 0)]
-    whole += [rusage[key] for key in _RUSAGE_INT_KEYS if key in rusage]
-    return all(abs(value) < _SECONDS_MAX / 2 for value in seconds) and all(abs(value) < _INT_MAX for value in whole)
+    if not (abs(record["ts"]) < _SECONDS_HALF and abs(record["pid"]) < _INT_MAX and abs(record["ppid"]) < _INT_MAX):
+        return False
+    if not abs(record.get("start", 0)) < _INT_MAX:
+        return False
+    fits = True
+    for key, value in rusage.items():  # UX-3780: a plain loop; this runs per event
+        fits &= abs(value) < (_INT_MAX if key in _RUSAGE_INT_KEYS else _SECONDS_HALF)
+    return fits
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None):
@@ -5136,8 +5142,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
             tick.step(index)
         if line[:1] == "/" and " pid=" not in line:
             continue  # an opened path: most of a large log's lines
-        line, cut = _last_record(line)
-        unreadable += cut
+        if line.find(" pid=", _PAST_HEAD) >= 0 or not line.startswith(_HEADS):
+            line, cut = _last_record(line)
+            unreadable += cut
         stripped = line.rstrip("\r\n")
         if len(stripped) != len(line):
             ended = True
@@ -5397,8 +5404,14 @@ PARALLEL_PARSE_MIN_BYTES = 64 * 1024 * 1024
 PARALLEL_PARSE_MAX_WORKERS = 8
 
 
+#: UX-3780: the hook's own head, which every shard routes by; any other line takes `_sandbox_of`'s general read.
+_ROUTED_HEAD = re.compile(r"(?:START|END) pid=[^ ]* ppid=[^ ]* ts=[^ ]* element=[^ ]* inv=([^ ]*) ").match
+
+
 def _sandbox_of(line: str) -> Optional[str]:
     """The `inv=` sandbox `_parse_event_head` reads off a START/END line: the token after `ts=` or `element=`."""
+    if head := _ROUTED_HEAD(line):
+        return None if head[1] == "none" else head[1]
     cut = line.find(" cmd=")
     at = line.find(" inv=", 0, cut if cut >= 0 else len(line))
     if at < 0:
@@ -5467,8 +5480,9 @@ def shard_records(
         for index, line in enumerate(handle):
             if line[:1] == "/" and " pid=" not in line:
                 continue  # an opened path: most of a large log's lines
-            line, cut = _last_record(line)
-            counts["unreadable"] += cut if shard == 0 else 0  # every shard reads this line
+            if line.find(" pid=", _PAST_HEAD) >= 0 or not line.startswith(_HEADS):
+                line, cut = _last_record(line)
+                counts["unreadable"] += cut if shard == 0 else 0  # every shard reads this line
             if line[-1:] != "\n":
                 counts["unreadable"] += shard == 0 and _is_a_stub(line, "START ", "END ")
                 continue  # UX-1564: a record without its newline was cut short
@@ -12340,7 +12354,7 @@ def _format_stream_coverage(report: dict) -> list[str]:
             f"{policy['sandboxes']} sandbox(es) - the ones the pre-build census "
             f"says the LD_PRELOAD hook is blind for, those whose command runs bazel, "
             f"plus any it could not assess. "
-            f"The rest ran hook-only, at hook-only cost (UX-113)."
+            f"The rest ran hook-only, at hook-only cost."
         )
     collapsed = coverage.get("exec_chains_collapsed") or 0
     fork_only = coverage.get("fork_only_exits") or 0
@@ -12370,7 +12384,7 @@ def _format_stream_coverage(report: dict) -> list[str]:
                 f"a truncated log or a start lost to a full buffer, not a "
                 f"fork-without-exec child"
             )
-        lines.append("  " + "; ".join(parts) + " (UX-123, UX-133).")
+        lines.append("  " + "; ".join(parts) + ".")
     spine_cpu = coverage.get("cpu_from_spine_only") or 0
     if spine_cpu:
         lines.append(
@@ -12418,7 +12432,7 @@ def _format_static_census(report: dict) -> list[str]:
             f"list: {spine_seen} of {coverage['processes']} process(es) were seen "
             f"by the spine alone. What remains partial is opened paths, which need "
             f"the in-process hook - "
-            f"{coverage['opens_coverage'] * 100:.0f}% of processes (UX-107).",
+            f"{coverage['opens_coverage'] * 100:.0f}% of processes.",
         ]
     at_risk = census.get("elements_at_risk") or []
     if not at_risk:
@@ -12438,14 +12452,14 @@ def _format_static_census(report: dict) -> list[str]:
                 f"{coverage['processes']} process(es) this build actually ran "
                 f"either. The census's own blind spot (binaries from a remote "
                 f"artifact cache, or produced by the build) is measured here "
-                f"rather than left as a caveat (UX-105/UX-108).",
+                f"rather than left as a caveat.",
             ]
         return [
             "",
             "NOTE: no statically-linked executable is staged by this project's own "
             "sources, so LD_PRELOAD had nothing to miss among them. Binaries "
             "arriving from a remote artifact cache or produced by the build are "
-            "outside what this census can see (UX-105).",
+            "outside what this census can see.",
         ]
     names = census.get("static_executables") or []
     shown = ", ".join(os.path.basename(name) for name in names[:4])
@@ -12464,7 +12478,7 @@ def _format_static_census(report: dict) -> list[str]:
             f"and the ptrace spine - which sees a process whatever its linkage - "
             f"recorded none exec'd from them across "
             f"{coverage['processes']} process(es). The census bounds the risk; this "
-            f"run did not hit it (UX-105/UX-107).",
+            f"run did not hit it.",
         ]
     if spine_seen:
         return [
@@ -12472,7 +12486,7 @@ def _format_static_census(report: dict) -> list[str]:
             f"NOTE: {len(names)} static executable(s) are staged ({shown}{more}) and "
             f"the ptrace spine recorded {spine_seen} process(es) the LD_PRELOAD hook "
             f"could not have seen. The blind spot the census bounds is measured here, "
-            f"not merely disclaimed (UX-105/UX-106/UX-107).",
+            f"not merely disclaimed.",
         ]
     return [
         "",
@@ -12482,7 +12496,7 @@ def _format_static_census(report: dict) -> list[str]:
         f"linker. Affected: {', '.join(at_risk[:4])}"
         + (f" (+{len(at_risk) - 4} more)" if len(at_risk) > 4 else "")
         + ". This bounds what the trace can be missing; it does not measure what it "
-        "did miss (UX-105). "
+        "did miss. "
         # UX-108: the budget decided the default, and a default-off
         # mechanism that nothing points at is one nobody finds. Said
         # here, where the reader is already looking at the gap, and with
@@ -12491,7 +12505,7 @@ def _format_static_census(report: dict) -> list[str]:
         "Re-run with `bga capture run --trace-spine` to record them anyway: a "
         "ptrace process-event tracer sees a process whatever its linkage, at a "
         "measured +2.7% wall on a compile-bound build and +13.5% on a "
-        "process-dense one, which is why it is not the default (UX-106/UX-108).",
+        "process-dense one, which is why it is not the default.",
     ]
 
 
@@ -12608,7 +12622,7 @@ def _format_text(report: dict) -> str:
         f"open_records_note). A count of processes alive at once, NOT of "
         f"cores in use - most are blocked wrappers (sh, make, the gcc "
         f"driver), so a figure above the host's core count is expected and "
-        f"is not oversubscription evidence on its own (UX-61).",
+        f"is not oversubscription evidence on its own.",
     ]
     if report.get("open_records_note"):
         lines.append(f"  ({report['open_records_note']})")
@@ -13201,7 +13215,7 @@ def replay_sandbox(diagnostics: str, index: Optional[int] = None, listing: bool 
 
     argv = row.get("exec_argv") or []
     if not argv:
-        print("That record has no exec argv - it predates UX-146.", file=sys.stderr)
+        print("That record has no exec argv - an older bga wrote it.", file=sys.stderr)
         return 2
 
     missing = missing_bind_paths(argv)
@@ -13342,7 +13356,7 @@ def format_capture_diagnostics(
     invocation count tells them apart in one line, so it leads.
     """
     records = read_capture_diagnostics(path)
-    lines = ["", "=" * 60, "Capture diagnostics (UX-146)", "=" * 60]
+    lines = ["", "=" * 60, "Capture diagnostics", "=" * 60]
     if lost:  # UX-1827: an empty reading of a lost record is no count
         return "\n".join([*lines, f"  The copy of {path} failed, so how often the bwrap shim ran is not known."])
     if not records:
@@ -13402,7 +13416,7 @@ def format_capture_diagnostics(
                 "    - or `bst` reused a `buildbox-casd` that was already running",
                 "      before this capture, whose environment predates the shim",
                 "      directory. No such daemon was running when this capture",
-                "      started (UX-161 checks), so this one is unlikely here;",
+                "      started (bga checks), so this one is unlikely here;",
                 "    - or something in the chain sanitises $PATH.",
                 "",
             ]
@@ -13447,7 +13461,7 @@ def format_capture_diagnostics(
         more = f" (+{len(elements) - 6} more)" if len(elements) > 6 else ""
         lines.append(f"  Elements seen: {shown}{more}")
     else:
-        lines.append("  Elements seen: none recoverable from the argv (UX-56)")
+        lines.append("  Elements seen: none recoverable from the argv")
     if unexecutable:
         lines.append(
             f"  {len(unexecutable)} invocation(s) found no executable bwrap at that path - that alone fails the build."
@@ -13537,7 +13551,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--invocation-log", metavar="PATH", help='Where to write the per-sandbox invocation record.'
     )
     run_parser.add_argument(
-        "--no-invocation-log", action="store_true", help='UX-80: opt out of the automatic invocation record.'
+        "--no-invocation-log", action="store_true", help='Opt out of the automatic invocation record.'
     )
     run_parser.add_argument(
         "--argv-log", metavar="PATH", help='Record the bwrap argv BuildStream generated, as JSON lines.'
@@ -13551,7 +13565,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         const="on",
         default="off",
         choices=("off", "on", "auto"),
-        help='UX-106: also run a ptrace process-event spine inside the sandbox, which sees statically-linked processes the LD_PRELOAD hook structurally cannot.',
+        help='Also run a ptrace process-event spine inside the sandbox, which sees statically-linked processes the LD_PRELOAD hook structurally cannot.',
     )
     run_parser.add_argument(
         "--wrapped-log",
@@ -13565,28 +13579,28 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument(
         "--run-dir",
         metavar="PATH",
-        help='UX-126: also extract a bga run directory (`bga analyze`\'s input) into PATH, from the Plane 1 log this same invocation captures.',
+        help='Also extract a bga run directory (`bga analyze`\'s input) into PATH, from the Plane 1 log this same invocation captures.',
     )
     run_parser.add_argument(
         "--diagnose",
         action="store_true",
-        help='UX-146: record what the bwrap shim received and what it exec\'d, one JSON line per sandbox, and print a summary of it.',
+        help='Record what the bwrap shim received and what it exec\'d, one JSON line per sandbox, and print a summary of it.',
     )
     run_parser.add_argument(
         "--no-inject",
         action="store_true",
-        help='UX-146: install the shim but pass BuildStream\'s bwrap argv through untouched.',
+        help='Install the shim but pass BuildStream\'s bwrap argv through untouched.',
     )
     run_parser.add_argument(
         "--recc-metrics",
         choices=("off", "redirect"),
         default="off",
-        help="UX-1808: read recc's metrics (moves its file).",
+        help="Read recc's metrics (moves its file).",
     )
     run_parser.add_argument(
         "--inhibit",
         action="store_true",
-        help="UX-185: stop the machine sleeping while the build runs, via "
+        help="Stop the machine sleeping while the build runs, via "
         "systemd-inhibit (and gnome-session-inhibit when present).",
     )
     run_parser.add_argument(
@@ -13594,20 +13608,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         type=_jobserver_width,
         default=None,
         metavar="N",
-        help="Bind an N-token jobserver into every sandbox (UX-679); `bga` also takes auto|N|off (UX-851).",
+        help="Bind an N-token jobserver into every sandbox; `bga` also takes auto|N|off.",
     )
     run_parser.add_argument(
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-876: make's --jobserver-auth style; auto resolves to fd (fifo for make >= 4.4); fifo is opt-in.",
+        help="Make's --jobserver-auth style; auto resolves to fd (fifo for make >= 4.4); fifo is opt-in.",
     )
     run_parser.add_argument(
         "--jobserver-pool",
         choices=("fixed", "dynamic"),
         default="dynamic",
-        help="UX-845: dynamic follows busy cores and PSI every "
-        f"{JOBSERVER_POOL_INTERVAL_S:g}s; fixed keeps the static seed.",
+        help=f"Dynamic follows busy cores and PSI every {JOBSERVER_POOL_INTERVAL_S:g}s; fixed keeps the static seed.",
     )
     run_parser.add_argument(
         "--jobserver-subpool",
@@ -13635,21 +13648,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         type=int,
         default=None,
         metavar="N",
-        help="UX-845: override the host core count the dynamic pool "
-        "compares busy cores against (default: usable CPUs).",
+        help="Override the host core count the dynamic pool compares busy cores against (default: usable CPUs).",
     )
     run_parser.add_argument(
         "--jobserver-seed",
         type=int,
         default=None,
         metavar="N",
-        help="UX-858: tokens the FIFO opens holding (default: --jobserver's N minus one).",
+        help="Tokens the FIFO opens holding (default: --jobserver's N minus one).",
     )
     run_parser.add_argument(
         "--plan",
         metavar="PATH",
         default=None,
-        help="UX-849: an analyze.json naming this project's own slack - "
+        help="An analyze.json naming this project's own slack - "
         "a per-element proxy replaces the shared FIFO, granted by "
         "least slack first. Off (no proxies) without it.",
     )
@@ -13671,17 +13683,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     report_parser.add_argument(
         "path",
-        help='A raw trace log (as written by `run --raw-log`) or a JSON report (as written by `run`) - the kind is detected, not declared (UX-38)',
+        help='A raw trace log (as written by `run --raw-log`) or a JSON report (as written by `run`) - the kind is detected, not declared',
     )
     report_parser.add_argument("--json", action="store_true", help="Emit JSON instead of a human-readable summary")
-    report_parser.add_argument("--project-dir", help='UX-46: the BuildStream project this trace came from.')
-    report_parser.add_argument("--invocations", metavar="PATH", help="UX-56: the shim's invocations.jsonl")
-    report_parser.add_argument("--plane1-log", metavar="PATH", help="UX-56: the wrapped Plane 1 build.log")
+    report_parser.add_argument("--project-dir", help='The BuildStream project this trace came from.')
+    report_parser.add_argument("--invocations", metavar="PATH", help="The shim's invocations.jsonl")
+    report_parser.add_argument("--plane1-log", metavar="PATH", help="The wrapped Plane 1 build.log")
     report_parser.add_argument(
-        "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
+        "--element-logs", metavar="DIR", help="BuildStream's log directory, for the commands key"
     )
-    report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
-    price_help = "UX-3272: price recc's hits from the compiles this earlier report measured"
+    report_parser.add_argument("--cpu-samples", metavar="PATH", help="The samples `run --cpu-samples` kept")
+    price_help = "Price recc's hits from the compiles this earlier report measured"
     report_parser.add_argument("--recc-price-from", metavar="JSON", type=recc_worth.earlier_blocks, help=price_help)
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
@@ -13690,7 +13702,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     # a reader most wants to know.
     census_parser = subparsers.add_parser(
         "census",
-        help="Classify a project's staged executables as static or dynamic (UX-105)",
+        help="Classify a project's staged executables as static or dynamic",
     )
     census_parser.add_argument("project_dir", help='A BuildStream project directory.')
     census_parser.add_argument(
@@ -14133,7 +14145,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
                 read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
-                report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
+                with progress.part("pool escapes") if read_ledger else contextlib.nullcontext():
+                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 if not _report_kept(args.output, report, model):
                     last_short_build_exit, short_book = returncode, True
                 # UX-296: and the two capacity scalars the store's aggregate

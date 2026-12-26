@@ -967,7 +967,7 @@ def extract_run(
                 f"BuildStream's own timing of them - worst {worst['element']} at "
                 f"{worst['span_s']:.3f}s against {worst['bst_elapsed_s']:.0f}s. A "
                 f"wrapped log line is stamped when the wrapper read it, so both "
-                f"ends of every span carry that lag (UX-110)"
+                f"ends of every span carry that lag"
             )
     if failed:
         warnings.append(
@@ -1255,7 +1255,7 @@ def main() -> int:
         "--trace-epsilon-us",
         type=int,
         default=50000,
-        help="Quantization epsilon in microseconds (Part 3.2 default: 50000).",
+        help="Quantization epsilon in microseconds (default: 50000).",
     )
     parser.add_argument(
         "--bst-bin",
@@ -1265,7 +1265,7 @@ def main() -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help='Fail loudly (instead of the default best-effort warning) unless the project uses ref-storage: project.refs and project.refs itself has no uncommitted changes (P4-13).',
+        help='Fail loudly (instead of the default best-effort warning) unless the project uses ref-storage: project.refs and project.refs itself has no uncommitted changes.',
     )
     parser.add_argument(
         "--native-max-jobs",
@@ -1273,7 +1273,7 @@ def main() -> int:
         default=None,
         help='Override the real --max-jobs the build ran with - `make -jN`\n'
         'inside each sandbox, which is a different thing from\n'
-        '--builders. Usually recovered from a wrapped log (UX-29).',
+        '--builders. Usually recovered from a wrapped log.',
     )
     parser.add_argument(
         "--cpu-budget",
@@ -1291,7 +1291,7 @@ def main() -> int:
         "--estimated-job-memory-mb",
         type=int,
         default=None,
-        help='A rough, operator-supplied estimate of one concurrent build job\'s memory footprint (MB) - a single configurable constant, not a real per-task measurement (no such measurement source exists in this pipeline, see UX-21).',
+        help='A rough, operator-supplied estimate of one concurrent build job\'s memory footprint (MB) - a single configurable constant, not a real per-task measurement (no such measurement source exists in this pipeline).',
     )
     add_build_class_arguments(parser)
     parser.add_argument(
@@ -1304,8 +1304,8 @@ def main() -> int:
     parser.add_argument(
         "--cache-usage",
         action="store_true",
-        help="Walk the local CAS to record what the cache currently holds "
-        "(UX-896). Off by default: it is the only part of the capacity block "
+        help="Walk the local CAS to record what the cache currently holds"
+        ". Off by default: it is the only part of the capacity block "
         "that costs anything, and without it the block still carries the "
         "configured quota and the volume under it.",
     )
@@ -1320,7 +1320,7 @@ def main() -> int:
         "--artifact-weights",
         action="store_true",
         help="Walk each element's artifact in the local CAS to record what it "
-        "weighs (UX-907). Off by default: it reads one blob per directory in "
+        "weighs. Off by default: it reads one blob per directory in "
         "every artifact. BuildStream publishes no such number - the one key "
         "that looks like it renders the root proto's own length.",
     )

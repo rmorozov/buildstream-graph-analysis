@@ -91,6 +91,8 @@ ANALYSIS_ADDITIONS = {
     # `UX-1005` track A: read only by `cli.py`'s own text renderer,
     # never published in `--format json` - see the field's own comment.
     "builder_pool_recommendation",
+    # `UX-3735`: the project's declared rate, for the text report alone.
+    "build_rate",
     # `UX-1073`: what the analysis was computed from, for `compare`'s reuse.
     "fingerprint",
     # `UX-1327`: the run rolled up by junction prefix.

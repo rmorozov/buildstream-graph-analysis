@@ -304,10 +304,8 @@ class TestEveryReportNamesItself:
         # ...and closed, so a truncated paste is visibly truncated.
         assert lines[-1] == BANNER
 
-    def test_a_task_citation_never_interrupts_the_line_it_annotates(self):
-        """Notes across this tool cite their task in trailing parentheses.
-        One line put `UX-61:` mid-sentence, in the primary output a reader
-        has to understand before any number below means anything."""
+    def test_the_concurrency_line_cites_no_task(self):
+        """`UX-3733`: a task number in the primary output means nothing to who reads it."""
         from tools.bst_native_build_tracer import _format_text
 
         text = _format_text(
@@ -334,5 +332,4 @@ class TestEveryReportNamesItself:
         )
         concurrency = next(line for line in text.splitlines() if "Max observed concurrency" in line)
 
-        assert "(UX-61)" in concurrency
-        assert "UX-61:" not in concurrency
+        assert "UX-" not in concurrency

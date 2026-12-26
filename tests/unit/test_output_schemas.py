@@ -337,7 +337,15 @@ def test_the_short_document_is_the_long_ones_own_values(run, capsys):
     whole, brief = said
     jsonschema.validate(brief, schemas.schema(schemas.ANALYZE))
     header = {"schema", "run_id", "total_duration_us", "section", "run_instance", "producer"}
-    assert set(brief) - header == {"headline", "findings", "floors", "next_steps", "confidence", "violations"}
+    assert set(brief) - header == {
+        "headline",
+        "readers",
+        "findings",
+        "floors",
+        "next_steps",
+        "confidence",
+        "violations",
+    }
     assert brief.pop("section") == "brief"
     for finding in whole["findings"]:
         for page_only in ("copy_text", "trace_query", "trace_queries"):

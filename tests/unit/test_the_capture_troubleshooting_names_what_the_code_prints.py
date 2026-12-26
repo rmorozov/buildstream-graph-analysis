@@ -69,7 +69,7 @@ def test_the_diagnose_readings_are_the_sentences_it_prints(tmp_path, tasks):
             "This build ran N element task(s), so sandboxes were launched and the shim was not called by any of them"
         )
         shown = reading.replace("N element", f"{tasks} element")
-    for quote in ("Capture diagnostics (UX-146)", zero):
+    for quote in ("Capture diagnostics", zero):
         assert quote in printed and quote in section
     assert shown in printed and reading in section
 

@@ -610,10 +610,9 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
 
 def build_rate_note(run: str) -> Optional[dict]:
     """`UX-1276`: the project's declared build rate for the manifest, so an export prices a saving too."""
-    from bga import build_rate, run_store
+    from bga import build_rate
 
-    project = run_store.project_root(os.path.abspath(run))
-    return build_rate.build_rate(project) if project else None
+    return build_rate.of_run(run)
 
 
 def store_aggregate_payload(store: Optional[dict]) -> Optional[dict]:
@@ -1086,7 +1085,7 @@ CEILINGS = (
     (
         "TRACE_TRACK_BUDGET",
         "tracks",
-        "nothing, for an export: `UX-530` renders again with `--planes 1` "
+        "nothing, for an export: it renders again with `--planes 1` "
         "and the page says it did. `bga timeline --planes 1` or "
         "`--only-element` narrow what is drawn rather than what is "
         "carried, and `--only-element` is the one an export cannot pick "
@@ -2348,7 +2347,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(
             "Error: this run has no timeline to hand over. `bga snapshot` "
             "keeps the raw Plane 2 log by default; a capture taken with "
-            "--no-keep-raw, or before UX-188, has only the processed "
+            "--no-keep-raw, or before bga kept it, has only the processed "
             "report.",
             file=sys.stderr,
         )

@@ -1499,10 +1499,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         nargs='?',
         default=None,
         metavar='PROJECT_DIR|LOG_ROOT',
-        help='UX-127: a BuildStream **project directory** (detected by its project.conf) - the obvious argument, and the one that does the right thing: the project name is read from it and the log root resolved automatically.',
+        help='A BuildStream **project directory** (detected by its project.conf) - the obvious argument, and the one that does the right thing: the project name is read from it and the log root resolved automatically.',
     )
     parser.add_argument('--project', default=None, help='Only this project\'s logs.')
-    parser.add_argument('--all', action='store_true', help='UX-127: report over every project in the log tree at once.')
+    parser.add_argument('--all', action='store_true', help='Report over every project in the log tree at once.')
     parser.add_argument(
         '--list',
         action='store_true',

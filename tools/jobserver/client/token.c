@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/signalfd.h>
@@ -97,13 +98,16 @@ static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wa
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
+#define WRITE_SPLICE -1
 static ssize_t quiet_pwrite(int fd, const void *buf, size_t n, int flags)
 {
     sigset_t before, own;
     sigemptyset(&before);
     sigpending(&before);
     struct iovec part = {(void *)buf, n};
-    ssize_t w = flags ? syscall(SYS_pwritev2, fd, &part, 1L, -1L, -1L, flags) : write(fd, buf, n);
+    ssize_t w = flags == WRITE_SPLICE ? syscall(SYS_vmsplice, fd, &part, 1L, SPLICE_F_NONBLOCK)
+                : flags               ? syscall(SYS_pwritev2, fd, &part, 1L, -1L, -1L, flags)
+                                      : write(fd, buf, n);
     int e = errno, s = w < 0 && e == EPIPE ? SIGPIPE : w < 0 && e == EFBIG ? SIGXFSZ : 0;
     if (s && !sigismember(&before, s)) {
         struct timespec zero = {0, 0};
@@ -120,15 +124,78 @@ static ssize_t quiet_write(int fd, const void *buf, size_t n)
     return quiet_pwrite(fd, buf, n, 0);
 }
 
+/* UX-1517: one clock across sandboxes - a wall step never reads as a wait. */
+static int64_t mono_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
+}
+
+/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
+ * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
+static ssize_t write_now(const struct stat *to, const char *line, size_t n)
+{
+    mode_t kind = to->st_mode;
+    int master = S_ISCHR(kind) && to->st_rdev == makedev(5, 2); /* a pty's: a second open is another pty */
+    if (S_ISSOCK(kind))
+        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (S_ISREG(kind))
+        return quiet_write(2, line, n);
+    ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
+    if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
+        return w;
+    int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    struct pollfd err = {.fd = 2, .events = POLLOUT};
+    if (fd < 0 && S_ISCHR(kind)) { /* another user's terminal, as under su: asked first, and a reader drains it */
+        int room = poll(&err, 1, 0) == 1 && (err.revents & POLLOUT);
+        errno = EAGAIN;
+        return room ? quiet_write(2, line, n) : -1;
+    }
+    if (fd < 0) { /* no /proc and a kernel before 6.5: a page the pipe keeps, so it is never written again */
+        char *page = S_ISFIFO(kind) ? mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
+        return page == MAP_FAILED ? -1 : quiet_pwrite(2, memcpy(page, line, n), n, WRITE_SPLICE);
+    }
+    w = quiet_write(fd, line, n);
+    close(fd);
+    return w;
+}
+
+#define SAY_NS INT64_C(1000000000)
+
+/* A line for a human. UX-3668: over its life a process waits SAY_NS in all for a stderr with no room,
+ * then drops what still finds none: what a line says of a token is in the ledger too, or is the leak audit's. */
 static void say(const char *fmt, ...)
 {
+    static int64_t spent;
     char line[1024];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    if (n > 0)
-        quiet_write(2, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
+    struct stat to;
+    if (n <= 0 || fstat(2, &to) != 0)
+        return;
+    size_t len = (size_t)n < sizeof line ? (size_t)n : sizeof line - 1;
+    sigset_t own, before; /* a line said after the caller's mask is back ends no exit 127 with its own SIGPIPE */
+    sigemptyset(&own);
+    sigaddset(&own, SIGPIPE);
+    sigaddset(&own, SIGXFSZ);
+    sigprocmask(SIG_BLOCK, &own, &before);
+    for (size_t at = 0; at < len;) {
+        ssize_t w = write_now(&to, line + at, len - at); /* a socket or a terminal may take a part */
+        if (w > 0)
+            at += (size_t)w;
+        if (w >= 0)
+            continue;
+        if (errno != EAGAIN || spent >= SAY_NS)
+            break;
+        struct timespec nap = {0, 10000000}; /* never poll(): a pipe's POLLOUT is no promise of room for this line */
+        int64_t began = mono_ns();
+        nanosleep(&nap, NULL);
+        spent += mono_ns() - began;
+    }
+    sigprocmask(SIG_SETMASK, &before, NULL);
 }
 
 static void put(char *row, size_t *n, const char *s)
@@ -592,14 +659,6 @@ static int64_t mono_ms(void)
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-/* UX-1517: one clock across sandboxes - a wall step never reads as a wait. */
-static int64_t mono_ns(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
-}
-
 /* Up to `cap` bytes in one read, waiting at most `budget` ms for the first; another client's win is a retry.
  * `g_wait_ns` is first poll to the read that took them, or to the deadline. */
 static long take(int fd, char *buf, long cap, long budget)
@@ -686,15 +745,14 @@ static void hold(sigset_t *set, int sig)
 
 static int usage(void)
 {
-    fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
+    say("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--style fifo|pair] [--argv0 NAME] -- command [args...]\n"
           "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD] --life FD\n"
           "       bga-token as NAME [--hold] -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token gate NAME -- PATH\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] [--submit-ms=N] JSON\n"
-          "       bga-token lend -- recc command [args...]\n",
-          stderr);
+          "       bga-token lend -- recc command [args...]\n");
     return 2;
 }
 
@@ -813,28 +871,6 @@ static void relay_give(struct relay *r)
     } else if (give_back(r->vault, &c, 1) != 0) {
         say("bga: %s: 1 token could not be written back\n", g_tool);
     }
-}
-
-/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
- * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
-static ssize_t write_now(const struct stat *to, const char *line, size_t n)
-{
-    mode_t kind = to->st_mode;
-    int master = S_ISCHR(kind) && to->st_rdev == makedev(5, 2); /* a pty's: a second open is another pty */
-    if (S_ISSOCK(kind))
-        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
-    if (S_ISREG(kind))
-        return quiet_write(2, line, n);
-    ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
-    if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
-        return w;
-    int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-    struct pollfd err = {.fd = 2, .events = POLLOUT};
-    if (fd < 0) /* another user's terminal, as under su: asked first, and a reader drains it */
-        return S_ISCHR(kind) && poll(&err, 1, 0) == 1 && (err.revents & POLLOUT) ? quiet_write(2, line, n) : -1;
-    w = quiet_write(fd, line, n);
-    close(fd);
-    return w;
 }
 
 /* UX-1933: said once a process: with no row no token is taken, so its tool stays as wide as what it already holds. Never
@@ -1234,7 +1270,7 @@ static int relay_uncapped(char **cmd, const char *path, const sigset_t *old, con
 {
     restore(old, chld);
     execvp(path, cmd);
-    fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
+    say("bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
     return 127;
 }
 
@@ -1386,7 +1422,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             fcntl(life[1], F_SETFD, 0); /* every process make forks holds L */
         restore(old, chld);
         execvp(path, cmd);
-        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
+        say("bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
         _exit(127);
     }
     close(p[0]);
@@ -1605,7 +1641,7 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
         stdio_hold();
     restore(old, chld);
     execvp(path, argv + 4);
-    fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));
+    say("bga: cannot run %s: %s\n", path, strerror(errno));
     return 127;
 }
 
@@ -2495,7 +2531,7 @@ static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_
                 _exit(127);
         restore(old, chld);
         execvp(args[0], args);
-        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, args[0], strerror(errno));
+        say("bga: %s: cannot run %s: %s\n", g_tool, args[0], strerror(errno));
         _exit(127);
     }
     free(args);
@@ -2893,7 +2929,7 @@ static int lend_main(int argc, char **argv, const sigset_t *catch, const sigset_
         setenv("RECC_FALLBACK_TO_LOCAL", "", 1); /* recc's own would run before the token is back */
         restore(old, chld);
         execvp(cmd[0], cmd);
-        fprintf(stderr, "bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
+        say("bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
         _exit(127);
     }
     int lent = -1, asks = child > 0, ends = 0;
@@ -3036,7 +3072,7 @@ static int dispatch(int argc, char **argv)
         sigaction(SIGCHLD, &chld, NULL);
         sigprocmask(SIG_SETMASK, &old, NULL);
         execvp(cmd[0], cmd);
-        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, cmd[0], strerror(errno));
+        say("bga: %s: cannot run %s: %s\n", g_tool, cmd[0], strerror(errno));
         _exit(127);
     }
     if (child < 0 && !sig)

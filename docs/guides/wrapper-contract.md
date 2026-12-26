@@ -147,8 +147,10 @@ The helper:
 
 A `release` row the ledger refuses under an auditor
 (`BST_TRACE_JOBSERVER_AUDITED=1`) leaves the bytes to the audit's one
-refund and exits 1. Only SIGKILL still loses tokens, until the next
-audit pass. `bga-token` has these modes; a wrapper of your own needs `run`, and a `make` `relay` or `as`:
+refund and says how many on stderr; the exit stays the tool's own, so a build
+that succeeded does not fail for bga's ledger (`UX-3666`). Only SIGKILL still loses tokens, until the next
+audit pass. A line the helper says waits for room in stderr for at most 1 s over the
+life of its process, and is dropped then (`UX-3668`). `bga-token` has these modes; a wrapper of your own needs `run`, and a `make` `relay` or `as`:
 
 | mode | what it does |
 |---|---|

@@ -16,6 +16,9 @@ It now takes its advice from the recommendations printed above it, and claims no
 Suite (2) of the pull request was red twice in the lab's test file, on tests that this change does not touch. The second red was the test's own fault and is
 `UX-3726`. The first is not solved: its cause is not known, and `UX-3727` asks for the record that would name it.
 
+`new-tests (1)`, which repeats the file beside load, was then red once in the same file: a stalled run's 1.5 s ran out before its build began. That test and
+four others in the file with a fixed time now wait for the event instead; `UX-3726` lists each delay that was forced.
+
 ## Checks
 
 - **Mutations**: eight, all red ([`UX-3725`](../backlog/scenarios/UX-3725-one-report-says-lower-builders-and-raise-them.md)).

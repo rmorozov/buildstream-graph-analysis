@@ -104,7 +104,8 @@ SLEEPER = (
     "import json, os, sys, time\n"
     "pp = os.getppid()\n"
     "gp = int(open('/proc/%d/stat' % pp).read().rsplit(')', 1)[1].split()[1])\n"
-    "json.dump({'sleeper': os.getpid(), 'bst': pp, 'capture': gp}, open(sys.argv[1], 'w'))\n"
+    "with open(sys.argv[1] + '.tmp', 'w') as out:\n    json.dump({'sleeper': os.getpid(), 'bst': pp, 'capture': gp}, out)\n"
+    "os.rename(sys.argv[1] + '.tmp', sys.argv[1])\n"
     "time.sleep(300)\n"
 )
 PLANTED = r"""
@@ -596,12 +597,15 @@ class TestOneMeterLifetimeIsSettledFromItsOwnRows:
         lives = []
         for _ in range(2):
             meter = lab.Meter(tmp_path / "m", tj, 4)
-            time.sleep(0.2)
+            until = time.monotonic() + 120
+            while time.monotonic() < until and not any(r["row"] == "tick" for r in lab.meter_rows(meter)):
+                time.sleep(0.02)
             meter.stop()
             lives.append(meter)
         rows = lab.read_jsonl(lives[1].records)
         first, second = (r for r in rows if r["row"] == "closing")
         assert (first["life"], second["life"]) == (lives[0].manifest["life"], lives[1].manifest["life"])
+        second["no_runnable"] = 0  # a loaded host may starve a life this short
         first["no_runnable"] = 10**6  # the first lifetime starved: its closing row alone refuses
         pathlib.Path(lives[1].records).write_text("".join(json.dumps(r) + "\n" for r in rows))
         box = lab.Lab.__new__(lab.Lab)
@@ -724,8 +728,9 @@ class TestTheRunsCgroup:
         """A1: the lab stays in the host pid namespace; what the capture's getpid says the sampler records."""
         for path in ("tools/vcpu/lab.py", "tools/vcpu/runcg.py"):
             assert "CLONE_NEWPID" not in (REPO / path).read_text() and "unshare(" not in (REPO / path).read_text()
+        before = time.time()
         proc = runcg.spawn(
-            cg, [sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(5)"],
+            cg, [sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(300)"],
             stdout=subprocess.PIPE, text=True,
         )  # fmt: skip
         try:
@@ -734,7 +739,7 @@ class TestTheRunsCgroup:
             sampler.sample()
             assert told == proc.pid and sampler.pids[told]["nspid"][0] == told
             start = sampler.pids[told]["start"]
-            assert abs(start - time.time()) < 5, start
+            assert before - 5 < start < time.time() + 5, start
         finally:
             proc.kill()
             proc.wait()
@@ -744,7 +749,7 @@ class TestTheRunsCgroup:
         try:
             mine = runcg.spawn(cg, [sys.executable, "-c", "import time; time.sleep(60)"])
             assert set(lab.Sampler(cg).live()) == {mine.pid}
-            assert runcg.remove(cg, 5.0) == [] and mine.wait(5) == -signal.SIGKILL
+            assert runcg.remove(cg, 60.0) == [] and mine.wait(60) == -signal.SIGKILL
             assert foreign.poll() is None, "the cgroup's kill reached a stranger"
             os.mkdir(cg)
         finally:
@@ -1089,8 +1094,20 @@ class TestARealRunThroughTheLab:
         assert normal["refused"] == ["exit"] and "C6" in normal["checks"], "exit 1 is a failure off a hook-off run"
 
     def test_a_stalled_run_names_what_outlived_it(self, rig, monkeypatch):
-        monkeypatch.setattr(lab, "deadline_s", lambda *a, **k: 1.5)
-        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "import time; time.sleep(60)"]})
+        """UX-3726: the deadline runs from the sleeper's start; beside load the build had not begun after a fixed 1.5 s."""
+        marker = rig.tmp / "sleeps"
+
+        def once_it_sleeps(*_args, **_opts):
+            until = time.monotonic() + 120
+            while not marker.exists() and time.monotonic() < until:
+                time.sleep(0.02)
+            assert marker.exists(), "the build never started"
+            marker.unlink()
+            return 0.2
+
+        monkeypatch.setattr(lab, "deadline_s", once_it_sleeps)
+        sleeper = f"import pathlib, time; pathlib.Path({str(marker)!r}).touch(); time.sleep(60)"
+        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", sleeper]})
         lb = rig.make()
         meter = self._meter(lb, rig)
         run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["exit"])
@@ -1103,7 +1120,6 @@ class TestARealRunThroughTheLab:
 
     def test_a_meter_that_answers_too_late_refuses_the_run_and_the_next_one_passes(self, rig, monkeypatch):
         """UX-3669: a silent meter ended the lab in a TimeoutError; its run is refused with the meter's state."""
-        monkeypatch.setattr(lab.Meter.control, "__defaults__", (0.5,))
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
         lb = rig.make()
         meter, held, step = self._meter(lb, rig), [], lb._step
@@ -1111,6 +1127,9 @@ class TestARealRunThroughTheLab:
 
         def stop_it(name):
             if name == "capture_exit" and not held:
+                monkeypatch.setattr(
+                    lab.Meter.control, "__defaults__", (0.5,)
+                )  # not before: a loaded meter's mark takes longer
                 os.kill(meter.pid, signal.SIGSTOP)
                 held.append(meter.pid)
             if name == "cg_kill":
@@ -1119,7 +1138,7 @@ class TestARealRunThroughTheLab:
 
         monkeypatch.setattr(lb, "_step", stop_it)
         try:
-            run = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+            run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["meter"])
         finally:
             os.kill(meter.pid, signal.SIGCONT)
         assert (run["verdict"], run["refused"]) == ("refused", ["meter"]) and "costs" not in run
@@ -1164,14 +1183,13 @@ class TestARealRunThroughTheLab:
             while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.05)
             assert marker.exists(), f"the build never started; the lab's exit: {proc.poll()}"
-            time.sleep(0.2)
             pids = json.loads(marker.read_text())
             meters = list((rig.tmp / "out").rglob("manifest.json"))
             pids["meter"] = json.loads(meters[0].read_text())["pid"]
             started = list(pids.values())
             assert all(alive(p) for p in started)
             proc.send_signal(signal.SIGTERM)
-            assert proc.wait(30) != 0
+            assert proc.wait(120) != 0
             assert [name for name, p in pids.items() if alive(p)] == []
         finally:
             for p in started:

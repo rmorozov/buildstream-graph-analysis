@@ -46,4 +46,20 @@ call, and so does the one that compares the fixture's bytes, which holds for a r
 **Mutations**: the direct call in the cache test is red in its `silent_mark` case; `executed` that does not try again was green at first, and is red with
 `test_a_refused_execute_is_made_again_in_a_new_lab`.
 
-**Deviation**: none.
+**Beside load** (job 160558564794, run 6 of 10 with six burners): `test_a_stalled_run_names_what_outlived_it` read `stalled: outlived by []`. Its deadline
+was 1.5 s from the capture's start, and the build had not begun by then. The deadline now runs from the sleeper's start. A deadline of 0.2 s from the
+capture's start is red the same way.
+
+The file's other real-run tests, read for a fixed time that a loaded host can miss. Each delay was forced on both versions of the file, `-n4`:
+
+| test | forced | before | now |
+|---|---|---|---|
+| `..._answers_too_late_...` | the meter stopped 0.8 s before the mark, whose limit was 0.5 s | red | green: the short limit starts with the stop |
+| `..._signal_to_the_lab_mid_run_...` | the marker written in two halves, 1 s apart | red | green: written, then renamed |
+| `..._second_meter_on_the_dir_...` | one starved 10 ms period in a life of 0.2 s, 5% against 2% | red | green: that count is planted |
+| `..._by_its_host_pid` | the sampler looks 6 s after a capture that lives 5 s | red | green: it lives until it is killed |
+
+Left as they are: the affinity tool's 0.9 s against a sampler whose largest gap was 0.065 s on red runs (`UX-2289`), and the 500 ms start lag, which
+`judged` already holds under the harness's own bound (`UX-3382`).
+
+**Deviation**: the stalled test's deadline, and four more, beside the row's own claim: one file, one cause, a loaded host.

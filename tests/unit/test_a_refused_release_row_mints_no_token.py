@@ -77,7 +77,7 @@ def test_a_refused_release_row_leaves_the_refund_to_the_audit(tmp_path, shell, a
     assert [row["event"] for row in read_jobserver_ledger(str(ledger))] == ["acquire"], "only the release was refused"
     owner.stop()
     assert _io._readable_tokens(vault) == CEILING - 1, "returned once: by the audit, never by both"
-    assert proc.returncode != 0, "a wrapper that kept its tokens does not report success"
+    assert proc.returncode == 0, "UX-3666: a tool that succeeded does not fail for a token the audit refunds"
     assert "release" in proc.stderr
     if auditor is _controller:
         final = _final(ledger)

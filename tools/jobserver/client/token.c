@@ -698,10 +698,10 @@ static int usage(void)
     return 2;
 }
 
-/* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read; `kept` are owed to the audit. */
+/* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read. */
 struct relay {
     int vault, own, audited, adaptive, quiet;
-    long width, held, kept, cap, floor;
+    long width, held, cap, floor;
     int64_t want_since; /* the first step that found demand unmet, or 0 */
     int64_t offer_at, offer_gap; /* UX-2672: no offer before the first; the pause the last one earned */
     int64_t rests_since, heeds_since, deaf_until; /* UX-2760: relay_yields' clocks */
@@ -810,10 +810,8 @@ static void relay_give(struct relay *r)
     char c = r->bytes[--r->held];
     if (ledger_row("release", 1) != 0 && r->audited) {
         say("bga: %s: the release row was refused; 1 token left to the leak audit\n", g_tool);
-        r->kept++;
     } else if (give_back(r->vault, &c, 1) != 0) {
         say("bga: %s: 1 token could not be written back\n", g_tool);
-        r->kept++;
     }
 }
 
@@ -917,10 +915,8 @@ static void relay_offer(struct relay *r)
     r->want_since = 0; /* a token came back into the pipe, as relay_step would have seen */
     r->offered = OFFER_TICKS;
     r->rests_since = 0; /* what rests next is this offer */
-    if (give_back(r->vault, &c, 1) != 0) {
+    if (give_back(r->vault, &c, 1) != 0)
         say("bga: %s: 1 token could not be written back\n", g_tool);
-        r->kept++;
-    }
 }
 
 /* One tick, cut short by `other`: 1 when it is readable. make's returned tokens never pass the vault, so with that
@@ -1092,7 +1088,6 @@ static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
     r->held = 0;
     if (ledger_row("release", held) != 0 && r->audited) {
         say("bga: %s: the release row was refused; %ld tokens left to the leak audit\n", g_tool, held);
-        r->kept += held;
     } else if (quiet_write(hand[1], "g", 1) != 1) {
         say("bga: %s: the holder is gone; %ld tokens lost until the sandbox exits\n", g_tool, held);
     }
@@ -1428,7 +1423,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     if (sig)
         reraise(sig);
     int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
-    return r.kept && code == 0 ? 1 : code;
+    return code; /* UX-3666: a token owed to the audit is said and booked, never make's failure */
 }
 
 /* UX-1853: `n` more `+` on ctl, each a seed byte make wrote. The width always grows (the refill is make's count);
@@ -1591,7 +1586,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     sig = sig ? sig : pending(catch);
     if (sig)
         reraise(sig);
-    return r.kept ? 1 : 0;
+    return 0;
 }
 
 /* `as NAME [--hold] --`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real
@@ -2781,7 +2776,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     sig = sig ? sig : pending(catch);
     if (sig)
         reraise(sig);
-    return failed || r.kept ? 1 : 0;
+    return failed;
 }
 
 /* UX-3182: recc's own setting `name` (with no RECC_), 1 when on: the environment over `recc.conf`, whose last file
@@ -3061,14 +3056,12 @@ static int dispatch(int argc, char **argv)
         }
     }
 
-    /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
-    int kept = 0;
+    /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them,
+     * and no token's fate is the tool's exit (UX-3666). */
     if (acquired == 1 && ledger_row("release", held) != 0 && held > 0 && audited && strcmp(audited, "1") == 0) {
         say("bga: %s: the release row was refused; %ld token(s) left to the leak audit\n", g_tool, held);
-        kept = 1;
     } else if (held > 0 && give_back(vault, buf, held) != 0) {
         say("bga: %s: %ld token(s) could not be written back\n", g_tool, held);
-        kept = 1;
     }
     sig = sig ? sig : pending(&catch);
     if (sig)
@@ -3077,7 +3070,7 @@ static int dispatch(int argc, char **argv)
                : WIFEXITED(status)      ? WEXITSTATUS(status)
                : WIFSIGNALED(status)    ? 128 + WTERMSIG(status)
                                         : 1;
-    return kept && code == 0 ? 1 : code;
+    return code;
 }
 
 int main(int argc, char **argv)

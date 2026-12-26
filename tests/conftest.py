@@ -40,11 +40,12 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 import token_fault
 from _pytest.junitxml import xml_key
-from tiers import LARGE, MEDIUM
+from tiers import LARGE, MEDIUM, PAGE, PLACED_FLOOR_S, WIDE
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import dev_shard
@@ -194,6 +195,55 @@ class _StampSkips:
     @pytest.hookimpl(tryfirst=True)  # before the junit plugin writes its file
     def pytest_sessionfinish(self):
         self.xml.add_global_property(dev_shard.SKIPS, json.dumps(skip_census()))
+
+
+#: `UX-3820`: the (junit property, value) pairs of the test now running, for the tier gate.
+_WIDE: list = []
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef, request):
+    """A wider fixture's own seconds, a shared page's and an inner one's left out: xdist sets it up once a worker."""
+    if fixturedef.scope == "function":
+        return (yield)
+    _drain_pages()
+    began, inner = time.perf_counter(), len(_WIDE)
+    try:
+        return (yield)
+    finally:
+        _drain_pages()
+        spent = time.perf_counter() - began - sum(float(value.split()[0]) for _, value in _WIDE[inner:])
+        if spent >= PLACED_FLOOR_S:
+            whose = f"{request.node.nodeid}::{fixturedef.argname}[{_params(fixturedef, request)}]"
+            kind = PAGE if fixturedef.scope == "session" else WIDE
+            _WIDE.append((kind, f"{spent:.3f} {whose}"))
+
+
+def _params(fixturedef, request):
+    """The parameters a fixture is set up for, its own and those of the fixtures it asks for: `0` with none."""
+    names, asked = [], [fixturedef.argname]
+    while asked:
+        names.append(asked.pop())
+        for wider in request._arg2fixturedefs.get(names[-1], ())[-1:]:
+            asked += [name for name in wider.argnames if name not in names]
+    indices = getattr(getattr(request._pyfuncitem, "callspec", None), "indices", {})
+    return ",".join(str(indices[name]) for name in sorted(names) if name in indices) or "0"
+
+
+def _drain_pages():
+    for name in ("tests.pages", "pages"):  # a test imports it by either name, and each is a module of its own
+        pages = sys.modules.get(name)
+        if pages and getattr(pages, "BUILT", None):
+            _WIDE.append((PAGE, f"{sum(pages.BUILT):.3f}"))
+            pages.BUILT.clear()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown(item):
+    """What this test paid for others, on its last report: the junit plugin writes it as its case's properties."""
+    _drain_pages()
+    item.user_properties.extend(_WIDE)
+    _WIDE.clear()
 
 
 def pytest_collection_modifyitems(config, items):

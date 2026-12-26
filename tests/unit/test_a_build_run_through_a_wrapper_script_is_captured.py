@@ -1287,7 +1287,7 @@ def test_a_sigterm_just_before_the_lapse_is_noted_is_the_outer_captures_too(grac
         return False
 
     quiet = lambda *_args: None
-    stop = types.SimpleNamespace(owner=owner, unanswerable=quiet, say=quiet, signal=quiet, ended=ended)
+    stop = types.SimpleNamespace(owner=owner, unanswerable=quiet, say=quiet, signal=quiet, ended=ended, hung=False)
     assert "sending SIGTERM" in bst_run_wrapped._Stop.by_itself(stop, grace, b"")
     assert (owner.presses > owner.delivered) is pressed
 

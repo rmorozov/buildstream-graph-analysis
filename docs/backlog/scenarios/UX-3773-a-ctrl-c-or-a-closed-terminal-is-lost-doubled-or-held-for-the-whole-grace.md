@@ -30,20 +30,20 @@ track: judgement: one cause, so one design first; a case that turns out to have 
 
 `Route:` three looks during a stop, each on positive evidence, none on a guess.
 (a) *Lost at a step's start* (`UX-2804`): dash alone loses a SIGINT, in a child between its fork and its exec. Just before the group's SIGINT the stop lists the processes of the script's own group that run dash, were
-forked and have run no program since (`PF_FORKNOEXEC` in their flags), and have no child; those forked before that scan ended or while the signal was sent, if that took under 0.2 ms, are found just after it. One of
+forked and have run no program since (`PF_FORKNOEXEC` in their flags), and have no child; those forked before that scan ended or while the signal was sent, if that took under 0.1 ms, are found just after it. One of
 these that runs another program within 0.1 s did not hear: SIGINT once more, to it alone; a `bst build` among them gets SIGTERM, since it has begun nothing.
 (b) *The terminal is gone* (`UX-3520`): `bst` raises EIO at its own question, leaves its loop and waits for its jobs to end by themselves. It asks only where its stdout and stderr are both terminals and it was not told
 `--no-interactive`. Where a signal that is no Ctrl-C came, both are on one that says EIO, and it still runs 1 s after its SIGINT, it gets one SIGTERM.
 (c) *`bst` hangs* (`UX-2430`): after its SIGINT, a `bst` that is stuck is said to be, and the SIGTERM comes then. Stuck is `QUIET_S` = 20 s of looks, one a second, at its whole tree: the same processes each time, none in
-state R, D or T, not a byte read or written (`/proc/PID/io`), under 5 ticks of CPU in all. A look that finds any of it begins the 20 s again; a clock that ran while nothing looked counts for one look. Only the
-capture that started the build judges it, not a shim, a nested one or a `bst shell`, and not where `bst` can ask: both streams terminals, and only Ctrl-C came.
+state R, D or T, not a byte read or written (`/proc/PID/io`), under 5 ticks of CPU in all. A look that finds any of it begins the 20 s again; a clock that ran while nothing looked counts for one look. The process
+that started the `bst build` judges it: a shim its own, a capture inside this one its own, and this one what a script runs by its path; never where `bst` can ask: both streams terminals, and only Ctrl-C came.
 `Rejected:` the group stopped, listed, signalled, continued: a shell with job control reports the stop to its script. The SIGINT to every member again: it cuts a cleanup. A shorter grace: a big build needs it.
-`Files:` `tools/bst_run_wrapped.py`, `tools/process_tree.py`
+`Files:` `tools/stop_looks.py`, `tools/bst_run_wrapped.py`
 `Guard:` `tests/unit/test_a_ctrl_c_that_was_lost_is_told_again.py`
 `Mutation:` no second look; every member told again; one with a child told; no list before the signal; no EIO look; the SIGTERM at once; a hang judged with a job at work, by output alone, or where `bst` can ask
 `Class:` product
 `Invariant:` one Ctrl-C reaches each process that ran when it came, once; and only a build that shows no sign of work for 20 s loses the rest of its grace
-`Proof:` 40 s of dash steps begun at random moments, 666 stops: 4 lost the signal and all 4 were told, 0 of 997 cleanups were; 2 of 8 real `bst` hung in the fetch queue with 0 ticks in 6 s over the whole tree
+`Proof:` 40 s of dash steps begun at random moments, 1,442 stops: 25 lost the signal and were told, 1 was missed, and no cleanup in 521 stops of four shapes was told; 2 of 8 real `bst` hung in the fetch queue with 0 ticks in 6 s over the whole tree
 
 ## Attacks
 
@@ -53,10 +53,10 @@ The breaker's pass on the design, 2026-12-26, before any of it was built.
   and only what it runs within 0.1 s is told.
 - **High, measured.** A SIGTERM went to a `bst` that was stopping well: with only stdin on the closed terminal it ends in 0.2 s, and lost its summary in 6 of 9. Now (b) wants stdout and stderr there, and waits 1 s.
 - **Medium.** What a `bst` writes cannot be seen where it runs by its path, and its own stop waits 15 s twice with no CPU. Now `/proc/PID/io` is read.
-- **Medium.** A nested capture and the shim judge the same `bst`, and the outer SIGTERM cut the inner one's wait. Now only the capture that started it does.
+- **Medium.** A nested capture and the shim judge the same `bst`, and the outer SIGTERM cut the inner one's wait. Now only the process that started it does.
 - **Medium.** The list went by session and the signal by group, so a step in a group of its own was told by its script and by us. Now both go by the group.
 - **Medium.** A starved tree, children that take their ticks with them, and a paused container read as quiet. Now R, a changed set or a gap in the looks begins the wait again.
-- **Low, dropped.** A `trap`'s cleanup forked inside the 0.2 ms of the send: no such one in 997, and it would hear one signal early.
+- **Low, dropped.** A `trap`'s cleanup forked inside the 0.1 ms of the send: no such one in 997, and it would hear one signal early.
 
 ## Required Fix
 

@@ -1,0 +1,143 @@
+"""UX-3773: what a stop looks at, each on positive evidence: a step that lost the SIGINT, a terminal that is gone, and a
+`bst` that does nothing."""
+
+import contextlib
+import os
+import stat
+import time
+from collections.abc import Iterator
+from typing import NamedTuple, Optional
+
+from . import process_tree, stdio_sink
+
+EXEC_S = 0.1  # a step that lost the signal runs its program well within it: 1 ms on an idle host
+SEND_S = 0.0001  # a signal that took longer may have ended a step, whose script has begun its cleanup
+QUIET_S = 20  # looks a second apart; `bst` itself waits 15 s for a sandbox, then for its daemon, and one of them ends
+QUIET_TICKS = 5
+_FORKED = 0x40  # PF_FORKNOEXEC
+
+
+class _Stat(NamedTuple):
+    state: str
+    ppid: int
+    group: int
+    flags: int
+    ticks: int
+    start: int
+
+
+def _stat(pid: int) -> Optional[_Stat]:
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            word = handle.read().rpartition(b")")[2].split()
+    except OSError:
+        return None
+    state = word[0].decode()
+    return (
+        None
+        if state in "ZX"
+        else _Stat(state, int(word[1]), int(word[2]), int(word[6]), sum(map(int, word[11:15])), int(word[19]))
+    )
+
+
+class Starting:
+    """`UX-2804`: the steps of a dash script between their fork and their program at the instant of the SIGINT: dash's own
+    handler takes it there, and the program never hears. Made just before the signal, which `sent` sends."""
+
+    def __init__(self, group: int):
+        self.group, self.pids = group, os.open("/proc/loadavg", os.O_RDONLY | os.O_CLOEXEC)
+        last = self._last_pid()
+        rows = {int(name): _stat(int(name)) for name in os.listdir("/proc") if name.isdigit()}
+        self.members, parents = set(), {row.ppid for row in rows.values() if row}
+        self._add(pid for pid in rows if pid not in parents)
+        self.last = self._last_pid()
+        self._add(range(last + 1, self.last + 1))
+
+    def _add(self, pids) -> None:
+        for pid in pids:
+            row = _stat(pid)
+            if row and row.group == self.group and row.flags & _FORKED:
+                with contextlib.suppress(OSError):
+                    if os.path.basename(os.readlink(f"/proc/{pid}/exe")) == "dash":
+                        self.members.add((pid, row.start))
+
+    def _last_pid(self) -> int:
+        return int(os.pread(self.pids, 99, 0).split()[-1])
+
+    def sent(self, sig: int) -> None:
+        """The signal to the group. What was forked by the time it was out is looked at too: a cleanup begins later."""
+        before, began = self._last_pid(), time.perf_counter()
+        with contextlib.suppress(OSError):
+            os.killpg(self.group, sig)
+        after = self._last_pid()
+        took = time.perf_counter() - began
+        os.close(self.pids)
+        self._add(range(self.last + 1, (after if took < SEND_S else before) + 1))
+
+    def lost(self) -> Iterator[tuple]:
+        """Each that runs a program now, as it is seen to. One that heard is dead, or is its shell's still."""
+        until = time.monotonic() + EXEC_S
+        while self.members and time.monotonic() < until:
+            for member in tuple(self.members):
+                row = _stat(member[0])
+                if row is None or row.start != member[1] or not row.flags & _FORKED:
+                    self.members.discard(member)
+                    if row and row.start == member[1] and row.group == self.group:
+                        yield member
+            time.sleep(0.001)
+
+
+def _outputs(pid: int) -> list:
+    """The device of `pid`'s stdout and of its stderr; None for one that is no device."""
+    found = []
+    for fd in (1, 2):
+        with contextlib.suppress(OSError):
+            info = os.stat(f"/proc/{pid}/fd/{fd}")
+            found.append(info.st_rdev if stat.S_ISCHR(info.st_mode) else None)
+    return found
+
+
+def lost_its_terminal(pid: int) -> bool:
+    """`UX-3520`: whether both outputs of `pid` are on a terminal of ours that is gone."""
+    gone = {os.fstat(fd).st_rdev for fd in range(3) if stdio_sink.is_terminal(fd) and not os.isatty(fd)}
+    return bool(gone) and len(found := _outputs(pid)) == 2 and gone.issuperset(found)
+
+
+def may_ask(pid: int) -> bool:
+    """Whether `pid` is a `bst` that answers SIGINT with a question: it does with both outputs on terminals."""
+    found = _outputs(pid)
+    on = len(found) == 2 and all(rdev and os.major(rdev) in (4, 5, *range(136, 144)) for rdev in found)
+    return on and b"--no-interactive" not in process_tree.words(pid)
+
+
+class Quiet:
+    """`UX-2430`: whether some processes did nothing at all for `QUIET_S` looks: the same ones each time, none of them
+    running, in a disk wait or stopped, not a byte read or written, and under `QUIET_TICKS` of CPU between them."""
+
+    def __init__(self):
+        self.looks, self.at, self.base = 0, float("-inf"), {}
+
+    def due(self) -> bool:
+        return time.monotonic() - self.at >= 1
+
+    def look(self, members: set) -> bool:
+        self.at, now = time.monotonic(), {member: self._work(member) for member in members}
+        same = bool(now) and None not in now.values() and now.keys() == self.base.keys()
+        same = same and all(self.base[one] is not None and now[one][0] == self.base[one][0] for one in now)
+        if same and sum(now[one][1] - self.base[one][1] for one in now) < QUIET_TICKS:
+            self.looks += 1
+        else:
+            self.looks, self.base = 0, now
+        return self.looks >= QUIET_S
+
+    @staticmethod
+    def _work(member: tuple) -> Optional[tuple]:
+        """What `member` read and wrote, and its ticks; None for one at work or not to be read."""
+        row = _stat(member[0])
+        if row is None or row.start != member[1] or row.state in "RDTt":
+            return None
+        try:
+            with open(f"/proc/{member[0]}/io", "rb") as handle:
+                return handle.read(), row.ticks
+        except OSError:
+            return None

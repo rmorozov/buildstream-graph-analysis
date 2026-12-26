@@ -1,6 +1,7 @@
 /* UX-1854: bga-jsgate.so, an LD_PRELOAD that feeds the pool a make mints from the pool it inherited.
  *
- * Identity: it acts only in `make`/`gmake` whose MAKEFLAGS names an auth (the last one before `--`) and whose
+ * Identity: it acts only in `make`/`gmake` whose MAKEFLAGS names an auth (the last one before `--`), or, when that is
+ * hidden or dead, whose BGA_POOL does (UX-1844: a name that is no pool any more leaves make one job), and whose
  * environment names BGA_TOKEN and no BST_TRACE_JOBSERVER_SUBPOOL=off (its own pool beside ours). That auth is
  * reopened at construction, before main (4.3 closes the inherited fds when it resets), as its own description,
  * O_CLOEXEC, at fd 900 or above.
@@ -23,6 +24,7 @@
  * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds pass trust.h's pair_trusted sets FD_CLOEXEC
  * on each above 2 when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for `+` children) or its argv
  * surely sets a width.
+ * Cut (UX-3783): a make whose argv surely sets a width loses the auth from its flags before main, or it reads it twice.
  * Trust (UX-2059): an inherited `R,W` is a pool only by pair_trusted (R reads, W writes, R == W only O_RDWR), here,
  * in reopen() and in token_check alike. Lift (UX-2063): a FIFO a GNU make's pipe, open or dup puts on a fd 0-2 closed
  * at start moves above 2; 4.2-4.3 with fds 1+2 closed get fd 2 read-only on /dev/null, closed to
@@ -685,11 +687,7 @@ static int assigns(void)
  * is left with no jobserver and no limit: the word goes wherever make finds it. */
 static void hide(void)
 {
-    char *flags = getenv("MAKEFLAGS"), *gnu = getenv("GNUMAKEFLAGS");
-    if (flags)
-        cut_auth(flags, 0);
-    if (gnu)
-        cut_auth(gnu, 0);
+    cut_auth(getenv("MAKEFLAGS"), 0);
     for (char **a = args(); a && *a; a++)
         if (sets_flags(*a, 0))
             cut_auth(*a, 1);

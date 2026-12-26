@@ -1567,10 +1567,11 @@ bga_pin_join() {
     fi
     case $bga_mw in '' | 1) return 1 ;; esac
     case $MAKEFLAGS in *--jobserver-auth=* | *--jobserver-fds=*) return 1 ;; esac
-    if bga_pool=fifo:${BGA_POOL#*:*:} && bga_pool_is "$bga_pool" "${BGA_POOL%":${bga_pool#fifo:}"}"; then
-        auth=$bga_pool
-    elif [ -z "${BGA_POOL:-}" ] && bga_trusted "$BGA_PIN_AUTH"; then
+    if [ -z "${BGA_POOL:-}" ]; then
+        bga_trusted "$BGA_PIN_AUTH" || return 1
         auth=$BGA_PIN_AUTH
+    elif bga_pool=fifo:${BGA_POOL#*:*:} && bga_pool_is "$bga_pool" "${BGA_POOL%":${bga_pool#fifo:}"}"; then
+        auth=$bga_pool
     else
         return 1
     fi

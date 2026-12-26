@@ -533,18 +533,24 @@ REMADE = "first: all\ninclude inc.mk\ninc.mk: ; @echo 'X := 1' > $@\n" + EIGHT
 PAID = {
     "remade.bst": ("Makefile", "{make} -j8", REMADE),
     "borrows.bst": ("Makefile", "{make} -j2", EIGHT),
+    "makefile2.bst": ("Makefile", "{make}", "MAKEFLAGS += -j2\n" + EIGHT),
+    "makefile8.bst": ("Makefile", "{make}", "MAKEFLAGS += -j8\n" + EIGHT),
     "below.bst": ("Makefile", "$BGA_TOKEN relay 3 -- sh -c 'env -u MAKEFLAGS {make} -j8'", EIGHT),
 }
 
 
-@pytest.mark.parametrize("version", ["4.4.1", "4.3"])
-def test_a_make_whose_every_job_was_paid_for_is_named_nothing(tmp_path, version):
-    make = jobserver_peak.pinned_make(jobserver_peak.MAKE_43) if version == "4.3" else jobserver_peak.client("make")
-    style, neutral = ("fd", True) if version == "4.3" else ("fifo", False)
+@pytest.mark.parametrize("version", ["4.4.1", "4.3", "4.2.1"])
+def test_a_make_whose_every_job_was_paid_for_is_named_nothing(tmp_path, monkeypatch, version):
+    makes = {"4.3": lambda: jobserver_peak.pinned_make(jobserver_peak.MAKE_43), "4.2.1": lambda: _make42(monkeypatch)}
+    make = makes.get(version, lambda: jobserver_peak.client("make"))()
+    style, neutral = ("fifo", False) if version == "4.4.1" else ("fd", version == "4.3")
     log, ledger, attached = _gated_capture(tmp_path, make, style, neutral, PAID)
     assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}
-    assert {row["element"] for row in attached} == set(PAID)
-    assert set(_unheld(log, ledger)) == {"borrows.bst"}, "read as the width, the loan is an escape"
+    minted = {name for name in PAID if version != "4.2.1" or not name.startswith("makefile")}  # its stays in the pool
+    assert {row["element"] for row in attached} == minted
+    assert set(_unheld(log, ledger)) == minted & {"borrows.bst", "makefile2.bst"}, (
+        "read as the width, the loan is an escape"
+    )
 
 
 def _unheld(log, ledger):

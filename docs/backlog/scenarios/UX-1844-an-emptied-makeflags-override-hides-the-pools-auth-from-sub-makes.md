@@ -51,7 +51,7 @@ Route:     The pool gets a name that no make rewrites. The shim sets `BGA_POOL=<
               mints is then fed, whatever hid the auth: an override, a strip, a -j1 pin, a closed fd. A name that no longer opens, or opens another
               file, fails closed: the seed is swallowed, the make runs on its own slot, and one line says so.
            2. jsgate.c: a make whose argv surely sets a width resets the inherited jobserver, and can read the auth again after it and run with no
-              limit. So such a make has the auth words cut, before main: from MAKEFLAGS and GNUMAKEFLAGS, and from an argv word that assigns
+              limit. So such a make has the auth words cut, before main: from MAKEFLAGS, and from an argv word that assigns
               either, by blanks, so no length moves. argv is read to its end, and found below `environ`, as musl gives a constructor none.
               The injected pool's word goes every time (its line on the reset is not printed today either, UX-2758). Another make's goes where
               argv or MAKEFLAGS holds an assignment to make's flags or to a name with a `$`: only a command-line value is read again; its line
@@ -145,7 +145,7 @@ Peak of a pool of 4 with ten jobs. 1 to 5, 8 to 11, 15, 16, 23, 24, 26 and 27 ar
 22  two hidden siblings under -j2; three deep under `ceiling`                  4, 3                holds
 23  a per-element proxy, fd style: the path and the inode from two pools       not run             the shim compares
 24  a capture in a capture; an element with no pool                            not run             the shim unsets
-25  musl: argv and MAKEFLAGS cut before main                                   not run             2: argv by `environ`
+25  musl: argv and MAKEFLAGS cut before main                                   not run then        2: argv by `environ`, a guard
 26  make CFLAGS=-O2 over $(MAKE) -j8 MAKEFLAGS="$(MAKEFLAGS)" (UX-2042's breaker)  10 (4.3, 4.4.1)  2: argv words cut
 27  1, 2, 3 and 26 below a `make -j2`, whose pool is another make's            10, no capture 10   2: where it is assigned
 ```
@@ -201,6 +201,11 @@ With no gate a stripped `-j8` through the wrapper reads 4 (main 8), as it joins 
 | a refused `/proc/self/fd` auth joined (`UX-1932`) | 3 |
 | the path not compared; an outer name left, no path or no pool | the shim's tests, 1 each |
 | a blank ends a name; a blank before the operator kept | 12; 12 |
+| the `GNU` prefix unread | attack 1's `GNUMAKEFLAGS` spelling |
+| an inherited value read past its escaped blanks | attack 1, inherited |
+| the ungated join beside a `MAKEFLAGS=` word | that word's own test, 3 |
+| the pair left open to a recipe | the recipe's fds |
+| `BGA_POOL` read where it is unset | the join below a pin, 3 |
 | argv walked from the wrong count under musl | the musl cut, 1 |
 
 **A guard that did not discriminate:** its first form asked only for 4 jobs or fewer, so with `injected()` never asked every make failed closed at one job and it passed. It asks for two at least now.
@@ -208,6 +213,10 @@ With no gate a stripped `-j8` through the wrapper reads 4 (main 8), as it joins 
 **The breaker on the code** (71186d455): no new High. Fixed: a blank before the `=` hid the assignment (10 on main too); a preload that moves `environ` hid argv; a
 refused token was counted in `held`. Left: [`UX-3921`](UX-3921-a-make-that-lost-its-pool-and-ran-one-job-is-named-an-escape.md), a make that failed closed is named an escape;
 [`UX-3922`](UX-3922-what-still-takes-a-make-past-the-pool-with-the-gate-on.md), the pool's word through a variable of another name.
+
+**The verifier** (71186d455) held it on one break: `_common.sh` read `BGA_POOL` with no default under `set -u`, so a wrapped make below a `-j1` one stopped with 2 where the shim sets no name.
+The existing `test_a_make_read_as_j1_runs_one_job.py` was red on it (20), and the files run on the prototype had not included it. Fixed, with three clauses that no test could fail given one,
+and the cut of `GNUMAKEFLAGS` in the environment removed: no input was found where it mattered.
 
 **Deviation:** `at the ceiling the dropped -j named` holds under `ceiling`; under `adaptive`, the default, idle tokens are lent past it, as to every relay.
 **Not run:** a capture of a real BuildStream project; CI's own `bst` jobs run the gate.

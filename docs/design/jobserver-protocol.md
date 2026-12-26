@@ -190,10 +190,10 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 
 | Kind | Writer | File | Fields |
 |---|---|---|---|
-| `acquire` | wrapper client, relay, DTLTO distributor, patched scheduler | `token.c`, `bst_scheduler.py` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `start` (when read), `fifo` (the `dev:ino` of the FIFO its vault read, `UX-1721`), `element`, `want`, `got`, `wait_s` (below). Opens a holder. A relay's (`tool` `make-relay`) also carries `subpool` (its pipe's `dev:ino`, an `attach` relay's the pool it was given) `width` (N; an `attach` relay's at the row, seed + 1) and `held` (the most tokens it has held at once, `UX-3920`), `tokens` 1: its rows under one key add, its holder the sum still open; a DTLTO distributor's (`tool` `dtlto`) are one token each too, without a `subpool`; the patched scheduler's (`tool` `bst-scheduler`) are one token each, `inv`, `pidns` and `element` empty (the slot floats), no wait fields |
+| `acquire` | wrapper client, relay, DTLTO distributor, patched scheduler | `token.c`, `bst_scheduler.py` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `start` (when read), `fifo` (the `dev:ino` of the FIFO its vault read, `UX-1721`), `element`, `want`, `got`, `wait_s` (below). Opens a holder. A relay's (`tool` `make-relay`) also carries `subpool` (its pipe's `dev:ino`, an `attach` relay's the pool it was given), `width` (N; an `attach` relay's at the row, seed + 1) and `held` (the most tokens it has held at once, `UX-3920`), `tokens` 1: its rows under one key add, its holder the sum still open; a DTLTO distributor's (`tool` `dtlto`) are one token each too, without a `subpool`; the patched scheduler's (`tool` `bst-scheduler`) are one token each, `inv`, `pidns` and `element` empty (the slot floats), no wait fields |
 | `release` | wrapper client, patched scheduler | `token.c`, `bst_scheduler.py` | the `acquire` fields; `tokens` is what the helper holds at exit (the scheduler's: 1, closing its newest hold). Written before the bytes go back; closes the holder |
 | `unavailable` | wrapper client, relay, DTLTO distributor | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token; a relayed make's `-jN` is dropped instead, the auth kept, so it joins the pool uncapped (`UX-1560`) |
-| `attached` | `attach` relay | `token.c` | the `acquire` fields less `start` and `fifo`, `tokens` 0, `subpool` and the final `width`, and `make` (`pid:start:t[:r,w]`, `BGA_JSGATE_MAKE`); written only when a vault fed the pool. A wrapper relay below another writes one at its end, with `start` and no `make`, to `BGA_ATTACHED` (`UX-1844`). Moves no token; `pool_escapes` reads the pool as inside below that make image alone (`UX-1856`) |
+| `attached` | `attach` relay, a relay below another | `token.c` | the `acquire` fields less `start` and `fifo`, `tokens` 0, `subpool`, `held` and the final `width`, and `make` (`pid:start:t[:r,w]`, `BGA_JSGATE_MAKE`); written only when a vault fed the pool. A wrapper relay below another writes one at its end, with `start` and no `make`, to `BGA_ATTACHED` (`UX-1844`). Moves no token; `pool_escapes` reads the pool as inside below that make image alone (`UX-1856`) |
 | `grant` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
 | `memory_withheld` | `Broker` | `broker.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
 | `drain` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
@@ -300,11 +300,11 @@ an outer sandbox's value never survives, and says so on stderr.
 `BGA_POOL=<dev>:<ino>:<path>`, the path the FIFO's in the sandbox, only when that FIFO is the pool it injected, else it unsets it. A
 wrapper relay sets it to its own pipe, `/proc/<relay>/fd/<n>`, as its subtree's tokens are its own. jsgate opens it when no word
 of `MAKEFLAGS` names a live pool, and the `make` wrapper joins it for a make with no auth and an argv `-jN` (not under `off`, nor beside a
-`MAKEFLAGS=` word that may give a width). The inode decides, never the path: a name that opens nothing or another file fails closed,
-the minted seed swallowed, one job, one line on stderr.
+`MAKEFLAGS=` word that may give a width). The inode decides, never the path: a name that opens nothing or another file fails closed
+under the gate, the minted seed swallowed, one job, one line on stderr; a wrapped make with no gate then keeps its own width.
 
 `UX-3783`: make's argv `-jN` drops the inherited jobserver, then a command-line `MAKEFLAGS` makes 4.3 and 4.4 read the auth again and run
-with no limit. Where argv surely sets a width jsgate blanks the auth before main, in `MAKEFLAGS`, `GNUMAKEFLAGS` and any argv word that
+with no limit. Where argv surely sets a width jsgate blanks the auth before main, in `MAKEFLAGS` and any argv word that
 assigns either, no length moved: the injected pool's always, another make's where argv or `MAKEFLAGS` assigns make's flags or a
 name with a `$`. The pair's fds become close-on-exec. This runs under `off` too.
 

@@ -54,6 +54,8 @@ HIDDEN = {
     "a blank before =": (FLAT + '-j3 "MAKEFLAGS = $MAKEFLAGS"', "", 4),
     "a blank before =, below": ("make", SUB.format("-j3 'GNUMAKEFLAGS := $(MAKEFLAGS)'"), 4),
     "a blank before +=, below -j2": ("make -j2", SUB.format("-j8 'MAKEFLAGS += -k'"), 4),
+    "attack 1 inherited": ('make MAKEFLAGS="-k $MAKEFLAGS"', SUB.format("-j3"), 4),
+    "attack 1 GNU": (FLAT + '-j3 GNUMAKEFLAGS="$MAKEFLAGS -k"', "", 4),
     "attack 11": ("BST_TRACE_JOBSERVER_SUBPOOL=off " + FLAT + "-j3 MAKEFLAGS+=-k", "", 3),
     "attack 15": (FLAT + "-j3 MAKEFLAGS+=-k X=$(printf %0100000d 0) Y=$(printf %0100000d 0)", "", 4),
     "attack 26": ("make CFLAGS=-O2", SUB.format('-j8 MAKEFLAGS="$(MAKEFLAGS)"'), 4),
@@ -110,6 +112,28 @@ def test_a_wrapped_make_with_no_gate_joins_the_named_pool(cell, tools_built, app
     assert made.home() == len(cells.SEED)
 
 
+def test_a_word_that_may_give_a_width_joins_nothing_with_no_gate(cell, tools_built):  # noqa: F811
+    """Joined, a make that keeps its own argv would read the auth a second time and run with no limit."""
+    step = f"env -u MAKEFLAGS {FLAT}-j3 'MAKEFLAGS+=-k$(E)'"
+    peak, jobs, code, said = _named(cell(tools_built, "pair"), step, gated=False, wrapped=True)
+    assert (1 < peak <= 3, jobs, code) == (True, 10, 0), (peak, said)
+
+
+@pytest.mark.parametrize("name", [True, False], ids=["named", "no name"])
+def test_a_make_below_a_pin_joins_the_pool(cell, tools_built, name):  # noqa: F811
+    """The shim sets no BGA_POOL where the bind's FIFO is another pool: the pin's word is then the pool."""
+    step = ("" if name else "unset BGA_POOL; ") + "make -j1"
+    peak, jobs, code, said = _named(cell(tools_built, "pair"), step, SUB.format("-j8"), gated=False, wrapped=True)
+    assert (1 < peak <= 4, jobs, code) == (True, 10, 0), (peak, said)
+
+
+def test_a_recipe_of_a_make_cut_from_the_pool_holds_none_of_its_fds(cell, tools_built):  # noqa: F811
+    made = cell(tools_built, "pair")
+    _named(made, "make -j3", "all: ; @readlink /proc/self/fd/* > fds 2>/dev/null || :\n")
+    held = (made.work / "fds").read_text().splitlines()
+    assert held and str(made.work / "vault") not in held, held
+
+
 @pytest.mark.parametrize("gated", [False, True])
 def test_a_make_left_beside_the_pool_joins_nothing(cell, tools_built, gated):  # noqa: F811
     """`off`, attack 10: joined, it would read the auth a second time and run with no limit."""
@@ -135,7 +159,7 @@ def test_a_name_that_is_no_longer_the_pool_leaves_one_job(cell, tools_built, cas
 
 
 def test_a_variable_of_the_users_own_keeps_the_pools_word(cell, tools_built):  # noqa: F811
-    """Only what make itself reads is cut: a recipe that hands the flags on by another name still joins."""
+    """Only what make itself reads is cut: a recipe is handed the flags it was given by another name."""
     made = cell(tools_built, "pair")
     _named(made, 'make -j3 MINE="$MAKEFLAGS"', "all: ; @echo '$(MINE)' > mine\n")
     assert "--jobserver-auth=" in (made.work / "mine").read_text()

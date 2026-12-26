@@ -34,7 +34,7 @@ None is a row and none is planned. When a line's condition comes true, file the 
 
 | idea | why not now | look again when |
 |---|---|---|
-| Type checks and lint for the page's JavaScript; stricter Python types and rules; an accessibility scanner; a coverage floor for each package; a shared CI setup step | each adds upkeep, and no escaped defect was found that one would have caught | such a defect escapes |
+| Type checks for the page's JavaScript, which `eslint` already lints; stricter Python types and rules; an accessibility scanner; a coverage floor for each package; a shared CI setup step | each adds upkeep, and no escaped defect was found that one would have caught | such a defect escapes |
 | Check the dev pins against the Python floor; derive the styleguide's guard table; count a filing once in the retro; quote a refusal at its source | bookkeeping about bookkeeping | one of them reddens main |
 | The "hundred short spinners" test failing once (2026-12-24), and a browser harness reading `result` of nothing once (2026-12-08) | one sighting each, not reproduced | a second sighting |
 | A project path with a byte that is not UTF-8 | a simple capture in such a directory finished, with a stand-in for `bst` | a real build fails there |

@@ -5077,6 +5077,8 @@ def _is_a_stub(line: str, *heads: str) -> bool:
 
 
 _HEADS = ("START ", "END ", "OPENS ")
+#: where a second ` pid=` may start: past `OPENS pid=`'s own, the longest head's
+_PAST_HEAD = 6
 _STUB_RE = re.compile("(?:START|END|OPENS) |(?:S(?:T(?:A(?:RT?)?)?)?|E(?:ND?)?|O(?:P(?:E(?:NS?)?)?)?)$")
 
 
@@ -5090,7 +5092,7 @@ def _last_record(line: str) -> tuple[str, int]:
 
     A path's or an OPENS header's cut is `OpensReader`'s to count."""
     cut = 0
-    if line.startswith(_HEADS) and line.find(" pid=", 6) < 0:
+    if line.find(" pid=", _PAST_HEAD) < 0 and line.startswith(_HEADS):  # both loops ask it before the call (UX-3780)
         return line, cut
     while (at := _spliced_at(line)) >= 0:
         cut += line[:1] != "/" and not _is_a_stub(line[:at], "OPENS ")
@@ -5100,16 +5102,21 @@ def _last_record(line: str) -> tuple[str, int]:
 
 #: UX-1682: a second past this is no 64-bit nanosecond count, and `round(x * 1e9)` of inf or nan raises.
 _SECONDS_MAX = 2**63 / 1e9
+_SECONDS_HALF = _SECONDS_MAX / 2
 #: UX-1682: an integer field past this leaves 64 bits once scaled to bytes.
 _INT_MAX = 2**63 // _IO_BLOCK_BYTES
 
 
 def _in_range(record: dict, rusage: dict) -> bool:
     """UX-1682: whether every number of one line can be summed; `nan` fails every comparison."""
-    seconds = [record["ts"], *(rusage[key] for key in _RUSAGE_KEYS if key in rusage)]
-    whole = [record["pid"], record["ppid"], record.get("start", 0)]
-    whole += [rusage[key] for key in _RUSAGE_INT_KEYS if key in rusage]
-    return all(abs(value) < _SECONDS_MAX / 2 for value in seconds) and all(abs(value) < _INT_MAX for value in whole)
+    if not (abs(record["ts"]) < _SECONDS_HALF and abs(record["pid"]) < _INT_MAX and abs(record["ppid"]) < _INT_MAX):
+        return False
+    if not abs(record.get("start", 0)) < _INT_MAX:
+        return False
+    fits = True
+    for key, value in rusage.items():  # UX-3780: a plain loop; this runs per event
+        fits &= abs(value) < (_INT_MAX if key in _RUSAGE_INT_KEYS else _SECONDS_HALF)
+    return fits
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None):
@@ -5135,8 +5142,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
             tick.step(index)
         if line[:1] == "/" and " pid=" not in line:
             continue  # an opened path: most of a large log's lines
-        line, cut = _last_record(line)
-        unreadable += cut
+        if line.find(" pid=", _PAST_HEAD) >= 0 or not line.startswith(_HEADS):
+            line, cut = _last_record(line)
+            unreadable += cut
         stripped = line.rstrip("\r\n")
         if len(stripped) != len(line):
             ended = True
@@ -5396,8 +5404,14 @@ PARALLEL_PARSE_MIN_BYTES = 64 * 1024 * 1024
 PARALLEL_PARSE_MAX_WORKERS = 8
 
 
+#: UX-3780: the hook's own head, which every shard routes by; any other line takes `_sandbox_of`'s general read.
+_ROUTED_HEAD = re.compile(r"(?:START|END) pid=[^ ]* ppid=[^ ]* ts=[^ ]* element=[^ ]* inv=([^ ]*) ").match
+
+
 def _sandbox_of(line: str) -> Optional[str]:
     """The `inv=` sandbox `_parse_event_head` reads off a START/END line: the token after `ts=` or `element=`."""
+    if head := _ROUTED_HEAD(line):
+        return None if head[1] == "none" else head[1]
     cut = line.find(" cmd=")
     at = line.find(" inv=", 0, cut if cut >= 0 else len(line))
     if at < 0:
@@ -5466,8 +5480,9 @@ def shard_records(
         for index, line in enumerate(handle):
             if line[:1] == "/" and " pid=" not in line:
                 continue  # an opened path: most of a large log's lines
-            line, cut = _last_record(line)
-            counts["unreadable"] += cut if shard == 0 else 0  # every shard reads this line
+            if line.find(" pid=", _PAST_HEAD) >= 0 or not line.startswith(_HEADS):
+                line, cut = _last_record(line)
+                counts["unreadable"] += cut if shard == 0 else 0  # every shard reads this line
             if line[-1:] != "\n":
                 counts["unreadable"] += shard == 0 and _is_a_stub(line, "START ", "END ")
                 continue  # UX-1564: a record without its newline was cut short
@@ -14130,7 +14145,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
                 read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
-                report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
+                with progress.part("pool escapes") if read_ledger else contextlib.nullcontext():
+                    report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 if not _report_kept(args.output, report, model):
                     last_short_build_exit, short_book = returncode, True
                 # UX-296: and the two capacity scalars the store's aggregate

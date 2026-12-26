@@ -213,7 +213,7 @@ With no gate a stripped `-j8` through the wrapper reads 4 (main 8), as it joins 
 **A guard that did not discriminate:** its first form asked only for 4 jobs or fewer, so with `injected()` never asked every make failed closed at one job and it passed. It asks for two at least now.
 
 **The breaker on the code** (71186d455): no new High. Fixed: a blank before the `=` hid the assignment (10 on main too); a preload that moves `environ` hid argv; a
-refused token was counted in `held`. Left: [`UX-3921`](UX-3921-a-make-that-lost-its-pool-and-ran-one-job-is-named-an-escape.md), a make that failed closed is named an escape;
+refused token was counted in `held`. Left: [`UX-3921`](UX-3921-a-make-that-lost-its-pool-and-ran-one-job-is-named-an-escape.md), a make that failed closed is named an escape (fixed since);
 [`UX-3922`](UX-3922-what-still-takes-a-make-past-the-pool-with-the-gate-on.md), the pool's word through a variable of another name.
 
 **The verifier** (71186d455) held it on one break: `_common.sh` read `BGA_POOL` with no default under `set -u`, so a wrapped make below a `-j1` one stopped with 2 where the shim sets no name.

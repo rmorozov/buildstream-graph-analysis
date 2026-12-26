@@ -553,6 +553,31 @@ def test_a_make_whose_every_job_was_paid_for_is_named_nothing(tmp_path, monkeypa
     )
 
 
+GONE = "$BGA_TOKEN relay 3 -- sh -c '(sleep 0.5; env -u MAKEFLAGS {make} -j8; echo > done) &'; "
+#: UX-3921: the gate finds no pool to feed these from, or no fd to start its relay on: each runs one job
+ALONE = {
+    "dead.bst": ("Makefile", "BGA_POOL=1:1:/nope env -u MAKEFLAGS {make} -j8", EIGHT),
+    "gone.bst": ("Makefile", GONE + "while ! [ -e done ]; do sleep 0.05; done", EIGHT),
+    "low.bst": ("Makefile", "ulimit -n 12; {make} -j3", EIGHT),
+    "deep.bst": ("Makefile", "BGA_POOL=1:1:/nope env -u MAKEFLAGS {make} -j8 up", "up: ; @$(MAKE) all\n" + EIGHT),
+}
+
+
+@pytest.mark.parametrize("version", ["4.4.1", "4.3"])
+def test_a_make_the_gate_left_on_its_own_slot_is_no_escape(tmp_path, version):
+    make = jobserver_peak.pinned_make(jobserver_peak.MAKE_43) if version == "4.3" else jobserver_peak.client("make")
+    log, ledger, attached = _gated_capture(
+        tmp_path, make, "fd" if version == "4.3" else "fifo", neutral=version == "4.3", cases=ALONE
+    )
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    alone = [row for row in rows if row["event"] == "alone"]
+    assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}, rows
+    assert sorted(row["element"] for row in alone) == sorted(ALONE) and attached == []
+    assert {(row["inv"], *map(int, row["make"].split(":")[:2])) for row in alone} <= _make_starts(log)
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows if row not in alone))
+    assert sorted(tracer.read_jobserver_escapes(str(log), str(ledger))) == ["dead.bst", "deep.bst", "low.bst"], "orphan aside"
+
+
 def _unheld(log, ledger):
     """The escapes the same capture reads when no row says what its relay held."""
     rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]

@@ -1148,6 +1148,48 @@ static int reopened(int fd, int flags)
     return (int)syscall(SYS_openat, AT_FDCWD, path, flags | O_NONBLOCK | O_CLOEXEC);
 }
 
+static int plain(const char *s)
+{
+    while ((unsigned char)*s >= ' ' && *s != '"' && *s != '\\')
+        s++;
+    return !*s;
+}
+
+/* UX-3921: `alone`, the row of a make that failed closed: its pool, `fd`, never held a token, so its one job is its own
+ * slot. A row that cannot be written leaves the make named an escape. */
+static void ledger_row(const char *kind, int fd)
+{
+    const char *path = getenv("BST_TRACE_JOBSERVER_LEDGER"), *inv = getenv("BST_TRACE_INVOCATION");
+    const char *element = getenv("BST_TRACE_ELEMENT");
+    char row[1024], word[32] = "";
+    struct timespec now = {0, 0};
+    struct stat st;
+    if (!path || !*path)
+        path = getenv("BGA_ATTACHED");
+    if (!path || !*path || !inv || !element || !plain(inv) || !plain(element) || !*g_make ||
+        fstat(fd, &st) != 0)
+        return;
+    clock_gettime(CLOCK_REALTIME, &now);
+    if (g_r >= 0)
+        snprintf(word, sizeof word, ":%d,%d", g_r, fd);
+    int n = snprintf(row, sizeof row,
+                     "\n{\"event\":\"%s\",\"tool\":\"make\",\"pid\":%d,\"tokens\":0,\"t\":%lld.%09ld,\"inv\":\"%s\","
+                     "\"make\":\"%s%s\",\"element\":\"%s\",\"subpool\":\"%llu:%llu\",\"width\":1}\n",
+                     kind, (int)getpid(), (long long)now.tv_sec, now.tv_nsec, inv, strchr(g_make, '=') + 1, word, element,
+                     (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
+    if (n >= (int)sizeof row)
+        return;
+    int to = (int)syscall(SYS_openat, AT_FDCWD, path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0666);
+    struct sigaction ign = {.sa_handler = SIG_IGN}, was;
+    if (to < 0)
+        return;
+    if (fstat(to, &st) == 0 && S_ISREG(st.st_mode) && sigaction(SIGXFSZ, &ign, &was) == 0) { /* a limit kills no make */
+        syscall(SYS_write, to, row, (size_t)n);
+        sigaction(SIGXFSZ, &was, NULL);
+    }
+    r_close(to);
+}
+
 static ssize_t swallow(int fd)
 {
     if (!g_frozen) {
@@ -1156,6 +1198,7 @@ static ssize_t swallow(int fd)
         sigprocmask(SIG_BLOCK, NULL, &g_start);
         if (g_par < 0 || spawn(fd) != 0) { /* UX-1859: fail closed - the seed swallowed, the stop still armed: make's own slot */
             ungated();
+            ledger_row("alone", fd);
             g_dead = 1;
         }
     }

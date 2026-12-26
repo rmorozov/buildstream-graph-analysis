@@ -274,7 +274,7 @@ _PAIR = re.compile(r"^[0-9]+,[0-9]+\Z")
 def relay_bindings(rows) -> dict:
     """UX-1856: `{inv: {(pid, start): [(t, (dev, ino), width, word), ...]}}` from the relays' ledger rows: an `attached`
     row's `make` (`pid:start:t_ns[:r,w]`, t in seconds here), a wrapper relay's `acquire` row its own pid and `start`
-    (t None), one per (inv, pid, start, t, pool). A row with no inv, no start or no `subpool` binds nothing."""
+    (t None), one per (inv, pid, start, t, pool); an `alone` row, a make the gate left on its own slot, at width 1 (UX-3921). A row with no inv, no start or no `subpool` binds nothing."""
     out: dict = {}
     for row in rows or []:
         dev, _, ino = str(row.get("subpool") or "").partition(":") if isinstance(row, dict) else ("", "", "")
@@ -284,7 +284,7 @@ def relay_bindings(rows) -> dict:
         pool, made = (int(dev), int(ino)), str(row.get("make") or "").split(":")
         held = row.get("held")
         paid = max(row["width"], held + 1 if type(held) is int else 0)  # UX-3920: an adaptive relay lends past -jN
-        if row.get("event") == "attached" and len(made) in (3, 4) and all(_DIGITS.match(m) for m in made[:3]):
+        if row.get("event") in ("attached", "alone") and len(made) in (3, 4) and all(_DIGITS.match(m) for m in made[:3]):
             word = made[3] if len(made) == 4 and _PAIR.match(made[3]) else None
             key, binding = (int(made[0]), int(made[1])), (int(made[2]) / 1e9, pool, paid, word)
         elif (row.get("event") == "acquire" or (row.get("event") == "attached" and made == [""])) and all(

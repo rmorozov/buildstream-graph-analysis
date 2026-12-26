@@ -4,8 +4,8 @@ Run on 2026-12-26 on `claude/project-thread-p8nnb3`, base main `ea7eb28c5` (`UX-
 One design carries all six rows; it was measured as a prototype and attacked before the code.
 
 ```text
-closed        UX-1844, UX-3783, UX-1848, UX-2044, UX-3662, UX-3920 (filed here)
-filed         UX-3920, UX-3921, UX-3922; UX-3923 to UX-3939 unused
+closed        UX-1844, UX-3783, UX-1848, UX-2044, UX-3662, UX-3920 and UX-3921 (filed here)
+filed         UX-3920 to UX-3923; UX-3924 to UX-3939 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -21,7 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Changed for the user:** with `--jobserver` and the gate, these makes run fewer jobs than before. A make whose pool is gone runs one job and says so.
 - **`bga doctor --jobserver`** drops its three warnings about a write to make's flags: the gate holds such a make, and `off:ELEMENT`, their advice, would take it out of the pool.
-- **Advisor**, asked for by Ruslan: merge, no must-fix. 18 plain commands of its own stayed at 4, `env -i` aside. Taken: `UX-3921` to High, `UX-3922` to close without more grammar. Open: a capture of a real project.
+- **Advisor**, asked for by Ruslan: merge, no must-fix. 18 plain commands of its own stayed at 4, `env -i` aside. Taken: `UX-3921` fixed here, which Codex asked for too, `UX-3922` to close without more grammar. Open: a capture of a real project.
 - **Not held:** a bare `-j`, by the owner's word; a make no gate loads in; `UX-3922`.
 - **Not measured**: a capture of a project larger than CI's own.
 

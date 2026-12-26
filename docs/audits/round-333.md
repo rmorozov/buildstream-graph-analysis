@@ -6,6 +6,7 @@ what the run beside them holds.
 ```text
 closed        UX-3622, 3741, 3771, 3776, 3778
 filed         none; UX-3900 to UX-3919 unused
+raised        UX-3470, Low to Medium: closing UX-3776 left three Lows of one group with no row above them, and it is the one that needs the other two
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

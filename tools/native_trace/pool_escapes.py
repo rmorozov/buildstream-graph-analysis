@@ -287,15 +287,21 @@ def relay_bindings(rows) -> dict:
         if not isinstance(inv, str) or not inv:
             continue
         pool, made = (int(dev), int(ino)), str(row.get("make") or "").split(":")
+        held = row.get("held")
+        paid = max(row["width"], held + 1 if type(held) is int else 0)  # UX-3920: an adaptive relay lends past -jN
         if row.get("event") == "attached" and len(made) in (3, 4) and all(_DIGITS.match(m) for m in made[:3]):
             word = made[3] if len(made) == 4 and _PAIR.match(made[3]) else None
-            key, binding = (int(made[0]), int(made[1])), (int(made[2]) / 1e9, pool, row["width"], word)
-        elif row.get("event") == "acquire" and all(type(row.get(k)) is int for k in ("pid", "start")):
-            key, binding = (row["pid"], row["start"]), (None, pool, row["width"], None)
+            key, binding = (int(made[0]), int(made[1])), (int(made[2]) / 1e9, pool, paid, word)
+        elif (row.get("event") == "acquire" or (row.get("event") == "attached" and made == [""])) and all(
+            type(row.get(k)) is int for k in ("pid", "start")
+        ):
+            key, binding = (row["pid"], row["start"]), (None, pool, paid, None)
         else:
             continue
         if key[1] > 0:  # a wrapper relay's acquire rows repeat one binding: kept once
-            out.setdefault(inv, {}).setdefault(key, {})[binding[:2]] = binding
+            found = out.setdefault(inv, {}).setdefault(key, {})
+            if binding[:2] not in found or found[binding[:2]][2] < paid:
+                found[binding[:2]] = binding
     return {inv: {key: list(found.values()) for key, found in keys.items()} for inv, keys in out.items()}
 
 
@@ -863,6 +869,12 @@ def _scope(anc, child):
     return None
 
 
+def _attached(anc, child):
+    """True when an `attached` row binds the image of `anc` that `child` was born under."""
+    binding = _scope(anc, child)
+    return binding is not None and binding[4]
+
+
 def _inside(proc, ident):
     """UX-1856: the binding of an ancestor's image `proc` is under whose pools hold `ident`, or None."""
     if ident is None or not proc["root"]["binds"]:
@@ -1294,9 +1306,9 @@ def _longest(leaf):
 def _relay_widths(proc, subpools):
     """The widths of the relay pool a make runs on (its relay's, or the attached row's), None when it runs on none."""
     ident = proc["ident"]
-    if ident is not None and ident in (subpools or {}):
-        return [subpools[ident]]
     binding = _inside(proc, ident)
+    if ident is not None and ident in (subpools or {}):
+        return [subpools[ident], *([binding[2][ident]] if binding else [])]
     if binding is not None:
         return [binding[2][ident]]
     bound = proc["bound"]
@@ -1373,7 +1385,8 @@ def _foreign(proc, subpools=None) -> bool:
     if ident is not None and root["ident"] is not None:
         return ident != root["ident"]
     ref, child = proc["parent"], proc
-    while ref is not None and ref["ident"] is None and ref is not root:
+    # UX-2044: an image an attach row binds is the reference, though a later exec in place reads no pool (its fd closed)
+    while ref is not None and ref["ident"] is None and ref is not root and not _attached(ref, child):
         ref, child = ref["parent"], ref
     binding = _scope(ref, child) if ref is not None and ident is None else None
     if binding is not None and proc["word"] in binding[3]:

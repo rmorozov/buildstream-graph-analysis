@@ -67,7 +67,6 @@ now,  over/under              0 / 163          207 / 241                 11 / 12
 | M5 | a slot settled twice | `test_a_slot_settled_after_its_level_was_read_moves_nothing` |
 | M6 | a hook that writes no START for one job of 16 | the named test, 3 of 3: `(15, 16)` |
 | M7 | a dropped ghost's open slot left unsettled | none: no row changes, the list of open slots only grows |
-
 | M8 | a silent make read as dead | `test_a_job_over_a_quiet_make_is_that_makes_slot`, `test_a_job_over_two_makes_is_counted_by_their_jobs_alone`, `test_no_random_tree_reads_wider_as_it_streams_than_whole`, 25 in all |
 | M9 | the first form; the patch | the same three, 27; the last two, 3 |
 | M10 | a revived job's children kept on the released one | `test_a_revived_jobs_late_grandchild_wakes_the_job_once` |

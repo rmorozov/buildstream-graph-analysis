@@ -65,8 +65,8 @@ a START or END refused, opens off       no mark at all                     -> th
 a block said already                    1 cut block                        -> 1 cut block
 ```
 
-160 test files name the hook: 6,752 cells, 27 failed, 6,692 passed. 21 are signal cells that a run started in the background cannot pass, for it ignores SIGINT and SIGHUP; run again
-with both at their default they pass, as do the five of the spine's limits and of the capture beside its `bst show`. One is `UX-3582`'s Deviation.
+160 test files name the hook: 6,752 cells, 6,692 passed, 27 failed. 19 are signal cells that a run started in the background cannot pass, for it ignores SIGINT and SIGHUP; run again
+with both at their default they pass, as do five more, run alone. Two read the open task files of this round, one is `UX-3582`'s Deviation.
 
 14 mutations, each red over a green baseline, over the file read, the note, its count, the cut end, the hook, the spine and the shim.
 One was green at first, the cut end inside an OPENS block; it has cells now.

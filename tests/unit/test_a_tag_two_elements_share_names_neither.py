@@ -43,6 +43,15 @@ def test_one_that_nothing_else_names_is_neithers_and_both_are_withheld(tmp_path,
     assert report["by_element"] == counts, "the n-th sandbox ran n + 3 processes"
 
 
+def test_where_every_row_was_lost_both_are_withheld(tmp_path, monkeypatch):
+    """UX-3580: a full disk leaves an empty file."""
+    trace, named = _capture_of(tmp_path, monkeypatch, "a project's own", 1)
+    with open(named["invocation_log_path"], "w"):
+        pass
+    judged, uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, named)
+    assert judged == {"c.bst"} and "a.bst" in uncovered
+
+
 def test_under_buildstreams_own_root_each_has_its_name(tmp_path, monkeypatch):
     trace, named = _capture_of(tmp_path, monkeypatch, "BuildStream's", 1)
     judged, _uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, named)

@@ -38,6 +38,7 @@ Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows
 2. **Medium · identity** - one pid has two sandboxes, and only one of them left a row. A: a record of another tag, or older than the pid's row, is another sandbox's.
 3. **Low · ordering** - a made row could name processes. A: it only doubts, and relabels none.
 4. **Low** - an element whose one sandbox was silent is absent from the report, not said. Not taken: it is a Low of the round document.
+5. **Medium · failed-write**, on the code - an invocation log that lost every row is an empty file, and was read as no log. A: read as one whose rows are all missing.
 
 ## Required Fix
 
@@ -64,6 +65,6 @@ records gone, each of 3  offered as never read        -> uncovered
 
 A real build of `examples/06` under `bst` 2.8.1 with `--trace-opens`, 9 sandboxes: `uncovered_elements []`, `skipped []`, so a build that lost nothing withholds nothing.
 
-3 mutations, each red over a green baseline: a row whose sandbox left nothing is passed over; records with no row are passed over; the pid's row stands for both sandboxes.
+4 mutations, each red over a green baseline: an empty log is no log; a row whose sandbox left nothing is passed over; records with no row are passed over; the pid's row stands for both sandboxes.
 
 Deviation: none.

@@ -9,6 +9,7 @@ import os
 import pathlib
 import signal
 import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -92,7 +93,7 @@ def _asides(names) -> set:
         name
         for name, path in names.items()
         for aside in path.parent.glob(f"{path.name}.bga-earlier*")
-        if aside.name[-1] != "e"
+        if not aside.name.endswith(("-mine", "-20261226"))
     }
 
 
@@ -120,6 +121,7 @@ def test_rows_1_2_a_capture_refused_before_its_build_leaves_the_earlier_one(tmp_
 def test_row_3_a_capture_leaves_no_earlier_file_whatever_its_flags(tmp_path, wrapper):
     cell, names = _cell(tmp_path, wrapper=wrapper)
     others = [names["out.json"].with_name(name) for name in ("out.json.bak", "out.json.bga-earlier-mine", "raw.gz")]
+    others.append(names["out.json"].with_name("out.json.bga-earlier-20261226"))
     for path in others:
         path.write_text("mine")
     with cell:
@@ -127,7 +129,7 @@ def test_row_3_a_capture_leaves_no_earlier_file_whatever_its_flags(tmp_path, wra
         assert cell.wait() == 0, cell.said()
         assert "old" not in _whose(names).values() and not _asides(names)
         assert {f"run/{name}" for name in FILES} | {"out.json", "log"} <= set(_whose(names))
-        assert [path.read_text() for path in others] == ["mine"] * 3
+        assert [path.read_text() for path in others] == ["mine"] * 4
 
 
 def test_row_4_a_ctrl_c_as_a_refused_extraction_is_cleared_leaves_no_cut_file(tmp_path):
@@ -268,6 +270,53 @@ def test_a_script_no_build_was_seen_in_leaves_its_samples_alone_and_says_where_t
         assert cell.wait() == 2, cell.said()
         assert _whose(names)["host"] == "new" and "old" not in _whose(names).values()
         assert _asides(names) == set(names) and f"{names['out.json']}.bga-earlier" in cell.said()
+
+
+@pytest.mark.parametrize("diagnose", (False, True), ids=("nothing left", "its own record left"))
+def test_a_script_that_failed_before_its_build_costs_no_earlier_file(tmp_path, diagnose):
+    cell, names = _cell(tmp_path, wrapper="#!/bin/sh\nexit 7\n")
+    at = cell.argv.index("--host-samples")
+    cell.argv[at : at + 2] = ["--diagnose"] if diagnose else []
+    del names["host"]
+    names[".diagnostics.jsonl"].write_text(OLD + ".diagnostics.jsonl")
+    with cell:
+        cell.start()
+        assert cell.wait() and not cell.mark.exists(), cell.said()
+        _one_build(names)
+        assert {name for name, of in _whose(names).items() if of == "old"} | _asides(names) == set(names), cell.said()
+
+
+@pytest.mark.parametrize("wrapper", (None, WRAPPERS["wrapper"]), ids=("a build", "a script"))
+def test_a_log_that_is_the_callers_own_output_stays_its_file(tmp_path, wrapper):
+    """What `--wrapped-log /dev/stdout >> ci.log` names."""
+    cell, names = _cell(tmp_path, wrapper=wrapper)
+    with cell, names["log"].open("a") as ours:
+        inode = os.fstat(ours.fileno()).st_ino
+        cell.start(stdout=ours)
+        cell.wait()
+        assert names["log"].stat().st_ino == inode and names["log"].stat().st_size and "log" not in _asides(names)
+
+
+def test_an_earlier_log_the_disk_has_no_room_beside_is_emptied_and_named(tmp_path):
+    """Kept, it would stop a build that fitted before."""
+    room = (
+        "from tools import capture_folder\ncapture_folder._no_room = lambda path: path.endswith('/raw.bga-earlier')\n"
+    )
+    cell, names = _cell(tmp_path, patch=WHOLE + room, CELL_SECONDS="60")
+    with cell:
+        cell.start()
+        cell.built()
+        aside = names["raw"].with_name("raw.bga-earlier")
+        assert aside.stat().st_size == 0 and names["log"].with_name("log.bga-earlier").stat().st_size
+        assert f"no room for an earlier capture's log beside this one's, so it is gone: {names['raw']}" in cell.said()
+
+
+def test_there_is_room_where_twice_the_file_is_free(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    log.write_bytes(b"x" * 100)
+    for free, none in ((199, True), (200, False)):
+        monkeypatch.setattr(os, "statvfs", lambda _path, free=free: SimpleNamespace(f_bavail=free, f_frsize=1))
+        assert capture_folder._no_room(str(log)) is none
 
 
 def test_the_report_that_could_not_be_written_says_where_the_earlier_one_is(tmp_path):

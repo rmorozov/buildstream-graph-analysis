@@ -44,6 +44,7 @@ Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows
    project is believed only where `<project>/<tag>` spells no listed name.
 2. **Medium** - a tag that is the end of one listed name alone, under a root of the project's own. A: it stays nameless, as `UX-3430` left it: an unlisted element can have it.
 3. **Low · ordering** - the nameless were counted after the relabel took their tags. A: before.
+4. **Medium · scale**, on the code - each sandbox was compared with every element: 17.6 s at 8,000 by 10,000. A: an index of endings, made once; 0.08 s at 8,000 by 100,000.
 
 ## Required Fix
 

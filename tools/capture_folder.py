@@ -17,7 +17,9 @@ from collections.abc import Iterable
 from typing import Callable, Optional
 
 SUFFIX = ".bga-earlier"
-_ASIDE_RE = re.compile(r"(.*)" + re.escape(SUFFIX) + r"(?:-\d+)?", re.S)
+_ASIDE_RE = re.compile(
+    r"(.*)" + re.escape(SUFFIX) + r"(?:-[1-9]\d{0,2})?", re.S
+)  # a date after it is a user's own copy
 
 #: Beside `<output>`, whether or not a flag asked for it: every name a capture gives a file of its own there.
 SIDECARS = (
@@ -26,6 +28,10 @@ SIDECARS = (
     ".jobserver_status.json",
     ".jobserver_broker_status.json",
 )
+
+#: A set aside keeps its bytes on the disk the new log needs: a file is not kept where less than this many times its size
+#: is left free.
+ROOM = 2
 
 _locks: list = []
 
@@ -70,6 +76,23 @@ def releasing(main: Callable) -> Callable:
                 _locks.pop().close()
 
     return run
+
+
+def is_stdio(path: str) -> bool:
+    """Whether `path` is the file of this process's stdin, stdout or stderr: `/dev/stdout` finds it under any name."""
+    for fd in (0, 1, 2):
+        with contextlib.suppress(OSError):
+            if os.path.samestat(os.stat(path), os.fstat(fd)):
+                return True
+    return False
+
+
+def _no_room(path: str) -> bool:
+    try:
+        disk = os.statvfs(path)
+    except OSError:
+        return False
+    return disk.f_bavail * disk.f_frsize < ROOM * os.path.getsize(path)
 
 
 def _asides(paths: Iterable[str]) -> dict:
@@ -126,19 +149,20 @@ def aside_of(path: str) -> Optional[str]:
 class Earlier:
     """What an earlier capture left at the names of this one.
 
-    `names` are written through a link, so what one leads to is moved; `run` are the run directory's, where the link itself
-    is. `whole` keeps its file, with its owner, links and rights; each of `again` its owner and rights; and `report` stays
-    aside past `settle`."""
+    `names` are written through a link, so what one leads to is moved; `anew` are the run directory's and a script's log,
+    where the link itself is. `whole` keeps its file, with its owner, links and rights; each of `again` its owner and
+    rights; and `report` stays aside past `settle`."""
 
-    def __init__(self, names: Iterable, run: Iterable[str], whole: str, report: Optional[str], again: Iterable = ()):
+    def __init__(self, names: Iterable, anew: Iterable[str], whole: str, report: Optional[str], again: Iterable = ()):
         self.again = {os.path.realpath(name) for name in again if name}
-        self.whole, self.run = os.path.realpath(whole), list(run)
+        self.whole, self.anew = os.path.realpath(whole), [os.path.abspath(name) for name in anew]
         self.report = os.path.realpath(report) if report else None
         self.paths = list(
-            dict.fromkeys([os.path.realpath(name) for name in [whole, report, *names, *self.again] if name] + self.run)
+            dict.fromkeys([os.path.realpath(name) for name in [whole, report, *names, *self.again] if name] + self.anew)
         )
         self.moved: dict = {}
         self.stayed: set = set()
+        self.emptied: list = []
 
     def set_aside(self) -> None:
         """Every one that is there, under one suffix that no earlier set has. One that may not be moved stays."""
@@ -151,6 +175,11 @@ class Earlier:
                 self.moved[path] = path + suffix
                 if path in self.again:
                     _made_like(path, os.stat(path + suffix))
+        for path, aside in sorted(self.moved.items(), key=lambda pair: -os.lstat(pair[1]).st_size):
+            if not os.path.islink(aside) and _no_room(aside):
+                with contextlib.suppress(OSError):
+                    os.truncate(aside, 0)
+                    self.emptied.append(path)
         self.stayed = {path for path in self.paths if self._holds(path)}
 
     def _movable(self, path: str) -> bool:
@@ -158,7 +187,9 @@ class Earlier:
             found = os.lstat(path)
         except OSError:
             return False
-        if path in self.run:
+        if is_stdio(path):
+            return False
+        if path in self.anew:
             return stat.S_ISREG(found.st_mode) or stat.S_ISLNK(found.st_mode)
         # one read-only on purpose is written to by no capture, so moved by none
         return stat.S_ISREG(found.st_mode) and found.st_size > 0 and os.access(path, os.W_OK)
@@ -167,9 +198,9 @@ class Earlier:
     def _holds(path: str) -> bool:
         return os.path.isfile(path) and os.path.getsize(path) > 0
 
-    def settle(self, began: bool, ran: bool) -> Optional[str]:
-        """Before a book of this capture is copied out. `ran`: a script did, and bga saw no build in it: what this run left
-        then stands alone, and the earlier files stay aside; said in the answer."""
+    def settle(self, began: bool, ran: bool = False) -> Optional[str]:
+        """Where a build began, before a book of this capture is copied out; else after. `ran`: a script did, and bga saw no
+        build in it: what this run left then stands alone, and the earlier files stay aside; said in the answer."""
         if began:
             if (aside := self.moved.pop(self.whole, None)) is not None:
                 with contextlib.suppress(OSError):

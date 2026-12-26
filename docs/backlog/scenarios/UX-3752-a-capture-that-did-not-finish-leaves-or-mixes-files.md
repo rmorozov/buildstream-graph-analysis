@@ -60,6 +60,17 @@ Breaker, on the design (opus, 2026-12-26; 22 findings over the round's five rows
 7. **Low · ordering** - "did a build begin" was asked twice and could differ. A: once.
 8. **Medium** - a rename breaks a link, an owner, a mode. A: what a link leads to is moved, owner and mode are carried, a read-only file is left.
 
+### On the code
+
+Breaker (opus, 2026-12-26), **new Highs: 1**.
+
+9. **High · identity** - `--wrapped-log /dev/stdout >> ci.log` led to the caller's file, which was moved aside and deleted. A: the file of this process's stdin, stdout or stderr is never moved.
+   Beside it, on main too, `UX-3800`.
+10. **Medium · ordering** - a script that fails before its `bst build` had the earlier files put back and then written over. A: with no build they are put back after the copies.
+11. **Medium · capacity** - the old log kept can fill a disk that held the new one alone. A: it is emptied, as on main, and named where less than twice its size is free.
+12. **Medium** - a script that reads the last report finds it only under `.bga-earlier`. Kept: at its own name beside a build it is another build's. `cli.md` says it.
+13. **Low** - a user's `out.json.bga-earlier-20261226` was dropped as one of ours; `--host-samples` was not locked. A: three digits at most; it is.
+
 ## Required Fix
 
 After any end of a capture, its folder holds one build's files or says that it does not, and a refused capture leaves the earlier one whole.
@@ -77,7 +88,7 @@ The nine cases as cells of one table, each red on `415f9cee5` or shown to be men
 Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`, main then this row:
 
 ```text
-1, 2  refused before its build      earlier logs emptied or gone        -> back whole
+1, 2  refused before its build      invocation and argv logs gone       -> all back whole
 3     no --jobserver this time      the earlier ledger beside it        -> gone
 4     Ctrl-C as a refusal is cleared  cut files kept                    -> none
 5     SIGKILL in the build          the last build's run files          -> under .bga-earlier
@@ -87,9 +98,10 @@ Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`
 9     a refused extraction          the parents it made                 -> none
 ```
 
-All nine are red on main `e9256cf33` with the guard file copied there. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
+With the guard file copied to main `e9256cf33` the cells of all nine are red; the first case alone, a log emptied before the build, `UX-2802` had mended already, and one cell
+holds it with the second. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
 
-18 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
+24 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
 
 Deviation: a new module, `tools/capture_folder.py`. The cells of `test_a_capture_reports_its_own_build.py` and `test_an_old_run_directory_is_not_this_builds.py` that a kill or a
 script with no build leaves behind look for the earlier files under `.bga-earlier`, and a parent a refused extraction made is gone.

@@ -95,7 +95,7 @@ import threading
 import time
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from typing import Any, NamedTuple, Optional
 
 from bga import progress
@@ -599,7 +599,7 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     return [invocation_log_path, diagnostics_path, *beside]
 
 
-def _earlier_files(books: list, run_dir, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
+def _earlier_files(books: list, anew: list, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
     """UX-3752: what an earlier capture may have left at this one's names, whatever flags either was given."""
     beside = []
     if report:
@@ -612,10 +612,10 @@ def _earlier_files(books: list, run_dir, raw_log_path: str, report: Optional[str
         beside += [os.path.join(said, name) for name in sorted(names) if name.endswith(".stderr")]
     # a link beside the diagnostics is a sandbox's, and what it leads to is anyone's
     books = [path for path in (*books, *beside) if path and not (_in_said(path) and os.path.islink(path))]
-    books, again = (
-        [path for path in some if path and os.path.dirname(path) not in _OUR_SCRATCH] for some in (books, again)
+    books, anew, again = (
+        [path for path in some if path and os.path.dirname(path) not in _OUR_SCRATCH] for some in (books, anew, again)
     )
-    return capture_folder.Earlier(books, _run_files(run_dir), raw_log_path, report, again)
+    return capture_folder.Earlier(books, anew, raw_log_path, report, again)
 
 
 def _in_said(path: str) -> bool:
@@ -696,6 +696,12 @@ def _claimed(owner, raw_log_path: str, books: list, earlier: capture_folder.Earl
     build's (UX-2803), whatever ends this process."""
     owner.opened(bool)
     earlier.set_aside()
+    if earlier.emptied:
+        said = ", ".join(earlier.emptied)
+        print(
+            f"Warning: the disk has no room for an earlier capture's log beside this one's, so it is gone: {said}",
+            file=sys.stderr,
+        )
     if not _special(raw_log_path):
         open(raw_log_path, "w").close()
     for path in filter(None, books):
@@ -3224,11 +3230,25 @@ def _could_be(row: dict, spans: list, logs) -> set:
     return {el for el in building if el not in logs.settled} | set(logs.digests[digest])
 
 
+@functools.lru_cache(maxsize=4)
+def _by_ending(elements: frozenset) -> dict:
+    """`{tag: {element: whether it is the whole name}}` for each run of last segments of the names in `elements`."""
+    found: dict = {}
+    for element in elements:
+        end = element.rsplit(":", 1)[-1]
+        found.setdefault(end, {})[element] = True
+        while "/" in end:
+            end = end.partition("/")[2]
+            found.setdefault(end, {}).setdefault(element, False)
+    return found
+
+
 def _spelled_by(tag: str, elements: Iterable[str], whole: bool = False) -> set:
     """The `elements` whose name `tag` spells, whole or its last segments: a `build-root` need not hold the whole name.
     `whole`: under BuildStream's own root it does."""
-    names = {element: element.rsplit(":", 1)[-1] for element in elements}
-    return {element for element, name in names.items() if name == tag or not whole and name.endswith(f"/{tag}")}
+    return {
+        element for element, all_of_it in _by_ending(frozenset(elements)).get(tag, {}).items() if all_of_it or not whole
+    }
 
 
 def _holds_the_whole_name(row: dict, elements: Iterable[str]) -> bool:
@@ -3238,14 +3258,14 @@ def _holds_the_whole_name(row: dict, elements: Iterable[str]) -> bool:
     return bool(project) and not _spelled_by(f"{project}/{row.get('dir_tag')}", elements)
 
 
-def _tag_is_a_name(row: dict, elements: set, sole: set) -> bool:
+def _tag_is_a_name(row: dict, elements: Set, sole: Set) -> bool:
     """UX-3582: whether `row`'s `dir_tag` is one element's name and could be no other's: under a root of the project's own
     it may be the last segments of a longer one."""
     tag = row.get("dir_tag")
     return tag in sole and (_holds_the_whole_name(row, elements) or len(_spelled_by(str(tag), elements)) == 1)
 
 
-def _shared_tags(rows: Iterable[dict], elements: set) -> dict:
+def _shared_tags(rows: Iterable[dict], elements: Set) -> dict:
     """UX-3582: `{sandbox: "unknown"}` for each of `rows`, which nothing names, whose tag two elements' names end in: the
     shim wrote on its records what is the whole name of one."""
     return {
@@ -3289,7 +3309,7 @@ def _rows_of_the_rowless(rows: list, left: dict) -> list:
     ]
 
 
-def _nameless_sandboxes(rows: list, resolved: Optional[dict], elements: set, sole: set, reused: set) -> list:
+def _nameless_sandboxes(rows: list, resolved: Optional[dict], elements: Set, sole: Set, reused: set) -> list:
     """UX-3430: the rows of the sandboxes whose records carry no element's name: nothing resolved one, and its `dir_tag`
     is not one element's alone. A pid of its own with the `.bst` tag of an element the run does not list has that name:
     under BuildStream's own root, though a listed name ends in it (UX-3582)."""
@@ -3317,7 +3337,7 @@ def _why_nameless(rows: list, reused: set) -> str:
     return "of this capture could not be named"
 
 
-def _owners_of(row: dict, spans: list, logs, elements: set) -> set:
+def _owners_of(row: dict, spans: list, logs, elements: Set) -> Set:
     """The elements `row`, a sandbox that nothing names, may belong to: the one its tag spells, else those `_could_be` says,
     else any that was building: a sandbox no label describes is in no log. With no Plane 1 that is any of `elements`."""
     if spelled := re.match(r"(.*?\.bst)(?:/|$)", str(row.get("dir_tag"))):
@@ -3330,7 +3350,7 @@ def _owners_of(row: dict, spans: list, logs, elements: set) -> set:
 def _doubt_the_opens(
     opens_by_element: dict,
     nameless: list,
-    owners: Callable[[dict], set],
+    owners: Callable[[dict], Set],
     reused: set,
     coverage: dict,
 ) -> None:
@@ -3351,7 +3371,7 @@ def _doubt_the_opens(
         opens_by_element[element]["nameless"] = _why_nameless(rows, reused)
 
 
-def _doubt_the_silent(opens_by_element: dict, silent: Iterable[tuple], owners: Callable[[dict], set]) -> None:
+def _doubt_the_silent(opens_by_element: dict, silent: Iterable[tuple], owners: Callable[[dict], Set]) -> None:
     """UX-3580: `silent`, `(row, element)` of each sandbox that left no record; the element is None where nothing names it."""
     for row, named in silent:
         for element in (owners(row) if named is None else {named}) & opens_by_element.keys():
@@ -4382,7 +4402,16 @@ def run_traced_build(
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
         books += _books_beside(invocation_log_path, diagnostics_path)
         in_place = [wrapped_log_path if direct else None, host_samples_path, cpu_samples_path]
-        earlier = _earlier_files([*books, wrapped_log_path], run_dir, raw_log_path, report_path, in_place)
+        earlier = _earlier_files(
+            [*books, wrapped_log_path if direct else None],
+            [
+                *_run_files(run_dir),
+                *filter(None, [None if direct else wrapped_log_path]),
+            ],  # a script's log is made anew
+            raw_log_path,
+            report_path,
+            in_place,
+        )
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -4473,9 +4502,8 @@ def run_traced_build(
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         began = begun()  # read once: one that a script left in the background may start from here on
                         torn = ended or began  # else nothing is copied out over an earlier build's (UX-2802)
-                        if aside := earlier.settle(began, ended or interrupted and not direct):
-                            print(f"Warning: {aside}", file=sys.stderr)
                         if began:
+                            earlier.settle(True)
                             _clear_run(run_dir)  # UX-3020: where no build started, the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
@@ -4495,6 +4523,8 @@ def run_traced_build(
                             if torn:
                                 copy_out(interrupts)
                         finally:
+                            if not began and (aside := earlier.settle(False, ended or interrupted and not direct)):
+                                print(f"Warning: {aside}", file=sys.stderr)
                             if torn and pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
                             for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpus)):
@@ -12101,7 +12131,7 @@ def _summarize_records(
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(rows, element_projects, (correlation or {}).get("resolved"))
 
-    elements = {span["element"] for span in spans} | set(element_projects or ())
+    elements = frozenset({span["element"] for span in spans} | set(element_projects or ()))
     shared = _reused_shim_pids(rows, spans, logs, element_projects)
     resolved = _without_the_shared(resolved, shared)
     tags = Counter(element.rsplit(":", 1)[-1] for element in elements)
@@ -12153,7 +12183,9 @@ def _summarize_records(
         reader.unnamed_cuts += trace_short + len(reader.refused - with_row)
         left = reader.sandboxes
         lost = (
-            _nameless_sandboxes(_rows_of_the_rowless(rows, left), resolved, elements, sole, reused_pids) if rows else []
+            _nameless_sandboxes(_rows_of_the_rowless(rows, left), resolved, elements, sole, reused_pids)
+            if rows or os.path.exists(invocation_log_path or "")
+            else []
         )
         opens_by_element = reader.finish(resolved)
     if any(unreadable.values()):
@@ -14073,6 +14105,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         try:
             capture_folder.lock(
                 [args.output, args.run_dir, args.raw_log, args.wrapped_log, args.argv_log, invocation_log_path]
+                + [args.host_samples, cpu_samples_path]
             )
         except capture_folder.AnotherCapture as other:
             print(f"Error: {other}", file=sys.stderr)

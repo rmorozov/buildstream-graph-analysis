@@ -56,7 +56,7 @@ The breaker's pass on the design, 2026-12-26, before any of it was built.
 - **Medium.** A nested capture and the shim judge the same `bst`, and the outer SIGTERM cut the inner one's wait. Now only the process that started it does.
 - **Medium.** The list went by session and the signal by group, so a step in a group of its own was told by its script and by us. Now both go by the group.
 - **Medium.** A starved tree, children that take their ticks with them, and a paused container read as quiet. Now R, a changed set or a gap in the looks begins the wait again.
-- **Low, dropped.** A `trap`'s cleanup forked inside the 0.1 ms of the send: no such one in 997, and it would hear one signal early.
+- **Low, dropped.** A `trap`'s cleanup forked inside the 0.1 ms of the send: no such one in 997, nor in 337 beside six busy processes, and one in 13 runs of a guard; it would hear one signal early.
 
 On the code, the same day, no High:
 

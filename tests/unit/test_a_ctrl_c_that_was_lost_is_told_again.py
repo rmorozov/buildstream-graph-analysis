@@ -61,6 +61,7 @@ def test_only_a_step_before_its_program_is_told_again(tmp_path, monkeypatch, ste
         if step == "it waits for a program":
             until(lambda: [b"sleep", b"60"] in map(process_tree.words, _below(script)))
         monkeypatch.setattr(stop_looks, "EXEC_S", 30 if told else 0.1)
+        monkeypatch.setattr(stop_looks, "SEND_S", 0)  # what is forked in the send is the next test's
         starting = stop_looks.Starting(script.pid)
         starting.sent(INT)
         lost = [until(lambda pid=pid: process_tree.words(pid))[0] for pid, _start in starting.lost()]

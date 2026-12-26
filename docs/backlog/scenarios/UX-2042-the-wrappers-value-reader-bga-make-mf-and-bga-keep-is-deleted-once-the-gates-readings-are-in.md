@@ -164,3 +164,9 @@ new Highs: 0. Base / new / plain, no gate:
 2. Medium: `-j3 MAKEFLAGS=-I 'MAKEFLAGS+=-- -j8'` 8/8/3: `-I` takes the `--`. *Answer:* a `--` ends no `+=` value.
 3. Low: 100,000 leading newlines took 3.3 s in dash. *Answer:* a value that starts so counts as one that may give a width.
 4. Older: with the gate, `$(MAKE) -j8 MAKEFLAGS="$(MAKEFLAGS)"` runs 10 under a pool of 4 on 4.4.1, before and after. `UX-1844`'s kind, handed to its design.
+
+### CI, on 2b3104958
+
+`UX-1850`'s guard went red: with no gate `make MAKEFLAGS=-j1000000` was relayed and now hangs, as plain make does (4.3 and 4.4.1; from about 65,536, the pipe make fills). With
+the gate it peaks at 4 as before, but a `$(MAKE)` below it, 1 on main, hangs too, as in plain make. *Kept*, like pass 1's 6: the word is make's to read, and the sub-make is
+`UX-1844`'s. The guard's cell now runs with the gate.

@@ -516,3 +516,9 @@ and 20,318,527 calls and 0.82 / 0.85 s in `zlib` across two inflations.
 Base's 2.159 s in the review is UX-1432's pid shards, which split the one
 sandbox. Inflating once also drops the serial path's second inflation for the
 opens: `opens wait` goes from 0.49 to 0.06 s.
+
+## Round 326 (2026-12-26)
+
+The 2M log rebuilt with the same `genlog2.py`, the same steps, another host of the same class: main `e9256cf33` reads 95.5 / 120.5 s and 1,846 MB, against 72.6 / 75.4 s and
+647 MB in round 178, and `46463db6` reads 120.2 / 127.9 s and 1,510 / 1,577 MB. Part of the lost time is back (`UX-3780`); with `--jobserver` a second pass over the log
+adds 5.8 s at 248,545 (`UX-3781`), and the memory has a row of its own (`UX-3782`).

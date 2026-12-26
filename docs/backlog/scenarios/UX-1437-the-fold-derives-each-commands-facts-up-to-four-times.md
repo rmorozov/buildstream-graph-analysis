@@ -1,6 +1,6 @@
 # UX-1437: the fold derives each command's facts up to four times per record
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md); round 177's tail shaping | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md); round 177's tail shaping | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** test_the_fold_reads_each_command_once.py
 
@@ -146,3 +146,20 @@ ran 16 failed, 4915 passed: all 16 read `tests/ci_reference.json`,
 hold (`dev_records.py fetch` needs the network).
 
 **Round 178 note (2026-11-30).** Alone it measured 3.8 s against the 6 s bar. Once UX-1439 moved the fold off the parent, its share can no longer be read apart, so the row stays 🟡 In Progress.
+
+## Close (round 326, 2026-12-26)
+
+The audit's 2M log, rebuilt with its `genlog2.py` (1,998,363 processes), `step.py <store> <log> report`, four cores with nothing else running,
+interleaved. `no facts` is main with the four `facts` arguments removed, so it differs from main by this row alone:
+
+```text
+tree                    report row        fold part        report sha256
+46463db6                120.2 / 127.9 s   -                eb7a8beef5ca2bd8
+main e9256cf33           95.5 / 120.5 s   27.5 / 32.3 s    08d85980349d37ab
+main, no facts          114.9 / 119.6 s   34.1 / 32.7 s    08d85980349d37ab
+```
+
+The Acceptance's 6 s holds against `46463db6` in both pairs (24.7 s and 7.4 s), with every change since then in it. This row's own share is the last two
+lines: 6.6 s of the fold in one pair, 0.4 s in the other. So it is no loss and up to 6.6 s, and the bar was not proven by this row alone. The report is the
+same with and without the facts; it differs from `46463db6` by the fields and the one re-baseline (`UX-1439`) added since. 1M was not re-run.
+**Closed on that:** the code is in, its guard holds, and no further reading would change what to do.

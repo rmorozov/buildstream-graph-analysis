@@ -25,6 +25,10 @@ surfaces: `tools/jobserver/client/jsgate.c`; `bga_run_make` in `tools/jobserver/
 inputs: the three commands on 4.2.1, 4.3 and 4.4.1; wrapped and by path
 track: judgement: the gate follows what make reads after an append, or the hand-off is refused for such an argv
 
+## Decision
+
+One design with [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), whose Decision, Proof and Attacks are this row's: parts 1 and 2 of its Route end the three commands above.
+
 ## Required Fix
 
 With the gate loaded neither command runs more jobs at once than the pool holds.

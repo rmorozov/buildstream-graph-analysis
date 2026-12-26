@@ -24,6 +24,10 @@ inputs: `MAKEFLAGS += -j8`, `MAKEFLAGS = -j8`, `override`, on 4.3 and 4.4.1; a p
 gap: the gate reads the pool from MAKEFLAGS alone
 track: judgement — whether the gate trusts a second name
 
+## Decision
+
+One design with [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), whose Decision, Proof and Attacks are this row's: part 1 of its Route.
+
 ## Required Fix
 
 A pool make mints below a pin is fed from the pin's.

@@ -17,6 +17,10 @@ guards: the 4.3 re-exec cell under a forced -j; posix_spawn children
 gap: the child carries no pool identity, so the classifier guesses
 track: judgement - after #380 and UX-2018
 
+## Decision
+
+One design with [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), whose Decision, Proof and Attacks are this row's: the attached row already binds the image, and the climb past it was the fault, so the hook stamps nothing (part 4).
+
 ## Required Fix
 
 The hook stamps the parent's fstat'd pool identity (dev, ino) into each child's environment before exec, including

@@ -42,6 +42,10 @@ guards: the three spellings × `$`, `\` and `!=` on 4.2.1/4.3/4.4.1, with and wi
 gap: the width is known only to make, after its own expansion
 track: judgement — e.g. a trailing `MAKEFLAGS+=` of the relay's auth make reads last, or `--eval` read-back
 
+## Decision
+
+One design with [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), whose Decision, Proof and Attacks are this row's: with the gate the four spellings already hold the pool; part 1 keeps that when the auth is hidden too. A make no gate loads in is named, not held.
+
 ## Required Fix
 
 An unread (GNU)MAKEFLAGS value never yields a make wider than the pool.

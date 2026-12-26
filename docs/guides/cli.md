@@ -1812,7 +1812,17 @@ quarters of the work reused, it named no direction. The changed elements' own ti
 `bga reuse`, or two that reused the same elements. The most is reached only where nothing ran beside the added work; elements that then share the
 machine with it can take longer than they did, which the range does not count.
 
-`--format json` has this as `reused`; `candidate.total_duration_us` stays what was measured. The floors, the attribution and `--min-efficiency` read each
+**An element that only one run has** (`UX-3622`), such as one that a change adds and another build has already stored, has no time in the other run to
+set against it. What building it takes is not known, so it widens no range: the report, the CI comment and the page name it, and a gate that passes says so, with the
+exit code unchanged. An element that the baseline took from a cache and that the candidate, still having it, did not need to build is not named:
+
+```text
+1 gate passed (regression), but the candidate took stored output for 1 element that the baseline did not build, so its build time is in no total: new.bst.
+```
+
+`--format json` lists these as `reused_alone`. To judge such a change, build it once without `bga reuse`.
+
+`--format json` has the elements of the range as `reused`; `candidate.total_duration_us` stays what was measured. The floors, the attribution and `--min-efficiency` read each
 run as it was; `--fail-on-efficiency-regression` is not applied, and says so, since an answered element keeps no builder busy. A capture from before this
 was recorded says nothing of it.
 
@@ -2074,7 +2084,7 @@ Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#
 
 ## `bga jobserver`
 
-`bga jobserver doctor`: why does a pool not reach a tool? It runs `bga-token check` (`$BGA_TOKEN` inside a capture, else this tree's, built) in the caller's environment, inherited fds included - the same check a wrapper runs before it takes a token - and prints the auth word (the last `--jobserver-auth=`/`--jobserver-fds=` of `MAKEFLAGS` before `--`), `trusted` with the FIFO and its idle tokens or the first refusal (`no auth`, `malformed auth`, `missing fifo`, `not a fifo`, `closed fd`, `not a pipe`, `unrelated pipe pair`, `reopen failed`, `auth too long` at 512 bytes, `wrong end`: a pair end not readable or writable by its access mode, `O_PATH`, or one fd not `O_RDWR`, `UX-2059`), and inside a capture the subpool policy and the memory gate. It takes no token. Exit 0 trusted, 1 refused, 2 no verdict or an unwritten answer (`UX-1516`).
+`bga jobserver doctor`: why does a pool not reach a tool? It runs `bga-token check` (`$BGA_TOKEN` inside a capture, else this tree's, built) in the caller's environment, inherited fds included - the same check a wrapper runs before it takes a token - and prints the auth word (the last `--jobserver-auth=`/`--jobserver-fds=` of `MAKEFLAGS` before `--`), `trusted` with the FIFO or the pipe and its idle tokens or the first refusal (`no auth`, `malformed auth`, `missing fifo`, `not a fifo`, `closed fd`, `not a pipe`, `unrelated pipe pair`, `reopen failed`, `auth too long` at 512 bytes, `wrong end`: a pair end not readable or writable by its access mode, `O_PATH`, or one fd not `O_RDWR`, `UX-2059`), and inside a capture the subpool policy and the memory gate. It takes no token. Exit 0 trusted, 1 refused, 2 no verdict or an unwritten answer (`UX-1516`).
 
 ## `bga view`
 
@@ -2628,7 +2638,7 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   declined before anything is written; and `bga blast` or `bga whatif` asked
   about a name that is not there (`UX-2193`). `whatif` returns it when any one
   of several names, or an edge asked about, is not in the run, and still
-  prints what it can answer; any other
+  prints what it can answer, and when it is given no name at all; any other
   refusal, such as an element with no measured duration, exits `0`.
 - `3`: Analysis failure (e.g., graph cycles detected).
 - `4`: **not "slower" alone.** `bga compare` returns it for any of three things, and a CI job that triages it as a duration regression will mis-read two of them:

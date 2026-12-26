@@ -184,7 +184,9 @@ class TestTheStreamStaysWhatItWas:
         assert codes == [120 if held else 2, 2]
 
     @pytest.mark.parametrize("unbuffered", ["", "1"])
-    @pytest.mark.parametrize("argv, code", [(["whatif", GOLDEN], 1), (["snapshot", "--list", "--project", GONE], 2)])
+    @pytest.mark.parametrize(
+        "argv, code", [(["whatif", GOLDEN, "--element", "base.bst"], 1), (["snapshot", "--list", "--project", GONE], 2)]
+    )
     def test_a_full_disk_is_named(self, argv, code, unbuffered):
         with open("/dev/full", "wb") as full:
             done = _shell([*argv, "--format", "json"], full, unbuffered)

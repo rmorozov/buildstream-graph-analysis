@@ -81,7 +81,7 @@ The page carries three things a table could not say:
   `BASELINE` (an alias, stamp prefix or path) instead of the run before
   `RUN` in the same store.
 - **The store trend.** `--list` made visual. Snapshots that are not
-  measurements (failed, interrupted, suspended) are drawn as squares
+  measurements (failed, interrupted, suspended) are drawn as crosses
   rather than dropped — they are on the disk, so they are on the chart.
 - **The blast explorer.** A box taking a url, a path or an element
   name, answered by `blast.json?target=…`, which calls the same

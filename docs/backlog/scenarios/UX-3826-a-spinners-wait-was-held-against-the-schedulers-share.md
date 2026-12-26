@@ -47,4 +47,22 @@ no neighbours, quiet          0.18 to 0.31    0.0006 to 0.0110        main's tes
 | M3 | no wait | not run | red |
 | M4 | run and wait exchanged | not run | `test_a_spinner_beside_four_waits_near_half_its_wall` red |
 
+Each line is one edit, one run and one revert; "main's test" is the file at `b5cf94805`:
+
+```text
+$ python -m pytest -q -n0 tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py -k hundred_short
+
+no neighbours: in `_four_spinners`, `for _ in range(4)` -> `for _ in range(0)`
+  main's test   1 failed, 51 deselected in 1.58s    assert 195899005 > 531378885   (wait > run)
+  this test     1 passed, 51 deselected in 1.56s
+
+half the wait: in `format_sched`, `now.runq - g_began.runq, now.at` -> `(now.runq - g_began.runq) / 2, now.at`
+  main's test   1 passed, 51 deselected in 2.65s
+  this test     1 failed, 51 deselected in 5.34s    (run, runq, span, life) [(234668051, 374868936, 985086624, 1368260961), ...]
+
+half the run: `now.run - g_began.run, now.runq` -> `(now.run - g_began.run) / 2, now.runq`
+  main's test   1 passed, 51 deselected in 2.65s
+  this test     1 failed, 51 deselected in 5.34s    (run, runq, span, life) [(114202328, 727381403, 956200619, 1242644883), ...]
+```
+
 **Left:** what made that runner's probes wait so little is not known.

@@ -79,7 +79,7 @@ EMITTERS = {
     "moves": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "interface-churn": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],
     "correlate": ["correlate", str(MACRO), str(PLANE2), "--format", "json"],
-    "whatif": ["whatif", str(RUN), "--format", "json"],
+    "whatif": ["whatif", str(RUN), "--element", "base.bst", "--format", "json"],
     "sweep": ["sweep", str(RUN), "--format", "json"],
     "graph": ["graph", str(RUN), "--format", "json"],
     "floors": ["floors", str(RUN), "--format", "json"],

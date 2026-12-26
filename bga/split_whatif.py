@@ -55,14 +55,12 @@ def _reads(native_report, element: str) -> tuple[Optional[dict], str]:
 
 def _refusals(graph, durations: dict, element: str, runtime_deps) -> list[dict]:
     from .edge_whatif import closure
-    from .whatif import did_you_mean
+    from .whatif import _suggestion
 
     known = {e.uid for e in graph.elements}
     for name in (element, *runtime_deps):
         if name not in known:
-            near = did_you_mean(name, known)
-            hint = f" Did you mean {', '.join(near)}?" if near else ""
-            return [_refusal("unknown_element", [name], f"This run's graph has no {name}.{hint}")]
+            return [_refusal("unknown_element", [name], f"This run's graph has no {name}.{_suggestion(name, known)}")]
     out = []
     if element not in durations:
         out.append(

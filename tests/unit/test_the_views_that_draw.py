@@ -234,8 +234,8 @@ class TestTheBandDrawn:
 
 @needs_node
 class TestTheStoreTrend:
-    def _render(self, store):
-        script = _RENDER_HARNESS % ("renderTrend", json.dumps(store))
+    def _render(self, store, *schema):
+        script = _RENDER_HARNESS % ("renderTrend", ", ".join(map(json.dumps, (store, *schema))))
         result = subprocess.run(
             [node, "--input-type=module", "-e", script], capture_output=True, text=True, cwd=os.getcwd(), timeout=60
         )
@@ -267,11 +267,29 @@ class TestTheStoreTrend:
         )
         assert rendered["points"] == 4, "a snapshot was dropped from the chart"
         assert rendered["incomplete"] == {"b": "failed", "c": "interrupted"}
-        assert "rect" in rendered["shapes"] and "circle" in rendered["shapes"], (
+        assert "polygon" in rendered["shapes"] and "circle" in rendered["shapes"], (
             "complete and incomplete snapshots draw the same shape"
         )
+        assert "What the crosses are" in rendered["text"]
         assert "The store (4 snapshots)" in rendered["text"]
         assert "failed" in rendered["text"] and "interrupted" in rendered["text"]
+
+    def test_every_verdict_and_an_unmeasured_build_has_its_own_shape(self):
+        """UX-1685: `square` and `square-open` were drawn as the diamond; an unmeasured build is no verdict's shape."""
+        kinds = [*schemas.VERDICT_KINDS, None]
+        rows = [
+            {"stamp": str(at), "bytes": 1, "alias": None, "has_run": True, "total_duration_us": 5, "verdict_kind": kind}
+            | {"incomplete_reason": None if kind else "failed"}
+            for at, kind in enumerate(kinds)
+        ]
+        drawn = self._render(self._store_doc(rows), schemas.schema(schemas.STORE))["drawn"]
+        assert len(drawn) == len(kinds)
+        looks = {}
+        for marker, verdict, tag, points, cx, cy, opacity in drawn:
+            at = [tuple(map(float, one.split(","))) for one in (points or "").split()]
+            left, top = (min(x for x, _ in at), min(y for _, y in at)) if at else (cx, cy)
+            looks[verdict or marker] = (tag, tuple((round(x - left, 1), round(y - top, 1)) for x, y in at), opacity)
+        assert len(set(looks.values())) == len(kinds), looks
 
     def test_one_snapshot_is_not_a_trend(self):
         assert self._render(
@@ -437,19 +455,21 @@ const out = mod.%s(%s);
 if (!out) { console.log(JSON.stringify({ empty: true })); }
 else {
   const shapes = new Set(), incomplete = {};
-  let points = 0, text = "";
+  let drawn = [], points = 0, text = "";
   (function walk(node) {
     text += " " + (node.text ?? "") + " " + (node.textContent ?? "");
     if (String(node.className).includes("trend-point")
         || String(node.attrs.class ?? "").includes("trend-point")) {
       points += 1;
       shapes.add(node.tagName);
+      drawn.push([node.attrs["data-marker"], node.attrs["data-verdict"], node.tagName, node.attrs["points"],
+                  node.attrs["cx"], node.attrs["data-cy"], node.attrs["fill-opacity"]]);
       if (node.attrs["data-incomplete"])
         incomplete[node.attrs["data-stamp"]] = node.attrs["data-incomplete"];
     }
     (node.children ?? []).forEach(walk);
   })(out);
-  console.log(JSON.stringify({ points, shapes: [...shapes], incomplete, text }));
+  console.log(JSON.stringify({ drawn, points, shapes: [...shapes], incomplete, text }));
 }
 """
 

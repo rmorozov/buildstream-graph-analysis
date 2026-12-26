@@ -342,7 +342,8 @@ is static):
          which the LD_PRELOAD hook structurally cannot see
            all.bst / runtime.bst / work-a.bst / …
          -> capture with `--trace-spine=auto` - it pays the ptrace cost only for
-            the elements the census says the hook is blind for
+            the elements the census says the hook is blind for and for a
+            sandbox that runs bazel
 
   Everything a capture needs is here. 2 warning(s) worth reading first.
 ```
@@ -647,6 +648,10 @@ then added two findings this block predates entirely.
 every number under it describes a trace with known gaps. A failed build
 is called out even louder, before any efficiency figure, because
 otherwise a build where four elements failed reports a perfect score.
+Where BuildStream replayed a failure from its cache, the report says so
+first: `X's failure was replayed from BuildStream's cache` is an earlier
+build's error, nothing ran for it in this one, and
+`bst build --retry-failed` builds it again (`UX-2226`).
 
 **`Biggest wait category` tells you which *kind* of problem you have.**
 It names the largest non-execution category — dependency wait, resource
@@ -1042,7 +1047,7 @@ does not read a typo as an answer (`UX-2193`):
 ```text
 $ bga whatif tests/fixtures/macro_micro/run --element nope.bst
 What if these were fixed: nope.bst
-  Refused: Not in this run's graph: nope.bst. A subset quietly missing a member projects a different question from the one asked.
+  Refused: Not in this run's graph: nope.bst. A subset quietly missing a member projects a different question from the one asked. Nearest to nope.bst: core.bst.
 ```
 
 (Against the committed fixture rather than `@last`, so this block is a

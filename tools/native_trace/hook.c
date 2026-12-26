@@ -460,27 +460,31 @@ static int read_link_of(int fd, char *room) {
     return len < (long)sizeof(gone) || !same_text(room + len - (sizeof(gone) - 1), gone);
 }
 
-static __thread volatile struct in_block t_in_cwd;
+/* UX-3667: one word, the frame with its depth in the two low bits: as two, a process on this storage read half of each. */
+static __thread volatile uintptr_t t_in_cwd;
+#ifndef CWD_STEP /* a test waits between the steps */
+#define CWD_STEP
+#endif
 static __thread char *volatile t_under_fd;
 static __thread volatile int t_at_its_link; /* past the mask's question, which no filter traps then */
 
 /* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
  * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
 static int read_cwd(char *room, char *at) {
-    struct in_block was = {t_in_cwd.at, t_in_cwd.level};
-    int level = at < was.at ? was.level + 1 : 1;
-    if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
-        was = (struct in_block){NULL, 0};
+    uintptr_t was = t_in_cwd, here = (uintptr_t)at & ~(uintptr_t)3, found = was & ~(uintptr_t)3;
+    unsigned level = here < found ? (unsigned)(was & 3) + 1 : 1;
+    CWD_STEP;
+    if (found != 0 && here >= found && here - found < NEAR) { /* past a jump */
+        was = found = 0;
     }
-    if ((was.at != NULL && level > 2) || ((was.at != NULL || t_at_its_link) && !lets_sigsys_in())) {
+    if (level > 2 || ((found != 0 || t_at_its_link) && !lets_sigsys_in())) {
         return 0;
     }
-    t_in_cwd.level = level;
-    t_in_cwd.at = at;
+    t_in_cwd = here | level;
+    CWD_STEP;
     room[0] = '\0'; /* a handler that answers for the kernel fills in nothing */
     long got = syscall(SYS_getcwd, room, PATH_MAX);
-    t_in_cwd.level = was.level;
-    t_in_cwd.at = was.at;
+    t_in_cwd = was;
     return got > 0;
 }
 
@@ -488,7 +492,7 @@ static int read_cwd(char *room, char *at) {
  * word of its own: a handler of the mask's question that opens under the cwd goes on as if it were not asked. */
 static int read_descriptor(int dirfd, char *room, char *at) {
     char *was = t_under_fd;
-    if (dirfd < 0 || t_in_cwd.at != NULL || t_in_block.at != NULL || (was != NULL && (at < was || at - was >= NEAR))) {
+    if (dirfd < 0 || t_in_cwd != 0 || t_in_block.at != NULL || (was != NULL && (at < was || at - was >= NEAR))) {
         return 0;
     }
     t_under_fd = at;

@@ -1819,6 +1819,11 @@ def _format_invalidation_roots(churn: dict) -> list[str]:
 # is a *rendering* concern - UX-187's own rule - and the payload carries
 # every row, ranked, however many there are.
 ELEMENT_DELTAS_SHOWN = 8
+#: UX-3777: an element one run's graph holds and that run did not build, in most runs because the cache had it.
+_PRESENCE_SAID = {
+    'not_built_in_candidate': "not built in the candidate",
+    'not_built_in_baseline': "not built in the baseline",
+}
 EDGE_CHANGES_SHOWN = 8
 
 
@@ -1872,7 +1877,9 @@ def _format_element_deltas(comparison) -> list[str]:
     counts = deltas.get('counts') or {}
     lines = ["", "Which Elements Changed:", *edges]
     shape = ", ".join(
-        f"{counts[name]} {name}" for name in ("grew", "shrank", "appeared", "disappeared", "reused") if counts.get(name)
+        f"{counts[name]} {_PRESENCE_SAID.get(name, name)}"
+        for name in ("grew", "shrank", "appeared", "disappeared", *_PRESENCE_SAID, "reused")
+        if counts.get(name)
     )
     if shape:
         lines.append(f"  {shape} (per-element deltas are not noise-banded)")
@@ -1899,8 +1906,8 @@ def _format_element_deltas(comparison) -> list[str]:
             )
         elif row['delta_us'] is None:
             lines.append(
-                f"  {row['element_uid']}: {row['presence']} "
-                f"({_fmt_us(row['candidate_us'] if row['presence'] == 'appeared' else row['baseline_us'])}, "
+                f"  {row['element_uid']}: {_PRESENCE_SAID.get(row['presence'], row['presence'])} "
+                f"({_fmt_us(row['baseline_us'] if row['candidate_us'] is None else row['candidate_us'])}, "
                 f"no delta to compare)"
             )
         else:

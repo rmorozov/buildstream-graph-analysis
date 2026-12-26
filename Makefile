@@ -94,19 +94,20 @@ test-tiers: records
 	@python tools/dev_tier_drift.py "$(CURDIR)/.tier-report.xml"; \
 	  status=$$?; rm -f "$(CURDIR)/.tier-report.xml"; exit $$status
 
+# UX-3749: no tier takes the root-only lab cells either: CI's step for them is where they run.
 test-small:
-	python -m pytest tests/ -m small -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "small and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 test-medium:
-	python -m pytest tests/ -m medium -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "medium and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 test-large:
-	python -m pytest tests/ -m large -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "large and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 # Everything that does not need a real bst build - the widest tier a
 # machine without BuildStream can actually run to completion.
 test-fast:
-	python -m pytest tests/ -m "small or medium" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "(small or medium) and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 # UX-336: the inner loop. Maps the working diff to the test files that
 # name the modules it touched (tools/dev_touching.py explains why grep

@@ -100,7 +100,8 @@ def test_a_rekeyed_element_too_short_to_time_still_counts(tmp_path, capsys, cand
     text = _text(capsys, *pair)
     assert "not the project" not in text, text
     assert ("an element was re-keyed, added or removed" in text) is (candidate == _scaled(1.05)), text
-    assert "bga blast" in text, text
+    # UX-3777: with all of them x1.05 none grew beyond the ratio, so there is none to open up.
+    assert ("bga blast e11.bst" in text) is (candidate != _scaled(1.05)), text
 
 
 @pytest.mark.parametrize("sides", ["both", "candidate"])

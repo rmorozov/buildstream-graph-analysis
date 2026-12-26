@@ -545,14 +545,9 @@ static int vault_open(const char *auth, const struct stat *id)
 /* The value of the last `--jobserver-auth=` or `--jobserver-fds=` word, as make's own clients read it. */
 static const char *last_auth(const char *flags, char *out, int *fds)
 {
-    const char *found = NULL;
+    const char *found = NULL, *word;
     size_t len = 0;
-    while (flags && *flags) {
-        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-            flags++;
-        const char *word = flags;
-        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-            flags++;
+    while ((word = flag_word(&flags))) {
         if (flags - word == 2 && word[0] == '-' && word[1] == '-')
             break; /* make's command-line variables follow: a value is never an auth (UX-1543) */
         size_t skip = 0;
@@ -568,7 +563,7 @@ static const char *last_auth(const char *flags, char *out, int *fds)
         }
     }
     g_auth_long = found && len >= AUTH_MAX;
-    if (!found || len >= AUTH_MAX)
+    if (!found || len >= AUTH_MAX || !plain_word(found, len))
         return NULL;
     memcpy(out, found, len);
     out[len] = 0;
@@ -1128,20 +1123,15 @@ static char *child_flags(const char *flags, int fds, int rd, int wr, int sub)
 {
     size_t room = (flags ? strlen(flags) : 0) + 64;
     char *out = malloc(room), *at = out;
-    const char *vars = NULL;
+    const char *vars = NULL, *word;
     if (!out)
         return NULL;
-    while (flags && *flags) {
-        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-            flags++;
-        const char *word = flags;
-        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-            flags++;
+    while ((word = flag_word(&flags))) {
         if (flags - word == 2 && word[0] == '-' && word[1] == '-') {
             vars = word;
             break;
         }
-        if (word == flags || !strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16) ||
+        if (!strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16) ||
             !strncmp(word, "-j", 2) || !strncmp(word, "--jobs", 6))
             continue;
         at += sprintf(at, " %.*s", (int)(flags - word), word);

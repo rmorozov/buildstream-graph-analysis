@@ -1217,12 +1217,12 @@ static void read_jobserver_auth(void) {
     const char *word = NULL;
     size_t len = 0;
     for (const char *p = flags; *p != '\0';) {
-        while (*p == ' ' || *p == '\t' || *p == '\n') {
+        while (*p == ' ' || *p == '\t') {
             p++;
         }
-        const char *start = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n') {
-            p++;
+        const char *start = p; /* UX-3661: make's own split, as trust.h's flag_word */
+        for (; *p != '\0' && *p != ' ' && *p != '\t'; p++) {
+            p += *p == '\\' && p[1] != '\0';
         }
         if (p - start == 2 && start[0] == '-' && start[1] == '-') {
             break; /* UX-1516: make's command-line variables follow, as token.c's last_auth reads them */
@@ -1237,6 +1237,11 @@ static void read_jobserver_auth(void) {
     }
     if (word == NULL || len == 0 || len >= 512) {
         return;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if ((unsigned char)word[i] <= ' ') {
+            return; /* UX-3661: as trust.h's plain_word - it names no pool, and would cut this row */
+        }
     }
     char value[512];
     copy(value, word, len);

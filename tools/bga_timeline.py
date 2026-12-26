@@ -588,6 +588,11 @@ HOST_COUNTERS = (
     ("pswpout", "host pages swapped out", "pages", 1),
     ("cpu_busy_cores", "host cores busy", "millicores", MILLI),
     ("cores", "host cores", "millicores", MILLI),
+    ("cpu_stolen_cores", "host cores stolen", "millicores", MILLI),
+    ("cpu_iowait_cores", "host cores idle on a disk", "millicores", MILLI),
+    ("disk_busy_share", "host busiest disk", "permille", MILLI),
+    ("disk_read_bytes", "host disk read", "bytes", 1),
+    ("disk_write_bytes", "host disk written", "bytes", 1),
     ("load1", "host load average", "milliprocesses", MILLI),
 )
 

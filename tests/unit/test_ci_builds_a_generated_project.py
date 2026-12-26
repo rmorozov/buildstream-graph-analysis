@@ -163,6 +163,8 @@ class TestTheCensusCanBeToldAboutARunOutsideTheTree:
             "build-failed",
             "failed-task-time",
             "swap-observed",
+            "cpu-stolen",
+            "disk-wait",
             "artifact-weight",
             "costliest-binary",
             "configure-share",

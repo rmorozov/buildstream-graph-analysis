@@ -307,6 +307,8 @@ def pytest_collection_modifyitems(config, items):
 # family passes; a whole file adopting the reason does not. `0` means
 # "never seen more than a handful", which is the original behaviour.
 KNOWN_SKIP_REASONS = {
+    # `UX-3744`: an overlay or tmpfs work directory has no row in `/proc/diskstats`.
+    "the temporary directory is on no disk of this host's own": ("the planted writer read back from a real disk", 1),
     # `UX-3620`: the real arm of the reuse guard; `bst-tests` runs it (`bst_job`).
     "needs bst, bubblewrap and busybox": ("one real build answered from its cache, against a full one", 1),
     # `UX-2212`: the table read against a real pip BuildStream; the `bst-patch` CI job runs the same check on 2.8.0 and the pin.

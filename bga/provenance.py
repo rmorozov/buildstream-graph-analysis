@@ -44,6 +44,7 @@ from . import edge_whatif as _edge_whatif
 from . import element_scaling as _element_scaling
 from . import exposure as _exposure
 from . import findings as _findings
+from . import host_loss as _host
 from . import junction_rollup as _junction_rollup
 from . import schemas as _schemas
 from . import shown as qty
@@ -786,6 +787,30 @@ _CLAIMS = {
             "Published whenever an overcommitted window's own `swapped_out` "
             "count is over zero — the span and the pages are the finding's "
             "own `evidence`."
+        ),
+        (),
+    ),
+    "cpu-stolen": (
+        ("utilization_envelope.stolen_share", "utilization_envelope.stolen_cores"),
+        _rule(
+            "LOSS_SHARE_FLOOR",
+            _host.LOSS_SHARE_FLOOR,
+            ">=",
+            "utilization_envelope.stolen_share",
+            "Published at 5% of the core time asked for and more, when it is also 0.05 of a core on average.",
+            module="bga/host_loss.py",
+        ),
+        (),
+    ),
+    "disk-wait": (
+        ("utilization_envelope.disk_wait_share", "utilization_envelope.disk_wait_cores"),
+        _rule(
+            "LOSS_SHARE_FLOOR",
+            _host.LOSS_SHARE_FLOOR,
+            ">=",
+            "utilization_envelope.disk_wait_share",
+            "Published at 5% of the core time asked for and more, when it is also 0.05 of a core on average.",
+            module="bga/host_loss.py",
         ),
         (),
     ),

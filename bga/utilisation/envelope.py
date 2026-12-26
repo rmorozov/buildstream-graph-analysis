@@ -26,6 +26,7 @@ element's own cap. Deciding between them is `UX-677`'s.
 # whole store, but importing it does not: this is a pure function of a
 # list, and the module costs `hostinfo`, `run_store` and `schemas`,
 # which `bga.analyzer` has already imported by the time this runs.
+from .. import host_loss
 from ..floors.cpu import effective_max_jobs
 from ..store_aggregate import percentile as percentile
 
@@ -87,6 +88,9 @@ def intervals(samples: list[dict]) -> list[dict]:
                 "busy_cores": later["cpu_busy_cores"],
                 "cores": later.get("cores"),
                 "load1": later.get("load1"),
+                "stolen_cores": later.get("cpu_stolen_cores"),
+                "iowait_cores": later.get("cpu_iowait_cores"),
+                "disk_busy_share": later.get("disk_busy_share"),
                 "swapped_out": (later.get("pswpout") or 0) - (earlier.get("pswpout") or 0),
             }
         )
@@ -228,9 +232,10 @@ def compute(samples: dict, run: dict) -> dict:
         "busy_share_p95": round(percentile(busy, 95) / binding, 3),
         "underutilized_share": round(sum(window["duration_us"] for window in under) / spent, 3),
         "overcommitted_share": round(sum(window["duration_us"] for window in over) / spent, 3),
+        **host_loss.losses(samples.get("samples") or [], windows),
     }
     envelope["verdict"] = _verdict(envelope)
-    envelope["headline"] = _headline(envelope)
+    envelope["headline"] = _headline(envelope) + host_loss.said(envelope)
     rank = ("lost_core_seconds", True)
     return {
         "envelope": envelope,

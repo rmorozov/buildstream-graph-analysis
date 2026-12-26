@@ -101,6 +101,11 @@ string — which is why a query matches with `glob` and not `=`:
 | `host pages swapped out` | `pages` | `pswpout` from `/proc/vmstat`, cumulative since boot |
 | `host cores busy` | `millicores` | cores busy over the sample's own interval, from `/proc/stat`'s non-idle jiffies (`UX-675`). Quantised to `1 / (100 × interval)` cores — 0.005 at the two-second default |
 | `host cores` | `millicores` | how many cores that host had, counted per sample because a hotplug or a cgroup resize moves it mid-build |
+| `host cores stolen` | `millicores` | cores that had work and that the hypervisor withheld, over the sample's own interval, from `/proc/stat`'s steal column; also inside `host cores busy` (`UX-3744`) |
+| `host cores idle on a disk` | `millicores` | cores idle while a read or write they began was not done, from the iowait column; a core with other work to run is not in it |
+| `host busiest disk` | `permille` | how much of the interval the busiest whole disk had a request open, from `/proc/diskstats` |
+| `host disk read` | `bytes` | what the host's whole disks read since the capture began, cumulative |
+| `host disk written` | `bytes` | what reached them since the capture began, cumulative |
 | `host load average` | `milliprocesses` | `/proc/loadavg`'s one-minute figure: runnable **and** uninterruptible tasks, which is what separates "the cores were busy" from "everything was blocked on the disk" |
 
 The three `milli` units are the item's one concession: `counter_value`
@@ -120,11 +125,11 @@ copies are alive at the same instant; measured on a spine-on capture of
 `max_concurrency` of 13, and the joined one at 13. So the equality is a
 guarded consequence, and the guard is
 `tests/unit/test_one_process_is_one_slice.py`'s
-`test_the_counter_peak_is_the_reports_max_concurrency`. The five `host` tracks
+`test_the_counter_peak_is_the_reports_max_concurrency`. The `host` tracks
 are `UX-378`'s sampler, read from `host-samples.jsonl` and placed on the
 build's own time axis by `UX-437` — the sampler runs whether or not the
 build was traced, so they are on every capture that has the file,
-including one with no Plane 2 at all. Three of them are **cumulative
+including one with no Plane 2 at all. The faults, the swapped pages and the disk's bytes are **cumulative
 counters, not levels**: a query wanting the rate over a window has to
 difference them.
 

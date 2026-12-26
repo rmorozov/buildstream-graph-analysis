@@ -46,15 +46,16 @@ def _own_name(path: str) -> str:
     return os.path.join(os.path.realpath(where), name)
 
 
-def lock(names: Iterable[Optional[str]]) -> None:
-    """Hold each of `names` until `releasing`'s `main` returns or this process ends, else `AnotherCapture`.
+def lock(names: Iterable[Optional[str]], anew: Iterable[Optional[str]] = ()) -> None:
+    """Hold each of `names` until `releasing`'s `main` returns or this process ends, else `AnotherCapture`; a link at one of
+    `anew` is replaced, so its name alone.
 
     An abstract socket's name: gone with its process, on no filesystem, and there for a directory not made yet. It is
     seen inside one network namespace alone, and a host that has none locks nothing."""
-    named = [name for name in names if name]
-    # a link's own name too, for a script's log takes its place; `/dev/stdout` is each capture's own
-    links = {_own_name(name) for name in named if os.path.islink(name) and not is_callers(name)}
-    ours = {os.path.realpath(name) for name in named if is_callers(name)}
+    named, anew = [name for name in names if name], [name for name in anew if name]
+    ours = {os.path.realpath(name) for name in (*named, *anew) if is_callers(name)}
+    # a link's own name too, for one made anew takes its place; `/dev/stdout` is each capture's own
+    links = {_own_name(name) for name in (*anew, *filter(os.path.islink, named)) if not is_callers(name)} | ours
     for path in sorted({os.path.realpath(name) for name in named} | links):
         if os.path.exists(path) and not (os.path.isfile(path) or os.path.isdir(path)):
             continue  # a device: `/dev/null` is anyone's

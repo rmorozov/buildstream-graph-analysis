@@ -31,16 +31,16 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 
 ## Budgets raised, for the owner's veto
 
-- `tools/bst_native_build_tracer.py` 14291 to 14589 lines, its longest function 768 to 774; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
-  `tools/capture_folder.py` 229 (`tests/quality_reference.json`).
+- `tools/bst_native_build_tracer.py` 14288 to 14595 lines, its longest function 766 to 772; `tools/bst_run_wrapped.py` 1710 to 1716; `tools/native_trace/bwrap_shim.py` 2183 to 2185; the new
+  `tools/capture_folder.py` 230 (`tests/quality_reference.json`).
 
 ## Checks
 
-- **Breaker**: one pass on the design, 22 findings; three on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High; the third, on the fix for Codex's finding, no High and one Medium that main has too, closed.
+- **Breaker**: one pass on the design, 22 findings; four on the code. The first found that a log sent to the caller's own output deleted that file, and the same fault's older half (`UX-3800`); the second no High; the third, on the fix for Codex's finding, no High and one Medium that main has too, closed; the fourth, on the fix for the second, no High and two Mediums, closed.
 - **Verifier**, guard auditor too: three rows PASS, two held on a file that was not locked, a table and two sentences of the documents, and nine mutations that stayed green; answered.
 - **Codex**, on `10f1400cc`: one finding (P2), a second capture let in through a linked `--wrapped-log`; closed in `UX-3752` with a cell. On `24a3b8fce`: one (P2), the sidecars moved aside were not locked; closed there too.
 - **Lows**: eight older lines of `tracer` · mixed-files end with `UX-3752`; the six that stay wait with `UX-3774`.
-- **Mutations**: 74, each red over a green baseline.
+- **Mutations**: 83, each red over a green baseline.
 - **Hook**: 160 test files, 6,752 cells; the 27 failures are explained in `UX-3001`. The stack use of each hook function is main's, and the success path makes no new call.
 - **Not measured**: a disk that fills at each write in turn; two captures in two network namespaces, which do not see each other's lock.
 
@@ -50,6 +50,7 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 - low · `tools/capture_folder.py` · identity · mixed-files · a log link given another target while a script writes it: the next capture is refused, main ran it · `ln -sfn run2 latest`
 - low · `tools/capture_folder.py` · identity · mixed-files · two hard links to one raw log are two names, so both captures run, on main too · `ln a b`
 - low · `tools/capture_folder.py` · ordering · mixed-files · a link made after the lock was taken leads a second capture to the first's log, on main too · `ln -s B A`
+- low · `tools/capture_folder.py` · identity · mixed-files · a log that the user names `<report>.bga-earlier` is dropped as one of ours when that report is made again · `--wrapped-log a.json.bga-earlier`
 - low · `tools/capture_folder.py` · failed-write · mixed-files · in a read-only directory a refused capture still empties the raw, argv and invocation logs, on main too · `chmod a-w`
 - low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a Ctrl-C in the analysis leaves the earlier report aside and does not say where · `kill -INT`
 - low · `tools/bst_native_build_tracer.py` · signal · mixed-files · a TERM as a script with no build has its books copied writes a report and drops the one set aside; main writes over it · `kill -TERM`
@@ -65,4 +66,5 @@ wrongly in either. The readings are `docs/audits/data/round-310/who_owns_it.py` 
 | verifier | sonnet-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752 | PASS on three, two held; no code at fault but an unlocked file, all answered | 140k | 50 | 21.2 m | $1.06 |
 | breaker | opus-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752, UX-3800 | two passes on the code: one new High and one on main, closed; the second no High | 381k | 39 | 35 m | $3.50 |
 | breaker | opus-5-6 | - | UX-3752 | the fix for Codex's finding: no High, a Medium main has too, closed | 72k | 11 | 5.1 m | - |
+| breaker | opus-5-6 | - | UX-3752 | the fix for the second finding: no High, two Mediums and a Low closed | 90k | 16 | 3.7 m | - |
 | session | opus-5-6 | - | UX-3580, UX-3581, UX-3582, UX-3001, UX-3752, UX-3800 | designed, built, measured, closed | 936k | 194 | 88 m | $17.44 |

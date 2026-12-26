@@ -606,11 +606,20 @@ def _sidecars(report: str) -> list:
     return [f"{report}{end}" for end in (*capture_folder.SIDECARS, f".{RESOURCE_NAME}")]
 
 
-def _locked_names(args, invocation_log: Optional[str], cpu_samples: Optional[str]) -> list:
-    """What `_earlier_files` moves for `args`; `plane2-resource.json` is shared by the captures of one directory."""
-    recc = [recc_cost.sidecar_path(invocation_log)] if invocation_log else []
-    logs = [args.raw_log, args.wrapped_log, args.argv_log, invocation_log, args.host_samples, cpu_samples]
-    return [args.output, *_sidecars(args.output), args.run_dir, *_run_files(args.run_dir), *logs, *recc]
+def _locked_names(args, direct: bool, invocation_log: Optional[str], cpu_samples: Optional[str]) -> tuple:
+    """What `_earlier_files` moves for `args`, those written through a link and those made anew.
+
+    `plane2-resource.json` is shared by the captures of one directory, and a name beside a device by all of them."""
+    names = [args.output, args.run_dir, args.raw_log, args.argv_log, invocation_log, args.host_samples, cpu_samples]
+    beside = {args.output: _sidecars(args.output)}
+    if invocation_log:
+        beside[invocation_log] = [recc_cost.sidecar_path(invocation_log)]
+    names += [
+        name for of, some in beside.items() if not (_special(of) or capture_folder.is_callers(of)) for name in some
+    ]
+    anew = _run_files(args.run_dir)
+    (names if direct else anew).append(args.wrapped_log)
+    return names, anew
 
 
 def _earlier_files(books: list, anew: list, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
@@ -680,7 +689,7 @@ def _whole_run_or_none(run_dir: str):
     through no link. One that did not end leaves none, nor a directory it made, and `run_dir` is made at the end, in one
     rename: being there is being whole (UX-3752)."""
     was_there, owner = os.path.isdir(run_dir), capture_owner.current()
-    near = run_dir if was_there else os.path.dirname(os.path.abspath(run_dir))
+    near = run_dir if was_there else os.path.dirname(os.path.realpath(run_dir))  # `..` as the kernel reads it
     parents, whole = _missing_parents(near), False
     try:
         os.makedirs(near, exist_ok=True)
@@ -14129,7 +14138,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
         try:
-            capture_folder.lock(_locked_names(args, invocation_log_path, cpu_samples_path))
+            capture_folder.lock(*_locked_names(args, is_bst_command(cmd), invocation_log_path, cpu_samples_path))
         except capture_folder.AnotherCapture as other:
             print(f"Error: {other}", file=sys.stderr)
             return 1

@@ -15,7 +15,7 @@ import pytest
 
 from tests.capture_cells import WRAPPERS, Cell
 from tests.unit.test_an_old_run_directory_is_not_this_builds import EXTRACTS, FILES, REFUSED
-from tools import capture_folder
+from tools import bst_native_build_tracer, capture_folder
 
 INT, KILL = signal.SIGINT, signal.SIGKILL
 OLD = '{"old": "build"}\n'
@@ -466,6 +466,44 @@ def test_a_log_named_through_a_linked_directorys_parent_is_where_the_kernel_puts
         cell.start()
         assert cell.wait() == 0, cell.said()
     assert (tmp_path / "wrapped").read_text() == OLD and (tmp_path / "else" / "wrapped").stat().st_size
+
+
+def test_captures_that_share_no_file_they_write_are_all_let_in(tmp_path):
+    """One device or one's own output as the report, and links to one file that each replaces."""
+    (tmp_path / "null").symlink_to("/dev/full")  # `/dev/null` is this process's own stdin
+    (tmp_path / "ours").touch()
+    for n in "ab":
+        (tmp_path / n).mkdir()
+        for name in (*FILES, "log"):
+            (tmp_path / n / name).symlink_to(tmp_path / "shared")
+
+    def names(n, direct=False, **more):
+        at = {"output": f"{n}/out", "wrapped_log": f"{n}/log", "raw_log": f"{n}/raw", "run_dir": n}
+        at |= {"argv_log": f"{n}/argv", "host_samples": None, "invocation": f"{n}/inv"} | more
+        args = SimpleNamespace(**{key: name and str(tmp_path / name) for key, name in at.items()})
+        return bst_native_build_tracer._locked_names(args, direct, args.invocation, None)
+
+    @capture_folder.releasing
+    def main(more):
+        capture_folder.lock(*names("a", **more))
+        capture_folder.lock(*names("b", **more))
+
+    with (tmp_path / "ours").open("w") as ours:
+        for same in (None, "null", f"/proc/self/fd/{ours.fileno()}"):
+            main({"output": same, "invocation": same} if same else {})
+    with pytest.raises(capture_folder.AnotherCapture, match="shared"):
+        main({"direct": True})
+
+
+def test_a_run_directory_through_a_linked_directorys_parent_is_where_the_kernel_puts_it(tmp_path):
+    (tmp_path / "else" / "x").mkdir(parents=True)
+    (tmp_path / "d").symlink_to(tmp_path / "else" / "x")
+    cell, _names = _cell(tmp_path, seeded=False)
+    cell.argv[cell.argv.index("--run-dir") + 1] = str(tmp_path / "d" / ".." / "n" / "run")
+    with cell:
+        cell.start()
+        assert cell.wait() == 0, cell.said()
+    assert {path.name for path in (tmp_path / "else" / "n" / "run").iterdir()} == set(FILES), cell.said()
 
 
 def test_a_name_too_long_to_move_aside_is_emptied_as_before(tmp_path):

@@ -77,6 +77,9 @@ Breaker (opus, 2026-12-26), **new Highs: 1**.
 16. **Medium · identity**, pass 3, on the fix for Codex's finding (no new High; main too) - `..` after a linked directory: a script's log was written, moved and locked where the text says, not
     where the kernel goes. A: the directory's links are followed first, in each of the three.
 17. **Low · identity**, pass 3 - two captures with `/dev/stdout >> one.log` were refused, main runs both. A: the caller's own file is held, and never a reason to refuse; a capture that names it is refused.
+18. **Medium · unrun-mode**, pass 4, on the second fix (no new High) - two captures with a device or their own output as the report were refused over a name beside it. A: no name beside such a report is locked.
+19. **Medium · identity**, pass 4 - `--run-dir d/../n/run` through a linked `d` made no run directory, main makes it. A: the parent is the kernel's.
+20. **Low · identity**, pass 4 - scripts' logs, or run files, that link to one file were refused. A: a link that is replaced is locked by its own name alone.
 
 ## Required Fix
 
@@ -108,7 +111,7 @@ Closed in round 327, 2026-12-26. The nine cases through `main` with a fake `bst`
 With the guard file and `capture_folder.py` copied to main `e9256cf33` the cells of all nine are red; the first case alone, a log emptied before the build, `UX-2802` had mended already, and one cell
 holds it with the second. A real build of `examples/06` under `bst` 2.8.1 leaves its files and no `.bga-earlier`.
 
-43 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
+52 mutations, each red over a green baseline. Two were green at first: signals open during the moves, and a link moved instead of its target; each has a cell now.
 
 Codex on PR 559 (P2, 5060252343): a script's log takes the place of a linked `--wrapped-log`, and the lock was on the link's target alone, so a second capture of that name was let in. The
 link's own name is locked too, but for a link to the caller's own output, which is one name for every process. `test_a_links_own_name_is_locked_but_not_that_of_the_callers_output`, three

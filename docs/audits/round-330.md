@@ -27,7 +27,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## freedesktop-sdk
 
-`real-project-capture.yml`, `fdsdk_ref` `a5eb956a`, `components/libxml2.bst`, `jobserver=auto`, 4 vCPU. Main is `e9256cf33`, the branch is `4f3c703ef`. Read from
+`real-project-capture.yml`, `fdsdk_ref=a5eb956a78f2a8f9e48d4c888f38e5456b2f5c8d`, `components/libxml2.bst`, `jobserver=auto`, 4 vCPU. Main is `e9256cf33`, the branch is `4f3c703ef`. Read from
 `native-report.json` and its ledger on the runs' `captures/fdsdk/` refs:
 
 ```text

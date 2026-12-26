@@ -18,6 +18,20 @@ surfaces: the samples and report writers in `tools/bst_native_build_tracer.py`, 
 inputs: each joined row's case and each line of the group
 track: judgement: one cause, so one design first; a case that turns out to have another cause leaves the row
 
+## Decision
+
+`Route:` (a) *A samples file* that is no regular file is opened and written without blocking, through a description of its own. It waits `STALL_S` = 2 s for a reader, once, and a Ctrl-C ends that; then the series is
+refused as a full disk refuses it, and the capture names it and goes on.
+(b) *A refusal's document* is measured in the bytes its stream will write, not in characters, and written without blocking: a pipe takes 4096 bytes whole or none; a socket is sent to with `MSG_DONTWAIT`. What finds
+no room is dropped, and the exit code stands.
+Not changed: the raw log, the wrapped log and the report wait for the reader of a FIFO as long as it takes, and one Ctrl-C ends each; a wrapper with a stalled stderr ends in 9.4 s, 125.7 s in round 241.
+`Files:` `tools/bst_native_build_tracer.py` (`_Samples` and its two writers), `bga/refusal.py`
+`Guard:` `tests/unit/test_no_output_nobody_reads_holds_a_capture.py`
+`Mutation:` a blocking open; a blocking write; characters for bytes; no bound on the wait; the wait begun again at each row
+`Class:` product
+`Invariant:` no write to an output that nobody reads holds a capture or a refusal for more than 2 s, and what was cut is named
+`Proof:` on `24a3b8fce` `--cpu-samples f` and `--host-samples f` hang after two Ctrl-C, both with no reader and, `--cpu-samples`, with one that stopped; a refusal in UTF-16 waits over 8 s at one free page
+
 ## Required Fix
 
 One bounded write for every output that a user may name, and a Ctrl-C ends it.

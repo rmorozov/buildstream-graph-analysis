@@ -25,6 +25,22 @@ surfaces: `bga/bundle.py`, `tools/bga_snapshot.py`, `tools/process_tree.py`, `to
 inputs: each joined row's case and each line of the group
 track: judgement: one cause, so one design first; a case that turns out to have another cause leaves the row
 
+## Decision
+
+`Route:` (a) *A reader's scratch* (`UX-3740`): `bga/scratch.py` makes every directory that `bga` deletes at its end, and lists it in the step that makes it, signals blocked. From the first one, SIGTERM and SIGHUP at
+their default action have a handler that removes the list, gives the default back and sends the signal again, so the status is the signal's. `serve` installs it before its threads. Under a capture's owner the
+handler is the owner's, which raises, and `finally` removes.
+(b) *A snapshot's directory*: `take_snapshot` removes the one it made if anything raises before the build began.
+(c) *The extraction's directory*: made with signals held, its name carrying the run directory's; whoever holds that directory's lock removes one that a `kill -9` left. An interrupted analysis says where the earlier report is.
+(d) *The show's session* (`UX-2434`): its sweep ends at `GRACE_S` of wall time, not after 100 rounds; what leaves the session is still below the capture, a subreaper from the first signal, whose own sweep ends it.
+(e) *The kill step on a busy host*: a death counts for another look only where the dead one's parent is a member, this process or init, and one that vanished unseen for three looks at most.
+`Files:` `bga/scratch.py`, `bga/run_store.py`, `bga/cli.py`, `tools/bga_view.py`, `tools/bga_timeline.py`, `tools/bga_snapshot.py`, `tools/bst_show_beside.py`, `tools/process_tree.py`, `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_a_signal_leaves_nothing_of_ours_behind.py`
+`Mutation:` one directory not listed; no handler for SIGHUP; the default not given back; the signals open while it is made; the snapshot's kept; the sweep by rounds; any death counts
+`Class:` product
+`Invariant:` a directory, mount or process that a command made is listed from the instant it exists, and is gone at any end that is not `kill -9`, with the status the signal gives
+`Proof:` `bga view` and `bga analyze` of a bundle under each of the three signals: SIGTERM and SIGHUP leave the copy on main, SIGINT does not
+
 ## Required Fix
 
 What a command creates is named at once in one place, and the owner of its signals takes it back at any end that it lives to see.

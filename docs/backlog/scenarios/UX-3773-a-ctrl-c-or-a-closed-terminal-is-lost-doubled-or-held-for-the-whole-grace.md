@@ -26,6 +26,24 @@ surfaces: `tools/bst_run_wrapped.py`, `tools/capture_owner.py`, `tools/process_t
 inputs: each joined row's case and each line of the group
 track: judgement: one cause, so one design first; a case that turns out to have another cause leaves the row
 
+## Decision
+
+`Route:` three looks during a stop, each on positive evidence, none on a guess.
+(a) *Lost at a step's start* (`UX-2804`): dash alone loses a SIGINT, in a child between its fork and its exec. Just before the group's SIGINT the stop lists the processes of the script's session that still have
+their parent's command line, with those younger than the scan (`/proc/loadavg` names the last pid), and just after it those forked while it was sent, if that took under 0.2 ms. One of these that runs another program
+afterwards did not hear: SIGINT once more, to it alone; a `bst build` among them gets SIGTERM, since it has begun nothing. A cleanup that a `trap` starts is forked later, so it is in no list.
+(b) *The terminal is gone* (`UX-3520`): `bst` raises EIO at its own question, leaves its loop and waits for its jobs to end by themselves. Where a signal that is no Ctrl-C came and a `bst` run by its path has
+fd 0, 1 or 2 on a terminal of ours that says EIO, it gets one SIGTERM.
+(c) *`bst` hangs* (`UX-2430`): after its SIGINT, a `bst` whose whole tree used under 5 ticks of CPU in `QUIET_S` = 20 s, with nothing in state D or T, and that wrote nothing in it, is stuck: that is said, and the SIGTERM
+comes then. Not where `bst` can ask: its stdout and stderr both terminals, and only Ctrl-C came.
+`Rejected:` the group stopped, listed, signalled, continued: a shell with job control reports the stop to its script. The SIGINT to every member again: it cuts a cleanup. A shorter grace: a big build needs it.
+`Files:` `tools/bst_run_wrapped.py`, `tools/process_tree.py`
+`Guard:` `tests/unit/test_a_ctrl_c_that_was_lost_is_told_again.py`
+`Mutation:` no second look; every member told again; no list before the signal; no EIO look; a hang judged with a job at work, by output alone, or where `bst` can ask
+`Class:` product
+`Invariant:` one Ctrl-C reaches each process that ran when it came, once; and only a build that shows no sign of work for 20 s loses the rest of its grace
+`Proof:` 40 s of dash steps begun at random moments, 666 stops: 4 lost the signal and all 4 were told, 0 of 997 cleanups were; 2 of 8 real `bst` hung in the fetch queue with 0 ticks in 6 s over the whole tree
+
 ## Required Fix
 
 After one Ctrl-C or a closed terminal the build ends within seconds of BuildStream's own stop, told once. Where BuildStream itself hangs, the capture says so and does not wait out the grace.

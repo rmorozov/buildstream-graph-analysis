@@ -61,9 +61,9 @@ from typing import Callable, Optional
 from bga import suspend
 
 if __package__:
-    from . import capture_owner, process_tree, stdio_sink
+    from . import capture_folder, capture_owner, process_tree, stdio_sink
 else:  # run as a file
-    from tools import capture_owner, process_tree, stdio_sink
+    from tools import capture_folder, capture_owner, process_tree, stdio_sink
 
 #: UX-1931: how long an OPEN wait may sleep: a signal another thread took is seen when it ends.
 POLL_S = 0.25
@@ -871,6 +871,13 @@ def refuse_no_file(path: str) -> None:
         raise LogIsNoFile(path, next((what for is_it, what in _KINDS if is_it(mode)), "a device"))
 
 
+def _made_anew(log_path: str) -> None:
+    """No earlier log at `log_path`. UX-3800: `/dev/stdout` stays, for it is the machine's and its file the caller's."""
+    if not capture_folder.is_stdio(log_path):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(log_path)
+
+
 def _mark(shim_dir: str, name: str = SHIM_MARK_ENV) -> str:
     """`NAME=directory`, in the environment of each `bst` a shim starts, before that shim's pid. A name for each shim: the
     `bst` of a capture inside a capture carries both (UX-2531)."""
@@ -1257,8 +1264,7 @@ def run_wrapper_command(
         recorder = _Recorder(shim_dir, log_path)
         stack.callback(recorder.close)
         refuse_no_file(log_path)
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(log_path)
+        _made_anew(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
         env[CAPTURE_ENV] = f"{os.getpid()}:{shim_dir}"
         with owner.held():

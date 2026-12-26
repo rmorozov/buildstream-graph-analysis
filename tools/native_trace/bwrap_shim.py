@@ -1387,11 +1387,12 @@ def record_jobserver_decision(
         if unresolved:
             record["element_unresolved"] = True
         record.update(_make_words(kind_context.get("make_probe")))
-        record.update(_wheel_words(record, opts))
         record.update(refusal())  # UX-2354: `await_show` dropped this sandbox's jobserver
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
             record["forced_style"], record["forced_by"] = forced
+        else:
+            record.update(_wheel_words(record, opts))
         return _append_or_mark(log_path, record)
     except Exception:
         return _append_or_mark(log_path, None)

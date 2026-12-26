@@ -52,7 +52,7 @@ after    bst ended before it built anything, so 'm.bst.log' holds no build. It s
 - **`ac23ffb`**: `bst artifact checkout --directory build` after a finished build is no unfinished build. A subcommand that is not known, with the word `build`, still is one.
 - **`5f9b2d8`**: a decision row of a wheel that a make under 4.4 builds carries `wheel_scrubbed`, and the preflight says that it runs outside the pool, where it said that the auth was kept.
 
-### Mutations verified red and reverted (13)
+### Mutations verified red and reverted (16)
 
 | mutation | failed |
 |---|---|
@@ -61,11 +61,12 @@ after    bst ended before it built anything, so 'm.bst.log' holds no build. It s
 | any word `build` is a build; the first `bst` of a command alone read | 1; 1 |
 | no short-name warning; the warning on every capture | 1; 1 |
 | the wheel not marked; the wheel marked under any make; its field not in the export's policy | 1; 1; 1 |
+| a `bst` beside a shell's mark unread; a pipe opened again; a wheel that kept its auth marked | 3; 1; 1 |
 
 The breaker found that a log with its head cut off was quoted as a build that never began, that a killed build after another `bst` in one command read as finished, and that
-a capture with a wheel's row could not be exported anonymized. All three are fixed.
+a capture with a wheel's row could not be exported anonymized. A second pass, on the finished code, found the three of the last row above. All six are fixed.
 
-Two of the thirteen were green at first: no log had a good command after a failed one, and the wheel's mark was read through a line that asks for the version again. Both have a clause now.
+Two of the first thirteen were green at first: no log had a good command after a failed one, and the wheel's mark was read through a line that asks for the version again. Both have a clause now.
 
 ### Deviation from the Required Fix
 

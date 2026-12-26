@@ -136,15 +136,18 @@ def parse_elapsed_to_seconds(elapsed_str):
 
 #: The commands of `bst` that build nothing: a word `build` after one is a directory's or an option's.
 _BUILDS_NOTHING = ("artifact", "help", "init", "shell", "show", "source", "workspace")
+#: What parts the words of `sh -c "cd p;bst build a"`: a log keeps the script's own marks.
+_SHELL_JOINS = re.compile(r"[\s;&|()'\"`]+")
 
 
-def _may_build(words: list[str]) -> bool:
+def _may_build(command: str) -> bool:
     """Whether a logged `bst` command can be a build (`UX-3771`); one whose subcommand is not known is, by the word."""
     if __package__:
         from .bst_run_wrapped import bst_subcommand, is_bst_command
     else:  # run as a file
         from bst_run_wrapped import bst_subcommand, is_bst_command
 
+    words = _SHELL_JOINS.split(command)
     starts = [i for i, word in enumerate(words) if is_bst_command([word])] or [0]
     calls = [
         words[at:end] for at, end in zip(starts, [*starts[1:], None], strict=True)
@@ -676,7 +679,7 @@ class WrapperTraceConverter:
                 or self.current_cmd.split(None, 1)[0] == "bst"
                 or self.current_cmd.split(None, 1)[0].endswith("/bst")
             )
-            self.building = self.is_bst and _may_build(self.current_cmd.split())
+            self.building = self.is_bst and _may_build(self.current_cmd)
             self.cut_builds += self.building
 
             self.trace_events.append(

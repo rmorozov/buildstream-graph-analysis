@@ -1,6 +1,9 @@
 """UX-3771: a capture's last lines say whether a build ran and ended, and name what they could not get."""
 
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -85,6 +88,10 @@ def test_every_field_of_a_decision_row_can_be_exported(name):
         ("bst -o x y shell --build a.bst", 0),
         ("/v/bst source fetch build", 0),
         ("sh -c bst show a.bst && bst build a.bst", 1),
+        ("sh -c cd p;bst build a.bst; bst show a.bst", 1),
+        ('bash -c "bst build a.bst && bst show a.bst"', 1),
+        ("sh -c (bst build a.bst) && bst show a.bst", 1),
+        ("sh -c cd build;bst show a.bst", 0),
         ("bst build a.bst", 1),
         ("/v/bst -o x y build a.bst", 1),
         ("bst --a-flag-of-tomorrow v build a.bst", 1),
@@ -116,15 +123,27 @@ def test_rows_that_go_by_a_short_name_say_so(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
-    "kind, make, said",
-    [("pyproject", "GNU Make 4.3", 1), ("pyproject", "GNU Make 4.4.1", 0), ("make", "GNU Make 4.3", 0)],
+    "kind, make, forced, said",
+    [
+        ("pyproject", "GNU Make 4.3", None, 1),
+        ("pyproject", "GNU Make 4.3", ("fd", "command_line"), 0),  # its auth was kept
+        ("pyproject", "GNU Make 4.4.1", None, 0),
+        ("make", "GNU Make 4.3", None, 0),
+    ],
 )
-def test_a_wheel_kept_out_of_the_pool_is_named(kind, make, said, tmp_path):
+def test_a_wheel_kept_out_of_the_pool_is_named(kind, make, forced, said, tmp_path):
     log = tmp_path / "decisions.jsonl"
     opts = ["--setenv", "MAKEFLAGS", "-j4"]
-    context = {"element_kind": kind, "make_probe": {"version": make}}
+    context = {"element_kind": kind, "make_probe": {"version": make}, "forced_auth": forced}
     assert record_jobserver_decision(str(log), opts, "wheel.bst", 4, context)
     row = json.loads(log.read_text())
     assert bool(row.get("wheel_scrubbed")) == bool(said)
     lines = [line for line in tracer.lto_preflight_warnings([row]) if "Python wheel" in line]
     assert len(lines) == said and all("wheel.bst" in line and "make >=4.4" in line for line in lines)
+
+
+def test_a_log_that_is_a_pipe_is_not_opened_again(tmp_path):
+    os.mkfifo(tmp_path / "log")
+    code = "import sys; from tools.bst_extract_run import bst_refusal; print(bst_refusal(sys.argv[1]))"
+    run = subprocess.run([sys.executable, "-c", code, tmp_path / "log"], capture_output=True, text=True, timeout=30)
+    assert run.stdout == "None\n", run.stderr

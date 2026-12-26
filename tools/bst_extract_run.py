@@ -133,6 +133,8 @@ def bst_refusal(log_path: str) -> Optional[str]:
     `None` for a log that lacks its start or has an element's own line, and where none ended badly: by the wrapper's `Return code:` of a `bst` command, or by a failure bst itself logged."""
     from .bst_run_wrapped import is_bst_command
 
+    if not os.path.isfile(log_path):
+        return None  # a pipe was read once, and a second open waits for a writer
     said, bst_ran, failed, began = [], False, False, False
     with open(log_path, encoding="utf-8", errors="ignore") as f:
         for line in f:

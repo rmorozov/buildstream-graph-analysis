@@ -57,6 +57,7 @@ from .compare import (
     judged_totals,
     regression_gate_failed,
     reuse_hides_line,
+    reused_alone_line,
 )
 from .exceptions import (
     EXIT_BAND_UNAVAILABLE,
@@ -2115,7 +2116,34 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             )
             return EXIT_CODE_EFFICIENCY_REGRESSION
 
-    return _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
+    code = _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
+    return code or _say_what_passed(args, comparison)
+
+
+def _say_what_passed(args: argparse.Namespace, comparison) -> int:
+    """UX-3622: the requested gates that ran, beside the elements whose build time none of them judged. All of them passed."""
+    drop, floor = (
+        getattr(args, 'fail_on_efficiency_regression', False),
+        getattr(args, 'min_efficiency', None) is not None,
+    )
+    applied = int(drop) + int(floor) - len(efficiency_signal_status(comparison, drop, floor)['gates_not_applied'])
+    ran = {
+        "marginal efficiency": getattr(args, 'fail_on_inefficient_additions', False)
+        and getattr(comparison, 'marginal_efficiency', None) is not None,
+        "whole-build efficiency": applied,
+        "regression": getattr(args, 'fail_on_regression', False),
+    }
+    passed = [gate for gate, did in ran.items() if did]
+    if passed and (unjudged := reused_alone_line(comparison)):
+        try:
+            print(
+                f"{plural(len(passed), 'gate')} passed ({', '.join(passed)}), but {unjudged}.",
+                file=sys.stderr,
+                flush=True,
+            )
+        except OSError:  # a stderr with no room moves no exit code, at the interpreter's own flush neither
+            _stop_writing_to_stdout(sys.stderr)
+    return 0
 
 
 def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
@@ -2136,7 +2164,7 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
             f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "
-            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison))))}).",
+            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison), reused_alone_line(comparison))))}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION
@@ -2344,7 +2372,7 @@ def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_repo
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357).
 
-    Exits 2 where an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
+    Exits 2 where nothing is asked, or an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
     `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
     from bga.edge_whatif import answer, native_report_beside, render, unresolved
@@ -2945,6 +2973,17 @@ def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
     return _say_doctor(fields, done.returncode)
 
 
+def _pool_kind(auth: str) -> str:
+    """`UX-3778`: a pair of numbers can be a make's own unnamed pipe, or a FIFO that a capture opened for it."""
+    end = auth.partition(',')[0]
+    try:
+        path = f'/proc/self/fd/{int(end)}' if end.isdigit() else end.removeprefix('fifo:')
+        unnamed = os.readlink(path).startswith('pipe:')
+    except OSError:
+        unnamed = False
+    return "one pipe" if unnamed else "one FIFO"
+
+
 def _say_doctor(fields: dict, code: int) -> int:
     """The doctor's lines, written at once: a stdout that refuses them (ENOSPC) is exit 2, never a verdict."""
 
@@ -2959,7 +2998,7 @@ def _say_doctor(fields: dict, code: int) -> int:
     if trusted:
         idle = get('idle')
         said = plural(int(idle), 'token') if idle.isdigit() else f"{idle or '?'} tokens"
-        what = f"a relay's pipe {pipe} of width {width}" if width else f"one FIFO {get('fifo')}"
+        what = f"a relay's pipe {pipe} of width {width}" if width else f"{_pool_kind(get('auth'))} {get('fifo')}"
         lines.append(f"verdict  trusted: {what}, {said} idle in it")
     else:
         lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")
@@ -3864,7 +3903,7 @@ def _add_whatif_subcommand(subparsers) -> None:
         description='Project the build for chosen fixes: one longest-path recompute with each --element zeroed, '
         'never a sum of their savings; or a replay without each --drop-edge, pruning what only it pulled in. '
         'Over this run\'s measured durations - an upper bound, not a forecast. A question: exits 0, or 2 '
-        'when an element or an edge asked about is not in the run.',
+        'when nothing is asked, or an element or an edge asked about is not in the run.',
     )
     whatif_parser.add_argument(
         'run', nargs='?', default='@last', metavar='RUN', help='The run to project over; `@last` by default.'

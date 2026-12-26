@@ -149,6 +149,13 @@ def test_pid_1_of_a_container_ends_too(tmp_path):
     assert (done.returncode, done.stdout, os.listdir(tmp_path)) == (128 + signal.SIGTERM, b"", [])
 
 
+@pytest.fixture
+def nothing_listed(monkeypatch):
+    """A bundle that an earlier test of this process opened is listed until the process ends."""
+    monkeypatch.setattr(scratch, "_made", {})
+
+
+@pytest.mark.usefixtures("nothing_listed")
 def test_the_handlers_stand_while_a_directory_does():
     """A program that calls `bga` keeps none, and one of its own is left alone."""
     before = [signal.getsignal(sig) for sig in scratch._ENDS]
@@ -166,6 +173,7 @@ def test_the_handlers_stand_while_a_directory_does():
         signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
+@pytest.mark.usefixtures("nothing_listed")
 def test_a_handler_changes_with_its_signals_held(monkeypatch):
     """Python drops one that comes between the kernel's look and its own."""
     real, held = signal.signal, []

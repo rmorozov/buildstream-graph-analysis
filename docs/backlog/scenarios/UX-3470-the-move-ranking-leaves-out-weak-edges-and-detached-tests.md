@@ -1,6 +1,6 @@
 # UX-3470: the move ranking leaves out weak edges, detached tests and what each added element costs every bst call
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1809`, `UX-1810`, `UX-1811`, `UX-1816` | **Found by:** the session closing `UX-1815`, 2026-12-24 | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1809`, `UX-1810`, `UX-1811`, `UX-1816` | **Found by:** the session closing `UX-1815`, 2026-12-24; Medium from Low in round 333, since it carries its group's three Lows (`UX-3751`) | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Lows:** `report` · message
 

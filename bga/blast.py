@@ -578,7 +578,9 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         # rebuilds nothing" are different answers.
         "element_exists": name in known,
         # UX-1330: junction-qualified elements whose last component is the name given.
-        "did_you_mean": [] if name in known or junction else whatif_mod.did_you_mean(name, known),
+        "did_you_mean": []
+        if name in known or junction
+        else _meant(name, known, miss if _a_name_alone(target) else None),
         # UX-2188: a top-level element's junction-qualified namesakes.
         "namesakes": whatif_mod.namesakes(name, known) if name in known else [],
         # UX-1321: the junction the target is, or whose checkout it is inside.
@@ -590,6 +592,20 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         "miss": miss,
         "read_under": read_under,
     }
+
+
+def _a_name_alone(target: str) -> bool:
+    """Whether `target` can be a mistyped element: no url, and nothing with a directory in it that is not named as one."""
+    return target.endswith(".bst") or not ("/" in target or ":" in target or target.endswith(".git"))
+
+
+def _meant(name: str, known: set, miss: Optional[str]) -> list[str]:
+    """`UX-1330`'s namesakes, else for a target nothing here has, the names spelled most like it (`UX-3776`)."""
+    same = whatif_mod.did_you_mean(name, known)
+    lost = miss and (
+        _CANNOT_SAY in miss or _UNREADABLE in miss or miss.endswith(NOT_FOUND) or miss.startswith(_NO_ELEMENT)
+    )
+    return same or (whatif_mod.nearest(name.removesuffix(".bst"), known) if lost else [])
 
 
 def _build_options(recorded: Optional[list]) -> tuple[dict, bool]:
@@ -660,7 +676,7 @@ def _not_a_file(target, project_dir, used, has_inventory) -> Optional[str]:
             return "This run carries no source inventory (`bga extract` writes one), so no url can be looked up in it."
         return f"No source in this graph is {target}, so a commit to it re-keys no element here."
     if used == "element":
-        return "No element of that name is in this graph. Check the spelling, or pass a path or a repository url."
+        return f"{_NO_ELEMENT} Check the spelling, or pass a path or a repository url."
     ask = f"In the project's checkout, `echo {shlex.quote(target)} | bga churn --diff -` answers it."
     unread = "" if has_inventory else " and no source inventory (`bga extract` writes one)"
     if not project_dir or not os.path.isfile(os.path.join(project_dir, "project.conf")):
@@ -726,6 +742,9 @@ def _with_project_readers(direct: set, path: Optional[str], others: set, graph, 
 
 #: What a miss says where no project's files could be asked; `unresolved` reads both.
 _CANNOT_SAY, _UNREADABLE = "so it cannot say what", "The project's files could not be read ("
+
+#: The start of a miss that looked for an element alone.
+_NO_ELEMENT = "No element of that name is in this graph."
 
 #: The end of a miss that names nothing at all; `unresolved` reads it.
 NOT_FOUND = "was not found: no file, element or source here has that name. Check the spelling."
@@ -926,17 +945,19 @@ def _miss_lines(answer: dict) -> list[str]:
     return lines
 
 
+def _resolved_line(answer: dict) -> str:
+    """Which reading the answer used; none where nothing was found and every reading was tried (`UX-3776`)."""
+    also = answer['also_matched']
+    miss, read_as = answer.get('miss') or "", answer['resolved_as']
+    if (miss and read_as == "url" and _a_name_alone(answer['target'])) or miss.startswith(_NO_ELEMENT):
+        return f"  Tried as {', '.join(_article(s) for s in (answer['resolved_as'], *also))}: none found"
+    order = f"; resolution order is {', '.join(_order(answer))})" if also else ""
+    also_read = f" (it also reads as {', '.join(_article(s) for s in also)}" if also else ""
+    return f"  Resolved as {_article(answer['resolved_as'])}{also_read}{order}"
+
+
 def format_blast_text(answer: dict) -> str:
-    lines = [f"Blast radius: {answer['target']}", *_read_from(answer)]
-    lines.append(
-        f"  Resolved as {_article(answer['resolved_as'])}"
-        + (
-            f" (it also reads as {', '.join(_article(s) for s in answer['also_matched'])};"
-            f" resolution order is {', '.join(_order(answer))})"
-            if answer['also_matched']
-            else ""
-        )
-    )
+    lines = [f"Blast radius: {answer['target']}", *_read_from(answer), _resolved_line(answer)]
     if found := answer.get('namesakes'):
         lines.append(f"  This is the top project's; junctions ship the same name too: {', '.join(found)}")
     junction = answer.get('junction')

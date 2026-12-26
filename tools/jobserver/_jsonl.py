@@ -51,7 +51,7 @@ _DECISION_FIELDS: dict = {
     **dict.fromkeys(("decision", "kind", "policy", "nonce", "build_root", "dir_tag"), _TEXT),
     **dict.fromkeys(("sandbox_make", "auth_style", "forced_style", "forced_by", "refused"), _TEXT),
     **dict.fromkeys(("max_jobs", "pid", "start"), _NUMBER),
-    **dict.fromkeys(("element_unresolved", "qualified", "kind_mismatch"), (bool,)),
+    **dict.fromkeys(("element_unresolved", "qualified", "kind_mismatch", "wheel_scrubbed"), (bool,)),
 }
 
 

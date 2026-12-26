@@ -186,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **840 keys** today, and
+its own nine buckets are not. The surface is **841 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -327,6 +327,7 @@ can look one up.
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
 | `reused` | Elements whose commands an action cache answered in one run and not in the other (`UX-3621`): `elements`, `partly`, their time in each run, the most that it can have saved each run (`baseline_saved_us`, `candidate_saved_us`), and the two totals that the verdict cites (`read_baseline_us`, `read_total_us`), with their difference (`read_delta_us`, `read_delta_share`). Absent where there are none. See [`cli.md`](cli.md#elements-one-build-reused). |
+| `reused_alone` | Elements that only one run timed and that it took stored output for (`UX-3622`): `elements` and `partly`, each uid with the run that has it, and their time in each run (`baseline_us`, `candidate_us`). What building them takes is in no total. One that the candidate's graph still has, and did not need to build, is left out. Absent where there are none. |
 | `shift_discount` | What was taken out of the total as the machine's part before the verdict, or why nothing was; `rekeyed` in it judges the elements whose key moved by themselves (`UX-3425`). See `--discount-shift` in [`cli.md`](cli.md#machine-or-change---discount-shift). |
 | `cache_churn` | How many cache keys moved: `comparable_elements` as the population, then `unchanged_keys` and `changed_keys` out of it. |
 | `baseline_confidence`, `candidate_confidence` | How much of each run the comparison could see — the share of its elements carrying what the verdict is computed from. |
@@ -356,7 +357,7 @@ can look one up.
 | `element_exists` | Whether an element-named target is in the graph at all — so "rebuilds nothing" can be told from "is not there". |
 | `miss` | One sentence saying why nothing matched, where `direct_count` is 0: the target was not found, the run holds no includes to read, or `project.conf` can re-key every element (`UX-2845`). `null` where something matched. |
 | `read_under` | One sentence naming the project options an include's readers were found under, and whether each is the build's own, a default or this machine's, and what could not be read, so that a reader can be missing (`UX-2845`). `null` where there is neither, or the project's files were not asked. |
-| `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`); empty otherwise. Permitted rather than required, and written on every answer (`UX-629`). |
+| `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`), or else the three names nearest to it (`UX-3776`); empty where the target is found or nothing is near. Permitted rather than required, and written on every answer (`UX-629`). |
 | `namesakes` | When the target is a top-level element: the junction-qualified elements that ship the same name (`UX-2188`); empty otherwise. `whatif/v1` carries the same as an object, each selected top-level element to its namesakes. Permitted rather than required. |
 
 `correlate/v2`:
@@ -696,9 +697,9 @@ forecast. Where slots set the wall, the path is no bound: the
 same selection is replayed at the run's own builders beside it
 (`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an
-empty one is **refused by name** rather than projected. The first exits
-`2`, so a script does not read a typo as an answer (`UX-2193`); the other
-two exit 0.
+empty one is **refused by name** rather than projected. The first and the last
+exit `2`, so a script does not read a typo as an answer (`UX-2193`); one with
+no measured duration exits 0. An unknown name comes with the names nearest to it.
 
 The page has the same thing with checkboxes. A prefix of the published
 plan is read straight from `optimization_horizon` unless builder
@@ -931,7 +932,8 @@ text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
 `weak_key`, `files`, `public_data`, each the first 16 characters, and `source`.
 It names the elements whose commands an action cache answered as `reused_commands.elements.<uid>`: `answered` and `ran` count them and
 `answered_at` says which, with `logs_read` and `logs_unread` for the build logs that say so (`UX-3621`). It is absent where no action cache
-was asked. An analysis carries the elements as `run_instance.reused_commands`, and the unread logs as `run_instance.reused_logs_unread`.
+was asked. `build_outcome` says how the build ended: `failed_count` and `failed_elements`, `interrupted` where it was stopped or its log has
+no end, and `replayed_failures`, the failed elements whose error BuildStream took from its cache (`UX-2226`). An analysis carries the elements as `run_instance.reused_commands`, and the unread logs as `run_instance.reused_logs_unread`.
 
 ### Why this one is ranked first (`UX-227`)
 

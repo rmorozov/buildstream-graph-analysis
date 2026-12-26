@@ -761,6 +761,7 @@ section[data-jumped="true"], [data-jumped="true"] {
    published names. */
 .trend-point.verdict-no_significant_change { fill: var(--muted); }
 .trend-point.verdict-within_observed_range { fill: var(--muted); }
+.trend-point.verdict-different_work, .trend-point.verdict-host_speed { fill: var(--muted); }
 
 /* UX-202: the overview waterfall. Bars are a reading of published
    numbers - the printed value beside each is the field itself. */

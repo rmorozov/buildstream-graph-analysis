@@ -59,9 +59,9 @@ The `sleep 5` told under `trap` is the step that lost the signal, not the cleanu
 
 ## Budgets raised, for the owner's veto
 
-- `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 14600 to 14654, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502 and its longest function 317 to 319, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
+- `tools/bst_run_wrapped.py` 1716 to 1782 lines, `tools/bst_native_build_tracer.py` 14618 to 14672, `bga/refusal.py` 213 to 247, `tools/bga_snapshot.py` 2487 to 2502 and its longest function 317 to 319, `bga/run_store.py` 1058 to 1072, `bga/bundle.py` 1225 to 1235,
   `tools/process_tree.py` 453 to 458 and its longest function 34 to 38; new: `tools/stop_looks.py` 179, `bga/scratch.py` 78 (`tests/quality_reference.json`).
-- The selector's widest module 305 to 306 files of 1,332 (`tests/unit/test_the_loop_stays_fast.py`).
+- The selector's widest module 308 to 309 files of 1,336 (`tests/unit/test_the_loop_stays_fast.py`).
 
 ## Checks
 

@@ -365,10 +365,10 @@
         "cold_confidence": null,
         "cold_duration_sources": {},
         "cold_critical_path_duration_sources": {},
-        "capacity_model_note": "LB/Efficiency Score certify against this run's recorded resource capacities (builders/fetchers/pushers), not real host CPU cores or any declared CPU budget \u2014 native build-system parallelism (--max-jobs) is a separate, currently unmodeled axis. Capacity checks (over/under-subscription, memory) did not run for this run \u2014 missing: the --max-jobs value, a core count (the host or a CPU budget). They are inert here, not passing; a wrapped log records --max-jobs on its own first line, or declare the missing value explicitly at extraction time."
+        "capacity_model_note": "LB/Efficiency Score certify against this run's recorded resource capacities (builders/fetchers/pushers), not real host CPU cores or any declared CPU budget \u2014 native build-system parallelism (--max-jobs) is a separate, currently unmodeled axis. Capacity checks (over/under-subscription, memory) did not run for this run \u2014 missing: the --max-jobs value (the 2 that the run context holds is the builder count), the host's core count or a CPU budget (the build was given 2 of the host's CPUs, and how many it has is not recorded). They are inert here, not passing; a wrapped log records --max-jobs on its own first line, or declare the missing value explicitly at extraction time."
     },
     "capacity_verdict": {
-        "verdict": "The capacity checks did not run \u2014 the --max-jobs value, a core count (the host or a CPU budget) missing \u2014 so neither over- nor undersubscription was tested.",
+        "verdict": "The capacity checks did not run \u2014 the --max-jobs value (the 2 that the run context holds is the builder count), the host's core count or a CPU budget (the build was given 2 of the host's CPUs, and how many it has is not recorded) missing \u2014 so neither over- nor undersubscription was tested.",
         "oversubscribed": false,
         "undersubscribed": false,
         "checks_ran": false,

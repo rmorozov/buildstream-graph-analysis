@@ -2239,6 +2239,13 @@ def qualify_warnings(counts: Optional[dict]) -> list[str]:
     return lines
 
 
+#: UX-3771: what no other line says where the show named elements behind a junction and no build root.
+SHORT_NAMES_ONLY = (
+    "Warning: the pre-build bst show gave no build directories, so the jobserver's rows and tokens go by an element's name "
+    "without its junction: two elements of one short name share them"
+)
+
+
 def write_decisions_with_sandbox_make(
     captured: str,
     destination: str,
@@ -2261,6 +2268,8 @@ def write_decisions_with_sandbox_make(
         handle.write("null\n" * left_out)
     for line in qualify_warnings(counts):
         print(line, file=sys.stderr)
+    if build_roots == {} and rows and any(":" in name for name in kinds or ()):
+        print(SHORT_NAMES_ONLY, file=sys.stderr)
     return counts
 
 
@@ -2375,6 +2384,9 @@ def forced_auth_summary(
     return lines + _legacy_annotation_lines(element_auth_map, ran)
 
 
+WHEEL_SCRUBBED = "wheel_scrubbed"
+
+
 def lto_preflight_warnings(decisions: list) -> list[str]:
     """UX-883: one line per element that is both on a sub-4.4 sandbox
     make and drives a compiler directly (`_COMPILER_SAFE_POLICIES`,
@@ -2391,13 +2403,19 @@ def lto_preflight_warnings(decisions: list) -> list[str]:
     lines = []
     for row in decisions or []:
         element = row.get("element")
-        policy = row.get("policy")
+        policy = WHEEL_SCRUBBED if row.get("wheel_scrubbed") else row.get("policy")
         if (
             not element
-            or policy not in _COMPILER_SAFE_POLICIES
+            or policy not in (*_COMPILER_SAFE_POLICIES, WHEEL_SCRUBBED)
             or row.get("auth_style") != "fd"
             or row.get("forced_by")
         ):
+            continue
+        if policy == WHEEL_SCRUBBED:
+            lines.append(
+                f"Warning: {element} builds a Python wheel outside the pool (sandbox make <4.4): Python closes the "
+                "descriptors that make would read; make >=4.4 in the sandbox joins it"
+            )
             continue
         if policy in _FD_DIRECT_POLICIES:
             lines.append(

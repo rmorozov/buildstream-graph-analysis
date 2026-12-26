@@ -2339,16 +2339,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"Error: {run_store.as_typed(str(error))}", file=sys.stderr)
         return 2
 
+    from .bga_timeline import WRAPPED_LOG_NAME
+
     landing = url + ("perfetto.html" if args.perfetto else "")
     # UX-296: what the server *offers*, not what it has already built -
     # the timeline is rendered when Perfetto fetches it, and asking for
     # `--perfetto` is exactly the case where that happens a moment later.
     if args.perfetto and not (httpd.RequestHandlerClass.blobs or httpd.RequestHandlerClass.trace_run):
         print(
-            "Error: this run has no timeline to hand over. `bga snapshot` "
-            "keeps the raw Plane 2 log by default; a capture taken with "
-            "--no-keep-raw, or before bga kept it, has only the processed "
-            "report.",
+            f"Error: this run has no timeline to hand over: there is no {WRAPPED_LOG_NAME} beside it. "
+            "`bga snapshot` writes one, the build's log with a time on each line; take the capture again with it.",
             file=sys.stderr,
         )
         httpd.server_close()

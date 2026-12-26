@@ -578,8 +578,7 @@ class TestWhatif:
     )
     def test_a_refusal_suggests_nothing(self, capsys, asked):
         code, out, _said = _say(capsys, ["whatif", str(MACRO), *asked])
-        unknown = "nope.bst" in asked or "--drop-edge" in asked  # UX-2193
-        assert code == (2 if unknown else 0) and "Next:" not in out, out[-600:]
+        assert code == (0 if "toolchain.bst" in asked else 2) and "Next:" not in out, out[-600:]
 
     def test_the_json_is_the_answer_alone(self, capsys):
         code, out, _said = _say(capsys, ["whatif", str(TIMELINE), "--element", "core.bst", "--format", "json"])

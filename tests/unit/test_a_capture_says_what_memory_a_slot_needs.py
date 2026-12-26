@@ -130,7 +130,10 @@ def test_the_finding_names_the_flags_and_what_they_cost():
     (row,) = _finding("full", {"type": "other"})
     assert row["title"] == "24 of 32 jobserver slots fit in memory with this build's job sizes"
     flags = "--bst-patch jobserver --jobserver 24 --jobserver-slot-memory 3.5"
-    assert row["step"]["text"] == f"Pass {flags} to bga capture run."
+    assert (
+        row["step"]["text"]
+        == f"Pass {flags} to bga capture run, with `bst` itself after `--`: it refuses them before a script."
+    )
     detail = "\n".join(row["detail"])
     assert "The largest job, ld, held 30.0 GiB of 118.0 GiB." in detail
     assert "a build that finishes without it can take longer with it" in detail
@@ -344,3 +347,11 @@ def test_the_header_says_what_the_pool_gets(monkeypatch):
     monkeypatch.setattr(tracer, "usable_cpus", lambda: 2)
     header = tracer.read_host_memory_bound()
     assert (header["mem_headroom_kb"], header["mem_bound_by"], header["usable_cpus"]) == (30 * KB, "cgroup", 2)
+
+
+def test_the_step_says_which_command_takes_its_flags():
+    """UX-3741: the capture refuses `--bst-patch` where a script and not `bst` itself follows `--`."""
+    (row,) = _finding("full")
+    assert "--bst-patch jobserver" in row["step"]["text"] and "with `bst` itself after `--`" in row["step"]["text"]
+    refused = tracer.bst_patch_refusal("24", "dynamic", None, ["sh", "ci.sh"])
+    assert "needs `bst` itself after --" in refused

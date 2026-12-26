@@ -99,6 +99,12 @@ suggests `bga blast` for a grower only where it grew by more than the noise.
 A stopped capture waits less where waiting cannot help (`UX-3773`): a `bst` that does nothing at all for 20 s after a Ctrl-C, and cannot be asking what to do, gets its `SIGTERM` then, not after
 `BGA_INTERRUPT_GRACE_SECONDS`, and so does one whose terminal was closed. A `--cpu-samples` or `--host-samples` FIFO that nobody reads costs 2 s and is named as
 a lost record, exit 1; it held the capture for ever (`UX-3772`). `bga view` of a bundle, ended by `SIGTERM` or `SIGHUP`, removes its unpacked copy (`UX-3774`).
+What a run already knows, its commands now say. `bga compare` names an element that only one run has and that it took from a cache, since what building it takes is in no
+total: in the report, the CI comment, the page and beside every gate that passes, with the exit codes unchanged (`UX-3622`; `reused_alone` in
+`compare/v2`, an addition). `bga whatif` with nothing chosen exits `2`, where it exited `0`, and both it and `bga blast` give the names nearest to one they cannot
+find (`UX-3776`). `bga extract` quotes BuildStream's own error where the build ended before it began, and a capture says when its
+jobserver rows go by an element's name without its junction (`UX-3771`). The page's table of overcommitted windows prints a load, cores
+and core-seconds without a times sign.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

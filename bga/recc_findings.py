@@ -11,6 +11,8 @@ _RECC_NO_METRICS = {
     'stderr': "recc wrote its metrics to stderr: set RECC_METRICS_FILE",
     'udp': "recc sends its metrics to a UDP server the capture cannot read: use RECC_METRICS_FILE instead",
     'partial': "recc's metrics file was cut short or some compiles wrote theirs elsewhere: free space for the capture, run again",
+    'missing': "the capture asked recc for a metrics file and none came: read the element's log for recc's own error",
+    'not-collected': "the capture did not ask recc for a metrics file: capture with --recc-metrics redirect, and set RECC_ENABLE_METRICS",
     'unattributed': "a metrics file was written that no element could be attributed to",
 }
 

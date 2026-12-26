@@ -909,7 +909,7 @@ function coreHours(field, savingUs, cores, rate) {
     return value >= 100 ? tally(Math.round(value)) : String(Number(Number(value.toPrecision(3)).toFixed(4)));
   };
   const day = typeof rate?.per_day === "number" ? `, ${said(savingUs * rate.per_day)} a day` : "";
-  return el("span", { class: "worth num", "data-field": `${field}.core_hours`, "data-raw": String(savingUs / 3.6e9 * cores) },
+  return el("span", { class: "worth num core-hours", "data-field": `${field}.core_hours`, "data-raw": String(savingUs / 3.6e9 * cores) },
     `≈ ${said(savingUs)} core-hours${day}`);
 }
 
@@ -939,7 +939,10 @@ function actionRow(action, investigate, whyBlock = null, rate = null, cores = nu
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
     const cost = field !== "downstream_count" && coreHours(field, action[field], cores, rate);
-    if (cost) row.append(cost);
+    if (cost) {
+      row.append(cost);
+      whyBlock?.append(el("p", { class: "worth num core-hours-narrow" }, cost.textContent));
+    }
   }
 
   // `UX-1019`: **one "why" control.** `whyBlock` (`renderWhyRanked`)

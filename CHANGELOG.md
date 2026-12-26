@@ -88,6 +88,9 @@ saving in core-hours, time x the CPUs declared for the build or else its host's,
 the whole build too (`UX-3735`; `run_instance.priced_cpus` in `analyze/v7`, an addition). The terminal's *In Your Units* block is now *Compute Cost*, `bga whatif`'s `In your units:` line `Compute cost:`, and
 both are there without `BGA_RATE`; a rate set there still adds its figure.
 
+With `--jobserver`, a make whose flags hide the pool (`make MAKEFLAGS=-j3`, `make -j3 MAKEFLAGS+=-k`, a recipe that strips `MAKEFLAGS`) stays inside it, where it
+ran up to twice the pool's jobs (`UX-1844`, `UX-3783`). One whose pool is gone runs one job and says so. `bga doctor --jobserver` no longer warns of such a make.
+
 `bga capture run` keeps what an earlier capture left at the names it writes as `<name>.bga-earlier` while its build runs, and puts it back if no build began. A
 second capture that names a file of one still running is refused with exit 1 before its build (`UX-3752`). An element is no longer named, or told that a
 dependency is never read, on a guess: where a sandbox's record is missing, no log describes it, or two elements share its short name, the report says so

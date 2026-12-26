@@ -142,6 +142,7 @@ BEYOND_FROZEN = {
     "test_a_cut_argv_reports_no_bare_j",
     "test_a_reused_pid_is_another_make_and_the_residue_list_is_bounded",
     "test_the_preflight_reads_a_j1_beside_an_append_from_its_text",
+    "test_a_child_of_a_bound_image_that_reads_no_pool_is_that_images",
 }
 
 

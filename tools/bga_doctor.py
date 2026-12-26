@@ -1278,7 +1278,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver",
         action="store_true",
         help="Read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
-        "path the gate may not reach, a MAKEFLAGS or GNUMAKEFLAGS write, a -j1 beside MAKEFLAGS+=) "
+        "path the gate may not reach) "
         "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
         "project to read the capture's own options and target. Starts no build; never answers `clear`.",
     )

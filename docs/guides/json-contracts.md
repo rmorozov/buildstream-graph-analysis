@@ -331,7 +331,7 @@ can look one up.
 | `cache_churn` | How many cache keys moved: `comparable_elements` as the population, then `unchanged_keys` and `changed_keys` out of it. |
 | `baseline_confidence`, `candidate_confidence` | How much of each run the comparison could see — the share of its elements carrying what the verdict is computed from. |
 | `low_confidence` | True when either share is below the floor: the verdict stands, over a partly-read run. |
-| `presence` | In an `element_deltas` row, whether both runs had this element. One that is in a single run has no delta at all — reading it as a change from zero would make a removed element the run's biggest improvement. |
+| `presence` | In an `element_deltas` row, whether both runs built this element: `both`; `appeared` or `disappeared`, where one run's graph alone has it; `not_built_in_candidate` or `not_built_in_baseline`, where both graphs have it and that run did not build it (`UX-3777`); or `reused`. One that a single run built has no delta at all — reading it as a change from zero would make a removed element the run's biggest improvement. |
 | `mismatches` | Fields where the two captures' conditions differ, one row of `field`, `baseline`, `candidate` — a comparison across machines says so rather than hiding it. |
 | `failed_runs` | Runs in the pair that did not finish, named rather than silently compared. |
 
@@ -390,7 +390,7 @@ can look one up.
 | `resource_shortfall` | Present instead of `cores_busy` and `peak_rss_bytes` where no run in the class carries them (`UX-296`). |
 | `bga_tail_us` | What the tool itself spent after the build, summed from that snapshot's `tail.json` — per run in `snapshots`, as a distribution in `host_classes` and `blended` (`UX-1078`). Absent before the file existed. |
 | `build_wall_us` | The build subprocess's own wall, from the same `tail.json`: the figure `bga_tail_us` sits beside (`UX-1078`). |
-| `build_rate`, `per_day` | `UX-1276`: builds of this project a day, as `.bga/config`'s hand-edited `builds_per_day` declares it, with `source` saying so — never counted from snapshot stamps, which count captures. Absent when undeclared; the decision panel prices a saving in agent-hours a day only beside it. |
+| `build_rate`, `per_day` | `UX-1276`: builds of this project a day, as `.bga/config`'s hand-edited `builds_per_day` declares it, with `source` saying so — never counted from snapshot stamps, which count captures. Absent when undeclared; the decision panel prices a saving in agent-hours a day only beside it, and in core-hours a day (`UX-3735`). |
 
 `capacity-model/v1`:
 

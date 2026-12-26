@@ -98,7 +98,7 @@ def _fuzzed_log(rnd):
             extra = rnd.choice(["", " part=1", " part=2 relative=3 dirfd=1"])
             extra += rnd.choice(["", "", f" img={rnd.choice(['0a', 'b1'])}"]) if "dirfd" in extra else ""
             out.append(
-                f"OPENS pid={rnd.randrange(4)} element={rnd.choice('ab')}.bst{inv} "
+                f"OPENS pid={rnd.randrange(1, 5)} element={rnd.choice('ab')}.bst{inv} "
                 f"unique={unique} dropped={rnd.randrange(2)}{extra}"
             )
             for _ in range(unique + rnd.choice([0, 0, 0, -1, 1])):

@@ -1779,7 +1779,8 @@ def resource_profile(native_report: dict) -> dict:
         profile["unsized_binaries"] = memory.get("unsized_binaries") or []
         profile["job_sizes_whole"] = not (
             native_report.get("lost_records")
-            or (native_report.get("unreadable") or {}).get("trace_lines")
+            # UX-3001: where opens are recorded, a refused process line is counted with the blocks
+            or any((native_report.get("unreadable") or {}).get(key) for key in ("trace_lines", "opens_blocks"))
             or not all(element.endswith(".bst") for element in profile["element_job_sizes"])  # several under one tag
         )
     return profile

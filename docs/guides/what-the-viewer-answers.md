@@ -108,10 +108,10 @@ Against [the roles model](../design/roles.md):
 | **R2** the recipe author | the page, for their element's cost | **Yes.** Their element's *contents* are exactly the per-process half — what it ran, what wanted the memory |
 | **R3** the graph owner | the page, entirely | **No.** Every structural question — critical path, floors, blast, criticality — is a per-element aggregate. R3 has no reason to open the trace |
 | **R4** the CI gatekeeper | the CI comment and exit codes | **No, and it must not.** A gate is non-interactive; Perfetto is a UI. A gate that needs a human to open a trace is not a gate |
-| **R5** capacity operator | — | **No, and this is a gap.** The trace is *one build*. Dropping into it cannot answer a fleet question |
-| **R6** CI user (queue latency) | — | **No.** The trace starts when the build does; the waiting R6 experiences happened before the first slice |
-| **R7** release manager | — | **No.** Variance and worst-case are questions about *many* runs; one trace has one |
-| **R8** engineering lead | — | **No.** Cost in engineer-hours is not in a trace |
+| **R5** capacity operator | `bga snapshot --aggregate` and `--capacity`, `bga sweep` | **No, and this is a gap.** The trace is *one build*. Dropping into it cannot answer a fleet question |
+| **R6** CI user (queue latency) | `bga snapshot --list` and `bga analyze`, which print a recorded wait (`UX-3731`) | **No.** The trace starts when the build does; the waiting R6 experiences happened before the first slice |
+| **R7** release manager | `bga snapshot --aggregate` and `--list` | **No.** Variance and worst-case are questions about *many* runs; one trace has one |
+| **R8** engineering lead | the terminal's *Compute Cost* and the page's decision panel, in core-hours (`UX-3735`) | **No.** Cost in engineer-hours is not in a trace |
 
 **The finding worth carrying into the next brainstorm:** dropping into
 Perfetto is an escape hatch for **R1 and R2 only**. For R3 and R4 it is

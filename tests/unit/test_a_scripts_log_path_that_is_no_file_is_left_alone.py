@@ -90,6 +90,15 @@ def test_a_link_to_a_file_or_to_none_is_replaced(tmp_path, leads):
         assert leads == "nowhere" or (tmp_path / "other").read_text() == "old\n"
 
 
+def test_a_link_to_the_callers_own_output_stays_a_link(tmp_path):
+    """UX-3800: as `/dev/stdout` is where the output goes to a file; root took the machine's away."""
+    with Cell(tmp_path, wrapper=SCRIPT, CELL_SECONDS="0.1") as cell, (tmp_path / "ci.log").open("a") as ours:
+        cell.log.symlink_to(tmp_path / "ci.log")
+        cell.start(stdout=ours)
+        assert cell.wait() == 0, cell.said()
+        assert cell.log.is_symlink() and "Pipeline Summary" in (tmp_path / "ci.log").read_text()
+
+
 def test_one_that_came_after_the_check_is_not_removed(tmp_path, monkeypatch):
     write = bst_run_wrapped.write_bst_shim
     log = tmp_path / "log"

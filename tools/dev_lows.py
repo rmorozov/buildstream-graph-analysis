@@ -64,6 +64,7 @@ PARTS = (
     ("tools/bst_run_wrapped.py", "capture"),
     ("tools/bga_snapshot.py", "capture"),
     ("tools/bga_", "report"),
+    ("tools/capture_folder.py", "capture"),
     ("tools/capture_owner.py", "capture"),
     ("tools/process_tree.py", "capture"),
     ("tools/stdio_sink.py", "capture"),

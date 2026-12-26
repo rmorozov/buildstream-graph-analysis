@@ -95,7 +95,7 @@ import threading
 import time
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from typing import Any, NamedTuple, Optional
 
 from bga import progress
@@ -106,7 +106,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, cache_watch, capture_owner, process_tree, sandbox_daemons
+from . import cache_servers, cache_watch, capture_folder, capture_owner, process_tree, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -408,9 +408,11 @@ class BookRefused(OSError):
 
 
 def _trace_disk_filled(lost_books: list, project_dir: str) -> bool:
-    """UX-2682: a book on the trace's own disk was refused for space, and the hook drops a refused line unsaid."""
+    """UX-2682: a book on the trace's own disk was refused for space, as a line of the hook's may have been."""
     device = _TRACE_DEVICE.get(os.path.abspath(project_dir))
     for target, error in lost_books:
+        if isinstance(error, TraceCutShort):
+            return True
         if getattr(error, "errno", None) not in (errno.ENOSPC, errno.EDQUOT):
             continue
         with contextlib.suppress(OSError):
@@ -527,6 +529,15 @@ def _book(target: str, failed: Optional[list]):
         failed.append((target, error))
 
 
+@contextlib.contextmanager
+def _lost_when_refused(target: str, failed: list):
+    """`_book` for a write that leaves what is at `target` as it is."""
+    try:
+        yield
+    except OSError as error:
+        failed.append((target, error))
+
+
 def _special(path: str) -> bool:
     """Whether `path` is there and is no regular file: a device or a FIFO is opened once, by its writer."""
     return os.path.exists(path) and not os.path.isfile(path)
@@ -588,6 +599,54 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     return [invocation_log_path, diagnostics_path, *beside]
 
 
+def _sidecars(report: str) -> list:
+    """Each file a capture may put at `report`'s own name, whatever its flags."""
+    from bga.run_store import RESOURCE_NAME
+
+    return [f"{report}{end}" for end in (*capture_folder.SIDECARS, f".{RESOURCE_NAME}")]
+
+
+def _anyones(path: str) -> bool:
+    """Whether captures that share nothing may all name `path`: a device, or what this process was given open."""
+    return _special(path) or capture_folder.is_callers(path)
+
+
+def _locked_names(args, direct: bool, invocation_log: Optional[str], cpu_samples: Optional[str]) -> tuple:
+    """What `_earlier_files` moves for `args`, those written through a link and those made anew.
+
+    `plane2-resource.json` is shared by the captures of one directory, and a name beside a device by those that write none."""
+    names = [args.output, args.run_dir, args.raw_log, args.argv_log, invocation_log, args.host_samples, cpu_samples]
+    if args.diagnose or args.no_inject or args.jobserver or not _anyones(args.output):
+        names += _sidecars(args.output)
+    if invocation_log and not _anyones(invocation_log):
+        names.append(recc_cost.sidecar_path(invocation_log))
+    anew = _run_files(args.run_dir)
+    (names if direct else anew).append(args.wrapped_log)
+    return names, anew
+
+
+def _earlier_files(books: list, anew: list, raw_log_path: str, report: Optional[str], again) -> capture_folder.Earlier:
+    """UX-3752: what an earlier capture may have left at this one's names, whatever flags either was given."""
+    beside = []
+    if report and not _anyones(report):
+        from bga.run_store import RESOURCE_NAME
+
+        beside = [*_sidecars(report), os.path.join(os.path.dirname(os.path.abspath(report)), RESOURCE_NAME)]
+        said = f"{report}{capture_folder.SIDECARS[0]}.stderr"
+        names = {capture_folder.base_of(name) for name in os.listdir(said)} if os.path.isdir(said) else set()
+        beside += [os.path.join(said, name) for name in sorted(names) if name.endswith(".stderr")]
+    # a link beside the diagnostics is a sandbox's, and what it leads to is anyone's
+    books = [path for path in (*books, *beside) if path and not (_in_said(path) and os.path.islink(path))]
+    books, anew, again = (
+        [path for path in some if path and os.path.dirname(path) not in _OUR_SCRATCH] for some in (books, anew, again)
+    )
+    return capture_folder.Earlier(books, anew, raw_log_path, report, again)
+
+
+def _in_said(path: str) -> bool:
+    return os.path.dirname(path).endswith(".stderr")
+
+
 def _run_files(run_dir: Optional[str]) -> list:
     """UX-3020: the files an extraction writes in `run_dir`."""
     from .bst_extract_run import RUN_FILES
@@ -609,40 +668,72 @@ def _clear_run(run_dir: Optional[str]) -> None:
                     os.truncate(path, 0)
 
 
+def _missing_parents(path: str) -> list:
+    """The directories that `os.makedirs(path)` will make, the deepest first."""
+    missing = []
+    while path and not os.path.lexists(path):
+        missing.append(path)
+        path = os.path.dirname(path)
+    return missing
+
+
+def _move_in(new: str, run_dir: str) -> None:
+    """The run files of `new` into `run_dir`, which is there: `graph.json` last, for no run is read without it."""
+    for path in reversed(_run_files(run_dir)):
+        if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
+            raise FileExistsError(errno.EEXIST, "not a regular file", path)
+        with contextlib.suppress(FileNotFoundError):
+            os.replace(os.path.join(new, os.path.basename(path)), path)
+
+
 @contextlib.contextmanager
 def _whole_run_or_none(run_dir: str):
     """UX-3020: a new directory for an extraction, whose files are renamed into `run_dir` once it has ended: they write
-    through no link. One that did not end leaves none, and `run_dir` is made at the end: being there is being whole."""
-    was_there = os.path.isdir(run_dir)
+    through no link. One that did not end leaves none, nor a directory it made, and `run_dir` is made at the end, in one
+    rename: being there is being whole (UX-3752)."""
+    asked, run_dir = run_dir, os.path.realpath(run_dir)  # `..` as the kernel reads it
+    was_there, owner = os.path.isdir(run_dir), capture_owner.current()
+    near = run_dir if was_there else os.path.dirname(run_dir)
+    parents, whole = _missing_parents(near), False
     try:
-        near = run_dir if was_there else os.path.dirname(os.path.abspath(run_dir))
         os.makedirs(near, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".extracting-", dir=near, ignore_cleanup_errors=True) as made:
             new = os.path.join(made, "run")  # the extraction drops the `.size` beside it, which here is no one's
             yield new
-            os.makedirs(run_dir, exist_ok=True)
-            for path in _run_files(run_dir):
-                if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
-                    raise FileExistsError(errno.EEXIST, "not a regular file", path)
-                with contextlib.suppress(FileNotFoundError):
-                    os.replace(os.path.join(new, os.path.basename(path)), path)
+            with owner.held():  # a signal waits for all of it, and undoes no whole run
+                if was_there:
+                    _move_in(new, run_dir)
+                else:
+                    os.makedirs(new, exist_ok=True)
+                    os.rename(new, run_dir)  # over no other capture's: a directory that holds anything refuses it
+                whole = True
+        os.makedirs(asked, exist_ok=True)  # `missing/../run` is read again under that name
     except BaseException:
-        _clear_run(run_dir)
-        with contextlib.suppress(OSError):
-            if not was_there:
-                os.rmdir(run_dir)
+        with owner.held():
+            if not whole and was_there:
+                _clear_run(run_dir)
+            for path in parents if not whole else ():
+                with contextlib.suppress(OSError):
+                    os.rmdir(path)
         raise
 
 
 @contextlib.contextmanager
-def _claimed(owner, raw_log_path: str, books: list):
+def _claimed(owner, raw_log_path: str, books: list, earlier: capture_folder.Earlier):
     """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
     build's (UX-2803), whatever ends this process."""
     owner.opened(bool)
+    earlier.set_aside()
+    if earlier.emptied:
+        said = ", ".join(earlier.emptied)
+        print(
+            f"Warning: the disk has no room for an earlier capture's log beside this one's, so it is gone: {said}",
+            file=sys.stderr,
+        )
     if not _special(raw_log_path):
         open(raw_log_path, "w").close()
     for path in filter(None, books):
-        if os.path.dirname(path).endswith(".stderr") and os.path.islink(path):
+        if _in_said(path) and os.path.islink(path):
             with contextlib.suppress(OSError):
                 os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
         else:
@@ -849,6 +940,48 @@ def _prune_except(directory: str, kept: str) -> None:
                 os.remove(entry.path)
 
 
+#: The hook's empty file for a sandbox some line of which the log refused; a sandbox may leave any name beside it.
+_REFUSED_FILE_RE = re.compile(r"opens-refused-(\d+)")
+
+
+#: How the lines `say_the_refused` adds begin: the hook's log ends before the first.
+_SAID_AFTER = "OPENS pid=0 "
+
+
+class TraceCutShort(OSError):
+    """UX-3001: lines of the trace were refused, and the log cannot say whose."""
+
+
+def say_the_refused(captured_log: str, bind_dir: str, invocations: str) -> None:
+    """UX-3001: for each sandbox a line of which the log refused, the header its next block would have said so with.
+
+    A pid of 0 is no process's, so `OpensReader` tells it apart. `TraceCutShort` when the log takes none of it."""
+    lost = [
+        found[1]
+        for name in sorted(os.listdir(bind_dir))
+        if (found := _REFUSED_FILE_RE.fullmatch(name)) and os.path.isfile(os.path.join(bind_dir, name))
+    ]
+    if not lost:
+        return
+    tags: dict[str, set] = {}
+    for row in iter_jsonl_rows(invocations):
+        if isinstance(row, dict):
+            tags.setdefault(str(row.get("invocation_id")), set()).add(str(row.get("dir_tag") or "unknown"))
+    said = "".join(
+        f"{_SAID_AFTER}element={tag} inv={pid} unique=1 dropped=0\n"
+        for pid in lost
+        for tag in sorted(tags.get(pid, {"unknown"}))
+    ).encode("utf-8", "surrogateescape")
+    try:
+        with open(regular_file(captured_log, os.O_WRONLY | os.O_APPEND), "ab", buffering=0) as log:
+            # an empty log is no trace to add to: all of it was refused
+            if log.seek(0, os.SEEK_END) and log.write(said) == len(said):
+                return
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    except OSError as error:
+        raise TraceCutShort(error.errno, error.strerror) from error
+
+
 def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str] = None) -> Optional[str]:
     """`copy_out`'s raw log: moved and signalled ready, or why not, the placeholder or partial copy removed."""
     if not os.path.lexists(captured_log):
@@ -878,6 +1011,9 @@ def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str]
     return f"{captured_log} was not a regular file, so no Plane 2 trace was captured; Plane 1 is kept"
 
 
+_OUR_SCRATCH: set[str] = set()  # each directory `scratch_mkdtemp` made
+
+
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
     """A scratch directory that has to outlive its `with` block.
 
@@ -895,6 +1031,7 @@ def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
     """
     root = scratch_dir_or_fallback(project_dir) if project_dir else None
     tmp = tempfile.mkdtemp(prefix=prefix, dir=root)
+    _OUR_SCRATCH.add(tmp)
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     return tmp
 
@@ -3044,10 +3181,10 @@ def _own_samples(rows: list, windows: dict) -> list:
 
 
 def _name_the_split(
-    rows: list, windows: dict, resolved: Optional[dict], sole: Optional[set]
+    rows: list, windows: dict, resolved: Optional[dict], named_by_tag: Callable[[dict], bool]
 ) -> tuple[Optional[dict], dict]:
     """UX-3200: `(resolved, {sandbox: [(since, row, element or None)]})` for the sandboxes `split_shared_pids` told apart.
-    One its commands and project do not name is its `dir_tag`'s, when that is in `sole`, or the run's elements are not known."""
+    One its commands and project do not name is its `dir_tag`'s, when `named_by_tag` says that is a name."""
     if not windows:
         return resolved, {}
     named, found = dict(resolved or {}), {}
@@ -3055,7 +3192,7 @@ def _name_the_split(
         own, tag = str(row.get("invocation_id")), row.get("dir_tag")
         if own.partition(".")[0] not in windows or row.get("started_monotonic") is None:
             continue
-        if own not in named and tag and (sole is None or tag in sole):
+        if own not in named and tag and named_by_tag(row):
             named[own] = tag
         found[own] = [(row["started_monotonic"], row, named.get(own))]
     return named, found
@@ -3108,35 +3245,110 @@ _DOUBT_BEFORE_START_S = 30.0
 
 def _could_be(row: dict, spans: list, logs) -> set:
     """UX-3088: the elements a sandbox that nothing names may belong to: those building when it started, less one whose
-    whole logs hold other commands."""
+    whole logs hold other commands than some log does: a plugin may run one that no log describes (UX-3581)."""
     at, digest = row.get("started_at"), row.get("commands_digest")
     building = {
         span["element"]
         for span in spans
         if at is None or span["start"] - _DOUBT_BEFORE_START_S <= at <= span["end"] + DIGEST_SPAN_TOLERANCE_S
     }
-    if not digest:
+    if not digest or not logs.digests.get(digest):
         return building
-    return {el for el in building if el not in logs.settled} | set(logs.digests.get(digest, ()))
+    return {el for el in building if el not in logs.settled} | set(logs.digests[digest])
 
 
-def _spelled_by(tag: str, elements: Iterable[str]) -> set:
-    """The `elements` whose name `tag` spells, whole or its last segments: a `build-root` need not hold the whole name."""
-    return {element for element in elements if f"/{element.rsplit(':', 1)[-1]}".endswith(f"/{tag}")}
+@functools.lru_cache(maxsize=4)
+def _by_ending(elements: frozenset) -> dict:
+    """`{tag: {element: whether it is the whole name}}` for each run of last segments of the names in `elements`."""
+    found: dict = {}
+    for element in elements:
+        end = element.rsplit(":", 1)[-1]
+        found.setdefault(end, {})[element] = True
+        while "/" in end:
+            end = end.partition("/")[2]
+            found.setdefault(end, {}).setdefault(element, False)
+    return found
 
 
-def _nameless_sandboxes(rows: list, resolved: Optional[dict], elements: set, sole: set, reused: set) -> list:
+def _spelled_by(tag: str, elements: Iterable[str], whole: bool = False) -> set:
+    """The `elements` whose name `tag` spells, whole or its last segments: a `build-root` need not hold the whole name.
+    `whole`: under BuildStream's own root it does."""
+    return {
+        element for element, all_of_it in _by_ending(frozenset(elements)).get(tag, {}).items() if all_of_it or not whole
+    }
+
+
+def _holds_the_whole_name(row: dict, elements: Iterable[str]) -> bool:
+    """UX-3582: whether `row`'s tag came from BuildStream's own root. `/buildstream/%{element-name}` looks like one too: its
+    `project` is then the first folder of a listed name."""
+    project = row.get("project")
+    return bool(project) and not _spelled_by(f"{project}/{row.get('dir_tag')}", elements)
+
+
+def _tag_is_a_name(row: dict, elements: Set, sole: Set) -> bool:
+    """UX-3582: whether `row`'s `dir_tag` is one element's name and could be no other's: under a root of the project's own
+    it may be the last segments of a longer one."""
+    tag = row.get("dir_tag")
+    return tag in sole and (_holds_the_whole_name(row, elements) or len(_spelled_by(str(tag), elements)) == 1)
+
+
+def _shared_tags(rows: Iterable[dict], elements: Set) -> dict:
+    """UX-3582: `{sandbox: "unknown"}` for each of `rows`, which nothing names, whose tag two elements' names end in: the
+    shim wrote on its records what is the whole name of one."""
+    return {
+        str(row.get("invocation_id")): "unknown"
+        for row in rows
+        if row.get("dir_tag") in elements
+        and not _holds_the_whole_name(row, elements)
+        and len(_spelled_by(str(row.get("dir_tag")), elements)) > 1
+    }
+
+
+def _rows_of_the_rowless(rows: list, left: dict) -> list:
+    """UX-3580: a row for each sandbox of `left`, `{sandbox: {tag: first instant}}` of the trace, that none of `rows` is of:
+    a full disk lost it. Its start is put on the rows' own clock; no commands are known.
+
+    A pid with a row had another sandbox too where a record has another tag, or is older than the row."""
+    known = {str(row.get("invocation_id")): row for row in rows}
+    ahead = [
+        row["started_at"] - row["started_monotonic"]
+        for row in rows
+        if row.get("started_at") is not None and row.get("started_monotonic") is not None
+    ]
+    offset = sorted(ahead)[len(ahead) // 2] if ahead else None
+
+    def of_its_row(sandbox: str, tag: str, at: Optional[float]) -> bool:
+        row = known.get(sandbox)
+        if row is None:
+            return False
+        early = at is not None and row.get("started_monotonic") is not None and at < row["started_monotonic"]
+        return tag == (row.get("dir_tag") or "unknown") and not early
+
+    return [
+        {
+            "invocation_id": f"{sandbox}.0",
+            "dir_tag": None if tag == "unknown" else tag,
+            "started_at": None if offset is None or at is None else at + offset,
+        }
+        for sandbox, tags in left.items()
+        for tag, at in tags.items()
+        if not of_its_row(sandbox, tag, at)
+    ]
+
+
+def _nameless_sandboxes(rows: list, resolved: Optional[dict], elements: Set, sole: Set, reused: set) -> list:
     """UX-3430: the rows of the sandboxes whose records carry no element's name: nothing resolved one, and its `dir_tag`
-    is not one element's alone. A pid of its own with the `.bst` tag of an element the run does not list has that name."""
+    is not one element's alone. A pid of its own with the `.bst` tag of an element the run does not list has that name:
+    under BuildStream's own root, though a listed name ends in it (UX-3582)."""
     return [
         row
         for row in rows
         if str(row.get("invocation_id")) not in (resolved or {})
-        and row.get("dir_tag") not in sole
+        and not _tag_is_a_name(row, elements, sole)
         and (
             _shim_pid(row) in reused
             or not str(row.get("dir_tag")).endswith(".bst")
-            or _spelled_by(str(row.get("dir_tag")), elements)
+            or _spelled_by(str(row.get("dir_tag")), elements, whole=_holds_the_whole_name(row, elements))
         )
     ]
 
@@ -3152,18 +3364,22 @@ def _why_nameless(rows: list, reused: set) -> str:
     return "of this capture could not be named"
 
 
-def _owners_of(row: dict, spans: list, logs, elements: set) -> set:
+def _owners_of(row: dict, spans: list, logs, elements: Set) -> Set:
     """The elements `row`, a sandbox that nothing names, may belong to: the one its tag spells, else those `_could_be` says,
     else any that was building: a sandbox no label describes is in no log. With no Plane 1 that is any of `elements`."""
     if spelled := re.match(r"(.*?\.bst)(?:/|$)", str(row.get("dir_tag"))):
-        return _spelled_by(spelled[1], elements) or {spelled[1]}
+        return _spelled_by(spelled[1], elements, whole=_holds_the_whole_name(row, elements)) or {spelled[1]}
     if not spans:
         return elements
     return _could_be(row, spans, logs) or _could_be({**row, "commands_digest": None}, spans, logs)
 
 
 def _doubt_the_opens(
-    opens_by_element: dict, nameless: list, owners: Callable[[dict], set], reused: set, coverage: dict
+    opens_by_element: dict,
+    nameless: list,
+    owners: Callable[[dict], Set],
+    reused: set,
+    coverage: dict,
 ) -> None:
     """UX-3088, UX-3430: an element that may own a sandbox no name was found for has reads that stand under none.
     A sandbox with no `--dir` ran an integration or a script: what it opened, when it is whole, stands under `unknown`."""
@@ -3180,6 +3396,13 @@ def _doubt_the_opens(
                 mine.setdefault(element, []).append(row)
     for element, rows in mine.items():
         opens_by_element[element]["nameless"] = _why_nameless(rows, reused)
+
+
+def _doubt_the_silent(opens_by_element: dict, silent: Iterable[tuple], owners: Callable[[dict], Set]) -> None:
+    """UX-3580: `silent`, `(row, element)` of each sandbox that left no record; the element is None where nothing names it."""
+    for row, named in silent:
+        for element in (owners(row) if named is None else {named}) & opens_by_element.keys():
+            opens_by_element[element].setdefault("nameless", "of this capture left no record of what it ran")
 
 
 def _left_out_for_a_nameless(left_out: set, nameless: list, reused: set) -> list[dict]:
@@ -3577,7 +3800,7 @@ def _write_in_place(path: str, dump) -> None:
 
 
 def _replace_whole(path: str, dump, before: Optional[os.stat_result]) -> None:
-    if before is not None and before.st_uid == os.geteuid() and not os.access(path, os.W_OK):
+    if before is not None and before.st_uid == os.geteuid() and os.path.exists(path) and not os.access(path, os.W_OK):
         return _write_in_place(path, dump)  # ours and read-only on purpose: refused as the old write was
     umask = os.umask(0)
     os.umask(umask)
@@ -3614,7 +3837,8 @@ def _dump_whole(path: str, dump, keep: bool = False) -> None:
     try:
         before = os.stat(path)  # before `realpath`: `/dev/fd/3` over a pipe names nothing that exists
     except FileNotFoundError:
-        before = None
+        aside = capture_folder.aside_of(path)  # UX-3752: its owner and its mode are the ones to keep
+        before = os.stat(aside) if aside else None
     if before is not None and not stat.S_ISREG(before.st_mode):
         return _write_in_place(path, dump)  # a device or FIFO the user named: written, never replaced
     path = os.path.realpath(path)  # a link is written through, never replaced
@@ -3712,6 +3936,7 @@ def run_traced_build(
     show_beside: Optional[ShowBeside] = None,
     lost_books: Optional[list] = None,
     run_dir: Optional[str] = None,
+    report_path: Optional[str] = None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3730,6 +3955,7 @@ def run_traced_build(
 
     `lost_books` (UX-1827), when given, takes `(target, error)` per teardown write that failed.
     `run_dir` (UX-3020): where the caller extracts this build's run; an earlier one's files there go with the books.
+    `report_path` (UX-3752): the caller's report, which an earlier capture may have left there with files beside it.
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
@@ -4130,6 +4356,8 @@ def run_traced_build(
             nonlocal interrupted
             captured_log = os.path.join(bind_dir, "trace.log")
             published, signals = False, progress.raw_log_signals()
+            with _lost_when_refused(raw_log_path, failed):
+                say_the_refused(captured_log, bind_dir, captured_invocations)
             try:
                 # UX-1590: the one span a second interrupt may cut; the rest runs held
                 refused[0] = interrupts.cut(publish_raw_log, captured_log, raw_log_path, scratch=tmp)
@@ -4200,6 +4428,17 @@ def run_traced_build(
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
         books += _books_beside(invocation_log_path, diagnostics_path)
+        in_place = [wrapped_log_path if direct else None, host_samples_path, cpu_samples_path]
+        earlier = _earlier_files(
+            [*books, wrapped_log_path if direct else None],
+            [
+                *_run_files(run_dir),
+                *filter(None, [None if direct else wrapped_log_path]),
+            ],  # a script's log is made anew
+            raw_log_path,
+            report_path,
+            in_place,
+        )
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -4228,7 +4467,7 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    own = _claimed(owner, raw_log_path, books)
+                    own = _claimed(owner, raw_log_path, books, earlier)
                     net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
                     with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
@@ -4288,8 +4527,10 @@ def run_traced_build(
                     if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
-                        torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
-                        if begun():
+                        began = begun()  # read once: one that a script left in the background may start from here on
+                        torn = ended or began  # else nothing is copied out over an earlier build's (UX-2802)
+                        if began:
+                            earlier.settle(True)
                             _clear_run(run_dir)  # UX-3020: where no build started, the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
@@ -4309,6 +4550,8 @@ def run_traced_build(
                             if torn:
                                 copy_out(interrupts)
                         finally:
+                            if not began and (aside := earlier.settle(False, ended or interrupted and not direct)):
+                                print(f"Warning: {aside}", file=sys.stderr)
                             if torn and pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
                             for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpus)):
@@ -4597,9 +4840,13 @@ class OpensReader:
         self._keys: dict[tuple[str, Optional[str]], dict] = {}
         self._entry: dict = {}
         self.cut_blocks = 0  # UX-1611: blocks whose paths are not all there
+        self._unsaid = 0  # UX-3001: those of them the tracer said, for no block of their sandbox did
         # Cuts that may have cost any element a block: a header cut before its element; a START or END, too short
         # for a kill to cut, so the disk was full and a block written then left nothing; and the log's last block.
         self.unnamed_cuts = 0
+        #: UX-3580: `{sandbox: {its tag: its first instant}}` of every one a line names; a block has no instant.
+        self.sandboxes: dict[str, dict[str, Optional[float]]] = {}
+        self.refused: set[str] = set()  # UX-3001: the pids the tracer said a refused line for
         self._ended = False
         #: UX-1802: per (element, invocation), each pid's program, and the processes that have not said they left (UX-3292).
         self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[tuple]]] = {}
@@ -4626,7 +4873,7 @@ class OpensReader:
             spliced = _spliced_at(raw)
             if spliced >= 0:
                 pending.insert(0, raw[spliced:])  # the record that ran on from this cut one
-                self.unnamed_cuts += _hides_a_cut(raw[:spliced])
+                self.unnamed_cuts += _hides_a_cut(raw[:spliced]) + raw.startswith(_SAID_AFTER, spliced)
                 if _is_a_stub(raw[:spliced], "OPENS "):
                     self._cut_header(raw[:spliced])
                 elif raw[:1] != "/":
@@ -4686,7 +4933,8 @@ class OpensReader:
         self._add(paths)
         if len(paths) + held < remaining:
             self._cut(self._entry)
-            self.unnamed_cuts += not pending  # the log ends here: on a full disk every later block is lost whole
+            # the log ends here: on a full disk every later block is lost whole
+            self.unnamed_cuts += not pending or pending[0].startswith(_SAID_AFTER)
 
     def _cut(self, entry: dict) -> None:
         """UX-1611: a block short of its `unique=`: its element's read set is not whole."""
@@ -4700,6 +4948,15 @@ class OpensReader:
             self.unnamed_cuts += 1
         self._cut(self._block_of(named[1], self._own(named[2])) if named else {"cut": 0})
 
+    def _refused(self, element: str, invocation: Optional[str]) -> None:
+        """UX-3001: `say_the_refused`'s header: a cut in each sandbox of that pid that no block has said one of."""
+        self.refused.add(str(invocation))
+        shared = self.windows.get(invocation or "")
+        for own in [f"{invocation}.{at}" for at in range(1, len(shared) + 1)] if shared else [invocation]:
+            if not (entry := self._block_of(element, own))["cut"]:
+                self._cut(entry)
+                self._unsaid += 1
+
     def _own(self, invocation: Optional[str], ts: Optional[str] = None) -> Optional[str]:
         """The sandbox of `invocation` a line belongs to: at its own `ts`, or at the latest one read of that pid."""
         if invocation is None or invocation not in self.windows:
@@ -4707,6 +4964,18 @@ class OpensReader:
         with contextlib.suppress(ValueError):
             self._reached[invocation] = max(float(ts or "-inf"), self._reached.get(invocation, float("-inf")))
         return own_sandbox(self.windows, invocation, self._reached.get(invocation, float("-inf")))
+
+    def _met(self, element: str, invocation: Optional[str], ts: Optional[str] = None) -> None:
+        """The first line of a sandbox; the log is in order of writing, near enough for an instant."""
+        if invocation is None or invocation == "none":
+            return
+        tags = self.sandboxes.setdefault(invocation, {})
+        if tags.get(element) is not None:
+            return
+        at = None
+        with contextlib.suppress(ValueError):
+            at = float(ts) if ts else None
+        tags[element] = at
 
     def _image(self, raw: str) -> None:
         """A START names the program its pid runs from here on; the hook's own END says the process left by itself.
@@ -4717,6 +4986,7 @@ class OpensReader:
             return
         event, pid, ts, element, invocation = match.groups()
         invocation = self._own(invocation, ts)
+        self._met(element, invocation, ts)
         command = raw.find(" cmd=", match.end())
         spine = raw.endswith(" src=spine", 0, command)
         if spine and raw.find(" exit=signal:", match.end(), command) < 0:
@@ -4753,6 +5023,16 @@ class OpensReader:
         entry["ids"] = block = array.array("I", sorted(set(entry["ids"])))
         entry["compact_at"] = max(2 * len(block), _OPENS_COMPACT_FLOOR)
 
+    def _drop_the_said_alone(self) -> None:
+        """UX-3001: a capture without opens has no read set to doubt."""
+        if not self.opens_said:
+            self._keys.clear()
+
+    @property
+    def opens_said(self) -> bool:
+        """Whether a block of opens is on record, whole or cut."""
+        return self.cut_blocks > self._unsaid or any(entry["windows"] for entry in self._keys.values())
+
     def _block_of(self, element: str, invocation: Optional[str]) -> dict:
         """The accumulator of one element in one sandbox."""
         entry = self._keys.get((element, invocation))
@@ -4782,7 +5062,11 @@ class OpensReader:
                 self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
         pid, element, invocation, unique, dropped, part, relative, dirfd, img, stdio, left = match.groups()
+        if pid == "0":
+            self._refused(element, invocation)
+            return 0
         invocation = self._own(invocation)
+        self._met(element, invocation)
         self._entry = entry = self._block_of(element, invocation)
         programs, running = self._images.get((element, invocation), ({}, set()))
         program = programs.get(pid, "")
@@ -4822,6 +5106,7 @@ class OpensReader:
                 element = open_element_overrides.get(invocation, element)
             unended[element] = unended.get(element, 0) + len({pid for pid, _start in running})
         self._images.clear()
+        self._drop_the_said_alone()
         for (element, invocation), part in self._keys.items():
             # UX-56: when the element name collapsed, the sandbox id is
             # what lets the correlation relabel this block too.
@@ -5912,8 +6197,12 @@ def _report_kept(path: str, report: dict, model, again: bool = False) -> bool:
     try:
         _dump_report(path, report, model, again)
     except OSError as error:
-        print(f"Warning: the report could not be written to {path} ({error}).", file=sys.stderr)
+        aside = capture_folder.aside_of(path)
+        kept = f" An earlier capture's is at {aside}." if aside else ""
+        print(f"Warning: the report could not be written to {path} ({error}).{kept}", file=sys.stderr)
         return False
+    if os.path.isfile(path):
+        capture_folder.drop(path)
     return True
 
 
@@ -9940,8 +10229,8 @@ def correlate_invocations(
     `START_LINE_TOLERANCE_S` before and `DIGEST_SPAN_TOLERANCE_S` after, when every other element whose span holds it
     is `settled` - its logs complete, so its digests are all it ran; none,
     several, or an unsettled holder is ambiguous, never a guess. Timing alone stands in when the
-    digest is absent. A digest naming no element rules out every `settled` candidate: timing chooses among
-    the rest, and none left is unmatched, counted `ruled_out_by_logs`.
+    digest is absent, or no log holds it: then it is unmatched, counted `ruled_out_by_logs`, where every candidate is
+    `settled`, and ambiguous beside one that is not (UX-3581): a sandbox with no label is in no log.
 
     Returns:
         `{"resolved": {invocation_id: element}, "ambiguous": [...],
@@ -10003,11 +10292,9 @@ def correlate_invocations(
             if (span["start"] <= finished or span["start"] - START_LINE_TOLERANCE_S <= started)
             and finished <= span["end"]
         ]
-        if invocation.get("commands_digest") and matching:
-            # A digest no settled log records rules every settled candidate out: only the unsettled may still hold it.
-            remaining = [element for element in matching if element not in settled]
-            ruled_out_by_logs += not remaining
-            matching = remaining
+        if invocation.get("commands_digest") and settled.issuperset(matching) and matching:
+            ruled_out_by_logs += 1
+            matching = []
         if not matching:
             # No span contains the whole interval. Either the sandbox
             # belongs to no BUILD at all, or it outlived every candidate -
@@ -11886,14 +12173,16 @@ def _summarize_records(
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(rows, element_projects, (correlation or {}).get("resolved"))
 
-    elements = {span["element"] for span in spans} | set(element_projects or ())
+    elements = frozenset({span["element"] for span in spans} | set(element_projects or ()))
     shared = _reused_shim_pids(rows, spans, logs, element_projects)
     resolved = _without_the_shared(resolved, shared)
     tags = Counter(element.rsplit(":", 1)[-1] for element in elements)
     sole = {element for element in elements if tags[element] == 1}  # a tag a junction's element shares is neither's
-    resolved, reused = _name_the_split(rows, windows, resolved, sole if elements else None)
+    by_tag = functools.partial(_tag_is_a_name, elements=elements, sole=sole) if elements else lambda _row: True
+    resolved, reused = _name_the_split(rows, windows, resolved, by_tag)
     reused_pids = set(shared) | set(windows)
     nameless = _nameless_sandboxes(rows, resolved, elements, sole, reused_pids)
+    resolved = {**(resolved or {}), **unsaid} if (unsaid := _shared_tags(nameless, elements)) else resolved
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
@@ -11926,12 +12215,20 @@ def _summarize_records(
         if reader is None:
             with _open_maybe_gzipped(raw_log_path) as handle:
                 reader = read_opens(handle, windows)
-        unreadable["opens_blocks"] = reader.cut_blocks
+        unreadable["opens_blocks" if reader.opens_said else "trace_lines"] += reader.cut_blocks
         # UX-2803: a build that was all cached ran no sandbox, so none lost its row
         ran = report.get("process_count") or reader.cut_blocks or reader._keys
         if unreadable["invocation_rows"] or (ran and invocation_log_path and not os.path.exists(invocation_log_path)):
             reader.unnamed_cuts += 1  # UX-2632: a sandbox with no row keeps its opens under the wrong element's name
-        reader.unnamed_cuts += trace_short
+        # UX-3001: a refused line of a sandbox with no row may be any element's
+        with_row = {str(row.get("invocation_id")).partition(".")[0] for row in rows}
+        reader.unnamed_cuts += trace_short + len(reader.refused - with_row)
+        left = reader.sandboxes
+        lost = (
+            _nameless_sandboxes(_rows_of_the_rowless(rows, left), resolved, elements, sole, reused_pids)
+            if rows or os.path.exists(invocation_log_path or "")
+            else []
+        )
         opens_by_element = reader.finish(resolved)
     if any(unreadable.values()):
         report["unreadable"] = unreadable
@@ -11962,7 +12259,15 @@ def _summarize_records(
             contents = read_artifact_contents(project_dir, sorted(needed))
             known = elements if spans else elements | set(opens_by_element)
             owners = functools.partial(_owners_of, spans=spans, logs=logs, elements=known)
-            _doubt_the_opens(opens_by_element, nameless, owners, reused_pids, element_coverage)
+            names = resolved or {}
+            unnamed = {str(row.get("invocation_id")) for row in nameless}
+            silent = [
+                (row, None if key in unnamed else names.get(key) or row.get("dir_tag"))
+                for row in rows
+                if (key := str(row.get("invocation_id"))) not in left
+            ]
+            _doubt_the_opens(opens_by_element, nameless + lost, owners, reused_pids, element_coverage)
+            _doubt_the_silent(opens_by_element, silent, owners)
             report["declared_vs_used"] = compute_declared_vs_used(
                 opens_by_element,
                 declared,
@@ -13516,6 +13821,7 @@ def _jobserver_width(text: str) -> int:
 
 
 @capture_owner.owned
+@capture_folder.releasing
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -13836,6 +14142,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         invocation_log_path = resolve_invocation_log_path(args)
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
+        try:
+            capture_folder.lock(*_locked_names(args, is_bst_command(cmd), invocation_log_path, cpu_samples_path))
+        except capture_folder.AnotherCapture as other:
+            print(f"Error: {other}", file=sys.stderr)
+            return 1
         interrupted = short_book = stopped = False
         lost_books: list = []
         # UX-841: resolved once, here - `run_traced_build` and the report
@@ -13946,6 +14257,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 model=model,
                 show_beside=beside,
                 lost_books=lost_books,
+                report_path=args.output,
                 run_dir=args.run_dir,
             )
         except CaptureInterrupted as stop:

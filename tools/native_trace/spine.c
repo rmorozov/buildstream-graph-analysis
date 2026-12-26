@@ -104,6 +104,7 @@
 static const char *g_trace_log;
 static const char *g_element;
 static const char *g_invocation;
+static const char *g_refused_path;
 static pid_t g_child;
 static int g_degraded;
 
@@ -205,6 +206,14 @@ static double monotonic_now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/* UX-3001: `hook.c`'s empty file, that a line of this sandbox was refused: a name takes no data block of a full disk. */
+static void say_refused(void)
+{
+    int fd = g_refused_path ? open(g_refused_path, O_RDONLY | O_CREAT | O_CLOEXEC, 0600) : -1;
+    if (fd >= 0)
+        close(fd);
+}
+
 /* One record, one write(). The log is opened O_APPEND and written by
  * every traced build in the run; O_APPEND is atomic per write() only, and
  * `hook.c` learned that the hard way - a real 820-process capture came
@@ -214,10 +223,12 @@ static void emit(const char *line, size_t len)
     if (!g_trace_log)
         return;
     int fd = open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
-    if (fd < 0)
+    if (fd < 0) {
+        say_refused();
         return;
-    ssize_t written = write(fd, line, len);
-    (void)written;
+    }
+    if (write(fd, line, len) <= 0)
+        say_refused();
     close(fd);
 }
 
@@ -760,6 +771,7 @@ int main(int argc, char **argv)
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
+    g_refused_path = getenv("BST_TRACE_OPENS_REFUSED");
 
     /* UX-130: the child waits on this pipe until the parent has seized
      * it, which is what replaces `PTRACE_TRACEME` + `raise(SIGSTOP)`.

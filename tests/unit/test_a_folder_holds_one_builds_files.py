@@ -419,6 +419,44 @@ def test_a_links_own_name_is_locked_but_not_that_of_the_callers_output(tmp_path)
         main([])
 
 
+def test_two_captures_may_share_the_callers_log_but_none_may_name_it(tmp_path):
+    with (tmp_path / "ci.log").open("a") as log:
+        lock = capture_folder.lock
+
+        @capture_folder.releasing
+        def main(_argv):
+            lock([f"/proc/self/fd/{log.fileno()}"])
+            lock([f"/proc/self/fd/{log.fileno()}"])
+            log.close()
+            with pytest.raises(capture_folder.AnotherCapture):
+                lock([str(tmp_path / "ci.log")])
+
+        main([])
+
+
+@pytest.mark.parametrize("wrapper", (None, WRAPPERS["wrapper"]), ids=("a build", "a script"))
+def test_a_log_named_through_a_linked_directorys_parent_is_where_the_kernel_puts_it(tmp_path, wrapper):
+    (tmp_path / "else" / "x").mkdir(parents=True)
+    (tmp_path / "d").symlink_to(tmp_path / "else" / "x")
+    (tmp_path / "wrapped").write_text(OLD)
+    cell, _names = _cell(tmp_path, seeded=False, wrapper=wrapper)
+    cell.argv[cell.argv.index("--wrapped-log") + 1] = str(tmp_path / "d" / ".." / "wrapped")
+    (tmp_path / "else" / "wrapped").symlink_to("target")
+
+    @capture_folder.releasing
+    def main(_argv):
+        capture_folder.lock([str(tmp_path / "wrapped")])
+        capture_folder.lock([str(tmp_path / "d" / ".." / "wrapped")])
+        with pytest.raises(capture_folder.AnotherCapture, match="else/"):
+            capture_folder.lock([str(tmp_path / "else" / "wrapped")])
+
+    main([])
+    with cell:
+        cell.start()
+        assert cell.wait() == 0, cell.said()
+    assert (tmp_path / "wrapped").read_text() == OLD and (tmp_path / "else" / "wrapped").stat().st_size
+
+
 def test_a_name_too_long_to_move_aside_is_emptied_as_before(tmp_path):
     long = tmp_path / ("n" * 250)
     long.write_text(OLD)

@@ -1246,7 +1246,7 @@ def run_wrapper_command(
     anything is started.
     """
     env = dict(os.environ if env is None else env)
-    log_path = os.path.abspath(log_path)
+    log_path = os.path.join(os.path.realpath(os.path.dirname(log_path)), os.path.basename(log_path))
     with contextlib.ExitStack() as stack:
         temporary = shim_root is None
         if shim_root is None:

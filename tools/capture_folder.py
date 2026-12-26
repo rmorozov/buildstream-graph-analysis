@@ -41,8 +41,8 @@ class AnotherCapture(Exception):
 
 
 def _own_name(path: str) -> str:
-    """`path` with each link before its last name followed."""
-    where, name = os.path.split(os.path.abspath(path))
+    """`path` with each link before its last name followed, and `..` as the kernel reads it."""
+    where, name = os.path.split(os.path.join(os.getcwd(), path))
     return os.path.join(os.path.realpath(where), name)
 
 
@@ -54,6 +54,7 @@ def lock(names: Iterable[Optional[str]]) -> None:
     named = [name for name in names if name]
     # a link's own name too, for a script's log takes its place; `/dev/stdout` is each capture's own
     links = {_own_name(name) for name in named if os.path.islink(name) and not is_callers(name)}
+    ours = {os.path.realpath(name) for name in named if is_callers(name)}
     for path in sorted({os.path.realpath(name) for name in named} | links):
         if os.path.exists(path) and not (os.path.isfile(path) or os.path.isdir(path)):
             continue  # a device: `/dev/null` is anyone's
@@ -64,7 +65,7 @@ def lock(names: Iterable[Optional[str]]) -> None:
         except OSError as error:
             if held is not None:
                 held.close()
-            if error.errno == errno.EADDRINUSE:
+            if error.errno == errno.EADDRINUSE and path not in ours:  # captures may share one `>> ci.log`
                 raise AnotherCapture(
                     f"another capture that is running writes {path}. Nothing was changed. Wait for it, or name another place."
                 ) from None
@@ -164,7 +165,7 @@ class Earlier:
 
     def __init__(self, names: Iterable, anew: Iterable[str], whole: str, report: Optional[str], again: Iterable = ()):
         self.again = {os.path.realpath(name) for name in again if name}
-        self.whole, self.anew = os.path.realpath(whole), [os.path.abspath(name) for name in anew]
+        self.whole, self.anew = os.path.realpath(whole), [_own_name(name) for name in anew]
         self.report = os.path.realpath(report) if report else None
         self.paths = list(
             dict.fromkeys([os.path.realpath(name) for name in [whole, report, *names, *self.again] if name] + self.anew)

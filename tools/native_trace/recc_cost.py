@@ -54,7 +54,7 @@ MAX_STATSD_CHARS = 16 * 1024 * 1024
 
 def unwrap(words: list) -> list:
     """The words of the program a loader invocation runs: `ld.so --argv0 recc /bin/recc gcc` is `/bin/recc gcc`."""
-    if not words or not _LOADER.match(os.path.basename(words[0])):
+    if not words or not _LOADER.match(_name(words[0])):
         return words
     i, argv0 = 1, None
     while i < len(words) and words[i].startswith("--"):
@@ -64,10 +64,19 @@ def unwrap(words: list) -> list:
     return words[i:] or ([argv0] if argv0 else words)  # a cut inside the options still names its argv0
 
 
+def _name(word: str) -> str:
+    """`os.path.basename`, at a third of its cost: the fold asks per process (UX-3780)."""
+    return word.rpartition("/")[2]
+
+
 def is_recc(words: list) -> bool:
-    words = unwrap(words)
-    name = os.path.basename(words[0]) if words else ""
-    return name == "recc" or (name in _SHELLS and len(words) > 1 and os.path.basename(words[1]) == "recc")
+    return _runs_recc(unwrap(words))
+
+
+def _runs_recc(flat: list) -> bool:
+    """`is_recc` of words already unwrapped."""
+    name = _name(flat[0]) if flat else ""
+    return name == "recc" or (name in _SHELLS and len(flat) > 1 and _name(flat[1]) == "recc")
 
 
 def set_redirect(env: dict, mode: str, directory: str) -> None:
@@ -182,7 +191,7 @@ def read_sidecar(invocation_log_path: Optional[str]) -> list:
 def _writes_a_block(words: list, record: dict) -> bool:
     """UX-1988: a recc given a command writes its block at its own end; the shell one is a wrapper, and writes none."""
     ended = record.get("end_ts") is not None and not str(record.get("exit_status") or "").startswith("signal")
-    return ended and len(words) > 1 and os.path.basename(words[0]) == "recc" and not words[1].startswith("-")
+    return ended and len(words) > 1 and _name(words[0]) == "recc" and not words[1].startswith("-")
 
 
 def _flags(words: list, record: dict) -> int:
@@ -231,9 +240,9 @@ class ReccCost:
         words = record.get("argv_words") or (record.get("cmd") or "").split()  # UX-1771
         sandbox = record.get("invocation") or element
         flat = unwrap(words)
-        name = os.path.basename(flat[0]) if flat else ""
+        name = _name(flat[0]) if flat else ""
         into, start = self.procs, record["start_ts"]
-        if is_recc(words):
+        if _runs_recc(flat):
             kind = RECC
             start = record.get("exec_ts") or start
             key = (sandbox, record.get("pid"))

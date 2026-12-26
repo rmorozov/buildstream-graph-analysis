@@ -7,7 +7,6 @@ held, which the kernel counts for the ancestor. `bga.slot_memory` turns the rows
 
 import bisect
 import math
-import os
 import zlib
 from array import array
 from collections import Counter
@@ -87,7 +86,7 @@ class SlotMemory:
         self.held: dict[int, Optional[int]] = {}  # ... and what its children held, by place: past the floor, or unread
 
     def add(self, record: dict, binary: str) -> None:
-        size, name = record.get("max_rss_kb"), os.path.basename(binary)
+        size, name = record.get("max_rss_kb"), binary.rpartition("/")[2]
         sandbox = zlib.crc32(str(record.get("invocation")).encode()) << 22  # above any pid
         process = sandbox | record["pid"]
         start, end = record.get("start_ts"), record.get("end_ts")

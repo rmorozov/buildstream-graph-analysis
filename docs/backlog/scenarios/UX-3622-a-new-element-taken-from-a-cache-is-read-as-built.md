@@ -1,6 +1,6 @@
 # UX-3622: a new element taken from a cache is read as built in no time
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-3621 | **Found by:** round 315, 2026-12-25, beside a review's finds | **Serves:** R4 | **Topic:** analysis | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-3621 | **Found by:** round 315, 2026-12-25, beside a review's finds | **Serves:** R4 | **Topic:** analysis | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_new_element_from_a_cache_is_named.py`
 

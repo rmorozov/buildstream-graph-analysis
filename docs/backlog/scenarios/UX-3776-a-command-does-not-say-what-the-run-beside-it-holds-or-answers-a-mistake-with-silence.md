@@ -1,6 +1,6 @@
 # UX-3776: a command does not say what the run beside it holds, or answers a mistake with silence
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R1, R4, R6 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 325, joining Lows of one cause by the owner's rule of 2026-12-26 (`UX-3751`) | **Serves:** R1, R4, R6 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Lows:** `report` · message, `page` · message
 

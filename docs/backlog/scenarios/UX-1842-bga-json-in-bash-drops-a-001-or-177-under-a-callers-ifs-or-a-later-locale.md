@@ -1,8 +1,8 @@
 # UX-1842: bga_json in bash drops a \001 or \177 under a caller's IFS or a later locale
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's breaker on its own fix (`jfuzz.py`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's breaker on its own fix (`jfuzz.py`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3765; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +31,15 @@ Locales with isspace bytes above 0x80.
 
 `test_json_escapes_the_same_whatever_ifs_the_caller_left` widened to an IFS of `\001` and `\177` at call time, and
 a `LC_ALL=C.UTF-8` set after sourcing. Mutation: the fix undone (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3765`](UX-3765-the-wrappers-read-text-in-shell-where-bytes-are-lost-and-time-grows-with-the-square.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): bga_json called with IFS of \001 / \177, and with LC_ALL=C.UTF-8 set after sourcing.
+
+```text
+bash IFS \001 b'q\x01r' -> b'qr'
+bash IFS \177 b'q\x7fr' -> b'qr'
+bash late C.UTF-8 'a\x85b' -> b'a?b'
+```

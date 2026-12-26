@@ -964,7 +964,7 @@ CHECKS = (
         lambda: checks.guard_problems(SCENARIOS, TESTS_ROOT),
     ),
     (
-        "a breaker Low is a line until its second sighting (UX-2414)",
+        "a breaker Low is a line until its group repeats (UX-2414, UX-3751)",
         lambda: checks.low_problems(SCENARIOS, _audits_beside(SCENARIOS)),
     ),
 )

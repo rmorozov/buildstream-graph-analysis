@@ -1,8 +1,8 @@
 # UX-2191: the capture's held invocations reach the report under a guard
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2187 verifier, mutation 23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** UX-2187 verifier, mutation 23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write (`test_the_captures_held_invocations_reach_the_report.py`)
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -28,3 +28,7 @@ How held tokens are credited (UX-2187).
 ## Acceptance Test
 
 Mutation 23 (`"held_invocations": None`) reddens the guard (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

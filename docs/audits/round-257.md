@@ -43,9 +43,9 @@ Main's full matrix, four Pythons and real BuildStream, redded in ways that no pu
 
 ## Breaker Lows
 
-- low · `tools/sandbox_daemons.py` · ordering · a fuse that ends within a tick of its wrapped casd is in its figure and in `unread_us` · `a wrapper named buildbox-casd, fuse and casd ending 5-50 ms apart`
-- low · `tools/sandbox_daemons.py` · ordering · a casd child not yet exec'd into buildbox-run at a tick's end has its sandboxed fuse counted · `casd running buildbox-run, 20 ms before the exec`
-- low · `tools/sandbox_daemons.py` · ordering · an inner casd leaving between its keep and its settle takes its unread CPU out of both figures · `a forced pause in tick`
+- low · `tools/sandbox_daemons.py` · ordering · wrong-figure · a fuse that ends within a tick of its wrapped casd is in its figure and in `unread_us` · `a wrapper named buildbox-casd, fuse and casd ending 5-50 ms apart`
+- low · `tools/sandbox_daemons.py` · ordering · wrong-figure · a casd child not yet exec'd into buildbox-run at a tick's end has its sandboxed fuse counted · `casd running buildbox-run, 20 ms before the exec`
+- low · `tools/sandbox_daemons.py` · ordering · wrong-figure · an inner casd leaving between its keep and its settle takes its unread CPU out of both figures · `a forced pause in tick`
 
 ## Agents
 

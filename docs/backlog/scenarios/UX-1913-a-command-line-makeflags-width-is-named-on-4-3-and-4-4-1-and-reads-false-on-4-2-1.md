@@ -1,8 +1,8 @@
 # UX-1913: a command-line MAKEFLAGS width is named on 4.3 and 4.4.1 and reads false on 4.2.1
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk392f on a5bdbe9d (C1, C1b; /mnt/project-files/steward-breaker-2026-12-04/brk392f/REPORT.md) and Codex r4814223498 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk392f on a5bdbe9d (C1, C1b; /mnt/project-files/steward-breaker-2026-12-04/brk392f/REPORT.md) and Codex r4814223498 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -31,3 +31,16 @@ The wrapper's own handling of a dropped MAKEFLAGS width (`UX-1852`).
 
 brk392f's C1 cells: every escaping run on 4.3 and 4.4.1 named, 0 of 60 false rows on 4.2.1. Mutation: the version
 evidence ignored (red on 4.2.1).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): jobs_word(['MAKEFLAGS=-j8']) reads ''. Ungated 4.4.1 resets are named at sandbox scope (flags/t9.py). preflight_word still labels 8, a label only.
+
+```text
+1913 jobs_word='' preflight='8' width=None
+gated False {'ceiling': 4} {'escape.bst': ['sandbox over the ceiling'], ...}
+```
+
+Control: pool_escapes.py at 20c4c2767^ (before UX-1859) on the same words printed '8'

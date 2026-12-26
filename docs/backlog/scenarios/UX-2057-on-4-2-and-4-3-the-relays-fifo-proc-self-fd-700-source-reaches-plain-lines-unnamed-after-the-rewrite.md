@@ -1,8 +1,8 @@
 # UX-2057: on 4.2 and 4.3 the relay's `fifo:/proc/self/fd/700` source reaches plain lines unnamed after the rewrite
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2054, UX-1942 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 pass 2, P2-4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2054, UX-1942 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 pass 2, P2-4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is a `run700.sh`-shaped cell this row adds to tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py
+**Guard:** none — joined into UX-3766; the guard is that row's
 
 ## Motivation
 
@@ -34,3 +34,14 @@ original `fifo:` (4.4.1 below the 4.3) still finds its pool.
 `python3 -m pytest tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py -q` is green with a cell
 that runs 4.2.1 and 4.3 under a `fifo:/proc/self/fd/700` auth: fd 700 is absent from every plain line, and rc is 0.
 Dropping the fix reddens it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3766`](UX-3766-a-make-that-passes-alone-fails-or-keeps-our-descriptor-at-the-edges-of-the-gate.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): gated 4.2.1 and 4.3 under fifo:/proc/self/fd/700 (fd 700 opened by hand, not by a relay).
+
+```text
+2057 4.2.1 gate rc 0 plain [(700, './vault')]
+2057 4.3   gate rc 0 plain [(700, './vault')]
+```

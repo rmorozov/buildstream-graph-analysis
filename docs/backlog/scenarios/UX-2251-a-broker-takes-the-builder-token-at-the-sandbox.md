@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2215, UX-2220 | **Found by:** UX-2215's reading (round 225) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
+**Lows:** `pool` · slow
+
 **Guard:** none — open; the Acceptance Test names the guard to write
 
 ## Motivation

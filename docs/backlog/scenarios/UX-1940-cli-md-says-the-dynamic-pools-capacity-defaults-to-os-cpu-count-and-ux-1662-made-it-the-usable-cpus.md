@@ -1,8 +1,8 @@
 # UX-1940: `cli.md:1365` says `--jobserver-capacity` defaults to `os.cpu_count()`, and `UX-1662` made the default the CPUs the job may use
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 48, 2026-12-07 | **Serves:** an operator on a cpuset-confined runner reading what the pool's width is compared against | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 48, 2026-12-07 | **Serves:** an operator on a cpuset-confined runner reading what the pool's width is compared against | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_the_pool_capacity_is_the_cpus_the_job_may_use.py` reads the code, no guard reads the flag's sentence
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -37,3 +37,16 @@ Line 1365 reads "defaults to the usable CPUs (the affinity mask, then the tighte
 ## Acceptance Test
 
 `grep -c "defaults to .os.cpu_count" docs/guides/cli.md` prints 0.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): the row's own grep; fixed by 616b604d3 (review 53), later reworded for UX-2252.
+
+```text
+grep -c "defaults to .os.cpu_count" docs/guides/cli.md -> 0
+cli.md:1888 ... defaults to the CPUs the build may use (affinity, then the cgroup quota, `UX-2252`).
+```
+
+Control: 616b604d3's diff removes the line 'defaults to `os.cpu_count()`'

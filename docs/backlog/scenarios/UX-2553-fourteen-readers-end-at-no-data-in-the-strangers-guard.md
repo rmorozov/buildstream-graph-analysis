@@ -1,6 +1,6 @@
 # UX-2553: fourteen readers end at "no data" in the stranger's guard
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2550 | **Found by:** round 242's guard audit | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2550 | **Found by:** round 242's guard audit | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py`
 
@@ -28,3 +28,7 @@ The programs in `UNRUN`.
 ## Acceptance Test
 
 A write to the home planted on the last line of each reader's `main`, red for all 14.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the retros of 2026-12-14 and 2026-12-21, carried twice; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** the merge steward | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
+**Lows:** `process` · ours
+
 **Guard:** none — open, no guard named yet
 
 ## Motivation

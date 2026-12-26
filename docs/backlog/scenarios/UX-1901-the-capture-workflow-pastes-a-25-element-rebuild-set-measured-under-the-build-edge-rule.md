@@ -1,8 +1,8 @@
 # UX-1901: `capture-workflow.md` and the capture workflow's header paste a 25-element rebuild set counted with `wc -l`, measured under the build-edge rule `UX-1688` replaced
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a reader sizing the weekly capture's cut, and the sentence "the 25 elements span 9 dependency levels" | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a reader sizing the weekly capture's cut, and the sentence "the 25 elements span 9 dependency levels" | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `tests/unit/test_rebuild_set.py` holds the rule on synthetic graphs, and no fixture holds the fdsdk `graph.json` the block names
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -52,3 +52,14 @@ Re-deriving the cut set the workflow should use; the rule itself (`UX-1688`).
 
 `grep -n "25" docs/design/capture-workflow.md .github/workflows/real-project-capture.yml` names a count that a dated
 capture's `rebuild-set.txt` reads, or names the rule it was measured under.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): grep of the document and workflow header; no newer count or date added.
+
+```text
+capture-workflow.md: ... | wc -l  -> 25 ; :145 The 25 elements span 9 dependency levels
+real-project-capture.yml:43  # The default cut set is 25 elements over 9 levels
+```

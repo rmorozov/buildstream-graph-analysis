@@ -42,17 +42,17 @@ UX-1931's Outcome carries the commands and the 114 mutations.
 
 ## Breaker Lows
 
-- low · `tools/capture_owner.py` · ordering · `first` is the lower signal number when two arrive inside one long C call · `TERM, then INT 0.3 s later: exit 130`
-- low · `tools/capture_owner.py` · capacity · the 8 spare descriptors refuse a snapshot at 16 open files, 20 is enough · `nf.py wt 16 -`
-- low · `tools/bst_run_wrapped.py` · signal · started with SIGINT ignored, a TERM or HUP 0.2 s after bst starts is dropped by bst and the build completes · `ignint.py wt plain 0.2 TERM`
-- low · `tools/bst_run_wrapped.py` · capacity · the log's 60 s wait is a total, so a slow FIFO reader is cut at 467,271 of 702,522 bytes · `s4slow.py wt fifo2000`
-- low · `tools/stdio_sink.py` · capacity · a wrapper whose stderr stalls exits after 125.7 s, the shim and bga waiting 62 s each; bst ends at 4.8 s · `s4.py wt wrapstall`
-- low · `tools/process_tree.py` · signal · the SIGKILL step leaves one dead FUSE mount in bst's cache, and the next build passes · `STOPBST=wedged after.py wt plain 3 all.bst`
-- low · `tools/jobserver/controller.py` · signal · an interrupted `--jobserver` run without the patch can write `balanced: false`, not null; the base does too · `make.py TREE 7`
-- low · `tools/jobserver/keeper.py` · signal · a keeper launched with SIGCHLD ignored never returns; the base does too · `trap '' CHLD`
-- low · `tools/bst_run_wrapped.py` · ordering · bst 2.8.2 itself hangs on a SIGINT within 0.1 s of setting its handler, so the stop waits out its grace; bst alone does too, 4 of 4 · `plain.py, delay 0`
-- low · `tools/bst_run_wrapped.py` · failed-write · a scratch with no free inode ends a wrapper's second `bst build` in an ENOSPC traceback; the base does too · `rt.py wt inodes none`
-- low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C inside `start_build` comes before `owner.building`, so a paused reader's report is cut, with a log or without · `win.py popen nolog keeper`
+- low · `tools/capture_owner.py` · ordering · interrupt · `first` is the lower signal number when two arrive inside one long C call · `TERM, then INT 0.3 s later: exit 130`
+- low · `tools/capture_owner.py` · capacity · stops · the 8 spare descriptors refuse a snapshot at 16 open files, 20 is enough · `nf.py wt 16 -`
+- low · `tools/bst_run_wrapped.py` · signal · interrupt · started with SIGINT ignored, a TERM or HUP 0.2 s after bst starts is dropped by bst and the build completes · `ignint.py wt plain 0.2 TERM`
+- low · `tools/bst_run_wrapped.py` · capacity · lost-data · the log's 60 s wait is a total, so a slow FIFO reader is cut at 467,271 of 702,522 bytes · `s4slow.py wt fifo2000`
+- low · `tools/stdio_sink.py` · capacity · hangs · a wrapper whose stderr stalls exits after 125.7 s, the shim and bga waiting 62 s each; bst ends at 4.8 s · `s4.py wt wrapstall`
+- low · `tools/process_tree.py` · signal · mixed-files · the SIGKILL step leaves one dead FUSE mount in bst's cache, and the next build passes · `STOPBST=wedged after.py wt plain 3 all.bst`
+- low · `tools/jobserver/controller.py` · signal · wrong-figure · an interrupted `--jobserver` run without the patch can write `balanced: false`, not null; the base does too · `make.py TREE 7`
+- low · `tools/jobserver/keeper.py` · signal · hangs · a keeper launched with SIGCHLD ignored never returns; the base does too · `trap '' CHLD`
+- low · `tools/bst_run_wrapped.py` · ordering · interrupt · bst 2.8.2 itself hangs on a SIGINT within 0.1 s of setting its handler, so the stop waits out its grace; bst alone does too, 4 of 4 · `plain.py, delay 0`
+- low · `tools/bst_run_wrapped.py` · failed-write · stops · a scratch with no free inode ends a wrapper's second `bst build` in an ENOSPC traceback; the base does too · `rt.py wt inodes none`
+- low · `tools/bst_native_build_tracer.py` · signal · lost-data · a Ctrl-C inside `start_build` comes before `owner.building`, so a paused reader's report is cut, with a log or without · `win.py popen nolog keeper`
 
 ## Agents
 

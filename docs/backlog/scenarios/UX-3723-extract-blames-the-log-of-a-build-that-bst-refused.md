@@ -1,8 +1,8 @@
 # UX-3723: `bga extract` blames the log of a build that `bst` refused to start
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 12, finding 4 (2026-12-25) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 12, finding 4 (2026-12-25) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** none — joined into UX-3771; the guard is that row's
 
 ## Motivation
 
@@ -24,3 +24,7 @@ Any other command's answers and exit codes.
 ## Acceptance Test
 
 A log cut from such a run is refused with the line `bst` printed; a file that is no log keeps the sentence it has (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3771`](UX-3771-a-capture-says-nothing-or-the-wrong-thing-about-what-it-did.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

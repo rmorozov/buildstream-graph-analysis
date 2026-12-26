@@ -2,6 +2,8 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breakers of rounds 260, 272 and 299, grouped by the owner's rule of 2026-12-26; the triage of proposals never filed, 2026-12-26 (Ruslan's choice; round 324) | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
+**Lows:** `tracer` · mixed-files
+
 **Guard:** none — open, no guard named yet
 
 ## Motivation

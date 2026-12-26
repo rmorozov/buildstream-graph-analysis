@@ -45,10 +45,10 @@ The reading is `docs/audits/data/round-310/who_owns_it.py`, over freedesktop-sdk
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · signal · `bst` is killed before it prints an element's START line and a neighbour with the same commands takes the sandbox, on main too · `kill -9`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a retry whose own START line was lost is settled by its first try's whole log, on main too · `START Staging sources`
-- low · `tools/bst_native_build_tracer.py` · scale · each unresolved `.bst` tag is compared with every element, 1.3 s at 3,000 of each · `_nameless_sandboxes`
-- low · `tools/jobserver/ledger.py` · failed-write · a decision row lost to a full disk leaves one row for two sandboxes, on main too · `/dev/full`
+- low · `tools/bst_native_build_tracer.py` · signal · wrong-element · `bst` is killed before it prints an element's START line and a neighbour with the same commands takes the sandbox, on main too · `kill -9`
+- low · `tools/bst_native_build_tracer.py` · failed-write · wrong-element · a retry whose own START line was lost is settled by its first try's whole log, on main too · `START Staging sources`
+- low · `tools/bst_native_build_tracer.py` · scale · slow · each unresolved `.bst` tag is compared with every element, 1.3 s at 3,000 of each · `_nameless_sandboxes`
+- low · `tools/jobserver/ledger.py` · failed-write · wrong-element · a decision row lost to a full disk leaves one row for two sandboxes, on main too · `/dev/full`
 
 ## Agents
 

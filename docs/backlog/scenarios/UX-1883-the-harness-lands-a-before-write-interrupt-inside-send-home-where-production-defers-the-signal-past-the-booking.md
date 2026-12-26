@@ -1,8 +1,8 @@
 # UX-1883: the harness lands a before-write interrupt inside `_send_home`, where production defers the signal past the booking
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1644` | **Found by:** the round-205 breaker on 108da316c (`probe.py` over `Harness._placed`) | **Serves:** R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1644` | **Found by:** the round-205 breaker on 108da316c (`probe.py` over `Harness._placed`) | **Serves:** R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -39,3 +39,15 @@ write.
 
 A pinned schedule with an interrupt drawn at `_put_tokens` inside `_send_home` books the write before it raises; the
 old placement reds it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): read Harness._placed; 361 walk seeds (1000-1360) landed no case here, so not seen at run time.
+
+```text
+if actor.site not in ("read", "write") or ... or any(map(actor.inside, HELD)):
+    return "interrupt"      # HELD = ("_send_home", "Broker._repay"): a before-interrupt, raised at the write
+_io.py:347  with _signals_held():  # the write and its booking are one step
+```

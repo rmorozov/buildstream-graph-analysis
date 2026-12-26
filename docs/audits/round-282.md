@@ -41,4 +41,4 @@ This document's own commit used `BGA_SKIP_SELECTOR=1`: the dateline guard reads 
 
 ## Breaker Lows
 
-- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · `--wrapper-dir-mode replace` hands a make before 4.4 a `fifo:` auth it cannot parse (`UX-3184`) · `replace, fifo, MAXJOBS=4: rc 2`
+- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · stops · `--wrapper-dir-mode replace` hands a make before 4.4 a `fifo:` auth it cannot parse (`UX-3184`) · `replace, fifo, MAXJOBS=4: rc 2`

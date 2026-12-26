@@ -57,8 +57,8 @@ For a user this changes: a build traced with bga ends as it would without it in 
 
 ## Breaker Lows
 
-- low · `tools/native_trace/hook.c` · signal · a SIGXFSZ the program left pending for its whole process gains the hook's own beside it · `SIGXFSZ blocked, kill(getpid(), SIGXFSZ), log past the limit: 2 seen, 1 without the hook`
-- low · `tools/native_trace/hook.c` · capacity · a relative path opened on an 8,192-byte signal stack still ends the step, and a kept lock with no table writes a block per open · `x stack 8192 rel/a: exit 139`
-- low · `tools/native_trace/hook.c` · identity · a build with neither kcmp nor WIPEONFORK loses a raw fork child's paths · `-DHOOK_PID_ONLY -DHOOK_NO_KCMP: 250 of 275 gone`
-- low · `tools/native_trace/hook.c` · unrun-mode · a filter that kills `write` and allows `writev` ends a musl program that only prints · `printf under that filter: exit 159`
-- low · `tools/bst_native_build_tracer.py` · scale · a block of one line costs the reader four times a line of a long block · `1,000,000 paths: 5.56 s against 1.42 s`
+- low · `tools/native_trace/hook.c` · signal · interrupt · a SIGXFSZ the program left pending for its whole process gains the hook's own beside it · `SIGXFSZ blocked, kill(getpid(), SIGXFSZ), log past the limit: 2 seen, 1 without the hook`
+- low · `tools/native_trace/hook.c` · capacity · stops · a relative path opened on an 8,192-byte signal stack still ends the step, and a kept lock with no table writes a block per open · `x stack 8192 rel/a: exit 139`
+- low · `tools/native_trace/hook.c` · identity · lost-data · a build with neither kcmp nor WIPEONFORK loses a raw fork child's paths · `-DHOOK_PID_ONLY -DHOOK_NO_KCMP: 250 of 275 gone`
+- low · `tools/native_trace/hook.c` · unrun-mode · stops · a filter that kills `write` and allows `writev` ends a musl program that only prints · `printf under that filter: exit 159`
+- low · `tools/bst_native_build_tracer.py` · scale · slow · a block of one line costs the reader four times a line of a long block · `1,000,000 paths: 5.56 s against 1.42 s`

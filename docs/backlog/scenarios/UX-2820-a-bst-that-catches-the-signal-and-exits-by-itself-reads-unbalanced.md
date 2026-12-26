@@ -1,10 +1,8 @@
 # UX-2820: a bst that catches the signal and exits by itself still reads unbalanced
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 261's breaker, beside round 241's on the same file and class (`UX-2414`), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 261's breaker, beside round 241's on the same file and class (`UX-2414`), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Low:** `tools/bst_native_build_tracer.py` · signal
-
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -34,3 +32,7 @@ Accounting for the tokens those clients held.
 
 `tr2.py fullcatch` reads null with its unseen count; a `bst` that fails by itself with a token out still reads `false`. A
 mutation that ignores bga's own stop reddens it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

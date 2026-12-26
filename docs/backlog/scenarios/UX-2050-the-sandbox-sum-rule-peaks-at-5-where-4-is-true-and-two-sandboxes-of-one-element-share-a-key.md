@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
+**Lows:** `pool` · wrong-figure
+
 **Guard:** tests/unit/test_overlapping_sandboxes_resolve_by_their_commands.py
 
 ## Motivation

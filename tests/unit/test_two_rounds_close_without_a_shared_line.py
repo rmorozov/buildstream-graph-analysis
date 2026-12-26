@@ -45,7 +45,7 @@ _TASK = (
     "# UX-{n}: a fixture row\n\n"
     "**Priority:** Low | **Status:** \U0001f534 Not Started | **Depends on:** — | "
     "**Serves:** nobody | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container\n\n"
-    "**Guard:** none — a fixture row\n\n## Motivation\n\nx\n\n## Outcome\n\nmeasured.\n"
+    "**Lows:** `process` · ours\n\n**Guard:** none — a fixture row\n\n## Motivation\n\nx\n\n## Outcome\n\nmeasured.\n"
 )
 
 
@@ -168,12 +168,12 @@ def _merge_both_ways(repo, first, second):
 def test_the_check_reads_the_scratch_trees_own_audits(tmp_path):
     """`UX-2652`: a Low seen twice in the scratch tree is its finding, and one in this repository is not."""
     repo = _scratch(tmp_path)
-    low = "- low \u00b7 `tools/a_scratch_file.py` \u00b7 capacity \u00b7 what \u00b7 `input`"
+    low = "- low \u00b7 `tools/a_scratch_file.py` \u00b7 capacity \u00b7 slow \u00b7 what \u00b7 `input`"
     for n in (237, 238):
         _write(repo, f"{AUDITS}/round-{n}.md", f"# Round {n}\n\n## Breaker Lows\n\n{low}\n")
     code, out = _check(repo)
-    assert code == 1 and "a_scratch_file.py" in out, out
-    assert "bst_native_build_tracer.py" not in out, out
+    assert code == 1 and "`process` \u00b7 slow was seen 2 times" in out, out
+    assert "`tracer`" not in out, out
 
 
 class TestTwoClosesMergeCleanly:

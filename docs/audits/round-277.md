@@ -52,9 +52,9 @@ $ python3 docs/audits/data/round-277-late-token/late.py TREE 2000 VERSION
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · the note on an OOM kill prints when only signal:15 was recorded, sent by bga's own stop · `trap '' INT TERM HUP in the script, kill -9 of the shim, --trace-spine=auto, a bazel element`
-- low · `tools/jobserver/controller.py` · ordering · a due memory withdraw is held 22 to 25 ticks while no build ends · `900 MB hog in a 1.5 GB cgroup, 1 s jobs`
-- low · `tools/bst_native_build_tracer.py` · identity · sandboxes sharing a shim pid leave tokens-by-element and declared-against-used, unsaid · `pid_max 520, 60 elements`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · message · the note on an OOM kill prints when only signal:15 was recorded, sent by bga's own stop · `trap '' INT TERM HUP in the script, kill -9 of the shim, --trace-spine=auto, a bazel element`
+- low · `tools/jobserver/controller.py` · ordering · slow · a due memory withdraw is held 22 to 25 ticks while no build ends · `900 MB hog in a 1.5 GB cgroup, 1 s jobs`
+- low · `tools/bst_native_build_tracer.py` · identity · lost-data · sandboxes sharing a shim pid leave tokens-by-element and declared-against-used, unsaid · `pid_max 520, 60 elements`
 
 ## Agents
 

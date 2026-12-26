@@ -1,8 +1,8 @@
 # UX-2351: bst's children inherit BGA_BST_PATCH and BGA_BST_PATCH_LEDGER
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** breaker design pass 2 on UX-2140's Decision (round 231, 2026-12-19), a dash child of a process that ran the patch; pre-existing on main b1386cade | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** breaker design pass 2 on UX-2140's Decision (round 231, 2026-12-19), a dash child of a process that ran the patch; pre-existing on main b1386cade | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3762; the guard is that row's
 
 ## Motivation
 
@@ -28,3 +28,7 @@ The keeper's own env.
 ## Acceptance Test
 
 A dash child of a patched bst prints neither variable (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3762`](UX-3762-for-a-while-the-pool-runs-more-jobs-than-it-has-slots.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

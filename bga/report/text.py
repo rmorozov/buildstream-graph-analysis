@@ -19,6 +19,7 @@ from ._shared import (
     SWEEP_CAPACITY_MODEL_CAVEAT,
     low_confidence_sentence,
 )
+from .ready_work import ready_work_lever
 
 # Confidence-band labels for the Key Findings headline (P4-02) - a
 # presentation-only heuristic, not a spec-defined threshold (Part 33
@@ -964,7 +965,7 @@ def _render_occupancy_stats_section(result: AnalysisResult, section, by_kind, fu
     return lines
 
 
-def _render_cpu_utilisation_buckets(util: dict) -> list[str]:
+def _render_cpu_utilisation_buckets(result: AnalysisResult, util: dict) -> list[str]:
     """The slot-time bucket table and its two idle-cause callouts."""
     lines = []
     buckets = util.get('buckets') or {}
@@ -998,9 +999,7 @@ def _render_cpu_utilisation_buckets(util: dict) -> list[str]:
     no_tasks_us = buckets.get('idle_no_tasks', 0)
     if underparallel_us > 0:
         lines.append(
-            f"  -> {underparallel_us / 1e6:.2f} slot-s of that idle capacity had "
-            f"work ready and waiting for a builder: raising build concurrency is "
-            f"the lever here (`bga sweep` estimates the payoff)."
+            f"  -> {underparallel_us / 1e6:.2f} slot-s of that idle capacity had work ready, {ready_work_lever(result)}"
         )
     if no_tasks_us > underparallel_us and no_tasks_us > 0:
         lines.append(
@@ -1057,7 +1056,7 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
             found = "this one is declared" if declared else "this one is inferred"
             found = "none was recorded" if util.get('effective_cpus') is None else found
             lines.append(f"  Reconciliation: not performed (it compares against a measured CPU capacity; {found})")
-        lines.extend(_render_cpu_utilisation_buckets(util))
+        lines.extend(_render_cpu_utilisation_buckets(result, util))
         lines.append("")
     return lines
 

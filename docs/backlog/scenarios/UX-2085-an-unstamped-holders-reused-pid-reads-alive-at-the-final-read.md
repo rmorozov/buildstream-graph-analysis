@@ -1,8 +1,8 @@
 # UX-2085: an unstamped holder's reused pid reads alive at the final read
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1822` | **Found by:** breaker brk213 pass 1 #3 (`final_reuse.py unstamped`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1822` | **Found by:** breaker brk213 pass 1 #3 (`final_reuse.py unstamped`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -26,3 +26,14 @@ The audit's refund decision (UX-1647).
 ## Acceptance Test
 
 `final_reuse.py unstamped` reads balanced None or False. Mutation: trust the unstamped pid again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): final_reuse.py unstamped (wrapper given *args for the new signature), pid reused via ns_last_pid.
+
+```text
+unstamped reused: 'balanced': True, 'vault': 3, 'pool': 4, 'outstanding': 1
+stamped reused:   'balanced': False, 'debt': 1
+```

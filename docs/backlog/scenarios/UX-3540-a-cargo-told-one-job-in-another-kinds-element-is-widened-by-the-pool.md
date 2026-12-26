@@ -1,8 +1,8 @@
 # UX-3540: a cargo told one job in another kind's element is widened by the pool
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3362`'s design, round 305, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3362`'s design, round 305, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1844; the guard is that row's
 
 ## Motivation
 
@@ -40,3 +40,7 @@ A width between 1 and the pool.
 
 In a `manual` element with `MAXJOBS=4` and `CARGO_BUILD_JOBS=1`, a real cargo runs one rustc at a time and a rustc that make starts holds to the
 pool. Dropping the wrapper reddens the first, a sandbox-wide variable the second.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1844`](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

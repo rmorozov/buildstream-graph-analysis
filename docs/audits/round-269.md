@@ -56,7 +56,7 @@ waits for a capture the script left in the background as it waits for the build.
 
 ## Breaker Lows
 
-- low · `tools/bst_run_wrapped.py` · ordering · a shim killed after its `bst` ended and before it says so gives exit 1 · `kill -9 of the shim within 1 ms of the build's end`
-- low · `tools/bst_run_wrapped.py` · ordering · a direct `bst` whose handler comes up between the read of its mask and the signal is told twice · `a 1 s pause forced between the two`
-- low · `tools/bst_run_wrapped.py` · signal · an inner capture stopped at the press and continued after it tells its `bst` twice · `kill -STOP, Ctrl-C, kill -CONT`
-- low · `tools/capture_owner.py` · ordering · a signal between `leave` and the exit hook replaces the status the first one decided (`UX-2965`) · `SIGTERM in main, SIGINT as main returns: -2`
+- low · `tools/bst_run_wrapped.py` · ordering · stops · a shim killed after its `bst` ended and before it says so gives exit 1 · `kill -9 of the shim within 1 ms of the build's end`
+- low · `tools/bst_run_wrapped.py` · ordering · interrupt · a direct `bst` whose handler comes up between the read of its mask and the signal is told twice · `a 1 s pause forced between the two`
+- low · `tools/bst_run_wrapped.py` · signal · interrupt · an inner capture stopped at the press and continued after it tells its `bst` twice · `kill -STOP, Ctrl-C, kill -CONT`
+- low · `tools/capture_owner.py` · ordering · interrupt · a signal between `leave` and the exit hook replaces the status the first one decided (`UX-2965`) · `SIGTERM in main, SIGINT as main returns: -2`

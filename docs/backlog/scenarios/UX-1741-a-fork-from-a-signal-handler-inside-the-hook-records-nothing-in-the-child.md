@@ -1,8 +1,8 @@
 # UX-1741: a fork from a signal handler inside the hook records nothing in the child
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's deep breaker on PR 380 (`c68602f59`), 2026-12-04 (`/mnt/project-files/steward-breaker-2026-12-04/brk380/REPORT.md`), item 4 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's deep breaker on PR 380 (`c68602f59`), 2026-12-04 (`/mnt/project-files/steward-breaker-2026-12-04/brk380/REPORT.md`), item 4 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -31,3 +31,15 @@ design.
 ## Acceptance Test
 
 `prog sig 50 x` records 100 of 100 child opens. Mutation: the child's guard inherited again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): brk380 `prog sig 50 x`, page hook on main: all 50 fork children have a 2-open window (100 of 100), 3/3.
+
+```text
+START 1 END 1 identities with window 51 dist Counter({2: 50, 4215: 1}) r3 lines 50
+```
+
+Control: hook built at c68602f59, same recipe: 29 of 50 children's r3 lines.

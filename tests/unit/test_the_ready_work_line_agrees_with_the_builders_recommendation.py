@@ -56,6 +56,17 @@ class TestTheLineFollowsTheRecommendation:
         line = _lever(capacity_recommendation=_recommends(6), plane2_capacity={'pinned_elements': ['core.bst']})
         assert line.startswith("but more builders is not the first step: core.bst asked"), line
 
+    def test_memory_refuses_builders_that_the_recommendation_supports(self):
+        """The envelope alone, with no `plane2_capacity`: one more builder than the run had would swap."""
+        envelope = {
+            'first_builders_that_does_not_fit': 5,
+            'at_observed_builders': {'builders': 4},
+            'host_memory_bytes': 16 * 2**30,
+            'projections': [{'builders': 5, 'envelope_bytes': 20 * 2**30}],
+        }
+        line = _lever(capacity_recommendation=_recommends(6), memory_envelope=envelope)
+        assert line.startswith("but more builders is not the first step: do NOT raise --builders on this host"), line
+
     def test_a_run_with_no_recommendation_claims_nothing(self):
         line = _lever()
         assert line.startswith("and nothing here measured whether more builders would take it"), line
@@ -89,3 +100,9 @@ def test_one_report_gives_one_builders_direction(late_start):
     line = re.search(r"-> [\d.]+ slot-s of that idle capacity had work ready, (.*)", text)
     assert line, text
     assert line[1] == f"{NOT_THE_LEVER}: the capacity recommendation supports 2, and this run had 4."
+
+
+def test_the_page_labels_the_bucket_as_ready_work():
+    """The page said "too little parallel work", which reads as nothing ready: the other idle bucket."""
+    labels = (REPO / "bga" / "viewer" / "format.js").read_text()
+    assert re.search(r'^  idle_underparallel: "Idle, work ready",$', labels, re.M)

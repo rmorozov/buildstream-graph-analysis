@@ -22,8 +22,8 @@ run had as many builders as cores, so a free slot was a free builder, and the re
 ## Decomposition
 
 Input classes: the recommendation supports fewer builders than the run had, the same count, or more; the recommendation is withheld and only the
-Builders line speaks; the two disagree; the run is oversubscribed; an element pinned to `-j1`; no recommendation at all.
-Surfaces: the text report's occupancy block, and the bucket's description in the schema, which said "too few slots to take it".
+Builders line speaks; the two disagree; the run is oversubscribed; an element pinned to `-j1`; memory with no room for one more builder; no recommendation at all.
+Surfaces: the text report's occupancy block, and the bucket's description in the schema, which said "too few slots to take it", and its label on the page.
 
 ## Required Fix
 
@@ -53,19 +53,21 @@ is the lever here". Four of them also said "Lower --builders to 3"; the fifth sa
 ```
 
 `tests/fixtures/synthetic_multi_subproject`, which has no recommendation, now reads "and nothing here measured whether more builders would take it:
-`bga sweep` estimates the payoff." The schema says the same of the bucket.
+`bga sweep` estimates the payoff." The schema says the same of the bucket, and the
+page's label for it, "Idle, too little parallel work", is now "Idle, work ready".
 
-**Mutation table** (`python -m pytest -q -n0` on the guard, 9 tests, each reverted):
+**Mutation table** (`python -m pytest -q -n0` on the guard, 11 tests, each reverted):
 
 | mutation | reddened | count |
 |---|---|---|
-| the old unconditional advice | the whole report | 1 failed, 8 passed |
-| `count <= had` -> `count < had` | the same count | 1 failed, 8 passed |
-| only the first reading refuses | one refusal outranks one proposal | 1 failed, 8 passed |
-| the Builders line not read | withheld; one refusal outranks one proposal | 2 failed, 7 passed |
-| the oversubscribed verdict not read | an oversubscribed run | 1 failed, 8 passed |
-| the pinned-element hint not read | a pinned element comes first | 1 failed, 8 passed |
-| with no recommendation, builders are the lever | claims nothing | 1 failed, 8 passed |
+| the old unconditional advice | the whole report | 1 failed, 10 passed |
+| `count <= had` -> `count < had` | the same count | 1 failed, 10 passed |
+| only the first reading refuses | one refusal outranks one proposal | 1 failed, 10 passed |
+| the Builders line not read | withheld; one refusal outranks one proposal | 2 failed, 9 passed |
+| the oversubscribed verdict not read | an oversubscribed run | 1 failed, 10 passed |
+| the pinned-element hint not read | a pinned element comes first; memory refuses | 2 failed, 9 passed |
+| with no recommendation, builders are the lever | claims nothing | 1 failed, 10 passed |
+| the page's old label | the page's label | 1 failed, 10 passed |
 
 **Deviation**: the advice is a new module, `bga/report/ready_work.py`; `text.py` and `_shared.py` are at their size cells. The guard runs the CLI,
 so the selector's `max` ceiling goes from 299 to 300 files.

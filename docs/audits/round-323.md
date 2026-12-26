@@ -13,7 +13,7 @@ It now takes its advice from the recommendations printed above it, and claims no
 
 ## Checks
 
-- **Mutations**: seven, all red ([`UX-3725`](../backlog/scenarios/UX-3725-one-report-says-lower-builders-and-raise-them.md)).
+- **Mutations**: eight, all red ([`UX-3725`](../backlog/scenarios/UX-3725-one-report-says-lower-builders-and-raise-them.md)).
 - **Verifier and breaker**: neither ran; one row by the session, no systems code.
 
 ## Agents

@@ -6615,7 +6615,7 @@ _ANALYZE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "Slot-time split by what it was doing: "
                 "useful work, idleness with nothing ready, "
-                "idleness with too little parallelism, and "
+                "idleness with work ready, and "
                 "work thrown away by retry or rebuild.",
                 "properties": {
                     "useful": {

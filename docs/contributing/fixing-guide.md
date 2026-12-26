@@ -760,6 +760,7 @@ docs/design/directions.md    where the tool is going, decided · roles.md  who i
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
 docs/design/early-cutoff.md  what stops a rebuild whose inputs came out identical: routes tried, order, cost
 docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
+docs/design/release-cost.md  what a release costs to build and what moved: the mark, the builds compared, a sample
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
 docs/backlog/parked.md             ideas judged and not filed, each with when to look again
 docs/backlog/low-ends/             how a breaker's Low line ended, a file for each round that ended any

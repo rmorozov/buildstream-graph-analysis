@@ -89,3 +89,6 @@ by (`UX-4021`, filed).
 time only by a stamped name   2 failed     another bundle is opened      1 failed
 no time rule outside a store  4 failed     an odd class is read as is    1 failed
 ```
+
+**Codex** on PR 582: an old capture without a built count had its whole trace decoded for each past build. The read now ends at the first build task: 0.43 s before and under 0.1 ms after on a trace of
+54 MB. Mutations: decode it always, 1 failed; miss a key that lies across two reads, 1 failed.

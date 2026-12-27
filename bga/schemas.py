@@ -4464,6 +4464,9 @@ _RUN_INSTANCE_HINT = {
                 },
             }
         },
+        "release": {
+            "description": "The release the pipeline declared this build to belong to; absent where it declared none."
+        },
         # `UX-3621`: absent where no command was answered, or by an older capture.
         "reused_commands": {
             "description": "Elements whose commands an action cache answered, so their time is a lookup's.",

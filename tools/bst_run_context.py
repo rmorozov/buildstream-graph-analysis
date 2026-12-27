@@ -70,6 +70,7 @@ from ._run_context_common import (
     add_memory_capacity_fields,
     add_producer,
     add_queue_seam,
+    add_release,
     add_start_clock_source,
     build_class_from_args,
 )
@@ -96,6 +97,7 @@ def build_run_context(
     estimated_job_memory_mb: int = None,
     build_type: Optional[str] = None,
     variant: Optional[dict] = None,
+    release: Optional[str] = None,
 ) -> dict:
     """Run the real log converter against `log_path` and derive a
     run-context/v9 dict from its output - the same converter
@@ -164,6 +166,7 @@ def build_run_context(
     # UX-898/UX-903: and what build it was. Beside the host manifest
     # because the comparison class is both - the machine and the build.
     add_build_class(run_context, build_type=build_type, variant=variant)
+    add_release(run_context, release)
     add_producer(run_context)
     # `UX-594`: after `wall_clock`, whose `start_us` is the other instant.
     add_queue_seam(run_context)
@@ -247,6 +250,7 @@ def main() -> int:
             estimated_job_memory_mb=args.estimated_job_memory_mb,
             build_type=build_type,
             variant=variant,
+            release=args.release,
         )
     except FileNotFoundError:
         print(f"Error: Could not find input file '{args.input_log}'", file=sys.stderr)

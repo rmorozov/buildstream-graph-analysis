@@ -252,7 +252,7 @@ def test_one_damaged_capture_does_not_take_the_answer(tmp_path, damage):
     "trace",
     [
         "{",
-        '{"spans": []}',
+        '{"spans": 5}',
         json.dumps({"spans": [{"task_key": "a|BUILD|BUILD|0", "dur_us": 1}, {"task_key": "b|BUILD|BUILD|0"}]}),
     ],
 )
@@ -260,12 +260,24 @@ def test_a_build_that_does_not_say_its_element_times_is_left_out(tmp_path, trace
     """Else its elements read as not built, and the release as cheaper."""
     store = Store(tmp_path / "p").nights("1.0", 3).nights("2.0", 3, noise=0)
     for _ in range(2):
-        (store.build("2.0", noise=0) / "trace.json").write_text(trace)
+        run = store.build("2.0", noise=0, queue_summary={"build": {"skipped": 5}})  # and no count of what was built
+        (run / "trace.json").write_text(trace)
     document = read(str(store.root), "night")
     after = _one(document)["releases"][1]
     assert (after["finished"], after["read"], after["elements_us"]) == (3, 3, sum(ELEMENTS.values()))
     assert document["left_out"] == {"no_element_times": 2}
     assert "Left out: 2 with no readable element times." in render(document)
+
+
+def test_a_trace_that_lost_an_element_is_left_out(tmp_path):
+    """BuildStream's own count says that more was built."""
+    store = Store(tmp_path / "p").nights("1.0", 3).nights("2.0", 3)
+    path = store.build("2.0") / "trace.json"
+    trace = json.loads(path.read_text())
+    path.write_text(json.dumps({"spans": trace["spans"][:-1]}))
+    document = read(str(store.root), "night")
+    assert document["left_out"] == {"no_element_times": 1}
+    assert _one(document)["changes"][0]["moved"] == []
 
 
 def test_a_context_under_its_old_name_is_priced(tmp_path):

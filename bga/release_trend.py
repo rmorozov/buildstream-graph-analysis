@@ -87,7 +87,9 @@ def _build_times(run_dir: str) -> Optional[dict[str, int]]:
             if type(took) is not int or took < 0:
                 return None
             times[uid] += took
-    return dict(times) or None
+    queue = (run_store.run_context(run_dir).get("queue_summary") or {}).get("build") or {}
+    processed = queue.get("processed")  # what BuildStream says it built: fewer in the trace is a lost measurement
+    return dict(times) if times and not (type(processed) is int and len(times) < processed) else None
 
 
 def _elements_of(run_dir: str) -> Optional[set]:

@@ -21,8 +21,8 @@ is one figure, so the rows add up to the difference. The answer on the design's 
 
 ## Checks
 
-- **29 mutations red**, the changed tests on Python 3.13 and 3.14, 3,012 captures in 1.6 s.
-- **Codex** on PR 578: two P2, both repaired: an unreadable trace read as a cheaper release, and a capture with its context's old name stopped the command.
+- **30 mutations red**, the changed tests on Python 3.13 and 3.14, 3,012 captures in 1.6 s.
+- **Codex** on PR 578: three P2, all repaired: an unreadable trace, and one that lost an element, read as a cheaper release, and a capture with its context's old name stopped the command.
 - **Not read**: real nights of two declared releases. No store has them yet; the elements are a real build's and the releases are planted.
 
 ## Agents

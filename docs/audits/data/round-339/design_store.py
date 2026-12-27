@@ -30,7 +30,14 @@ everything = {s["task_key"].split("|")[0] for s in built}
 runs = os.path.join(out, ".bga", "runs")
 for stamp in os.listdir(runs):
     here = os.path.join(runs, stamp, "run")
-    major = json.load(open(os.path.join(here, "run-context.json")))["release"] >= "28.0.0"
+    context = json.load(open(os.path.join(here, "run-context.json")))
+    spans = json.load(open(os.path.join(here, "trace.json")))["spans"]
+    context["queue_summary"]["build"]["processed"] = len(
+        {s["task_key"].split("|")[0] for s in spans if "|BUILD|" in s["task_key"]}
+    )
+    os.remove(os.path.join(here, "run-context.json"))  # it may be a hard link to another build's
+    json.dump(context, open(os.path.join(here, "run-context.json"), "w"))
+    major = context["release"] >= "28.0.0"
     has = (everything - {"components/which.bst"}) | {"components/rust-stage1.bst"} if major else everything
     json.dump({"elements": [{"uid": uid} for uid in sorted(has)]}, open(os.path.join(here, "graph.json"), "w"))
 for more in ([], ["--type", "night"]):

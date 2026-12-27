@@ -32,4 +32,4 @@ def test_the_page_names_the_holder_and_the_waiter(tmp_path):
     with Browser(find_chrome()) as browser:
         text = browser.measure((tmp_path / "page.html").as_uri(), "document.getElementById('jobserver').textContent")
     assert f"Longest holders?Element{holder}Slot time42.0 s" in text
-    assert f"ElementWait{holder}7.0 s{waiter}3.0 s" in text and "Slot time unused42.2 s" in text
+    assert f"ElementWaitAt least{holder}7.0 sno{waiter}3.0 sno" in text and "Slot time unused42.6 s" in text

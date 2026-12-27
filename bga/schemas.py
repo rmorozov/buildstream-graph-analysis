@@ -6973,8 +6973,9 @@ _ANALYZE_HINTS["jobserver"] = {
             QUANTITY: "duration_us",
             DIRECTION: "lower_is_better",
             "title": "Slot time unused",
-            "description": "Time the pool's slots lay unused, added over the slots. Read from the tokens left at both "
-            "ends of each controller tick; null when the capture did not count them.",
+            "description": "Time the pool's slots lay unused, added over the slots. Read from the tokens left at "
+            "each controller tick, over the time that `pool_uncounted_us` leaves; null when the capture did not count "
+            "them.",
         },
         "unused_beside_tool_us": {
             QUANTITY: "duration_us",
@@ -6990,6 +6991,13 @@ _ANALYZE_HINTS["jobserver"] = {
             "title": "Unused with no such tool",
             "description": "The part of it while no such tool ran: configure scripts, installs, serial builds and the "
             "time between elements. Null where the one above is.",
+        },
+        "pool_uncounted_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Time the pool was not counted",
+            "description": "Time between the controller's first and last tick with no count of the tokens left: a "
+            "stopped or starved controller. The unused slot time is at least what is given; null when none was counted.",
         },
         "slot_time_unnamed_us": {
             QUANTITY: "duration_us",
@@ -7010,6 +7018,9 @@ _ANALYZE_HINTS["jobserver"] = {
                         QUANTITY: "duration_us",
                         "description": "Time it held slots, added over the slots.",
                     },
+                    "at_least": {
+                        "description": "True where one of its tools wrote no figure, so this is the least it can be.",
+                    },
                 }
             },
         },
@@ -7023,6 +7034,9 @@ _ANALYZE_HINTS["jobserver"] = {
                         QUANTITY: "duration_us",
                         DIRECTION: "lower_is_better",
                         "description": "Time its makes, ninjas and wrapped tools waited, added over them.",
+                    },
+                    "at_least": {
+                        "description": "True where one of its tools wrote no figure, so this is the least it can be.",
                     },
                 }
             },
@@ -7067,22 +7081,22 @@ _ANALYZE_HINTS["jobserver"] = {
                         QUANTITY: "count",
                         "title": "Most slots at once",
                         "description": "The most slots of the pool that one make, ninja or wrapped tool of the element "
-                        "held at once, beside its own free one. Null when none asked for a slot or the capture does "
+                        "held at once, beside its own free one; at least that where `clients_unread` is not 0. Null when none asked for a slot or the capture does "
                         "not say.",
                     },
                     "slot_time_us": {
                         QUANTITY: "duration_us",
                         "title": "Slot time",
                         "description": "Time the element held slots of the pool, added over the slots: two slots for a "
-                        "second are two seconds.",
+                        "second are two seconds. At least that where `clients_unread` is not 0.",
                     },
                     "wait_us": {
                         QUANTITY: "duration_us",
                         DIRECTION: "lower_is_better",
                         "title": "Slot wait",
                         "description": "Time the element's makes and ninjas waited for a slot of the pool with a job "
-                        "ready, and its wrapped tools for theirs, added over them; at least that where some are in "
-                        "`waits_unread`. Null when none asked for one or the capture does not say.",
+                        "ready, and its wrapped tools for theirs, added over them; at least that where "
+                        "`waits_unread` or `clients_unread` is not 0. Null when none asked for one or the capture does not say.",
                     },
                     "waits_unread": {
                         QUANTITY: "count",

@@ -9,6 +9,7 @@ left it, named here or not. Pure over the ledger's rows.
 
 import bisect
 import heapq
+import statistics
 from array import array
 from collections.abc import Iterable, Iterator
 from typing import Optional, TypeGuard, Union
@@ -63,7 +64,7 @@ class Slots:
         self.alone: dict = {}  # UX-3923: (sandbox, image) -> who
         self.metered, self.booked = _Spans(), _Spans()  # the time one that ended was alive: CLOCK_MONOTONIC, wall clock
         self.at, self.free, self.lent = array("d"), array("q"), array("q")
-        self.offset: Optional[float] = None  # wall less monotonic: a sample is taken as the row before it is written
+        self.offsets = array("d")  # wall less monotonic: a sample is taken as the row before it is written
         self.wall: Optional[float] = None  # the last tick's
         self.brokered = False
 
@@ -93,8 +94,8 @@ class Slots:
         self.at.append(at)
         self.free.append(-1 if free is None else free)
         self.lent.append(max(0, out) if type(out) is int and out < _LIMIT else -1)  # a loan paid back early is below 0
-        if self.offset is None and wall is not None:
-            self.offset = wall - at
+        if wall is not None:
+            self.offsets.append(wall - at)
 
     def _metered(self, event: str, key: tuple, who: tuple, row: dict) -> None:
         if event == "alone":
@@ -167,15 +168,16 @@ class Slots:
         return {"by_element": dict(sorted(rows.items())), "unnamed": unnamed, "idle": self._idle()}
 
     def _idle(self) -> Optional[dict]:
-        """`unused_us`, token-time the vault held at both ends of a tick, split by whether a client that had touched the
-        pool was alive (None where one never wrote its end); `held_us`, what was out of it, less the scheduler's;
-        `counted_us`, how much of the build the ticks speak for, `gap_us` the rest. None when no two near ticks counted the vault, or a broker
-        dealt its tokens to the elements."""
+        """`unused_us`, token-time in the vault, split by whether a client that had touched the pool was alive (None
+        where one never wrote its end); `held_us`, what was out of it, less the scheduler's; both the mean of a tick's
+        two ends, so they add up to the pool. `counted_us`, how much of the build the ticks speak for, `gap_us` the
+        rest. None when no two near ticks counted the vault, or a broker dealt its tokens to the elements."""
         if self.brokered:
             return None
-        live = _Spans(heapq.merge(self.metered.shifted(0.0), self.booked.shifted(self.offset or 0.0)))
+        offset = statistics.median(self.offsets) if self.offsets else 0.0  # a lost row makes one of them wrong
+        live = _Spans(heapq.merge(self.metered.shifted(0.0), self.booked.shifted(offset)))
         beside = unused = counted = held = 0.0
-        mine = _Level((t - (self.offset or 0.0), more) for t, more in self.steps)
+        mine = _Level((t - offset, more) for t, more in self.steps)
         for a, b, tokens, out in self._ticks():
             counted += b - a
             held += out * (b - a) - mine.within(a, b)
@@ -194,7 +196,7 @@ class Slots:
         ticks = sorted(zip(self.at, self.free, self.lent))
         for (a, was, out), (b, now, then) in zip(ticks, ticks[1:]):
             if min(was, now, out, then) >= 0 and 0 < b - a <= GAP_S:
-                yield a, b, min(was, now), (out + then) / 2
+                yield a, b, (was + now) / 2, (out + then) / 2
 
 
 def _row() -> dict:

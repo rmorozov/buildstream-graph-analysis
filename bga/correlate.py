@@ -2570,8 +2570,10 @@ def compute_jobserver_per_element(
             "peak_work_concurrency": peak,
             "max_jobs": max_jobs,
             "verdict": jobserver_verdict(joined, peak, max_jobs, slots),
-            **{key: slots.get(key) for key in ("slots_peak", "slot_time_us", "lone_makes")},
-            "wait_us": None if slots.get("wait_unread") and not slots.get("wait_us") else slots.get("wait_us"),
+            "slots_peak": _measured(slots, "slots_peak", "unread"),
+            "slot_time_us": _measured(slots, "slot_time_us", "unread"),
+            "wait_us": _measured(slots, "wait_us", "unread", "wait_unread"),
+            "lone_makes": slots.get("lone_makes"),
             "waits_unread": slots.get("wait_unread"),
             "clients_unread": slots.get("unread"),
             "tokens_held_p50": held_stats.get("tokens_held_p50"),
@@ -2615,10 +2617,18 @@ def _withhold_unread(per_element: dict, decisions_lost: bool, ledger_unread: boo
             row.update(joined=None, verdict=None)
 
 
-def _longest(per_element: dict, key: str) -> list:
-    """The three elements with the most `key`, `[{element, key}]`; one with less than 10 ms of it is not named."""
+def _measured(slots: dict, key: str, *missing: str) -> Optional[int]:
+    """`key`, a lower bound where some of its tools wrote none; None where that is all that is known."""
+    return slots.get(key) or (None if any(slots.get(count) for count in missing) else slots.get(key))
+
+
+def _longest(per_element: dict, key: str, *missing: str) -> list:
+    """The three elements with the most `key`, `[{element, key, at_least}]`; one with under 10 ms of it is not named."""
     found = sorted(((-row[key], uid) for uid, row in per_element.items() if (row.get(key) or 0) >= 10_000))
-    return [{"element": uid, key: -less} for less, uid in found[:3]]
+    return [
+        {"element": uid, key: -less, "at_least": any(per_element[uid].get(count) for count in missing)}
+        for less, uid in found[:3]
+    ]
 
 
 def _slot_time_unnamed(per_element: dict, idle: dict) -> Optional[int]:
@@ -2627,7 +2637,7 @@ def _slot_time_unnamed(per_element: dict, idle: dict) -> Optional[int]:
     if idle.get("held_us") is None:
         return None
     named = sum(row.get("slot_time_us") or 0 for row in per_element.values())
-    if idle["held_us"] <= named and idle.get("gap_us"):
+    if idle["held_us"] <= named and idle.get("gap_us", 1):
         return None
     return max(0, idle["held_us"] - named)
 
@@ -2676,9 +2686,10 @@ def compute_jobserver_block(
         "slot_time_unused_us": idle.get("unused_us"),
         "unused_beside_tool_us": idle.get("beside_client_us"),
         "unused_with_no_tool_us": idle.get("no_client_us"),
+        "pool_uncounted_us": idle.get("gap_us"),
         "slot_time_unnamed_us": _slot_time_unnamed(per_element, idle),
-        "longest_holders": _longest(per_element, "slot_time_us"),
-        "longest_waits": _longest(per_element, "wait_us"),
+        "longest_holders": _longest(per_element, "slot_time_us", "clients_unread"),
+        "longest_waits": _longest(per_element, "wait_us", "clients_unread", "waits_unread"),
         "per_element": per_element,
     }
 

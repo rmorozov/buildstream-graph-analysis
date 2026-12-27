@@ -96,6 +96,11 @@ and every token home; 3,000 random spans; a million clients in 52 MB.
 The third pass, on the head joined with round 335's gate and wrappers (`2fc65af6a`): 0 High, 0 Medium, 1 Low, fixed: a tool whose last row did not fit on a full disk was reported as killed. It held: 1,104 make
 cells and 432 of ninja and signals, slot time within 0.25 token-seconds of the pool; a ledger that refuses rows, a full stderr and a refused pool never failed a build.
 
+A fourth pass, on the reader after Codex's three findings (`00f3492da`): 0 High, 3 Medium, 4 Low, one class: a sum that lacks something read as whole. Fixed by one rule: such a sum is "at least" (`≥`, `at_least`),
+or null where nothing was measured. That covers a tool with no end, a gap of the ticks (`pool_uncounted_us`), a token that moved between two ticks and a lost second row, whose clock was used for all.
+Left, Low: where a make in a sandbox no one names held slots, the elements that joined can still read "offered, not drawn"; to blank them all for one such make would hide more than it tells.
+It held: 4,000 random ledgers against a brute-force integral; a million scheduler rows in 2.0 s and 246 MB (a build has some thousands).
+
 ## Outcome (round 334, 2026-12-27)
 
 **The gap.** On two makes sharing a pool of 4, `plane2.json` said nothing of either: `jobserver_holds` and `jobserver_waits` empty, both elements "offered, not drawn".
@@ -108,7 +113,7 @@ cells and 432 of ninja and signals, slot time within 0.25 token-seconds of the p
   w.bst    yes               0/4  offered, not drawn      0    0.00      3.01s
   Held slots longest: h.bst 42.03 slot-s
   Waited longest for one: h.bst 7.00s, w.bst 3.01s
-  Slots unused: 42.17 slot-s, 0.00 of it while a tool that uses the pool ran and 42.17 while none did
+  Slots unused: 42.55 slot-s, 0.37 of it while a tool that uses the pool ran and 42.19 while none did
 ```
 
 The vault lacked 40.4 token-seconds in the same run, by ticks of 0.25 s. The page's pool chapter draws the same figures from the schema; no viewer code changed.
@@ -129,6 +134,8 @@ The vault lacked 40.4 token-seconds in the same run, by ticks of 0.25 s. The pag
 | the page's list of waits left empty | 1 |
 | slot time under a name that is no element taken as named; an unknown wait beside a measured zero read as zero; a wait known in part not said to be | 1, 1, 1 |
 | the scheduler's tokens taken off for time no tick counted; what a gap hides told as none | 3, 1 |
+| a zero beside a tool that wrote nothing; a sum short of one not said to be; a gap of the ticks unsaid | 1, 1, 1 |
+| a tick's lower end for what lay unused; the first tick's clock for all | 2, 1 |
 | the report silent on a wait, on time no one counts, on a killed tool | 1, 1, 1 |
 
 **The verifier**, on `6c770bf09`: a run of its own (a fake `bst`, real `bwrap`, a pool of 4) gave 17.01 s held and 4.00 s waited against 1.00 s and 2.00 s, named so in the text and on the page. Its findings, all fixed:

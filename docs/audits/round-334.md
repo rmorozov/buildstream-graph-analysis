@@ -26,7 +26,7 @@ into them. On real builds with make 4.2.1, 4.3, 4.4.1 and ninja 1.13 their sums 
 | breaker | opus-5-6 | - | UX-3742 | the first design refuted, reading the trace for who held a slot; make and ninja count it themselves instead | 113k | 28 | 14.8 m | $1.45 |
 | breaker | opus-5-6 | - | UX-3742 | first pass 2 High, 6 Medium, 1 Low; on the repairs 0 High, 2 Medium; all fixed | 395k | 66 | 74.2 m | $4.15 |
 | verifier | sonnet-5-6 | - | UX-3742, UX-3923, UX-3941, UX-3942 | figures and behaviour hold; 4 repository checks red and 3 sentences wrong; all fixed | 1251k | 149 | 90.6 m | $5.35 |
-| breaker | opus-5-6 | - | UX-3742 | on the head joined with round 335: no High, no Medium, one Low, fixed | 205k | 45 | 37.8 m | $2.50 |
+| breaker | opus-5-6 | - | UX-3742 | on the head joined with round 335 one Low, on the reader after Codex 3 Mediums and 4 Lows; one Low left | 446k | 54 | 79.6 m | $4.17 |
 | session | opus-5-6 | - | UX-3742, UX-3923, UX-3941, UX-3942 | four Mediums closed, two of them filed here | 1529k | 380 | 591 m | $31.27 |
 | session | opus-5-6 | - | UX-3940 | one High closed | 502k | 75 | 25.6 m | $7.52 |
 

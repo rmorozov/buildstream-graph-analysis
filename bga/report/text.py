@@ -1391,14 +1391,15 @@ def _jobserver_columns(row: dict) -> tuple:
         return "-" if row.get(key) is None else _fmt_us(row[key])
 
     slot_time = row.get("slot_time_us")
-
+    some = "≥" if row.get("clients_unread") else ""  # one of its tools wrote nothing: what the others did is the least
+    some_wait = "≥" if some or row.get("waits_unread") else ""
     return (
         cell(row.get("joined")),
         f"{cell(row.get('peak_work_concurrency'))}/{cell(row.get('max_jobs'))}",
         cell(row.get("verdict")),
-        cell(row.get("slots_peak")),
-        "-" if slot_time is None else f"{slot_time / 1e6:.2f}",
-        ("≥" if row.get("waits_unread") and row.get("wait_us") else "") + time("wait_us"),
+        cell(row.get("slots_peak")) if row.get("slots_peak") is None else f"{some}{row['slots_peak']}",
+        "-" if slot_time is None else f"{some}{slot_time / 1e6:.2f}",
+        "-" if row.get("wait_us") is None else some_wait + time("wait_us"),
         cell(row.get("tokens_held_max")),
         time("admission_wait_us"),
     )
@@ -1445,18 +1446,18 @@ def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:
     def slot_s(us: int) -> str:
         return f"{us / 1e6:.2f} slot-s"
 
-    def waited_for(row: dict) -> str:
-        some = "at least " if per_element[row["element"]].get("waits_unread") else ""
-        return some + _fmt_us(row["wait_us"])
-
     def longest(table, told) -> str:
-        return ", ".join(f"{row['element']} {told(row)}" for row in block.get(table) or [])
+        return ", ".join(
+            f"{row['element']} {'at least ' * row['at_least']}{told(row)}" for row in block.get(table) or []
+        )
 
     lines = []
     if held := longest("longest_holders", lambda row: slot_s(row["slot_time_us"])):
         lines.append(f"  Held slots longest: {held}")
-    if waited := longest("longest_waits", waited_for):
+    if waited := longest("longest_waits", lambda row: _fmt_us(row["wait_us"])):
         lines.append(f"  Waited longest for one: {waited}")
+    gap = block.get("pool_uncounted_us") or 0
+    least = "at least " if gap >= 1_000_000 else ""
     if block.get("slot_time_unused_us") is not None:
         split = (
             ""
@@ -1466,10 +1467,14 @@ def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:
                 f"{block['unused_with_no_tool_us'] / 1e6:.2f} while none did"
             )
         )
-        lines.append(f"  Slots unused: {slot_s(block['slot_time_unused_us'])}{split}")
+        lines.append(f"  Slots unused: {least}{slot_s(block['slot_time_unused_us'])}{split}")
+        if least:
+            lines.append(f"  The pool was not counted for {_fmt_us(gap)} of the build")
     held = sum(row.get("slot_time_us") or 0 for row in per_element.values())
     if (lost := block.get("slot_time_unnamed_us") or 0) >= max(1_000_000, held // 10):
-        lines.append(f"  Held by tools with no count or no element's name (cargo, rustc, a killed one): {slot_s(lost)}")
+        lines.append(
+            f"  Held by tools with no count or no element's name (cargo, rustc, a killed one): {least}{slot_s(lost)}"
+        )
     for key, what, said in (
         ("lone_makes", "make", "Lost the pool and ran one job at a time"),
         ("clients_unread", "tool", "Not counted, as they wrote no end (killed, or no room to write it)"),

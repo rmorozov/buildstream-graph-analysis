@@ -534,7 +534,7 @@ not be read whole (`UX-1641`).
 
 `bga analyze` and the page name the elements that held slots longest and those that waited longest for one.
 `make` and ninja (1.13 on) read the pool themselves, so the library that `bga` loads into them counts it there: each token read and given back,
-and the time in the call that waits for one with a job ready. cargo and rustc read the pool too and keep no count; what they
+and the time in the call that waits for one with a job ready. A figure with `≥` or "at least" is what the tools that wrote one add up to, where another wrote none. cargo and rustc read the pool too and keep no count; what they
 held is in the line "Held by tools with no count or no element's name", taken from the tokens the controller counts four times a second.
 A waiting element is not one that loses by it: the wait is time in which one more job could have run.
 

@@ -107,8 +107,8 @@ def test_the_unused_slots_are_split_by_whether_a_client_was_alive():
     ticks = [_tick(float(at), 0 if 2 <= at <= 6 else 3) for at in range(12)]
     idle = slots.summarize_jobserver_slots([*ticks, *_make("7", 0, 7.5, 9)])["idle"]
     assert idle == {
-        "unused_us": 15_000_000,
-        "beside_client_us": 4_500_000,
+        "unused_us": 18_000_000,
+        "beside_client_us": 7_500_000,
         "no_client_us": 10_500_000,
         "held_us": 15_000_000,
         "counted_us": 11_000_000,
@@ -235,9 +235,10 @@ def test_the_report_names_the_holder_and_the_waiter_of_a_real_run():
     assert "Held slots longest: h.bst 42.03 slot-s\n" in text
     assert "Waited longest for one: h.bst 7.00s, w.bst 3.01s" in text
     assert (
-        "Slots unused: 42.17 slot-s, 0.00 of it while a tool that uses the pool ran and 42.17 while none did\n" in text
+        "Slots unused: 42.55 slot-s, 0.37 of it while a tool that uses the pool ran and 42.19 while none did\n" in text
         and "no count" not in text
     )
+    assert not any(row["at_least"] for row in block["longest_holders"] + block["longest_waits"]) and "≥" not in text
     read["by_element"]["w.bst"]["wait_us"] = 9_000
     assert "Waited longest for one: h.bst 7.00s\n" in _capture(read)[1], "9 ms is no wait"
     text = _capture(None)[1]  # a capture from before
@@ -259,6 +260,35 @@ def test_slot_time_under_a_name_that_is_no_element_is_not_accounted_for():
     block, text = _capture(slots.summarize_jobserver_slots(rows, {"7": "shared"}))
     assert (block["longest_holders"], block["slot_time_unnamed_us"]) == ([], 15_000_000)
     assert "a killed one): 15.00 slot-s" in text
+
+
+def test_a_sum_that_lacks_a_killed_tool_is_the_least_it_can_be():
+    dead = [*_make("7", 0, None, 0, pid=12)]
+    block, text = _capture(slots.summarize_jobserver_slots([*_make("7", 0, 5, 3.0, wait=1), *dead], {"7": "h.bst"}))
+    assert "h.bst at least 3.00 slot-s" in text and "h.bst at least 1.00s" in text and "≥3.00" in text
+    assert [block[key][0]["at_least"] for key in ("longest_holders", "longest_waits")] == [True, True]
+    row = _capture(slots.summarize_jobserver_slots([*_make("7", 0, 5, 0, most=0), *dead], {"7": "h.bst"}))[0]
+    row = row["per_element"]["h.bst"]
+    assert (row["slots_peak"], row["slot_time_us"], row["wait_us"]) == (None, None, None), "no zero beside an unknown"
+
+
+def test_unused_slots_over_a_gap_are_the_least_they_can_be():
+    ticks = [_tick(at, 3) for at in (0.0, 1.0, 61.0, 62.0)]
+    text = _capture(slots.summarize_jobserver_slots([*ticks, *_make("7", 0, 62, 0, most=0)], {"7": "h.bst"}))[1]
+    assert "Slots unused: at least 6.00 slot-s" in text and "The pool was not counted for 60.00s" in text
+
+
+def test_a_token_that_moves_is_unused_or_held_and_never_neither():
+    ticks = [_tick(float(at), 2 * (at % 2)) for at in range(11)]
+    idle = slots.summarize_jobserver_slots(ticks)["idle"]
+    assert (idle["unused_us"], idle["held_us"]) == (10_000_000, 20_000_000), "a pool of 3 for 10 s"
+
+
+def test_a_lost_row_does_not_move_the_wall_clock():
+    ticks = [_tick(float(at), 0) for at in range(60, 72)]
+    ticks[0]["t_us"] -= 60_000_000
+    mine = [_booked("acquire", "7", 60, 3, tool="bst-scheduler"), _booked("release", "7", 71, 3, tool="bst-scheduler")]
+    assert slots.summarize_jobserver_slots([*ticks, *mine])["idle"]["held_us"] == 0
 
 
 @pytest.mark.parametrize("wait, told, said", [(0, None, None), (2.0, 2_000_000, "h.bst at least 2.00s")])

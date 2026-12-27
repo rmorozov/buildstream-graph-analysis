@@ -67,9 +67,36 @@ now, the first   drew 11, offered, not drawn 12          (run 51929247306: compo
 - A pinned element behind a shared root had every one of its root's owners refused a `max-jobs` advice. Now it alone is, where its sandbox names it.
 - Published: a named row has no `candidates`, as a row whose root has one owner never had. A row that stays unnamed has `unplaced: true`, one more optional field of a row.
 
+**The acceptance run**, at `1b7be6908`; `*` is each of the four `a5eb956a-incremental_jsauto*` branches under `captures/fdsdk/`, its `capture.tar.gz` unpacked in a directory of its name:
+
+```text
+$ python3 docs/audits/data/round-334/pool_verdicts.py */native-report.json; echo "exit $?"
+a5eb956a-incremental_jsauto-b4j4-51929247306: 25 rows joined; drew 11; offered, not drawn 12
+a5eb956a-incremental_jsauto-b4j4-51986208117: 25 rows joined; drew 12; offered, not drawn 11
+a5eb956a-incremental_jsauto-b4j4-51992599427: 25 rows joined; drew 12; offered, not drawn 11
+a5eb956a-incremental_jsauto_nogate-b4j4-51929245489: 25 rows joined; drew 12; offered, not drawn 11
+exit 0
+$ python -m pytest -q -p no:xdist tests/unit/test_a_pool_verdict_is_named_by_its_sandbox.py
+19 passed in 0.78s
+```
+
+The same command at `13addcc87` prints `outside the pool 11` on each line and `exit 1`.
+
+**The task's mutation**: `jobserver_decisions` in `bga/plane2.py` returns `report.get("jobserver_decisions") or []`, the rows left unnamed:
+
+```text
+$ python -m pytest -q -p no:xdist tests/unit/test_a_pool_verdict_is_named_by_its_sandbox.py
+E   AssertionError: assert {'a.bst': Non...'c.bst': None} == {'a.bst': 'dr...ide the pool'}
+FAILED ...::test_elements_of_one_build_root_are_each_told_that_they_joined
+6 failed, 13 passed in 0.79s
+$ python3 docs/audits/data/round-334/pool_verdicts.py */native-report.json; echo "exit $?"      (first line of four)
+a5eb956a-incremental_jsauto-b4j4-51929247306: 25 rows joined; no verdict 21; offered, not drawn 2
+exit 1
+```
+
 | mutation | reddened |
 |---|---|
-| the old report's rows are not named | 5 |
+| the old report's rows are not named | 6 |
 | `candidates` kept on a named row | 3 |
 | a name outside the row's owners taken | 1 |
 | the root's one owner overruled | 1 |

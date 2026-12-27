@@ -1986,6 +1986,8 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
         # declared nothing, so the listing is byte-identical to today's.
         if measured.get("build_class"):
             rows[-1]["build_class"] = measured["build_class"]
+        if _capture_alive(path):  # UX-4006: absent on every other row
+            rows[-1]["in_progress"] = True
         # UX-1078: bga's own tail beside the build; absent before tail.json.
         rows[-1].update(_tail_measurements(path))
     # Before the window, not after: a verdict compares a run with the
@@ -2243,7 +2245,9 @@ def _list(project: str, as_json: bool = False, where: Optional[str] = None) -> i
         return 0
     print(f"{plural(listing['count'], 'snapshot')} in {where}:")
     for row in listing["snapshots"]:
-        if not row["has_run"] and row["started"] is False:
+        if row.get("in_progress"):
+            suffix = f"  {row['alias'] or ''}".rstrip() + "  (this capture is still in progress)"
+        elif not row["has_run"] and row["started"] is False:
             # UX-324: the build was never launched. Saying "produced no
             # elements" of a build that never ran sends the reader to
             # look at their project instead of at their machine.
@@ -2254,7 +2258,7 @@ def _list(project: str, as_json: bool = False, where: Optional[str] = None) -> i
             suffix = f"  {row['alias']}"
         else:
             suffix = ""
-        if row["incomplete_reason"]:
+        if row["incomplete_reason"] and not row.get("in_progress"):
             suffix += f"  ({row['incomplete_reason']})"
         # UX-159: the size belongs next to the name. Without it the user
         # is told the store is large and left to guess which snapshot is

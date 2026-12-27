@@ -186,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **865 keys** today, and
+its own nine buckets are not. The surface is **866 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -383,6 +383,7 @@ can look one up.
 | `store_bytes` | What `.bga/runs` weighs, published at the document level rather than inside `blended` (`UX-300`). |
 | `snapshot_bytes` | The per-run size as a distribution over finished runs, not a single number. |
 | `cache_hit_rate` | Cache hits as a share of lookups — per run in `snapshots`, as a distribution in `host_classes`. |
+| `in_progress` | `true` on a snapshot whose `bga snapshot` still runs, so its other figures are not final. Absent otherwise (`UX-4006`). |
 | `host_class` | CPU model, core count and memory joined into the one label two runs must share to be aggregated (`UX-186`). |
 | `host_classes` | One entry per class. Durations are never scaled across classes. |
 | `blended` | One distribution across every class. `null` unless the store holds a single class, or `--blend` was passed and the mixed claim taken deliberately. |

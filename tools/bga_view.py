@@ -299,7 +299,10 @@ def served_analysis(run: str, reanalyse: bool = False) -> Optional[dict]:
     from bga import plane2 as plane2_shape
 
     stored = None if reanalyse else published_analysis(run)
-    if not stored or stored.get("plane2_absence") != plane2_shape.NOT_CAPTURED:
+    if not stored:
+        return stored
+    absent = stored.get("plane2_absence") or ""
+    if absent != plane2_shape.NOT_CAPTURED and not absent.startswith(plane2_shape.NOT_ATTACHED):
         return stored
     if stored.get("plane2_coverage") or "element_join" in stored or "element_join_coverage" in stored:
         return stored
@@ -377,7 +380,7 @@ def named_here(report: dict, run: str, elsewhere: bool = False) -> dict:
 
 def _joined_here(said: str, run: str, elsewhere: bool) -> str:
     """`NATIVE_REPORT_NOT_ATTACHED` over the reader's own paths; a report beside the run is `RUN/..`."""
-    from bga.plane2 import not_attached
+    from bga.plane2 import NOT_JOINED, not_attached
     from bga.shown import command_line
 
     joins = re.search(r"a report exists at (.+); `bga correlate (.+)` joins them", said)
@@ -389,7 +392,10 @@ def _joined_here(said: str, run: str, elsewhere: bool) -> str:
         return said
     beside = f"{ELSEWHERE}/.." if elsewhere else os.path.dirname(run)
     within = report.removeprefix(os.path.dirname(recorded) + "/")
-    return not_attached(ELSEWHERE if elsewhere else run, report if within == report else f"{beside}/{within}")
+    why = said.partition(NOT_JOINED)[2].removesuffix(".")
+    return not_attached(
+        ELSEWHERE if elsewhere else run, report if within == report else f"{beside}/{within}", why or None
+    )
 
 
 def _refused(stored: dict, refusal: str) -> dict:

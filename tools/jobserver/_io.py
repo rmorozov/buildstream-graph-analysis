@@ -7,6 +7,7 @@ import array
 import bisect
 import contextlib
 import dataclasses
+import errno
 import fcntl
 import hashlib
 import itertools
@@ -566,6 +567,18 @@ def _quiet_start(thread: threading.Thread) -> None:
         thread.start()
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+#: What a host answers that has no more to give, keeps a file from this user, or has no FIFO on this filesystem.
+_REFUSALS = "EACCES EAGAIN EDQUOT EFBIG EIO EMFILE ENFILE ENOBUFS ENOMEM ENOSPC ENOSYS EOPNOTSUPP EPERM EROFS"
+_REFUSED = frozenset(getattr(errno, name) for name in _REFUSALS.split())
+
+
+def host_refused(error: BaseException) -> bool:
+    """UX-3779: whether the host refused a thread or a file; any other error is a fault of bga's own."""
+    if isinstance(error, OSError):
+        return error.errno in _REFUSED
+    return isinstance(error, MemoryError) or isinstance(error, RuntimeError) and "can't start new thread" in str(error)
 
 
 def _run_guarded(owner, step, interval_s: float, loop: str) -> None:

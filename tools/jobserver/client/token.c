@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/signalfd.h>
@@ -97,13 +98,16 @@ static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wa
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
+#define WRITE_SPLICE -1
 static ssize_t quiet_pwrite(int fd, const void *buf, size_t n, int flags)
 {
     sigset_t before, own;
     sigemptyset(&before);
     sigpending(&before);
     struct iovec part = {(void *)buf, n};
-    ssize_t w = flags ? syscall(SYS_pwritev2, fd, &part, 1L, -1L, -1L, flags) : write(fd, buf, n);
+    ssize_t w = flags == WRITE_SPLICE ? syscall(SYS_vmsplice, fd, &part, 1L, SPLICE_F_NONBLOCK)
+                : flags               ? syscall(SYS_pwritev2, fd, &part, 1L, -1L, -1L, flags)
+                                      : write(fd, buf, n);
     int e = errno, s = w < 0 && e == EPIPE ? SIGPIPE : w < 0 && e == EFBIG ? SIGXFSZ : 0;
     if (s && !sigismember(&before, s)) {
         struct timespec zero = {0, 0};
@@ -120,6 +124,86 @@ static ssize_t quiet_write(int fd, const void *buf, size_t n)
     return quiet_pwrite(fd, buf, n, 0);
 }
 
+/* UX-1517: one clock across sandboxes - a wall step never reads as a wait. */
+static int64_t mono_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
+}
+
+#define SAY_NS INT64_C(1000000000)
+static int64_t g_said; /* what this process has waited for room in stderr */
+
+static void say_nap(void)
+{
+    struct timespec nap = {0, 10000000}; /* never poll(): a pipe's POLLOUT is no promise of room for this line */
+    int64_t began = mono_ns();
+    nanosleep(&nap, NULL);
+    g_said += mono_ns() - began;
+}
+
+/* `write` to a stderr that has no write which does not wait, from a child that is killed when SAY_NS is spent: a timer would be
+ * the caller's own. No signal reaches the child, and its end sends none; it goes with this process, so it holds no pool fd past it. */
+static ssize_t write_child(const char *line, size_t n)
+{
+    sigset_t all, mask;
+    pid_t me = getpid();
+    sigfillset(&all);
+    sigprocmask(SIG_SETMASK, &all, &mask);
+    long child = syscall(SYS_clone, 0L, 0L, 0L, 0L, 0L);
+    if (child == 0) {
+        ssize_t w = 0;
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        for (; n && getppid() == me && (w = write(2, line, n)) > 0; n -= (size_t)w)
+            line += w;
+        syscall(SYS_exit_group, n ? 1L : 0L);
+    }
+    int e = errno, status = 0;
+    sigprocmask(SIG_SETMASK, &mask, NULL);
+    errno = e;
+    if (child < 0)
+        return -1;
+    while (waitpid((pid_t)child, &status, __WALL | WNOHANG) == 0) {
+        if (g_said >= SAY_NS)
+            kill((pid_t)child, SIGKILL);
+        say_nap();
+    }
+    errno = EIO; /* killed or refused: what it had not written is dropped */
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? (ssize_t)n : -1;
+}
+
+/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
+ * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
+static ssize_t write_now(const struct stat *to, const char *line, size_t n)
+{
+    mode_t kind = to->st_mode;
+    int master = S_ISCHR(kind) && to->st_rdev == makedev(5, 2); /* a pty's: a second open is another pty */
+    if (S_ISSOCK(kind))
+        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (S_ISREG(kind))
+        return quiet_write(2, line, n);
+    ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
+    if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
+        return w;
+    int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    struct pollfd err = {.fd = 2, .events = POLLOUT};
+    if (fd < 0 && S_ISCHR(kind)) { /* another user's terminal, as under su: asked first; another writer may fill it between */
+        int room = poll(&err, 1, 0) == 1 && (err.revents & POLLOUT);
+        errno = EAGAIN;
+        return room && g_said < SAY_NS ? write_child(line, n) : -1; /* a line there costs a nap at the least */
+    }
+    if (fd < 0) { /* no /proc and a kernel before 6.5: a page the pipe keeps, so it is never written again */
+        char *page = S_ISFIFO(kind) ? mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
+        return page == MAP_FAILED ? -1 : quiet_pwrite(2, memcpy(page, line, n), n, WRITE_SPLICE);
+    }
+    w = quiet_write(fd, line, n);
+    close(fd);
+    return w;
+}
+
+/* A line for a human. UX-3668: over its life a process waits SAY_NS in all for a stderr with no room,
+ * then drops what still finds none: what a line says of a token is in the ledger too, or is the leak audit's. */
 static void say(const char *fmt, ...)
 {
     char line[1024];
@@ -127,8 +211,25 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     int n = vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    if (n > 0)
-        quiet_write(2, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
+    struct stat to;
+    if (n <= 0 || fstat(2, &to) != 0)
+        return;
+    size_t len = (size_t)n < sizeof line ? (size_t)n : sizeof line - 1;
+    sigset_t own, before; /* a line said after the caller's mask is back ends no exit 127 with its own SIGPIPE */
+    sigemptyset(&own);
+    sigaddset(&own, SIGPIPE);
+    sigaddset(&own, SIGXFSZ);
+    sigprocmask(SIG_BLOCK, &own, &before);
+    for (size_t at = 0; at < len;) {
+        ssize_t w = write_now(&to, line + at, len - at); /* a socket or a terminal may take a part */
+        if (w > 0)
+            at += (size_t)w;
+        else if (w == 0 || errno != EAGAIN || g_said >= SAY_NS)
+            break;
+        else
+            say_nap();
+    }
+    sigprocmask(SIG_SETMASK, &before, NULL);
 }
 
 static void put(char *row, size_t *n, const char *s)
@@ -545,14 +646,9 @@ static int vault_open(const char *auth, const struct stat *id)
 /* The value of the last `--jobserver-auth=` or `--jobserver-fds=` word, as make's own clients read it. */
 static const char *last_auth(const char *flags, char *out, int *fds)
 {
-    const char *found = NULL;
+    const char *found = NULL, *word;
     size_t len = 0;
-    while (flags && *flags) {
-        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-            flags++;
-        const char *word = flags;
-        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-            flags++;
+    while ((word = flag_word(&flags))) {
         if (flags - word == 2 && word[0] == '-' && word[1] == '-')
             break; /* make's command-line variables follow: a value is never an auth (UX-1543) */
         size_t skip = 0;
@@ -568,7 +664,7 @@ static const char *last_auth(const char *flags, char *out, int *fds)
         }
     }
     g_auth_long = found && len >= AUTH_MAX;
-    if (!found || len >= AUTH_MAX)
+    if (!found || len >= AUTH_MAX || !plain_word(found, len))
         return NULL;
     memcpy(out, found, len);
     out[len] = 0;
@@ -595,14 +691,6 @@ static int64_t mono_ms(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-/* UX-1517: one clock across sandboxes - a wall step never reads as a wait. */
-static int64_t mono_ns(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
 }
 
 /* Up to `cap` bytes in one read, waiting at most `budget` ms for the first; another client's win is a retry.
@@ -691,22 +779,21 @@ static void hold(sigset_t *set, int sig)
 
 static int usage(void)
 {
-    fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
+    say("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--style fifo|pair] [--argv0 NAME] -- command [args...]\n"
           "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD] --life FD\n"
           "       bga-token as NAME [--hold] -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token gate NAME -- PATH\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] [--submit-ms=N] JSON\n"
-          "       bga-token lend -- recc command [args...]\n",
-          stderr);
+          "       bga-token lend -- recc command [args...]\n");
     return 2;
 }
 
-/* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read; `kept` are owed to the audit. */
+/* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read. */
 struct relay {
     int vault, own, audited, adaptive, quiet;
-    long width, held, kept, cap, floor;
+    long width, held, cap, floor;
     int64_t want_since; /* the first step that found demand unmet, or 0 */
     int64_t offer_at, offer_gap; /* UX-2672: no offer before the first; the pause the last one earned */
     int64_t rests_since, heeds_since, deaf_until; /* UX-2760: relay_yields' clocks */
@@ -815,33 +902,9 @@ static void relay_give(struct relay *r)
     char c = r->bytes[--r->held];
     if (ledger_row("release", 1) != 0 && r->audited) {
         say("bga: %s: the release row was refused; 1 token left to the leak audit\n", g_tool);
-        r->kept++;
     } else if (give_back(r->vault, &c, 1) != 0) {
         say("bga: %s: 1 token could not be written back\n", g_tool);
-        r->kept++;
     }
-}
-
-/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
- * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
-static ssize_t write_now(const struct stat *to, const char *line, size_t n)
-{
-    mode_t kind = to->st_mode;
-    int master = S_ISCHR(kind) && to->st_rdev == makedev(5, 2); /* a pty's: a second open is another pty */
-    if (S_ISSOCK(kind))
-        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
-    if (S_ISREG(kind))
-        return quiet_write(2, line, n);
-    ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
-    if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
-        return w;
-    int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-    struct pollfd err = {.fd = 2, .events = POLLOUT};
-    if (fd < 0) /* another user's terminal, as under su: asked first, and a reader drains it */
-        return S_ISCHR(kind) && poll(&err, 1, 0) == 1 && (err.revents & POLLOUT) ? quiet_write(2, line, n) : -1;
-    w = quiet_write(fd, line, n);
-    close(fd);
-    return w;
 }
 
 /* UX-1933: said once a process: with no row no token is taken, so its tool stays as wide as what it already holds. Never
@@ -922,10 +985,8 @@ static void relay_offer(struct relay *r)
     r->want_since = 0; /* a token came back into the pipe, as relay_step would have seen */
     r->offered = OFFER_TICKS;
     r->rests_since = 0; /* what rests next is this offer */
-    if (give_back(r->vault, &c, 1) != 0) {
+    if (give_back(r->vault, &c, 1) != 0)
         say("bga: %s: 1 token could not be written back\n", g_tool);
-        r->kept++;
-    }
 }
 
 /* One tick, cut short by `other`: 1 when it is readable. make's returned tokens never pass the vault, so with that
@@ -1097,7 +1158,6 @@ static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
     r->held = 0;
     if (ledger_row("release", held) != 0 && r->audited) {
         say("bga: %s: the release row was refused; %ld tokens left to the leak audit\n", g_tool, held);
-        r->kept += held;
     } else if (quiet_write(hand[1], "g", 1) != 1) {
         say("bga: %s: the holder is gone; %ld tokens lost until the sandbox exits\n", g_tool, held);
     }
@@ -1128,20 +1188,15 @@ static char *child_flags(const char *flags, int fds, int rd, int wr, int sub)
 {
     size_t room = (flags ? strlen(flags) : 0) + 64;
     char *out = malloc(room), *at = out;
-    const char *vars = NULL;
+    const char *vars = NULL, *word;
     if (!out)
         return NULL;
-    while (flags && *flags) {
-        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-            flags++;
-        const char *word = flags;
-        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-            flags++;
+    while ((word = flag_word(&flags))) {
         if (flags - word == 2 && word[0] == '-' && word[1] == '-') {
             vars = word;
             break;
         }
-        if (word == flags || !strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16) ||
+        if (!strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16) ||
             !strncmp(word, "-j", 2) || !strncmp(word, "--jobs", 6))
             continue;
         at += sprintf(at, " %.*s", (int)(flags - word), word);
@@ -1249,7 +1304,7 @@ static int relay_uncapped(char **cmd, const char *path, const sigset_t *old, con
 {
     restore(old, chld);
     execvp(path, cmd);
-    fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
+    say("bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
     return 127;
 }
 
@@ -1401,7 +1456,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             fcntl(life[1], F_SETFD, 0); /* every process make forks holds L */
         restore(old, chld);
         execvp(path, cmd);
-        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
+        say("bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
         _exit(127);
     }
     close(p[0]);
@@ -1438,7 +1493,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     if (sig)
         reraise(sig);
     int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
-    return r.kept && code == 0 ? 1 : code;
+    return code; /* UX-3666: a token owed to the audit is said and booked, never make's failure */
 }
 
 /* UX-1853: `n` more `+` on ctl, each a seed byte make wrote. The width always grows (the refill is make's count);
@@ -1601,7 +1656,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     sig = sig ? sig : pending(catch);
     if (sig)
         reraise(sig);
-    return r.kept ? 1 : 0;
+    return 0;
 }
 
 /* `as NAME [--hold] --`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real
@@ -1620,7 +1675,7 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
         stdio_hold();
     restore(old, chld);
     execvp(path, argv + 4);
-    fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));
+    say("bga: cannot run %s: %s\n", path, strerror(errno));
     return 127;
 }
 
@@ -2510,7 +2565,7 @@ static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_
                 _exit(127);
         restore(old, chld);
         execvp(args[0], args);
-        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, args[0], strerror(errno));
+        say("bga: %s: cannot run %s: %s\n", g_tool, args[0], strerror(errno));
         _exit(127);
     }
     free(args);
@@ -2791,7 +2846,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     sig = sig ? sig : pending(catch);
     if (sig)
         reraise(sig);
-    return failed || r.kept ? 1 : 0;
+    return failed;
 }
 
 /* UX-3182: recc's own setting `name` (with no RECC_), 1 when on: the environment over `recc.conf`, whose last file
@@ -2908,7 +2963,7 @@ static int lend_main(int argc, char **argv, const sigset_t *catch, const sigset_
         setenv("RECC_FALLBACK_TO_LOCAL", "", 1); /* recc's own would run before the token is back */
         restore(old, chld);
         execvp(cmd[0], cmd);
-        fprintf(stderr, "bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
+        say("bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
         _exit(127);
     }
     int lent = -1, asks = child > 0, ends = 0;
@@ -3051,7 +3106,7 @@ static int dispatch(int argc, char **argv)
         sigaction(SIGCHLD, &chld, NULL);
         sigprocmask(SIG_SETMASK, &old, NULL);
         execvp(cmd[0], cmd);
-        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, cmd[0], strerror(errno));
+        say("bga: %s: cannot run %s: %s\n", g_tool, cmd[0], strerror(errno));
         _exit(127);
     }
     if (child < 0 && !sig)
@@ -3071,14 +3126,12 @@ static int dispatch(int argc, char **argv)
         }
     }
 
-    /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
-    int kept = 0;
+    /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them,
+     * and no token's fate is the tool's exit (UX-3666). */
     if (acquired == 1 && ledger_row("release", held) != 0 && held > 0 && audited && strcmp(audited, "1") == 0) {
         say("bga: %s: the release row was refused; %ld token(s) left to the leak audit\n", g_tool, held);
-        kept = 1;
     } else if (held > 0 && give_back(vault, buf, held) != 0) {
         say("bga: %s: %ld token(s) could not be written back\n", g_tool, held);
-        kept = 1;
     }
     sig = sig ? sig : pending(&catch);
     if (sig)
@@ -3087,7 +3140,7 @@ static int dispatch(int argc, char **argv)
                : WIFEXITED(status)      ? WEXITSTATUS(status)
                : WIFSIGNALED(status)    ? 128 + WTERMSIG(status)
                                         : 1;
-    return kept && code == 0 ? 1 : code;
+    return code;
 }
 
 int main(int argc, char **argv)

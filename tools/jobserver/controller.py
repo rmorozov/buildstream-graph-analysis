@@ -799,11 +799,17 @@ class PoolController:
     def start(self) -> None:
         if self.lender is not None:
             self.lender.stopping = self._stop
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        _quiet_start(self._thread)
+        self._started("_thread", self._run)
         if not self.broker_owns_audit:
-            self._audit_thread = threading.Thread(target=self._run_audit, daemon=True)
-            _quiet_start(self._audit_thread)
+            self._started("_audit_thread", self._run_audit)
+
+    def _started(self, name: str, target) -> None:
+        setattr(self, name, threading.Thread(target=target, daemon=True))
+        try:
+            _quiet_start(getattr(self, name))
+        except (RuntimeError, MemoryError):  # UX-3779: the host refused it, so `stop` has none to join
+            setattr(self, name, None)
+            raise
 
     def _log(self, row: dict) -> None:
         _append_row(self.ledger_path, row)

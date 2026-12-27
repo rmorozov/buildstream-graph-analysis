@@ -100,6 +100,7 @@ DIGESTS = {
     "App._global_exception_handler": ("798b98af7c00e5c4ac61c395f155f0d037e6b239d359209dbe8801fb149d1340",),
 }
 _PYTHON = re.compile(r"python(\d+(\.\d+)?)?")
+SHIM = b".bst_run_wrapped import shim_main"  # in the `bst` a capture puts before a script's own
 _CLI_IMPORT = re.compile(r"^\s*from buildstream\._frontend import cli\s*$", re.M)
 _CHECKED = re.compile(r"^bga: bst-patch: check passed on BuildStream (\S+); ", re.M)
 
@@ -222,6 +223,13 @@ def launch(cmd, env=None, cwd=None):
     """
     found, path, search = _resolve(cmd[0], env, cwd)
     python, why = (None, "not found on PATH") if not found else _pip_script_python(path, search)
+    if python is None and found and SHIM in (_head(path)[0] or b""):
+        each = filter(None, (shutil.which("bst", path=entry) for entry in search.split(os.pathsep)))
+        real = next((shlex.quote(bst) for bst in each if _pip_script_python(bst, search)[0]), "the venv's bin/bst")
+        raise Refused(
+            "bga: --bst-patch: this capture runs inside another, whose own `bst` comes first on PATH; name the real one, "
+            f"{real}, after -- (the capture around it then records no build), or run this capture on its own"
+        )
     if python is None:
         raise Refused(
             f"bga: --bst-patch: {path} is not BuildStream's pip console script: {why}; name the venv's bin/bst after --"

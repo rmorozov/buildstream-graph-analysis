@@ -3,7 +3,8 @@
 The wrapper's pid is traced (`strace -f`, clone, clone3, fork, vfork) from its start to its first exec of a path
 outside `wrappers/`: one `make -j4` with MAKEFLAGS empty forks 5 times, not 6, on dash and bash; the fifo->pair path of
 a make before 4.4 stays at 9, and 4.4.1's at 7. MAKEFLAGS unset gives rc 0 under `set -u`. `bga_mf_split` gives
-main's head and tail on 24 values, bar a tab or newline before `--`, which becomes a space (make reads both alike).
+main's head and tail on 24 values, bar a tab before `--`, which becomes a space (make reads both alike), and a newline
+beside it, which is no blank to make (UX-3661).
 """
 
 import os
@@ -152,7 +153,7 @@ VALUES = {
     "newline before": "-k\n-- V=1",
     "newline after": "-k --\nV=1 W=2",
 }
-DIFFERS = {"tab before", "newline before"}
+DIFFERS = {"tab before", "newline before", "newline after"}
 
 
 def _split_script(value):
@@ -170,7 +171,7 @@ rh="$bga_m " && rh=${{rh%%[$rb]--[$rb]*}}; [ "$rh" != "$bga_m " ] || rh=$bga_m; 
 @pytest.mark.parametrize("name", list(VALUES))
 def test_the_split_is_mains_head_and_tail(shell, name):
     """`bga_mf_split` against main's formula (`${m%%[bl]--[bl]*}`, `${m#"$hd"}`) over its own literal blanks (space, tab,
-    newline, not `bga_blanks`'): the same, bar a tab or newline before `--`."""
+    newline, not `bga_blanks`'): the same, bar `DIFFERS`."""
     out = subprocess.run(
         [shell, "-c", _split_script(VALUES[name]), "x", VALUES[name]], capture_output=True, text=True, timeout=60
     )

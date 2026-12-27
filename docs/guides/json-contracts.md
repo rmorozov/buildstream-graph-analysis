@@ -34,7 +34,7 @@ contracts. Thirty-four ids, and what writes each:
 | `host/v2` | `bga.hostinfo`, inside every `run-context.json` — which machine measured this run, and what makes two runs comparable |
 | `sources/v1` | `bga extract`, at `sources.json` in a run directory — every element's sources, and how each one is keyed |
 | `plane2/v4` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone. With `--trace-opens`, each `declared_vs_used.used` row counts what its consumer opened of the dependency in `opened_by_class` (`header`, `pkg_config`, `shared_library_linked`, `static_library_linked`, `executable_run`, `directory`, `other`); `interface_only` marks a consumer that read headers and `.pc` files alone, and `interface_doubt` says which read of it went unnamed where the mark is withheld (`UX-1802`) |
-| `host-samples/v1` | `bga capture`, at `host-samples.jsonl` beside a run — the host's memory, swap and CPU while the build ran, one object per line (`UX-378`, `UX-675`) |
+| `host-samples/v1` | `bga capture`, at `host-samples.jsonl` beside a run — the host's memory, swap, CPU, network and disks while the build ran, one object per line (`UX-378`, `UX-675`, `UX-3744`) |
 | `capture-layout/v1` | the capture directory `.bga/` itself — every path it holds, what writes it, what reads it, and what an absence means. Specification 32.6 (`UX-381`) |
 | `bundle-manifest/v1` | `bga bundle --export`, inside `bundle.json` in the archive — each member's path, presence and contract version, plus the `bga` that packed it, so the receiving side refuses a bundle it cannot read in full rather than half-loading it (`UX-520`) |
 | `plane2/v3` | the same file as a capture before `UX-1524` wrote it, with the raw jobserver ledger embedded. Still read, never written |
@@ -186,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **852 keys** today, and
+its own nine buckets are not. The surface is **861 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -498,6 +498,10 @@ and `parallelism`:
 | `busy_cores_p50`, `busy_cores_p95` | Median cores busy and the peak worth acting on, nearest-rank over the intervals rather than the single highest sample. |
 | `busy_share_p50`, `busy_share_p95` | Both against the capacity that could actually be reached. |
 | `underutilized_share`, `overcommitted_share` | Share of the sampled build holding at least one idle core while Plane 1 says there was work, and share with load above the core count or a page written to swap. |
+| `stolen_cores`, `stolen_share` | Cores that the hypervisor withheld while the host had work for them, on average, and as a share of the core time asked for. Inside the busy figures; 0 where a hypervisor does not report it (`UX-3744`). |
+| `disk_wait_cores`, `disk_wait_share` | Cores idle while a read or write they began was not done, where a disk was active. The least that the disk cost: a core with other work is not in it. |
+| `disk_busy_share_p95` | How much of an interval the busiest whole disk had a request open, at p95. |
+| `disk_read_bytes`, `disk_write_bytes`, `swapped_bytes` | What the host's disks moved while the build ran, any program's, and what of it was swap at 4 KiB a page. `null` where not measured, as are the rows above. |
 
 `analyze/v7` — `confidence`, `capacity_verdict` and
 `capacity_recommendation`:
@@ -531,6 +535,7 @@ and `parallelism`:
 | `wall_span_us` | The window the hook was actually watching. Shorter than the build means part of it ran uninstrumented. |
 | `spine_policy`, `static_census` | Whether the ptrace spine ran and over how many sandboxes — with `policy: off` every CPU figure is the hook's alone, which is a floor — and which elements could be hiding a statically-linked binary the hook can never see, read from the project's own sources before anything runs. |
 | `lost_records`, `unreadable` | In `plane2_coverage`: the capture's own files that a refused write lost or cut short, and how many rows of the rest were cut short or malformed. No figure is given for what they lack (`UX-2632`). |
+| `jobserver_refused` | In `plane2_coverage`: why the job pool that `--jobserver` asked for could not start. The build ran without it, so the run has no pool figures; absent otherwise (`UX-3779`). |
 | `open_records_note`, `static_binary_disclaimer` | Why a process may be missing from `max_concurrency`, and what `LD_PRELOAD` cannot see in the capture's own words. The census above bounds it; this says what is being bounded. |
 | `configure_cpu_us`, `configure_share` | In `configure_phase`: CPU spent in configure work across the run, summed over processes so it exceeds wall-clock where they ran in parallel, and that as a share of all CPU Plane 2 saw. A floor, for the reason its `note` gives. |
 | `unmeasured_processes`, `spine_sourced_processes` | In `cpu_time`: processes no CPU could be read from — a signal death or an exec replacement leaves no rusage behind — and how many of the measured came from the spine rather than the hook. |

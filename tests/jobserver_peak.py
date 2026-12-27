@@ -57,6 +57,14 @@ def peak(log):
     return top, widths, running
 
 
+def left(fd):
+    """The bytes a non-blocking vault still holds, taken out."""
+    try:
+        return len(os.read(fd, 4096))
+    except BlockingIOError:
+        return 0
+
+
 def client(tool):
     """The pinned client's shim, staged under a lock so xdist workers stage it once."""
     dest = compat_clients.default_dir()

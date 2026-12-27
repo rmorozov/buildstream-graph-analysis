@@ -4862,6 +4862,44 @@ _ANALYZE_HINTS = {
                 QUANTITY: "share",
                 "description": "Share of it with load above the core count or a page written to swap.",
             },
+            "stolen_cores": {
+                QUANTITY: "ratio",
+                "description": "Cores the hypervisor withheld, on average, while the host had work for them. They are inside "
+                "the busy figures above. Null when not measured; a hypervisor that does not report it reads as 0.",
+            },
+            "stolen_share": {
+                QUANTITY: "share",
+                "description": "The same as a share of the core time the host's work asked for. Stated as a finding "
+                "from 5% and 0.05 of a core.",
+            },
+            "disk_wait_cores": {
+                QUANTITY: "ratio",
+                "description": "Cores idle while a read or write they began was not done, on average, where a disk was active. "
+                "A core with other work to run is not in it, so it is the least the disk cost. Null when not measured.",
+            },
+            "disk_wait_share": {
+                QUANTITY: "share",
+                "description": "The same as a share of the core time the host's work asked for. Stated as a finding "
+                "from 5% and 0.05 of a core.",
+            },
+            "disk_busy_share_p95": {
+                QUANTITY: "share",
+                "description": "How much of a window the busiest disk had a request open, at the peak worth acting on. "
+                "A fast disk can be busy all the time far below what it can do. Null when not measured.",
+            },
+            "disk_read_bytes": {
+                QUANTITY: "bytes",
+                "description": "What the host's disks read while the build ran, any program's. Null when not measured.",
+            },
+            "disk_write_bytes": {
+                QUANTITY: "bytes",
+                "description": "What reached the host's disks while the build ran, any program's; what was still in memory "
+                "is not in it. Null when not measured.",
+            },
+            "swapped_bytes": {
+                QUANTITY: "bytes",
+                "description": "What the host moved to and from swap while the build ran, at 4 KiB a page. Null when not measured.",
+            },
             "verdict": {
                 "description": "Not binding, binding or overcommitted. "
                 "Overcommit wins over under-use: a build that "
@@ -6529,6 +6567,10 @@ _ANALYZE_HINTS = {
                 "items": {"type": "string", "description": "A file of the capture."},
                 "description": "The capture's own files that a refused write lost or cut short.",
             },
+            "jobserver_refused": {
+                "type": "string",
+                "description": "Why the job pool that was asked for could not start; the build ran without it.",
+            },
             "unreadable": {
                 "description": "Rows of the capture's files left out because they were cut short or malformed.",
                 "properties": {
@@ -7178,6 +7220,7 @@ _SECTION_READERS = {
     "latent_heavies": ("R2",),
     "optimization_horizon": ("R1",),
     "resource_blast": ("R2",),
+    "utilization_envelope": ("R5",),
     # `UX-1327`: `junction-cache-gap` cites `by_junction.rows`.
     "by_junction": ("R3",),
     "violations": ("R1",),

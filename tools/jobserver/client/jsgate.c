@@ -155,14 +155,9 @@ static void resolve(void)
  * `cut`, the last one that starts before *cut (NULL: any), which then points at it, a value of no use as "". */
 static const char *last_auth(const char *flags, char *out, const char **cut)
 {
-    const char *found = NULL, *before = cut ? *cut : NULL;
+    const char *found = NULL, *before = cut ? *cut : NULL, *word;
     size_t len = 0;
-    while (flags && *flags) {
-        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-            flags++;
-        const char *word = flags;
-        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-            flags++;
+    while ((word = flag_word(&flags))) {
         if ((flags - word == 2 && word[0] == '-' && word[1] == '-') || (before && word >= before))
             break;
         size_t skip = !strncmp(word, "--jobserver-auth=", 17) ? 17 : !strncmp(word, "--jobserver-fds=", 16) ? 16 : 0;
@@ -173,9 +168,9 @@ static const char *last_auth(const char *flags, char *out, const char **cut)
                 *cut = word;
         }
     }
-    if (found && cut && len >= AUTH_MAX)
+    if (found && cut && (len >= AUTH_MAX || !plain_word(found, len)))
         len = 0;
-    if (!found || (!len && !cut) || len >= AUTH_MAX)
+    if (!found || (!len && !cut) || len >= AUTH_MAX || !plain_word(found, len))
         return NULL;
     memcpy(out, found, len);
     out[len] = 0;
@@ -458,18 +453,13 @@ static void to_pair(const char *auth)
     g_pairing = 1;
     fd = fd >= 0 ? high(fd) : -1;
     g_pairing = 0;
-    const char *p = flags, *tail = flags + len;
-    while (fd >= 0 && *p) {
-        while (*p == ' ' || *p == '\t' || *p == '\n')
-            p++;
-        const char *start = p;
-        while (*p && *p != ' ' && *p != '\t' && *p != '\n')
-            p++;
+    const char *p = flags, *tail = flags + len, *start;
+    while (fd >= 0 && (start = flag_word(&p))) {
         if (p - start == 2 && start[0] == '-' && start[1] == '-') {
             tail = start - 1;
             break;
         }
-        if (p == start || !strncmp(start, "--jobserver-auth=", 17) || !strncmp(start, "--jobserver-fds=", 16))
+        if (!strncmp(start, "--jobserver-auth=", 17) || !strncmp(start, "--jobserver-fds=", 16))
             continue;
         if (o)
             out[o++] = ' ';
@@ -671,7 +661,19 @@ static int sets_flags(const char *word, int in)
     return stop - word == 9 && !memcmp(word, "MAKEFLAGS", 9);
 }
 
-/* The auth words of `s` out, in place: by blanks, its length kept, with `pad`. Past ` -- `, only out of such an assignment.
+/* Whether a word of the flags value may set make's flags again: an assignment to them, or an --eval that names them anywhere. */
+static int evals_flags(const char *word)
+{
+    const char *next = word;
+    if (!strncmp(word, "--e", 3) || !strncmp(word, "-E", 2))
+        for (flag_word(&next); next-- > word;)
+            if (!strncmp(next, "MAKEFLAGS", 9))
+                return 1;
+    return sets_flags(word, 1);
+}
+
+/* The auth words of `s` out, in place: by blanks, its length kept, with `pad`. Past ` -- `, only out of such an assignment;
+ * of the environment's flags (no `pad`) only a word that is one, or one inside an --eval that sets flags (UX-3661).
  * 1 when nothing but blanks is left. */
 static int cut_auth(char *s, int pad)
 {
@@ -683,6 +685,8 @@ static int cut_auth(char *s, int pad)
             tail = 1, mine = 0;
         else if (tail && starts(s, p))
             mine = sets_flags(p, 1);
+        else if (!tail && !pad && starts(s, p) && was != '\n')
+            mine = evals_flags(p) || !strncmp(p, "--jobserver-", 12);
         if (mine && (white(was) || was == '=') &&
             (!strncmp(p, "--jobserver-auth=", 17) || !strncmp(p, "--jobserver-fds=", 16)))
             for (; *p && !white(*p) && *p != '\\'; p++)

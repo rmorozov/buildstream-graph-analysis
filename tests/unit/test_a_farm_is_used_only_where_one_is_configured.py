@@ -479,7 +479,7 @@ def test_the_pool_is_given_the_farms_width(tmp_path, monkeypatch):
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "write_bwrap_shim", lambda where: os.path.join(where, "bwrap"))
 
-    def pool(spec):
+    def pool(spec, **_):
         raise SystemExit(f"farm {spec.farm}")
 
     monkeypatch.setattr(tracer, "Pool", pool)

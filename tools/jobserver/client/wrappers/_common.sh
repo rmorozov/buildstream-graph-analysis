@@ -1029,14 +1029,7 @@ bga_run_wrapped() {
         bga_run_isolated "$real" "$@"
     fi
 
-    auth=
-    for flag in ${MAKEFLAGS:-}; do
-        case "$flag" in
-            --) break ;; # make's command-line variables: a value is never an auth (UX-1543)
-            --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
-            --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
-        esac
-    done
+    bga_auth_read # what follows a `--` is make's variables: a value is never an auth (UX-1543)
 
     if [ "$flag_style" = "pool" ]; then
         if [ -n "$auth" ] && bga_trusted "$auth"; then bga_run_pool "$@" || :; fi
@@ -1340,6 +1333,7 @@ bga_make_jval() {
 bga_blanks() {
     if [ -z "${bga_ws:-}" ]; then bga_ws=$(printf ' \t\n\v\f\r.') && bga_ws=${bga_ws%.}; fi
     bga_bl=${bga_ws%???}
+    bga_mb=${bga_bl%?}
 }
 bga_make_ws() {
     bga_blanks
@@ -1379,9 +1373,9 @@ bga_rf() {
 # read-write (never blocks) on the highest free fd of 9..3; the rest go. Only the switches before ` -- ` are re-split.
 bga_fifo_pair() {
     case $MAKEFLAGS in *--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
-    # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
     bga_mf_split
-    case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
+    bga_auth_sub "$bga_hd"
+    case $bga_al in *' fifo:'*) ;; *) return 0 ;; esac
     ! bga_rf || return 0
     bga_fd=
     case $auth in
@@ -1393,23 +1387,13 @@ bga_fifo_pair() {
             done
             [ -n "$bga_fd" ] || return 0 ;;
     esac
-    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_buf_new
-    for bga_w in $bga_hd; do
-        case $bga_w in
-            --jobserver-auth=fifo:*) ;;
-            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_buf_add " $bga_w" ;;
-            *) bga_buf_add " $bga_w" ;;
-        esac
-    done
-    bga_buf_end
-    bga_pf=$bga_bo
-    [ -z "$bga_nf" ] || set +f
     if [ -n "$bga_fd" ]; then
         eval "exec $bga_fd<>\"\${auth#fifo:}\""
-        bga_pf="$bga_pf --jobserver-auth=$bga_fd,$bga_fd"
+        bga_auth_sub "$bga_hd" "" "--jobserver-auth=$bga_fd,$bga_fd"
+    else
+        bga_auth_sub "$bga_hd" "" "" fifo
     fi
-    export MAKEFLAGS="${bga_pf# }$bga_tl"
+    export MAKEFLAGS="${bga_bo# }$bga_tl"
 }
 
 # brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
@@ -1419,51 +1403,123 @@ bga_noproc_pair() {
     bga_auth_word "${auth#fifo:/proc/self/fd/},${auth#fifo:/proc/self/fd/}"
 }
 
-# bga_mf_split: bga_m (" $MAKEFLAGS") into bga_hd, the switches before the first blank-delimited `--`, and bga_tl, the
-# rest from one blank before it. The tail is one prefix strip of the head: `#` costs head^2, `##` head*tail, the less
-# is taken.
+# bga_mf_split: " $MAKEFLAGS" into bga_hd, the switches before the first word that is `--`, and bga_tl, the rest from one
+# blank before it. As make splits: on a space or a tab that no backslash escapes, so a value's `\ --\ ` ends nothing.
 bga_mf_split() {
     local LC_ALL=C
     bga_blanks
-    bga_m=" $MAKEFLAGS" bga_tl=
-    case "$bga_m " in
-        *[$bga_bl]--[$bga_bl]*)
-            bga_tl="$bga_m "
-            bga_hd=${bga_tl%%[$bga_bl]--[$bga_bl]*}
-            if [ $((${#bga_tl} - ${#bga_hd})) -lt ${#bga_hd} ]; then
-                bga_tl=${bga_tl##"$bga_hd"}
-            else
-                bga_tl=${bga_tl#"$bga_hd"}
-            fi
-            bga_tl=${bga_tl#???}
-            bga_tl=" --${bga_tl%?}" ;;
-        *) bga_hd=$bga_m ;;
-    esac
+    bga_hd=" $MAKEFLAGS" bga_tl=
+    case "$bga_hd " in *[$bga_mb]--[$bga_mb]*) ;; *) return 0 ;; esac
+    # Split on `-`, the word `--` is an empty field: one pass, where a prefix strip per `\ -- ` is quadratic.
+    bga_ifs_keep
+    bga_glob=+f
+    case $- in *f*) bga_glob=-f ;; esac
+    set -f
+    IFS=-
+    set -- $bga_hd' 'x
+    bga_ifs_back
+    set "$bga_glob"
+    bga_n=0 bga_q=
+    bga_buf_new
+    for bga_w do
+        case $bga_n:$bga_q:$bga_w in
+            0:*) bga_p=$bga_w bga_q=. bga_n=1 ;;
+            1:*) bga_q=$bga_w bga_n=2 ;;
+            3:*) bga_buf_add "-$bga_w" ;;
+            *)
+                case $bga_q:$bga_w in
+                    :[$bga_mb]*) if [ -n "$bga_p" ] && bga_word_starts "$bga_p"; then # empty: the end of a `---`
+                        bga_buf_add "${bga_p%?}"
+                        bga_buf_end
+                        bga_hd=$bga_bo bga_n=3
+                        bga_buf_new
+                        bga_buf_add "$bga_w"
+                        continue
+                    fi ;;
+                esac
+                bga_buf_add "$bga_p-"
+                bga_p=$bga_q bga_q=$bga_w ;;
+        esac
+    done
+    [ "$bga_n" = 3 ] || return 0
+    bga_buf_end
+    bga_tl=" --${bga_bo%??}"
+}
+
+# bga_cut <head>: bga_m less that head: `#` costs head^2, `##` head*tail, so the less is taken.
+bga_cut() {
+    if [ $((${#bga_m} - ${#1})) -lt ${#1} ]; then bga_m=${bga_m##"$1"}; else bga_m=${bga_m#"$1"}; fi
+}
+
+# bga_auth_sub <switches> [each [last [fifo]]]: bga_bo becomes the switches with the last auth word replaced by `last`, each
+# one before it by `each`, and an empty one gone with the blank before it; every other byte stays. bga_al is their
+# values, each behind a blank. With `fifo`, a word that is no `fifo:` one stays.
+bga_auth_sub() {
+    local LC_ALL=C
+    bga_blanks
+    bga_m=$1 bga_al= bga_held= bga_seen= bga_late=
+    bga_buf_new
+    while :; do
+        case $bga_m in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) break ;; esac
+        bga_pre=${bga_m%%--jobserver-[af]*}
+        bga_cut "$bga_pre"
+        bga_w=
+        case $bga_m in --jobserver-auth=* | --jobserver-fds=*)
+            case $bga_seen$bga_pre in
+                '' | *[$bga_mb]) ! bga_word_starts "$bga_pre" || bga_auth_word_at ;;
+            esac ;;
+        esac
+        bga_seen=1
+        if [ -z "$bga_w" ] || { [ "${4:-}" = fifo ] && case $bga_w in *=fifo:*) false ;; esac; }; then
+            [ -n "$bga_w" ] || bga_w=--jobserver-
+            bga_late=$bga_late$bga_pre$bga_w
+        else
+            case $bga_pre in *?) bga_pre=${bga_pre%?} bga_sp=' ' ;; *) bga_sp= ;; esac
+            bga_buf_add "${bga_held:+${2:+$bga_hs$2}}$bga_late$bga_pre"
+            bga_held=1 bga_hs=$bga_sp bga_late=
+        fi
+        bga_m=${bga_m#"$bga_w"}
+    done
+    bga_buf_end
+    bga_bo=$bga_bo${bga_held:+${3:+$bga_hs$3}}$bga_late$bga_m
+}
+
+# bga_auth_word_at: bga_w becomes the auth word bga_m starts with, and bga_al gains its value.
+bga_auth_word_at() {
+    bga_w=${bga_m%%[$bga_mb]*}
+    bga_al="$bga_al ${bga_w#*=}" # a value with a blank in it is cut there: no pool has that name
+    while case $bga_w in *\\) ! bga_word_starts "$bga_w " ;; *) false ;; esac; do
+        bga_rest=${bga_m#"$bga_w"}
+        [ -n "$bga_rest" ] || break
+        bga_rest=${bga_rest#?}
+        bga_rest=${bga_rest%%[$bga_mb]*}
+        bga_w=${bga_m%"${bga_m#"$bga_w"?"$bga_rest"}"}
+    done
+}
+
+# bga_auth_read: `auth` becomes the value of MAKEFLAGS' last auth word, "" with none.
+bga_auth_read() {
+    auth=
+    case ${MAKEFLAGS:-} in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) bga_al=; return 0 ;; esac
+    bga_mf_split
+    bga_auth_sub "$bga_hd"
+    auth=${bga_al##* }
 }
 
 # bga_auth_word <pair>: every auth word before ` -- ` becomes one `--jobserver-auth=<pair>`; `auth` is that pair.
 bga_auth_word() {
     bga_mf_split
-    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_buf_new
-    for bga_w in $bga_hd; do
-        case $bga_w in
-            --jobserver-auth=* | --jobserver-fds=*) ;;
-            *) bga_buf_add " $bga_w" ;;
-        esac
-    done
-    bga_buf_end
-    bga_pf=$bga_bo
-    [ -z "$bga_nf" ] || set +f
     auth=$1
-    export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
+    bga_auth_sub "$bga_hd" "" "--jobserver-auth=$auth"
+    [ -n "$bga_al" ] || bga_bo="$bga_bo --jobserver-auth=$auth"
+    export MAKEFLAGS="${bga_bo# }$bga_tl"
 }
 
 # bga_word_starts <text up to a word>: true where a word of MAKEFLAGS starts there, at its front or past a blank that no
 # backslash escapes (make's own split), so a value's `\ -j3` is no switch.
 bga_word_starts() {
     bga_wk=$1
-    case $bga_wk in '') return 0 ;; *[$bga_bl]) bga_wk=${bga_wk%?} ;; *) return 1 ;; esac
+    case $bga_wk in '') return 0 ;; *[$bga_mb]) bga_wk=${bga_wk%?} ;; *) return 1 ;; esac
     while :; do
         case $bga_wk in *\\\\) bga_wk=${bga_wk%??} ;; *\\) return 1 ;; *) return 0 ;; esac
     done
@@ -1482,33 +1538,8 @@ bga_make_serial() {
 }
 
 bga_drop_auth() {
-    local LC_ALL=C
-    bga_blanks
-    bga_m=$MAKEFLAGS bga_first=1
-    bga_buf_new
-    while :; do
-        case $bga_m in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) break ;; esac
-        bga_pre=${bga_m%%--jobserver-[af]*}
-        # as bga_mf_split: `#` costs head^2, `##` head*tail, and make writes its auth near the end
-        if [ $((${#bga_m} - ${#bga_pre})) -lt ${#bga_pre} ]; then
-            bga_m=${bga_m##"$bga_pre"}
-        else
-            bga_m=${bga_m#"$bga_pre"}
-        fi
-        bga_buf_add "$bga_pre"
-        case $bga_first$bga_pre:$bga_m in
-            1:--jobserver-auth=* | 1:--jobserver-fds=* | *[$bga_bl]:--jobserver-auth=* | *[$bga_bl]:--jobserver-fds=*)
-                if bga_word_starts "$bga_pre"; then
-                    bga_m=${bga_m#"${bga_m%%[$bga_bl]*}"} bga_first=
-                    bga_buf_add -j1
-                    continue
-                fi ;;
-        esac
-        bga_buf_add --jobserver-
-        bga_m=${bga_m#--jobserver-} bga_first=
-    done
-    bga_buf_end
-    export MAKEFLAGS="$bga_bo$bga_m"
+    bga_auth_sub "$MAKEFLAGS" -j1 -j1
+    export MAKEFLAGS="$bga_bo"
 }
 
 # bga_mf_width: bga_mw becomes the last width among MAKEFLAGS' switches that make takes, "" with none. As make reads
@@ -1616,13 +1647,7 @@ bga_run_make() {
         exit 127
     }
     bga_rfv=
-    auth=
-    for flag in ${MAKEFLAGS:-}; do
-        case $flag in
-            --) break ;;
-            --jobserver-auth=* | --jobserver-fds=*) auth=${flag#*=} ;;
-        esac
-    done
+    bga_auth_read
     bga_mode=${BST_TRACE_JOBSERVER_SUBPOOL:-adaptive}
     case $bga_mode in
         off | ceiling | widen | adaptive) ;;
@@ -1649,13 +1674,15 @@ bga_run_make() {
         if [ -n "$bga_read" ]; then
             case $bga_mw$bga_as in
                 '') ;;
-                *) for flag in ${MAKEFLAGS:-}; do
-                    case $flag in
-                        --) break ;;
-                        --jobserver-auth=-2,-2 | --jobserver-fds=-2,-2) bga_live= ;;
-                        --jobserver-auth=fifo:* | --jobserver-fds=fifo:*) ! bga_trusted "${flag#*=}" || bga_live=${flag#*=} ;;
-                    esac
-                done ;;
+                *)
+                    bga_mf_split
+                    bga_auth_sub "$bga_hd"
+                    for flag in $bga_al; do
+                        case $flag in
+                            -2,-2) bga_live= ;;
+                            fifo:*) ! bga_trusted "$flag" || bga_live=$flag ;;
+                        esac
+                    done ;;
             esac
         fi
         bga_auth_word "${bga_live:--2,-2}"

@@ -90,6 +90,12 @@ both are there without `BGA_RATE`; a rate set there still adds its figure.
 
 With `--jobserver`, a make whose flags hide the pool (`make MAKEFLAGS=-j3`, `make -j3 MAKEFLAGS+=-k`, a recipe that strips `MAKEFLAGS`) stays inside it, where it
 ran up to twice the pool's jobs (`UX-1844`, `UX-3783`). One whose pool is gone runs one job and says so. `bga doctor --jobserver` no longer warns of such a make.
+A width that a Makefile sets below a `-j1` make is fed from the pool too (`UX-3662`).
+
+A build that succeeded no longer fails for bga's own sake. A make or link under the jobserver exits with its own code when bga's ledger is on a full disk, where it exited 1
+(`UX-3666`); a message of the helper that nobody reads holds the build for 1 s at most, not for ever (`UX-3668`); and a capture whose job pool the host refuses (no
+threads, no open files, a full disk) builds without it and says so, where it ended before the build (`UX-3779`; `plane2_coverage.jobserver_refused` in `analyze/v7`, an
+addition). A make in the pool reads every value of its flags as written, also one that holds `-j3` or a newline (`UX-3661`).
 
 `bga capture run` keeps what an earlier capture left at the names it writes as `<name>.bga-earlier` while its build runs, and puts it back if no build began. A
 second capture that names a file of one still running is refused with exit 1 before its build (`UX-3752`). An element is no longer named, or told that a
@@ -115,6 +121,16 @@ older capture is read right too. An element that only ran `make` no longer reads
 `bga analyze --plane2` and the page say who held the pool's slots longest, who waited longest for one, how much slot time was unused, and which makes lost their pool and ran one job at a time (`UX-3742`, `UX-3923`).
 make and ninja 1.13 count it themselves in a new capture, so an older one shows none of it, and neither does one with `--jobserver-pool fixed`. `drew` now means that a make, ninja or wrapped tool of the element held a slot; the peak against `max-jobs` answers
 only where none did.
+
+`bga analyze` and `bga view` use the detailed report (`native-report.json`) that lies beside a published capture when its elements and their times are this run's, where they named it and
+left it out; otherwise the report says why (`UX-1680`). So the same command can print more findings than it did: `--no-plane2` leaves the report out.
+
+The host's samples hold the disks' traffic and busy time, and the CPU time that the hypervisor withheld. `bga analyze` says when either cost the build 5% or more (`UX-3744`; findings `cpu-stolen` and
+`disk-wait`, and eight fields of `utilization_envelope`, additions). A capture made before has none of them.
+
+With no gate loaded, a make with a `MAKEFLAGS=` word on its command line runs as plain `make` does, outside the pool, and the report names it (`UX-2042`, `UX-1848`). The report no longer names as a pool
+escape a make that restarted itself, ran on borrowed tokens or lost its pool and ran one job (`UX-2044`, `UX-3920`, `UX-3921`). A report of 2 million processes holds 340 MB in its
+main process, 1,844 before, and one of 237,059 is ready 14 to 21 s sooner (`UX-3782`, `UX-3293`, `UX-3781`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

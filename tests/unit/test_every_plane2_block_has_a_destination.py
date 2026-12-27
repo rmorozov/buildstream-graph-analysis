@@ -101,7 +101,8 @@ class TestTheInventoryCoversTheReport:
         it to the hook and this fixture predates the rusage fields, so
         it is declared and absent here. `junction_names` (UX-1320) and
         `compile_cost_by_subtree` (UX-1573) likewise postdate the fixture; `bazel` (UX-3063) needs a bazel client;
-        `unreadable` and `lost_records` (UX-2632) are absent from a whole capture.
+        `unreadable` and `lost_records` (UX-2632) are absent from a whole capture,
+        `jobserver_refused` (UX-3779) from one whose pool started.
         """
         stale = sorted(
             set(plane2.DESTINATIONS)
@@ -116,6 +117,7 @@ class TestTheInventoryCoversTheReport:
                 "recc_server",
                 "unreadable",
                 "lost_records",
+                "jobserver_refused",
             }
         )
         assert stale == [], f"declared destinations for blocks no capture writes: {stale}"

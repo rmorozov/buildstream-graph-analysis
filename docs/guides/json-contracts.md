@@ -135,7 +135,8 @@ total — and is what `bga view`'s compare chapter leads with.
 `findings_diff` (`UX-1277`) splits the candidate's findings by id into
 `new`, `persisting` — each with its `age`, the consecutive snapshots that
 hold it, read off the earlier runs' published analyses, and `age_exact`,
-false when that walk stopped on a run it could not read — and `resolved`;
+false when that walk stopped on a run it could not read, or ran out of the
+runs it was given while the store holds more (`UX-4005`) — and `resolved`;
 `null` on a refusal. When only one run recorded Plane 2, a finding on one
 side only is listed in `not_compared` with its `not_compared_reason`
 instead. `bga view` marks each finding card from it.

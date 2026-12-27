@@ -209,9 +209,9 @@ def _capture(argv: list[str]) -> dict:
 
 
 def history(run: str) -> list[str]:
-    """Every run in `run`'s own store that precedes it and that it may be judged by, oldest first.
+    """The last runs of `run`'s own store before it that it may be judged by, oldest first.
 
-    `UX-4000`: `run_store.runs_of_class`'s rule, the one the gate's band has.
+    `UX-4000`, `UX-4005`: `run_store.runs_of_class`'s rule, the one the gate's band has, over `STORE_BAND_WINDOW` runs.
 
     `UX-203`: the band needs a *set*, not a pair.
     `compare.MIN_BASELINE_RUNS` is 3, and a pairwise comparison has no
@@ -226,6 +226,7 @@ def history(run: str) -> list[str]:
 def _earlier(run: str) -> tuple[list[str], str]:
     """`history`'s runs, and where there is none though the store holds earlier runs, why each does not count."""
     from bga import counted, run_store
+    from bga.compare import STORE_BAND_WINDOW
 
     run = os.path.abspath(run)
     snapshot = os.path.dirname(run)
@@ -236,7 +237,7 @@ def _earlier(run: str) -> tuple[list[str], str]:
         runs = [os.path.abspath(r) for r in run_store.list_runs(project)]
         if snapshot not in runs:
             return [], ""
-        counting, passed = run_store.runs_of_class(project, run)
+        counting, passed = run_store.runs_of_class(project, run, STORE_BAND_WINDOW)
     except OSError:
         return [], ""
     if counting or runs[0] == snapshot:
@@ -569,7 +570,7 @@ def payloads(
         argv = ["compare", against, run, "--format", "json"]
         if reanalyse:
             argv.append("--reanalyse")
-        # Every earlier run in this store becomes a band sample, so the
+        # Each of the last earlier runs in this store becomes a band sample, so the
         # band is derived from the history the user actually has.
         #
         # Including the one used as the positional baseline: `compare`

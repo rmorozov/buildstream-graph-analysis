@@ -165,6 +165,32 @@ class TestTheHistoryReaderItself:
         for path in (None, "", str(tmp_path), str(GOLDEN)):
             assert store_aggregate._snapshot_of(path) is None
 
+    def test_it_reads_the_last_runs_of_the_class_and_not_the_store(self, tmp_path, monkeypatch):
+        """`UX-4005`: an element that few slices name is looked for in `HISTORY_WALK_MAX` runs, newest first."""
+        monkeypatch.setattr(store_aggregate, "HISTORY_WALK_MAX", 20)
+        snapshot = _import_tool("tools.bga_snapshot")
+        read, real = [], snapshot._run_measurements
+        monkeypatch.setattr(snapshot, "_run_measurements", lambda path: read.append(path) or real(path))
+        for index in range(61):
+            stored = tmp_path / ".bga" / "runs" / f"20260601T0000{index:02d}Z"
+            (stored / "run").mkdir(parents=True)
+            failed = {"failed_elements": ["a.bst"]} if index == 50 else {}
+            (stored / "run" / "run-context.json").write_text(json.dumps({"build_outcome": failed}))
+            named = ["often.bst", *(["rare.bst"] if index % 10 == 0 else [])]
+            rows = [{"element_uid": uid, "duration_us": index} for uid in named]
+            (stored / "element-slice.json").write_text(json.dumps({"elements": rows}))
+        (tmp_path / "project.conf").write_text("name: p\n")
+
+        history = store_aggregate.element_history(
+            str(stored / "run"), {"often.bst": 100, "rare.bst": 200, "never.bst": 300}
+        )
+
+        assert history["durations"] == {"often.bst": [48, 49, *range(51, 60), 100]}
+        assert len(read) == 1 + 20 + 1, "itself, twenty that finished and one that failed"
+        monkeypatch.setattr(store_aggregate, "HISTORY_WALK_MAX", 40)
+        history = store_aggregate.element_history(str(stored / "run"), {"often.bst": 100, "rare.bst": 200})
+        assert history["durations"]["rare.bst"] == [20, 30, 40, 200]
+
     def test_the_window_is_the_one_the_sparkline_draws(self):
         """The card's history line and the figure beside it must not be
         about different runs."""

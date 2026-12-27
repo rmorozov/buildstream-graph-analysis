@@ -84,6 +84,10 @@ DEFAULT_BAND_K = 3.0
 # takes a window so a pipeline can state its own.
 DEFAULT_BAND_WINDOW = 10
 
+#: `UX-4005`: how many runs back the page's band and the store's trend judge a run by, where the store has more. Wider than
+#: the gate's: over 3,000 equal builds the trend calls 114 faster or slower with 10, 15 with 100 and 8 with all of them.
+STORE_BAND_WINDOW = 100
+
 
 # UX-201 put the sentence and the enum in one branch; UX-214 keeps that
 # true while the branch itself moves into `classify_against_band`.
@@ -2207,15 +2211,36 @@ def _earlier_ids(baseline_dir: Path, baseline_runs: list, planes: tuple) -> Iter
         yield {f.get('id') for f in document.get('findings') or [] if isinstance(f, dict)}
 
 
+def _more_before(candidate_dir: Path, baseline_dir: Path, given: list) -> bool:
+    """`UX-4005`: whether the store of the `given` runs holds one before them, and before the baseline, that may count."""
+    from . import counted, run_store
+
+    oldest = Path(min(given, key=lambda run: _band_source(run)['run'])).absolute()
+    project = str(oldest.parents[3]) if len(oldest.parents) > 3 else ""  # a tree of bundles has no project.conf
+    if os.path.abspath(run_store.runs_dir(project)) != str(oldest.parents[1]):
+        return False
+    first = min(oldest.parent.name, _band_source(baseline_dir)['run'])
+    like = counted.Like.of(str(candidate_dir))
+    before = (
+        os.path.join(run, run_store.RUN_SUBDIR)
+        for run in reversed(run_store.list_runs(project))
+        if os.path.basename(run) < first
+    )
+    return any(like.why_not(run) is None or counted.why_not(run) == counted.UNREADABLE for run in before)
+
+
 #: `UX-1277`: why a finding on one side only is not called new or resolved.
 NOT_COMPARED_PLANES = 'Plane 2 recorded on one side only'
 
 
-def findings_diff(baseline_result, candidate_result, baseline_dir: Path, baseline_runs=None) -> Optional[dict]:
+def findings_diff(
+    baseline_result, candidate_result, baseline_dir: Path, baseline_runs=None, candidate_dir=None
+) -> Optional[dict]:
     """`UX-1277`: new, persisting (with its age in consecutive snapshots) and resolved, by finding id.
 
     A finding on one side only is `not_compared` when the sides recorded different
-    planes; `age_exact` is false when the walk stopped on a run it could not read.
+    planes; `age_exact` is false when the walk stopped on a run it could not read, or ran out of `baseline_runs`
+    where the store holds an older one that `candidate_dir`, or the baseline without it, may be judged by.
     """
     before, after = _side_findings(baseline_result), _side_findings(candidate_result)
     if before is None or after is None:
@@ -2238,7 +2263,10 @@ def findings_diff(baseline_result, candidate_result, baseline_dir: Path, baselin
             break
     else:
         # The walk reached the store's start - known only when a history was supplied.
-        exact.update(dict.fromkeys(alive, bool(baseline_runs)))
+        known = bool(baseline_runs) and not (
+            alive and _more_before(Path(candidate_dir or baseline_dir), Path(baseline_dir), baseline_runs)
+        )
+        exact.update(dict.fromkeys(alive, known))
 
     def row(finding: dict) -> dict:
         return {'id': finding['id'], 'title': finding.get('title')}
@@ -2357,7 +2385,9 @@ def compare_runs(
     comparison.baseline_band_skipped_for_reuse += left_out
     comparison.sides = (baseline_result.analyzer, candidate_result.analyzer)
     if comparison.verdict_kind != 'not_comparable':
-        comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)
+        comparison.findings_diff = findings_diff(
+            baseline_result, candidate_result, baseline_dir, baseline_runs, candidate_dir
+        )
     return comparison
 
 

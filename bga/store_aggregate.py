@@ -69,6 +69,9 @@ STAMPS_MAX = 12
 # `HISTORY_POINTS_MAX`), so the figure and the line above it cannot be
 # about different runs.
 HISTORY_RUNS_MAX = 12
+# `UX-4005`: a run's slice names its slowest elements only, so an element's last 12 are looked for in this many runs,
+# as many as the page judges by (`compare.STORE_BAND_WINDOW`).
+HISTORY_WALK_MAX = 100
 
 
 def percentile(samples: list[float], p: float) -> Optional[float]:
@@ -663,39 +666,40 @@ def element_history(run_dir: Optional[str], measured: Optional[dict[str, int]]) 
     from .tools_dispatch import _import_tool
 
     snapshot = _snapshot_of(run_dir)
-    if not snapshot or not measured:
+    project = run_store.project_root(snapshot) if snapshot else None
+    if not snapshot or not project or not measured:
         return None
-    project = run_store.project_root(snapshot)
-    listing = _import_tool("tools.bga_snapshot").store_listing(project)
-    rows = list(listing.get("snapshots") or [])
-    stamp = os.path.basename(snapshot)
-    here = next((row for row in rows if row.get("stamp") == stamp), None)
+    tool = _import_tool("tools.bga_snapshot")
+    here = tool.measured_run(snapshot)
     # `UX-156`: a run that did not finish is not a sample, and this run
     # is one of the samples.
-    if here is None or here.get("incomplete_reason"):
+    if here["incomplete_reason"]:
         return None
-    label = here.get("host_class") or UNKNOWN_HOST_CLASS
+    label = here["host_class"]
 
-    prior: dict[str, list[int]] = {}
+    prior: dict[str, list[int]] = {}  # newest first
     runs = 0
-    for row in rows:
-        if row.get("stamp", "") >= stamp or row.get("incomplete_reason"):
+    for path in reversed(run_store.list_snapshots(project)):
+        if os.path.basename(path) >= os.path.basename(snapshot):
             continue
-        if (row.get("host_class") or UNKNOWN_HOST_CLASS) != label:
+        row = tool.measured_run(path)
+        if row["incomplete_reason"] or row["host_class"] != label:
             continue
-        if not buildclass.same_class(row.get("build_class"), here.get("build_class")):  # `UX-4004`
+        if not buildclass.same_class(row["build_class"], here["build_class"]):  # `UX-4004`
             continue
         runs += 1
-        for entry in row.get("elements") or []:
+        for entry in (tool.read_element_slice(path) or {}).get("elements") or []:
             uid, value = entry.get("element_uid"), entry.get("duration_us")
             if uid in measured and isinstance(value, int):
                 prior.setdefault(uid, []).append(value)
+        if runs >= HISTORY_WALK_MAX:
+            break
 
     durations = {}
     for uid, value in measured.items():
-        window = (prior.get(uid) or []) + [int(value)]
+        window = [int(value), *prior.get(uid, [])][:HISTORY_RUNS_MAX]
         if len(window) >= MIN_BASELINE_RUNS:
-            durations[uid] = window[-HISTORY_RUNS_MAX:]
+            durations[uid] = window[::-1]
     if not durations:
         return None
     return {"host_class": label, "runs": runs + 1, "durations": durations}

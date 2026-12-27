@@ -47,7 +47,7 @@ import tempfile
 import threading
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from bga import build_rate, progress, run_store
@@ -2002,7 +2002,7 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
         aliases[runs[-2]] = "@prev"
 
     rows = []
-    for path in snapshots:
+    for path in snapshots[-window:] if window else snapshots:
         has_run = run_store.has_run(path)
         measured = _run_measurements(path) if has_run else {}
         rows.append(
@@ -2061,24 +2061,38 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
             rows[-1]["in_progress"] = True
         # UX-1078: bga's own tail beside the build; absent before tail.json.
         rows[-1].update(_tail_measurements(path))
-    # Before the window, not after: a verdict compares a run with the
-    # one before it, and the first row of a window has a predecessor.
-    _mark_verdicts(rows)
-    shown = rows if not window else rows[-window:]
+    # The first row of a window has runs before it: read newest first, and no more than the verdicts take.
+    _mark_verdicts(rows, map(measured_run, reversed(snapshots[: len(snapshots) - len(rows)])))
     listing = {
         "project": os.path.abspath(project),
-        "snapshots": shown,
-        "count": len(rows),
-        "shown": len(shown),
+        "snapshots": rows,
+        "count": len(snapshots),
+        "shown": len(rows),
         # Sum of file sizes, so it is a little under `du` (which also
         # counts directory entries) and matches `du --apparent-size`.
-        "total_bytes": sum(row["bytes"] for row in rows),
+        "total_bytes": sum(row["bytes"] for row in rows)
+        + sum(run_store.snapshot_size_bytes(path) for path in snapshots[: len(snapshots) - len(rows)]),
     }
     # UX-1276: absent with no declared rate, so an undeclared store lists as before.
     rate = build_rate.build_rate(project)
     if rate:
         listing["build_rate"] = rate
     return schemas.stamp(listing, schemas.STORE)
+
+
+def measured_run(snapshot: str) -> dict:
+    """What a verdict and an element's history read of an earlier run: `store_listing`'s fields, from one small file."""
+    from bga import store_aggregate
+
+    has_run = run_store.has_run(snapshot)
+    measured = _run_measurements(snapshot) if has_run else {}
+    return {
+        "incomplete_reason": _incomplete_reason(snapshot) if has_run else None,
+        "total_duration_us": measured.get("total_duration_us"),
+        "cache_hit_rate": measured.get("cache_hit_rate"),
+        "host_class": store_aggregate.host_class(measured.get("host_manifest")),
+        "build_class": measured.get("build_class"),
+    }
 
 
 def _tail_measurements(snapshot: str) -> dict:
@@ -2154,7 +2168,7 @@ def _run_measurements(snapshot: str) -> dict:
     return out
 
 
-def _mark_verdicts(rows: list[dict]) -> None:
+def _mark_verdicts(rows: list[dict], older: Iterable[dict] = ()) -> None:
     """Give each row a `verdict_kind` against the runs before it.
 
     `UX-203` asked for "the verdict vs its walk-back baseline", and its
@@ -2181,26 +2195,47 @@ def _mark_verdicts(rows: list[dict]) -> None:
     against, and for any run that is not a measurement at all.
 
     `UX-4004`: the runs before it of its own build class and host, and of its kind (`counted`).
+    `UX-4005`: the last `STORE_BAND_WINDOW` of them; `older` is what came before `rows`, newest first.
     """
-    from bga import buildclass, counted
     from bga.compare import classify_against_band, compute_band, widen_band
 
-    populations: dict[tuple, list[tuple]] = {}
     for row in rows:
+        row["verdict_kind"] = None
+    for row, history in _histories(rows, older):
+        band = compute_band(history)
+        if band is not None:
+            row["verdict_kind"] = classify_against_band(row["total_duration_us"], widen_band(band, band["median_us"]))
+
+
+def _histories(rows: list[dict], older: Iterable[dict]) -> list[tuple[dict, list[float]]]:
+    """Each finished row with the durations it is judged by; `older` is read only until every row has its own."""
+    from bga import buildclass, counted
+    from bga.compare import STORE_BAND_WINDOW
+
+    waiting: dict[tuple, list[tuple]] = {}  # by class and host: each row that still lacks runs, and those it has
+    histories = []
+
+    def newest_first():
+        yield from ((row, True) for row in reversed(rows))
+        earlier = iter(older)
+        while any(waiting.values()) and (row := next(earlier, None)) is not None:
+            yield row, False
+
+    for row, judged in newest_first():
         duration = row.get("total_duration_us")
         if duration is None or row.get("incomplete_reason"):
-            row["verdict_kind"] = None
             continue
-        kind, cached = _kind_and_cached(row.get("cache_hit_rate"))
-        population = populations.setdefault((row.get("host_class"), buildclass.key(row.get("build_class"))), [])
-        history = [us for us, was, empty in population if counted.kinds_match(kind, was) and (cached or not empty)]
-        band = compute_band(history) if history else None
-        if band is None:
-            row["verdict_kind"] = None
-        else:
-            widened = widen_band(band, band["median_us"])
-            row["verdict_kind"] = classify_against_band(duration, widened)
-        population.append((duration, kind, cached))
+        was, empty = _kind_and_cached(row.get("cache_hit_rate"))
+        population = waiting.setdefault((row.get("host_class"), buildclass.key(row.get("build_class"))), [])
+        for kind, cached, history in population:
+            if counted.kinds_match(kind, was) and (cached or not empty):
+                history.append(duration)
+        population[:] = [asker for asker in population if len(asker[2]) < STORE_BAND_WINDOW]
+        if judged:
+            history: list[float] = []
+            population.append((was, empty, history))
+            histories.append((row, history))
+    return histories
 
 
 def _kind_and_cached(hit_rate: Optional[float]) -> tuple[Optional[str], bool]:

@@ -315,7 +315,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     # "813 processes, opens coverage 1.00" is the Plane 2 half of that
     # answer; without it the page would have to read a second document
     # or, worse, imply full coverage by saying nothing.
-    result.plane2_coverage = native_report.get('stream_coverage') or None
+    result.plane2_coverage = plane2_shape.seen(native_report) or None
     # UX-297: and which shape of report that coverage came out of. Both
     # shapes publish the same numbers - the equality is the migration's
     # guard - so this does not qualify the answer; it says why the file

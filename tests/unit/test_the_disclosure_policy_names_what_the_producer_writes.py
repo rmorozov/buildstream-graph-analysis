@@ -6,6 +6,7 @@ the policy was shaped by `tests/fixtures/`, which predate several
 producer fields. This exercises the real producers, not a fixture.
 """
 
+import json
 import os
 import pathlib
 import shutil
@@ -18,9 +19,10 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from bga import disclosure, suspend
+from tests.unit.test_an_anonymized_bundle_trips_on_a_leftover_name import _decoded, _export
 from tools import _run_context_common as run_context_common
 from tools.bst_extract_run import _read_bga_jobserver_env
-from tools.bst_native_build_tracer import compile_hook, compile_spine, load_and_summarize
+from tools.bst_native_build_tracer import compile_hook, compile_spine, compute_binary_cost, load_and_summarize
 
 needs_cc = pytest.mark.skipif(
     shutil.which("cc") is None and shutil.which("gcc") is None, reason="no C compiler on PATH"
@@ -67,6 +69,20 @@ def test_a_real_plane2_report_has_no_disclosure_gaps(tmp_path):
     assert "never-run-binary" in report["commands_not_observed"]["per_element"]["probe.bst"]["named_not_observed"]
     found = disclosure.gaps("plane2.json", "plane2/v3", [report])
     assert found == []
+
+
+def test_an_element_whose_cpu_was_not_measured_exports(tmp_path):
+    """UX-4009: `binary_cost` holds a note there; beside it an element that was measured."""
+
+    def edit(document):
+        rows = [{"element": e, "cmd": "/bin/sleep 1", "duration_s": 1.0, "cpu_us": us} for e, us in cells.items()]
+        document["binary_cost"] = compute_binary_cost(rows)
+        assert "note" in document["binary_cost"]["e1.bst"], "the producer still writes one"
+
+    cells = {"e1.bst": None, "e2.bst": 5000}
+    path, _, _ = _export(tmp_path, "macro_micro", {"plane2.json": edit})
+    cost = json.loads(_decoded(path)["capture/plane2.json"])["binary_cost"]
+    assert sorted(entry["available"] for entry in cost.values()) == [False, True]
 
 
 def test_run_context_with_every_optional_flag_has_no_disclosure_gaps(tmp_path):

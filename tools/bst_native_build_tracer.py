@@ -619,8 +619,13 @@ def _locked_names(args, direct: bool, invocation_log: Optional[str], cpu_samples
 
     `plane2-resource.json` is shared by the captures of one directory, and a name beside a device by those that write none."""
     names = [args.output, args.run_dir, args.raw_log, args.argv_log, invocation_log, args.host_samples, cpu_samples]
-    if args.diagnose or args.no_inject or args.jobserver or not _anyones(args.output):
+    if not _anyones(args.output):
         names += _sidecars(args.output)
+    else:  # UX-3961: the refusal names one of them, so only what this run writes
+        ends = [".diagnostics.jsonl"] if args.diagnose or args.no_inject else []
+        ends += [".jobserver_ledger.jsonl", ".jobserver_status.json"] if args.jobserver else []
+        ends += [".jobserver_broker_status.json"] if args.jobserver and args.plan else []
+        names += [f"{args.output}{end}" for end in ends]
     if invocation_log and not _anyones(invocation_log):
         names.append(recc_cost.sidecar_path(invocation_log))
     anew = _run_files(args.run_dir)
@@ -6275,6 +6280,8 @@ def _shard_main() -> None:
     (UX-1440) is `fold` with the shard's `JobserverReads` in phase A's pickle."""
     import pickle
 
+    # INT stays blocked: a terminal's is the parent's to answer. The other two end us as any program, the parent dead or not.
+    _signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGHUP, _signal.SIGTERM))
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
     asked: dict = {}
     if len(sys.argv) > 6:
@@ -6295,6 +6302,17 @@ def _shard_main() -> None:
             result = work.fold(pickle.load(handle), out)  # our own parent's file
     with open(out, "wb") as handle:
         pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+@contextlib.contextmanager
+def _signals_blocked():
+    """A child starts with HUP, INT and TERM blocked; one that comes meanwhile is this process's at the end."""
+    before = _signal.pthread_sigmask(_signal.SIG_BLOCK, ())
+    try:  # a handler that raises does so from inside the next call, its signals blocked by then
+        _signal.pthread_sigmask(_signal.SIG_BLOCK, (_signal.SIGHUP, _signal.SIGINT, _signal.SIGTERM))
+        yield
+    finally:
+        _signal.pthread_sigmask(_signal.SIG_SETMASK, before)
 
 
 class _Workers:
@@ -6326,10 +6344,11 @@ class _Workers:
             if self.asked and self._told is None:
                 self._told = self.share(self.asked, "asked")  # once: an earlier worker may be reading it
             argv += [self._told] if self._told else []
-            proc = subprocess.Popen(argv, env=self._env, **pipes)
+            with _signals_blocked():  # UX-3961: a terminal's Ctrl-C is ours to answer; `close` kills them
+                proc = subprocess.Popen(argv, env=self._env, **pipes)
+                self._running.append(proc)
         except OSError:  # EAGAIN at a process limit, or no room for the windows: the caller does this share itself
             return None
-        self._running.append(proc)
         return proc, out
 
     def inflate(self) -> Optional[str]:

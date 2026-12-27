@@ -495,7 +495,17 @@ _JOBSERVER = {
     ),
     "jobserver_slots.unnamed": "C",
     **_counts(
-        "jobserver_slots.idle", ("beside_client_us", "no_client_us", "unused_us", "held_us", "counted_us", "gap_us")
+        "jobserver_slots.idle",
+        (
+            "beside_client_us",
+            "no_client_us",
+            "unused_us",
+            "held_us",
+            "counted_us",
+            "gap_us",
+            "tick_us",
+            "held_error_us",
+        ),
     ),
 }
 
@@ -724,6 +734,7 @@ POLICIES = {
         "commands_not_observed.per_element.{A}.named_not_observed[]": "B:binary",
         "commands_not_observed.per_element.{A}.commands_not_read": "C",
         f"binary_cost.{_PER_ELEMENT}.available": "C",
+        f"binary_cost.{_PER_ELEMENT}.note": "F",
         f"binary_cost.{_PER_ELEMENT}.measured_cpu_us": "C",
         f"binary_cost.{_PER_ELEMENT}.blocked_unparented": "C",
         f"binary_cost.{_PER_ELEMENT}.by_count[].binary": "B:binary",

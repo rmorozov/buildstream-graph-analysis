@@ -128,6 +128,15 @@ left it out; otherwise the report says why (`UX-1680`). So the same command can 
 The host's samples hold the disks' traffic and busy time, and the CPU time that the hypervisor withheld. `bga analyze` says when either cost the build 5% or more (`UX-3744`; findings `cpu-stolen` and
 `disk-wait`, and eight fields of `utilization_envelope`, additions). A capture made before has none of them.
 
+A tool that ran wider than `max-jobs` beside the pool, such as the half-built ninja that ninja's own build runs, reads "outside the pool", where it read `drew`; where a tool that keeps no count may
+have held the slots, it reads `-` (`UX-3943`). An older capture reads as before.
+
+With `--jobserver`, a capture near its limit of processes or open files builds without the pool and says so, where `bst` could not start or lost a job. A capture of a build that ran nothing says that
+in its coverage, with the refused pool beside it; a second capture refused on `/dev/stdout` names a file that both write; and a Ctrl-C while the report is made prints no worker's traceback (`UX-3961`).
+A line of a wrapper or of the library inside make that nobody reads waits 1 s at most too (`UX-3960`).
+
+`bga bundle --export --anonymize` takes a capture with an element whose CPU time was not measured; it refused (`UX-4009`).
+
 With no gate loaded, a make with a `MAKEFLAGS=` word on its command line runs as plain `make` does, outside the pool, and the report names it (`UX-2042`, `UX-1848`). The report no longer names as a pool
 escape a make that restarted itself, ran on borrowed tokens or lost its pool and ran one job (`UX-2044`, `UX-3920`, `UX-3921`). A report of 2 million processes holds 340 MB in its
 main process, 1,844 before, and one of 237,059 is ready 14 to 21 s sooner (`UX-3782`, `UX-3293`, `UX-3781`).

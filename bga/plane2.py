@@ -279,6 +279,20 @@ def shortfall(report: dict) -> list:
     return lines
 
 
+def seen(report: dict) -> dict:
+    """`stream_coverage`; for a capture that saw no process, what `plane2_coverage` opens with where that capture has a
+    shortfall to tell (UX-3961): none seen, or no count where what it lost may have held some. Else empty."""
+    if report.get("stream_coverage") or not shortfall(report):
+        return dict(report.get("stream_coverage") or {})
+    lost = report.get("lost_records") or report.get("unreadable")
+    return {"process_count": report.get("process_count")} if lost else {"processes": 0}
+
+
+def measured(coverage: Optional[dict]) -> bool:
+    """Whether a `plane2_coverage` block is of a run Plane 2 saw a process of."""
+    return bool(coverage) and 0 not in (coverage.get("processes"), coverage.get("process_count"))
+
+
 def coverage_additions(report: Optional[dict]) -> dict:
     """The capture's own identity, for `plane2_coverage` to carry.
 

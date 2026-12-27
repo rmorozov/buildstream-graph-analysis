@@ -59,6 +59,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -68,6 +69,13 @@
 #ifndef SYS_close_range
 #define SYS_close_range 436
 #endif
+#ifndef SYS_pwritev2
+#define SYS_pwritev2 -1
+#endif
+#ifndef WRITE_NOWAIT
+#define WRITE_NOWAIT 0x8 /* RWF_NOWAIT: pipes take it from Linux 6.5 */
+#endif
+#define SAY_NS 1000000000LL
 #define FD_FLOOR 900
 #define AUTH_MAX 4096
 #define MARK "BGA_JSGATE_VAULT"
@@ -220,14 +228,67 @@ static int stderr_is_ours(void)
     return 0;
 }
 
+static long long g_said; /* ns this process has waited for room in stderr */
+
+static void say_nap(void)
+{
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    poll(NULL, 0, TICK_MS);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    g_said += (b.tv_sec - a.tv_sec) * 1000000000LL + (b.tv_nsec - a.tv_nsec) + 1;
+}
+
+/* Where no write on fd 2 can refuse to wait: from a child that sends make no signal, killed when the second is spent (token.c's
+ * write_child). */
+static ssize_t say_child(const char *line, size_t n)
+{
+    sigset_t all, mask;
+    pid_t me = getpid();
+    int status = 0;
+    sigfillset(&all);
+    sigprocmask(SIG_SETMASK, &all, &mask); /* the child runs none of make's handlers */
+    long child = syscall(SYS_clone, 0UL, 0UL, 0UL, 0UL, 0UL);
+    if (child == 0) {
+        ssize_t k = 0;
+        syscall(SYS_prctl, 1L /* PR_SET_PDEATHSIG */, (long)SIGKILL, 0L, 0L, 0L);
+        for (; n && getppid() == me && (k = syscall(SYS_write, 2, line, n)) > 0; n -= (size_t)k)
+            line += k;
+        syscall(SYS_exit_group, n ? 1L : 0L);
+    }
+    sigprocmask(SIG_SETMASK, &mask, NULL);
+    while (child > 0 && waitpid((pid_t)child, &status, __WALL | WNOHANG) == 0) {
+        if (g_said >= SAY_NS)
+            kill((pid_t)child, SIGKILL);
+        say_nap();
+    }
+    errno = EIO; /* killed or refused: the rest of the line is dropped, and its signal was the child's */
+    return child > 0 && status == 0 ? (ssize_t)n : -1;
+}
+
+/* A write on fd 2 that returns EAGAIN where it would wait; O_NONBLOCK there would be every other writer's too. */
+static ssize_t say_now(mode_t kind, const char *line, size_t n)
+{
+    struct iovec part = {(void *)line, n};
+    if (S_ISREG(kind))
+        return r_write(2, line, n);
+    if (S_ISSOCK(kind))
+        return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+    ssize_t k = syscall(SYS_pwritev2, 2L, &part, 1L, -1L, -1L, (long)WRITE_NOWAIT);
+    if (k >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
+        return k;
+    return say_child(line, n); /* a terminal, or a pipe before Linux 6.5 */
+}
+
 /* Every byte the gate writes for a human: never into a pool (UX-1859), nor at the price of make's life: the signal of a
- * refused write is held back and taken (UX-2758). */
+ * refused write is held back and taken (UX-2758), and a stderr with no room costs SAY_NS a process, then the line (UX-3960). */
 static void say(const char *line, size_t n)
 {
     static const int own[] = {SIGPIPE, SIGXFSZ};
     struct timespec now = {0, 0};
     sigset_t both, old, was, one;
-    if (stderr_is_ours())
+    struct stat to;
+    if (stderr_is_ours() || fstat(2, &to) != 0)
         return;
     sigemptyset(&both);
     sigaddset(&both, SIGPIPE);
@@ -235,7 +296,9 @@ static void say(const char *line, size_t n)
     sigprocmask(SIG_BLOCK, &both, &old);
     sigemptyset(&was);
     sigpending(&was);
-    ssize_t k = r_write(2, line, n);
+    ssize_t k;
+    while (((k = say_now(to.st_mode, line, n)) > 0 && (n -= (size_t)k)) || (k < 0 && errno == EAGAIN && g_said < SAY_NS))
+        k > 0 ? (void)(line += k) : say_nap();
     int e = k < 0 ? errno : 0;
     for (int i = 0; i < 2; i++)
         if (e == (i ? EFBIG : EPIPE) && !sigismember(&was, own[i])) {

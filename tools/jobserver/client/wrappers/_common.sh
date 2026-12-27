@@ -17,10 +17,47 @@ bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
 
 # A line on stderr. Refused, past RLIMIT_FSIZE or in a pipe nobody reads, it costs the line, never the tool (UX-2758).
+# UX-3960: a stderr with no room costs a second, then that line and the later ones. A subshell's child writes and the subshell
+# kills it when the time is spent (a sandbox may have no `sleep`), so the tool inherits no child; no fork for a plain file. A
+# signal that comes meanwhile is this shell's again at the end: bash would drop it, and a child of a dead shell would stay.
+bga_mute=
 bga_say() {
-    trap '' XFSZ PIPE
-    printf 'bga: %s: %s\n' "$bga_tool" "$1" >&2 || :
-    trap - XFSZ PIPE
+    [ -z "$bga_mute" ] || return 0
+    if [ -f /proc/self/fd/2 ]; then
+        trap '' XFSZ PIPE
+        printf 'bga: %s: %s\n' "$bga_tool" "$1" >&2 || :
+        trap - XFSZ PIPE
+        return 0
+    fi
+    bga_sig=
+    trap ': "${bga_sig:=HUP}"' HUP
+    trap ': "${bga_sig:=INT}"' INT
+    trap ': "${bga_sig:=TERM}"' TERM
+    (
+        trap '' HUP INT QUIT TERM XFSZ PIPE
+        printf 'bga: %s: %s\n' "$bga_tool" "$1" >&9 &
+        bga_within_a_second $! 9>&-
+    ) 9>&2 2>/dev/null >/dev/null </dev/null || bga_mute=1
+    trap - HUP INT TERM
+    [ -z "$bga_sig" ] || kill -s "$bga_sig" $$
+}
+
+# 0 once child $1 has ended; 1 when it was killed after a second of /proc/uptime, or a count where there is no /proc.
+bga_within_a_second() {
+    bga_from= bga_n=0
+    while jobs && kill -0 "$1"; do  # `jobs` collects a child that has ended, so its pid is no one else's before
+        bga_n=$((bga_n + 1))
+        if read -r bga_up bga_rest </proc/uptime; then
+            bga_up=1${bga_up%.*}${bga_up#*.}
+            [ -n "$bga_from" ] || bga_from=$bga_up
+        else
+            bga_n=$((bga_n + 19)) bga_up=0 bga_from=0
+        fi
+        [ $((bga_up - bga_from)) -lt 100 ] && [ "$bga_n" -lt 2000000 ] && continue  # a faked /proc/uptime may stand still
+        kill -9 "$1"
+        wait "$1" || :
+        return 1
+    done
 }
 
 # UX-846 (post-merge incident): `$0`'s directory is the *invoked* path's

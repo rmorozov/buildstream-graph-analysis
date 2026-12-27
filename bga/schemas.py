@@ -6996,7 +6996,7 @@ _ANALYZE_HINTS["jobserver"] = {
             DIRECTION: "lower_is_better",
             "title": "Slot time no element accounts for",
             "description": "Slot time that left the pool and that no element's row counts: cargo and rustc keep no "
-            "count, a tool that was killed wrote none, and some sandboxes have no element's name. Read from the "
+            "count, a tool that was killed or had no room to write it wrote none, and some sandboxes have no element's name. Read from the "
             "tokens left at each controller tick, so a few tenths of a second are the ticks' own error; null when "
             "the capture did not count them.",
         },
@@ -7061,7 +7061,7 @@ _ANALYZE_HINTS["jobserver"] = {
                         "the pool, or its peak width exceeded `max-jobs`; offered, not drawn when joined and neither; "
                         "pinned, held and unknown kind repeat `joined` and never read drew; outside the pool when "
                         "pinned or unknown kind at a peak more than one over `max-jobs`; null when joined and nothing "
-                        "tells: a tool that was killed before it wrote what it held, or no peak or no `max-jobs`.",
+                        "tells: a tool that never wrote what it held, or no peak or no `max-jobs`.",
                     },
                     "slots_peak": {
                         QUANTITY: "count",
@@ -7088,8 +7088,8 @@ _ANALYZE_HINTS["jobserver"] = {
                         QUANTITY: "count",
                         DIRECTION: "lower_is_better",
                         "title": "Tools not counted",
-                        "description": "Makes, ninjas and wrapped tools that used the pool and were killed before "
-                        "they wrote what they held: their time is in none of these figures.",
+                        "description": "Makes, ninjas and wrapped tools that used the pool and never wrote what they "
+                        "held (killed, or no room on the disk): their time is in none of these figures.",
                     },
                     "lone_makes": {
                         QUANTITY: "count",

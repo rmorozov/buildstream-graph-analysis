@@ -240,7 +240,7 @@ def test_the_report_says_what_no_element_accounts_for_and_who_lost_the_pool():
     assert block["slot_time_unnamed_us"] == 13_000_000
     assert "no element's name (cargo, rustc, a killed one): 13.00 slot-s" in text
     assert "Lost the pool and ran one job at a time: w.bst (2 makes)" in text
-    assert "Killed before they wrote what they held, so not counted: h.bst (1 tool)" in text
+    assert "Not counted, as they wrote no end (killed, or no room to write it): h.bst (1 tool)" in text
 
 
 def test_clients_that_held_none_leave_the_peak_to_answer():

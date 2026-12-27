@@ -93,6 +93,9 @@ The second pass, on the repairs (`57ce99ae0`): 0 High, 2 Medium, both fixed. A m
 nothing names still refused the advice to nobody (`UX-3941`). It held: ninja's implicit slot, console pool and a regenerated `build.ninja`; TERM, INT, HUP, QUIT and two of them in a row, one end each
 and every token home; 3,000 random spans; a million clients in 52 MB.
 
+The third pass, on the head joined with round 335's gate and wrappers (`2fc65af6a`): 0 High, 0 Medium, 1 Low, fixed: a tool whose last row did not fit on a full disk was reported as killed. It held: 1,104 make
+cells and 432 of ninja and signals, slot time within 0.25 token-seconds of the pool; a ledger that refuses rows, a full stderr and a refused pool never failed a build.
+
 ## Outcome (round 334, 2026-12-27)
 
 **The gap.** On two makes sharing a pool of 4, `plane2.json` said nothing of either: `jobserver_holds` and `jobserver_waits` empty, both elements "offered, not drawn".

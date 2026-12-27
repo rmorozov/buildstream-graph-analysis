@@ -1468,7 +1468,7 @@ def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:
         lines.append(f"  Held by tools with no count or no element's name (cargo, rustc, a killed one): {slot_s(lost)}")
     for key, what, said in (
         ("lone_makes", "make", "Lost the pool and ran one job at a time"),
-        ("clients_unread", "tool", "Killed before they wrote what they held, so not counted"),
+        ("clients_unread", "tool", "Not counted, as they wrote no end (killed, or no room to write it)"),
     ):
         some = [f"{uid} ({plural(row[key], what)})" for uid, row in sorted(per_element.items()) if row.get(key)]
         if some:

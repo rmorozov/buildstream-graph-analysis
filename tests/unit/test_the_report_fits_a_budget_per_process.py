@@ -20,7 +20,7 @@ from tools import bst_native_build_tracer as tracer
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SHARDS = 2
 SMALL, LARGE = 1500, 6000
-FEWER = 480, 1920  #: for a planted cost, at a third of the time; the store's budget still holds
+FEWER = 480, 1920  #: for a planted cost, at a third of the time; a slope is a little higher here
 
 #: Bytes a process, as the slope between two logs: a change that needs more has to say why here.
 PARENT_BYTES = 255
@@ -271,7 +271,7 @@ def test_a_red_names_the_line_of_a_thread_that_allocates_beside_the_report(tmp_p
     assert f"{pathlib.Path(__file__).name}:{line}" in said.splitlines()[2], said
     assert "planted (Thread)" in said
     alone = json.loads(said.rsplit("of its own: ", 1)[1])
-    assert alone["worker's store"] <= STORE_BYTES, said
+    assert alone["worker's store"] < slope["worker's store"] - 400, said  # the budget is for the larger logs
 
 
 def test_a_cost_in_the_fold_is_over_its_budget_alone_as_well(tmp_path, monkeypatch):

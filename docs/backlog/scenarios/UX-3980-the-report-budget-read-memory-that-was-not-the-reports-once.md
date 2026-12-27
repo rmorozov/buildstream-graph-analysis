@@ -64,7 +64,7 @@ in an interpreter of its own: {"worker": 1368.5, "worker's store": 272.8, "paren
 ```
 
 The last line decides whose bytes they are: over the budget there too, they are the report's. It is said and does not turn the red green, so a cost that shows
-only beside other tests is still seen. The planted run reads two smaller logs (480 and 1,920 processes), where a slope is a little higher; the store's budget holds there as well.
+only beside other tests is still seen. The planted run reads two smaller logs (480 and 1,920 processes), where a slope is a little higher: the store reads 273 on Python 3.13 and 276 on 3.11.
 
 The figures the budgets hold are the ones from before, so the instrument adds nothing to them:
 

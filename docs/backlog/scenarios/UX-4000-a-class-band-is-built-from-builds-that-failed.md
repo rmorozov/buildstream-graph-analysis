@@ -1,6 +1,6 @@
 # UX-4000: a class's noise band is built from builds that failed, and one cold build refuses it
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 337, reading the store at the owner's daily load ([`UX-3743`](UX-3743-the-store-is-not-read-at-hundreds-of-builds-a-day.md)) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 337, reading the store at the owner's daily load ([`UX-3743`](UX-3743-the-store-is-not-read-at-hundreds-of-builds-a-day.md)) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_past_build_counts_by_one_rule.py`
 
@@ -80,3 +80,12 @@ snapshot takes the newest finished     1 failed     the page gives no reason    
 
 **Deviation:** a suspended run does not count either: its clock holds the sleep. The page has no window yet (`UX-4005`). `bga snapshot`'s own baseline asks the same rule first and falls
 back to the newest finished build, whose refusal explains itself. The page's reason, where a pair is refused, is now the mismatch itself and no longer the last line on stderr.
+
+**The verifier** found four things in it. A build kept outside the store in a folder that is no stamp was its own `@class` baseline from `--bundles`, and later builds voted on it: its clock
+now says when it began. The bundle test did not see which bundle was opened. One odd `build_class` in a neighbour stopped a listing. `prune` can delete what the next build of a class would be judged
+by (`UX-4021`, filed).
+
+```text
+time only by a stamped name   2 failed     another bundle is opened      1 failed
+no time rule outside a store  4 failed     an odd class is read as is    1 failed
+```

@@ -138,7 +138,7 @@ additions). `bga analyze` prints it. It is not part of the build class and chang
 **What a build is judged by changes.** `bga compare --band-from-class`, the page and the store's trend take an earlier build only if it finished, built something, and is of the same
 build class, kind (full or incremental) and host, and they say how many they passed over and why (`UX-4000`, `UX-4004`). A slowdown that failed builds hid from
 `--fail-on-regression` now exits `4`, and one cold build no longer stops the gate. `bga compare @class` takes the baseline by the same rule, and the pilot kit uses it: a review after a
-failed build was not judged and passed, and is judged now (`UX-4020`). What the kit still cannot judge it always says in the comment, and the job passes. The kit's script and `PILOT_BGA_COMMIT` move
+failed build was not judged and passed, and is judged now (`UX-4020`). Where earlier builds are kept and none can judge this one, the comment says so, and the job passes. The kit's script and `PILOT_BGA_COMMIT` move
 together. `baseline_band_passed_over` in `compare/v2` is an addition.
 
 ```text state

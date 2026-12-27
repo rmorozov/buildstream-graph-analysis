@@ -298,6 +298,8 @@ bga/plane2.py          what a Plane 2 report is, and which shape one is
 bga/hostinfo.py        the host manifest; the cross-host refusal
 bga/buildclass.py      the declared build type and variant; the
                        mixed-class refusal (UX-898, UX-903)
+bga/counted.py         which past builds another may be judged by: the
+                       band, baseline, page and trend ask it (UX-4000)
 bga/units.py           the payload's units, and the two input
                        boundaries that convert into them (UX-341)
 bga/plural.py          a count and its noun, chosen by the count (UX-1038)

@@ -421,7 +421,7 @@ def runs_of_class(
     skip = {os.path.realpath(path) for path in exclude if path}
     snapshots = list_runs(project)
     own = os.path.dirname(os.path.abspath(candidate))
-    before = os.path.basename(own) if own in snapshots else stamp_of(candidate)
+    before = os.path.basename(own) if own in snapshots else begun(candidate)
     selected: list[str] = []
     passed: dict[str, list[str]] = {}
     for snapshot in reversed(snapshots):
@@ -444,6 +444,17 @@ def stamp_of(run_dir: str) -> Optional[str]:
     """The stamp of the snapshot that `run_dir` is the `run/` of, or `None` where it has none."""
     name = os.path.basename(os.path.dirname(os.path.abspath(run_dir)))
     return name if _BARE_STAMP.match(name) else None
+
+
+def begun(run_dir: str) -> Optional[str]:
+    """When this build began, as a stamp: its snapshot's name, else its own clock; `None` where neither says."""
+    if name := stamp_of(run_dir):
+        return name
+    clock = run_context(run_dir).get("wall_clock")
+    start = clock.get("start_us") if isinstance(clock, dict) else None
+    if not isinstance(start, (int, float)) or not 1e15 < start < 1e17:  # a fixture's clock begins at 0
+        return None
+    return datetime.fromtimestamp(start / 1e6, timezone.utc).strftime(_STAMP)
 
 
 def read_resource_profile(snapshot: str) -> dict:

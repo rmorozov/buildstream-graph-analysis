@@ -65,10 +65,21 @@ def test_a_run_that_built_nothing_is_not_what_the_next_one_is_judged_by():
 
 
 def test_the_key_groups_what_same_class_pools():
-    blocks = [None, {}, NIGHT, REVIEW, {"type": "review"}, {"type": "review", "variant": {}}, {"variant": {"a": "1"}}]
-    for one in blocks:
-        for other in blocks:
-            assert (buildclass.key(one) == buildclass.key(other)) == buildclass.same_class(one, other), (one, other)
+    odd = ["review", ["review"], {"type": ["x"], "variant": "y"}, {"variant": {"a": ["1"], "b": None}}]
+    populations = [
+        [None, {}],
+        [NIGHT],
+        [REVIEW],
+        [{"type": "review"}, {"type": "review", "variant": {}}],
+        [{"variant": {"a": "1"}}],
+    ]
+    for index, population in enumerate(populations):
+        for one in population:
+            for other_index, others in enumerate(populations):
+                for other in others:
+                    assert buildclass.same_class(one, other) == (index == other_index), (one, other)
+    rows = [_row(100, build_class=block) for block in odd]
+    assert _kinds(rows) == [None] * 4, "one odd context does not stop the store's listing"
 
 
 @pytest.fixture

@@ -2305,7 +2305,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--compare",
         default=None,
         metavar="BASELINE",
-        help="Draw the band against this run instead of the one before RUN in the same store. Same alias grammar.",
+        help="Draw the band against this run, not the newest earlier one of the store that counts for RUN. Same alias grammar.",
     )
     args = parser.parse_args(argv)
 

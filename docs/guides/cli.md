@@ -554,8 +554,9 @@ any time. Every capture now **says what it weighed and what the store
 holds** (`UX-300`), and `bga` still warns once the store passes 2 GB.
 What `prune` will never delete is `@last`, `@prev`, and — when both of
 those record builds that did not finish — the newest *healthy* run,
-because that is the baseline the next comparison walks back to
-(`UX-167`).
+because a next comparison can walk back to it (`UX-167`). A run of
+another build class or kind that a later build would be judged by is not
+kept for that (`UX-4021`).
 
 ```bash
 bga snapshot prune --max-store 20G --dry-run   # oldest-first, under a budget
@@ -2119,7 +2120,7 @@ Open a run's report in a browser (`tools.bga_view`). See [the page, chapter by c
 - `--perfetto` — skip the report and hand the run's timeline straight to ui.perfetto.dev, tab to tab; nothing is uploaded.
 - `--no-browser` — print the URL instead of opening it, for a remote shell or to `curl` the payloads.
 - `--port N` — listen on port `N` instead of the ephemeral one the kernel picks (the server stays on 127.0.0.1).
-- `--compare BASELINE` — draw the band against `BASELINE` instead of the run before `RUN` in the same store; same alias grammar (`@last`, `@prev`, a stamp prefix, a path). Read in `main` as `run_store.resolve(args.compare)`; [the band](viewer.md#three-views-that-draw-ux-196) says what it changes.
+- `--compare BASELINE` — draw the band against `BASELINE` instead of the newest earlier run of the same store that [counts](ci-comment.md#which-earlier-builds-count) for `RUN`; same alias grammar (`@last`, `@prev`, a stamp prefix, a path). Read in `main` as `run_store.resolve(args.compare)`; [the band](viewer.md#three-views-that-draw-ux-196) says what it changes.
 
 ## `bga capture`
 

@@ -439,6 +439,14 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-27 (after `UX-4020`), covering two changes to this
+document, the second this entry itself. The `compare/v2` row names
+`baseline_band_passed_over`, the earlier runs that a class band went past
+and why — permitted and always written, so the id does not move
+(`UX-4000`). The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**34 emitted ids**.
+
 Updated 2026-12-25 (after `UX-3709`), covering two changes to this
 document, the second this entry itself. The two branches that added
 `bga reuse` and `refusal/v1` met; the table and the list hold both. No

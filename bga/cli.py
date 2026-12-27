@@ -1921,8 +1921,8 @@ def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
             file=sys.stderr,
         )
         return EXIT_CODE_BAND_UNAVAILABLE
-    stamp = run_store.stamp_of(candidate)
-    own = os.path.join(run_store.runs_dir(project), stamp or '', run_store.RUN_SUBDIR)
+    # The candidate may be in the kept directory too, under its snapshot's name.
+    own = os.path.join(run_store.runs_dir(project), os.path.basename(os.path.dirname(candidate)), run_store.RUN_SUBDIR)
     selected, passed = run_store.runs_of_class(
         project,
         candidate,

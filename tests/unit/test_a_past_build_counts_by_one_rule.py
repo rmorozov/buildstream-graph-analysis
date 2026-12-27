@@ -176,7 +176,37 @@ class TestTheBaselineFromTheClass:
 
         assert code == EXIT_REGRESSION, output
         assert "Baseline: 20260905T000000Z; 1 earlier build passed over: 1 failed" in output
+        assert "102.00s -> 140.00s" in output, "the bundle that is opened is the one that is named"
         assert "bga-bundles-" not in output
+
+    @pytest.mark.parametrize("kept", ["store", "bundles"])
+    @pytest.mark.parametrize("name", ["20260907T000000Z", "snap"])
+    def test_neither_itself_nor_a_later_build_judges_it(self, home, tmp_path, name, kept):
+        """Its folder's name may be no stamp: then its own clock says when it began."""
+        for index, seconds in enumerate((*WHOLE, 100, 140, 140, 140, 140, 140)):
+            _build(home, 1 + index, seconds)
+        run = _build(tmp_path / "ci", 7, 140)
+        began = 1788739200 * SECOND  # 2026-09-07
+        context = json.loads((run / "run-context.json").read_text())
+        moved = {key: us + began for key, us in context["wall_clock"].items()}
+        trace = json.loads((run / "trace.json").read_text())
+        for span in trace["spans"]:
+            span["ts_us"] += began
+        (run / "trace.json").write_text(json.dumps(trace))
+        (run / "run-context.json").write_text(json.dumps({**context, "wall_clock": moved}))
+        candidate = run.parent.rename((home.parent.parent if kept == "store" else tmp_path / "ci") / name) / "run"
+        store = []
+        if kept == "bundles":
+            store = ["--bundles", str(tmp_path / "kept")]
+            (tmp_path / "kept").mkdir()
+            for snapshot in (*home.iterdir(), candidate.parent):
+                if snapshot.name != name or snapshot == candidate.parent:
+                    bundle.export(str(snapshot), str(tmp_path / "kept" / bundle.default_output(snapshot.name)))
+
+        code, output = _compare("@class", candidate, *store, "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_REGRESSION, output
+        assert "Baseline: 20260906T000000Z" in output, output
 
     def test_bundles_with_neither_reader_is_a_usage_error(self, home, tmp_path):
         code, output = _compare(_build(home, 1, 100), _build(home, 2, 100), "--bundles", str(tmp_path))

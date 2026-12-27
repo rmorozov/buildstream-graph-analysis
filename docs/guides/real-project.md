@@ -144,7 +144,7 @@ bga snapshot prune --keep 5 --dry-run  # say what would go, delete nothing
 
 deletes them. `@last` and `@prev` are never deleted, and neither is the
 newest *healthy* run when both of those record builds that did not
-finish — that one is the baseline the next comparison walks back to.
+finish — that one is what the next comparison can walk back to.
 Snapshots with no run directory at all go first under any criterion,
 and are counted separately in what `prune` reports.
 

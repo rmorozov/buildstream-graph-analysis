@@ -1,6 +1,6 @@
 # UX-4020: the pilot kit does not judge the review that follows a failed build
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the backlog reading of 2026-12-27, running the pilot kit's `report` on the builds of [`UX-4000`](UX-4000-a-class-band-is-built-from-builds-that-failed.md) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the backlog reading of 2026-12-27, running the pilot kit's `report` on the builds of [`UX-4000`](UX-4000-a-class-band-is-built-from-builds-that-failed.md) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_past_build_counts_by_one_rule.py`, `tests/unit/test_a_pilot_kit_runs_report_only.py`
 
@@ -62,5 +62,5 @@ slower, and the class began cold       0   no comment, exit 6                   
 a command names the deleted copy        1 failed
 ```
 
-**Deviation:** the job still passes where nothing could be judged, and the comment now says so in every case. An older bga does not know `@class`, so the guide says that the kit's script and
+**Deviation:** the job still passes where nothing could be judged, and the comment now says so in every case but the first kept build of a class, which has none. An older bga does not know `@class`, so the guide says that the kit's script and
 `PILOT_BGA_COMMIT` move together.

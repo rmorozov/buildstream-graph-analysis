@@ -4,7 +4,7 @@ Run on 2026-12-27 on `claude/project-thread-j7g27r`, base main `0d14e8ad7`. Rusl
 
 ```text
 closed        UX-4008
-filed         none; UX-4040 to UX-4059 unused
+filed         UX-4040 (Medium), from one red of CI on this PR; UX-4041 to UX-4059 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

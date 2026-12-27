@@ -441,6 +441,14 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-27 (after `UX-4040`), covering two changes to this
+document, the second this entry itself. The branches that added
+`bga release-trend` and `baseline_band_passed_over` met; the tables hold
+both. `UX-4040` is a filing and changes no component. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**35 emitted ids**.
+
 Updated 2026-12-27 (after `UX-4008`), covering two changes to this
 document, the second this entry itself. The command table and the contract
 table each gain a row for `bga release-trend` (`release-trend/v1`:

@@ -27,8 +27,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
   bound: all repaired. Figures in one Outcome were one test short.
 - **Second attack, on the finished code**: no High, no token lost or made. One Medium, a filesystem with no FIFOs still ended the capture, repaired; three Lows below.
 - **Codex and CI**: a line for another user's terminal could still wait for ever. The first repair, a timer, lost the caller's own alarm: a third attack found it, and a child
-  writes there now; the attack's scripts are clean on it. CI named a guide row, an inventory and a text pin that no local run had chosen, and
-  architecture review 72, which was due: no row filed, five statements fixed.
+  writes there now; the attack's scripts are clean on it. CI named a guide row, an inventory and a text pin that no local run had chosen.
+  `tools-native_trace.md` had the pool escapes read after the shards (`UX-3781`); it was read for review 72, which round 336 carries.
 - **Older tests**: ten of some 12,600 pinned the old answers or the old signature; all ten now state the new ones.
 
 ## Breaker Lows

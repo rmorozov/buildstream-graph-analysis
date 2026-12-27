@@ -309,7 +309,9 @@ is a separate artefact with a separate producer, and it names two files
 differently: `native-report.json` is what a snapshot calls
 `plane2.json`, and `native-trace.log` is `plane2.log.gz`. A reader who
 finds this table and goes looking for `native-report.json` inside a
-`.bga/runs/<stamp>/` directory will not find it. The capture directory
+`.bga/runs/<stamp>/` directory will not find it. `bga analyze` and `bga view`
+of `run/` use `native-report.json` where it lies when it is that run's, and say
+why when it is not (`UX-1680`). The capture directory
 `bga snapshot` writes is specification 32.6
 (`capture-layout/v1`), declared as `run_store.CAPTURE_LAYOUT`.
 

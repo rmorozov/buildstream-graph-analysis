@@ -127,6 +127,7 @@ def load_run_context(path: Path) -> RunContext:
         run_identity=data.get('run_identity'),
         host_manifest=data.get('host_manifest'),
         build_class=data.get('build_class'),
+        release=data.get('release'),
         queue_wait_us=queue_wait_us(data),
         producer=data.get('producer'),
         build_outcome=data.get('build_outcome'),

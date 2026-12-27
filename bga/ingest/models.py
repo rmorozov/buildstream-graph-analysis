@@ -167,6 +167,8 @@ class RunContext:
     # neither, which is every capture taken before this field existed,
     # and those compare exactly as they did.
     build_class: Optional[dict] = None
+    # `UX-4007`: the release the pipeline declared, `None` where it declared none.
+    release: Optional[str] = None
     # `run-context/v9`'s `queue_seam.queue_wait_us`; `None` where the wait was not measured.
     queue_wait_us: Optional[int] = None
     # UX-249: which build of `bga` wrote this run directory, and the

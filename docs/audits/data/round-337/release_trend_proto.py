@@ -1,4 +1,4 @@
-"""UX-3746's sample: a store of three releases and one just begun, and the answer the Decision describes.
+"""UX-3746's sample: a store of three releases and one critical fix, and the answer the Decision describes.
 
 release_trend_proto.py TEMPLATE_SNAPSHOT OUT        (run from the repository)
 """
@@ -6,6 +6,7 @@ release_trend_proto.py TEMPLATE_SNAPSHOT OUT        (run from the repository)
 import json
 import os
 import random
+import re
 import shutil
 import statistics
 import sys
@@ -27,7 +28,7 @@ def plant(template, out):
     open(os.path.join(out, "project.conf"), "w").write("name: x\n")
     base = {n: json.load(open(os.path.join(template, "run", n))) for n in ("trace.json", "run-context.json")}
     when = datetime(2026, 9, 1, tzinfo=timezone.utc)
-    for release, nights in (("26.0", 14), ("27.0", 14), ("28.0", 14), ("29.0", 2)):
+    for release, nights in (("27.0.0", 14), ("27.1.0", 14), ("28.0.0", 14), ("27.1.1", 2)):
         for i in range(nights * 3):  # two reviews to each night
             night = i % 3 == 0
             trace, ctx = json.loads(json.dumps(base["trace.json"])), json.loads(json.dumps(base["run-context.json"]))
@@ -38,17 +39,17 @@ def plant(template, out):
                 uid = span["task_key"].split("|")[0]
                 if "|BUILD|" not in span["task_key"]:
                     continue
-                if release >= "28.0" and uid == "components/which.bst":
+                if release >= "28.0.0" and uid == "components/which.bst":
                     continue
                 if not night and rng.random() < 0.7:
                     continue  # a review builds what its change re-keyed
                 factor = rng.gauss(1, 0.01)
-                if release >= "27.0" and uid == "components/doxygen.bst":
+                if release >= "27.1.0" and uid == "components/doxygen.bst":
                     factor *= 1.40
-                if release >= "28.0" and uid == "components/icu.bst":
+                if release >= "28.0.0" and uid == "components/icu.bst":
                     factor *= 0.70
                 spans.append(dict(span, dur_us=int(span["dur_us"] * factor)))
-            if release >= "28.0" and night:
+            if release >= "28.0.0" and night:
                 spans.append(
                     dict(
                         spans[0],
@@ -58,9 +59,9 @@ def plant(template, out):
                 )
             wall = sum(s["dur_us"] for s in spans) * 0.65
             ctx["wall_clock"].update(start_us=at0, end_us=int(at0 + wall))
-            ctx["release"] = release
+            ctx["release"] = release if night else release.rsplit(".", 1)[0] + ".999"
             ctx["build_class"] = {"type": "night" if night else "review", "variant": {}}
-            if release == "27.0" and i in (3, 9):
+            if release == "27.1.0" and i in (3, 9):
                 ctx["build_outcome"].update(failed_elements=["x.bst"], failed_count=1)
             d = os.path.join(runs, at.strftime("%Y%m%dT%H%M%SZ"), "run")
             os.makedirs(d)
@@ -86,16 +87,18 @@ def read(project, kind):
         if not release:
             left["no release declared"] += 1
             continue
-        if release not in order:
-            order.append(release)
         if (ctx.get("build_class") or {}).get("type") != kind:
             left["another build class"] += 1
             continue
+        if release not in order:
+            order.append(release)
         if ctx["build_outcome"]["failed_elements"] or ctx["build_outcome"]["interrupted"]:
             left["not finished"] += 1
             continue
         w = ctx["wall_clock"]
         groups[store_aggregate.host_class(ctx["host_manifest"]), release].append((run, w["end_us"] - w["start_us"]))
+    if all(re.fullmatch(r"\d+(\.\d+)*", name) for name in order):
+        order.sort(key=lambda name: [int(part) for part in name.split(".")])
     for host in sorted({h for h, _ in groups}):
         print(
             f"Release cost: class {kind}, on {host}\n  the last {WINDOW} finished builds of each release; time is the median\n"

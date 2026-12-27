@@ -568,6 +568,7 @@ POLICIES = {
         "jobserver.project_max_jobs": "C",
         "jobserver.bst_patch": "B:bst_patch",
         "jobserver.bst_patch_version": "B:bst_version",
+        "release": "A",
         "build_class.type": "A",
         "build_class.variant.{A}": "A",
         "artifact_weights.cachedir": "A",

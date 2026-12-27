@@ -266,6 +266,17 @@ A report from a capture that declared a class names it in the header,
 so a reader who opens one knows whether the durations in front of them
 are a sanitizer's.
 
+**Which release it was** (`UX-4007`). Declare it beside the class, from the
+build number without its last part, so `27.1.0.200` is marked `27.1.0`:
+
+```bash
+export BGA_RELEASE="${BUILD_NUMBER%.*}"
+```
+
+The capture and its bundle keep the name and `bga analyze` prints it. It
+changes no comparison. Set it now: a capture taken without it can never be
+counted to a release. A developer's own build needs none.
+
 ## Wiring it into GitHub Actions
 
 The comment carries a marker, `<!-- bga-ci-comment -->`, as its first

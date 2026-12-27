@@ -111,6 +111,9 @@ def module_run(monkeypatch, tmp_path):
     monkeypatch.setattr(dev_mutation, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(dev_mutation, "guards_for", lambda module: ["tests/unit/test_a.py"])
     dev_mutation.PYPROJECT.write_text("[project]\n")
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "a.py").write_text("def f():\n    return 1\n")
+    monkeypatch.setattr(dev_mutation, "REPO", tmp_path)
 
     def go(said, results, red=(), late=()):
         def mutate(argv, *_):

@@ -298,6 +298,8 @@ bga/plane2.py          what a Plane 2 report is, and which shape one is
 bga/hostinfo.py        the host manifest; the cross-host refusal
 bga/buildclass.py      the declared build type and variant; the
                        mixed-class refusal (UX-898, UX-903)
+bga/counted.py         which past builds another may be judged by: the
+                       band, baseline, page and trend ask it (UX-4000)
 bga/units.py           the payload's units, and the two input
                        boundaries that convert into them (UX-341)
 bga/plural.py          a count and its noun, chosen by the count (UX-1038)
@@ -550,9 +552,11 @@ tools/dev_tier_drift.py      which files outgrew their tier, from the
 tools/dev_bst_examples_spread.py  bst-examples' wall clock as a spread from the
                              jobs API, and its exact figures as notices (UX-941)
 tools/dev_mutation.py        mutmut over the modules a diff touched, weekly -
-                             survivors into a ledger under docs/audits/ (UX-703)
+                             survivors into a ledger under docs/audits/ (UX-703);
+                             a mutant past its share of memory is ended (UX-4100)
 tools/dev_mutation_baseline.py  the pytest plugin that leaves out the guards red
                              in its unmutated copy (UX-3380)
+tools/dev_mutation_run.py    `mutmut` over a part of a large module's lines (UX-3381)
 tools/dev_perf_ratchet.py    whether `bga analyze` and `bga view --export`
                              got slower or heavier on the largest fixture,
                              from CI's own two consecutive readings against
@@ -573,7 +577,8 @@ tools/dev_records.py         fetch/publish against refs/heads/records - CI's
 tools/dev_red_ledger.py      which test files went red on a merged pull request,
                              appended to the red ledger dev_guard_prices reads
 tools/dev_junit_tail.py      which tests failed, from a red job's junit, when
-                             the log tail lands on the wrong slice (UX-554)
+                             the log tail lands on the wrong slice (UX-554), and
+                             the rows that name each red file (UX-3750)
 tools/dev_commit_bodies.py   which of a branch's commits spend more than
                              eight body lines, footer excluded; a GitHub
                              App's skipped and counted (UX-696, UX-811)
@@ -600,7 +605,7 @@ tools/dev_baseline.py       every current ruff and pyright finding
                              by identity in tests/quality_baseline.json;
                              a new one is red, the list only shrinks (UX-694/697)
 tools/dev_env_check.py       the pre-gate env check: `import bga` resolves
-                             under the main checkout, and PATH's node is the
+                             under the main checkout, a worktree's too, and PATH's node is the
                              pinned major (UX-887/889)
 tools/dev_trace_coverage.py  which captured field reaches the emitted
                              trace, and which Perfetto carriers it uses (UX-466)
@@ -684,7 +689,7 @@ A citation is closed or marked (open).
                                              trigger (UX-90);
                                              docs/design/capture-workflow.md
 .github/workflows/dependabot-lock.yml       dependabot pip PR - commits
-                                             the bump's lock, UX-1383 (open)
+                                             the bump's lock (UX-1383)
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width

@@ -156,7 +156,7 @@ cmd_report() {
     fi
     candidate="$(cat "$WORK_DIR/candidate")"
     kept="$(class_dir)"
-    local stamp baseline_bundle=""
+    local stamp
     stamp="$(basename "$candidate")"
     local -a all=()
     mapfile -t all < <(find "$kept" -maxdepth 1 -name '*.bga-bundle.tar.gz' ! -name "$stamp.bga-bundle.tar.gz" | sort)
@@ -164,17 +164,10 @@ cmd_report() {
         say "first kept build of class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}; no baseline yet, no comment"
         return 0
     fi
-    baseline_bundle="${all[${#all[@]} - 1]}"
-    # Unpacked under its own stamp, so the band excludes it as it excludes the candidate.
-    local baseline
-    baseline="$WORK_DIR/baseline/$(basename "$baseline_bundle" .bga-bundle.tar.gz)"
-    rm -rf "$WORK_DIR/baseline"
-    mkdir -p "$baseline"
-    tar -xzf "$baseline_bundle" -C "$baseline" --strip-components=1 capture/ \
-        || { say "cannot unpack $baseline_bundle; no comment"; return 0; }
 
-    local comment="$WORK_DIR/comment.md"
-    local -a compare=("$baseline/run" "$candidate/run" --format ci-comment -o "$comment"
+    # `@class`: bga takes the baseline and the band by one rule, so a build that failed is neither.
+    local comment="$WORK_DIR/comment.md" errors="$WORK_DIR/compare.err"
+    local -a compare=(@class "$candidate/run" --bundles "$kept" --format ci-comment -o "$comment"
         --fail-on-regression --fail-on-efficiency-regression)
     if [ "$PILOT_CROSS_HOST" = on ]; then compare+=(--allow-cross-host); fi
     if [ "$PILOT_TRACE_OPENS" = on ] && [ -s "$candidate/plane2.json" ]; then
@@ -183,21 +176,25 @@ cmd_report() {
 
     local rc=0 judged=band
     rm -f "$comment"
-    bga compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" --bundles "$kept" || rc=$?
+    bga compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" 2>"$errors" || rc=$?
+    cat "$errors" >&2
     if [ "$rc" -eq 8 ]; then
-        # Exit 8: under three kept runs of this class besides the baseline. The comment says it is the fixed 1% rule.
+        # Exit 8: under three kept runs that count besides the baseline. The comment says it is the fixed 1% rule.
         say "band refused (exit 8): too few kept runs of this class yet; commenting against the fixed 1% rule"
         judged=rule
         rc=0
-        bga compare "${compare[@]}" || rc=$?
+        bga compare "${compare[@]}" 2>"$errors" || rc=$?
+        cat "$errors" >&2
+    fi
+    if [ ! -s "$comment" ]; then
+        judged=none
+        # The reviewer reads that nothing was judged; a job that only passed would say that all is well.
+        printf '<!-- bga-ci-comment -->\n\n### Build efficiency\n\n**NOT JUDGED** (exit %s)\n\n~~~text\n%s\n~~~\n' \
+            "$rc" "$(sed '/^[[:space:]]*$/d; /^Baseline: /d' "$errors" | head -n 20)" >"$comment"
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$stamp" "$PILOT_BUILD_TYPE" "${PILOT_BUILD_VARIANT:-default}" "$judged" "$rc" \
         >>"$PILOT_KEEP_DIR/verdicts.tsv"
-    if [ -s "$comment" ]; then
-        cat "$comment"
-    else
-        say "bga compare exited $rc and wrote no comment"
-    fi
+    cat "$comment"
     say "verdict exit $rc (judged against the $judged); report-only: PILOT_ENFORCE=$PILOT_ENFORCE"
     if [ "$PILOT_ENFORCE" = on ] && { [ "$rc" -eq 4 ] || [ "$rc" -eq 5 ]; }; then
         return "$rc"

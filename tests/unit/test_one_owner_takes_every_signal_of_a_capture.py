@@ -128,7 +128,10 @@ def test_a_ctrl_c_ends_the_snapshots_own_packing(tmp_path):
 
 def test_a_ctrl_c_between_the_capture_and_its_gzip_keeps_the_archive(tmp_path):
     """The snapshot's own span from the capture's return to the gzip is held."""
-    patch = 'hit(bga_snapshot, "_remove_capture_pid", 2)'
+    patch = """
+real = bga_snapshot.progress.set_on_raw_log_ready
+bga_snapshot.progress.set_on_raw_log_ready = lambda fn: (real(fn), fn is None and os.kill(os.getpid(), 2))
+"""
     with Cell(tmp_path, drive="snapshot", patch=patch, CELL_SECONDS="0.1") as cell:
         cell.start()
         assert cell.wait() == 128 + INT

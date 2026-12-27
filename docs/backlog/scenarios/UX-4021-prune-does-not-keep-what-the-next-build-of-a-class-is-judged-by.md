@@ -13,6 +13,9 @@ kind, and that may be none of them. A store of an incremental build and then two
 the next incremental build's baseline   before: 20260901T000000Z     after: none; the newest cold one, and compare refuses the pair
 ```
 
+While a capture is in progress, prune already keeps the newest finished run of each class, host and kind that started before it (`_baselines_in_use`, `UX-4003`). What is left is a store with no
+capture in progress: the store above, pruned between two builds.
+
 ## Decomposition
 
 surfaces: `tools/bga_snapshot.py` (`_protected`, `prune`), `docs/guides/cli.md`, `docs/guides/real-project.md`

@@ -554,9 +554,15 @@ any time. Every capture now **says what it weighed and what the store
 holds** (`UX-300`), and `bga` still warns once the store passes 2 GB.
 What `prune` will never delete is `@last`, `@prev`, and — when both of
 those record builds that did not finish — the newest *healthy* run,
-because a next comparison can walk back to it (`UX-167`). A run of
-another build class or kind that a later build would be judged by is not
-kept for that (`UX-4021`).
+because that is the baseline the next comparison walks back to
+(`UX-167`). A capture in progress and the run it will be compared with stay
+too, until its `bga snapshot` ends (`UX-4003`). That run is the last one of its
+class, kind and host that finished before the capture started or beside it.
+What a capture will turn out to be is not known while it runs, so the last one
+of each is kept. If its run is deleted by other means, the comparison takes the
+next one. With no capture in progress, a run of another build class or kind that
+a later build would be judged by is not kept (`UX-4021`). `--older-than`
+goes by the time in the snapshot's name, not the directory's date (`UX-4002`).
 
 ```bash
 bga snapshot prune --max-store 20G --dry-run   # oldest-first, under a budget

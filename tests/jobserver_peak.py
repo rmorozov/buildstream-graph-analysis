@@ -7,7 +7,10 @@ on first use so a guard never skips for want of one.
 import fcntl
 import os
 import pathlib
+import pty
+import socket
 import subprocess
+import time
 
 from tools import compat_clients
 
@@ -55,6 +58,29 @@ def peak(log):
         if delta > 0:
             widths.append(delta)
     return top, widths, running
+
+
+def full(kind):
+    """`(read end, write end)` of a `kind` that takes not one byte more; fd 2's own flags stay as they were."""
+    if kind == "socket":
+        r, w = (end.detach() for end in socket.socketpair())
+    else:
+        r, w = os.pipe() if kind == "pipe" else pty.openpty()
+    os.set_blocking(r, False)
+    if kind == "empty terminal":
+        return r, w
+    os.set_blocking(w, False)
+    for size in (4096, 1):
+        quiet = 0
+        while quiet < 3:  # a terminal takes more once its flush has moved what it had
+            try:
+                os.write(w, b"x" * size)
+                quiet = 0
+            except BlockingIOError:
+                quiet += 1
+                time.sleep(0.01 if kind == "terminal" else 0)
+    os.set_blocking(w, True)
+    return r, w
 
 
 def left(fd):

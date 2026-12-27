@@ -36,7 +36,7 @@ Loading a tree into a project (`bga bundle --load`), which keeps what it writes.
 
 A damaged bundle refuses the gate only where the answer reads it. Each bundle's manifest is read first, and one that cannot be read refuses the call, since nothing says which build it is.
 Then bundles are opened newest first until the band is full, each checked to its end, also one that is passed over: damage may be what makes it look like another build. To refuse for a bundle nobody asked about would cost the whole tree's reading and stop a review over a build of last month.
-`--list`, `--aggregate` and `--capacity` are about every bundle and still check each.
+`--list`, `--aggregate`, `--capacity` and `bga release-trend` are about every bundle and still check each.
 
 ## Acceptance Test
 

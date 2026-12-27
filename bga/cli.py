@@ -315,7 +315,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     # "813 processes, opens coverage 1.00" is the Plane 2 half of that
     # answer; without it the page would have to read a second document
     # or, worse, imply full coverage by saying nothing.
-    result.plane2_coverage = native_report.get('stream_coverage') or None
+    result.plane2_coverage = plane2_shape.seen(native_report) or None
     # UX-297: and which shape of report that coverage came out of. Both
     # shapes publish the same numbers - the equality is the migration's
     # guard - so this does not qualify the answer; it says why the file
@@ -2801,6 +2801,45 @@ def cmd_cache_trend(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_release_trend(args: argparse.Namespace) -> int:
+    """Execute `bga release-trend [--type T] [--bundles DIR]` (UX-4008): what each release costs to build, and what moved.
+
+    A question: an answer exits 0, too few builds included; a store that cannot be read or has no such type exits 2.
+    """
+    from . import bundle, scratch
+    from .release_trend import read, render
+
+    def answer(project: str) -> int:
+        document = read(project, args.type, args.bundles)
+        held = [row['type'] for row in document['classes']]
+        if not held or (args.type is not None and args.type not in held):
+            where = args.bundles or project
+            named = ", ".join(kind for kind in held if kind) or "none"
+            said = f"{where} holds no build of type {args.type!r}; its types: {named}."
+            print(f"Error: {said if held else f'no capture in {where}.'}", file=sys.stderr)
+            return 2
+        output = json.dumps(document, indent=2) if args.format == 'json' else render(document)
+        return 0 if _written(output + "\n", args.output) else 2
+
+    if args.bundles is None:
+        project = run_store.project_root()
+        if project is None:
+            print(
+                "Error: no BuildStream project (a directory holding project.conf) encloses this one. "
+                "Run it inside the project, or name a tree of bundles with --bundles.",
+                file=sys.stderr,
+            )
+            return 2
+        return answer(project)
+    with scratch.directory("bga-bundles-") as unpacked:
+        try:
+            bundle.Tree(args.bundles, unpacked).read_all()
+        except bundle.BundleError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        return answer(unpacked)
+
+
 def _refuse_without_plane2(args: argparse.Namespace) -> int:
     """UX-1376: what the run lacks first, then what to pass; a JSON caller gets JSON."""
     reason = (
@@ -4101,6 +4140,28 @@ def _add_cache_trend_subcommand(subparsers) -> None:
     cache_trend_parser.set_defaults(func=cmd_cache_trend)
 
 
+def _add_release_trend_subcommand(subparsers) -> None:
+    trend_parser = subparsers.add_parser(
+        'release-trend',
+        help="Which release made our builds dearer, and in what?",
+        description='What each release costs to build, and which elements moved since the release before. A release is '
+        'the name a capture was taken with: BGA_RELEASE=27.1.0. Compared are the last finished builds of each, of '
+        'one build type, on one machine.',
+    )
+    trend_parser.add_argument(
+        '--type',
+        metavar='TYPE',
+        help='The build type to compare, as BGA_BUILD_TYPE declared it. Take one that builds the same thing each '
+        'time, as night. Without it: the types the store holds.',
+    )
+    trend_parser.add_argument(
+        '--bundles', metavar='DIR', help="Read a tree of bundles in place of the project's store."
+    )
+    trend_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
+    trend_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')
+    trend_parser.set_defaults(func=cmd_release_trend)
+
+
 def _add_compare_subcommand(subparsers) -> None:
     compare_parser = subparsers.add_parser(
         'compare',
@@ -4348,6 +4409,7 @@ _SUBCOMMAND_BUILDERS = [
     _add_junction_cost_subcommand,
     _add_cutoff_subcommand,
     _add_cache_trend_subcommand,
+    _add_release_trend_subcommand,
     _add_compare_subcommand,
     _add_bundle_subcommand,
     _add_jobserver_subcommand,
@@ -4475,6 +4537,7 @@ _SCHEMA_BY_COMMAND = {
     "cutoff": schemas.CUTOFF,
     "moves": schemas.MOVES,
     "interface-churn": schemas.INTERFACE_CHURN,
+    "release-trend": schemas.RELEASE_TREND,
     # UX-339: and the capacity sweep, which is `R5`'s command and was
     # the one printed document a consumer could not version-check.
     "sweep": schemas.SWEEP,

@@ -1,0 +1,528 @@
+{
+ "jobserver": 4,
+ "project_max_jobs": 4,
+ "jobserver_slots": {
+  "by_element": {
+   "components/_private/cmake-stage1.bst": {
+    "clients": 2,
+    "slots_peak": 3,
+    "slot_time_us": 3930234649,
+    "wait_us": 1983930774,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/_private/git-minimal.bst": {
+    "clients": 1,
+    "slots_peak": 3,
+    "slot_time_us": 280775466,
+    "wait_us": 580877856,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/bison.bst": {
+    "clients": 2,
+    "slots_peak": 3,
+    "slot_time_us": 32234068,
+    "wait_us": 10016843,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/doxygen.bst": {
+    "clients": 1,
+    "slots_peak": 3,
+    "slot_time_us": 1469438203,
+    "wait_us": 486691145,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/expat.bst": {
+    "clients": 1,
+    "slots_peak": 3,
+    "slot_time_us": 4739181,
+    "wait_us": 509006,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/gdbm.bst": {
+    "clients": 2,
+    "slots_peak": 1,
+    "slot_time_us": 4972993,
+    "wait_us": 12749757,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/gperf.bst": {
+    "clients": 4,
+    "slots_peak": 2,
+    "slot_time_us": 4486352,
+    "wait_us": 1532760,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/icu.bst": {
+    "clients": 35,
+    "slots_peak": 2,
+    "slot_time_us": 519739632,
+    "wait_us": 406411226,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/libffi.bst": {
+    "clients": 1,
+    "slots_peak": 1,
+    "slot_time_us": 2547420,
+    "wait_us": 3311492,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/libxml2.bst": {
+    "clients": 1,
+    "slots_peak": 3,
+    "slot_time_us": 43602309,
+    "wait_us": 13317340,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/openssl.bst": {
+    "clients": 2,
+    "slots_peak": 2,
+    "slot_time_us": 797116536,
+    "wait_us": 689597716,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/python3.bst": {
+    "clients": 15,
+    "slots_peak": 2,
+    "slot_time_us": 763714124,
+    "wait_us": 425268884,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   },
+   "components/which.bst": {
+    "clients": 1,
+    "slots_peak": 0,
+    "slot_time_us": 0,
+    "wait_us": 1146784,
+    "unread": 0,
+    "wait_unread": 0,
+    "lone_makes": 0
+   }
+  },
+  "unnamed": 0,
+  "idle": {
+   "beside_client_us": 701284768,
+   "no_client_us": 1445276529,
+   "unused_us": 2146561298,
+   "held_us": 7855973788,
+   "counted_us": 3871981519,
+   "gap_us": 0,
+   "tick_us": 283029,
+   "held_error_us": 2538086
+  }
+ },
+ "jobserver_pool": {
+  "mode": "dynamic",
+  "ceiling": 4
+ },
+ "jobserver_decisions": [
+  {
+   "element": "components/_private/python3-flit-core.bst",
+   "build_root": "buildstream-build/flit_core",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/ninja.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/which.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/openssl.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/_private/python3-installer.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/_private/python3-packaging.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/_private/python3-pyproject-hooks.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/_private/python3-build.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/_private/python3-setuptools.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/gdbm.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/libffi.bst",
+   "build_root": null,
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/libffi.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/_private/python3-wheel.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/help2man.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/icu.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/_private/meson.bst",
+   "build_root": "buildstream-build",
+   "kind": "pyproject",
+   "decision": "joined",
+   "max_jobs": null
+  },
+  {
+   "element": "components/_private/cmake-stage1.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/expat.bst",
+   "build_root": "buildstream-build/expat",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/_private/git-minimal.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/python3.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/gperf.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/bison.bst",
+   "build_root": null,
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/bison.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/doxygen.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  },
+  {
+   "element": "components/libxml2.bst",
+   "build_root": "buildstream-build",
+   "kind": null,
+   "decision": "joined",
+   "max_jobs": 4
+  }
+ ],
+ "per_element_parallelism": [
+  {
+   "element": "components/_private/cmake-stage1.bst",
+   "peak_work_concurrency": 8,
+   "element_span_s": 2272.580554501
+  },
+  {
+   "element": "components/openssl.bst",
+   "peak_work_concurrency": 6,
+   "element_span_s": 971.0548952910001
+  },
+  {
+   "element": "components/_private/git-minimal.bst",
+   "peak_work_concurrency": 12,
+   "element_span_s": 718.358582241
+  },
+  {
+   "element": "components/doxygen.bst",
+   "peak_work_concurrency": 8,
+   "element_span_s": 542.3700776229994
+  },
+  {
+   "element": "components/python3.bst",
+   "peak_work_concurrency": 9,
+   "element_span_s": 514.3581280140002
+  },
+  {
+   "element": "components/icu.bst",
+   "peak_work_concurrency": 6,
+   "element_span_s": 499.35563099399997
+  },
+  {
+   "element": "components/ninja.bst",
+   "peak_work_concurrency": 12,
+   "element_span_s": 99.40405069399998
+  },
+  {
+   "element": "components/bison.bst",
+   "peak_work_concurrency": 8,
+   "element_span_s": 171.6442613889999
+  },
+  {
+   "element": "components/libxml2.bst",
+   "peak_work_concurrency": 8,
+   "element_span_s": 44.8812438570003
+  },
+  {
+   "element": "components/gdbm.bst",
+   "peak_work_concurrency": 4,
+   "element_span_s": 27.081402002000004
+  },
+  {
+   "element": "components/libffi.bst",
+   "peak_work_concurrency": 4,
+   "element_span_s": 44.54913443800001
+  },
+  {
+   "element": "components/gperf.bst",
+   "peak_work_concurrency": 6,
+   "element_span_s": 27.37263640099991
+  },
+  {
+   "element": "components/expat.bst",
+   "peak_work_concurrency": 8,
+   "element_span_s": 8.550405374000093
+  },
+  {
+   "element": "components/which.bst",
+   "peak_work_concurrency": 2,
+   "element_span_s": 8.051538037
+  },
+  {
+   "element": "components/help2man.bst",
+   "peak_work_concurrency": 2,
+   "element_span_s": 2.7025983500000166
+  },
+  {
+   "element": "components/_private/python3-flit-core.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 0.7736491880000358
+  },
+  {
+   "element": "components/_private/python3-installer.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 0.6622657110000318
+  },
+  {
+   "element": "components/_private/python3-packaging.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 1.0405592590000197
+  },
+  {
+   "element": "components/_private/python3-pyproject-hooks.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 0.699760270000013
+  },
+  {
+   "element": "components/_private/python3-build.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 0.6876976659999627
+  },
+  {
+   "element": "components/_private/python3-setuptools.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 7.339671818999989
+  },
+  {
+   "element": "components/_private/python3-wheel.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 1.376363022000021
+  },
+  {
+   "element": "components/_private/meson.bst",
+   "peak_work_concurrency": 0,
+   "element_span_s": 18.40500806800003
+  }
+ ],
+ "binary_cost": {
+  "components/_private/python3-flit-core.bst": {
+   "available": true,
+   "measured_cpu_us": 584741
+  },
+  "components/ninja.bst": {
+   "available": true,
+   "measured_cpu_us": 128431428
+  },
+  "components/which.bst": {
+   "available": true,
+   "measured_cpu_us": 5865634
+  },
+  "components/openssl.bst": {
+   "available": true,
+   "measured_cpu_us": 1210382275
+  },
+  "components/_private/python3-installer.bst": {
+   "available": true,
+   "measured_cpu_us": 491907
+  },
+  "components/_private/python3-packaging.bst": {
+   "available": true,
+   "measured_cpu_us": 890645
+  },
+  "components/_private/python3-pyproject-hooks.bst": {
+   "available": true,
+   "measured_cpu_us": 481130
+  },
+  "components/_private/python3-build.bst": {
+   "available": true,
+   "measured_cpu_us": 551737
+  },
+  "components/_private/python3-setuptools.bst": {
+   "available": true,
+   "measured_cpu_us": 6239523
+  },
+  "components/gdbm.bst": {
+   "available": true,
+   "measured_cpu_us": 23333028
+  },
+  "components/libffi.bst": {
+   "available": true,
+   "measured_cpu_us": 26757797
+  },
+  "components/_private/python3-wheel.bst": {
+   "available": true,
+   "measured_cpu_us": 979651
+  },
+  "components/help2man.bst": {
+   "available": true,
+   "measured_cpu_us": 1272569
+  },
+  "components/icu.bst": {
+   "available": true,
+   "measured_cpu_us": 758867818
+  },
+  "components/_private/meson.bst": {
+   "available": true,
+   "measured_cpu_us": 8985495
+  },
+  "components/_private/cmake-stage1.bst": {
+   "available": true,
+   "measured_cpu_us": 5781758839
+  },
+  "components/expat.bst": {
+   "available": true,
+   "measured_cpu_us": 11484648
+  },
+  "components/_private/git-minimal.bst": {
+   "available": true,
+   "measured_cpu_us": 967767999
+  },
+  "components/python3.bst": {
+   "available": true,
+   "measured_cpu_us": 1194769322
+  },
+  "components/gperf.bst": {
+   "available": true,
+   "measured_cpu_us": 26601670
+  },
+  "components/bison.bst": {
+   "available": true,
+   "measured_cpu_us": 161910531
+  },
+  "components/doxygen.bst": {
+   "available": true,
+   "measured_cpu_us": 1891343663
+  },
+  "components/libxml2.bst": {
+   "available": true,
+   "measured_cpu_us": 81261672
+  }
+ }
+}

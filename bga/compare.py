@@ -28,6 +28,7 @@ from .analyzer import BuildEfficiencyAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_churn
 from .floors.capacity import compute_default_capacities
 from .ingest.models import AnalysisResult, Element
+from .plane2 import measured as plane2_measured
 from .plural import plural
 from .report.text import _CONFIDENCE_HIGH
 from .units import US_PER_S
@@ -2183,7 +2184,7 @@ def _planes(result=None, document: Optional[dict] = None) -> tuple:
     """The planes one side recorded: Plane 2 where its analysis attached coverage."""
     document = document if document is not None else getattr(result, 'published_document', None)
     coverage = document.get('plane2_coverage') if document is not None else getattr(result, 'plane2_coverage', None)
-    return (1, 2) if coverage else (1,)
+    return (1, 2) if plane2_measured(coverage) else (1,)
 
 
 def _earlier_ids(baseline_dir: Path, baseline_runs: list, planes: tuple) -> Iterator[Optional[set]]:

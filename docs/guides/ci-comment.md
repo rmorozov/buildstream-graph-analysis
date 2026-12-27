@@ -293,6 +293,15 @@ The capture and its bundle keep the name and `bga analyze` prints it. It
 changes no comparison. Set it now: a capture taken without it can never be
 counted to a release. A developer's own build needs none.
 
+[`bga release-trend --type night`](cli.md#bga-release-trend) then says what each
+release costs to build and what made it dearer (`UX-4008`). It needs three
+finished nights of a release, and a release outlives a pruned store, so keep a
+small bundle of each night:
+
+```bash
+bga bundle --export @last --no-plane2 -o "nights/$BUILD_NUMBER.bga-bundle.tar.gz"
+```
+
 ## Wiring it into GitHub Actions
 
 The comment carries a marker, `<!-- bga-ci-comment -->`, as its first

@@ -74,7 +74,7 @@ def test_a_links_backends_decide_its_exit(tmp_path, pool, helper, last, code):  
     """dtlto's own refused `release`, and a backend that failed is still the link's failure."""
     env, books = pool
     link = tmp_path / "book"
-    script = f"sleep 0.3; ln -sfn /dev/full {link}; {last}"
+    script = f"sleep 0.3; ln -s /dev/full {link}.$$ && mv -T {link}.$$ {link}; {last}"
     jobs = {"common": {"args": ["/bin/sh", "-c", script]}, "jobs": [{"args": [str(n)]} for n in range(4)]}
     (tmp_path / "jobs.json").write_text(json.dumps(jobs))
     argv = [helper, "dtlto", "--slots=1", str(tmp_path / "jobs.json")]

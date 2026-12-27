@@ -154,7 +154,8 @@ def _full(kind):
 def _cells(tmp_path):
     """`{who says it: (argv after the client, its exit, the ledger refused mid-run, MAKEFLAGS' auth)}`."""
     vault, book = tmp_path / "vault", tmp_path / "book"
-    fill = f"sleep 0.3; ln -sfn /dev/full {book}"
+    # One rename: Ubuntu 26.04's `ln -sfn` unlinks first, so one of four at once fails, and its line would wait for the full stderr.
+    fill = f"exec 2>/dev/null; sleep 0.3; ln -s /dev/full {book}.$$ && mv -T {book}.$$ {book}"
     (tmp_path / "jobs.json").write_text(
         json.dumps({"common": {"args": ["/bin/sh", "-c", fill]}, "jobs": [{"args": [str(n)]} for n in range(4)]})
     )

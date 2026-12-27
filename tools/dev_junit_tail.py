@@ -14,13 +14,25 @@ stdout because that is the artifact that survives.
 `UX-589`: with a second line saying whose junit it read - its own
 totals and its age - because a reader who doubts the names has no
 other way to match them against the suite's summary line above.
+
+`UX-3750`: and the rows whose `**Guard:**` or `**Flake:**` line names
+each red file, open or closed, there and on the job's summary page.
 """
 
 import os
+import pathlib
+import re
 import sys
 import time
 
 import defusedxml.ElementTree as ET
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+SCENARIOS = REPO / "docs" / "backlog" / "scenarios"
+
+_TEST_FILE = re.compile(r"\btest_\w+")
+_NAMES = re.compile(r"^\*\*(?:Guard|Flake):\*\*(.*)$", re.M)
+_ID = re.compile(r"^UX-0*(\d+)-")
 
 
 def failures(path):
@@ -68,6 +80,31 @@ def provenance(path):
     )
 
 
+def red_files(found):
+    """The test files `failures` names, each once: `tests.unit.test_x.TestY::test_z` is `test_x.py`."""
+    named = (_TEST_FILE.search(where.split("::")[0]) for where, _kind, _message in found)
+    return sorted({match.group() + ".py" for match in named if match})
+
+
+def rows_naming(files, scenarios=SCENARIOS):
+    """`{file: (open ids, closed ids)}` from the header of every task file, the newest id first."""
+    rows = {name: ([], []) for name in files}
+    tasks = [(int(m.group(1)), path) for path in scenarios.glob("UX-*.md") if (m := _ID.match(path.name))]
+    for number, path in sorted(tasks, reverse=True):
+        header = path.read_text(encoding="utf-8").split("\n## ", 1)[0]
+        said = set(re.findall(r"\btest_\w+\.py\b", " ".join(_NAMES.findall(header))))
+        for name in said & rows.keys():
+            rows[name]["**Status:** 🟢" in header].append(f"UX-{number}")
+    return rows
+
+
+def said_of(rows):
+    """One line a red file: the rows it guards, or that no row names it."""
+    for name, (still_open, closed) in rows.items():
+        parts = [word + ", ".join(ids) for word, ids in (("open: ", still_open), ("closed: ", closed)) if ids]
+        yield f"{name} - " + ("; ".join(parts) or "no row names it")
+
+
 def main(argv):
     if len(argv) != 2:
         print("usage: dev_junit_tail.py <junit.xml>", file=sys.stderr)
@@ -89,6 +126,12 @@ def main(argv):
             print(f"  {kind.upper():7s} {where}")
             if message:
                 print(f"          {message[:160]}")
+        lines = list(said_of(rows_naming(red_files(found))))
+        print("the rows that name each red file as their guard or their flake (UX-3750):")
+        print("".join(f"  {line}\n" for line in lines), end="")
+        if page := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(page, "a", encoding="utf-8") as handle:
+                handle.write("### Red test files, and the rows that name them\n\n" + "".join(f"- {x}\n" for x in lines))
     print(provenance(argv[1]))
     return 0
 

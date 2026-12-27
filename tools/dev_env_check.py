@@ -73,6 +73,16 @@ def bga_install_ok(bga_file, repo_root):
     return root in resolved.parents
 
 
+def main_checkout(repo_root):
+    """The checkout `repo_root` is a linked worktree of, or None: its `.git` is a file naming `<main>/.git/worktrees/<name>`."""
+    try:
+        named = (pathlib.Path(repo_root) / ".git").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    gitdir = pathlib.Path(repo_root, named.removeprefix("gitdir:").strip()).resolve()
+    return gitdir.parents[2] if gitdir.parts[-3:-1] == (".git", "worktrees") else None
+
+
 def version_ok(reported, pinned):
     """True when what PATH answers is exactly what is pinned."""
     return bool(reported) and bool(pinned) and reported == pinned
@@ -124,11 +134,13 @@ def _reported(tool):
 def main():
     problems = []
     bga_file = _imported_bga_file()
-    if not bga_install_ok(bga_file, REPO):
+    # `UX-1830`: a worktree shares its main checkout's install, and `python -m pytest` in it takes `bga` from the cwd.
+    home = main_checkout(REPO) or REPO
+    if not bga_install_ok(bga_file, home):
         problems.append(
-            f"`import bga` resolves to {bga_file!r}, not under {REPO}. A "
+            f"`import bga` resolves to {bga_file!r}, not under {home}. A "
             "worktree `pip install -e .` repointed the shared install - "
-            f"restore it: `pip install -e {REPO}` (no `-e .` from a worktree)."
+            f"restore it: `pip install -e {home}` (no `-e .` from a worktree)."
         )
 
     seen = {}
@@ -147,7 +159,8 @@ def main():
         sys.stderr.write("env check failed:\n- " + "\n- ".join(problems) + "\n")
         return 1
     versions = ", ".join(f"{tool} {r}" for tool, (r, _) in sorted(seen.items()))
-    print(f"env ok: bga at {bga_file}, {versions}")
+    shared = "" if home == REPO else " (the main checkout's, which its worktrees share)"
+    print(f"env ok: bga at {bga_file}{shared}, {versions}")
     return 0
 
 

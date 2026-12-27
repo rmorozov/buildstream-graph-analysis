@@ -41,7 +41,9 @@ is not measured here.
 **`capture`** runs the build under `bga capture run`, declares its class
 (`BGA_BUILD_TYPE`, `BGA_BUILD_VARIANT`) and keeps the run as a bundle in
 `PILOT_KEEP_DIR/<type>/<variant>/`. Every build, captured or plain,
-appends one line to `PILOT_KEEP_DIR/builds.tsv`. The build's own exit
+appends one line to `PILOT_KEEP_DIR/builds.tsv`. The kit sets no
+release: export `BGA_RELEASE` in the job and each capture keeps it
+([`cli.md`](cli.md), `UX-4007`). The build's own exit
 code is the step's. Overhead, the one reading there is (`UX-895`,
 [`real-project.md`](real-project.md), Step 0:
 CodSpeed Graviton, 16 cores, `examples/11-serial-giant`, n=3 per arm):
@@ -75,7 +77,7 @@ script, move `PILOT_BGA_COMMIT` too. An older `bga` does not know `@class`, and 
 ## Every switch
 
 Set any of these in the workflow's `env:` (or the job's environment on
-another CI). Nothing else is read; no task file or `cli.md` table is
+another CI). The kit reads nothing else; no task file or `cli.md` table is
 needed to find or turn off one.
 
 | switch | default | values | what it does, and what it costs |

@@ -23,7 +23,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOW = REPO / ".github/workflows/ci.yml"
 TOOLS = REPO / "tools"
 TOOL_RUN = re.compile(r"python3?\s+tools/(dev_\w+)\.py")
-INSTALL = re.compile(r"pip install .*(\[dev\]|requirements\.lock)")
+INSTALL = re.compile(r"pip install .*(\[dev\b|requirements\.lock)")
 
 
 def _is_stdlib(root):

@@ -102,6 +102,26 @@ $ bga analyze run
 
 A constructed CPU line with 40 of 200 jiffies stolen gives 0.4 of 2 cores. An older series gives null in all eight new fields and no finding.
 
+Run again on `42e254a79` for this record, one mutation of them all:
+
+```text
+$ python -m pytest -v -n0 tests/unit/test_the_host_series_names_what_slowed_it.py -k "planted_writer or cpu_line or older_series"
+...::test_a_cpu_line_gives_the_cores_lost PASSED
+...::test_a_shorter_cpu_line_loses_only_its_own_keys PASSED
+...::test_a_planted_writer_is_in_the_series_though_it_ends_in_the_last_gap PASSED
+...::test_an_older_series_reads_as_not_measured PASSED
+4 passed, 19 deselected in 0.98s
+```
+
+One mutation, the wrong CPU column: `"cpu_stolen_jiffies": 7` -> `6` in `tools/bst_native_build_tracer.py`.
+
+```text
+$ python -m pytest -q -n0 tests/unit/test_the_host_series_names_what_slowed_it.py
+E   assert (0.0, 0.2, 1.4) == (0.4, 0.2, 1.4)
+FAILED ...::test_a_cpu_line_gives_the_cores_lost
+1 failed, 22 passed in 1.28s                                         (reverted: 23 passed in 1.28s)
+```
+
 ### Mutations verified red and reverted (21)
 
 Each reddens the file that `Guard:` names: partitions, stacked disks, loop devices and a multipath disk counted twice; the wrong CPU column; a short CPU line; no last sample; a rate over the last sliver; a new

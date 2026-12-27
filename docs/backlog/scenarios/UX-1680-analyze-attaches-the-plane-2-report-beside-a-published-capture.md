@@ -69,6 +69,31 @@ another run's report      1,560 of 1,560 refused
 
 Over the 22 captures with element times (541 elements), an element's processes ran at most 0.51 s longer than its task, and 7.6 s or 0.9% shorter.
 
+Run again on `42e254a79` for this record, one mutation of them all:
+
+```text
+$ mkdir /tmp/fx && sh docs/audits/data/round-336/fetch_captures.sh /tmp/fx      (every `captures/fdsdk/*` branch: 40)
+$ python3 docs/audits/data/round-336/whose_report.py /tmp/fx
+40 captures; own report {'used': 15, 'not used': 25}; another run's report {'refused': 1560}
+$ R=/tmp/fx/5ec57a69-incremental-b4j4-47211049173
+$ bga analyze $R/run | wc -l; bga analyze $R/run --plane2 $R/native-report.json | wc -l; bga analyze $R/run --no-plane2 | wc -l
+200
+200
+187
+$ python -m pytest -q -n0 tests/unit/test_analyze_finds_the_report_beside_a_capture.py
+30 passed in 3.26s
+```
+
+One mutation, no identity at all: `return None` as the first line of `_another_run` in `bga/plane2.py`.
+
+```text
+$ python -m pytest -q -n0 tests/unit/test_analyze_finds_the_report_beside_a_capture.py
+FAILED ...::test_another_runs_report_one_level_up_is_named_and_not_used[_another_build-it traced zlib.bst, which this run did not build]
+19 failed, 11 passed in 3.23s
+$ python3 docs/audits/data/round-336/whose_report.py /tmp/fx
+40 captures; own report {'used': 33, 'not used': 7}; another run's report {'used': 1560}
+```
+
 ### Mutations verified red and reverted (15)
 
 Each reddens the file that `Guard:` names: the element test dropped, a missing element accepted, a longer element accepted, a shorter one accepted, no identity at all, the size bound dropped, the

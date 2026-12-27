@@ -1383,28 +1383,97 @@ def _jobserver_rank(item) -> tuple:
     return rank, uid
 
 
-def _format_jobserver_table(block: dict) -> list[str]:
-    rows = sorted((block.get("per_element") or {}).items(), key=_jobserver_rank)
-    if not rows:
-        return []
-
+def _jobserver_columns(row: dict) -> tuple:
     def cell(value) -> str:
         return "-" if value is None else str(value)
 
-    lines = [
-        "Jobserver:",
-        f"  {'element':<32} {'joined':<12} {'peak/max-jobs':>13}  {'verdict':<18} {'tokens held':>11} {'admission wait':>14}",
+    def time(key) -> str:
+        return "-" if row.get(key) is None else _fmt_us(row[key])
+
+    slot_time = row.get("slot_time_us")
+
+    return (
+        cell(row.get("joined")),
+        f"{cell(row.get('peak_work_concurrency'))}/{cell(row.get('max_jobs'))}",
+        cell(row.get("verdict")),
+        cell(row.get("slots_peak")),
+        "-" if slot_time is None else f"{slot_time / 1e6:.2f}",
+        time("wait_us"),
+        cell(row.get("tokens_held_max")),
+        time("admission_wait_us"),
+    )
+
+
+#: Title, alignment, and whether a column that no row fills is left out.
+_JOBSERVER_COLUMNS = (
+    ("joined", "<", False),
+    ("peak/max-jobs", ">", False),
+    ("verdict", "<", False),
+    ("slots", ">", True),
+    ("slot-s", ">", True),
+    ("slot wait", ">", True),
+    ("tokens held", ">", True),
+    ("admission wait", ">", True),
+)
+
+
+def _format_jobserver_table(block: dict) -> list[str]:
+    per_element = block.get("per_element") or {}
+    rows = sorted(per_element.items(), key=_jobserver_rank)
+    if not rows:
+        return []
+    every = [_jobserver_columns(row) for _uid, row in rows]
+    shown = [
+        n
+        for n, (_t, _a, may_go) in enumerate(_JOBSERVER_COLUMNS)
+        if not may_go or any(cells[n] != "-" for cells in every)
     ]
-    for uid, row in rows[:_JOBSERVER_ROWS]:
-        width = f"{cell(row.get('peak_work_concurrency'))}/{cell(row.get('max_jobs'))}"
-        wait = row.get("admission_wait_us")
-        lines.append(
-            f"  {uid:<32} {cell(row.get('joined')):<12} {width:>13}  {cell(row.get('verdict')):<18} "
-            f"{cell(row.get('tokens_held_max')):>11} {(_fmt_us(wait) if wait is not None else '-'):>14}"
-        )
+    table = [("element", *(_JOBSERVER_COLUMNS[n][0] for n in shown))]
+    table += [(uid, *(cells[n] for n in shown)) for (uid, _row), cells in zip(rows[:_JOBSERVER_ROWS], every)]
+    align = ("<", *(_JOBSERVER_COLUMNS[n][1] for n in shown))
+    wide = [max(len(line[at]) for line in table) for at in range(len(align))]
+    lines = ["Jobserver:"]
+    lines += ["  " + "  ".join(f"{c:{a}{w}}" for c, a, w in zip(line, align, wide)).rstrip() for line in table]
     if len(rows) > _JOBSERVER_ROWS:
         lines.append(_elision(len(rows) - _JOBSERVER_ROWS, "--format json"))
-    lines.append("")
+    return [*lines, *_jobserver_slot_lines(block, per_element), ""]
+
+
+def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:
+    """UX-3742: who held the pool's slots longest, who waited longest, what rested; UX-3923: who lost the pool."""
+
+    def slot_s(us: int) -> str:
+        return f"{us / 1e6:.2f} slot-s"
+
+    def longest(table, key, told) -> str:
+        return ", ".join(f"{row['element']} {told(row[key])}" for row in block.get(table) or [])
+
+    lines = []
+    if held := longest("longest_holders", "slot_time_us", slot_s):
+        lines.append(f"  Held slots longest: {held}")
+    if waited := longest("longest_waits", "wait_us", _fmt_us):
+        lines.append(f"  Waited longest for one: {waited}")
+    if block.get("slot_time_unused_us") is not None:
+        split = (
+            ""
+            if block.get("unused_beside_tool_us") is None
+            else (
+                f", {block['unused_beside_tool_us'] / 1e6:.2f} of it while a tool that uses the pool ran and "
+                f"{block['unused_with_no_tool_us'] / 1e6:.2f} while none did"
+            )
+        )
+        lines.append(f"  Slots unused: {slot_s(block['slot_time_unused_us'])}{split}")
+    held = sum(row.get("slot_time_us") or 0 for row in per_element.values())
+    if (lost := block.get("slot_time_unnamed_us") or 0) >= max(1_000_000, held // 10):
+        lines.append(f"  Held by tools with no count or no element's name (cargo, rustc, a killed one): {slot_s(lost)}")
+    for key, what, said in (
+        ("lone_makes", "make", "Lost the pool and ran one job at a time"),
+        ("clients_unread", "tool", "Killed before they wrote what they held, so not counted"),
+    ):
+        some = [f"{uid} ({plural(row[key], what)})" for uid, row in sorted(per_element.items()) if row.get(key)]
+        if some:
+            more = f", and {len(some) - _JOBSERVER_ROWS} more" if len(some) > _JOBSERVER_ROWS else ""
+            lines.append(f"  {said}: {', '.join(some[:_JOBSERVER_ROWS])}{more}")
     return lines
 
 

@@ -25,6 +25,7 @@ from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 from ._jsonl import decision_row, iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .bst_scheduler import TOOL as SCHEDULER_TOOL
 from .controller import JOBSERVER_POOL_MEMORY_PSI_BOUND, MEMORY_CAUSES, REVERSAL_TICKS
+from .slots import summarize_jobserver_slots
 
 #: `UX-892`: how many points one element's width series may publish.
 #: `UX-297`'s rule - the report carries reductions and the raw rows stay
@@ -247,7 +248,7 @@ def _blank_unread(block: dict, why: str = "another pass") -> None:
     """Every ledger figure in `block` withheld, each keeping the reason its own pass gave (UX-1641 breaker)."""
     if "unreadable" not in block["jobserver_shares"]:
         block.update(_unread_reductions(why))
-    block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = None
+    block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = block["jobserver_slots"] = None
     for key, unread in (("jobserver_holds", _unread_holds), ("jobserver_waits", _unread_waits)):
         if "unreadable" not in block[key]:
             block[key] = unread(why)
@@ -1369,6 +1370,13 @@ def _acquires_withheld(rows: Iterable, pid_to_element: Optional[dict], by_elemen
     return sum(event == "acquire" and name in left for name, event, *_ in _token_rows(rows, pid_to_element))
 
 
+def _names_of(decisions: list) -> dict:
+    """`{sandbox: its element}` by the shim's rows; a pid that two of them carry is no one sandbox's."""
+    named = [(str(row.get("pid")), row.get("element")) for row in decisions]
+    count = Counter(pid for pid, _element in named)
+    return {pid: element for pid, element in named if element and count[pid] == 1}
+
+
 def report_block(capture: dict) -> dict:
     """UX-901: the tracer's own `jobserver*` report keys (`analyze/v6`),
     formerly nine bare `report[...] =` lines at the capture's call site -
@@ -1426,6 +1434,7 @@ def report_block(capture: dict) -> dict:
             block["jobserver_tokens_unmapped"] = unmapped
             block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
             block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
+            block["jobserver_slots"] = summarize_jobserver_slots(rows, _names_of(decisions))
         if rows.failures:  # a later pass's failure says an earlier one may have read a file changing under it
             _blank_unread(block)
     return block

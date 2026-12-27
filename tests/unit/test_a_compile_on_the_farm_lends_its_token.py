@@ -796,6 +796,21 @@ def test_the_surplus_counts_what_the_lender_put_in(rig, beyond):
     assert [row["tokens"] for row in r.rows("surplus")] == [1], "one more is still a mint"
 
 
+def test_a_ticks_row_carries_the_last_sample_with_the_loans_in_it(rig):
+    """UX-3742: `out` is what left the vault, the lender's tokens with it, at `mono_s`."""
+    r = rig()
+    with r.lender.lock:
+        r.lender._out[99] = lender.Loan(99, -1, {})
+    seen = len(_rows(r.ledger))
+    ticks = lambda: [row for row in _rows(r.ledger)[seen:] if "action" in row]
+    assert until(lambda: len(ticks()) >= 4)
+    before, row = ticks()[-2:]
+    assert row["out"] == before["pool"] + 1 - row["vault"]
+    assert abs((row["mono_s"] - time.monotonic()) - (before["t_us"] / 1e6 - time.time())) < 0.2, (
+        "taken as `before` was written"
+    )
+
+
 def test_nothing_is_opened_until_the_farm_is_consented_to(rig):
     r = rig(consent=False)
     ticks = len(_rows(r.ledger))

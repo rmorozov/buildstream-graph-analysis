@@ -432,6 +432,8 @@ tools/jobserver/_io.py       the FIFO, token reads and writes, ledger rows,
                          the plan/PSI readers the actors share
 tools/jobserver/controller.py  `PoolController`, the pool size and its gate
 tools/jobserver/broker.py    `Broker`, tokens to the least-slack proxy
+tools/jobserver/slots.py     who held the pool's slots, who waited, what rested
+                         (UX-3742)
 tools/jobserver/audit.py     the wrapper-holder audit: the ledger tail, `/proc`
 tools/jobserver/shutdown.py  `PoolShutdown`, the one stop order and fd close
 tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python: 29

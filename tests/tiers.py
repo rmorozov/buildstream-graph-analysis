@@ -923,6 +923,7 @@ MEDIUM = (
     "tests/unit/test_the_header_keeps_its_budget.py",  #  2.9s
     "tests/unit/test_the_layout_yields_to_what_it_holds.py",  #  9.4s
     "tests/unit/test_the_page_says_it_in_the_readers_words.py",  #  8.4s
+    "tests/unit/test_the_page_names_who_held_a_job_slot.py",  #  2.3s
     "tests/unit/test_size_decides_what_is_shown_first.py",  #  4.2s
     "tests/unit/test_a_reader_never_sees_the_register.py",  #  3.6s
     "tests/unit/test_the_max_jobs_advice_is_one_level.py",  #  1.3s

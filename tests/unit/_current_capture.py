@@ -39,10 +39,15 @@ _OVER = [
 def _rows(t: float) -> list:
     wrapper = {"inv": "", "t": t, "element": ELEMENT}
     relay = {"subpool": "1:9", "width": 4, "start": 7, "element": OTHER, "tool": "make-relay"}
-    pool = {"busy_cores": 1.0, "reason": "falcon"}
+    pool = {"busy_cores": 1.0, "reason": "falcon", "vault": 1}
+    make = {"tool": "make", "inv": "77", "make": "14:7:9", "element": ELEMENT, "t": t}  # UX-3742
+    ended = {"at_ns": 10**9, "end_ns": 3 * 10**9, "held_ns": 2 * 10**9, "held_max": 1, "wait_ns": 10**9}
     return [
-        {"t_us": int(t * 1e6), "pool": 3, "action": "hold", "cause": "no_sample", **pool},
-        {"t_us": int(t * 1e6) + 250_000, "pool": 2, "action": "withdraw", "cause": "cpu_psi", **pool},
+        {"t_us": int(t * 1e6), "pool": 3, "action": "hold", "cause": "no_sample", "mono_s": 1.0, **pool},
+        {"t_us": int(t * 1e6) + 250_000, "pool": 2, "action": "withdraw", "cause": "cpu_psi", "mono_s": 1.25, **pool},
+        {"event": "client", **make, "at_ns": 10**9},
+        {"event": "client_end", **make, **ended},
+        {"event": "alone", **make},
         {"event": "acquire", "pid": 11, "tokens": 2, "tool": "ninja", "want": 2, "got": 2, "wait_s": 0.5, **wrapper},
         {"event": "acquire", "pid": 12, "tokens": 1, "tool": "falcon-ld", **{**wrapper, "t": 0}},
         {"event": "acquire", "pid": 13, "tokens": 1, "want": 1, "got": 1, "wait_s": 0.1, "inv": "", "t": t, **relay},

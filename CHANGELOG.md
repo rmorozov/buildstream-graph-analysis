@@ -112,6 +112,10 @@ and core-seconds without a times sign.
 The job pool's table in `bga analyze --plane2` no longer says "outside the pool" of an element that joined it, where the project gives its elements one `build-root` (`UX-3940`). An
 older capture is read right too. An element that only ran `make` no longer reads `held`, and one whose sandbox nothing names reads `-`.
 
+`bga analyze --plane2` and the page say who held the pool's slots longest, who waited longest for one, how much slot time was unused, and which makes lost their pool and ran one job at a time (`UX-3742`, `UX-3923`).
+make and ninja 1.13 count it themselves in a new capture, so an older one shows none of it, and neither does one with `--jobserver-pool fixed`. `drew` now means that a make, ninja or wrapped tool of the element held a slot; the peak against `max-jobs` answers
+only where none did.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

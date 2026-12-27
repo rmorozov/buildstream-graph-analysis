@@ -498,7 +498,7 @@ The same link on all four cores of this host took 22 s (32 s with debug info), s
 
 A `--jobserver` capture writes them into `plane2.json` (`plane2/v4`, not
 printable: `--schema` lists none). `bga` reads some of them (the per-element
-token table, an older capture's admission waits, the shares, the decisions and the
+token table, an older capture's admission waits, the shares, the decisions, the slots and the
 `pool-escape` finding); `jobserver_holds` and `jobserver_waits` have no
 reader yet and are a file read. The ledger keys are absent with the mode off, and
 `null` (or `{}`), with `unreadable` saying which pass, when the ledger could
@@ -526,9 +526,16 @@ not be read whole (`UX-1641`).
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
 | `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |
 | `jobserver_gate` | once per capture: the injected `ceiling`, the shim's `gate` state (`staged`: jsgate.so sits in the bind, not proof a make loaded it; or the reason it is not), and the literal bare `-j` MAKEFLAGS assignments read (`bare_j_assigned`, `bare_j_count`), reported and never a row (`UX-1859`) | `null`: no `jobserver_escapes`; `gate` `unrecorded`: no sandbox wrote one |
+| `jobserver_slots` | `by_element`: what its makes, ninjas and wrapped tools wrote as they ended: `clients`, the most slots one held at once beside its own (`slots_peak`), the time they held slots, added over the slots (`slot_time_us`), the time they waited for one (`wait_us`), those that never wrote an end (`unread`) or whose wait is not known (`wait_unread`, a make with its own `-jN` among them), and the makes that found their pool gone and ran one job at a time (`lone_makes`, `UX-3923`). `idle`: the pool's unused slot time (`unused_us`), its split into beside such a client and with none, and `held_us`, all that left the pool, a farm's loans with it. `unnamed`: clients that no element's name was found for (`UX-3742`) | absent or `null`: the mode was off, `--jobserver-pool fixed` (it writes no ledger), or a capture from before; a figure `null`: no client wrote it; `idle` `null`: the ledger did not count the pool's tokens, or `--plan` dealt them out to the elements; its split `null`: a tool that was killed did not say when it ended |
 
-Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
-one is `jobserver_waits`. Neither is on the page yet.
+`bga analyze` and the page name the elements that held slots longest and those that waited longest for one.
+`make` and ninja (1.13 on) read the pool themselves, so the library that `bga` loads into them counts it there: each token read and given back,
+and the time in the call that waits for one with a job ready. cargo and rustc read the pool too and keep no count; what they
+held is in the line "Held by tools with no count or no element's name", taken from the tokens the controller counts four times a second.
+A waiting element is not one that loses by it: the wait is time in which one more job could have run.
+
+`jobserver_holds` and `jobserver_waits` are the medians and the longest of the tools `bga` wraps (a linker, `lto1`) alone; they are
+empty in a build that wraps none, and only the file has them.
 
 ## BuildStream's builders, through the patch
 

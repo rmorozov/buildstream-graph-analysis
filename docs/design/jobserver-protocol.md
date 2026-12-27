@@ -100,6 +100,8 @@ character as `?`.
 A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 `pool`, `action`, `cause`, `reason`, `own`, `target`. `action` is one of four, written by
 `PoolController.tick`; `cause` is one of the closed set below and `reason` is its free text (it embeds numbers).
+`UX-3742`: from the second row on, the sample that the tick before took once its row was down: `mono_s` (`CLOCK_MONOTONIC`), `vault` (the
+tokens readable then, `null` when uncounted) and `out` (the pool and the farm's loans less `vault`: what clients held).
 
 `UX-2140`: `own` and `target` are read at the tick's start (after a ticket's booking), `null` when unknown; a
 booked ticket's row also carries `from: ticket` (`UX-2221`), a patched pool's `scarce` (`UX-2670`). `UX-3040`: a row whose cause
@@ -195,6 +197,8 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `unavailable` | wrapper client, relay, DTLTO distributor | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token; a relayed make's `-jN` is dropped instead, the auth kept, so it joins the pool uncapped (`UX-1560`) |
 | `attached` | `attach` relay, a relay below another | `token.c` | the `acquire` fields less `start` and `fifo`, `tokens` 0, `subpool`, `held` and the final `width`, and `make` (`pid:start:t[:r,w]`, `BGA_JSGATE_MAKE`); written only when a vault fed the pool. A wrapper relay below another writes one at its end, with `start` and no `make`, to `BGA_ATTACHED` (`UX-1844`). Moves no token; `pool_escapes` reads the pool as inside below that make image alone (`UX-1856`) |
 | `alone` | the gate | `jsgate.c` | `tokens` 0, `make`, `subpool` and `element` as `attached`, `width` 1: the gate had no pool to feed this make from, so it runs one job. Moves no token; `pool_escapes` names no such make (`UX-3921`) |
+| `client` | the gate, in make or ninja | `jsgate.c` | `tokens` 0, `make` (`pid:start:t`), `subpool` (here the shim's own pool), `element`, `width` 1 and `at_ns` (`CLOCK_MONOTONIC`): its first touch of the pool the shim injected, a token read, a wait or a refusal. Moves no token (`UX-3742`) |
+| `client_end` | the gate, in make or ninja | `jsgate.c` | the `client` fields, `end_ns`, `held_ns` (its tokens added over time), `held_max`, `wait_ns` (the time in its wait for a token with a job ready; `null` in a make with no `pselect`). Written as the process leaves or runs itself again; a killed one leaves its `client` row alone. Moves no token (`UX-3742`) |
 | `grant` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
 | `memory_withheld` | `Broker` | `broker.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
 | `drain` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |

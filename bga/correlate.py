@@ -2470,21 +2470,28 @@ def compute_jobserver_shares(ledger_rows: list, capacity: Optional[int]) -> tupl
     return idle / total, starved / total
 
 
-def jobserver_verdict(joined: Optional[str], peak: Optional[int], max_jobs: Optional[int]) -> Optional[str]:
+def jobserver_verdict(
+    joined: Optional[str], peak: Optional[int], max_jobs: Optional[int], slots: Optional[dict] = None
+) -> Optional[str]:
     """UX-1012: `drew` only when joined and the peak width exceeded the
     element's own `max-jobs`; `yes` alone is the offer. `held` reads as
     itself; `None` when a joined element has no peak or no `max-jobs`.
     UX-1008: `pinned`/`unknown_kind` with a peak over `max-jobs + 1`
-    read `outside the pool`; the rest read as themselves."""
+    read `outside the pool`; the rest read as themselves.
+    UX-3742: `slots`, the element's row of `jobserver_slots`, answers `drew` itself where a client held a token, whatever
+    `max-jobs` is; clients that asked and held none leave the peak to answer, for a tool that keeps no count."""
     if joined in ("pinned", "unknown_kind"):
         if peak is not None and max_jobs is not None and peak > max_jobs + 1:
             return "outside the pool"
         return joined
     if joined != "yes":
         return joined
-    if peak is None or max_jobs is None:
+    held, unread = (slots or {}).get("slots_peak"), (slots or {}).get("unread")
+    if held or (peak is not None and max_jobs is not None and peak > max_jobs):
+        return "drew"
+    if unread or (held is None and None in (peak, max_jobs)):  # one that was killed may have held some
         return None
-    return "drew" if peak > max_jobs else "offered, not drawn"
+    return "offered, not drawn"
 
 
 def compute_jobserver_per_element(
@@ -2494,6 +2501,7 @@ def compute_jobserver_per_element(
     peak_by_element: Optional[dict] = None,
     admission_wait_by_element: Optional[dict] = None,
     project_max_jobs: Optional[int] = None,
+    slots_by_element: Optional[dict] = None,
 ) -> dict:
     """UX-847: per-element `joined` (yes/pinned/held/unknown_kind) and
     the wrapper's own held-token stats, keyed by every element Plane 1
@@ -2552,6 +2560,7 @@ def compute_jobserver_per_element(
         else:
             joined = "yes"
         held_stats = tokens_by_element.get(uid) or {}
+        slots = (slots_by_element or {}).get(uid) or {}
         peak = peak_by_element.get(uid)
         max_jobs = (decision_row or {}).get("max_jobs")
         if max_jobs is None:
@@ -2560,7 +2569,9 @@ def compute_jobserver_per_element(
             "joined": joined,
             "peak_work_concurrency": peak,
             "max_jobs": max_jobs,
-            "verdict": jobserver_verdict(joined, peak, max_jobs),
+            "verdict": jobserver_verdict(joined, peak, max_jobs, slots),
+            **{key: slots.get(key) for key in ("slots_peak", "slot_time_us", "wait_us", "lone_makes")},
+            "clients_unread": slots.get("unread"),
             "tokens_held_p50": held_stats.get("tokens_held_p50"),
             "tokens_held_max": held_stats.get("tokens_held_max"),
             "admission_wait_us": admission_wait_by_element.get(uid),
@@ -2574,11 +2585,14 @@ def jobserver_pinned(native_report: Optional[dict]) -> set:
     from .plane2 import jobserver_decisions
 
     rows = jobserver_decisions(native_report)
-    known = {row.get("element") for row in rows if row.get("build_root")}
     ran = {row.get("element") for row in (native_report or {}).get("per_element_parallelism") or []}
+    known = {row.get("element") for row in rows if row.get("build_root")}
     pinned: set = set()
     for row in (row for row in rows if row.get("decision") == "pinned"):
-        may_be = {row["element"]} if row.get("element") else set(row.get("candidates") or ran - known)
+        name = row.get("element")
+        may_be = {name} if row.get("qualified") is not False or name in ran else set()
+        if name is None or (ran and name not in ran):  # the shim's tag, which an old row does not say it is
+            may_be |= set(row.get("candidates") or ran - known)
         pinned |= may_be if row.get("build_root") else may_be - known  # an integration sandbox pins no build
     return pinned - {None}
 
@@ -2597,6 +2611,20 @@ def _withhold_unread(per_element: dict, decisions_lost: bool, ledger_unread: boo
             row.update(joined=None, verdict=None, max_jobs=None)
         elif ledger_unread and row["joined"] != "pinned":
             row.update(joined=None, verdict=None)
+
+
+def _longest(per_element: dict, key: str) -> list:
+    """The three elements with the most `key`, `[{element, key}]`; one with less than 10 ms of it is not named."""
+    found = sorted(((-row[key], uid) for uid, row in per_element.items() if (row.get(key) or 0) >= 10_000))
+    return [{"element": uid, key: -less} for less, uid in found[:3]]
+
+
+def _slot_time_unnamed(slots: dict, idle: dict) -> Optional[int]:
+    """What left the pool less what the elements' clients wrote that they held; None where the vault was not counted."""
+    if idle.get("held_us") is None:
+        return None
+    named = sum(row.get("slot_time_us") or 0 for row in (slots.get("by_element") or {}).values())
+    return max(0, idle["held_us"] - named)
 
 
 def compute_jobserver_block(
@@ -2623,6 +2651,8 @@ def compute_jobserver_block(
         for entry in native_report.get("per_element_parallelism") or []
         if isinstance(entry, dict) and entry.get("element")
     }
+    slots = native_report.get("jobserver_slots") or {}
+    idle = slots.get("idle") or {}
     per_element = compute_jobserver_per_element(
         elements,
         jobserver_decisions(native_report),
@@ -2630,6 +2660,7 @@ def compute_jobserver_block(
         peak_by_element=peak_by_element,
         admission_wait_by_element=reductions["jobserver_admission_wait_by_element"],
         project_max_jobs=native_report.get("project_max_jobs"),
+        slots_by_element=slots.get("by_element"),
     )
     _withhold_unread(per_element, jobserver_decisions_lost(native_report), "unreadable" in shares)
     return {
@@ -2637,6 +2668,12 @@ def compute_jobserver_block(
         "pool_ceiling": pool.get("ceiling"),
         "tokens_idle_share": idle_share,
         "tokens_starved_share": starved_share,
+        "slot_time_unused_us": idle.get("unused_us"),
+        "unused_beside_tool_us": idle.get("beside_client_us"),
+        "unused_with_no_tool_us": idle.get("no_client_us"),
+        "slot_time_unnamed_us": _slot_time_unnamed(slots, idle),
+        "longest_holders": _longest(per_element, "slot_time_us"),
+        "longest_waits": _longest(per_element, "wait_us"),
         "per_element": per_element,
     }
 

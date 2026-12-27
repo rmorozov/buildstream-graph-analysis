@@ -47,7 +47,19 @@ shrink it, or say why in this task's file, with a header line:
 **Raises:** `tools/dev_sizes.py`
 ```
 
-and that function was shortened. `UX-2413`'s walk has the step: each lane grows a tool file and says so in the row it files. Both orders merge clean and the check passes on each merge.
+and that function was shortened. `UX-2413`'s walk has the step: each lane grows a tool file and says so in the row it files. The check after each merge,
+printed from `test_two_lanes_that_each_grow_a_tool_file_pass_the_size_check_merged`:
+
+```text
+$ git checkout -B try lane-237; git merge --no-edit lane-238; python3 tools/dev_sizes.py --check --root . --base main --paths tools
+raised: tools/lane_237.py file_lines 1 -> 2
+raised: tools/lane_238.py file_lines 1 -> 2
+sizes ok: 3 file(s) measured against main
+$ git checkout -B try lane-238; git merge --no-edit lane-237; python3 tools/dev_sizes.py --check --root . --base main --paths tools
+raised: tools/lane_237.py file_lines 1 -> 2
+raised: tools/lane_238.py file_lines 1 -> 2
+sizes ok: 3 file(s) measured against main
+```
 
 The step's wall in `make push-check`, one 4-core container:
 

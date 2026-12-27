@@ -308,11 +308,15 @@ def test_clients_that_held_none_leave_the_peak_to_answer():
     assert _verdict({**report, "jobserver_slots": unread}) is None, "it may have held some before it was killed"
     narrow = {**report, "per_element_parallelism": [{"element": "h.bst", "peak_work_concurrency": 2}]}
     assert _verdict({**narrow, "jobserver_slots": unread}) is None
-    for peak, verdict in ((None, "offered, not drawn"), (2, "offered, not drawn"), (9, "drew")):
+    for peak, verdict in (
+        (None, "offered, not drawn"),
+        (2, "offered, not drawn"),
+        (9, None),
+    ):  # UX-3943: no tick counted
         if peak is not None:
             report["per_element_parallelism"] = [{"element": "h.bst", "peak_work_concurrency": peak}]
         assert _verdict(report) == verdict
-    assert _verdict({**report, "jobserver_slots": unread}) == "drew", "the peak says so"
+    assert _verdict({**report, "jobserver_slots": unread}) is None, "UX-3943: nor does a wide peak tell"
 
 
 def _verdict(report):

@@ -7075,10 +7075,12 @@ _ANALYZE_HINTS["jobserver"] = {
                     },
                     "verdict": {
                         "description": "drew when joined and one of its makes, ninjas or wrapped tools held a slot of "
-                        "the pool, or its peak width exceeded `max-jobs`; offered, not drawn when joined and neither; "
-                        "pinned, held and unknown kind repeat `joined` and never read drew; outside the pool when "
-                        "pinned or unknown kind at a peak more than one over `max-jobs`; null when joined and nothing "
-                        "tells: a tool that never wrote what it held, or no peak or no `max-jobs`.",
+                        "the pool, or, in a capture that counts no tool, its peak width exceeded `max-jobs`; offered, "
+                        "not drawn when joined and neither; pinned, held and unknown kind repeat `joined` and never "
+                        "read drew; outside the pool when pinned or unknown kind at a peak more than one over "
+                        "`max-jobs`, or joined, over `max-jobs`, and it used more CPU than the slots that no tool is "
+                        "named for could give it; null when joined and nothing tells: a tool that never wrote what it "
+                        "held, slots with no name that may be this element's, or no peak or no `max-jobs`.",
                     },
                     "slots_peak": {
                         QUANTITY: "count",

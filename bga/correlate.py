@@ -2471,7 +2471,11 @@ def compute_jobserver_shares(ledger_rows: list, capacity: Optional[int]) -> tupl
 
 
 def jobserver_verdict(
-    joined: Optional[str], peak: Optional[int], max_jobs: Optional[int], slots: Optional[dict] = None
+    joined: Optional[str],
+    peak: Optional[int],
+    max_jobs: Optional[int],
+    slots: Optional[dict] = None,
+    undrawn: Optional[bool] = None,
 ) -> Optional[str]:
     """UX-1012: `drew` only when joined and the peak width exceeded the
     element's own `max-jobs`; `yes` alone is the offer. `held` reads as
@@ -2479,7 +2483,9 @@ def jobserver_verdict(
     UX-1008: `pinned`/`unknown_kind` with a peak over `max-jobs + 1`
     read `outside the pool`; the rest read as themselves.
     UX-3742: `slots`, the element's row of `jobserver_slots`, answers `drew` itself where a client held a token, whatever
-    `max-jobs` is; clients that asked and held none leave the peak to answer, for a tool that keeps no count."""
+    `max-jobs` is. UX-3943: at a peak over `max-jobs` with no client that held one, more CPU than the slots no one named
+    can hold (`undrawn`) reads `outside the pool`; less is not known, a cargo or rustc keeps no count, and in a capture
+    that counts no clients at all (`undrawn` None) the peak answers."""
     if joined in ("pinned", "unknown_kind"):
         if peak is not None and max_jobs is not None and peak > max_jobs + 1:
             return "outside the pool"
@@ -2487,8 +2493,12 @@ def jobserver_verdict(
     if joined != "yes":
         return joined
     held, unread = (slots or {}).get("slots_peak"), (slots or {}).get("unread")
-    if held or (peak is not None and max_jobs is not None and peak > max_jobs):
+    if held:
         return "drew"
+    if peak is not None and max_jobs is not None and peak > max_jobs:
+        if undrawn:
+            return "outside the pool"
+        return "drew" if undrawn is None else None
     if unread or (held is None and None in (peak, max_jobs)):  # one that was killed may have held some
         return None
     return "offered, not drawn"
@@ -2502,6 +2512,7 @@ def compute_jobserver_per_element(
     admission_wait_by_element: Optional[dict] = None,
     project_max_jobs: Optional[int] = None,
     slots_by_element: Optional[dict] = None,
+    undrawn: Optional[dict] = None,
 ) -> dict:
     """UX-847: per-element `joined` (yes/pinned/held/unknown_kind) and
     the wrapper's own held-token stats, keyed by every element Plane 1
@@ -2569,7 +2580,7 @@ def compute_jobserver_per_element(
             "joined": joined,
             "peak_work_concurrency": peak,
             "max_jobs": max_jobs,
-            "verdict": jobserver_verdict(joined, peak, max_jobs, slots),
+            "verdict": jobserver_verdict(joined, peak, max_jobs, slots, (undrawn or {}).get(uid)),
             "slots_peak": _measured(slots, "slots_peak", "unread"),
             "slot_time_us": _measured(slots, "slot_time_us", "unread"),
             "wait_us": _measured(slots, "wait_us", "unread", "wait_unread"),
@@ -2642,6 +2653,31 @@ def _slot_time_unnamed(per_element: dict, idle: dict) -> Optional[int]:
     return max(0, idle["held_us"] - named)
 
 
+#: What the vault's ticks may miss of a hold, per slot: the controller looks several times a second.
+_TICK_ERROR_US = 1_000_000
+
+
+def jobserver_undrawn(native_report: dict, elements: list) -> dict:
+    """UX-3943: `{element: True}` where its CPU beyond one core for the whole of its run is more than the slot time that no
+    tool of `elements` names, so it was not drawn; else False, or None where the capture counts no clients."""
+    slots = native_report.get("jobserver_slots") or {}
+    rows, idle = slots.get("by_element") or {}, slots.get("idle") or {}
+    rest = False if any(row.get("clients") or row.get("unread") for row in rows.values()) else None
+    ceiling = (native_report.get("jobserver_pool") or {}).get("ceiling")
+    if None in (ceiling, idle.get("held_us"), idle.get("gap_us")):
+        return dict.fromkeys(elements, rest)
+    named = sum((rows.get(uid) or {}).get("slot_time_us") or 0 for uid in set(elements))
+    most = max(0, idle["held_us"] - named) + ceiling * (idle["gap_us"] + _TICK_ERROR_US)
+    costs = native_report.get("binary_cost") or {}
+    spans = {
+        row.get("element"): row.get("element_span_s") for row in native_report.get("per_element_parallelism") or []
+    }
+    beyond = {
+        uid: ((costs.get(uid) or {}).get("measured_cpu_us") or 0) - (spans.get(uid) or 0) * 1e6 for uid in elements
+    }
+    return {uid: True if spans.get(uid) and beyond[uid] > most else rest for uid in elements}
+
+
 def compute_jobserver_block(
     native_report: dict,
     elements: list,
@@ -2676,6 +2712,7 @@ def compute_jobserver_block(
         admission_wait_by_element=reductions["jobserver_admission_wait_by_element"],
         project_max_jobs=native_report.get("project_max_jobs"),
         slots_by_element=slots.get("by_element"),
+        undrawn=jobserver_undrawn(native_report, elements),
     )
     _withhold_unread(per_element, jobserver_decisions_lost(native_report), "unreadable" in shares)
     return {

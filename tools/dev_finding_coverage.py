@@ -47,6 +47,8 @@ UNREACHABLE = {
     "swap-observed": "the only committed capture with a host CPU series, "
     "tests/fixtures/host_cpu, never wrote a page to swap (UX-860); "
     "this finding needs one whose pswpout rises",
+    "cpu-stolen": "every committed host series predates the stolen column (UX-3744)",
+    "disk-wait": "every committed host series predates the disk counters (UX-3744)",
     "artifact-weight": "the block it reads is walked out of the capture host's own CAS "
     "at capture time (UX-907, `bga extract --artifact-weights`), and "
     "every committed capture predates the flag - the cache those runs "

@@ -186,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **842 keys** today, and
+its own nine buckets are not. The surface is **850 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -498,6 +498,10 @@ and `parallelism`:
 | `busy_cores_p50`, `busy_cores_p95` | Median cores busy and the peak worth acting on, nearest-rank over the intervals rather than the single highest sample. |
 | `busy_share_p50`, `busy_share_p95` | Both against the capacity that could actually be reached. |
 | `underutilized_share`, `overcommitted_share` | Share of the sampled build holding at least one idle core while Plane 1 says there was work, and share with load above the core count or a page written to swap. |
+| `stolen_cores`, `stolen_share` | Cores that the hypervisor withheld while the host had work for them, on average, and as a share of the core time asked for. Inside the busy figures; 0 where a hypervisor does not report it (`UX-3744`). |
+| `disk_wait_cores`, `disk_wait_share` | Cores idle while a read or write they began was not done, where a disk was active. The least that the disk cost: a core with other work is not in it. |
+| `disk_busy_share_p95` | How much of an interval the busiest whole disk had a request open, at p95. |
+| `disk_read_bytes`, `disk_write_bytes`, `swapped_bytes` | What the host's disks moved while the build ran, any program's, and what of it was swap at 4 KiB a page. `null` where not measured, as are the rows above. |
 
 `analyze/v7` — `confidence`, `capacity_verdict` and
 `capacity_recommendation`:

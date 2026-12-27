@@ -1381,14 +1381,17 @@ def report_block(capture: dict) -> dict:
     `jobserver_decisions_path`, `jobserver_wrappers`, `pid_to_element`,
     `tool_pids`, `element_ends`, `psi_withdraw_counter` - the last four optional; UX-2187: `held_invocations`,
     UX-3088's `sandboxes_of` (a reused shim pid -> how many sandboxes had it), and
-    UX-1827's `lost` (the paths whose copy failed), also optional. Everything this
+    UX-1827's `lost` (the paths whose copy failed) and UX-3940's `name_decisions` (the rows, each named by its
+    sandbox), also optional. Everything this
     module cannot read itself (the wrapper probe, the raw log's pid/tool
     maps, the memory-PSI withdraw count) is passed in already read,
     since this module never reaches the tracer or `bga` for them."""
     jobserver = capture["jobserver"]
     jobserver_ledger_path = capture["jobserver_ledger_path"]
     lost = capture.get("lost") or frozenset()  # UX-1827: a book whose copy failed is no empty one
-    decisions = read_jobserver_decisions(capture["jobserver_decisions_path"])
+    shims = decisions = read_jobserver_decisions(capture["jobserver_decisions_path"])
+    if name := capture.get("name_decisions"):
+        decisions = name(shims)
     block = {
         "jobserver": jobserver,
         "jobserver_seed": capture["jobserver_seed"],
@@ -1414,7 +1417,7 @@ def report_block(capture: dict) -> dict:
             )
             if by_element is not None and capture.get("held_invocations") is not None:
                 kept, withheld = _credit_held(
-                    by_element, capture["held_invocations"], decisions, capture.get("sandboxes_of")
+                    by_element, capture["held_invocations"], shims, capture.get("sandboxes_of")
                 )
                 unmapped += _acquires_withheld(rows, capture.get("pid_to_element"), by_element, kept) if withheld else 0
                 by_element = kept

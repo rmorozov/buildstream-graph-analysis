@@ -105,7 +105,7 @@ from bga import progress
 # `UX-297`: the report's contract, owned by the module that describes the
 # shape rather than by the writer - which is how `bga.contracts` finds it.
 from bga.plane2 import SCHEMA as PLANE2_SCHEMA
-from bga.plane2 import shortfall
+from bga.plane2 import name_decisions, shortfall
 from bga.plural import plural
 
 from . import cache_servers, cache_watch, capture_folder, capture_owner, process_tree, sandbox_daemons, stdio_sink
@@ -1477,6 +1477,9 @@ def _busy_jiffies(fields) -> int:
     return sum(fields[index] for index in _STAT_BUSY_FIELDS if index < len(fields))
 
 
+#: UX-3744: the same line's columns for a core that did not work: idle with a disk's answer owed, and taken by the hypervisor.
+_STAT_LOST_FIELDS = {"cpu_iowait_jiffies": 4, "cpu_stolen_jiffies": 7}
+
 #: Jiffies per second, so a delta becomes cores. 100 on every Linux this
 #: runs on, read rather than assumed.
 try:
@@ -1560,6 +1563,74 @@ def network_bytes(read: dict) -> dict:
     }
 
 
+#: UX-3744: block devices whose traffic is another device's, or memory's.
+_NOT_A_DISK = ("loop", "ram", "zram", "zd")
+_NVME_PATH = re.compile(
+    r"(nvme\d+)c\d+(n\d+)$"
+)  # one path of a multipath disk; the disk is beside it under both numbers alone
+_SECTOR_BYTES = 512  # `/proc/diskstats` counts these whatever the disk's own sector is
+
+
+def _is_whole_disk(block: str, name: str) -> bool:
+    """A disk of its own: in `/sys/block` (a partition is not), and on top of no other (dm, md and bcache name theirs in `slaves`)."""
+    if name.startswith(_NOT_A_DISK) or not os.path.isdir(os.path.join(block, name)):
+        return False
+    try:
+        return not os.listdir(os.path.join(block, name, "slaves"))
+    except OSError:
+        return True
+
+
+def read_disk_counters(stats: str = "/proc/diskstats", block: str = "/sys/block") -> dict:
+    """`{disk: (bytes read, bytes written, ms busy)}` since boot. The host's, not the build's; `{}` where none can be read."""
+    disks = {}
+    try:
+        with open(stats) as handle:
+            for line in handle:
+                fields = line.split()
+                name = fields[2].replace("/", "!")  # as `/sys/block` spells `cciss/c0d0`
+                if _is_whole_disk(block, name):
+                    disks[name] = (int(fields[5]) * _SECTOR_BYTES, int(fields[9]) * _SECTOR_BYTES, int(fields[12]))
+    except (OSError, ValueError, IndexError):
+        return {}
+    for path in [
+        name for name in disks if _NVME_PATH.match(name)
+    ]:  # old kernels count on the paths alone, new ones on both
+        disks.pop(_NVME_PATH.sub(r"\1\2", path), None)
+    return disks
+
+
+class DiskSeries:
+    """UX-3744: the disks' counters as bytes since the first reading and the busiest disk's share of each gap.
+
+    Each disk is differenced on its own: one that appears mid-build adds only what it did after, and one whose counters fell adds nothing.
+    """
+
+    def __init__(self, read=read_disk_counters, clock=time.monotonic):
+        self._read, self._clock = read, clock
+        self._was, self._at = read(), clock()
+        self._moved = [0, 0]
+
+    def sample(self, least_s: float = _CPU_MIN_INTERVAL_S) -> dict:
+        now, at = self._read(), self._clock()
+        if not now:
+            return {}
+        busy = 0
+        for name in now.keys() & self._was.keys():
+            read, written, busy_ms = (max(0, new - old) for new, old in zip(now[name], self._was[name]))
+            self._moved[0] += read
+            self._moved[1] += written
+            busy = max(busy, busy_ms)
+        elapsed, compared = at - self._at, bool(self._was)
+        self._was, self._at = now, at
+        if not compared:
+            return {}
+        sample: dict = {"disk_read_bytes": self._moved[0], "disk_write_bytes": self._moved[1]}
+        if elapsed >= least_s:
+            sample["disk_busy_share"] = min(1.0, round(busy / 1000 / elapsed, 3))
+        return sample
+
+
 def _add_affine(sample: dict, fields: list) -> None:
     """The pool's view: busy, total and count over only the CPUs this job may run on."""
     for key, value in (
@@ -1597,6 +1668,8 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
                     # `UX-796`: the same kernel counter as the window,
                     # so busy/total cannot exceed one per core.
                     sample["cpu_total_jiffies"] = sum(fields)
+                    # An old kernel's shorter line leaves the key out: absent, not 0.
+                    sample.update({key: fields[at] for key, at in _STAT_LOST_FIELDS.items() if at < len(fields)})
                 elif line.startswith("cpu"):
                     sample["cores"] = sample.get("cores", 0) + 1
                     if allowed is not None and int(line.split(None, 1)[0][3:]) in allowed:
@@ -1779,6 +1852,9 @@ class HostSampler(_Samples):
     build itself succeeds.
     """
 
+    _lost: Optional[dict] = None  # UX-3744: the lost columns at the last reading
+    _disks: Optional[DiskSeries] = None
+
     def __init__(self, path: str, interval_s: float = HOST_SAMPLE_INTERVAL_S):
         super().__init__()
         self.path = path
@@ -1794,6 +1870,7 @@ class HostSampler(_Samples):
         if not self.claim():
             return self
         first = read_host_sample()
+        self._disks = DiskSeries()
         header = {
             "schema": HOST_SAMPLES_SCHEMA,
             "interval_s": self.interval_s,
@@ -1811,6 +1888,7 @@ class HostSampler(_Samples):
             "available": bool(first),
         }
         self._cpu = (first.get("cpu_busy_jiffies"), first.get("cpu_total_jiffies"), header["monotonic_at_start"])
+        self._lost = {key: first[key] for key in _STAT_LOST_FIELDS if key in first}
         self._write(header)
         if first:
             self._thread = _started(self, "host CPU and memory series")
@@ -1824,7 +1902,9 @@ class HostSampler(_Samples):
         return False
 
     def _run(self) -> None:
-        while not self._stop.is_set():
+        last = False
+        while not last:
+            last = self._stop.is_set()  # one more reading as the build ends: its last writes are a build's too
             sample = read_host_sample()
             if sample:
                 sample["t"] = round(time.monotonic(), 3)
@@ -1832,13 +1912,16 @@ class HostSampler(_Samples):
                 sample.pop("mem_total_kb", None)
                 sample.pop("swap_total_kb", None)
                 sample.pop("affine_ids", None)  # the pool's key, not a series column
-                self._to_cores(sample)
+                # a rate over a sliver would weigh as much as a whole gap's
+                least = self.interval_s / 2 if last else _CPU_MIN_INTERVAL_S
+                self._to_cores(sample, least)
+                sample.update(self._disks.sample(least) if self._disks else {})
                 self._write(sample)
                 self.samples += 1
             self._stop.wait(self.interval_s)
 
-    def _to_cores(self, sample: dict) -> None:
-        """`cpu_busy_jiffies` in, `cpu_busy_cores` out (`UX-675`).
+    def _to_cores(self, sample: dict, least_s: float = _CPU_MIN_INTERVAL_S) -> None:
+        """`cpu_busy_jiffies` in, `cpu_busy_cores` out (`UX-675`); the two lost columns alike (`UX-3744`).
 
         `UX-796`: the window is `cpu_total_jiffies`, not the wall clock
         beside it - under load this process can be descheduled between
@@ -1851,15 +1934,21 @@ class HostSampler(_Samples):
         """
         busy = sample.pop("cpu_busy_jiffies", None)
         total = sample.pop("cpu_total_jiffies", None)
+        lost = {key: sample.pop(key) for key in _STAT_LOST_FIELDS if key in sample}
         if busy is None or total is None:
             return
+        was_lost, self._lost = self._lost or {}, lost
         was_busy, was_total, at = self._cpu or (None, None, None)
         self._cpu = (busy, total, sample["t"])
         elapsed = sample["t"] - at if at is not None else 0.0
         window = total - was_total if was_total is not None else 0
-        if was_busy is None or elapsed < _CPU_MIN_INTERVAL_S or window <= 0:
+        if was_busy is None or elapsed < least_s or window <= 0:
             return
         sample["cpu_busy_cores"] = round((busy - was_busy) * sample["cores"] / window, 3)
+        for key in lost.keys() & was_lost.keys():  # the kernel's iowait can fall
+            sample[key.replace("_jiffies", "_cores")] = round(
+                max(0, lost[key] - was_lost[key]) * sample["cores"] / window, 3
+            )
 
 
 #: `UX-893`: how many points one element's CPU curve may publish. The
@@ -2678,6 +2767,7 @@ class JobserverReads:
         self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
         self.invocations: dict = {}  # UX-2187: raw-log name -> the invocation ids its records carry
         self.sandboxes_of: dict = {}  # UX-3088: a shim pid several sandboxes had -> how many
+        self.named: dict = {}  # UX-3940: a sandbox -> its element, as the report's own records are named
 
     def name(self, line: str) -> str:
         """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
@@ -2736,6 +2826,11 @@ class JobserverReads:
         """What `report_block` credits the held tokens by: `held_invocations` and `sandboxes_of`."""
         ids = {name: sorted(found) for name, found in self.invocations.items()}
         return {"held_invocations": ids, "sandboxes_of": self.sandboxes_of}
+
+    def name_decisions(self, rows: list) -> list:
+        """UX-3940: the shim's rows, one that names no element named by its sandbox."""
+        named = {sandbox: element for sandbox, element in self.named.items() if element != "unknown"}
+        return name_decisions(rows, named, self.sandboxes_of)
 
 
 def count_memory_psi_withdraws(path: str) -> int:
@@ -12577,6 +12672,7 @@ def load_and_summarize(
             element_projects=element_projects,
             element_logs_dir=element_logs_dir,
             trace_short=trace_short,
+            named_sandboxes=jobserver_reads.named if jobserver_reads is not None else {},
         )
     finally:
         if pool:
@@ -12598,11 +12694,13 @@ def _summarize_records(
     element_projects: Optional[dict[str, str]],
     element_logs_dir: Optional[str],
     trace_short: bool = False,
+    named_sandboxes: dict,
 ) -> dict:
     """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
 
     `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store. `sandboxes` is
-    the invocation log's rows, how many could not be read, and `split_shared_pids`' windows.
+    the invocation log's rows, how many could not be read, and `split_shared_pids`' windows. `named_sandboxes`
+    takes each sandbox's element.
     """
     records, unmatched, parsed = parsed_records
     parsed_records.clear()
@@ -12701,6 +12799,8 @@ def _summarize_records(
     reused_pids = set(shared) | set(windows)
     nameless = _nameless_sandboxes(rows, resolved, elements, sole, reused_pids)
     resolved = {**(resolved or {}), **unsaid} if (unsaid := _shared_tags(nameless, elements)) else resolved
+
+    named_sandboxes.update(resolved or {})
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
@@ -14971,6 +15071,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "tool_pids": tool_pids,
                             "element_ends": element_ends,
                             **held,
+                            "name_decisions": jobserver_reads.name_decisions if jobserver_reads is not None else None,
                             "psi_withdraw_counter": count_memory_psi_withdraws,
                             "lost": lost,
                         }

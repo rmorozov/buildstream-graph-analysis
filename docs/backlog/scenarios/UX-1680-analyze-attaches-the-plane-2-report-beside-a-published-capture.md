@@ -1,8 +1,8 @@
 # UX-1680: analyze attaches the Plane 2 report beside a published capture instead of only naming it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 192's architect, shaping UX-1572/UX-1574 (2026-12-04) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 192's architect, shaping UX-1572/UX-1574 (2026-12-04) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_analyze_finds_the_report_beside_a_capture.py
 
 ## Motivation
 
@@ -23,3 +23,62 @@ Surfaces: `bga/cli.py` (~2195, `args.native_report = sibling_plane2(...)`), `bga
 ## Acceptance Test
 
 `bga analyze L/run` on the capture above prints the Plane 2 sections without `--plane2`; a report from another run one level up is not attached; a mutation dropping the identity check reddens it.
+
+## Decision
+
+```text
+Route:     `plane2.attachable`, the one place `analyze`, `view`, `sweep` and the fingerprint ask, also returns the published `native-report.json`
+           when it is this run's. What it prints is then what `--plane2` with that file prints
+Identity:  neither file names the other, and two captures of one commit have equal cache keys (four `a5eb956a` captures: one sha256). So three facts:
+           every element the report traced has a BUILD task in the run; every element the run built for over 5 s has a time in the report; and each
+           element's `element_span_s` fits its task: at most 1 s longer, and at most 10 s shorter, or 1% to a cap of 20 s
+           A name without its junction is the one element that it can be, or the report is refused
+Refused:   the sentence of today, then why: another build's elements, an element it lacks, an element's other time, or nothing to compare (a report from before 0.6). A false refusal costs what today costs
+Limit:     two short builds of one commit whose times agree within the bound are not told apart
+Rejected:  the time test alone: the breaker found 2 of 1,560 foreign reports taken, each with few elements in common
+           the whole report's length against the run's: tried first, refused 4 of 40 captures' own report and took 28 of 1,532 foreign ones
+           the cache key set alone: equal between runs of one commit
+           a stamp in new reports: helps no published capture, and the two facts already separate them
+           by place alone (`run/` beside the report): a second run written into the same `run/` takes the first one's report
+Files:     bga/plane2.py
+           bga/fingerprint.py
+           tools/bga_view.py
+           docs/guides/cli.md
+           tests/unit/test_analyze_finds_the_report_beside_a_capture.py
+Size:      about 90 lines
+Guard:     tests/unit/test_analyze_finds_the_report_beside_a_capture.py
+Mutation:  drop each of the three tests; attach without any
+Class:     product
+Split:     none
+Question:  none
+```
+
+## Outcome (round 336, 2026-12-26) — 🟢 Done
+
+**The gap**, `bga analyze run` on the newest published capture (`a5eb956a-incremental_jsauto-b4j4-51992599427`): 213 lines, no detailed figure, and a sentence that
+names the file it did not read. **The close**: 254 lines, equal to `bga analyze run --plane2 native-report.json` but for the path in one suggested command. The row's own capture (`5ec57a69`) prints
+`host-saturated` and the job sizes now, without the flag. `bga view` uses the report as well, through the same function.
+
+**Whose report it is**, over the 40 published freedesktop-sdk captures, each run against every report:
+
+```text
+the run's own report      15 used; 11 from before the element times and 7 over the 64 MB that the viewer reads are named with that reason;
+                          7 hold no time of an element that the run built for minutes, so they are incomplete, and say so
+another run's report      1,560 of 1,560 refused
+```
+
+Over the 22 captures with element times (541 elements), an element's processes ran at most 0.51 s longer than its task, and 7.6 s or 0.9% shorter.
+
+### Mutations verified red and reverted (15)
+
+Each reddens the file that `Guard:` names: the element test dropped, a missing element accepted, a longer element accepted, a shorter one accepted, no identity at all, the size bound dropped, the
+fingerprint blind to the report that is not used, a stored page analysis from before the report was used kept, no cap on a long build, the page without the reason,
+an element named and not timed accepted (Codex on PR 574),
+a used report with no raw log called one whose log is there; a shared last name accepted, one
+whose other owner is named refused, the builds of two junctions read as one (Codex, on the join).
+
+### What a user sees that is new
+
+- A finding can go as well as come: "86.2% of the replayed build is pulled in by one edge" is not said on that capture, since the detailed report saw that edge read.
+- Two short builds of one commit whose times agree within 10 seconds are not told apart.
+- `bga correlate RUN` still wants the report named.

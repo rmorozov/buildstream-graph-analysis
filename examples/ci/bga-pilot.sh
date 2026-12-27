@@ -189,7 +189,7 @@ cmd_report() {
     if [ ! -s "$comment" ]; then
         judged=none
         # The reviewer reads that nothing was judged; a job that only passed would say that all is well.
-        printf '<!-- bga-ci-comment -->\n\n### Build efficiency\n\n**NOT JUDGED** (exit %s)\n\n```text\n%s\n```\n' \
+        printf '<!-- bga-ci-comment -->\n\n### Build efficiency\n\n**NOT JUDGED** (exit %s)\n\n~~~text\n%s\n~~~\n' \
             "$rc" "$(sed '/^[[:space:]]*$/d; /^Baseline: /d' "$errors" | head -n 20)" >"$comment"
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$stamp" "$PILOT_BUILD_TYPE" "${PILOT_BUILD_VARIANT:-default}" "$judged" "$rc" \

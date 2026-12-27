@@ -113,7 +113,7 @@ def test_an_acquire_cut_at_its_end_is_refunded_exactly_once(tmp_path, helper, sh
 
     argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
     run = subprocess.run(argv, env=_env(fifo, ledger), preexec_fn=limited, capture_output=True, text=True)
-    assert run.returncode == (1 if short == 1 else 0), run.stderr
+    assert run.returncode == 0, run.stderr  # UX-3666: `true` succeeded
     assert ledger.read_bytes().endswith(b'"}' if short == 1 else b'"'), ledger.read_bytes()
     controller.stop()
     assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_text()
@@ -132,7 +132,7 @@ def test_a_release_cut_at_its_end_loses_no_token(tmp_path, helper, short):
         size + size - _wait_len(2) - short
     )  # the release frames as the acquire less its wait ("release" is 7 bytes too)
     resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (limit, limit))
-    assert proc.wait(10) == (0 if short == 1 else 1), proc.stderr.read() if proc.stderr else ""
+    assert proc.wait(10) == 0, proc.stderr.read() if proc.stderr else ""
     controller.stop()
     assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_text()
 
@@ -363,7 +363,7 @@ def test_a_helper_row_landing_inside_a_shell_row_glues_nothing(tmp_path, helper,
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     run = subprocess.run([helper, "run", "--tool", "A", "--cap", "2", "--", "true"], env=env, preexec_fn=limited)
-    assert shell_row.wait(10) == 0 and run.returncode == 1, ledger.read_bytes()
+    assert shell_row.wait(10) == 0 and run.returncode == 0, ledger.read_bytes()
     events = [(row["event"], row["tool"]) for row in read_jobserver_ledger(str(ledger)) if "tool" in row]
     assert sorted(events) == [("acquire", "A"), ("unavailable", "make")], ledger.read_bytes()
     controller.stop()
@@ -401,7 +401,7 @@ def test_a_raw_byte_in_an_element_hides_no_row(tmp_path, helper, release):
     if release == "refused":
         size = ledger.stat().st_size
         resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (size, size))
-    assert proc.wait(10) == (0 if release == "written" else 1), proc.stderr.read() if proc.stderr else ""
+    assert proc.wait(10) == 0, proc.stderr.read() if proc.stderr else ""
     events = [row["event"] for row in read_jobserver_ledger(str(ledger)) if row.get("tool") == "A"]
     assert events == (["acquire", "release"] if release == "written" else ["acquire"]), ledger.read_bytes()
     assert {held[2] for held in audit_mod._HolderTail(str(ledger)).refresh().values()} == (

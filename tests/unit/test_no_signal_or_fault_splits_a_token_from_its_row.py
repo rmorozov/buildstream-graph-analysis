@@ -143,8 +143,8 @@ def _check(run, vault, rows, fault, clean, audited=True):
     assert open_tokens == (CAP if refused else 0), f"an `acquire` left open: {where}"
     if kind in token_fault.CATCHABLE and site != "exit_group":
         assert run.returncode == -token_fault.signum(kind), f"the held signal is not its death: {where}"
-    elif refused and audited:
-        assert run.returncode == 1, where
+    elif refused:
+        assert run.returncode == 0, where  # UX-3666: the token is the audit's, the exit the tool's
 
 
 #: Each fault and the sites it can land on: (sites, index of the clone, index of the reap) -> indices.
@@ -235,9 +235,7 @@ def test_a_named_seed_keeps_the_books(tmp_path, helper, clean, name):
     if fault[1] == "deadline":
         assert [r["tokens"] for r in rows] == [0, 0] and vault == SEED, (rows, vault)
     if fault[1] == "fsize":
-        assert run.returncode == (1 if audited else 0), (
-            f"EFBIG is the refused row, not a held SIGXFSZ: {run.returncode}"
-        )
+        assert run.returncode == 0, f"EFBIG is the refused row, not a held SIGXFSZ: {run.returncode}"
 
 
 def test_a_ledger_at_its_fsize_limit_refuses_the_acquire_row_as_enospc_does(tmp_path, helper, clean):

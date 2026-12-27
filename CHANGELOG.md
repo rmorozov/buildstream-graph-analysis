@@ -90,6 +90,12 @@ both are there without `BGA_RATE`; a rate set there still adds its figure.
 
 With `--jobserver`, a make whose flags hide the pool (`make MAKEFLAGS=-j3`, `make -j3 MAKEFLAGS+=-k`, a recipe that strips `MAKEFLAGS`) stays inside it, where it
 ran up to twice the pool's jobs (`UX-1844`, `UX-3783`). One whose pool is gone runs one job and says so. `bga doctor --jobserver` no longer warns of such a make.
+A width that a Makefile sets below a `-j1` make is fed from the pool too (`UX-3662`).
+
+A build that succeeded no longer fails for bga's own sake. A make or link under the jobserver exits with its own code when bga's ledger is on a full disk, where it exited 1
+(`UX-3666`); a message of the helper that nobody reads holds the build for 1 s at most, not for ever (`UX-3668`); and a capture whose job pool the host refuses (no
+threads, no open files, a full disk) builds without it and says so, where it ended before the build (`UX-3779`; `plane2_coverage.jobserver_refused` in `analyze/v7`, an
+addition). A make in the pool reads every value of its flags as written, also one that holds `-j3` or a newline (`UX-3661`).
 
 `bga capture run` keeps what an earlier capture left at the names it writes as `<name>.bga-earlier` while its build runs, and puts it back if no build began. A
 second capture that names a file of one still running is refused with exit 1 before its build (`UX-3752`). An element is no longer named, or told that a

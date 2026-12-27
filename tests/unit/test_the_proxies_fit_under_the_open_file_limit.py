@@ -135,4 +135,6 @@ def test_the_tracer_fits_before_any_creation():
     """The call site's own argument is read as text: the capture run is not cheap to drive."""
     source = (REPO / "tools" / "bst_native_build_tracer.py").read_text(encoding="utf-8")
     fit = source.index("_fit_proxy_fds(len(element_kinds))")
-    assert fit < source.index("with Pool(pool_spec) as pool:"), "UX-1511: `Pool` creates the proxies on entry"
+    assert fit < source.index("with Pool(pool_spec, optional=model is None) as pool:"), (
+        "UX-1511: `Pool` creates the proxies on entry"
+    )

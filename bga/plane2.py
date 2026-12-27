@@ -179,6 +179,7 @@ DESTINATIONS = {
     ),
     "lost_records": (PAYLOAD, "plane2_coverage.lost_records", ""),
     "unreadable": (PAYLOAD, "plane2_coverage.unreadable", ""),
+    "jobserver_refused": (PAYLOAD, "plane2_coverage.jobserver_refused", ""),
     "junction_names": (
         TERMINAL,
         "",
@@ -273,6 +274,8 @@ def shortfall(report: dict) -> list:
     if report.get("lost_records"):
         lost = ", ".join(report["lost_records"])
         lines.append(f"Lost or cut short, a write was refused: {lost} - no figure is given for what they lack.")
+    if report.get("jobserver_refused"):
+        lines.append(f"The job pool could not start, so this build ran without one: {report['jobserver_refused']}.")
     return lines
 
 

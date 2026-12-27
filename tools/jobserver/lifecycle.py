@@ -2,7 +2,8 @@
 
 `with Pool(spec) as pool:` opens the vault, starts the controller, creates the proxies and starts the
 broker; a raise part way closes what was opened. `pool.env()` is the sandbox's variables, `None` for
-one to unset. `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
+one to unset. `Pool(spec, optional=True)` is off too, and says why in `refused`, when the host refuses it a thread or a
+file (UX-3779). `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
 `PoolStopped`. `__exit__` runs any step no stop began, closes each fd once through `PoolShutdown.close` - a
 worker past its join keeps its own and closes them as it exits - and unlinks the vault FIFO. A close
 error under an in-flight one is a note on it, never its replacement. `Pool(None)` is the pool off. UX-2221: a
@@ -14,7 +15,7 @@ import os
 import tempfile
 from typing import Optional
 
-from ._io import create_jobserver_proxies, open_jobserver
+from ._io import create_jobserver_proxies, host_refused, open_jobserver
 from .audit import AUDITED_ENV, wrapper_audit_owned
 from .broker import Broker
 from .controller import PoolController
@@ -70,8 +71,9 @@ def builds_floor(ceiling: int) -> int:
 
 
 class Pool:
-    def __init__(self, spec: Optional[PoolSpec]):
-        self.spec = spec
+    def __init__(self, spec: Optional[PoolSpec], optional: bool = False):
+        self.spec, self.optional = spec, optional
+        self.refused: Optional[BaseException] = None
         self.fifo: Optional[str] = None
         self._vault: Optional[int] = None
         self._proxies: dict = {}
@@ -88,9 +90,17 @@ class Pool:
         try:
             self._open()
         except BaseException as error:
-            self._close(error)
-            raise
+            if not (self.optional and host_refused(error)):
+                self._close(error)
+                raise
+            self.refuse(error)
         return self
+
+    def refuse(self, error: BaseException) -> None:
+        """Closed whole and off from here on; `refused` is `error`."""
+        self._close(error)
+        self.__init__(None)
+        self.refused = error
 
     def __exit__(self, _kind, error, _trace) -> bool:
         early, began = None, []

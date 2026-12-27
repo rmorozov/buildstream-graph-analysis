@@ -268,6 +268,8 @@ restart, so only rows the earlier read never took are new (an identical line wri
 
 A client learns the pool from the last `--jobserver-auth=` or
 `--jobserver-fds=` word of `MAKEFLAGS` before any `--`; a word of 512 bytes or more is no pool (`UX-1516`).
+A word ends where make ends one: at a space or a tab that no backslash escapes, so nothing inside a value is a switch, and a
+relayed make reads every byte its parent wrote but for the auth words and the width (`UX-3661`).
 
 | Style | Form | Client reads it by |
 |---|---|---|

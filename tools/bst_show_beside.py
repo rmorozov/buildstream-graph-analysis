@@ -199,7 +199,12 @@ class ShowBeside:
         os.mkfifo(latch, 0o600)
         self._fd = os.open(latch, os.O_RDWR | os.O_CLOEXEC)
         self._thread = threading.Thread(target=self._ready, name="bga-show-beside", daemon=True)
-        process_tree.quiet_start(self._thread)
+        try:
+            process_tree.quiet_start(self._thread)
+        except (RuntimeError, MemoryError):  # UX-3779: the host refused it, so `stop` has none to wait for
+            self._thread = None
+            self._close()
+            raise
         return {"BST_TRACE_SHOW_LATCH": latch, "BST_TRACE_SHOW_READY": self.ready_path}
 
     def _run(self, argv, cwd=None, timeout=None, **_):

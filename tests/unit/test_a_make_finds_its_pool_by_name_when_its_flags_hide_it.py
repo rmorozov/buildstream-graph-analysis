@@ -59,6 +59,11 @@ HIDDEN = {
     "nothing but the auth": (FLAT + '-j3 MAKEFLAGS+="$MAKEFLAGS"', "", 4),
     "nothing but the auth, blanks": (FLAT + '-j3 "MAKEFLAGS += $MAKEFLAGS"', "", 4),
     "in GNUMAKEFLAGS": ('GNUMAKEFLAGS="MAKEFLAGS+=${MAKEFLAGS# }" ' + FLAT + "-j3", "", 4),
+    "escaped in GNUMAKEFLAGS": (
+        "GNUMAKEFLAGS=\"MAKEFLAGS+=-k\\\\ $(echo $MAKEFLAGS | grep -o '[-]-jobserver-auth=[^ ]*')\" " + FLAT + "-j3",
+        "",
+        4,
+    ),
     "in --eval=": (FLAT + '-j3 --eval="MAKEFLAGS += $MAKEFLAGS"', "", 4),
     "a tab-like blank": (FLAT + '-j3 "$(printf \'\\v\\f\\rMAKEFLAGS\')+=$MAKEFLAGS"', "", 4),
     "emptied in the recipe": ("MAKEFLAGS= " + FLAT + "-j8", "", 4),

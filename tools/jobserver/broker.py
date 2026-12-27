@@ -899,7 +899,11 @@ class Broker:
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
-        _quiet_start(self._thread)
+        try:
+            _quiet_start(self._thread)
+        except (RuntimeError, MemoryError):  # UX-3779: the host refused it, so `stop` has none to join
+            self._thread = None
+            raise
 
     def stop(self, peer_unknown: Optional[str] = None) -> None:
         """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens."""

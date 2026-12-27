@@ -114,6 +114,9 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
   show that reads another `max-jobs` prints a warning, and no sandbox
   joins. Each capture prints one line naming every step it paid first.
 
+A pool that this host refuses (no more threads or open files, a full disk) costs the capture its pool, not the build: the build runs as without `--jobserver`,
+and without `--bst-patch`; stderr says why before it starts, and the report in `jobserver_refused` (`UX-3779`). Such a run is no measurement of the pool.
+
 ## When memory is short
 
 Without `--plan`, the pool narrows itself when memory runs short. Four times a second it compares what the running jobs hold
@@ -518,6 +521,7 @@ not be read whole (`UX-1641`).
 | `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
 | `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row; always so in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
+| `jobserver_refused` | why the host refused the pool, so the build ran without one (`UX-3779`) | the key is absent |
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0; the `admission_wait` count is 0 in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
 | `jobserver_tokens_unmapped` | acquires credited to no element, those of a name counted below among them (`UX-3088`); under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |
@@ -552,7 +556,7 @@ compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceil
 | The check | a first run of the same launcher with `BGA_BST_PATCH=check` (30 s), before the pool opens: hashes, loads `bst_scheduler.py`, runs its selftest |
 | Ran | run-context `jobserver.bst_patch` (`jobserver`) and `jobserver.bst_patch_version` (the version the check read, `unknown` if its line named none), absent on a stock capture; `capture-context.txt` carries `bst_patch: jobserver <version>` (`UX-2223`) |
 | Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
-| `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
+| `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--`. In a capture that runs inside another the first `bst` on `PATH` is the outer one's: the refusal names the real one (`UX-3779`) |
 | Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, a wrapper command, a `/proc` that is not this pid namespace's |
 | A dead `bst` | `UX-2220`: `bst` runs under a keeper (`tools/jobserver/keeper.py`, a child subreaper); a `kill -9`, crash or OOM of `bst` has its sandboxes TERMed (casd last, KILL at 15 s) and its tokens refunded only once they are gone; a clean exit ends nothing. A keeper killed, or one giving up after 45 s, leaves `balanced: null`. `UX-2236`: tokens a plain make held when a tree that did not end clean died read `balanced: null` with `unseen: n`, never false |
 

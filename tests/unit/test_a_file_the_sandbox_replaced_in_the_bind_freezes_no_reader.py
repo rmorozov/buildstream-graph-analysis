@@ -97,6 +97,7 @@ CONSUMERS = {
     "_show_env": BEFORE + " (UX-2354: each table in mode `w`)",
     "os.makedirs": BEFORE,
     "_model_sensors": BEFORE + " (UX-2273: a directory made under the bind, where the meter binds its socket)",
+    "_build_without_pool": "UX-3779: unlinks the ledger and the gate file by name, never opens them",
     "model.note_close": "UX-2273: the vault FIFO opened O_NOFOLLOW | O_NONBLOCK, `S_ISFIFO` checked, `FIONREAD` read, never read from",
     "open": BEFORE + " (each in mode `w`, checked)",
     "os.path.exists": STAT,

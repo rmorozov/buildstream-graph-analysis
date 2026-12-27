@@ -241,6 +241,8 @@ FLAGS = [
     " -j4 --jobserver-auth=fifo:{a} --jobserver-auth=fifo:{b}",
     " --jobserver-fds={fd},{fd} -- X=--jobserver-auth=fifo:{a}",
     " --jobserver-auth=fifo:{a}\n--jobserver-auth=fifo:{b}",
+    " --jobserver-auth=fifo:{a} --eval=X=1\n--jobserver-auth=fifo:{b}",
+    " --jobserver-auth=fifo:{b} --eval=X=r\\ --jobserver-auth=fifo:{a}",
     " --jobserver-auth=fifo:{a} --jobserver-auth=",
     " -j4 -- --jobserver-auth=fifo:{a}",
     " --jobserver-auth=fifo:{b} --jobserver-fds={fd},{fd}",

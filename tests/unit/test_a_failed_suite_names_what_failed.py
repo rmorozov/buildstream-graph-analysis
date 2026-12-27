@@ -123,7 +123,7 @@ class TestARedFileNamesTheRowsItGuards:
     """`UX-3750`: a guard that reds on main is connected to its closed row by the job, not by hand."""
 
     ROWS = (
-        ("UX-101-closed.md", "🟢 Done", "**Guard:** `tests/unit/test_b.py::test_red`", ""),
+        ("UX-101-done.md", "🟢 Done", "**Guard:** `tests/unit/test_b.py::test_red`", ""),
         ("UX-0102-closed-too.md", "🟢 Done", "**Guard:** test_other.py, test_b.py", ""),
         ("UX-103-open.md", "🔴 Not Started", "**Flake:** `tests/unit/test_b.py`\n\n**Guard:** none — open", ""),
         (

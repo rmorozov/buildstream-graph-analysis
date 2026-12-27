@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import pickle
+import queue
 import random
 import subprocess
 import sys
@@ -239,19 +240,26 @@ def test_a_process_costs_no_more_than_its_budget(measured, part, budget, tmp_pat
         pytest.fail(f"{slope}\n" + ("" if "calls" in part else why(*measured, part, tmp_path)))
 
 
-def test_a_red_names_the_line_of_a_thread_that_allocates_beside_the_report(tmp_path):
-    kept, done = [], threading.Event()
+def test_a_red_names_the_line_of_a_thread_that_allocates_beside_the_report(tmp_path, monkeypatch):
+    parse, asked, kept = tracer._FoldShard.parse, queue.Queue(), []
 
     def noise():
-        while not done.wait(0.0005):
-            kept.append(bytes(6000))  # the planted line
+        while blocks := asked.get():
+            kept.extend(bytes(400) for _ in range(blocks))  # the planted line
+            asked.task_done()
+
+    def beside(self):
+        asked.put(os.path.getsize(self.path) // 1500)  # as many as the log is long: a slope, on any machine
+        asked.join()
+        return parse(self)
 
     planted = threading.Thread(target=noise, name="planted")
     planted.start()
+    monkeypatch.setattr(tracer._FoldShard, "parse", beside)
     try:
         slope, grown, alive = slopes(tmp_path, False, *FEWER)
     finally:
-        done.set()
+        asked.put(0)
         planted.join()
     scratch = tmp_path / "alone"
     scratch.mkdir()

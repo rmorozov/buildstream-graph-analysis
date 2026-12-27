@@ -87,3 +87,5 @@ opens                   31        31        35
 ### Deviation from the Required Fix
 
 The slopes alone are printed at every red, not only where the largest lines are not the report's: which lines are the report's is what the reader judges from both.
+
+The planted thread first allocated by the clock, and the push gate read 101 bytes a process beside other tests, under the budget. It allocates by the length of the log now, so its slope is the same on any machine.

@@ -101,7 +101,7 @@ def rows_naming(files, scenarios=SCENARIOS):
 def said_of(rows):
     """One line a red file: the rows it guards, or that no row names it."""
     for name, (still_open, closed) in rows.items():
-        parts = [f"{word}: {', '.join(ids)}" for word, ids in (("open", still_open), ("closed", closed)) if ids]
+        parts = [word + ", ".join(ids) for word, ids in (("open: ", still_open), ("closed: ", closed)) if ids]
         yield f"{name} - " + ("; ".join(parts) or "no row names it")
 
 

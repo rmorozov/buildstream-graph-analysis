@@ -1299,8 +1299,10 @@ def _sums(bundle: str) -> dict[str, str]:
     sums = {}
 
     def take(archive: tarfile.TarFile, info: tarfile.TarInfo) -> None:
-        handle = archive.extractfile(info)
-        sums[info.name] = hashlib.file_digest(handle, "sha256").hexdigest() if handle is not None else ""
+        handle, digest = archive.extractfile(info), hashlib.sha256()
+        while handle is not None and (piece := handle.read(1 << 20)):
+            digest.update(piece)
+        sums[info.name] = digest.hexdigest()
 
     _each_member(bundle, take)
     return sums

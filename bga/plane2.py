@@ -616,14 +616,14 @@ def _last_name(uid: str) -> str:
 
 
 def _build_seconds(run_dir: str) -> dict:
-    """`{element: seconds}` of the run's BUILD tasks, first start to last end, by the name after the last junction."""
+    """`{element: seconds}` of the run's BUILD tasks, first start to last end."""
     with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
         spans = json.load(handle)["spans"]
     windows: dict = {}
     for span in spans:
         uid, kind = span["task_key"].split("|")[:2]
         if kind == "BUILD":
-            windows.setdefault(_last_name(uid), []).append((span["ts_us"], span["ts_us"] + span["dur_us"]))
+            windows.setdefault(uid, []).append((span["ts_us"], span["ts_us"] + span["dur_us"]))
     return {
         name: (max(end for _s, end in rows) - min(start for start, _e in rows)) / 1e6 for name, rows in windows.items()
     }
@@ -638,18 +638,36 @@ def _why_another_run(run_dir: str, report: str, _stamps: tuple) -> Optional[str]
         return "the two could not be compared"
 
 
+def _owners(traced: list, built: dict) -> dict:
+    """`{name in the report: the run's elements it may be}`; a name without its junction may be each that ends in it."""
+    named = set(traced)
+    ends: dict = {}
+    for uid in built:
+        ends.setdefault(_last_name(uid), []).append(uid)
+    return {
+        name: [uid for uid in ends.get(name, []) if uid == name or uid not in named]
+        if ":" not in name
+        else [uid for uid in (name,) if uid in built]
+        for name in traced
+    }
+
+
 def _another_run(native: dict, built: dict) -> Optional[str]:
     traced = sorted(name for name in native["by_element"] if name.endswith(".bst"))
     if not traced or (native.get("element_attribution") or {}).get("reliable") is False:
         return "it names no element to compare with this run"
-    strangers = [name for name in traced if _last_name(name) not in built]
+    owners = _owners(traced, built)
+    strangers = [name for name in traced if not owners[name]]
     if strangers:
         more = f" and {len(strangers) - 1} more" if len(strangers) > 1 else ""
         return f"it traced {strangers[0]}{more}, which this run did not build"
+    shared = [name for name in traced if len(owners[name]) > 1]
+    if shared:
+        return f"its {shared[0]} may be any of {len(owners[shared[0]])} elements of this run"
     timed = [
-        (row["element"], built[_last_name(row["element"])], row["element_span_s"])
+        (owners[row["element"]][0], built[owners[row["element"]][0]], row["element_span_s"])
         for row in native.get("per_element_parallelism") or []
-        if row.get("element_span_s") and _last_name(row["element"]) in built
+        if row.get("element_span_s") and row["element"] in owners
     ]
     if not timed:
         return "it holds no element's time to compare with this run"
@@ -657,7 +675,7 @@ def _another_run(native: dict, built: dict) -> Optional[str]:
         if not -TASK_SLACK_S <= task - span <= max(TASK_REST_S, min(TASK_REST_CAP_S, TASK_REST_SHARE * task)):
             return f"its {name} ran for {duration(span * 1e6)} and this run's for {duration(task * 1e6)}, so it is from another run"
     # `by_element` also names an element whose processes never ended, with no time to compare
-    known = {_last_name(name) for name, _task, _span in timed}
+    known = {name for name, _task, _span in timed}
     untraced = {name: task for name, task in built.items() if name not in known and task > UNTRACED_S}
     if untraced:
         name = max(untraced, key=lambda n: untraced[n])

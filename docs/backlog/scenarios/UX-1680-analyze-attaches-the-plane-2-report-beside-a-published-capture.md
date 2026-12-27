@@ -32,6 +32,7 @@ Route:     `plane2.attachable`, the one place `analyze`, `view`, `sweep` and the
 Identity:  neither file names the other, and two captures of one commit have equal cache keys (four `a5eb956a` captures: one sha256). So three facts:
            every element the report traced has a BUILD task in the run; every element the run built for over 5 s has a time in the report; and each
            element's `element_span_s` fits its task: at most 1 s longer, and at most 10 s shorter, or 1% to a cap of 20 s
+           A name without its junction is the one element that it can be, or the report is refused
 Refused:   the sentence of today, then why: another build's elements, an element it lacks, an element's other time, or nothing to compare (a report from before 0.6). A false refusal costs what today costs
 Limit:     two short builds of one commit whose times agree within the bound are not told apart
 Rejected:  the time test alone: the breaker found 2 of 1,560 foreign reports taken, each with few elements in common
@@ -68,12 +69,13 @@ another run's report      1,560 of 1,560 refused
 
 Over the 22 captures with element times (541 elements), an element's processes ran at most 0.51 s longer than its task, and 7.6 s or 0.9% shorter.
 
-### Mutations verified red and reverted (12)
+### Mutations verified red and reverted (15)
 
 Each reddens the file that `Guard:` names: the element test dropped, a missing element accepted, a longer element accepted, a shorter one accepted, no identity at all, the size bound dropped, the
 fingerprint blind to the report that is not used, a stored page analysis from before the report was used kept, no cap on a long build, the page without the reason,
 an element named and not timed accepted (Codex on PR 574),
-a used report with no raw log called one whose log is there.
+a used report with no raw log called one whose log is there; a shared last name accepted, one
+whose other owner is named refused, the builds of two junctions read as one (Codex, on the join).
 
 ### What a user sees that is new
 

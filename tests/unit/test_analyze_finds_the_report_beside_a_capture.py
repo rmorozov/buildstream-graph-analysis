@@ -159,6 +159,32 @@ def test_a_long_build_of_another_commit_is_not_this_ones(task, span, own):
     assert (plane2._another_run(native, {"a.bst": task}) is None) is own
 
 
+@pytest.mark.parametrize(
+    ("spans", "said"),
+    [
+        ({"a.bst:core.bst": 99.5, "b.bst:core.bst": 49.5}, None),
+        ({"a.bst:core.bst": 149.5}, "its a.bst:core.bst ran for"),  # both builds as one
+        ({"a.bst:core.bst": 99.5}, "it holds no time of b.bst:core.bst"),
+        ({"c.bst:core.bst": 99.5}, "it traced c.bst:core.bst"),
+        ({"core.bst": 99.5}, "its core.bst may be any of 2 elements of this run"),
+        ({"core.bst": 99.5, "b.bst:core.bst": 49.5}, None),  # the short one is the other
+    ],
+)
+def test_one_last_name_under_two_junctions_is_two_elements(spans, said):
+    rows = [{"element": name, "element_span_s": span} for name, span in spans.items()]
+    native = {"by_element": dict.fromkeys(spans, 1), "per_element_parallelism": rows}
+    why = plane2._another_run(native, {"a.bst:core.bst": 100.0, "b.bst:core.bst": 50.0})
+    assert why.startswith(said) if said else why is None
+
+
+def test_the_runs_builds_keep_their_junction(tmp_path):
+    spans = [("a.bst:core.bst", 0, 100), ("b.bst:core.bst", 100, 50)]
+    keys = ("task_key", "ts_us", "dur_us")
+    rows = [dict(zip(keys, (f"{uid}|BUILD|BUILD|0", at * 10**6, dur * 10**6))) for uid, at, dur in spans]
+    (tmp_path / "trace.json").write_text(json.dumps({"spans": rows}))
+    assert plane2._build_seconds(str(tmp_path)) == {"a.bst:core.bst": 100.0, "b.bst:core.bst": 50.0}
+
+
 def test_an_analysis_is_not_reused_after_the_unused_report_changes(tmp_path):
     run, report = _published(tmp_path, "..")
     stamps = []

@@ -20,9 +20,10 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Whose report**: 40 published freedesktop-sdk captures against each other's reports. Own used 15 of 40, each other one with its reason; foreign used 0 of 1,560.
 - **A planted write** of 1,048,576,000 bytes: the kernel counted 1,048,748,032 and so did the series.
-- **Mutations**: 33 red, in the two task files.
+- **Mutations**: 36 red, in the two task files.
 - **The whole suite** runs in CI. The gate here ran 10,950 tests of it; eight failed on documents and tables that the new fields had not reached, all repaired.
-- **Codex** on PR 574: one P1, an element that the report names and does not time passed as covered; repaired with its guard.
+- **Codex** on PR 574: one P1, an element that the report names and does not time passed as covered; and one P2 on the join, two
+  junctions' elements of one last name read as one build. Both repaired with their guards.
 - **Joined with PR 573** (round 334): the 15 captures that use their own report print the same with and without `--plane2`.
 - **Not shown**: stolen time on a real host that loses it, and disk figures of a freedesktop-sdk capture, whose job does not pass `--host-samples`.
 
@@ -31,7 +32,6 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - low · `tools/bst_native_build_tracer.py` · failed-write · hangs · the last host sample waits up to 2 s when the reader of a full pipe has stopped · `--host-samples FIFO`
 - low · `bga/plane2.py` · failed-write · message · a wrong-typed block in a report that is this run's ends analyze with exit 2 · `"memory": "x"`
 - low · `bga/host_loss.py` · failed-write · message · a string in a new host column ends analyze with exit 2 · `"cpu_stolen_cores": "x"`
-- low · `bga/plane2.py` · identity · message · one last name under two junctions makes the run's own report read as another run's · `a.bst:x.bst, b.bst:x.bst`
 - low · `bga/utilisation/envelope.py` · scale · message · a build of 2 to 3 s has one rate and so no envelope, as before this round · `sleep 2.7`
 - low · `bga/plane2.py` · identity · message · an element that starts no process and builds for over 5 s refuses the run's own report, 2.5 s being the longest seen · `buildsystem-autotools.bst at 6.0 s`
 

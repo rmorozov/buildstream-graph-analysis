@@ -3,9 +3,12 @@
 import gc
 import json
 import os
+import pathlib
 import pickle
 import random
+import subprocess
 import sys
+import threading
 import tracemalloc
 import weakref
 
@@ -13,8 +16,10 @@ import pytest
 
 from tools import bst_native_build_tracer as tracer
 
+REPO = pathlib.Path(__file__).resolve().parents[2]
 SHARDS = 2
 SMALL, LARGE = 1500, 6000
+FEWER = 480, 1920  #: for a planted cost, at a third of the time; the store's budget still holds
 
 #: Bytes a process, as the slope between two logs: a change that needs more has to say why here.
 PARENT_BYTES = 255
@@ -119,14 +124,33 @@ def opens(log):
         return tracer.read_opens(handle, None)
 
 
-def peak_of(call, *args):
-    """The most bytes `call` had at once, and what a call may pass out: the bytes held at a point of its own choosing."""
-    held = []
+def by_line(lines):
+    """The bytes held now, of any thread, added to `lines` under the line that allocated them."""
+    traces = tracemalloc.take_snapshot().filter_traces([tracemalloc.Filter(False, tracemalloc.__file__)])
+    for stat in traces.statistics("lineno"):
+        at = f"{stat.traceback[0].filename}:{stat.traceback[0].lineno}"
+        lines[at] = lines.get(at, 0) + stat.size
+
+
+def peak_of(lines, call, *args):
+    """The most bytes `call` had at once, and what a worker held once its log was parsed. `lines`: `by_line`, then."""
+    held, peaks = [], []
+
+    def parsed(size):
+        held.append(size)
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        by_line(lines)
+        gc.collect()
+        tracemalloc.reset_peak()  # the snapshot's own bytes are not the report's
+
     gc.collect()
     tracemalloc.start()
     try:
-        call(*args, *([held.append] if call is worker else []))
-        return tracemalloc.get_traced_memory()[1], sum(held)
+        answer = call(*args, *([parsed] if call is worker else []))
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        by_line(lines)  # `answer` is still held, and whatever another thread kept
+        del answer
+        return max(peaks), sum(held)
     finally:
         tracemalloc.stop()
 
@@ -146,29 +170,56 @@ def calls_of(call, *args):
     return seen[0]
 
 
-def costs(tmp_path, processes):
+def costs(tmp_path, processes, lines=None, calls=True):
+    """Each part's bytes, and `calls`, over a log of `processes`; `lines[part]` gets the bytes each line held."""
+    lines = {} if lines is None else lines
+    at = {part: lines.setdefault(part, {}) for part in ("worker", "parent", "opens")}
     scratch = tmp_path / str(processes)
     scratch.mkdir()
     log = write_log(scratch / "plane2.log", processes)
     outs = [os.path.join(scratch, f"fold-{shard}.pickle") for shard in range(SHARDS)]
-    workers = [peak_of(worker, log, shard, str(scratch)) for shard in range(SHARDS)]
-    folds = sum(calls_of(worker, log, shard, str(scratch)) for shard in range(SHARDS))
-    return {
+    workers = [peak_of(at["worker"], worker, log, shard, str(scratch)) for shard in range(SHARDS)]
+    held = {
         "worker": sum(peak for peak, _held in workers),
         "worker's store": sum(held for _peak, held in workers),
-        "parent": peak_of(parent, outs)[0],
-        "opens": peak_of(opens, log)[0],
-        "fold calls": folds + calls_of(parent, outs),
-        "opens calls": calls_of(opens, log),
+        "parent": peak_of(at["parent"], parent, outs)[0],
+        "opens": peak_of(at["opens"], opens, log)[0],
     }
+    if not calls:
+        return held
+    folds = sum(calls_of(worker, log, shard, str(scratch)) for shard in range(SHARDS))
+    return {**held, "fold calls": folds + calls_of(parent, outs), "opens calls": calls_of(opens, log)}
+
+
+def slopes(tmp_path, calls=True, few=SMALL, many=LARGE):
+    """`(each part's cost a process, each line's bytes a process by part, the threads alive)`."""
+    costs(tmp_path, few - 24, calls=calls)  # what is imported and compiled once is not a process's
+    before, after = {}, {}
+    small, large = costs(tmp_path, few, before, calls), costs(tmp_path, many, after, calls)
+    grown = {
+        part: {at: (size - before[part].get(at, 0)) / (many - few) for at, size in lines.items()}
+        for part, lines in after.items()
+    }
+    alive = [f"{thread.name} ({type(thread).__name__})" for thread in threading.enumerate()]
+    return {key: (large[key] - small[key]) / (many - few) for key in small}, grown, alive
+
+
+def why(slope, grown, alive, part, scratch, few=SMALL, many=LARGE):
+    """What a red says (`UX-3980`): the lines whose bytes grew most, who was alive, and the same cost with nobody else in the process."""
+    lines = sorted(grown[part.split("'")[0]].items(), key=lambda line: -line[1])[:12]
+    said = [f"{part}: {slope[part]:.0f} bytes a process", "held by line, bytes a process:"]
+    said += [f"  {size:7.0f}  {at}" for at, size in lines]
+    said.append(f"threads alive: {', '.join(alive)}")
+    asked = f"import json, pathlib; from tests.unit import {pathlib.Path(__file__).stem} as t"
+    asked += f"; print(json.dumps(t.slopes(pathlib.Path({str(scratch)!r}), False, {few}, {many})[0]))"
+    alone = subprocess.run([sys.executable, "-c", asked], cwd=REPO, capture_output=True, text=True, timeout=300)
+    said.append(f"in an interpreter of its own: {alone.stdout.strip() or alone.stderr[-600:]}")
+    return "\n".join(said)
 
 
 @pytest.fixture(scope="module")
-def slope(tmp_path_factory):
-    tmp_path = tmp_path_factory.mktemp("budget")
-    costs(tmp_path, SMALL - 24)  # what is imported and compiled once is not a process's
-    small, large = costs(tmp_path, SMALL), costs(tmp_path, LARGE)
-    return {key: (large[key] - small[key]) / (LARGE - SMALL) for key in small}
+def measured(tmp_path_factory):
+    return slopes(tmp_path_factory.mktemp("budget"))
 
 
 @pytest.mark.parametrize(
@@ -182,8 +233,51 @@ def slope(tmp_path_factory):
         ("opens calls", OPENS_CALLS),
     ],
 )
-def test_a_process_costs_no_more_than_its_budget(slope, part, budget):
-    assert slope[part] <= budget, slope
+def test_a_process_costs_no_more_than_its_budget(measured, part, budget, tmp_path):
+    slope = measured[0]
+    if slope[part] > budget:
+        pytest.fail(f"{slope}\n" + ("" if "calls" in part else why(*measured, part, tmp_path)))
+
+
+def test_a_red_names_the_line_of_a_thread_that_allocates_beside_the_report(tmp_path):
+    kept, done = [], threading.Event()
+
+    def noise():
+        while not done.wait(0.0005):
+            kept.append(bytes(6000))  # the planted line
+
+    planted = threading.Thread(target=noise, name="planted")
+    planted.start()
+    try:
+        slope, grown, alive = slopes(tmp_path, False, *FEWER)
+    finally:
+        done.set()
+        planted.join()
+    scratch = tmp_path / "alone"
+    scratch.mkdir()
+    said = why(slope, grown, alive, "worker's store", scratch, *FEWER)
+    line = next(
+        n for n, text in enumerate(pathlib.Path(__file__).read_text().splitlines(), 1) if "# the planted line" in text
+    )
+    assert slope["worker's store"] > STORE_BYTES, said
+    assert f"{pathlib.Path(__file__).name}:{line}" in said.splitlines()[2], said
+    assert "planted (Thread)" in said
+    alone = json.loads(said.rsplit("of its own: ", 1)[1])
+    assert alone["worker's store"] <= STORE_BYTES, said
+
+
+def test_a_cost_in_the_fold_is_over_its_budget_alone_as_well(tmp_path, monkeypatch):
+    parse = tracer._FoldShard.parse
+
+    def costly(self):
+        answer = parse(self)
+        self.planted = [bytes(400) for _ in range(os.path.getsize(self.path) // 1500)]
+        return answer
+
+    monkeypatch.setattr(tracer._FoldShard, "parse", costly)
+    slope, grown, _alive = slopes(tmp_path, False, *FEWER)
+    assert slope["worker's store"] > STORE_BYTES
+    assert "test_the_report_fits" in max(grown["worker"], key=grown["worker"].get)
 
 
 def test_makes_inside_makes_hold_a_process_once(tmp_path):

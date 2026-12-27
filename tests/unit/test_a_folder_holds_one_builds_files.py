@@ -480,7 +480,7 @@ def test_captures_that_share_no_file_they_write_are_all_let_in(tmp_path):
     def names(n, direct=False, **more):
         at = {"output": f"{n}/out", "wrapped_log": f"{n}/log", "raw_log": f"{n}/raw", "run_dir": n}
         at |= {"argv_log": f"{n}/argv", "host_samples": None, "invocation": f"{n}/inv"}
-        flags = {"diagnose": False, "no_inject": False, "jobserver": None}
+        flags = {"diagnose": False, "no_inject": False, "jobserver": None, "plan": None}
         at, flags = ({key: more.get(key, usual) for key, usual in some.items()} for some in (at, flags))
         args = SimpleNamespace(**{key: name and str(tmp_path / name) for key, name in at.items()}, **flags)
         return bst_native_build_tracer._locked_names(args, direct, args.invocation, None)
@@ -494,7 +494,8 @@ def test_captures_that_share_no_file_they_write_are_all_let_in(tmp_path):
         for same in (None, "null", f"/proc/self/fd/{ours.fileno()}"):
             main({"output": same, "invocation": same, "wrapped_log": same} if same else {})
             for flag in ("diagnose", "no_inject", "jobserver") if same else ():
-                with pytest.raises(capture_folder.AnotherCapture, match="diagnostics"):
+                both_write = "jobserver_ledger" if flag == "jobserver" else "diagnostics"
+                with pytest.raises(capture_folder.AnotherCapture, match=both_write):
                     main({"output": same, flag: True})
     with pytest.raises(capture_folder.AnotherCapture, match="shared"):
         main({"direct": True})

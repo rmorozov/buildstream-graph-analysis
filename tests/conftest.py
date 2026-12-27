@@ -477,6 +477,10 @@ KNOWN_SKIP_REASONS = {
         "UX-2220's two pid-namespace keeper cases, UX-2233's setuid interpreter and UX-3774's pid 1; CI's runner is not root",
         4,
     ),
+    "needs root, and a checkout another user can read": (
+        "UX-3961's process limits count a user's own processes and hold back no root; CI's runner is not root",
+        1,
+    ),
     "no dash here": ("UX-3773's steps that lose a SIGINT need the shell that does; Ubuntu's /bin/sh is it", 0),
     "no setid exec changes an id here: no second group, a nosuid tmp, or no_new_privs": (
         "UX-2233's setuid and setgid interpreter cells; none on this container or where the user has a second group",

@@ -32,6 +32,7 @@ from ..compare import (
     regression_gate_failed,
     reuse_hides_line,
 )
+from ..counted import passed_over
 from ..plural import plural
 from ._shared import low_confidence_sentence
 
@@ -303,6 +304,8 @@ def _band_selection(comparison) -> str:
     skipped = (getattr(comparison, 'baseline_band_skipped_for_host', None) or {}).get('count') or 0
     if skipped:
         text += f" — {plural(skipped, 'run')} of this class skipped, measured on another host"
+    if over := passed_over((getattr(comparison, 'baseline_band_passed_over', None) or {}).get('by_reason') or {}):
+        text += f" — {over}"
     if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
         text += f" — {plural(left_out, 'baseline run')} left out: they, the baseline and the candidate did not all take the same stored output"
     return text

@@ -76,20 +76,36 @@ def test_the_export_exits_clean_with_no_error_line(tmp_path, capsys):
     assert not re.search(r"^ERROR|^Error:", captured.err, re.M), captured.err
 
 
+def _unavailable(run, page):
+    from tools import bga_view
+
+    bga_view.export(run, str(page))
+    return _run_json_block(page.read_text(encoding="utf-8"), "run")["comparison_unavailable"]
+
+
 def test_the_reason_appears_exactly_once(tmp_path, capsys):
-    """The duplicate half: the UX-55 sentence must not print twice (once
+    """The duplicate half: `compare`'s refusal of an earlier run of the same kind (another project's graph) must not print twice (once
     logged, once as `Error:`) even off the visible error markers above -
     a mutation that kept the words but dropped only the prefixes would
     pass the clause above and must not pass this one."""
     from tools import bga_view
 
-    run = _run_mode_store(tmp_path, candidate_mode="full", baseline_mode="incremental")
+    run = _run_mode_store(tmp_path, candidate_mode="full", baseline_mode="full")
+    graph = os.path.join(run, "graph.json")
+    with open(graph) as handle:
+        document = json.load(handle)
+    for element in document["elements"]:
+        element["uid"] = "new-" + element["uid"]
+    document["dependencies"] = []
+    with open(graph, "w") as handle:
+        json.dump(document, handle)
     page = tmp_path / "out.html"
 
+    assert "less than half" in _unavailable(run, page)
     bga_view.main([run, "--export", str(page)])
 
     captured = capsys.readouterr()
-    occurrences = captured.err.count("noise band may only be built")
+    occurrences = captured.err.count("less than half")
     assert occurrences == 0, f"the refusal sentence reached the real terminal {occurrences} time(s): {captured.err!r}"
 
 
@@ -108,8 +124,7 @@ def test_the_page_carries_the_bands_reason(tmp_path):
     assert run_doc is not None
     reason = run_doc.get("comparison_unavailable")
     assert reason, "the export has nothing to say about the missing band"
-    assert "incremental run" in reason and "candidate is full" in reason, reason
-    assert "same kind" in reason, reason
+    assert "this full run" in reason and "1 of another kind (full or incremental)" in reason, reason
 
 
 def test_a_comparable_pair_carries_no_such_note(tmp_path):

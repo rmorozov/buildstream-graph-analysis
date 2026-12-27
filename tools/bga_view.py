@@ -201,14 +201,17 @@ def _capture(argv: list[str]) -> dict:
     document = json.loads(text) if text.strip() else None
     # `UX-3703`: a refusal is a document too, and not the one asked for.
     if document is None or (isinstance(document, dict) and document.get("schema") == schemas.REFUSAL):
-        printed = err.getvalue().strip()
-        reason = printed.splitlines()[-1].removeprefix("Error: ") if printed else None
+        printed = err.getvalue().strip().splitlines()
+        named = [line.removeprefix("  - ") for line in printed if line.startswith("  - ")]  # each mismatch refused
+        reason = "; ".join(named) or (printed[-1].removeprefix("Error: ") if printed else None)
         raise RuntimeError(reason or f"`bga {' '.join(argv)}` printed nothing (exit {code})")
     return document
 
 
 def history(run: str) -> list[str]:
-    """Every run in `run`'s own store that precedes it, oldest first.
+    """The last runs of `run`'s own store before it that it may be judged by, oldest first.
+
+    `UX-4000`, `UX-4005`: `run_store.runs_of_class`'s rule, the one the gate's band has, over `STORE_BAND_WINDOW` runs.
 
     `UX-203`: the band needs a *set*, not a pair.
     `compare.MIN_BASELINE_RUNS` is 3, and a pairwise comparison has no
@@ -217,21 +220,38 @@ def history(run: str) -> list[str]:
     reason. The store is where the set comes from: it is the history
     the user already captured.
     """
-    from bga import run_store
+    return _earlier(run)[0]
 
-    snapshot = os.path.dirname(os.path.abspath(run.rstrip("/")))
+
+def _earlier(run: str) -> tuple[list[str], str]:
+    """`history`'s runs, and where there is none though the store holds earlier runs, why each does not count."""
+    from bga import counted, run_store
+    from bga.compare import STORE_BAND_WINDOW
+
+    run = os.path.abspath(run)
+    snapshot = os.path.dirname(run)
     project = run_store.project_root(snapshot)
     if project is None:
-        return []
+        return [], ""
     try:
         runs = [os.path.abspath(r) for r in run_store.list_runs(project)]
+        if snapshot not in runs:
+            return [], ""
+        counting, passed = run_store.runs_of_class(project, run, STORE_BAND_WINDOW)
     except OSError:
-        return []
-    try:
-        index = runs.index(snapshot)
-    except ValueError:
-        return []
-    return [os.path.join(r, run_store.RUN_SUBDIR) for r in runs[:index]]
+        return [], ""
+    if counting or runs[0] == snapshot:
+        return [os.path.abspath(path) for path in reversed(counting)], ""
+    by_reason = {reason: len(found) for reason, found in passed.items()}
+    others = runs.index(snapshot) - sum(by_reason.values())
+    return [], counted.passed_over({**by_reason, counted.OTHER_CLASS: others})
+
+
+def _kind_said(run: str) -> str:
+    from bga import counted
+
+    kind = counted.kind_of(run)
+    return "" if kind == "unknown" else f"{kind} "
 
 
 def predecessor(run: str) -> Optional[str]:
@@ -544,13 +564,13 @@ def payloads(
     # compares against the previous run automatically, so by the time
     # anyone runs `bga view` the answer usually exists - it was just
     # never put in front of the page.
-    earlier = history(run)
+    earlier, none_counts = _earlier(run)
     against = baseline if baseline is not None else (earlier[-1] if earlier else None)
     if against:
         argv = ["compare", against, run, "--format", "json"]
         if reanalyse:
             argv.append("--reanalyse")
-        # Every earlier run in this store becomes a band sample, so the
+        # Each of the last earlier runs in this store becomes a band sample, so the
         # band is derived from the history the user actually has.
         #
         # Including the one used as the positional baseline: `compare`
@@ -570,6 +590,8 @@ def payloads(
                 raise
             if notes is not None:
                 notes["comparison_unavailable"] = str(error)
+    elif notes is not None and none_counts:
+        notes["comparison_unavailable"] = f"No earlier run is one to judge this {_kind_said(run)}run by: {none_counts}."
     return documents
 
 
@@ -2284,7 +2306,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--compare",
         default=None,
         metavar="BASELINE",
-        help="Draw the band against this run instead of the one before RUN in the same store. Same alias grammar.",
+        help="Draw the band against this run, not the newest earlier one of the store that counts for RUN. Same alias grammar.",
     )
     args = parser.parse_args(argv)
 

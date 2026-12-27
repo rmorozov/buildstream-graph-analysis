@@ -6,6 +6,7 @@ from .. import findings as findings_mod
 from .. import provenance, reused, schemas, sources
 from .. import shown as qty
 from ..consistency import verdict_violations
+from ..counted import passed_over
 from ..findings import READERS, compute_findings, compute_headline, compute_next_steps, reader_index, render_findings
 from ..floors.cpu import ASSUMPTIONS as cpu_floor_assumptions
 from ..ingest.models import AnalysisResult
@@ -2198,6 +2199,8 @@ def format_compare_text(comparison) -> str:
             f"{shortfall['required'] - shortfall['supplied']} more of the same shape "
             f"would replace the fixed 1% significance rule used here"
         )
+    if over := passed_over((getattr(comparison, 'baseline_band_passed_over', None) or {}).get('by_reason') or {}):
+        lines.append(f"  Noise band: {over}")
     if left_out:
         lines.append(
             f"  {plural(left_out, 'baseline run')} left out of the noise band: they, the baseline and the candidate did not all take the same stored output"

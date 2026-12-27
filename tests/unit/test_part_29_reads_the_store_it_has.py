@@ -34,7 +34,7 @@ import pytest
 
 from bga import schemas, store_aggregate
 from bga.analyzer import BuildEfficiencyAnalyzer
-from bga.compare import MIN_BASELINE_RUNS
+from bga.compare import MIN_BASELINE_RUNS, STORE_BAND_WINDOW
 from bga.report.json import build_document
 from bga.tools_dispatch import _import_tool
 
@@ -118,6 +118,19 @@ class TestTheStoreIsThePartTwentyNineHistory:
         same = _plant(other, [(1.0, FAST_HOST), (1.6, FAST_HOST), (2.4, FAST_HOST)])
         assert _variability(same[-1])
 
+    def test_nights_are_not_samples_of_a_review(self, tmp_path):
+        """`UX-4004`: an element's spread is not the distance between two kinds of build."""
+        planted = _plant(tmp_path, [(scale, FAST_HOST) for scale in (1.0, 2.0, 1.1, 2.2, 1.0, 2.0)])
+        for index, run in enumerate(planted):
+            path = pathlib.Path(run) / "run-context.json"
+            declared = {"type": "night" if index % 2 else "review", "variant": {}}
+            path.write_text(json.dumps({**json.loads(path.read_text()), "build_class": declared}))
+
+        for run, scale in ((planted[-2], 1.0), (planted[-1], 2.0)):
+            row = _variability(run)["base.bst"]
+            assert row["samples"] == 3 and row["median_us"] == 6000 * scale, row
+            assert row["high_variability"] is False
+
     def test_every_row_names_the_machine_its_samples_came_from(self, tmp_path):
         """A sample count with no host class is a figure a reader
         cannot check the refusal above against."""
@@ -152,12 +165,60 @@ class TestTheHistoryReaderItself:
         for path in (None, "", str(tmp_path), str(GOLDEN)):
             assert store_aggregate._snapshot_of(path) is None
 
+    def test_it_reads_the_last_runs_of_the_class_and_not_the_store(self, tmp_path, monkeypatch):
+        """`UX-4005`: an element that few slices name is looked for in `HISTORY_WALK_MAX` runs, newest first."""
+        monkeypatch.setattr(store_aggregate, "HISTORY_WALK_MAX", 20)
+        snapshot = _import_tool("tools.bga_snapshot")
+        read, real = [], snapshot._run_measurements
+        monkeypatch.setattr(snapshot, "_run_measurements", lambda path: read.append(path) or real(path))
+        for index in range(61):
+            stored = tmp_path / ".bga" / "runs" / f"20260601T0000{index:02d}Z"
+            (stored / "run").mkdir(parents=True)
+            failed = {"failed_elements": ["a.bst"]} if index == 50 else {}
+            (stored / "run" / "run-context.json").write_text(json.dumps({"build_outcome": failed}))
+            named = ["often.bst", *(["rare.bst"] if index % 10 == 0 else [])]
+            rows = [{"element_uid": uid, "duration_us": index} for uid in named]
+            (stored / "element-slice.json").write_text(json.dumps({"elements": rows}))
+        (tmp_path / "project.conf").write_text("name: p\n")
+
+        history = store_aggregate.element_history(
+            str(stored / "run"), {"often.bst": 100, "rare.bst": 200, "never.bst": 300}
+        )
+
+        assert history["durations"] == {"often.bst": [48, 49, *range(51, 60), 100]}
+        assert len(read) == 1 + 20 + 1, "itself, twenty that finished and one that failed"
+        monkeypatch.setattr(store_aggregate, "HISTORY_WALK_MAX", 40)
+        history = store_aggregate.element_history(str(stored / "run"), {"often.bst": 100, "rare.bst": 200})
+        assert history["durations"]["rare.bst"] == [20, 30, 40, 200]
+
+    @pytest.mark.parametrize(
+        "named, built", [([], 0), (["app.bst"], 0), ([], 2)], ids=["all cached", "all cached, a pull timed", "no slice"]
+    )
+    def test_builds_without_a_build_time_take_no_place_in_the_window(self, tmp_path, monkeypatch, named, built):
+        """PR 584's review: a hundred of them hid the three measured builds before them."""
+        monkeypatch.setattr(store_aggregate, "HISTORY_WALK_MAX", 5)
+        for index in range(14):
+            odd = 3 <= index < 13
+            stored = tmp_path / ".bga" / "runs" / f"20260601T0000{index:02d}Z"
+            (stored / "run").mkdir(parents=True)
+            queue = {"processed": built if odd else 2, "skipped": 3 if built or not odd else 5, "failed": 0}
+            context = {"build_outcome": {}, "queue_summary": {"build": queue}}
+            (stored / "run" / "run-context.json").write_text(json.dumps(context))
+            rows = [{"element_uid": uid, "duration_us": index} for uid in (named if odd else ["app.bst", "lib.bst"])]
+            (stored / "element-slice.json").write_text(json.dumps({"elements": rows}))
+        (tmp_path / "project.conf").write_text("name: p\n")
+
+        history = store_aggregate.element_history(str(stored / "run"), {"app.bst": 100, "lib.bst": 200})
+
+        assert history["durations"]["lib.bst"] == [0, 1, 2, 200]
+
     def test_the_window_is_the_one_the_sparkline_draws(self):
         """The card's history line and the figure beside it must not be
         about different runs."""
         source = (REPO / "bga/viewer/element.js").read_text(encoding="utf-8")
         drawn = int(source.split("HISTORY_POINTS_MAX = ", 1)[1].split(";", 1)[0])
         assert drawn == store_aggregate.HISTORY_RUNS_MAX
+        assert store_aggregate.HISTORY_WALK_MAX == STORE_BAND_WINDOW, "and are looked for as far as the page's band"
 
 
 class TestTheDocumentDeclaresIt:

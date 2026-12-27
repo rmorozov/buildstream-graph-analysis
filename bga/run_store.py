@@ -27,6 +27,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -404,45 +405,61 @@ def _json_dict(path: str) -> dict:
 
 def runs_of_class(
     project: str,
-    declared: Optional[dict],
-    window: int,
+    candidate: str,
+    window: Optional[int] = None,
     exclude: tuple = (),
-    host: Optional[dict] = None,
-) -> tuple[list[str], list[str]]:
-    """The `window` most recent runs in this store declaring `declared`.
+    any_host: bool = False,
+    open_run: Optional[Callable[[str], object]] = None,
+) -> tuple[list[str], dict[str, list[str]]]:
+    """The `window` newest runs of this store that `candidate` may be judged by, and those passed over, by reason.
 
-    `UX-899`: the population a noise band is drawn from is the
-    candidate's own class, so the selection is exact - `buildclass`'s
-    comparison, not a substring or a prefix of the stamp. Newest first,
-    because a window of the last N is what a gate wants and the oldest
-    runs are the ones describing a different tree.
-
-    An undeclared candidate selects undeclared runs: a store whose
-    pipeline never declared a class is still one population, and
-    refusing it would make the gate unavailable to every store that
-    predates `UX-898`.
-
-    `UX-1285`: given the candidate's `host`, a member measured on another
-    machine is skipped and returned second; a run with no manifest
-    on either side is kept, as `hostinfo.classify` keeps it.
+    `UX-899`, `UX-4000`: newest first, by `counted.Like`'s rule; the walk goes past a build that does not count
+    until the window is full. A run of another class is not one of the population, so it is not named.
+    Only builds begun before `candidate`: a later one cannot change an answer already given.
+    `open_run` puts a run in place before it is read (`bundle.Tree`).
     """
-    from . import buildclass, hostinfo
+    from . import counted
 
+    like = counted.Like.of(candidate, any_host=any_host)
     skip = {os.path.realpath(path) for path in exclude if path}
-    selected, skipped = [], []
-    for snapshot in reversed(list_runs(project)):
+    snapshots = list_runs(project)
+    own = os.path.dirname(os.path.abspath(candidate))
+    before = os.path.basename(own) if own in snapshots else begun(candidate)
+    selected: list[str] = []
+    passed: dict[str, list[str]] = {}
+    for snapshot in reversed(snapshots):
         run_dir = os.path.join(snapshot, RUN_SUBDIR)
-        if os.path.realpath(run_dir) in skip:
+        if os.path.realpath(run_dir) in skip or (before and os.path.basename(snapshot) >= before):
             continue
-        if not buildclass.same_class(declared, declared_class(run_dir)):
+        if open_run is not None:
+            open_run(snapshot)
+        reason = like.why_not(run_dir)
+        if reason == counted.OTHER_CLASS:
             continue
-        if host and hostinfo.differing_fields(declared_host(run_dir), host):
-            skipped.append(run_dir)
+        if reason:
+            passed.setdefault(reason, []).append(run_dir)
             continue
         selected.append(run_dir)
-        if len(selected) >= window:
+        if window and len(selected) >= window:
             break
-    return selected, skipped
+    return selected, passed
+
+
+def stamp_of(run_dir: str) -> Optional[str]:
+    """The stamp of the snapshot that `run_dir` is the `run/` of, or `None` where it has none."""
+    name = os.path.basename(os.path.dirname(os.path.abspath(run_dir)))
+    return name if _BARE_STAMP.match(name) else None
+
+
+def begun(run_dir: str) -> Optional[str]:
+    """When this build began, as a stamp: its snapshot's name, else its own clock; `None` where neither says."""
+    if name := stamp_of(run_dir):
+        return name
+    clock = run_context(run_dir).get("wall_clock")
+    start = clock.get("start_us") if isinstance(clock, dict) else None
+    if not isinstance(start, (int, float)) or not 1e15 < start < 1e17:  # a fixture's clock begins at 0
+        return None
+    return datetime.fromtimestamp(start / 1e6, timezone.utc).strftime(_STAMP)
 
 
 def read_resource_profile(snapshot: str) -> dict:
@@ -525,10 +542,27 @@ def write_resource_profile(destination: str, native_report: dict) -> dict:
     return profile
 
 
+_BUILD_TASK = re.compile(rb'"task_key"\s*:\s*"[^"]*\|BUILD\|')
+
+
+def _names_a_build_task(path: str, chunk: int = 1 << 16) -> bool:
+    """Whether a build task is seen before the trace is decoded: the first one ends the read of a long trace."""
+    tail = b""
+    with open(path, "rb") as handle:
+        while block := handle.read(chunk):
+            if _BUILD_TASK.search(tail + block):
+                return True
+            tail = (tail + block)[-4096:]
+    return False
+
+
 def built_nothing(run_dir: str) -> bool:
     """`UX-2851`: the run's trace reads and holds no BUILD task - everything was cached. An unreadable one is no claim."""
+    path = os.path.join(run_dir, "trace.json")
     try:
-        with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+        if _names_a_build_task(path):
+            return False
+        with open(path, encoding="utf-8") as handle:
             spans = json.load(handle)["spans"]
         return not any("|BUILD|" in span["task_key"] for span in spans)
     except (OSError, ValueError, KeyError, TypeError):
@@ -671,6 +705,16 @@ def resolve_snapshot(token: str, start: Optional[str] = None) -> str:
     return matches[0]
 
 
+def stamp_time(name: str) -> Optional[float]:
+    """The instant a snapshot's name gives, `<stamp>-01` included; `None` for a name that is no stamp."""
+    if not _BARE_STAMP.match(name):
+        return None
+    try:
+        return datetime.strptime(name[:16], _STAMP).replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
 def new_snapshot_dir(project: str, now: Optional[datetime] = None) -> str:
     """Create and return the next snapshot directory.
 
@@ -685,8 +729,8 @@ def new_snapshot_dir(project: str, now: Optional[datetime] = None) -> str:
     for suffix in range(100):
         name = stamp if suffix == 0 else f"{stamp}-{suffix:02d}"
         path = os.path.join(root, name)
-        if not os.path.exists(path):
-            os.makedirs(path)
+        with contextlib.suppress(FileExistsError):  # made without asking: another capture may start in this instant
+            os.mkdir(path)
             return path
     raise StoreError(f"could not find an unused snapshot name under {root}")
 

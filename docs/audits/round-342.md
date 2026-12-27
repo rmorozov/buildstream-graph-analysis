@@ -33,8 +33,8 @@ same and not shown. The run now ends the process that grows, and reads a large m
 |---|---|---|---|---|---|---|---|---|
 | session | opus-5-6 | - | UX-1383, UX-1830, UX-3381, UX-3750, UX-3980, UX-4100 | five rows closed, one filed and closed, one filed | 555k | 132 | 52.7 m | $10.54 |
 
-No verifier ran: the lane wrote its own rows and Codex reads the diff.
+No verifier ran: the lane wrote its own rows. Codex on PR 580 found one gap, a run of the bst job with no report, fixed in `UX-3750`.
 
 ## Checks
 
-Twenty-two mutations red over four test files; one guard passed its mutation at first and was repaired (`UX-4100`, G4). `bga/findings.py` was read twice in a copy of the weekly run, 20 and 8 min, and the machine kept 11 GB free.
+Twenty-four mutations red over four test files; one guard passed its mutation at first and was repaired (`UX-4100`, G4). `bga/findings.py` was read twice in a copy of the weekly run, 20 and 8 min, and the machine kept 11 GB free.

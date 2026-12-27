@@ -50,7 +50,7 @@ the rows that name each red file as their guard or their flake (UX-3750):
 The same lines go to the job's summary page. Only `**Guard:**` and `**Flake:**` of a task's header are read, since a file named in its text is not one it guards; all
 2,300 files take 0.1 s. The `bst-tests` job wrote no junit, so its reds named neither tests nor rows: it writes one now and has the same last step.
 
-### Mutations verified red and reverted (5)
+### Mutations verified red and reverted (7)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -59,7 +59,12 @@ The same lines go to the job's summary page. Only `**Guard:**` and `**Flake:**` 
 | T3 | an open row is said to be closed | 1 failed, 12 passed |
 | T4 | the job's summary page is not written | 1 failed, 12 passed |
 | T5 | the bst job keeps no junit | 1 failed, 12 passed |
+| T6 | its first run, the bst tier alone, keeps none | 1 failed, 12 passed |
+| T7 | the junit of the root-only cells is not read | 1 failed, 12 passed |
 
 ### Deviation from the Required Fix
 
 `tools/dev_red_ledger.py` is untouched. It was read for this row and has recorded nothing since it was written: `UX-4101`.
+
+Codex on PR 580 found that the bst tier, which runs before the suite in that job, wrote no junit. The guard now reads each run of a job that runs the suite, and found the root-only cells of the
+`test` job as well.

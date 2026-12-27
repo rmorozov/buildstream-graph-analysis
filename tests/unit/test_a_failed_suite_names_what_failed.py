@@ -17,6 +17,7 @@ could be matched against the suite's own summary.
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -168,15 +169,20 @@ class TestARedFileNamesTheRowsItGuards:
             assert "UX-618" in line.split("closed: ")[1]
             assert "test_c.py - no row names it" in said
 
-    def test_each_job_that_runs_the_suite_on_main_says_it(self):
-        """The bst job ran the whole suite and kept no junit, so its reds named nothing."""
+    def test_a_job_that_runs_the_suite_reads_the_junit_of_each_run_in_it(self):
+        """The bst job kept no junit, so its reds named nothing; a run before the suite's is one more way to be red."""
         jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
-        whole = {name: job for name, job in jobs.items() if "make test" in str([s.get("run") for s in job["steps"]])}
-        assert {"test", "bst-tests"} <= whole.keys()
-        for name, job in whole.items():
-            runs = [str(s["run"]) for s in job["steps"] if "make test" in str(s.get("run", ""))]
-            assert all("--junitxml=" in run for run in runs), name
-            assert any("dev_junit_tail" in str(s.get("run")) and s.get("if") == "failure()" for s in job["steps"]), name
+        named = {}
+        for name, job in jobs.items():
+            steps = [(str(step.get("run", "")), step.get("if")) for step in job["steps"]]
+            runs = [run for run, _ in steps if re.search(r"make test\b|-m pytest\b", run)]
+            if not any("make test" in run for run in runs):
+                continue
+            read = " ".join(run for run, when in steps if "dev_junit_tail" in run and when == "failure()")
+            kept = [re.search(r"--junitxml=.*?/(junit[\w-]*\.xml)", run) for run in runs]
+            named[name] = [bool(k) and f"/{k.group(1)}" in read for k in kept]
+        assert {"suite", "test", "bst-tests"} <= named.keys()
+        assert all(all(each) for each in named.values()), named
 
 
 class TestTheTailSaysWhoseJunitItRead:

@@ -231,7 +231,7 @@ is unmeasured, never 0 s. A relay's `wait_s` is refill latency, not a client's w
 step that found its pipe dry and took nothing to the step that read the parent token, whether or not make wanted
 a token then, reset when a token comes back into the pipe, not when its row was refused; a relay writes a row only for a token it read, so its
 `got` is `want`. A DTLTO distributor's runs from the first poll that found a backend pending and every slot busy to the read that took the token. Only the difference is recorded, never the two instants. The wait of a native `make` or
-`ninja` on the FIFO is not recorded. The report's `jobserver_waits` publishes per element `waits` (the clients')
+`ninja` on the FIFO is in no `acquire` row: its `client_end` row has it as `wait_ns` (`UX-3742`), and `jobserver_slots` adds it up. The report's `jobserver_waits` publishes per element `waits` (the clients')
 and `refill` (the relays' rows, those with a `subpool`), each the p50, p95 and max `wait_s` and the share of
 acquires with `got < want`; the broker's `final` row carries `proxy_empty_s`, per running element the seconds
 its proxy read empty after the grants at both ends of a 0.1 s tick, an endpoint estimate as `vault_empty_s` is:

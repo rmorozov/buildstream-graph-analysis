@@ -3,7 +3,7 @@
 `with Pool(spec) as pool:` opens the vault, starts the controller, creates the proxies and starts the
 broker; a raise part way closes what was opened. `pool.env()` is the sandbox's variables, `None` for
 one to unset. `Pool(spec, optional=True)` is off too, and says why in `refused`, when the host refuses it a thread or a
-file (UX-3779). `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
+file (UX-3779) or has too few left for the build beside it (UX-3961). `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
 `PoolStopped`. `__exit__` runs any step no stop began, closes each fd once through `PoolShutdown.close` - a
 worker past its join keeps its own and closes them as it exits - and unlinks the vault FIFO. A close
 error under an in-flight one is a note on it, never its replacement. `Pool(None)` is the pool off. UX-2221: a
@@ -11,11 +11,13 @@ error under an in-flight one is a note on it, never its replacement. `Pool(None)
 """
 
 import dataclasses
+import errno
 import os
 import tempfile
+import threading
 from typing import Optional
 
-from ._io import create_jobserver_proxies, host_refused, open_jobserver
+from ._io import _quiet_start, create_jobserver_proxies, host_refused, open_jobserver
 from .audit import AUDITED_ENV, wrapper_audit_owned
 from .broker import Broker
 from .controller import PoolController
@@ -65,6 +67,39 @@ class PoolStopped:
     broker: Optional[BrokerCounts] = None
 
 
+#: The threads or processes, and the files, that a pool leaves the build at the least: BuildStream alone takes about as many.
+ROOM = 64
+
+
+def _leave_room(fd: int) -> None:
+    """UX-3961: raises as the host does where a limit leaves fewer than `ROOM` threads or files beside the pool: a build that
+    started and then found none cannot be started again. Tried, not read: a limit is a user's, a cgroup's or the kernel's."""
+    copies: list = []
+    try:
+        for _ in range(ROOM):
+            copies.append(os.dup(fd))
+    except OSError as error:
+        raise OSError(error.errno, f"fewer than {ROOM} more files can be open beside it") from error
+    finally:
+        for copy in copies:
+            os.close(copy)
+    go, tried, stack = threading.Event(), [], threading.stack_size(1 << 18)
+    try:
+        for _ in range(ROOM):
+            thread = threading.Thread(target=go.wait, daemon=True)
+            _quiet_start(thread)
+            tried.append(thread)
+    except (RuntimeError, MemoryError) as error:
+        if not host_refused(error):
+            raise
+        raise OSError(errno.EAGAIN, f"fewer than {ROOM} more processes or threads can start beside it") from error
+    finally:
+        threading.stack_size(stack)
+        go.set()
+        for thread in tried:
+            thread.join()
+
+
 def builds_floor(ceiling: int) -> int:
     """UX-2670: the builds bst keeps its slots for; the rest start only on a token no running make takes."""
     return max(2, ceiling // 4)
@@ -89,6 +124,8 @@ class Pool:
     def __enter__(self) -> "Pool":
         try:
             self._open()
+            if self.optional and self._vault is not None:
+                _leave_room(self._vault)
         except BaseException as error:
             if not (self.optional and host_refused(error)):
                 self._close(error)

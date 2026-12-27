@@ -46,6 +46,7 @@ from .cache_effectiveness import (
 )
 from .edge_whatif import PROPOSALS_SHOWN
 from .ingest.models import AnalysisResult
+from .plane2 import measured as plane2_measured
 from .plural import named_some, plural
 from .recc_findings import _recc_compiled_elsewhere_finding, recc_cache_worth_finding
 from .replayed_failure import replayed_failure_sentence
@@ -4192,7 +4193,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # published is exactly that condition.
         # Not where the slots rank: correlate weighs an element by its saving on the path, and has no line for one off it.
         by_slot = top.get('finding_id') == 'slot-saving-ranking'
-        if not by_slot and not lead and getattr(result, 'plane2_coverage', None):
+        if not by_slot and not lead and plane2_measured(getattr(result, 'plane2_coverage', None)):
             steps.append(
                 {
                     'id': 'look-inside-the-element',

@@ -31,5 +31,5 @@ This changes what the gate decides, so the merge waits for the owner's yes.
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus | - | UX-4000, UX-4004, UX-4020 | three rows closed, UX-4021 filed | 534k | 106 | 78.9 m | $9.09 |
-| verifier | sonnet | high | UX-4000, UX-4004, UX-4020 | 7 findings, all reproduced | 492k | 48 | 36.7 m | $2.06 |
+| session | opus-5-6 | - | UX-4000, UX-4004, UX-4020 | three rows closed, UX-4021 filed | 534k | 106 | 78.9 m | $9.09 |
+| verifier | sonnet-5-6 | high | UX-4000, UX-4004, UX-4020 | 7 findings, all reproduced | 492k | 48 | 36.7 m | $2.06 |

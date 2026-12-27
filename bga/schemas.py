@@ -6974,8 +6974,8 @@ _ANALYZE_HINTS["jobserver"] = {
             DIRECTION: "lower_is_better",
             "title": "Slot time unused",
             "description": "Time the pool's slots lay unused, added over the slots. Read from the tokens left at "
-            "each controller tick, over the time that `pool_uncounted_us` leaves; null when the capture did not count "
-            "them.",
+            "each controller tick, over the time that was counted; at least that where some was not. Null when the capture "
+            "did not count them.",
         },
         "unused_beside_tool_us": {
             QUANTITY: "duration_us",
@@ -7081,14 +7081,14 @@ _ANALYZE_HINTS["jobserver"] = {
                         QUANTITY: "count",
                         "title": "Most slots at once",
                         "description": "The most slots of the pool that one make, ninja or wrapped tool of the element "
-                        "held at once, beside its own free one; at least that where `clients_unread` is not 0. Null when none asked for a slot or the capture does "
-                        "not say.",
+                        "held at once, beside its own free one; at least that where a tool was not counted. Null when none asked "
+                        "for a slot or the capture does not say.",
                     },
                     "slot_time_us": {
                         QUANTITY: "duration_us",
                         "title": "Slot time",
                         "description": "Time the element held slots of the pool, added over the slots: two slots for a "
-                        "second are two seconds. At least that where `clients_unread` is not 0.",
+                        "second are two seconds. At least that where a tool was not counted.",
                     },
                     "wait_us": {
                         QUANTITY: "duration_us",
@@ -7096,7 +7096,7 @@ _ANALYZE_HINTS["jobserver"] = {
                         "title": "Slot wait",
                         "description": "Time the element's makes and ninjas waited for a slot of the pool with a job "
                         "ready, and its wrapped tools for theirs, added over them; at least that where "
-                        "`waits_unread` or `clients_unread` is not 0. Null when none asked for one or the capture does not say.",
+                        "a tool was not counted or its wait is not known. Null when none asked for one or the capture does not say.",
                     },
                     "waits_unread": {
                         QUANTITY: "count",

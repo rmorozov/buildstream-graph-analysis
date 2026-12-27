@@ -191,6 +191,27 @@ class TestTheHistoryReaderItself:
         history = store_aggregate.element_history(str(stored / "run"), {"often.bst": 100, "rare.bst": 200})
         assert history["durations"]["rare.bst"] == [20, 30, 40, 200]
 
+    @pytest.mark.parametrize(
+        "named, built", [([], 0), (["app.bst"], 0), ([], 2)], ids=["all cached", "all cached, a pull timed", "no slice"]
+    )
+    def test_builds_without_a_build_time_take_no_place_in_the_window(self, tmp_path, monkeypatch, named, built):
+        """PR 584's review: a hundred of them hid the three measured builds before them."""
+        monkeypatch.setattr(store_aggregate, "HISTORY_WALK_MAX", 5)
+        for index in range(14):
+            odd = 3 <= index < 13
+            stored = tmp_path / ".bga" / "runs" / f"20260601T0000{index:02d}Z"
+            (stored / "run").mkdir(parents=True)
+            queue = {"processed": built if odd else 2, "skipped": 3 if built or not odd else 5, "failed": 0}
+            context = {"build_outcome": {}, "queue_summary": {"build": queue}}
+            (stored / "run" / "run-context.json").write_text(json.dumps(context))
+            rows = [{"element_uid": uid, "duration_us": index} for uid in (named if odd else ["app.bst", "lib.bst"])]
+            (stored / "element-slice.json").write_text(json.dumps({"elements": rows}))
+        (tmp_path / "project.conf").write_text("name: p\n")
+
+        history = store_aggregate.element_history(str(stored / "run"), {"app.bst": 100, "lib.bst": 200})
+
+        assert history["durations"]["lib.bst"] == [0, 1, 2, 200]
+
     def test_the_window_is_the_one_the_sparkline_draws(self):
         """The card's history line and the figure beside it must not be
         about different runs."""

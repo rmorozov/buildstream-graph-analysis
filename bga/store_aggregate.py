@@ -70,7 +70,7 @@ STAMPS_MAX = 12
 # about different runs.
 HISTORY_RUNS_MAX = 12
 # `UX-4005`: a run's slice names its slowest elements only, so an element's last 12 are looked for in this many runs,
-# as many as the page judges by (`compare.STORE_BAND_WINDOW`).
+# as many as the page judges by (`compare.STORE_BAND_WINDOW`); one that built or timed nothing is not among them.
 HISTORY_WALK_MAX = 100
 
 
@@ -678,7 +678,7 @@ def element_history(run_dir: Optional[str], measured: Optional[dict[str, int]]) 
     label = here["host_class"]
 
     prior: dict[str, list[int]] = {}  # newest first
-    runs = 0
+    runs = sampled = 0
     for path in reversed(run_store.list_snapshots(project)):
         if os.path.basename(path) >= os.path.basename(snapshot):
             continue
@@ -688,11 +688,14 @@ def element_history(run_dir: Optional[str], measured: Optional[dict[str, int]]) 
         if not buildclass.same_class(row["build_class"], here["build_class"]):  # `UX-4004`
             continue
         runs += 1
+        timed = False
         for entry in (tool.read_element_slice(path) or {}).get("elements") or []:
             uid, value = entry.get("element_uid"), entry.get("duration_us")
             if uid in measured and isinstance(value, int):
                 prior.setdefault(uid, []).append(value)
-        if runs >= HISTORY_WALK_MAX:
+                timed = True
+        sampled += timed and row["cache_hit_rate"] != 1.0  # one that built nothing takes no build's place
+        if sampled >= HISTORY_WALK_MAX:
             break
 
     durations = {}

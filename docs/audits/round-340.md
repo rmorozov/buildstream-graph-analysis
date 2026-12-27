@@ -26,10 +26,11 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **Real builds**: five cells on BuildStream 2.8.2, main beside this tree, in `UX-4003`. All five lose a run on main; here none of the four that `prune` could cause does.
 - **The verifier held the first version**, on overlapping builds and on a killed container's marker. Both were repaired and the overlap is a real-build cell now.
 - **A second verifier** broke the first version of UX-4001 and UX-4005 seven ways, among them a damaged bundle that the gate answered from. All are repaired with a guard each.
+- **Codex** on PR 584: one P2, fully cached runs hid measured builds from an element's history; repaired, with its guard.
 - **Codex** on PR 579: one P2, `--max-store` beside another rule did not count a kept baseline; repaired, with its guard.
 - **Joined with round 338** (`counted.py`): with both merged as they were, `prune` kept the newest healthy run and the comparison wanted the newest of its own class, host and
   kind, so a review build could still lose its run to a night after it. Repaired in the join, with a check over random stores.
-- **Mutations**: 76 red, in the five task files and the signal guard.
+- **Mutations**: 79 red, in the five task files and the signal guard.
 - **Before and after on one host**: every answer over the two trees of bundles is the same; over 300 runs one field differs, an age that was called exact and was not.
 - **Not read**: a store on a network disk written from several hosts, which the row leaves out.
 

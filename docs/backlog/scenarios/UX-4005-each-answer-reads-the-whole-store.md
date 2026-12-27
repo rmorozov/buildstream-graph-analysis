@@ -36,7 +36,8 @@ A reader that shows the last N runs reads about N, newest first. The listing its
 
 A run is judged by the last 100 earlier runs that count for it (`STORE_BAND_WINDOW`), in the page's band and in the store's trend. They took all of them, which
 is what made both read the store. On 3,000 equal builds the trend called 114 of them faster or slower with a window of 10, 15 with 100, and 8 with all.
-A finding's age is "at least" where the runs that were read end before the store does. An element's history is looked for in the same 100, since a slice names the slowest elements only.
+A finding's age is "at least" where the runs that were read end before the store does. An element's history is looked for in 100 builds too, since a slice names the slowest elements only;
+a run that built or timed nothing is not one of them.
 
 ## Acceptance Test
 
@@ -67,6 +68,9 @@ What still grows with the store is its size, which adds up one small file for ea
 **The verifier** found two faults in the first version: a history that stopped at 48 runs lost elements which only older slices name, and an age was called exact where the baseline was
 older than the runs that were read, or where only the candidate may be judged by an older one. Both have a guard now.
 
-**Mutations:** 19 red: the page's window dropped, or the trend's one too long; the whole listing built for a page; older runs not read, or read after every row has its runs; a build that
+**Codex** on PR 584: a hundred fully cached runs hid the measured builds before them from an element's history. They take no place in its window now; a store of nothing else is read whole.
+The other readers go by `counted`, which passes over such a run unless the one judged built nothing itself.
+
+**Mutations:** 22 red: the page's window dropped, or the trend's one too long; the whole listing built for a page; older runs not read, or read after every row has its runs; a build that
 built nothing judging one that did not; a size, or a run cut short, left out of a window; an age called exact with a run unread, with one that cannot be read, by the baseline's rule and not the candidate's (in the walk and at its call), from the wrong end of the store, or never; an element's
-history without its limit, its length, its order, or at 48 runs.
+history without its limit, its length, its order, at 48 runs, or with a run that built nothing, or timed nothing, or either, in a build's place.

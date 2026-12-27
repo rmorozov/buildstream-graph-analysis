@@ -135,7 +135,8 @@ main process, 1,844 before, and one of 237,059 is ready 14 to 21 s sooner (`UX-3
 A capture keeps the release its pipeline names: `BGA_RELEASE`, or `--release` on `bga extract` and `bga run-context` (`UX-4007`; `release` in `run-context/v9` and `run_instance.release` in `analyze/v7`,
 additions). `bga analyze` prints it. It is not part of the build class and changes no comparison; a build that declares none is recorded as before.
 
-`bga snapshot prune` deletes other things than it did. It keeps a capture, and the run it will be compared with, until its `bga snapshot` ends, not only until its build does (`UX-4003`). `--older-than` goes
+`bga snapshot prune` deletes other things than it did. It keeps a capture, and the run it will be compared with, until its `bga snapshot` ends, not only until its build does (`UX-4003`). That run is now
+the last healthy one that started before the capture and has ended, where it was the last to have ended when the capture started. `--older-than` goes
 by the time in the snapshot's name, not the directory's date, so a store that was copied or restored loses its old captures at the next prune (`UX-4002`).
 `bga snapshot --list` says which captures are still in progress (`UX-4006`; `in_progress` in `store/v1`, an addition).
 

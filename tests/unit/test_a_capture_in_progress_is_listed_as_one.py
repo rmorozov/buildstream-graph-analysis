@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from bga import run_store
-from tools.bga_snapshot import CAPTURE_PID_NAME, _InUse, _list
+from tools.bga_snapshot import CAPTURE_PID_NAME, _in_use, _list
 
 SAID = "(this capture is still in progress)"
 
@@ -36,7 +36,7 @@ def test_a_live_capture_says_only_that(project, capsys, log, extracted):
         os.makedirs(os.path.join(snapshot, "run"))
         with open(os.path.join(snapshot, "run", "run-context.json"), "w") as handle:
             json.dump({"build_outcome": {"failed_elements": ["a.bst"], "failed_count": 1}}, handle)
-    with _InUse() as mark:
+    with _in_use() as mark:
         mark.mark(snapshot)
         row = _row(project, capsys)
         assert row.count("(") == 1 and row.endswith(f"  {'@last  ' if extracted else ''}{SAID}")

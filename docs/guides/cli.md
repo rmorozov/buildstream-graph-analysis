@@ -556,8 +556,9 @@ What `prune` will never delete is `@last`, `@prev`, and — when both of
 those record builds that did not finish — the newest *healthy* run,
 because that is the baseline the next comparison walks back to
 (`UX-167`). A capture in progress and the run it will be compared with stay
-too, until its `bga snapshot` ends (`UX-4003`). If that run is deleted by other
-means, the comparison takes the next healthy one and says so. `--older-than`
+too, until its `bga snapshot` ends (`UX-4003`). That run is the last healthy one
+that started before the capture and has ended. If it is deleted by other means,
+the comparison takes the next one and says so. `--older-than`
 goes by the time in the snapshot's name, not the directory's date (`UX-4002`).
 
 ```bash

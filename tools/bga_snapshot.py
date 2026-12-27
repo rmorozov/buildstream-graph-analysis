@@ -409,6 +409,55 @@ def _fitted(ceiling: Optional[int], seed: Optional[int], fit: Optional[int]) -> 
     return ceiling, min(seed, ceiling - 1)
 
 
+def _remove_capture_pid(snapshot: str) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(snapshot, CAPTURE_PID_NAME))
+
+
+class _InUse:
+    """UX-4003: a snapshot is in use until its command ends, so `prune` spares it in the steps after the build too.
+
+    The marker holds the pid, and a lock on it says the same in another container, where the pid means nothing. The kernel
+    drops the lock when the command is killed. The newline after the pid says that the writer had the lock: an older bga
+    reads the pid past it, and a free lock then means a dead writer whoever has that pid now.
+    """
+
+    running: "list[_InUse]" = []
+
+    def __init__(self):
+        self.snapshot: Optional[str] = None
+        self.fd: Optional[int] = None
+
+    def mark(self, snapshot: str) -> None:
+        self.snapshot = snapshot
+        self.fd = os.open(os.path.join(snapshot, CAPTURE_PID_NAME), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        os.write(self.fd, str(os.getpid()).encode())
+        with contextlib.suppress(OSError):  # a filesystem with no locks: the pid alone, as before
+            fcntl.flock(self.fd, fcntl.LOCK_EX)
+            os.write(self.fd, b"\n")
+
+    def end(self) -> None:
+        if self.snapshot is not None:
+            _remove_capture_pid(self.snapshot)
+        if self.fd is not None:
+            os.close(self.fd)
+
+
+@contextlib.contextmanager
+def _in_use() -> Iterator[_InUse]:
+    """The running command's mark; outside a command, one that ends here."""
+    if _InUse.running:
+        yield _InUse.running[-1]
+        return
+    mark = _InUse()
+    _InUse.running.append(mark)
+    try:
+        yield mark
+    finally:
+        _InUse.running.remove(mark)
+        mark.end()
+
+
 def take_snapshot(
     project: str,
     command: list[str],
@@ -429,7 +478,6 @@ def take_snapshot(
     fresh_cache: bool = False,
     fit: Optional[int] = None,
     jobserver_fit: bool = False,
-    in_use: "Optional[_InUse]" = None,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -460,16 +508,13 @@ def take_snapshot(
     the same `BGA_JOBSERVER_MODE` shape (UX-856) - the tracer's `run`
     reads it straight from the environment, no CLI flag, so `--help`
     never grows.
-
-    `in_use` (UX-4003): the command's own mark, which outlives this call; without one the mark ends with the capture.
     """
     from bga.cli import apply_capture_env_flags, resolve_jobserver_ceiling, set_jobserver_mode_env
 
     from .bst_native_build_tracer import main as capture_main
 
     apply_capture_env_flags(list(capture_env_flags))  # UX-2552: what these refuse has made no directory yet
-    own = _InUse() if in_use is None else contextlib.nullcontext(in_use)
-    with own as mark, _directory(project, snapshot) as snapshot:
+    with _in_use() as mark, _directory(project, snapshot) as snapshot:
         mark.mark(snapshot)
         stamp = _producer_stamp()
         progress.set_on_row(lambda: _write_tail(snapshot, stamp))
@@ -1077,6 +1122,7 @@ def _fresh_cache(cache: Optional[str], project: str):
 
 
 @capture_owner.owned
+@_in_use()
 def main(argv: Optional[list[str]] = None) -> int:
     args = create_parser().parse_args(argv)
 
@@ -1258,7 +1304,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     # before any element completed has no run directory to compare
     # against, and offering it as `@prev` produces an error about a
     # path the user never typed.
-    previous = run_store.list_runs(project)
+    previous = [run for run in run_store.list_runs(project) if not _capture_alive(run)]
     cache = _make_fresh_cache() if args.fresh_cache else None
     if args.fresh_cache and cache is None:
         print(
@@ -1267,26 +1313,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
-    with _InUse() as in_use:
-        return _capture_and_report(
-            args, project, command, config, previous, cache, plan_path, patch_version, fit, in_use
-        )
-
-
-def _capture_and_report(
-    args: argparse.Namespace,
-    project: str,
-    command: list[str],
-    config: dict,
-    previous: list[str],
-    cache: Optional[str],
-    plan_path: Optional[str],
-    patch_version: Optional[str],
-    fit: Optional[int],
-    in_use: "_InUse",
-) -> int:
-    """The capture and every step after it, all while `in_use` marks the snapshot. Returns the command's exit code."""
-    expected, _ = _healthy_baseline(previous)
+    expected = {to_compare: _healthy_baseline(previous, to_compare)[0] for to_compare in (True, False)}
     with _fresh_cache(cache, project):
         snapshot, build_exit = take_snapshot(
             project,
@@ -1306,7 +1333,6 @@ def _capture_and_report(
             fresh_cache=args.fresh_cache,
             fit=fit,
             jobserver_fit=args.jobserver_fit,
-            in_use=in_use,
         )
         capture_owner.current().mode = capture_owner.CUTTABLE
         lost_a_record, build_exit = _lost_a_record(build_exit)
@@ -1385,12 +1411,12 @@ def _capture_and_report(
     with progress.timed("element slice", say="Writing the element slice..."):
         write_element_slice(snapshot, run_dir, analysis_result=analyzed_result)
 
-    if not args.no_compare and previous:
+    earlier = _runs_before(project, snapshot)
+    if not args.no_compare and (earlier or previous):
         print()
-        there = [run for run in previous if run_store.has_run(run)] or _runs_before(project, snapshot)
-        baseline, skipped = _baseline_for(snapshot, there)
-        deleted = expected if expected and not run_store.has_run(expected) else None
-        if deleted:
+        baseline, skipped = _baseline_for(snapshot, earlier)
+        deleted = expected[not _built_nothing(snapshot)]
+        if deleted and not run_store.has_run(deleted) and (baseline or "") < deleted:
             print(_deleted_notice(deleted, baseline, skipped))
         if skipped:
             print(_walkback_notice(baseline, skipped))
@@ -1779,9 +1805,13 @@ def _baseline_for(snapshot: str, previous):
     return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
 
 
-def _runs_before(project: str, snapshot: str, passed: "set | frozenset" = frozenset()) -> list[str]:
-    """The runs whose captures started before `snapshot`'s, oldest first, without those in `passed`."""
-    return [run for run in run_store.list_runs(project) if run < snapshot and run not in passed]
+def _runs_before(project: str, snapshot: str) -> list[str]:
+    """The runs that started before `snapshot`'s and have ended, oldest first.
+
+    UX-4003: the comparison and `prune` both ask this, so the run that `prune` keeps for a capture is there when it ends:
+    from then on the answer is that run or a newer one.
+    """
+    return [run for run in run_store.list_runs(project) if run < snapshot and not _capture_alive(run)]
 
 
 def _deleted_notice(deleted: str, baseline: Optional[str], skipped: list[str]) -> str:
@@ -2352,40 +2382,6 @@ def over_budget(
     return doomed
 
 
-def _remove_capture_pid(snapshot: str) -> None:
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(os.path.join(snapshot, CAPTURE_PID_NAME))
-
-
-class _InUse:
-    """UX-4003: a snapshot is in use until its command ends, so `prune` spares it in the steps after the build too.
-
-    The marker holds the pid, and a lock on it says the same in another container, where the pid means nothing. The kernel
-    drops the lock when the command is killed.
-    """
-
-    def __init__(self):
-        self.snapshot: Optional[str] = None
-        self.handle = None
-
-    def __enter__(self) -> "_InUse":
-        return self
-
-    def __exit__(self, *_exc) -> None:
-        if self.snapshot is not None:
-            _remove_capture_pid(self.snapshot)
-        if self.handle is not None:
-            self.handle.close()
-
-    def mark(self, snapshot: str) -> None:
-        self.snapshot = snapshot
-        self.handle = open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8")
-        self.handle.write(str(os.getpid()))
-        self.handle.flush()
-        with contextlib.suppress(OSError):  # a filesystem with no locks: the pid alone, as before
-            fcntl.flock(self.handle, fcntl.LOCK_EX)
-
-
 def _locked(handle) -> bool:
     try:
         fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -2397,7 +2393,7 @@ def _locked(handle) -> bool:
 
 
 def _capture_alive(snapshot: str) -> bool:
-    """True while the command that wrote this snapshot's marker runs: it holds the lock, or its pid lives.
+    """True while the command that wrote this snapshot's marker runs: it holds the lock, or it had none and its pid lives.
 
     A missing, unreadable, absurd or dead-pid marker is a husk; `PermissionError` means alive.
     """
@@ -2405,7 +2401,10 @@ def _capture_alive(snapshot: str) -> bool:
         with open(os.path.join(snapshot, CAPTURE_PID_NAME), encoding="utf-8") as handle:
             if _locked(handle):
                 return True
-            pid = int(handle.read().strip())
+            written = handle.read()
+        if written.endswith("\n"):
+            return False
+        pid = int(written)
     except (OSError, ValueError):
         return False
     if pid <= 0:
@@ -2419,11 +2418,20 @@ def _capture_alive(snapshot: str) -> bool:
     return True
 
 
+def _just_made(snapshot: str) -> bool:
+    """A directory with nothing in it, by its stamp under 10 s old: its command is about to write the marker."""
+    made = run_store.stamp_time(os.path.basename(snapshot))
+    try:
+        return made is not None and time.time() - made < 10 and not os.listdir(snapshot)
+    except OSError:  # its command refused to build and removed it
+        return False
+
+
 def _baselines_in_use(project: str, in_flight: set) -> set:
     """UX-4003: the run each capture in progress will be compared with, whether or not it turns out to build anything."""
     keep = set()
     for snapshot in in_flight:
-        before = _runs_before(project, snapshot, in_flight)
+        before = _runs_before(project, snapshot)
         keep.update(_healthy_baseline(before, to_compare)[0] for to_compare in (True, False))
     return keep - {None}
 
@@ -2461,7 +2469,7 @@ def _prune(
         print(f"No snapshots in {project}.")
         return 0
     protected = _protected(project)
-    in_flight = {s for s in snapshots if _capture_alive(s)}
+    in_flight = {s for s in snapshots if _capture_alive(s) or _just_made(s)}
     baselines = _baselines_in_use(project, in_flight) - protected
 
     # UX-167: a snapshot with no run directory - an interrupted capture

@@ -24,6 +24,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **Three attacks**, the third on the answer to Codex (below): no High. Three Mediums, all in the new line of the wrappers and the gate (a writer left behind at a process limit, a fork refused in a tool that had none, make's handler run in the gate's child): repaired, and
   the attack's scripts read clean. The second pass found Lows only.
 - **Two verifiers**: the element built alone still read `drew`; a killed tool read `drew` where the documents said `null`; the report's workers outlived a TERM. All repaired. One guard read only its fixture: rewritten.
+- **CI**: `test_a_terminal_with_room_that_costs_a_nap_a_line_costs_a_second_in_all` (UX-3668), unchanged but in a file this round edits, failed once in five runs under load: a parent that first looked at its child after the child
+  had ended took no nap for the first line. The test's `waitpid` now finds it running at the first look. A parent made 20 ms late reds the old test and passes the new; a second line that skips the check of the second reds it.
 - **Mutations**: 24 in the four task files, each red.
 
 ## Breaker Lows

@@ -28,6 +28,7 @@ NAPS = r"""
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 int __real_nanosleep(const struct timespec *, struct timespec *);
@@ -50,6 +51,13 @@ int __wrap_nanosleep(const struct timespec *t, struct timespec *rest)
     if (getenv("NAP_LONG"))
         usleep(1000000);
     return __real_nanosleep(t, rest);
+}
+/* The first look at the line's child finds it running, however fast the child was: so the first line costs its nap. */
+pid_t __real_waitpid(pid_t, int *, int);
+pid_t __wrap_waitpid(pid_t pid, int *status, int flags)
+{
+    static int looked;
+    return getenv("NAP_LONG") && flags & WNOHANG && !looked++ ? 0 : __real_waitpid(pid, status, flags);
 }
 ssize_t __real_send(int, const void *, size_t, int);
 ssize_t __wrap_send(int fd, const void *line, size_t n, int flags)
@@ -108,6 +116,7 @@ def clients(tmp_path_factory):
                 "-Wl,--wrap=open",
                 "-Wl,--wrap=send",
                 "-Wl,--wrap=poll",
+                "-Wl,--wrap=waitpid",
                 "-o",
                 built[name],
             ],

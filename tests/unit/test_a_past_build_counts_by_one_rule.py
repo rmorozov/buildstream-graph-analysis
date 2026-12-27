@@ -277,6 +277,20 @@ class TestTheRuleItself:
         assert counted.why_not(str(_build(home, 1, 100))) is None and read == []
         assert counted.why_not(str(_build(home, 2, 100, **ALL_CACHED))) == counted.BUILT_NOTHING and len(read) == 1
 
+    def test_a_long_trace_of_an_old_capture_is_not_decoded(self, home, monkeypatch):
+        """No built count in its context, so its trace is asked, up to the first build task and no further."""
+        run = _build(home, 1, 100, queue_summary=None)
+        whole = json.dumps({"spans": json.loads((run / "trace.json").read_text())["spans"][:1]})
+        key, decoded, load = whole.index("BUILD"), [], json.load
+        for ahead in (0, (1 << 16) - key - 2, 200_000):  # the second lies across two reads
+            (run / "trace.json").write_text(" " * ahead + whole)
+            with monkeypatch.context() as patched:
+                patched.setattr(run_store.json, "load", lambda handle: decoded.append(handle.name) or load(handle))
+                assert not run_store.built_nothing(str(run))
+            assert decoded == [], ahead
+        (run / "trace.json").write_text(whole.replace("BUILD", "FETCH"))
+        assert run_store.built_nothing(str(run))
+
     def test_a_candidate_that_built_nothing_goes_beside_its_neighbours(self, home):
         whole, cached = _build(home, 1, 100), _build(home, 2, 10, **ALL_CACHED)
         like = counted.Like.of(str(_build(home, 3, 10, **ALL_CACHED)))

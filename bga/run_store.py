@@ -537,10 +537,27 @@ def write_resource_profile(destination: str, native_report: dict) -> dict:
     return profile
 
 
+_BUILD_TASK = re.compile(rb'"task_key"\s*:\s*"[^"]*\|BUILD\|')
+
+
+def _names_a_build_task(path: str, chunk: int = 1 << 16) -> bool:
+    """Whether a build task is seen before the trace is decoded: the first one ends the read of a long trace."""
+    tail = b""
+    with open(path, "rb") as handle:
+        while block := handle.read(chunk):
+            if _BUILD_TASK.search(tail + block):
+                return True
+            tail = (tail + block)[-4096:]
+    return False
+
+
 def built_nothing(run_dir: str) -> bool:
     """`UX-2851`: the run's trace reads and holds no BUILD task - everything was cached. An unreadable one is no claim."""
+    path = os.path.join(run_dir, "trace.json")
     try:
-        with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+        if _names_a_build_task(path):
+            return False
+        with open(path, encoding="utf-8") as handle:
             spans = json.load(handle)["spans"]
         return not any("|BUILD|" in span["task_key"] for span in spans)
     except (OSError, ValueError, KeyError, TypeError):

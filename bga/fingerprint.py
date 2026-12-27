@@ -125,6 +125,10 @@ def of(args, dests: Optional[list] = None) -> Optional[dict]:
     run_dir = os.path.abspath(str(args.directory))
     beside = os.path.dirname(os.path.normpath(run_dir))
     plane2 = attached_plane2(args)
+    published = {}
+    if run_store.sibling_plane2(run_dir) is None:  # UX-1680: `absence` says why one is not attached
+        report = run_store.nearby_native_report(run_dir)
+        published = {run_store.NATIVE_REPORT_NAME: digest(report, cache)} if report else {}
     return {
         "producer": producer.stamp(),
         "inputs": _tree(run_dir, cache),
@@ -132,6 +136,7 @@ def of(args, dests: Optional[list] = None) -> Optional[dict]:
             run_store.HOST_SAMPLES_NAME: digest(os.path.join(beside, run_store.HOST_SAMPLES_NAME), cache),
             run_store.PLANE2_NAME: _sibling(run_dir, bool(getattr(args, "no_plane2", False)), cache),
             run_store.RAW_LOG_NAME: run_store.sibling_raw_log(run_dir) is not None,
+            **published,
         },
         "plane2": digest(plane2, cache) if plane2 else None,
         "options": options,

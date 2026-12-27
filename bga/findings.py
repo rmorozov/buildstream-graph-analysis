@@ -150,6 +150,8 @@ FINDING_READERS = {
     # `UX-860`: the envelope's own overcommit test, half of which is
     # swap - previously a word in the headline sentence and nowhere else.
     "swap-observed": "capacity-operator",
+    "cpu-stolen": "capacity-operator",
+    "disk-wait": "capacity-operator",
     # UX-1255: Plane 2's binary, job and configure findings - each a recipe's to change.
     "costliest-binary": "recipe-author",
     "jobs-waiting": "recipe-author",
@@ -1717,6 +1719,61 @@ def _swap_observed_finding(result: AnalysisResult) -> list[dict]:
             step=_step("Lower --builders or the per-element job count until the concurrent set fits in RAM."),
         )
     ]
+
+
+def _host_loss_findings(result: AnalysisResult) -> list[dict]:
+    """UX-3744: the CPU time the hypervisor withheld and the cores that sat idle on a disk, where either is large."""
+    from . import host_loss as host
+
+    read = getattr(result, 'utilization_envelope', None) or {}
+    found = []
+    if host.matters(read, 'stolen'):
+        found.append(
+            _finding(
+                'cpu-stolen',
+                SEVERITY_MEDIUM,
+                f"{qty.share(read['stolen_share'])} of the CPU time this host asked for was withheld by its hypervisor",
+                detail=[
+                    f"    {read['stolen_cores']:.2f} of {read['cores']} cores on average: another virtual machine had them, "
+                    "or this one reached a CPU limit of its own"
+                ],
+                evidence={'stolen_share': read['stolen_share'], 'stolen_cores': read['stolen_cores']},
+                step=_step("Build again on a quieter or a dedicated host before comparing this build's times."),
+            )
+            | {'section': 'utilization_envelope'}
+        )
+    if host.matters(read, 'disk_wait'):
+        came, went = (
+            'an unmeasured amount' if read[key] is None else qty.bytes_(read[key])
+            for key in ('disk_read_bytes', 'disk_write_bytes')
+        )
+        found.append(
+            _finding(
+                'disk-wait',
+                SEVERITY_MEDIUM,
+                f"{qty.share(read['disk_wait_share'])} or more of the core time asked for was idle, waiting for a disk",
+                detail=[
+                    f"    {read['disk_wait_cores']:.2f} of {read['cores']} cores on average; the busiest disk was busy "
+                    f"{qty.share(read['disk_busy_share_p95'])} of the time at p95; the host's disks read "
+                    f"{came} and wrote {went}",
+                    "    The host's figures: any program on it is inside them, and a core with other work to run is not counted",
+                ],
+                evidence={
+                    'disk_wait_share': read['disk_wait_share'],
+                    'disk_wait_cores': read['disk_wait_cores'],
+                    'disk_busy_share_p95': read['disk_busy_share_p95'],
+                    'disk_read_bytes': read['disk_read_bytes'],
+                    'disk_write_bytes': read['disk_write_bytes'],
+                },
+                step=_step(
+                    "Stop the swapping first: it is disk traffic too."
+                    if host.swaps(read)
+                    else "Put BuildStream's cache directory on a faster disk, then build again."
+                ),
+            )
+            | {'section': 'utilization_envelope'}
+        )
+    return found
 
 
 # `UX-680`: the sentence that keeps the two remote-execution
@@ -3289,6 +3346,7 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # `UX-860`: beside the fleet's other R5 findings, after capacity -
     # the reader has met the configuration before meeting what it cost.
     findings.extend(_swap_observed_finding(result))
+    findings.extend(_host_loss_findings(result))
     # UX-1255: Plane 2's own measurements, beside the fleet findings that read it.
     findings.extend(_slot_saving_findings(result))
     findings.extend(_plane2_findings(result))

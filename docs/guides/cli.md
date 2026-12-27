@@ -367,9 +367,19 @@ full coverage in the page, which `bga view --help` promises can never
 happen. `--plane2` still names a different report; `--no-plane2`
 declines the sibling and the report says it declined.
 
+A published capture keeps its report as `native-report.json`, in the run
+folder, beside it or one folder up, and nothing in either file names the
+other. `bga analyze` and `bga view` use it when it is this run's
+(`UX-1680`): the run built every element that the report traced, the report
+holds the time of every element that the run built for over 5 seconds, and each
+element's time agrees with its build task: within 10 seconds, or 1% up to 20
+seconds for a long one. Otherwise the report says why it was not joined. Pass
+`--plane2` to use it anyway. Two builds of the same elements that agree that
+closely are not told apart.
+
 **When Plane 2 is not in a report, the report says which absence it
-is** — never captured, a native report beside the run but not attached
-(`bga correlate RUN REPORT` is named, `UX-1365`), captured with its raw
+is** — never captured, a native report beside the run but not attached,
+and why (`bga correlate RUN REPORT` is named, `UX-1365`), captured with its raw
 log not kept (so no timeline), declined, or given but sharing no element with the run, so none of it is used
 (`UX-1999`). One sentence each in `bga/plane2.py`, printed by
 the terminal, published as `plane2_absence`, and shown by the page and
@@ -1010,6 +1020,8 @@ never silently folded into an unestimated blast.
 | `memory-envelope` | varies | what this build's measured per-element peak RSS implies for `--builders` against the host's RAM — `high` when the current builders count does not fit, `medium` when one more would not, `info` otherwise. Needs `--plane2` and a capture that recorded the host's memory (`UX-104`) |
 | `slot-memory` | info | how many of this build's jobs fit in the memory that was free as it began, and the flags that hold the pool to it (`UX-3041`): `--bst-patch jobserver --jobserver N --jobserver-slot-memory GIB`. N is how many of the largest jobs fit together, so any N of the jobs it saw do; it also says how many would fit if the project ran the largest kind one at a time. The ceiling holds in every phase, so a build that finishes without it can take longer with it. Published only where the default would not leave every slot; no flags from an incremental or unfinished build, or where some command's memory is unknown. Needs `--plane2` |
 | `swap-observed` | high | pages were written to swap while the host's CPU was oversampled — the window span and the elements building in it, from `overcommitted_intervals`' own `swapped_out` count (`UX-676`, `UX-860`). Needs a capture with a host CPU series that recorded a rising `pswpout` |
+| `cpu-stolen` | medium | the hypervisor withheld 5% or more of the CPU time that the host's work asked for, and at least 0.05 of a core on average (`UX-3744`): another virtual machine had it, or this one reached its own CPU limit. Some hypervisors do not report it, and then it reads as 0. Needs a capture with a host CPU series |
+| `disk-wait` | medium | 5% or more of the core time asked for was idle, waiting for a disk, and at least 0.05 of a core on average (`UX-3744`). It is the least the disk cost: a core with other work to run is not counted. Needs a capture whose host series holds the disks |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
 | `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). Needs `--plane2` |
@@ -2101,7 +2113,7 @@ Open a run's report in a browser (`tools.bga_view`). See [the page, chapter by c
 
 Plane 2: trace processes inside sandboxes (`tools.bst_native_build_tracer`). See [its flags](#what-each-flag-does-in-full).
 
-- `bga capture run --host-samples PATH` — where to write the host's memory series while the build runs: JSON Lines (`host-samples/v1`), one sample every `HOST_SAMPLE_INTERVAL_S` seconds, of `/proc/meminfo` keys. It sits beside the report, not inside it.
+- `bga capture run --host-samples PATH` — where to write the host's memory series while the build runs: JSON Lines (`host-samples/v1`), one sample every `HOST_SAMPLE_INTERVAL_S` seconds, of memory, swap, CPU, network and disk (`UX-3744`: bytes read and written since the capture began, the busiest whole disk's share of the interval, and the cores stolen or idle on a disk). A figure that could not be read is left out, never 0. It sits beside the report, not inside it.
 - A junctioned element is keyed by its full Plane 1 name (`junctions/platform.bst:pkgs/zlib.bst`): when any sandbox ran outside the top project, `bga capture run` pays one `bst show --format '%{name}<US>%{vars}<US>%{build-deps}'` after the build for each element's `project-name`. A project two junctions reach keeps a `<project>/<element>` key, warned once and listed in the report's `junction_names` (`UX-1320`). A sandbox's tag that is one element's name and the end of another's, from a build root that need not hold the whole name, names neither: its processes are under `unknown`, unless its commands tell (`UX-3582`).
 
 ## `bga wrap`

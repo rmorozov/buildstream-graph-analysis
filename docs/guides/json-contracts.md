@@ -11,7 +11,7 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Thirty-four ids, and what writes each:
+contracts. Thirty-five ids, and what writes each:
 
 | document | written by |
 |---|---|
@@ -21,6 +21,7 @@ contracts. Thirty-four ids, and what writes each:
 | `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--run`, what those changes cost in a run's build times; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
 | `moves/v1` | `bga moves --format json` — the changes to a project's graph ranked by the rebuilds they would have spared, each priced after the ones above it (`UX-1815`) |
 | `interface-churn/v1` | `bga interface-churn REPOSITORY START..END GLOB --format json` — how often a source repository's interface files change, by commit and by release, and which are version stamps (`UX-1804`) |
+| `release-trend/v1` | `bga release-trend --type TYPE --format json` — what each release costs to build, and which elements moved since the release before (`UX-4008`) |
 | `correlate/v2` | `bga correlate --format json` — Plane 1 and Plane 2 joined on element uid |
 | `whatif/v1` | `bga whatif --format json` — what the build drops to if a chosen set is fixed, and whether the savings add (`UX-230`) |
 | `junction-cost/v1` | `bga variant-cost RUN RUN --format json` — N builds of one type under different variants priced against one junctioned invocation: the elements shared by cache key, the pipeline paid N times, the union floor, each figure citing its assumption (`UX-904`) |
@@ -56,7 +57,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fifteen
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other sixteen
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -186,7 +187,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **865 keys** today, and
+its own nine buckets are not. The surface is **889 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -858,6 +859,25 @@ shallow clone), and:
 | `commits` | `read` (non-merge), `touching` an interface file, and `touching_besides_stamps` |
 | `releases` | `compared`, `touching`, `touching_besides_stamps`, `without_a_release_before` (tags not compared), and per release `rows`: `tags`, `commit`, `since`, `files`, `files_besides_stamps` |
 | `files` | per file: `commits` and `releases` that changed it, `release_share`, `stamp` (changed at every release), `present` (still there at the end) |
+
+### What each release costs to build (`UX-4008`)
+
+```bash
+bga release-trend --type night --format json
+```
+
+**The payload: `release-trend/v1`.** `source` (`kind`, `store` or `bundles`, and `path`), `captures`, `type` (null when none was asked for: then
+`populations` is empty), `classes` (per build type its `builds`, how many are `undeclared`, and the `releases` they name), `ordered_by`
+(`version` or `first_capture`), `window` and `needs` (the most and the fewest builds a release is read from), `left_out` (captures by why), and:
+
+| key | what it is |
+|---|---|
+| `populations` | one entry per `host_class`, `variant` and `run_mode`; no figure crosses two |
+| `populations[].releases` | per release: `finished`, `read`, `duration_us` (median), `longest_us`, `elements_us` (the sum of the elements' median build times), `elements`, `seldom_built`, `priced_cpus`, `core_us`. Null where fewer builds finished than `needs` |
+| `populations[].changes` | per release and the one before it that has figures: `before`, `after`, `duration_change_us`, `duration_ratio`, `inside_noise`, `elements_change_us`, `moved`, `rest_us`, `unjudged` |
+| `moved[]` | per element that moved: `element_uid`, `presence` (`both`, `new`, `gone`, `built_more_often`, `built_less_often`), `before_us`, `after_us`, `change_us`, `built_before`, `built_after` |
+
+`elements_change_us` is the sum of `moved[].change_us` and `rest_us`, exactly.
 
 ### N variant builds, or one junctioned invocation (`UX-904`)
 

@@ -56,7 +56,7 @@ import tempfile
 
 import pytest
 
-from tests import churn_project
+from tests import churn_project, release_store
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = {
@@ -78,6 +78,8 @@ _CHURN = churn_project.build(pathlib.Path(tempfile.mkdtemp(prefix="bga-churn-"))
 _CHURN.git("tag", "v1")  # one release for `interface-churn` to compare
 _CHURN_RANGE = "HEAD~2.."  # its three commits, less the first
 _CHURN_RUN = churn_project.write_run(_CHURN.root.parent / "run", {"extra.bst": 3, "shared-a.bst": 1})
+# UX-4008: `release-trend` reads many captures, so its sample is a small store of releases, as bundles.
+_RELEASES = release_store.planted(_CHURN.root.parent / "releases").bundles(_CHURN.root.parent / "kept")
 
 # The numbers that genuinely cannot resolve a unit, and why. An
 # allowlist with reasons rather than a count: a count says how many are
@@ -244,6 +246,7 @@ CONTRACT_RUNS = {
     "churn/v1": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "moves/v1": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "interface-churn/v1": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],
+    "release-trend/v1": ["release-trend", "--type", "night", "--bundles", str(_RELEASES), "--format", "json"],
     "junction-cost/v1": [
         "junction-cost",
         str(FIXTURES["macro_micro"]),

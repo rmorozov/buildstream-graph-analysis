@@ -78,7 +78,7 @@ Before its commands, `bga --help` lists these questions, one for each reader in 
 | did this change make the build slower? | `compare @prev @last; add --band-from-class, or --min-efficiency RATIO for a gate` |
 | how many builds can these machines carry? | `sweep @last; snapshot --aggregate; snapshot --capacity N,RATE` |
 | why am I still waiting for my result? | `snapshot --list; BGA_REQUESTED_AT on the capture records the queue` |
-| how long can a build take at worst? | `snapshot --aggregate; snapshot --list, each build's time` |
+| how long can a build take at worst? | `snapshot --aggregate; snapshot --list, each build's time; release-trend for each release's` |
 | what does build time cost, and what is a fix worth? | `analyze @last, in core-hours, and per day with builds_per_day set; whatif --element X` |
 
 The settings no switch names (`BGA_REQUESTED_AT`, `builds_per_day`) end the `--help` of each command they change (`UX-3732`).
@@ -114,6 +114,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga compare` | two finished captures; a noise band needs three or more |
 | `bga cutoff` | two finished captures |
 | `bga cache-trend` | two or more finished captures, oldest first |
+| `bga release-trend` | a store or a tree of bundles, three or more builds of each release |
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
 | `bga snapshot --capacity N,RATE` | three or more finished captures from one class of host |
@@ -220,7 +221,7 @@ flags, not variables (`--trace-opens`, `--trace-spine`, `--jobserver`).
 |---|---|---|---|---|---|
 | `BGA_BUILD_TYPE` | unset: nothing recorded | unset it | none | what kind of build this was — `night`, `review`, `guard`, or whatever else the pipeline declares (`UX-898`). Free text: two runs declaring different types are two populations, and `bga compare`'s gates refuse the pair with exit 6 unless `--blend` is passed. Unset, nothing is recorded and every comparison behaves as it did | `tools/_run_context_common.py` |
 | `BGA_BUILD_VARIANT` | unset: nothing recorded | unset it | none | the named dimensions of what the build did, comma-separated — `arch=aarch64,sanitizer=address,coverage=on` (`UX-903`). Several are true at once, which is why it is a map and not a string; the comparison class is the pair with `BGA_BUILD_TYPE`. An entry without `=` is refused naming it | `tools/_run_context_common.py` |
-| `BGA_RELEASE` | unset: nothing recorded | unset it | none | the release this build belongs to, free text (`UX-4007`). From a build number `major.minor.fix.build` it is the number without its last part: `BGA_RELEASE="${BUILD_NUMBER%.*}"`. Not part of the comparison class: two releases of one build type still compare, and share a noise band | `tools/_run_context_common.py` |
+| `BGA_RELEASE` | unset: nothing recorded | unset it | none | the release this build belongs to, free text (`UX-4007`). From a build number `major.minor.fix.build` it is the number without its last part: `BGA_RELEASE="${BUILD_NUMBER%.*}"`. Not part of the comparison class: two releases of one build type still compare, and share a noise band. [`bga release-trend`](#bga-release-trend) reads it | `tools/_run_context_common.py` |
 | `CC` | unset: the first of `cc`, `gcc`, `clang` on `PATH` | unset it | none | the C compiler that builds the hook and the spine, at capture or for a `BGA_HOOK=prebuilt` wheel (`UX-1374`), split like a shell word list so `ccache clang` works. Set and not on `PATH`, the capture and `bga doctor` fail naming it rather than falling back to another compiler | `tools/native_trace/prebuilt.py` |
 | `BGA_HOOK` | `source` | unset it | the prebuilt wheel is one per machine architecture | read when the **wheel is built**, not at run time (`UX-1373`): `source` builds the pure wheel that compiles the hook and spine at capture, so the capture host needs `cc`; `prebuilt` builds a `py3-none-manylinux_2_<glibc>_<arch>.musllinux_1_1_<arch>` wheel whose preloads link no libc (`UX-2018`; glibc from the build host's headers, musl dropped when the hook names a symbol musl lacks), carrying both, used while their stamp matches the shipped source and the machine. Anything else refuses the build | `setup.py`, `tools/native_trace/prebuilt.py` |
 | `BGA_CALIBRATED_CORES` | unset: `host_cpu_count`, labelled uncalibrated | unset it | none | `UX-1004`'s recorded knee (effective cores) for this host, from `calibrate_width.py`'s printed `knee: width N` — sizes `bga analyze`'s pool recommendation (`UX-1005`). Unset, the pool falls back to `host_cpu_count`, labelled uncalibrated | `bga/cli.py` |
@@ -2092,6 +2093,41 @@ The old name of [`bga variant-cost`](#bga-variant-cost), kept as an alias (`UX-1
 ## `bga cache-trend`
 
 Is the cache getting worse? A series of runs, not a pair — `bga cache-trend @prev @last`. See [its finding, `cache-trend-regression`](#the-full-findingsid-set).
+
+## `bga release-trend`
+
+What does each release cost to build, and what made it dearer (`UX-4008`)? A release is the name a capture was taken with, `BGA_RELEASE=27.1.0`:
+
+```bash
+bga release-trend                                # the build types this store holds, and their releases
+bga release-trend --type night                   # their nights, release by release
+bga release-trend --type night --bundles nights/ # the same from a tree of bundles
+```
+
+```text
+What each release costs to build: the median of its last 10 finished builds
+
+night, builds on a cache, on AMD EPYC 9V74 80-Core Processor · 4 cores · 16 GiB
+  release  builds      time   longest  elements' time  core-hours  change in time
+  27.0.0       10  62.6 min  63.0 min      1 h 36 min        4.17
+  27.1.0       10  65.4 min  65.6 min      1 h 41 min        4.36  +2.8 min (+5%), against 27.0.0
+  27.1.1        2         -         -               -           -  too few: 3 finished builds are needed
+  28.0.0       10  71.2 min  71.6 min      1 h 50 min        4.75  +5.8 min (+9%), against 27.1.0
+
+  27.1.0 -> 28.0.0: elements' time +9.1 min
+    +11.6 min  components/rust-stage1.bst  new
+     -2.0 min  components/icu.bst  6.7 min -> 4.7 min
+      -22.3 s  components/which.bst  gone
+      -10.9 s  every other element, inside its noise
+```
+
+- **Two times.** `time` is the build's, which a date depends on. `elements' time` is the sum of each element's own median, which is what machines are bought for: an element off the critical path moves only that.
+- **What moved** is an element whose median left the noise of both releases. The rows and the last line add up to the difference. With three or four builds a release's noise is a guess, and the answer says so.
+- **What is compared**: finished builds of one type, one variant and one machine, and never a build from nothing with one on a cache. The rest is counted under `Left out`. Give `--type` a build that does the same work each time: a review's time says what people worked on.
+- **Order** is by version where every name is dotted numbers, else by first capture. A release with fewer than three finished builds is named, and the next is compared with the one before it.
+- **Keep the nights.** A store is pruned long before a release ends. A bundle of each night without Plane 2 is about 0.1 MB ([how](ci-comment.md#comparing-like-with-like-ux-898-ux-903)); put them in a tree nobody prunes and read it with `--bundles`.
+
+`-f json` is [`release-trend/v1`](json-contracts.md#what-each-release-costs-to-build-ux-4008). Exit 0 on an answer, too few builds included; 2 where there is no store, no capture or no build of that type.
 
 ## `bga bundle`
 

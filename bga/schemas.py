@@ -207,6 +207,8 @@ CHURN = "churn/v1"
 INTERFACE_CHURN = "interface-churn/v1"
 # UX-1815: the changes to a project's graph, ranked by gain over cost.
 MOVES = "moves/v1"
+# UX-4008: what each release costs to build, and the elements that moved since the one before.
+RELEASE_TREND = "release-trend/v1"
 REFUSAL = "refusal/v1"
 
 #: `UX-408`: **what `serialized_pairs` is**, written once.
@@ -1255,6 +1257,163 @@ _CUTOFF_HINTS = {
                 },
             },
         },
+    },
+}
+
+_RELEASE_TREND_REQUIRED = {
+    "source": "object",
+    "captures": "integer",
+    "type": "string",
+    "classes": "array",
+    "ordered_by": "string",
+    "window": "integer",
+    "needs": "integer",
+    "populations": "array",
+    "left_out": "object",
+}
+
+_TREND_COUNT = {QUANTITY: "count"}
+_TREND_TIME = {QUANTITY: "duration_us"}
+
+_RELEASE_TREND_HINTS = {
+    "source": {
+        "description": "What was read.",
+        "properties": {
+            "kind": {"enum": ["store", "bundles"], "description": "A project's store, or a tree of bundles."},
+            "path": {"description": "The project, or the tree, as given."},
+        },
+    },
+    "captures": {**_TREND_COUNT, "description": "Captures the source holds."},
+    "type": {"description": "The build type compared. Null: none was asked for, and nothing is compared."},
+    "classes": {
+        "description": "The build types the source holds.",
+        "items": {
+            "properties": {
+                "type": {"description": "The declared build type; null for builds that declare none."},
+                "builds": {**_TREND_COUNT, "description": "Its captures, finished or not."},
+                "undeclared": {**_TREND_COUNT, "description": "Of those, the ones that name no release."},
+                "releases": {"description": "The releases they name, in order."},
+            }
+        },
+    },
+    "ordered_by": {
+        "enum": ["version", "first_capture", None],
+        "description": "The order of the releases: by version where every name is dotted numbers, else by first "
+        "capture. Null: no release was read.",
+    },
+    "window": {**_TREND_COUNT, "description": "The most builds of one release that are read, its newest."},
+    "needs": {**_TREND_COUNT, "description": "The fewest finished builds a release needs for a figure."},
+    "populations": {
+        QUESTION: "What does each release cost to build, and what moved?",
+        "description": "One entry per machine, variant and kind of build. No figure crosses two.",
+        "items": {
+            "properties": {
+                "host_class": {"description": "The machine, by the fields two runs must share to be compared."},
+                "variant": {"description": "The declared variant, by dimension; empty where none was declared."},
+                "run_mode": {
+                    "enum": ["full", "incremental", "unknown"],
+                    "description": "Built from nothing, or on a cache.",
+                },
+                "releases": {
+                    "description": "One row per release, in order. The figures are null under the fewest builds.",
+                    "items": {
+                        "properties": {
+                            "release": {"description": "The name its pipeline declared."},
+                            "finished": {**_TREND_COUNT, "description": "Its finished builds here."},
+                            "read": {**_TREND_COUNT, "description": "Of those, the newest, which the figures are of."},
+                            "duration_us": {**_TREND_TIME, "description": "The median time of a build."},
+                            "longest_us": {**_TREND_TIME, "description": "The longest of them."},
+                            "elements_us": {
+                                **_TREND_TIME,
+                                "description": "The sum of each element's median build time, over the elements that "
+                                "more than half of the builds built.",
+                            },
+                            "elements": {**_TREND_COUNT, "description": "How many elements that sum is of."},
+                            "seldom_built": {
+                                **_TREND_COUNT,
+                                "description": "Elements that half of the builds or fewer built: not in the sum.",
+                            },
+                            "priced_cpus": {
+                                "description": "The CPUs a build is priced at. Null where none is recorded or the "
+                                "builds differ.",
+                                "properties": {
+                                    "count": {**_TREND_COUNT, "description": "How many CPUs that is."},
+                                    "source": {"description": "Declared for the build, or detected on its host."},
+                                },
+                            },
+                            "core_us": {
+                                **_TREND_TIME,
+                                "description": "The median time multiplied by those CPUs: an estimate.",
+                            },
+                        }
+                    },
+                },
+                "changes": {
+                    "description": "One entry per release with figures and the one with figures before it.",
+                    "items": {
+                        "properties": {
+                            "before": {"description": "The earlier release."},
+                            "after": {"description": "The later one."},
+                            "duration_change_us": {**_TREND_TIME, "description": "How far the median time moved."},
+                            "duration_ratio": {
+                                QUANTITY: "ratio",
+                                "description": "The later median time over the earlier one.",
+                            },
+                            "inside_noise": {
+                                "description": "Whether the time stayed inside the noise of one of the two releases."
+                            },
+                            "elements_change_us": {
+                                **_TREND_TIME,
+                                "description": "How far the elements' time moved: the rows and the rest, exactly.",
+                            },
+                            "moved": {
+                                "description": "The elements outside the noise of both releases, or built in one of "
+                                "them alone, largest change first.",
+                                "items": {
+                                    "properties": {
+                                        "element_uid": {"description": "The element."},
+                                        "presence": {
+                                            "enum": ["both", "new", "gone", "built_more_often", "built_less_often"],
+                                            "description": "New and gone: the other release has no such element. "
+                                            "Built more or less often: it has, and at most half of its builds built it.",
+                                        },
+                                        "before_us": {
+                                            **_TREND_TIME,
+                                            "description": "Its median time before; null where it does not count.",
+                                        },
+                                        "after_us": {
+                                            **_TREND_TIME,
+                                            "description": "Its median time after; null where it does not count.",
+                                        },
+                                        "change_us": {**_TREND_TIME, "description": "What it adds to the change."},
+                                        "built_before": {
+                                            **_TREND_COUNT,
+                                            "description": "The builds of the earlier release that built it.",
+                                        },
+                                        "built_after": {
+                                            **_TREND_COUNT,
+                                            "description": "The builds of the later release that built it.",
+                                        },
+                                    }
+                                },
+                            },
+                            "rest_us": {
+                                **_TREND_TIME,
+                                "description": "What all other elements add to the change, each inside its noise.",
+                            },
+                            "unjudged": {
+                                **_TREND_COUNT,
+                                "description": "Of those others, the ones built too seldom for a noise of their own.",
+                            },
+                        }
+                    },
+                },
+            }
+        },
+    },
+    "left_out": {
+        "description": "Captures not read, counted by why.",
+        "additionalProperties": {"type": "integer", **_TREND_COUNT},
     },
 }
 
@@ -8696,6 +8855,14 @@ _SCHEMAS = {
         "The changes to a project's graph that readings propose, ranked by the rebuilds they would spare over "
         "what they cost, each priced again after every pick. At most what they save, never a forecast.",
         hints=_moves_hints(),
+    ),
+    RELEASE_TREND: lambda: _document(
+        RELEASE_TREND,
+        "bga release-trend --type TYPE --format json",
+        _RELEASE_TREND_REQUIRED,
+        "What each release of a project costs to build, and which elements moved since the release before: "
+        "finished builds of one type, one variant, one kind and one machine at a time.",
+        hints=_RELEASE_TREND_HINTS,
     ),
     REFUSAL: lambda: _document(
         REFUSAL,

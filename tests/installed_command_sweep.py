@@ -179,9 +179,11 @@ class Fixtures:
 
         # `UX-1800`: the one command that reads a project's git history rather than a run.
         sys.path.insert(0, str(REPO))
-        from tests import churn_project
+        from tests import churn_project, release_store
 
         self.churn = churn_project.build(root / "churn").project
+        # `UX-4008`: and the one that reads many captures, from a tree of bundles.
+        self.kept = release_store.planted(root / "releases").bundles(root / "kept")
 
         self.out = root / "out"
         self.out.mkdir()
@@ -219,6 +221,7 @@ def invocations(fx: Fixtures):
         "replay": (OK, ["replay", run]),
         "diagnostics": (OK, ["diagnostics", run]),
         "cache-trend": (OK, ["cache-trend", run]),
+        "release-trend": (OK, ["release-trend", "--type", "night", "--bundles", str(fx.kept)]),
         "sweep": (OK, ["sweep", run]),
         "blast": (OK, ["blast", fx.element, run]),
         "churn": (OK, ["churn", str(fx.churn)]),

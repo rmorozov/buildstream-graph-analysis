@@ -53,6 +53,7 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga junction-cost RUN RUN [RUN...]` | The old name of `bga variant-cost`, kept as an alias. **Not spec-mandated**, `UX-1327` | — |
 | `bga cutoff [BASELINE CANDIDATE]` | Which re-keyed elements came out byte-identical between two builds, and the build time an ideal early cutoff would have saved above them: the skipped set replayed over both builds' real artifacts, not assumed. Defaults to `@prev @last`; a question, not a gate. **Not spec-mandated**, `UX-1807` | — |
 | `bga cache-trend RUN...` | Is the cache getting worse? A chronological *series*, not a pair — hit ratio, transfer seconds, churn per step, and a finding when the newest run leaves the band its trailing window describes. **Not spec-mandated**, `UX-103` | — |
+| `bga release-trend [--type T] [--bundles DIR]` | What does each release cost to build, and what made it dearer? The last finished builds of each declared release, and per pair of neighbours the elements outside the noise of both (`bga/release_trend.py`, [design](release-cost.md)). **Not spec-mandated**, `UX-4008` | — |
 | `bga compare BASELINE CANDIDATE` | Run-to-run deltas + improved/regressed verdict, and **two independent CI gates** — duration (`--fail-on-regression`, exit 4) and efficiency (`--fail-on-efficiency-regression`/`--min-efficiency`, exit 5); `--baseline-run`/`--band-k` compare against a baseline *set* instead of a fixed threshold. **Not spec-mandated**, `UX-01`/`UX-03`/`UX-39`/`UX-59` | — |
 | `bga cache-logs [PROJECT_DIR\|LOG_ROOT]` | **Plane 3** — BuildStream's own persisted element logs: per-element phase breakdown, sandbox tax, configure tax, developer tax. Needs no capture, and takes the project directory a user has rather than the log root they would have to derive (`UX-127`). **Not spec-mandated**, `UX-91`/`UX-99`/`UX-101`/`UX-102` | — |
 | `bga wrap PROJECT LOG -- bst build TARGET` | **Plane 1's capture.** Runs a real `bst` command and writes the wrapped-format log every later stage reads - the first command in the README's own quickstart, and what `bga snapshot` calls when it captures for you. **Not spec-mandated**, `UX-67` | — |
@@ -326,6 +327,7 @@ renderers are built against, so nothing here is a second copy to drift.
 | `churn/v1` | how often each element's key changes (`UX-1800`): the window, what was and was not replayed, one row per element and one per re-keying commit, what they cost by cause (`UX-1801`), the ties a cut would spare builds by (`UX-1806`: `bga/coupling.py`), or with `--diff` one change set's re-keyed elements; every include or condition not read is named | `bga churn --format json` |
 | `moves/v1` | the changes to a project's graph, ranked (`UX-1815`): each with its evidence and its gain alone and after the ones above it, what was not read, and the unmeasured ceiling of an early cutoff | `bga moves --format json` |
 | `interface-churn/v1` | how often an upstream's interface files change (`UX-1804`): commits and releases touching them, with and without the version stamps, one row per file | `bga interface-churn --format json` |
+| `release-trend/v1` | what each release costs to build (`UX-4008`): per machine and kind of build, one row per release and one per pair of neighbours, the moved elements and the rest adding up to the difference | `bga release-trend --format json` |
 | `correlate/v2` | the two planes joined on element uid, with the coverage of the join | `bga correlate --schema` |
 | `store/v1` | what the run store holds: one row per snapshot, with the alias, the verdict and why a capture is not a measurement - and, per row, `queue_wait_us`, the gap between the instant a build was requested and the instant it started, with `queue_wait_absent_reason` naming why where that is `null` rather than zero (`UX-594`) | `bga snapshot --list --format json` |
 | `store-aggregate/v1` | that store as a distribution: min/median/p95/max/MAD per host class, and the refusal when a mix cannot be blended | `bga snapshot --aggregate --format json` |
@@ -438,6 +440,13 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-27 (after `UX-4008`), covering two changes to this
+document, the second this entry itself. The command table and the contract
+table each gain a row for `bga release-trend` (`release-trend/v1`:
+`bga/release_trend.py`). The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-25 (after `UX-3709`), covering two changes to this
 document, the second this entry itself. The two branches that added

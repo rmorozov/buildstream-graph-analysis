@@ -43,6 +43,7 @@ NEEDS: dict[str, tuple[str, str]] = {
     "compare": (COMPARE, "two finished captures; a noise band needs three or more"),
     "cutoff": (COMPARE, "two finished captures"),
     "cache-trend": (COMPARE, "two or more finished captures, oldest first"),
+    "release-trend": (COMPARE, "a store or a tree of bundles, three or more builds of each release"),
     "variant-cost": (COMPARE, "two or more finished captures, one per variant"),
     "baseline": (COMPARE, "a git remote that holds captures as refs; --candidate, one capture"),
     "doctor": (BEFORE, "nothing, or a project to check too; it says what can be done here"),
@@ -100,7 +101,10 @@ ASKS: dict[str, tuple[str, str]] = {
         "why am I still waiting for my result?",
         "snapshot --list; BGA_REQUESTED_AT on the capture records the queue",
     ),
-    "R7": ("how long can a build take at worst?", "snapshot --aggregate; snapshot --list, each build's time"),
+    "R7": (
+        "how long can a build take at worst?",
+        "snapshot --aggregate; snapshot --list, each build's time; release-trend for each release's",
+    ),
     "R8": (
         "what does build time cost, and what is a fix worth?",
         "analyze @last, in core-hours, and per day with builds_per_day set; whatif --element X",

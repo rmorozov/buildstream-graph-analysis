@@ -186,6 +186,7 @@ class PoolController:
     clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
     idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
+    _sampled = None  # UX-3742: that sample, for the next row
     _unaudited = False  # UX-1723: `stop`'s audit read no ledger, so no holder in it was judged
     _budget = None  # UX-1937: `cpu_budget`, re-read when the affinity moves; `None` keeps the capacity given
     _budget_ids: Optional[tuple] = None  # the affinity the capacity was last resolved for
@@ -623,9 +624,12 @@ class PoolController:
             if gate is not None:
                 gate.tick_table = None
         row |= self._lent_out()
-        _append_row(self.ledger_path, row)
+        _append_row(self.ledger_path, row | (self._sampled or {}))
         self._write_gate(row["cause"], psi_mem10)
         self._sample_vault()
+        at, readable = self._vault_at or (time.monotonic(), None)
+        out = None if readable is None else self.pool + sum(self._lent_out().values()) - readable
+        self._sampled = {"mono_s": round(at, 6), "vault": readable, "out": out}  # UX-3742: in the next tick's row
         self._note_surplus()
         return row
 

@@ -368,8 +368,19 @@ def name_decisions(rows: list, named: Optional[dict], sandboxes_of: Optional[dic
 def jobserver_decisions(report: Optional[dict]) -> list:
     """The report's decision rows; one written before UX-3940 has its rows named here."""
     report = report or {}
-    correlation = report.get("invocation_correlation") or {}
-    return name_decisions(report.get("jobserver_decisions") or [], correlation.get("resolved"))
+    named = (report.get("invocation_correlation") or {}).get("resolved") or {}
+    ran = {row.get("element") for row in report.get("per_element_parallelism") or [] if isinstance(row, dict)}
+    rows = [
+        {**row, "qualified": False}  # from before UX-2187: a build root's own name, said to be an element's
+        if isinstance(row, dict)
+        and "qualified" not in row
+        and str(row.get("pid")) in named
+        and row.get("element")
+        and row["element"] not in ran
+        else row
+        for row in report.get("jobserver_decisions") or []
+    ]
+    return name_decisions(rows, named)
 
 
 def jobserver_reductions(report: dict) -> dict:

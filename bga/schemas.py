@@ -6972,6 +6972,78 @@ _ANALYZE_HINTS["jobserver"] = {
             "and the pool empty — the graph, not the "
             "pool, bound the wall at that tick.",
         },
+        "slot_time_unused_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Slot time unused",
+            "description": "Time the pool's slots lay unused, added over the slots. Read from the tokens left at "
+            "each controller tick, over the time that was counted; at least that where some was not. Null when the capture "
+            "did not count them.",
+        },
+        "unused_beside_tool_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Unused beside a tool that uses the pool",
+            "description": "The part of it while a make, a ninja or a wrapped linker that uses the pool ran, with no "
+            "job ready for the slot. Null when the capture did not count the tokens, or a tool that was killed did "
+            "not say when it ended.",
+        },
+        "unused_with_no_tool_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Unused with no such tool",
+            "description": "The part of it while no such tool ran: configure scripts, installs, serial builds and the "
+            "time between elements. Null where the one above is.",
+        },
+        "pool_uncounted_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Time the pool was not counted",
+            "description": "Time between the controller's first and last tick with no count of the tokens left: a "
+            "stopped or starved controller. The unused slot time is at least what is given; null when none was counted.",
+        },
+        "slot_time_unnamed_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Slot time no element accounts for",
+            "description": "Slot time that left the pool and that no element's row counts: cargo and rustc keep no "
+            "count, a tool that was killed or had no room to write it wrote none, and some sandboxes have no element's name. Read from the "
+            "tokens left at each controller tick, so a few tenths of a second are the ticks' own error, and it is at "
+            "least that where the ticks left a gap; null when the capture did not count them or a gap hides it.",
+        },
+        "longest_holders": {
+            "description": "The elements that held the pool's slots longest, at most three; empty when none did or the "
+            "capture does not say.",
+            "items": {
+                "properties": {
+                    "element": {},
+                    "slot_time_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Time it held slots, added over the slots.",
+                    },
+                    "at_least": {
+                        "description": "True where one of its tools wrote no figure, so this is the least it can be.",
+                    },
+                }
+            },
+        },
+        "longest_waits": {
+            "description": "The elements that waited longest for a slot, at most three; empty when "
+            "none did or the capture does not say.",
+            "items": {
+                "properties": {
+                    "element": {},
+                    "wait_us": {
+                        QUANTITY: "duration_us",
+                        DIRECTION: "lower_is_better",
+                        "description": "Time its makes, ninjas and wrapped tools waited, added over them.",
+                    },
+                    "at_least": {
+                        "description": "True where one of its tools wrote no figure, so this is the least it can be.",
+                    },
+                }
+            },
+        },
         "per_element": {
             "description": "Every element Plane 1 saw, and how it met the pool.",
             "additionalProperties": {
@@ -7002,18 +7074,53 @@ _ANALYZE_HINTS["jobserver"] = {
                         "when the shim wrote none.",
                     },
                     "verdict": {
-                        "description": "drew when joined and the peak "
-                        "width exceeded `max-jobs` — the "
-                        "pool's tokens were used; offered, "
-                        "not drawn when joined at a peak "
-                        "no wider than `max-jobs`; pinned, "
-                        "held and unknown kind repeat "
-                        "`joined` and never read drew; "
-                        "outside the pool when pinned or "
-                        "unknown kind and the peak "
-                        "exceeded `max-jobs` + 1; "
-                        "null when joined with no peak or "
-                        "no `max-jobs` to compare."
+                        "description": "drew when joined and one of its makes, ninjas or wrapped tools held a slot of "
+                        "the pool, or its peak width exceeded `max-jobs`; offered, not drawn when joined and neither; "
+                        "pinned, held and unknown kind repeat `joined` and never read drew; outside the pool when "
+                        "pinned or unknown kind at a peak more than one over `max-jobs`; null when joined and nothing "
+                        "tells: a tool that never wrote what it held, or no peak or no `max-jobs`.",
+                    },
+                    "slots_peak": {
+                        QUANTITY: "count",
+                        "title": "Most slots at once",
+                        "description": "The most slots of the pool that one make, ninja or wrapped tool of the element "
+                        "held at once, beside its own free one; at least that where a tool was not counted. Null when none asked "
+                        "for a slot or the capture does not say.",
+                    },
+                    "slot_time_us": {
+                        QUANTITY: "duration_us",
+                        "title": "Slot time",
+                        "description": "Time the element held slots of the pool, added over the slots: two slots for a "
+                        "second are two seconds. At least that where a tool was not counted.",
+                    },
+                    "wait_us": {
+                        QUANTITY: "duration_us",
+                        DIRECTION: "lower_is_better",
+                        "title": "Slot wait",
+                        "description": "Time the element's makes and ninjas waited for a slot of the pool with a job "
+                        "ready, and its wrapped tools for theirs, added over them; at least that where "
+                        "a tool was not counted or its wait is not known. Null when none asked for one or the capture does not say.",
+                    },
+                    "waits_unread": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Tools whose wait is not known",
+                        "description": "Tools that wrote what they held and not how long they waited: a make with a "
+                        "`-jN` of its own, which its relay speaks for, is one.",
+                    },
+                    "clients_unread": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Tools not counted",
+                        "description": "Makes, ninjas and wrapped tools that used the pool and never wrote what they "
+                        "held (killed, or no room on the disk): their time is in none of these figures.",
+                    },
+                    "lone_makes": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Makes that lost the pool",
+                        "description": "Makes that found their pool gone and ran one job at a time; null or 0 when "
+                        "none did.",
                     },
                     "admission_wait_us": {
                         QUANTITY: "duration_us",

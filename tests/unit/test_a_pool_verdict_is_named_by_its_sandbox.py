@@ -52,7 +52,26 @@ def test_only_the_element_that_is_pinned_is_refused_advice():
     assert pins(_row(7), _row(9, "pinned"), _7="a.bst") == set(ELEMENTS), "each that may have the pin no one can place"
     nobodys = _row(9, "pinned", candidates=[])
     assert pins(_row(7), nobodys, _7="a.bst") == {"b.bst", "c.bst"}, "a.bst has a row of its own"
+    tag = _row(9, "pinned", element="buildstream-build", qualified=False, candidates=[])
+    assert pins(_row(7), tag, _7="a.bst") == {"b.bst", "c.bst"}, "the shim's tag holds nobody"
+    old = [{k: v for k, v in row.items() if k not in ("candidates", "qualified")} for row in (_row(7), tag)]
+    assert pins(*old, _7="a.bst") == {"buildstream-build", "b.bst", "c.bst"}, "an old row does not say that it is one"
     assert jobserver_pinned(None) == set()
+
+
+def test_a_row_from_before_the_tag_was_told_from_a_name_is_named_by_its_sandbox():
+    old = [
+        {k: v for k, v in _row(pid, element="buildstream-build").items() if k not in ("candidates", "qualified")}
+        for pid in (7, 8)
+    ]
+    assert _joined(_report(old, {"7": "a.bst", "8": "b.bst"})) == {
+        "a.bst": "yes",
+        "b.bst": "yes",
+        "c.bst": "unknown_kind",
+    }
+    assert _joined(_report([{**old[0], "element": "c.bst"}], {"7": "a.bst"}))["c.bst"] == "yes", (
+        "a name that ran stands"
+    )
 
 
 def test_an_element_whose_row_no_one_can_place_is_not_called_outside_the_pool():

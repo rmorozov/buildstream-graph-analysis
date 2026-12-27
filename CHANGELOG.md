@@ -118,6 +118,10 @@ and core-seconds without a times sign.
 The job pool's table in `bga analyze --plane2` no longer says "outside the pool" of an element that joined it, where the project gives its elements one `build-root` (`UX-3940`). An
 older capture is read right too. An element that only ran `make` no longer reads `held`, and one whose sandbox nothing names reads `-`.
 
+`bga analyze --plane2` and the page say who held the pool's slots longest, who waited longest for one, how much slot time was unused, and which makes lost their pool and ran one job at a time (`UX-3742`, `UX-3923`).
+make and ninja 1.13 count it themselves in a new capture, so an older one shows none of it, and neither does one with `--jobserver-pool fixed`. `drew` now means that a make, ninja or wrapped tool of the element held a slot; the peak against `max-jobs` answers
+only where none did.
+
 `bga analyze` and `bga view` use the detailed report (`native-report.json`) that lies beside a published capture when its elements and their times are this run's, where they named it and
 left it out; otherwise the report says why (`UX-1680`). So the same command can print more findings than it did: `--no-plane2` leaves the report out.
 

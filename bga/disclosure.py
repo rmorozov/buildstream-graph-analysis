@@ -489,6 +489,14 @@ _JOBSERVER = {
     "jobserver_gate.bare_j_assigned[].pid": "C",
     "jobserver_gate.bare_j_assigned[].cmd": "F",
     "jobserver_gate.bare_j_count": "C",
+    **_counts(
+        "jobserver_slots.by_element.{A}",
+        ("clients", "slots_peak", "slot_time_us", "wait_us", "unread", "wait_unread", "lone_makes"),
+    ),
+    "jobserver_slots.unnamed": "C",
+    **_counts(
+        "jobserver_slots.idle", ("beside_client_us", "no_client_us", "unused_us", "held_us", "counted_us", "gap_us")
+    ),
 }
 
 _RECC_NETWORK = ("lookups", "lookup_failed", "lookup_ms", "fetch_ms", "upload_ms", "uploads")

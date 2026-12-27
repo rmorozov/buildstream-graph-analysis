@@ -79,7 +79,11 @@ partials (`Plane2Fold.merge`) as integer sums, minima and maxima, and each first
 any shard noted, so the merged fold equals one serial pass. `JobserverReads` (`UX-1440`) answers the
 jobserver's readers from the same pairing: tool pids are a union, ends a maximum, and pid-to-element is
 **order-sensitive**, so each answer carries its rank in the serial pass and the merge keeps the last writer.
-The opens are read beside the shards, in a worker of their own.
+The pool escapes are read off the same lines in each shard, which reads the whole ledger for it (`UX-3781`); a log parsed by one process,
+or one whose shard's worker died, has them read in the `pool escapes` part. A shard answers what one sandbox decides and drops its processes, and
+the parent absorbs each partial as it arrives, so its memory follows the elements and not the processes (`UX-3782`:
+`tests/unit/test_the_report_fits_a_budget_per_process.py` holds bytes and calls per process).
+The opens are read beside the shards, in a worker of their own, by words and not by an expression a line (`UX-3293`).
 
 **Phases.** `tail.json` names each phase with its stage: `before` (`before the build`) or `after`
 (`run directory`, `Plane 2 report`, `raw log copy-out`, `raw log gzip`, `analyze`, `element slice`,

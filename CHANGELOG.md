@@ -90,6 +90,11 @@ both are there without `BGA_RATE`; a rate set there still adds its figure.
 
 With `--jobserver`, a make whose flags hide the pool (`make MAKEFLAGS=-j3`, `make -j3 MAKEFLAGS+=-k`, a recipe that strips `MAKEFLAGS`) stays inside it, where it
 ran up to twice the pool's jobs (`UX-1844`, `UX-3783`). One whose pool is gone runs one job and says so. `bga doctor --jobserver` no longer warns of such a make.
+A width that a Makefile sets below a `-j1` make is fed from the pool too (`UX-3662`), and the report calls a make that ran on borrowed tokens, or
+alone on its own slot, no pool escape (`UX-3920`, `UX-3921`).
+
+The Plane 2 report of a big build takes less: the pool escapes are read beside the rest, 14 to 21 s sooner at 237,059 processes (`UX-3781`), and at 2 million
+the report's own process holds 340 MB where it held 1,844 MB (`UX-3782`, `UX-3293`).
 
 A build that succeeded no longer fails for bga's own sake. A make or link under the jobserver exits with its own code when bga's ledger is on a full disk, where it exited 1
 (`UX-3666`); a message of the helper that nobody reads holds the build for 1 s at most, not for ever (`UX-3668`); and a capture whose job pool the host refuses (no

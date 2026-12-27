@@ -521,6 +521,7 @@ not be read whole (`UX-1641`).
 | `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
 | `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row; always so in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
+| `jobserver_refused` | why the host refused the pool, so the build ran without one (`UX-3779`) | the key is absent |
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0; the `admission_wait` count is 0 in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
 | `jobserver_tokens_unmapped` | acquires credited to no element, those of a name counted below among them (`UX-3088`); under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |

@@ -76,6 +76,13 @@ The values of `test_a_value_that_spells_a_switch_is_the_callers` below a `$(MAKE
 
 ## Outcome (round 335, 2026-12-26) — 🟢 Done
 
+```text
+$ python3 -m pytest -q -n 4 tests/unit/test_a_relayed_makes_flags_keep_every_byte.py
+86 passed in 6.22s
+$ # mutation: the shell takes an escaped blank for a word's end
+8 failed, 78 passed in 7.52s
+```
+
 **The gap, measured.** The new file's relayed half on main's `tools/`: `20 failed, 12 passed`.
 
 **The close, measured.** 86 passed. Eleven values below a `$(MAKE) -j8`, relayed and gated, on 4.2.1, 4.3 and 4.4.1: as written, 2 to 4 jobs at once over a pool of 4. 600 random
@@ -88,7 +95,7 @@ MAKEFLAGS through the wrapper's functions, dash and bash, read as make's split r
 | the hook does; the hook or the client keeps an auth with a blank in it | 1 of 10 each, `test_the_doctor_names_each_refusal.py` |
 | the gate cuts an auth out of any value | 6 of 86 |
 | the gate cuts none out of an assignment before ` -- ` | 8 of 30, `test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py` |
-| the shell takes an escaped blank for a word's end | 5 of 32 |
+| the shell takes an escaped blank for a word's end | 8 of 86 |
 | a newline ends a word | 2 of 32 |
 
 `test_a_wrapped_make_forks_once_for_its_blank_set.py` held that a newline ends a word. make 4.3 does not take it so (`-k`, a newline, `--`, a newline, `X=1` leaves X unset), and

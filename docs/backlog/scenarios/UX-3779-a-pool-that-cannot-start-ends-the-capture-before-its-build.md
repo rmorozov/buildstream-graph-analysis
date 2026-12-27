@@ -84,6 +84,13 @@ A case that only a contrived program meets: it ends as dropped with that reason 
 
 ## Outcome (round 335, 2026-12-26) — 🟢 Done
 
+```text
+$ python3 -m pytest -q -n 4 tests/unit/test_a_pool_the_host_refuses_costs_no_build.py
+19 passed in 2.75s
+$ # mutation: no guard round the show's start
+2 failed, 17 passed in 3.57s
+```
+
 **The gap, measured.** The new file on main's `tools/`: `14 failed, 3 passed`. Each refusal ends the capture with a traceback and no build; the show's thread refused
 does so after 126 s (the breaker's clock).
 

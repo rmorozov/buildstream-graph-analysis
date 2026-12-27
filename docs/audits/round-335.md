@@ -26,6 +26,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **Two verifiers**: the four rows do what they say. The gate had its own flags splitter and lost the same bytes, the changelog said otherwise, and `usage()` still wrote past the
   bound: all repaired. Figures in one Outcome were one test short.
 - **Second attack, on the finished code**: no High, no token lost or made. One Medium, a filesystem with no FIFOs still ended the capture, repaired; three Lows below.
+- **Codex and CI**: a line for another user's terminal could still wait for ever; repaired. CI named a guide row, an inventory and a text pin that no local run had chosen, and
+  architecture review 72, which was due: no row filed, five statements fixed.
 - **Older tests**: ten of some 12,600 pinned the old answers or the old signature; all ten now state the new ones.
 
 ## Breaker Lows

@@ -70,6 +70,13 @@ The table's cells: rc 0, the vault or the audit whole. Mutation: the exit left a
 
 ## Outcome (round 335, 2026-12-26) — 🟢 Done
 
+```text
+$ python3 -m pytest -q -n 4 tests/unit/test_a_good_build_outlives_its_books.py
+14 passed in 4.03s
+$ # mutation: a token owed is the relay's exit 1 again
+2 failed, 12 passed in 4.52s
+```
+
 **The gap, measured.** The new file on main's `tools/` (`13addcc87`), pytest: `3 failed, 11 passed`. Both relayed makes whose disk fills half way, and the
 dtlto link whose backends all succeed, end with 1.
 

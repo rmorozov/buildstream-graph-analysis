@@ -265,7 +265,10 @@ def pool_at(ledger, offset, window):
 def _joined(decisions, element) -> bool:
     if not decisions:
         return True
-    kinds = {d.get("element"): d.get("decision") for d in decisions if isinstance(d, dict)}
+    rows = sorted((d for d in decisions if isinstance(d, dict)), key=lambda d: bool(d.get("build_root")))
+    kinds = {
+        d.get("element"): d.get("decision") for d in rows
+    }  # UX-3940: an integration sandbox's row does not speak last
     return kinds.get(element, "joined") in ("joined", "capped_pending")
 
 

@@ -105,7 +105,7 @@ from bga import progress
 # `UX-297`: the report's contract, owned by the module that describes the
 # shape rather than by the writer - which is how `bga.contracts` finds it.
 from bga.plane2 import SCHEMA as PLANE2_SCHEMA
-from bga.plane2 import shortfall
+from bga.plane2 import name_decisions, shortfall
 from bga.plural import plural
 
 from . import cache_servers, cache_watch, capture_folder, capture_owner, process_tree, sandbox_daemons, stdio_sink
@@ -2677,6 +2677,7 @@ class JobserverReads:
         self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
         self.invocations: dict = {}  # UX-2187: raw-log name -> the invocation ids its records carry
         self.sandboxes_of: dict = {}  # UX-3088: a shim pid several sandboxes had -> how many
+        self.named: dict = {}  # UX-3940: a sandbox -> its element, as the report's own records are named
 
     def name(self, line: str) -> str:
         """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
@@ -2735,6 +2736,11 @@ class JobserverReads:
         """What `report_block` credits the held tokens by: `held_invocations` and `sandboxes_of`."""
         ids = {name: sorted(found) for name, found in self.invocations.items()}
         return {"held_invocations": ids, "sandboxes_of": self.sandboxes_of}
+
+    def name_decisions(self, rows: list) -> list:
+        """UX-3940: the shim's rows, one that names no element named by its sandbox."""
+        named = {sandbox: element for sandbox, element in self.named.items() if element != "unknown"}
+        return name_decisions(rows, named, self.sandboxes_of)
 
 
 def count_memory_psi_withdraws(path: str) -> int:
@@ -12530,6 +12536,7 @@ def load_and_summarize(
             element_projects=element_projects,
             element_logs_dir=element_logs_dir,
             trace_short=trace_short,
+            named_sandboxes=jobserver_reads.named if jobserver_reads is not None else {},
         )
     finally:
         if pool:
@@ -12551,11 +12558,13 @@ def _summarize_records(
     element_projects: Optional[dict[str, str]],
     element_logs_dir: Optional[str],
     trace_short: bool = False,
+    named_sandboxes: dict,
 ) -> dict:
     """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
 
     `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store. `sandboxes` is
-    the invocation log's rows, how many could not be read, and `split_shared_pids`' windows.
+    the invocation log's rows, how many could not be read, and `split_shared_pids`' windows. `named_sandboxes`
+    takes each sandbox's element.
     """
     records, unmatched, parsed = parsed_records
     parsed_records.clear()
@@ -12654,6 +12663,8 @@ def _summarize_records(
     reused_pids = set(shared) | set(windows)
     nameless = _nameless_sandboxes(rows, resolved, elements, sole, reused_pids)
     resolved = {**(resolved or {}), **unsaid} if (unsaid := _shared_tags(nameless, elements)) else resolved
+
+    named_sandboxes.update(resolved or {})
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
@@ -14915,6 +14926,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "tool_pids": tool_pids,
                             "element_ends": element_ends,
                             **held,
+                            "name_decisions": jobserver_reads.name_decisions if jobserver_reads is not None else None,
                             "psi_withdraw_counter": count_memory_psi_withdraws,
                             "lost": lost,
                         }

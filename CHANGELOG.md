@@ -109,6 +109,9 @@ find (`UX-3776`). `bga extract` quotes BuildStream's own error where the build e
 jobserver rows go by an element's name without its junction (`UX-3771`). The page's table of overcommitted windows prints a load, cores
 and core-seconds without a times sign.
 
+The job pool's table in `bga analyze --plane2` no longer says "outside the pool" of an element that joined it, where the project gives its elements one `build-root` (`UX-3940`). An
+older capture is read right too. An element that only ran `make` no longer reads `held`, and one whose sandbox nothing names reads `-`.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

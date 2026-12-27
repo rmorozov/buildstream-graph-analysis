@@ -23,10 +23,12 @@ _SHOWN = 5  # elements a pair of releases prints
 _FEW = 5  # under this many builds the noise itself is a guess
 _VERSION = re.compile(r"[0-9]{1,18}(\.[0-9]{1,18})*")
 _NO_RELEASE, _OTHER_CLASS, _NO_TIME = "no_release", "other_class", "no_recorded_duration"
+_NO_ELEMENTS = "no_element_times"
 _OWN_WORDS = {
     _NO_RELEASE: "declared no release",
     _OTHER_CLASS: "of another build type",
     _NO_TIME: "with no recorded time",
+    _NO_ELEMENTS: "with no readable element times",
 }
 _KINDS = {"full": "builds from nothing", "incremental": "builds on a cache", "unknown": "builds of an unrecorded kind"}
 
@@ -72,17 +74,20 @@ def _json(run_dir: str, name: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def _build_times(run_dir: str) -> dict[str, int]:
-    """Each element's build time in one run, every BUILD task of it."""
+def _build_times(run_dir: str) -> Optional[dict[str, int]]:
+    """Each element's build time in one run, every BUILD task of it; `None` where the trace does not say them all."""
     times: Counter = Counter()
     spans = _json(run_dir, "trace.json").get("spans")
     for span in spans if isinstance(spans, list) else ():
         if not isinstance(span, dict):
-            continue
+            return None
         uid, _, stage = str(span.get("task_key")).partition("|")
-        if stage.startswith("BUILD|") and type(span.get("dur_us")) is int:
-            times[uid] += span["dur_us"]
-    return dict(times)
+        if stage.startswith("BUILD|"):
+            took = span.get("dur_us")
+            if type(took) is not int or took < 0:
+                return None
+            times[uid] += took
+    return dict(times) or None
 
 
 def _elements_of(run_dir: str) -> Optional[set]:
@@ -139,34 +144,57 @@ def _priced(run_dirs: list, duration_us: int) -> dict:
     from .floors.cpu import priced_cpus
     from .ingest.loader import load_run_context
 
-    found = [priced_cpus(load_run_context(Path(run) / "run-context.json")).get("priced_cpus") for run in run_dirs]
+    paths = [Path(run) / "run-context.json" for run in run_dirs]
+    paths = [path if path.is_file() else path.with_name("run_context.json") for path in paths]  # its old name
+    found = [priced_cpus(load_run_context(path)).get("priced_cpus") for path in paths]
     cpus = found[0] if all(one == found[0] for one in found) else None
     return {"priced_cpus": cpus, "core_us": duration_us * cpus["count"] if cpus else None}
 
 
-def _release(name: str, runs: list) -> dict:
+def _newest(runs: list, left: Counter) -> list:
+    """The last builds that say what each element took, oldest first; one that does not is counted in `left`."""
+    kept: list = []
+    for run, wall in reversed(runs):
+        if len(kept) == WINDOW:
+            break
+        times = _build_times(run)
+        if times is None:
+            left[_NO_ELEMENTS] += 1
+        else:
+            kept.append((run, wall, times))
+    return kept[::-1]
+
+
+def _release(name: str, runs: list, left: Counter) -> dict:
     """One release's figures over its newest finished builds, and what `_change` reads of it under `_`."""
-    row = {"release": name, "finished": len(runs), "read": 0, "duration_us": None, "longest_us": None}
+    before = left[_NO_ELEMENTS]
+    kept = _newest(runs, left)
+    row = {
+        "release": name,
+        "finished": len(runs) - left[_NO_ELEMENTS] + before,
+        "read": 0,
+        "duration_us": None,
+        "longest_us": None,
+    }
     row.update(elements_us=None, elements=None, seldom_built=None, priced_cpus=None, core_us=None)
-    if len(runs) < NEEDS:
+    if len(kept) < NEEDS:
         return row
-    runs = runs[-WINDOW:]
-    walls = [wall for _, wall in runs]
+    walls = [wall for _, wall, _ in kept]
     samples: dict[str, list] = {}
-    for run, _ in runs:
-        for uid, took in _build_times(run).items():
+    for _, _, times in kept:
+        for uid, took in times.items():
             samples.setdefault(uid, []).append(took)
-    usual = {uid: _median(took) for uid, took in samples.items() if len(took) * 2 > len(runs)}
+    usual = {uid: _median(took) for uid, took in samples.items() if len(took) * 2 > len(kept)}
     row.update(
-        read=len(runs),
+        read=len(kept),
         duration_us=_median(walls),
         longest_us=max(walls),
         elements_us=sum(usual.values()),
         elements=len(usual),
         seldom_built=len(samples) - len(usual),
-        **_priced([run for run, _ in runs], _median(walls)),
+        **_priced([run for run, _, _ in kept], _median(walls)),
     )
-    row["_"] = {"walls": walls, "samples": samples, "usual": usual, "newest": runs[-1][0]}
+    row["_"] = {"walls": walls, "samples": samples, "usual": usual, "newest": kept[-1][0]}
     return row
 
 
@@ -219,7 +247,7 @@ def _change(before: dict, after: dict) -> dict:
     }
 
 
-def _populations(members: list, order: list) -> list[dict]:
+def _populations(members: list, order: list, left: Counter) -> list[dict]:
     """One entry a machine, variant and kind of build; the largest first."""
     groups: dict[tuple, list] = {}
     for run, context, wall in members:
@@ -233,20 +261,22 @@ def _populations(members: list, order: list) -> list[dict]:
             mine = [
                 (run, name, wall) for run, name, wall, its in runs if (known[0] if its == "unknown" else its) == kind
             ]
-            found.append(_population(host, dict(variant), kind, mine, order))
+            found.append(
+                _population({"host_class": host, "variant": dict(variant), "run_mode": kind}, mine, order, left)
+            )
     return sorted(found, key=lambda one: -sum(row["finished"] for row in one["releases"]))
 
 
-def _population(host: str, variant: dict, kind: str, runs: list, order: list) -> dict:
+def _population(named: dict, runs: list, order: list, left: Counter) -> dict:
     by_release: dict[str, list] = {}
     for run, name, wall in runs:
         by_release.setdefault(name, []).append((run, wall))
-    rows = [_release(name, by_release[name]) for name in order if name in by_release]
+    rows = [_release(name, by_release[name], left) for name in order if name in by_release]
     known = [row for row in rows if row["read"]]
     changes = [_change(before, after) for before, after in zip(known, known[1:])]
     for row in rows:
         row.pop("_", None)
-    return {"host_class": host, "variant": variant, "run_mode": kind, "releases": rows, "changes": changes}
+    return {**named, "releases": rows, "changes": changes}
 
 
 def read(project: str, kind: Optional[str] = None, bundles: Optional[str] = None) -> dict:
@@ -270,6 +300,7 @@ def read(project: str, kind: Optional[str] = None, bundles: Optional[str] = None
             else:
                 members.append((run, context, wall))
     ordered_by, order = _ordered(list(dict.fromkeys(seen)))
+    populations = _populations(members, order, left)
     return schemas.stamp(
         {
             "source": {"kind": "bundles" if bundles else "store", "path": bundles or os.path.abspath(project)},
@@ -279,7 +310,7 @@ def read(project: str, kind: Optional[str] = None, bundles: Optional[str] = None
             "ordered_by": ordered_by if order else None,
             "window": WINDOW,
             "needs": NEEDS,
-            "populations": _populations(members, order),
+            "populations": populations,
             "left_out": dict(sorted(left.items())),
         },
         schemas.RELEASE_TREND,

@@ -71,7 +71,7 @@ nights | of 500 unchanged, called moved: earlier alone, both | +10% found: earli
     10 |   0.8    0.0                                        |  70%   46%
 ```
 
-**Mutations:** 25, each red on the guard's 34 tests:
+**Mutations:** 29, each red on the guard's 38 tests:
 
 ```text
 order by first capture          a release of two as a base      noise of the earlier alone
@@ -82,6 +82,10 @@ a seldom-built element judged   the graph not asked             one stray build 
 hosts pooled                    variants pooled                 cold and cached pooled
 fetching counted as building    only the last try               the newest build's CPUs for all
 a damaged build class, its type, its variant, a damaged trace: one night takes the whole answer (4)
+an unread trace read as nothing built, or in part, or its build called finished (3)            the context's old name not read
 ```
+
+**Codex** on PR 578, two P2, both real and repaired: a build whose trace could not be read counted as one that built nothing, so a release looked cheaper (it is left out and
+counted now); a capture with the old `run_context.json` name stopped the command.
 
 **Deviation:** the design judged by the earlier release's noise alone; both sides are asked, at the price of fewer true finds in noisy elements. Under 5 builds a side the answer says that a small move may be chance.

@@ -4,6 +4,7 @@ A band, a baseline, the page and the store's trend all ask it. A build counts wh
 something, and is of the wanted kind (caches off, or on top of a cache), of one build class and one machine.
 """
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +73,23 @@ def why_not(run_dir: str, kind: Optional[str] = None, cached_too: bool = False) 
     return None if kinds_match(kind, context.run_mode) else OTHER_KIND
 
 
+def population(run_dir: str) -> Optional[tuple]:
+    """A finished build's class, host, kind and whether it built nothing: builds with one value count for the same builds.
+
+    `UX-4003`: so the last of each is all that a build not yet known can be judged by. `None` for one that never counts.
+    """
+    context, recorded = _context(run_dir), run_store.run_context(run_dir)
+    if context is None or context.incomplete_reason:
+        return None
+    built_nothing = _built_nothing(context, run_dir)
+    return buildclass.key(recorded.get("build_class")), _host(recorded), context.run_mode, built_nothing
+
+
+def _host(recorded: dict) -> Optional[str]:
+    manifest = recorded.get("host_manifest")
+    return json.dumps(hostinfo.keyed(manifest), sort_keys=True) if manifest else None
+
+
 def said(by_reason: dict[str, int]) -> str:
     """`{"failed": 3, "other_kind": 1}` as `3 failed, 1 of another kind (full or incremental)`."""
     return ", ".join(f"{count} {SAID.get(reason, reason)}" for reason, count in by_reason.items() if count)
@@ -112,3 +130,10 @@ class Like:
         if self.host and hostinfo.differing_fields(recorded.get("host_manifest"), self.host):
             return OTHER_HOST
         return why_not(run_dir, self.kind, cached_too=self.cached)
+
+    def shares(self, past: Optional[tuple]) -> bool:
+        """The class, host and kind of the rule above, for the `population` of a build that is no longer there."""
+        if past is None or past[0] != buildclass.key(self.build_class):
+            return False
+        own = _host({"host_manifest": self.host})
+        return (past[1] == own or None in (past[1], own)) and kinds_match(past[2], self.kind)

@@ -8212,6 +8212,10 @@ _STORE_HINTS = {
                     "a queue.",
                 },
                 "bytes": {QUANTITY: "bytes", "description": "What that snapshot occupies on disk."},
+                "in_progress": {
+                    "description": "`true` while the command that takes this snapshot still runs, so its "
+                    "other figures are not final. Absent otherwise.",
+                },
                 # UX-1078: bga's own cost beside the build's.
                 "bga_tail_us": {
                     QUANTITY: "duration_us",

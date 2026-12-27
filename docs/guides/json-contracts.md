@@ -384,6 +384,7 @@ can look one up.
 | `store_bytes` | What `.bga/runs` weighs, published at the document level rather than inside `blended` (`UX-300`). |
 | `snapshot_bytes` | The per-run size as a distribution over finished runs, not a single number. |
 | `cache_hit_rate` | Cache hits as a share of lookups — per run in `snapshots`, as a distribution in `host_classes`. |
+| `in_progress` | `true` on a snapshot whose `bga snapshot` still runs, so its other figures are not final. Absent otherwise (`UX-4006`). |
 | `host_class` | CPU model, core count and memory joined into the one label two runs must share to be aggregated (`UX-186`). |
 | `host_classes` | One entry per class. Durations are never scaled across classes. |
 | `blended` | One distribution across every class. `null` unless the store holds a single class, or `--blend` was passed and the mixed claim taken deliberately. |

@@ -7081,8 +7081,15 @@ _ANALYZE_HINTS["jobserver"] = {
                         DIRECTION: "lower_is_better",
                         "title": "Slot wait",
                         "description": "Time the element's makes and ninjas waited for a slot of the pool with a job "
-                        "ready, and its wrapped tools for theirs, added over them. Null when none asked for one or "
-                        "the capture does not say.",
+                        "ready, and its wrapped tools for theirs, added over them; at least that where some are in "
+                        "`waits_unread`. Null when none asked for one or the capture does not say.",
+                    },
+                    "waits_unread": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Tools whose wait is not known",
+                        "description": "Tools that wrote what they held and not how long they waited: a make with a "
+                        "`-jN` of its own, which its relay speaks for, is one.",
                     },
                     "clients_unread": {
                         QUANTITY: "count",

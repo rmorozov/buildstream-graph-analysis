@@ -2570,7 +2570,9 @@ def compute_jobserver_per_element(
             "peak_work_concurrency": peak,
             "max_jobs": max_jobs,
             "verdict": jobserver_verdict(joined, peak, max_jobs, slots),
-            **{key: slots.get(key) for key in ("slots_peak", "slot_time_us", "wait_us", "lone_makes")},
+            **{key: slots.get(key) for key in ("slots_peak", "slot_time_us", "lone_makes")},
+            "wait_us": None if slots.get("wait_unread") and not slots.get("wait_us") else slots.get("wait_us"),
+            "waits_unread": slots.get("wait_unread"),
             "clients_unread": slots.get("unread"),
             "tokens_held_p50": held_stats.get("tokens_held_p50"),
             "tokens_held_max": held_stats.get("tokens_held_max"),
@@ -2619,11 +2621,11 @@ def _longest(per_element: dict, key: str) -> list:
     return [{"element": uid, key: -less} for less, uid in found[:3]]
 
 
-def _slot_time_unnamed(slots: dict, idle: dict) -> Optional[int]:
-    """What left the pool less what the elements' clients wrote that they held; None where the vault was not counted."""
+def _slot_time_unnamed(per_element: dict, idle: dict) -> Optional[int]:
+    """What left the pool less what the rows of `per_element` say was held; None where the vault was not counted."""
     if idle.get("held_us") is None:
         return None
-    named = sum(row.get("slot_time_us") or 0 for row in (slots.get("by_element") or {}).values())
+    named = sum(row.get("slot_time_us") or 0 for row in per_element.values())
     return max(0, idle["held_us"] - named)
 
 
@@ -2671,7 +2673,7 @@ def compute_jobserver_block(
         "slot_time_unused_us": idle.get("unused_us"),
         "unused_beside_tool_us": idle.get("beside_client_us"),
         "unused_with_no_tool_us": idle.get("no_client_us"),
-        "slot_time_unnamed_us": _slot_time_unnamed(slots, idle),
+        "slot_time_unnamed_us": _slot_time_unnamed(per_element, idle),
         "longest_holders": _longest(per_element, "slot_time_us"),
         "longest_waits": _longest(per_element, "wait_us"),
         "per_element": per_element,

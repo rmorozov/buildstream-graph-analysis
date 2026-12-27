@@ -1398,7 +1398,7 @@ def _jobserver_columns(row: dict) -> tuple:
         cell(row.get("verdict")),
         cell(row.get("slots_peak")),
         "-" if slot_time is None else f"{slot_time / 1e6:.2f}",
-        time("wait_us"),
+        ("≥" if row.get("waits_unread") and row.get("wait_us") else "") + time("wait_us"),
         cell(row.get("tokens_held_max")),
         time("admission_wait_us"),
     )
@@ -1445,13 +1445,17 @@ def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:
     def slot_s(us: int) -> str:
         return f"{us / 1e6:.2f} slot-s"
 
-    def longest(table, key, told) -> str:
-        return ", ".join(f"{row['element']} {told(row[key])}" for row in block.get(table) or [])
+    def waited_for(row: dict) -> str:
+        some = "at least " if per_element[row["element"]].get("waits_unread") else ""
+        return some + _fmt_us(row["wait_us"])
+
+    def longest(table, told) -> str:
+        return ", ".join(f"{row['element']} {told(row)}" for row in block.get(table) or [])
 
     lines = []
-    if held := longest("longest_holders", "slot_time_us", slot_s):
+    if held := longest("longest_holders", lambda row: slot_s(row["slot_time_us"])):
         lines.append(f"  Held slots longest: {held}")
-    if waited := longest("longest_waits", "wait_us", _fmt_us):
+    if waited := longest("longest_waits", waited_for):
         lines.append(f"  Waited longest for one: {waited}")
     if block.get("slot_time_unused_us") is not None:
         split = (

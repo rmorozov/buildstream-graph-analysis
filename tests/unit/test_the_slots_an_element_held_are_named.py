@@ -243,6 +243,22 @@ def test_the_report_says_what_no_element_accounts_for_and_who_lost_the_pool():
     assert "Not counted, as they wrote no end (killed, or no room to write it): h.bst (1 tool)" in text
 
 
+def test_slot_time_under_a_name_that_is_no_element_is_not_accounted_for():
+    rows = [_tick(float(at), 0) for at in range(6)] + [*_make("7", 0, 5, 15.0)]
+    block, text = _capture(slots.summarize_jobserver_slots(rows, {"7": "shared"}))
+    assert (block["longest_holders"], block["slot_time_unnamed_us"]) == ([], 15_000_000)
+    assert "a killed one): 15.00 slot-s" in text
+
+
+@pytest.mark.parametrize("wait, told, said", [(0, None, None), (2.0, 2_000_000, "h.bst at least 2.00s")])
+def test_a_wait_that_is_known_in_part_is_not_the_whole(wait, told, said):
+    rows = [*_make("7", 0, 5, 1.0, wait=wait), *_make("7", 0, 5, 1.0, wait=None, pid=12)]
+    block, text = _capture(slots.summarize_jobserver_slots(rows, {"7": "h.bst"}))
+    row = block["per_element"]["h.bst"]
+    assert (row["wait_us"], row["waits_unread"]) == (told, 1)
+    assert (said in text and "≥2.00s" in text) if said else "0.00s" not in text
+
+
 def test_clients_that_held_none_leave_the_peak_to_answer():
     read = slots.summarize_jobserver_slots([*_make("7", 0, 5, 0, most=0)], {"7": "h.bst"})
     report = {"jobserver": 4, "jobserver_slots": read, "per_element_parallelism": []}

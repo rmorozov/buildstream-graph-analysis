@@ -12,6 +12,25 @@ Slots stay idle after a holder died, a build was refused its token, a make was i
 
 The lines that wait with it: `dev_lows.py --group pool slow`, `dev_lows.py --group make-client slow`.
 
+## First reading (round 334, 2026-12-27)
+
+freedesktop-sdk, `components/libxml2.bst`, builders 4, max-jobs 4, `jobserver=auto`: run 52081362811, branch `captures/fdsdk/a5eb956a-incremental_jsauto-b4j4-52081362811`, EPYC 7763, 3,872 s, 25 elements, exit 0.
+Its ledger read again with `tools/jobserver/slots.py` at `315316780`; the pool is 3 slots, so 11,616 slot-seconds.
+
+| unused slot time | slot-s | of the unused | what was going on |
+|---|---:|---:|---|
+| no tool that uses the pool ran | 1,445 | 67% | configure, install and Python steps, and the time between elements |
+| `git-minimal`'s ninja asleep with a job ready | 254 | 12% | its last 128 s, over one LTO link |
+| another tool that uses the pool ran | 447 | 21% | mostly `git-minimal` before that (298) and `doxygen` (70): fewer jobs ready than slots, or a wait under a tick |
+| **all** | **2,147** | 100% | 18.5% of the pool |
+
+- **A killed holder, a refused token, an interrupted make, a restarted relay: none here.** 68 clients opened and 68 closed; the clients' own sum (7,854 slot-s) is what the controller saw out (7,856).
+- **The one token that rested beside a waiting client is ninja's own.** ninja 1.13 asks for a token only in `FindWork`, when a job ends (`build.cc`, 1.13.0 and 1.13.1 alike), and its wait polls the jobs alone (`subprocess-posix.cc`).
+  A slot freed while its one job runs is not seen until that job ends. The client's wait (580.9 s) is 128 s longer than the time the vault was empty (452.7 s). All other clients together: 4.8 s.
+- So the joined cases cost this build nothing, and the row's bound cannot be met for ninja from the pool's side. One capture, one project.
+
+The four captures before it (runs 51929245489, 51929247306, 51986208117, 51992599427) carry no count of the free tokens, so they give no such table.
+
 ## Joined
 
 Closed into this row in round 325; each file keeps its case and its reading.

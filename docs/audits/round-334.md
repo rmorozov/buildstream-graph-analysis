@@ -5,6 +5,8 @@ about the pool, and it was wrong.
 
 ```text
 closed        UX-3940 (filed here, High); UX-3742, UX-3923 (Medium); UX-3941, UX-3942 (filed here, Medium)
+read          UX-3761: the first idle slot time by cause; the row stays open
+filed, open   UX-3943 (Medium)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

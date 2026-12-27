@@ -7,12 +7,9 @@ drain stderr or send TERM, so no cell waits on the host's speed. 1 s of naps is 
 import functools
 import json
 import os
-import pty
 import re
 import signal
-import socket
 import subprocess
-import time
 
 import pytest
 
@@ -128,29 +125,6 @@ def pool(tmp_path):
     os.close(fd)
 
 
-def _full(kind):
-    """`(read end, write end)` of a `kind` that takes not one byte more; fd 2's own flags stay as they were."""
-    if kind == "socket":
-        r, w = (end.detach() for end in socket.socketpair())
-    else:
-        r, w = os.pipe() if kind == "pipe" else pty.openpty()
-    os.set_blocking(r, False)
-    if kind == "empty terminal":
-        return r, w
-    os.set_blocking(w, False)
-    for size in (4096, 1):
-        quiet = 0
-        while quiet < 3:  # a terminal takes more once its flush has moved what it had
-            try:
-                os.write(w, b"x" * size)
-                quiet = 0
-            except BlockingIOError:
-                quiet += 1
-                time.sleep(0.01 if kind == "terminal" else 0)
-    os.set_blocking(w, True)
-    return r, w
-
-
 def _cells(tmp_path):
     """`{who says it: (argv after the client, its exit, the ledger refused mid-run, MAKEFLAGS' auth)}`."""
     vault, book = tmp_path / "vault", tmp_path / "book"
@@ -205,7 +179,7 @@ def _go(tmp_path, pool, client, kind, cell, **extra):
     env = jobserver_peak.clean_env([])
     env.update(BST_TRACE_JOBSERVER_LEDGER=str(book), BST_TRACE_JOBSERVER_AUDITED="1", NAP_LOG=str(tmp_path / "naps"))
     env.update(MAKEFLAGS=f" -j4 --jobserver-auth={auth}")
-    r, w = _full(kind)
+    r, w = jobserver_peak.full(kind)
     if extra.pop("drain", None):
         extra["NAP_DRAIN"] = str(r)
     timer = extra.pop("timer", 0)

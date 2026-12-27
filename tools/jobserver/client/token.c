@@ -159,13 +159,13 @@ static ssize_t write_child(const char *line, size_t n)
             line += w;
         syscall(SYS_exit_group, n ? 1L : 0L);
     }
-    int e = errno, status = 0, naps = 0;
+    int e = errno, status = 0;
     sigprocmask(SIG_SETMASK, &mask, NULL);
     errno = e;
     if (child < 0)
         return -1;
     while (waitpid((pid_t)child, &status, __WALL | WNOHANG) == 0) {
-        if (naps++ && g_said >= SAY_NS) /* a terminal with room gets its line whatever was waited before */
+        if (g_said >= SAY_NS)
             kill((pid_t)child, SIGKILL);
         say_nap();
     }
@@ -191,7 +191,7 @@ static ssize_t write_now(const struct stat *to, const char *line, size_t n)
     if (fd < 0 && S_ISCHR(kind)) { /* another user's terminal, as under su: asked first; another writer may fill it between */
         int room = poll(&err, 1, 0) == 1 && (err.revents & POLLOUT);
         errno = EAGAIN;
-        return room ? write_child(line, n) : -1;
+        return room && g_said < SAY_NS ? write_child(line, n) : -1; /* a line there costs a nap at the least */
     }
     if (fd < 0) { /* no /proc and a kernel before 6.5: a page the pipe keeps, so it is never written again */
         char *page = S_ISFIFO(kind) ? mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;

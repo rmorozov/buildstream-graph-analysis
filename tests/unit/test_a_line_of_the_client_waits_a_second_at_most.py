@@ -50,6 +50,8 @@ int __wrap_nanosleep(const struct timespec *t, struct timespec *rest)
             ;
     if (naps == 5 && sig)
         kill(getpid(), atoi(sig));
+    if (getenv("NAP_LONG"))
+        usleep(1000000);
     return __real_nanosleep(t, rest);
 }
 ssize_t __real_send(int, const void *, size_t, int);
@@ -163,6 +165,7 @@ def _cells(tmp_path):
         "run, a release refused": ([*run, "/bin/sh", "-c", fill], 0, here),
         "run, no pool": ([*run, "/bin/true"], 0, gone),
         "run, no such tool": ([*run, "/no/such"], 127, here),
+        "run, neither": ([*run, "/no/such"], 127, gone),
         "relay, releases refused": (["relay", "4", "--", "/bin/sh", "-c", RELAYED.format(fill=fill)], 0, here),
         "relay, no pool": (["relay", "4", "--", "/bin/true"], 0, gone),
         "relay, no such tool": (["relay", "4", "--", "/no/such"], 127, here),
@@ -252,6 +255,15 @@ def test_a_terminal_filled_after_it_said_it_had_room_holds_no_client(tmp_path, p
         tmp_path, pool, clients["now"], "empty terminal", "run, no pool", timer=timer, NO_PROC="1", FILL_LATE="1"
     )
     assert (code, tokens) == (-signal.SIGALRM if timer else 0, 3) and 0 < naps <= 110, naps
+
+
+def test_a_terminal_with_room_that_costs_a_nap_a_line_costs_a_second_in_all(tmp_path, pool, clients):
+    """One nap of a second is the whole of it: the second line, for the command that is not there, is dropped."""
+    code, naps, tokens, said = _go(
+        tmp_path, pool, clients["now"], "empty terminal", "run, neither", NO_PROC="1", NAP_LONG="1"
+    )
+    assert (code, naps, tokens) == (127, 1, 3), said
+    assert b"jobserver unavailable" in said and b"cannot run" not in said, said
 
 
 def test_a_line_taken_in_parts_is_whole(tmp_path, pool, clients):

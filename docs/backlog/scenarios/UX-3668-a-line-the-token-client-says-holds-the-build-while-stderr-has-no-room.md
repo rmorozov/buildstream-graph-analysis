@@ -70,7 +70,7 @@ Each `say()` site with a full stderr: the client ends within the bound, the vaul
 
 ```text
 $ python3 -m pytest -q -n 4 tests/unit/test_a_line_of_the_client_waits_a_second_at_most.py
-30 passed in 9.06s
+31 passed in 8.96s
 $ # mutation: the plain write
 26 failed, 4 passed in 242.34s (0:04:02)
 ```
@@ -89,7 +89,7 @@ tokens. The breaker's clock: 1.02 s at most in 60 runs.
 | no `vmsplice` for a pipe before 6.5 with no `/proc` | 2 of 30 |
 | the line's own SIGPIPE let through | 3 of 30 |
 | `usage()` past `say()`; a nap of 100 ms, counted as one; a part taken for the whole | 1; 16; 1 of 26 |
-| a plain write once another user's terminal said it has room; its child never killed; the caller's timer stopped | 2; 2; 1 of 30 |
+| a plain write once another user's terminal said it has room; its child never killed; the caller's timer stopped; no ceiling where each line costs a nap | 2; 2; 1; 1 of 31 |
 
 The ten cells stand for each `say()` site because nothing else in `token.c` writes to stderr, which a guard reads; `usage()` did, and goes through `say()` now. A line a
 socket or a terminal takes in parts is written on from where it stopped.

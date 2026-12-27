@@ -330,6 +330,8 @@ class ComparisonResult:
     # `UX-1298`: set by the CLI from `--band-from-class`; `None` when the members were not selected by class.
     baseline_band_origin: Optional[dict] = None
     baseline_band_skipped_for_host: Optional[dict] = None
+    # `UX-4000`: the builds that the selection went past, by reason.
+    baseline_band_passed_over: Optional[dict] = None
     # `UX-3621`: baseline runs left out of the band, because an action cache answered elements there.
     baseline_band_skipped_for_reuse: int = 0
     #: The two runs as loaded, for the next step after the verdict (UX-3706); not published.
@@ -391,6 +393,7 @@ class ComparisonResult:
             'baseline_band_sources': self.baseline_band_sources,
             'baseline_band_origin': self.baseline_band_origin,
             'baseline_band_skipped_for_host': self.baseline_band_skipped_for_host,
+            'baseline_band_passed_over': self.baseline_band_passed_over,
             'baseline_run_instance': self.baseline_run_instance,
             'candidate_run_instance': self.candidate_run_instance,
             'memory_envelope_delta': self.memory_envelope_delta,

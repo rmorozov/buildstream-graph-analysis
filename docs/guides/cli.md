@@ -556,7 +556,14 @@ holds** (`UX-300`), and `bga` still warns once the store passes 2 GB.
 What `prune` will never delete is `@last`, `@prev`, and — when both of
 those record builds that did not finish — the newest *healthy* run,
 because that is the baseline the next comparison walks back to
-(`UX-167`).
+(`UX-167`). A capture in progress and the run it will be compared with stay
+too, until its `bga snapshot` ends (`UX-4003`). That run is the last one of its
+class, kind and host that finished before the capture started or beside it.
+What a capture will turn out to be is not known while it runs, so the last one
+of each is kept. If its run is deleted by other means, the comparison takes the
+next one. With no capture in progress, a run of another build class or kind that
+a later build would be judged by is not kept (`UX-4021`). `--older-than`
+goes by the time in the snapshot's name, not the directory's date (`UX-4002`).
 
 ```bash
 bga snapshot prune --max-store 20G --dry-run   # oldest-first, under a budget
@@ -710,12 +717,14 @@ the host filter, through a temporary store deleted on exit, so a review
 runner needs no `project.conf` and keeps no `.bga`. A principal whose
 stamp is also in the tree does not vote on its own band; a bad bundle
 refuses the whole tree with exit `2` before anything is judged; and
-`--bundles` without `--band-from-class` is a usage error. The comment
+`--bundles` with neither `--band-from-class` nor `@class` as BASELINE is
+a usage error. The comment
 names the tree as the band's source, and `--format json` carries it as
 `baseline_band_origin` — `{"kind": "store"|"bundles", "path"}` — beside
 `baseline_band_skipped_for_host`, `{"count", "fields"}`: how many members
 were skipped as measured on another host and which host fields differed
-(`UX-1298`). Both are `null` when the band was not selected by class, and
+(`UX-1298`), and `baseline_band_passed_over`, `{"count", "by_reason"}`: the
+earlier builds of the class that did not count (`UX-4000`). All are `null` when the band was not selected by class, and
 the comment's sentence is rendered from them.
 
 **`--resolve` rewrites pseudonyms back to real names, on this machine
@@ -1735,6 +1744,15 @@ Verdict: REGRESSED
 passes the gate, and a build that is only 15% slower throughout fails it under `no change beyond host speed`. With `--discount-shift=proven` beside
 it the gate follows the verdict in both. Where unchanged elements measured the machine it follows without being asked ([below](#machine-or-change---discount-shift)).
 
+**`@class` as BASELINE** (`UX-4020`) is the newest earlier run that the candidate can be judged by: it finished, and is of the
+candidate's own build class, kind (full or incremental) and host. `@prev` is the run before, whatever became of it. The run comes from
+the candidate's store, or from `--bundles DIR`, and stderr names it with what was passed over. With none, exit `8`.
+`--band-from-class` draws its members by the same rule ([which builds count](ci-comment.md#which-earlier-builds-count)):
+
+```bash
+bga compare @class @last --band-from-class --fail-on-regression
+```
+
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
 
 Without `--baseline-run` or `--band-from-class`, two runs are judged on a fixed 1% and no store is read. The `Next:`
@@ -2144,7 +2162,7 @@ Open a run's report in a browser (`tools.bga_view`). See [the page, chapter by c
 - `--perfetto` — skip the report and hand the run's timeline straight to ui.perfetto.dev, tab to tab; nothing is uploaded.
 - `--no-browser` — print the URL instead of opening it, for a remote shell or to `curl` the payloads.
 - `--port N` — listen on port `N` instead of the ephemeral one the kernel picks (the server stays on 127.0.0.1).
-- `--compare BASELINE` — draw the band against `BASELINE` instead of the run before `RUN` in the same store; same alias grammar (`@last`, `@prev`, a stamp prefix, a path). Read in `main` as `run_store.resolve(args.compare)`; [the band](viewer.md#three-views-that-draw-ux-196) says what it changes.
+- `--compare BASELINE` — draw the band against `BASELINE` instead of the newest earlier run of the same store that [counts](ci-comment.md#which-earlier-builds-count) for `RUN`; same alias grammar (`@last`, `@prev`, a stamp prefix, a path). Read in `main` as `run_store.resolve(args.compare)`; [the band](viewer.md#three-views-that-draw-ux-196) says what it changes.
 
 ## `bga capture`
 
@@ -2702,7 +2720,7 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 - `5`: `bga compare --fail-on-efficiency-regression`/`--min-efficiency`/`--fail-on-inefficient-additions` only - the build became meaningfully *less efficient*, whether or not it also got slower. Deliberately distinct from `4`: "slower" and "less efficient" are different verdicts and often different teams' problems (`UX-39`).
 - `6`: **refused as not comparable** - not a verdict about the build at all, which is why it does not share a code with one. Two commands return it: `bga compare`, when the two runs share fewer than half their element UIDs or one is a caches-off run and the other incremental (`UX-78`; `--allow-mismatch` overrides); `bga cache-trend`, when the series is not all of one project and target set, in which case the per-run rows still print and only the band verdict is withheld (`UX-111`); and `bga baseline`, when the assembled set's captures are not comparable to each other (`UX-96`).
 - `7`: `bga compare --require-efficiency-signal` only - an efficiency gate was requested but could not be evaluated, because a run has no `occupancy_share`. Like `6`, not a verdict about the build: `4` would say it got slower and `5` would say it got less efficient, and neither was determined (`UX-87`). Without `--require-efficiency-signal` the same situation exits `0`, prints an `Efficiency gate NOT APPLIED` line to stderr, and publishes `efficiency_gate_evaluated: false`.
-- `8`: `bga compare --band-from-class` only - a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three runs of the candidate's own class besides the two principals (`UX-898`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), fall inside the window, or fewer than three of them reused the commands that the baseline reused (`UX-3621`). A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
+- `8`: `bga compare` with `--band-from-class` or `@class` only - `@class` found no earlier run that counts (`UX-4020`), or a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three finished runs of the candidate's own class and kind besides the two principals (`UX-898`, `UX-4000`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), are in it, or fewer than three of them reused the commands that the baseline reused (`UX-3621`). A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
 - `130`: **interrupted** (`UX-157`, `UX-163`). Ctrl-C during a capture is
   not a failure and not a verdict: whatever the build completed is kept,
   analyzed, and labelled as a build that did not finish. SIGTERM (a CI

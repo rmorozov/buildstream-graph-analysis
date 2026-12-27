@@ -148,7 +148,7 @@ FAKE_CAPTURE = textwrap.dedent(
 )
 
 
-def _run_dir(path: Path, seconds: float, host=None) -> Path:
+def _run_dir(path: Path, seconds: float, host=None, failed=False) -> Path:
     """The golden run, `app.bst` lasting `seconds`, declaring `review` - `test_the_band_comes_from_the_class`'s shape."""
     from bga import buildclass
 
@@ -162,6 +162,8 @@ def _run_dir(path: Path, seconds: float, host=None) -> Path:
     context["build_class"] = buildclass.declare("review", {})
     if host:
         context["host_manifest"] = host
+    if failed:
+        context["build_outcome"] = {"failed_elements": ["lib.bst"], "failed_count": 1}
     (path / "graph.json").write_text((GOLDEN / "graph.json").read_text())
     (path / "trace.json").write_text(json.dumps(trace))
     (path / "run-context.json").write_text(json.dumps(context))
@@ -191,8 +193,8 @@ class Pilot:
         (tmp / "tmpdir/bga-pilot/ready").touch()
         self.path = f"{bin_dir}:{os.environ['PATH']}"
 
-    def keep(self, stamp: str, seconds: float, host=None) -> None:
-        snapshot = _run_dir(self.tmp / "snapshots" / stamp / "run", seconds, host).parent
+    def keep(self, stamp: str, seconds: float, host=None, failed=False) -> None:
+        snapshot = _run_dir(self.tmp / "snapshots" / stamp / "run", seconds, host, failed).parent
         target = self.kept / "review/default"
         target.mkdir(parents=True, exist_ok=True)
         done = subprocess.run(
@@ -372,7 +374,7 @@ class TestTheBandThreshold:
         assert below and row, "the guide's band threshold sentence or exit-8 row moved"
         assert int(below.group(1)) == int(row.group(1)) == MIN_BASELINE_RUNS + 1
 
-    def test_a_cross_host_refusal_still_comments(self, pilot):
+    def test_a_build_with_no_baseline_on_its_host_comments_that_it_was_not_judged(self, pilot):
         for day in range(1, 5):
             pilot.keep(f"202609{day:02d}T000000Z", 100, host=HOST_4)
         assert pilot.run("capture", host=HOST_8).returncode == 0
@@ -381,9 +383,44 @@ class TestTheBandThreshold:
 
         assert done.returncode == 0, done.stderr
         assert done.stdout.startswith("<!-- bga-ci-comment -->"), done.stderr
-        assert "\trule\t6" in (pilot.kept / "verdicts.tsv").read_text()
-        assert "Cross-host gate FAILED" in done.stderr
-        assert _exit_row("6")[2].startswith("comments"), "the guide's exit-6 row says the kit does not comment"
+        assert "**NOT JUDGED** (exit 8)" in done.stdout and "4 from another host" in done.stdout
+        assert "\tnone\t8" in (pilot.kept / "verdicts.tsv").read_text()
+        assert _exit_row("8")[2].startswith("comments"), "the guide's exit-8 row says the kit does not comment"
+
+
+class TestTheKitJudgesPastFailedBuilds:
+    """UX-4020: the kit keeps failed builds, and the review after one of them is judged like any other."""
+
+    @staticmethod
+    def _keep(pilot, failed_days, days=11):
+        for day in range(1, days + 1):
+            failed = day in failed_days
+            pilot.keep(f"202609{day:02d}T000000Z", 5 * day if failed else 99 + day % 3, failed=failed)
+
+    @pytest.mark.parametrize(
+        "failed_days", [(11,), (2, 4, 6, 8, 11)], ids=["the build before it", "five, the build before it too"]
+    )
+    @pytest.mark.parametrize("seconds, code", [(100, 0), (140, 4)])
+    def test_enforced_a_slow_build_fails_and_an_unchanged_one_passes(self, pilot, failed_days, seconds, code):
+        self._keep(pilot, failed_days)
+        assert pilot.run("capture", candidate_seconds=seconds).returncode == 0
+
+        done = pilot.run("report", PILOT_ENFORCE="on")
+
+        assert done.returncode == code, done.stderr
+        assert "Baseline: 20260910T000000Z" in done.stderr
+        assert f"{len(failed_days)} earlier build" in done.stdout and f"{len(failed_days)} failed" in done.stdout
+        assert f"\tband\t{code}\n" in (pilot.kept / "verdicts.tsv").read_text()
+
+    def test_with_only_failed_builds_kept_the_comment_says_it_was_not_judged(self, pilot):
+        self._keep(pilot, (1, 2, 3, 4, 5), days=5)
+        assert pilot.run("capture", candidate_seconds=140).returncode == 0
+
+        done = pilot.run("report", PILOT_ENFORCE="on")
+
+        assert done.returncode == 0, done.stderr
+        assert "**NOT JUDGED** (exit 8)" in done.stdout and "5 failed" in done.stdout
+        assert "\tnone\t8" in (pilot.kept / "verdicts.tsv").read_text()
 
 
 LEDGERS = ("verdicts.tsv", "builds.tsv")

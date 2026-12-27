@@ -143,7 +143,7 @@ class TestWhatIsNeverComparedTogether:
         store.build("1.0", wall_clock={})
         document = read(str(store.root), "night")
         assert document["left_out"] == {"built_nothing": 1, "no_recorded_duration": 1}
-        assert "1 with no recorded time, 1 built nothing" in render(document)
+        assert "1 with no recorded time, 1 with everything cached" in render(document)
 
 
 class TestTheOrder:

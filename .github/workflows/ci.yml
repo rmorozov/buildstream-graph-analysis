@@ -288,7 +288,7 @@ jobs:
         run: >-
           tools/ci_lab_cgroup.sh sudo -n env HOME=/root PATH="$PATH" PYTHONDONTWRITEBYTECODE=1
           BGA_EXPECT_DEV="$BGA_EXPECT_DEV"
-          python -m pytest -p no:cacheprovider -p no:xdist -q -m lab_root
+          python -m pytest -p no:cacheprovider -p no:xdist -q -m lab_root --junitxml="${{ runner.temp }}/junit-root.xml"
           tests/unit/test_nothing_the_lab_starts_outlives_it.py
           tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
           tests/unit/test_the_tool_cost_table_reads_only_real_tools.py
@@ -668,6 +668,7 @@ jobs:
         if: failure()
         run: |
           python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
+          python tools/dev_junit_tail.py "${{ runner.temp }}/junit-root.xml"
 
   # `UX-2410`: a pull request's added or changed test files, again on the floor Python, repeated beside CPU burners.
   new-tests:
@@ -1671,7 +1672,7 @@ jobs:
         #   bash -c 'set -o pipefail; false | tee /dev/null'; echo $? -> 1
         run: |
           set -o pipefail
-          python -m pytest -m bst -rs -p no:cacheprovider | tee /tmp/bst-tier.txt
+          python -m pytest -m bst -rs -p no:cacheprovider --junitxml="${{ runner.temp }}/junit.xml" | tee /tmp/bst-tier.txt
 
       - name: No test was skipped for a missing bst
         # The failure this job exists to make impossible: bst silently
@@ -1704,14 +1705,20 @@ jobs:
       - name: What skips without bst, with bst present
         # UX-2412: a pull request runs the tests whose skip this job satisfies (`bst_job`), not the suite a second time.
         if: github.event_name == 'pull_request'
-        run: tools/ci_lab_cgroup.sh python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider
+        run: >-
+          tools/ci_lab_cgroup.sh python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider
+          --junitxml="${{ runner.temp }}/junit.xml"
 
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
         # break an unmarked test only when a real bst produced the input.
         # UX-2412: every event but a pull request (push, and the dispatch that checks a lock commit); a pull request runs the lane above.
         if: github.event_name != 'pull_request'
-        run: tools/ci_lab_cgroup.sh make test
+        run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+
+      - name: The failing tests, and the rows that name them
+        if: failure()
+        run: python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
 
   bst-examples:
     # Real builds of examples/*, gathering corner-case data (chrome

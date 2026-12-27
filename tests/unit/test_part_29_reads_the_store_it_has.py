@@ -118,6 +118,19 @@ class TestTheStoreIsThePartTwentyNineHistory:
         same = _plant(other, [(1.0, FAST_HOST), (1.6, FAST_HOST), (2.4, FAST_HOST)])
         assert _variability(same[-1])
 
+    def test_nights_are_not_samples_of_a_review(self, tmp_path):
+        """`UX-4004`: an element's spread is not the distance between two kinds of build."""
+        planted = _plant(tmp_path, [(scale, FAST_HOST) for scale in (1.0, 2.0, 1.1, 2.2, 1.0, 2.0)])
+        for index, run in enumerate(planted):
+            path = pathlib.Path(run) / "run-context.json"
+            declared = {"type": "night" if index % 2 else "review", "variant": {}}
+            path.write_text(json.dumps({**json.loads(path.read_text()), "build_class": declared}))
+
+        for run, scale in ((planted[-2], 1.0), (planted[-1], 2.0)):
+            row = _variability(run)["base.bst"]
+            assert row["samples"] == 3 and row["median_us"] == 6000 * scale, row
+            assert row["high_variability"] is False
+
     def test_every_row_names_the_machine_its_samples_came_from(self, tmp_path):
         """A sample count with no host class is a figure a reader
         cannot check the refusal above against."""

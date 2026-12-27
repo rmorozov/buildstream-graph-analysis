@@ -9,7 +9,7 @@ import random
 
 import pytest
 
-from bga import buildclass, compare, counted, run_store, store_aggregate
+from bga import buildclass, compare, counted, run_store
 from tests.unit.test_a_past_build_counts_by_one_rule import ALL_CACHED, _build
 from tools import bga_snapshot, bga_view
 from tools.bga_snapshot import store_listing
@@ -137,10 +137,6 @@ def test_an_age_is_exact_only_where_no_run_before_it_may_have_it(project, other)
     assert ages(runs[2:], baseline=older) == (2, True), "and the first of the store"
     if not other:
         assert ages([older, *runs[:-1]]) == (7, True)
-
-
-def test_an_elements_history_goes_as_far_as_the_page():
-    assert store_aggregate.HISTORY_WALK_MAX == compare.STORE_BAND_WINDOW
 
 
 def test_an_age_is_exact_for_the_candidate_not_for_its_baseline(project):

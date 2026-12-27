@@ -34,7 +34,7 @@ import pytest
 
 from bga import schemas, store_aggregate
 from bga.analyzer import BuildEfficiencyAnalyzer
-from bga.compare import MIN_BASELINE_RUNS
+from bga.compare import MIN_BASELINE_RUNS, STORE_BAND_WINDOW
 from bga.report.json import build_document
 from bga.tools_dispatch import _import_tool
 
@@ -197,6 +197,7 @@ class TestTheHistoryReaderItself:
         source = (REPO / "bga/viewer/element.js").read_text(encoding="utf-8")
         drawn = int(source.split("HISTORY_POINTS_MAX = ", 1)[1].split(";", 1)[0])
         assert drawn == store_aggregate.HISTORY_RUNS_MAX
+        assert store_aggregate.HISTORY_WALK_MAX == STORE_BAND_WINDOW, "and are looked for as far as the page's band"
 
 
 class TestTheDocumentDeclaresIt:

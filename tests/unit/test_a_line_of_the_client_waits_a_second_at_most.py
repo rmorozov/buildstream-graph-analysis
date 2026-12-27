@@ -24,6 +24,7 @@ NAPS = r"""
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -56,6 +57,26 @@ ssize_t __wrap_send(int fd, const void *line, size_t n, int flags)
     size_t part = getenv("PART") ? (size_t)atoi(getenv("PART")) : n;
     return __real_send(fd, line, part < n ? part : n, flags);
 }
+ssize_t __real_write(int, const void *, size_t);
+ssize_t __wrap_write(int fd, const void *line, size_t n)
+{
+    static int sent;
+    if (fd == 2 && getenv("ALARM") && !sent++)
+        kill(getpid(), SIGALRM);
+    return __real_write(fd, line, n);
+}
+int __real_poll(struct pollfd *, nfds_t, int);
+int __wrap_poll(struct pollfd *p, nfds_t n, int ms)
+{
+    int k = __real_poll(p, n, ms), fd = -1;
+    if (getenv("FILL_LATE") && n == 1 && p->fd == 2 && (fd = __real_open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY)) >= 0)
+        for (int quiet = 0; quiet < 3; usleep(10000))
+            while (write(fd, "x", 1) == 1 || !++quiet)
+                ;
+    if (fd >= 0)
+        close(fd);
+    return k;
+}
 int __wrap_open(const char *path, int flags, ...)
 {
     va_list ap;
@@ -76,6 +97,7 @@ KINDS = {
     "older pipe, no /proc": ("pipe", "older", {"NO_PROC": "1"}),
     "socket": ("socket", "now", {}),
     "terminal": ("terminal", "now", {}),
+    "terminal of another user": ("terminal", "now", {"NO_PROC": "1"}),
 }
 
 
@@ -88,7 +110,17 @@ def clients(tmp_path_factory):
         built[name] = str(where / name)
         argv = [*prebuilt.compiler()[0], str(token_fault.TOKEN_C), str(where / "naps.c"), "-U_FORTIFY_SOURCE", *flags]
         subprocess.run(
-            [*argv, "-Wl,--wrap=nanosleep", "-Wl,--wrap=open", "-Wl,--wrap=send", "-o", built[name]], check=True
+            [
+                *argv,
+                "-Wl,--wrap=nanosleep",
+                "-Wl,--wrap=open",
+                "-Wl,--wrap=send",
+                "-Wl,--wrap=poll",
+                "-Wl,--wrap=write",
+                "-o",
+                built[name],
+            ],
+            check=True,
         )
     return built
 
@@ -109,6 +141,8 @@ def _full(kind):
     else:
         r, w = os.pipe() if kind == "pipe" else pty.openpty()
     os.set_blocking(r, False)
+    if kind == "empty terminal":
+        return r, w
     os.set_blocking(w, False)
     for size in (4096, 1):
         quiet = 0
@@ -214,6 +248,14 @@ def test_every_line_of_the_client_goes_through_say():
     assert re.findall(r"\b\w*(?:write|send|splice)\w*\(2,", text) == re.findall(
         r"\b\w*(?:write|send|splice)\w*\(2,", body
     )
+
+
+@pytest.mark.parametrize("sig", [None, signal.SIGALRM])
+def test_a_terminal_filled_after_it_said_it_had_room_holds_no_client(tmp_path, pool, clients, sig):
+    """Another user's, so it cannot be opened again; an alarm that is not the client's own, in that write, is heard."""
+    extra = {"NO_PROC": "1", "FILL_LATE": "1", **({"ALARM": "1"} if sig else {})}
+    code, naps, tokens, _ = _go(tmp_path, pool, clients["now"], "empty terminal", "run, a release refused", **extra)
+    assert (code, tokens) == (-sig if sig else 0, 3) and 0 < naps <= 100, naps
 
 
 def test_a_line_taken_in_parts_is_whole(tmp_path, pool, clients):

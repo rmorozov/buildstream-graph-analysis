@@ -47,6 +47,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -132,6 +133,40 @@ static int64_t mono_ns(void)
     return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
 }
 
+static volatile sig_atomic_t g_alarmed; /* a SIGALRM of someone else's, heard while the one of `write_cut` was awaited */
+
+static void cut(int sig, siginfo_t *from, void *context)
+{
+    (void)sig, (void)context;
+    g_alarmed |= from->si_code != SI_KERNEL;
+}
+
+/* `write` that a timer ends after 10 ms, and each 10 ms on, so one that starts to wait late is ended too: EAGAIN then.
+ * The caller's timer, handler and mask are back after it, and a SIGALRM that was not the timer's is sent on. */
+static ssize_t write_cut(int fd, const char *line, size_t n)
+{
+    struct sigaction own = {.sa_sigaction = cut, .sa_flags = SA_SIGINFO}, was;
+    struct itimerval ten = {{0, 10000}, {0, 10000}}, none = {{0, 0}, {0, 0}}, timer;
+    sigset_t alarmed, mask;
+    sigemptyset(&alarmed);
+    sigaddset(&alarmed, SIGALRM);
+    g_alarmed = 0;
+    setitimer(ITIMER_REAL, &none, &timer);
+    sigaction(SIGALRM, &own, &was);
+    sigprocmask(SIG_UNBLOCK, &alarmed, &mask);
+    setitimer(ITIMER_REAL, &ten, NULL);
+    ssize_t w = quiet_write(fd, line, n);
+    int e = w < 0 && errno == EINTR ? EAGAIN : errno;
+    setitimer(ITIMER_REAL, &none, NULL);
+    sigprocmask(SIG_SETMASK, &mask, NULL);
+    sigaction(SIGALRM, &was, NULL);
+    setitimer(ITIMER_REAL, &timer, NULL);
+    if (g_alarmed)
+        kill(getpid(), SIGALRM);
+    errno = e;
+    return w;
+}
+
 /* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
  * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
 static ssize_t write_now(const struct stat *to, const char *line, size_t n)
@@ -147,10 +182,10 @@ static ssize_t write_now(const struct stat *to, const char *line, size_t n)
         return w;
     int fd = master ? -1 : open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     struct pollfd err = {.fd = 2, .events = POLLOUT};
-    if (fd < 0 && S_ISCHR(kind)) { /* another user's terminal, as under su: asked first, and a reader drains it */
+    if (fd < 0 && S_ISCHR(kind)) { /* another user's terminal, as under su: asked first; another writer may fill it between */
         int room = poll(&err, 1, 0) == 1 && (err.revents & POLLOUT);
         errno = EAGAIN;
-        return room ? quiet_write(2, line, n) : -1;
+        return room ? write_cut(2, line, n) : -1;
     }
     if (fd < 0) { /* no /proc and a kernel before 6.5: a page the pipe keeps, so it is never written again */
         char *page = S_ISFIFO(kind) ? mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
@@ -183,6 +218,7 @@ static void say(const char *fmt, ...)
     sigaddset(&own, SIGXFSZ);
     sigprocmask(SIG_BLOCK, &own, &before);
     for (size_t at = 0; at < len;) {
+        int64_t began = mono_ns();
         ssize_t w = write_now(&to, line + at, len - at); /* a socket or a terminal may take a part */
         if (w > 0)
             at += (size_t)w;
@@ -191,7 +227,6 @@ static void say(const char *fmt, ...)
         if (errno != EAGAIN || spent >= SAY_NS)
             break;
         struct timespec nap = {0, 10000000}; /* never poll(): a pipe's POLLOUT is no promise of room for this line */
-        int64_t began = mono_ns();
         nanosleep(&nap, NULL);
         spent += mono_ns() - began;
     }

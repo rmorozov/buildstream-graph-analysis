@@ -68,23 +68,34 @@ Each `say()` site with a full stderr: the client ends within the bound, the vaul
 
 ## Outcome (round 335, 2026-12-26) — 🟢 Done
 
-**The gap, measured.** With the plain write put back every cell of a full stderr is held until its 30 s deadline: 21 of 21 red, 212 s.
+```text
+$ python3 -m pytest -q -n 4 tests/unit/test_a_line_of_the_client_waits_a_second_at_most.py
+30 passed in 9.06s
+$ # mutation: the plain write
+26 failed, 4 passed in 242.34s (0:04:02)
+```
 
-**The close, measured.** 26 passed in 12 s. Ten cells that each say a line (`run`, `relay`, `as`, `dtlto`: a refused release, no pool, no such tool, a list cut short),
-and five kinds of stderr (a pipe, one before Linux 6.5, one with no `/proc` besides, a socket, a terminal): each ends within 100 naps of 10 ms, its own exit, 3 of 3
+**The gap, measured.** With the plain write put back every cell of a full stderr is held until its 30 s deadline: 26 of 30 red.
+
+**The close, measured.** Ten cells that each say a line (`run`, `relay`, `as`, `dtlto`: a refused release, no pool, no such tool, a list cut short),
+and six kinds of stderr (a pipe, one before Linux 6.5, one with no `/proc` besides, a socket, a terminal, another user's terminal): each ends within 100 naps of 10 ms, its own exit, 3 of 3
 tokens. The breaker's clock: 1.02 s at most in 60 runs.
 
 | mutation | reds |
 |---|---|
-| the plain write | 21 of 21 |
-| the bound a line's own, not the process's | 7 of 21 |
-| no wait at all | 21 of 21 |
-| no `vmsplice` for a pipe before 6.5 with no `/proc` | 2 of 21 |
-| the line's own SIGPIPE let through | 3 of 24 |
+| the plain write | 26 of 30 |
+| the bound a line's own, not the process's | 8 of 30 |
+| no wait at all | 26 of 30 |
+| no `vmsplice` for a pipe before 6.5 with no `/proc` | 2 of 30 |
+| the line's own SIGPIPE let through | 3 of 30 |
 | `usage()` past `say()`; a nap of 100 ms, counted as one; a part taken for the whole | 1; 16; 1 of 26 |
+| a plain write once another user's terminal said it has room; the caller's alarm in that write dropped | 2; 1 of 30 |
 
 The ten cells stand for each `say()` site because nothing else in `token.c` writes to stderr, which a guard reads; `usage()` did, and goes through `say()` now. A line a
 socket or a terminal takes in parts is written on from where it stopped.
+
+**Codex on PR 575.** A terminal that cannot be opened again, as under `su`, was asked for room and then written to; another writer that filled it between held the client for
+ever. That write now ends each 10 ms by a timer (`write_cut`), and the caller's timer, handler, mask and own alarm are kept.
 
 **Deviation from the Required Fix.** A command that cannot be run now ends with 127 where its stderr's reader is gone; it was 141. The wrappers' and the gate's own
 lines are `UX-3960`.

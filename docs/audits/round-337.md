@@ -28,6 +28,7 @@ The table and its commands are in [`UX-3743`](../backlog/scenarios/UX-3743-the-s
 ## Checks
 
 - **The readings changed no code**, and `UX-4007` did: nine mutations red, three real captures. The scripts were run again after their last edit, and gave the figures quoted; the raw log in the fixture is a real head repeated, so nothing here reads a timeline.
+- **Codex** on PR 577: one P1, the real captures were told and not reproducible. They are a script now, with its output in `UX-4007`.
 - **Not read**: a store on a network disk, two hosts writing one store, 3,000 whole bundles.
 
 ## Agents

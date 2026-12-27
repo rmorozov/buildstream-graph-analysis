@@ -29,16 +29,25 @@ Mutations: put the name in `build_class`; export it as it is; leave it out of on
 
 ## Outcome (round 337, 2026-12-27)
 
-**Premise:** held. **The gap:** three captures of real BuildStream 2.8.2 builds by `bga snapshot`, the environment as named, `main` keeps none of it:
+**Premise:** held: `main` at `590095d8a` reads neither the variable nor the flag.
+
+**Real captures:** `bga snapshot` around BuildStream 2.8.2, three builds of a two-element project that the script writes: 27.0.0, 27.1.0, and one that declares nothing (the
+`Plane 2:` lines on stderr left out):
 
 ```text
-environment                                run-context.json                            bga analyze
-BGA_BUILD_TYPE=night BGA_RELEASE=27.0.0    release 27.0.0, class night                 Release: 27.0.0
-BGA_BUILD_TYPE=night BGA_RELEASE=27.1.0    release 27.1.0, class night                 Release: 27.1.0, from its bundle too
-neither                                    no `release`, no `build_class`              no line
+$ V=<a venv with BuildStream 2.8.2> bash docs/audits/data/round-337/release_capture.sh /tmp/rc
+snapshot exit 0
+snapshot exit 0
+snapshot exit 0
+{'release': '27.0.0', 'build_class': {'type': 'night', 'variant': {}}}
+analyze: Build class: night Release: 27.0.0
+{'release': '27.1.0', 'build_class': {'type': 'night', 'variant': {}}}
+analyze: Build class: night Release: 27.1.0
+{'release': 'no key', 'build_class': 'no key'}
+analyze:
+bundle: Release: 27.1.0
+compare: {'status': 'same', 'differing': [], 'missing': []}
 ```
-
-`bga compare` of the first two judges them as one class.
 
 **Mutations** (12 tests, all green before and after):
 

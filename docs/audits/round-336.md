@@ -5,7 +5,8 @@ the detailed report that `analyze` named and did not use.
 
 ```text
 closed        UX-1680, 3744
-filed         none; UX-3980 to UX-3999 unused
+filed         UX-3980, from one red of CI on this PR; UX-3981 to UX-3999 unused
+review        72, due on the join with main (26 rows closed, bound 25)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

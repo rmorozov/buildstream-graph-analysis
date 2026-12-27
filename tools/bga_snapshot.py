@@ -2340,7 +2340,7 @@ def _read_bundles(args: argparse.Namespace) -> int:
         return 2
     with scratch.directory("bga-bundles-") as project:
         try:
-            bundle.load_tree(args.bundles, project)
+            bundle.Tree(args.bundles, project).read_all()
         except bundle.BundleError as error:
             print(f"Error: {error}", file=sys.stderr)
             return 2

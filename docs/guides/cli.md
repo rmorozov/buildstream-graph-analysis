@@ -698,8 +698,9 @@ the store, and is idempotent: a nightly can run it over a growing tree,
 because a stamp already held with the same bytes is a re-send. The
 trade is disk against repetition: on `tests/fixtures/same_build_twice_*`
 the tree is 1,824 bytes and the store it becomes 3,466, which `--load`
-keeps and `--bundles` holds only while it runs. Every bundle is checked
-before any is written, so one bad bundle refuses the whole tree, by name:
+keeps and `--bundles` holds only while it runs, without the raw Plane 2 log
+and report, which these answers do not read (`UX-4001`). Every bundle is
+checked, so one bad bundle refuses the whole tree, by name:
 
 ```console
 $ bga snapshot --aggregate --bundles ci
@@ -714,8 +715,11 @@ one bundle added as `ci/102/`. Cuts: none.
 the same way (`UX-1286`): the band's members are selected from it, with
 the host filter, through a temporary store deleted on exit, so a review
 runner needs no `project.conf` and keeps no `.bga`. A principal whose
-stamp is also in the tree does not vote on its own band; a bad bundle
-refuses the whole tree with exit `2` before anything is judged; and
+stamp is also in the tree does not vote on its own band. Every bundle's
+manifest is read, then the bundles newest first until the band is full
+(`UX-4001`), each checked to its end, and an older one is not opened further.
+A bad bundle among those read, or one whose manifest cannot be read, refuses with
+exit `2` before anything is judged; one the answer did not reach does not. And
 `--bundles` with neither `--band-from-class` nor `@class` as BASELINE is
 a usage error. The comment
 names the tree as the band's source, and `--format json` carries it as

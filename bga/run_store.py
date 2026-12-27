@@ -27,6 +27,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -408,12 +409,14 @@ def runs_of_class(
     window: Optional[int] = None,
     exclude: tuple = (),
     any_host: bool = False,
+    open_run: Optional[Callable[[str], object]] = None,
 ) -> tuple[list[str], dict[str, list[str]]]:
     """The `window` newest runs of this store that `candidate` may be judged by, and those passed over, by reason.
 
     `UX-899`, `UX-4000`: newest first, by `counted.Like`'s rule; the walk goes past a build that does not count
     until the window is full. A run of another class is not one of the population, so it is not named.
     Only builds begun before `candidate`: a later one cannot change an answer already given.
+    `open_run` puts a run in place before it is read (`bundle.Tree`).
     """
     from . import counted
 
@@ -428,6 +431,8 @@ def runs_of_class(
         run_dir = os.path.join(snapshot, RUN_SUBDIR)
         if os.path.realpath(run_dir) in skip or (before and os.path.basename(snapshot) >= before):
             continue
+        if open_run is not None:
+            open_run(snapshot)
         reason = like.why_not(run_dir)
         if reason == counted.OTHER_CLASS:
             continue

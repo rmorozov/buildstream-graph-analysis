@@ -1845,6 +1845,7 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
         window,
         exclude=tuple(exclude),
         any_host=getattr(args, 'allow_cross_host', False),
+        open_run=args.band_tree.read if band_store else None,
     )
     skipped = passed.pop(counted.OTHER_HOST, [])
     by_reason = {reason: len(runs) for reason, runs in passed.items()}
@@ -1889,24 +1890,6 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
 FROM_CLASS = '@class'
 
 
-def _load_band_store(args: argparse.Namespace) -> Optional[int]:
-    """`UX-1286`: the kept bundles, read once into the store that this call deletes on exit."""
-    from . import bundle
-
-    args.bundle_of = {}
-    if getattr(args, 'band_store', None) is None:
-        return None
-    try:
-        loaded = bundle.load_tree(args.bundles, args.band_store)
-    except bundle.BundleError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return EXIT_INGESTION
-    args.bundle_of = dict(
-        zip((os.path.basename(snapshot) for snapshot, _ in loaded), bundle.bundles_under(args.bundles))
-    )
-    return None
-
-
 def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
     """`UX-4020`: `@class` as the newest earlier build of the candidate's class, kind and host that finished."""
     if args.baseline != FROM_CLASS:
@@ -1929,6 +1912,7 @@ def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
         1,
         exclude=(candidate, own),
         any_host=getattr(args, 'allow_cross_host', False),
+        open_run=args.band_tree.read if band_store else None,
     )
     over = counted.passed_over({reason: len(runs) for reason, runs in passed.items()})
     if not selected:
@@ -1943,7 +1927,7 @@ def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
         return EXIT_CODE_BAND_UNAVAILABLE
     chosen = os.path.basename(os.path.dirname(selected[0]))
     # A bundle is opened as one that the user named, so that a printed command names the file and not a deleted copy.
-    args.baseline = run_store.resolve(args.bundle_of[chosen]) if band_store else selected[0]
+    args.baseline = run_store.resolve(args.band_tree.bundles[chosen]) if band_store else selected[0]
     print(f"Baseline: {chosen}" + (f"; {over}" if over else ""), file=sys.stderr)
     return None
 
@@ -2382,12 +2366,17 @@ def cmd_compare(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return EXIT_GENERAL
-    from . import scratch
+    from . import bundle, scratch
 
     # UX-1286: the tree is read through a store deleted on exit, as `bga snapshot --bundles` reads it.
+    # UX-4001: newest first, and no more of it than the answer takes.
     with scratch.directory("bga-bundles-") as args.band_store:
-        refusal = _load_band_store(args)
-        return refusal if refusal is not None else _execute_compare_and_write(args)
+        try:
+            args.band_tree = bundle.Tree(args.bundles, args.band_store)
+            return _execute_compare_and_write(args)
+        except bundle.BundleError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return EXIT_INGESTION
 
 
 def _whatif_examples(run: str, graph, result) -> list[str]:

@@ -147,6 +147,10 @@ when the capture started. `--older-than` goes
 by the time in the snapshot's name, not the directory's date, so a store that was copied or restored loses its old captures at the next prune (`UX-4002`).
 `bga snapshot --list` says which captures are still in progress (`UX-4006`; `in_progress` in `store/v1`, an addition).
 
+**A large store and a tree of bundles answer sooner.** `bga analyze`, `bga compare` and `bga view` read the last runs of a store and not each one (`UX-4005`). The page's band and the store's trend judge a run by the last 100 of
+its class, kind and host, where they took all of them, and a finding older than the runs read is "at least" that old; with fewer runs nothing changes. `--bundles` no longer unpacks the whole tree (`UX-4001`):
+`bga compare` reads the newest bundles until its band is full, so a damaged bundle that the answer does not reach no longer refuses it with exit `2`. `--list`, `--aggregate` and `--capacity` still check every one.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

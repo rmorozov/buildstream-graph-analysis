@@ -28,8 +28,10 @@ import codecs
 import collections
 import decimal
 import errno
+import filecmp
 import functools
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -980,7 +982,9 @@ def read_manifest(bundle: str) -> dict:
     """The manifest, or a refusal that says which of the two it is."""
     try:
         with tarfile.open(bundle, mode="r:gz") as archive:
-            handle = archive.extractfile(MANIFEST_NAME)
+            first = archive.next()  # `export` writes it first; asking by name reads the whole archive
+            named = first if first is not None and first.name == MANIFEST_NAME else MANIFEST_NAME
+            handle = archive.extractfile(named)
             if handle is None:
                 raise BundleError(
                     f"{bundle} has no {MANIFEST_NAME}, so it is not a bga bundle. `bga bundle --export` writes one."
@@ -988,6 +992,8 @@ def read_manifest(bundle: str) -> dict:
             manifest = json.loads(handle.read().decode("utf-8"))
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as error:
         raise BundleError(f"{bundle} is not a readable archive: {error}") from error
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise BundleError(f"{bundle}'s {MANIFEST_NAME} is damaged: {error}") from error
     except KeyError:
         raise BundleError(
             f"{bundle} has no {MANIFEST_NAME}, so it is not a bga bundle. `bga bundle --export` writes one."
@@ -1040,24 +1046,31 @@ def _safe_members(archive: tarfile.TarFile, manifest: dict) -> list[tarfile.TarI
     for info in archive.getmembers():
         if info.name == MANIFEST_NAME:
             continue
-        if not info.isfile() or not info.name.startswith(MEMBER_PREFIX):
-            raise BundleError(f"{info.name} is not a file under {MEMBER_PREFIX}; refusing to unpack this bundle")
-        relative = info.name[len(MEMBER_PREFIX) :]
-        if os.path.isabs(relative) or ".." in relative.split("/"):
-            raise BundleError(f"{info.name} escapes the snapshot directory")
-        if relative not in declared:
-            raise BundleError(
-                f"{relative} is in the archive and not in its manifest; "
-                f"refusing to unpack a bundle that does not describe itself"
-            )
-        found[relative] = info
-    missing = sorted(declared - set(found))
+        found[_safe_name(info, declared)] = info
+    _refuse_missing(declared - set(found))
+    return [found[path] for path in sorted(found)]
+
+
+def _safe_name(info: tarfile.TarInfo, declared: set) -> str:
+    if not info.isfile() or not info.name.startswith(MEMBER_PREFIX):
+        raise BundleError(f"{info.name} is not a file under {MEMBER_PREFIX}; refusing to unpack this bundle")
+    relative = info.name[len(MEMBER_PREFIX) :]
+    if os.path.isabs(relative) or ".." in relative.split("/"):
+        raise BundleError(f"{info.name} escapes the snapshot directory")
+    if relative not in declared:
+        raise BundleError(
+            f"{relative} is in the archive and not in its manifest; "
+            f"refusing to unpack a bundle that does not describe itself"
+        )
+    return relative
+
+
+def _refuse_missing(missing: set) -> None:
     if missing:
         raise BundleError(
             f"the manifest names {plural(len(missing), 'member')} the archive does "
-            f"not hold ({', '.join(missing[:4])}); refusing to half-load it"
+            f"not hold ({', '.join(sorted(missing)[:4])}); refusing to half-load it"
         )
-    return [found[path] for path in sorted(found)]
 
 
 def _differs(target: str, archive: tarfile.TarFile, infos: list[tarfile.TarInfo]) -> list[str]:
@@ -1183,6 +1196,30 @@ def bundles_under(root: str) -> list[str]:
     return sorted(found)
 
 
+def _tree_of(root: str) -> list[str]:
+    if not os.path.isdir(root):
+        raise BundleError(f"{root} is not a directory")
+    paths = bundles_under(root)
+    if not paths:
+        raise BundleError(f"no *{TREE_SUFFIX} under {root}. Nothing was written.")
+    return paths
+
+
+def _named(path: str, error: BundleError) -> str:
+    return str(error) if path in str(error) else f"{path}: {error}"
+
+
+def _two_of(path: str, stamp: str, other: str) -> str:
+    return f"{path}: snapshot {stamp} is also {other}, with different contents"
+
+
+def _refuse_tree(refusals: list[str]) -> None:
+    if refusals:
+        raise BundleError(
+            f"{plural(len(refusals), 'bundle')} refused, so nothing was written:\n  " + "\n  ".join(refusals)
+        )
+
+
 def _check(bundle: str, project: str) -> tuple[str, dict]:
     """Everything `load` would refuse, read without writing."""
     manifest = read_manifest(bundle)
@@ -1204,26 +1241,130 @@ def load_tree(root: str, project: str) -> list[tuple[str, dict]]:
     Idempotent, so a nightly can run it over a growing tree: a stamp
     already held with the same bytes is rewritten unchanged.
     """
-    if not os.path.isdir(root):
-        raise BundleError(f"{root} is not a directory")
-    paths = bundles_under(root)
-    if not paths:
-        raise BundleError(f"no *{TREE_SUFFIX} under {root}. Nothing was written.")
+    paths = _tree_of(root)
     refusals, seen = [], {}
     for path in paths:
         try:
             stamp, manifest = _check(path, project)
         except BundleError as error:
-            refusals.append(str(error) if path in str(error) else f"{path}: {error}")
+            refusals.append(_named(path, error))
             continue
         if stamp in seen and seen[stamp][1] != manifest:
-            refusals.append(f"{path}: snapshot {stamp} is also {seen[stamp][0]}, with different contents")
+            refusals.append(_two_of(path, stamp, seen[stamp][0]))
         seen.setdefault(stamp, (path, manifest))
-    if refusals:
-        raise BundleError(
-            f"{plural(len(refusals), 'bundle')} refused, so nothing was written:\n  " + "\n  ".join(refusals)
-        )
+    _refuse_tree(refusals)
     return [load(path, project) for path in paths]
+
+
+#: What no reader of a store's listing opens: a file of the member's size with nothing in it stands for each.
+_NOT_LISTED = frozenset({run_store.PLANE2_NAME, run_store.RAW_LOG_NAME})
+
+
+#: The members that are the run itself, first in every bundle after its manifest.
+_RUN = f"{run_store.RUN_SUBDIR}/"
+
+
+def _each_member(bundle: str, take: Callable[[tarfile.TarFile, tarfile.TarInfo], None]) -> None:
+    """`take` each member in one pass, and read on to the end, so that every sum is checked."""
+    try:
+        with gzip.open(bundle) as unpacked, tarfile.open(fileobj=unpacked, mode="r|", bufsize=1 << 16) as archive:
+            for info in archive:
+                if info.name != MANIFEST_NAME:
+                    take(archive, info)
+            while unpacked.read(1 << 20):  # past tar's end, so gzip checks its sum
+                pass
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as error:
+        raise BundleError(f"{bundle} is truncated or corrupt ({error}); refusing to half-load it") from error
+
+
+def _read_through(bundle: str, manifest: dict, target: str, wanted: dict[str, bool]) -> None:
+    """Write `wanted` under `target`, each as it is or, where false, an empty file of its size; refuses what `load` would."""
+    declared = {member["path"] for member in manifest.get("members", ())}
+    found = set()
+
+    def take(archive: tarfile.TarFile, info: tarfile.TarInfo) -> None:
+        relative = _safe_name(info, declared)
+        found.add(relative)
+        if wanted.get(relative):
+            _write_members(archive, [info], target)
+        elif relative in wanted:
+            with open(os.path.join(target, relative), "wb") as empty:
+                empty.truncate(info.size)
+
+    _each_member(bundle, take)
+    _refuse_missing(declared - found)
+
+
+def _sums(bundle: str) -> dict[str, str]:
+    sums = {}
+
+    def take(archive: tarfile.TarFile, info: tarfile.TarInfo) -> None:
+        handle = archive.extractfile(info)
+        sums[info.name] = hashlib.file_digest(handle, "sha256").hexdigest() if handle is not None else ""
+
+    _each_member(bundle, take)
+    return sums
+
+
+class Tree:
+    """`UX-4001`: the bundles under `root` as a store in `project`, a temporary one, each read when it is asked for.
+
+    Every bundle's manifest is read here. A bundle that an answer opens is checked to its end; one that it does not
+    reach is not checked.
+    """
+
+    def __init__(self, root: str, project: str):
+        self.bundles: dict[str, str] = {}
+        self._others: dict[str, list[str]] = {}
+        self._manifests: dict[str, dict] = {}
+        self._read: set[str] = set()
+        self._runs = run_store.runs_dir(project)
+        refusals = []
+        for path in _tree_of(root):
+            try:
+                manifest = read_manifest(path)
+                check_readable(manifest)
+                stamp = _stamp_of(manifest)
+            except BundleError as error:
+                refusals.append(_named(path, error))
+                continue
+            if self._manifests.setdefault(stamp, manifest) != manifest:
+                refusals.append(_two_of(path, stamp, self.bundles[stamp]))
+            if stamp in self.bundles:
+                self._others.setdefault(stamp, []).append(self.bundles[stamp])
+            self.bundles[stamp] = path
+        _refuse_tree(refusals)
+        for stamp, manifest in self._manifests.items():
+            has_run = any(member["path"].startswith(_RUN) for member in manifest.get("members", ()))
+            os.makedirs(os.path.join(self._runs, stamp, run_store.RUN_SUBDIR if has_run else ""))
+
+    def read(self, snapshot: str) -> None:
+        """What a comparison reads of an earlier build: the run, which says whether it counts, and its analysis."""
+        stamp = os.path.basename(snapshot)
+        if stamp not in self._read:
+            _refuse_tree(self._put(stamp, lambda path: path.startswith(_RUN) or path == run_store.ANALYSIS_NAME))
+            self._read.add(stamp)
+
+    def read_all(self) -> None:
+        """What a listing reads, of every bundle; all are checked, and one refusal refuses the tree."""
+        _refuse_tree([refusal for stamp in self.bundles for refusal in self._put(stamp, lambda _path: True)])
+
+    def _put(self, stamp: str, wants: Callable[[str], bool]) -> list[str]:
+        path, manifest = self.bundles[stamp], self._manifests[stamp]
+        members = (member["path"] for member in manifest.get("members", ()))
+        wanted = {member: member not in _NOT_LISTED for member in members if wants(member)}
+        try:
+            _read_through(path, manifest, os.path.join(self._runs, stamp), wanted)
+        except BundleError as error:
+            return [_named(path, error)]
+        refusals = []
+        for other in self._others.get(stamp, ()):
+            try:
+                if not filecmp.cmp(path, other, shallow=False) and _sums(path) != _sums(other):
+                    refusals.append(_two_of(path, stamp, other))
+            except BundleError as error:
+                refusals.append(_named(other, error))
+        return refusals
 
 
 def describe(manifest: dict) -> dict[str, int]:

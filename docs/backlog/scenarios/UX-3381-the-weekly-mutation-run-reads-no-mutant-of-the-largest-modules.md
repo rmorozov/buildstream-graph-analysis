@@ -61,7 +61,18 @@ bga/compare.py, tools/bga_view.py            5, 3
 
 The part's file is 4 MB, compiled in 0.6 s, where the whole one is 30 MB. Its 97 guard files take seven of the 20 minutes before the first mutant.
 
-### Mutations verified red and reverted (5)
+A module read in part stays in the plan, touched or not, until its last line: Codex found on PR 580 that only a touched one went on.
+
+On GitHub (run 52161146936, budget 25 min, four shards, all green; the run of the same morning lost all four runners):
+
+```text
+bga/cli.py       lines 1-690 of 5131: 73 of 1370
+bga/analyzer.py  lines 1-680 of 2962: 89 of 520
+bga/compare.py   lines 1-1342 of 2641: 829 of 2064
+bga/blast.py     1939 of 1939
+```
+
+### Mutations verified red and reverted (8)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -70,6 +81,9 @@ The part's file is 4 MB, compiled in 0.6 s, where the whole one is 30 MB. Its 97
 | P3 | the row does not name the part | 1 failed, 8 passed |
 | P4 | past the end it does not begin again | 2 failed, 8 passed |
 | P5 | the lines are not handed to `mutmut` | 1 failed, 9 passed |
+| P6 | a module read in part is planned only when touched | 1 failed, 10 passed |
+| P7 | one read to its last line stays planned | 1 failed, 10 passed |
+| P8 | a later whole reading does not end the parts | 1 failed, 10 passed |
 
 ### Deviation from the Required Fix
 

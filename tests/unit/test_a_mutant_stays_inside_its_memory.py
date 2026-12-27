@@ -172,3 +172,20 @@ def test_the_row_names_the_part_and_the_next_run_starts_after_it(monkeypatch, tm
     assert f"| `tools/m.py` | lines 1-{first[1]} of {first[2]}: 2 of 2 |" in text
     assert f"| `tools/m.py` | lines {second[0]}-{second[1]} of {second[2]}: 2 of 2 |" in text
     assert dev_mutation.last_run(text) == {"tools/m.py": "2026-01-11"}
+
+
+def _section(date, reading):
+    row = f"| `tools/m.py` | {reading} | 1 | 1 | 1 | 0 | 0 |\n"
+    return f"\n## {date}\n\n{row}\n| `tools/m.py` | `tools.m.x_f` (survived, e.g. `a`) | `t` |\n"
+
+
+def test_a_module_read_in_part_stays_in_the_plan_untouched_until_its_last_line(monkeypatch, tmp_path):
+    monkeypatch.setattr(dev_mutation, "REPO", tmp_path)
+    ledger = _section("2026-01-04", "lines 1-90 of 200: 2 of 2")
+    assert dev_mutation.plan([], ledger) == [], "a module that is gone"
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/m.py").touch()
+    assert dev_mutation.plan([], ledger) == ["tools/m.py"]
+    assert dev_mutation.plan([], ledger + _section("2026-01-11", "lines 91-200 of 200: 2 of 2")) == []
+    small = ledger + _section("2026-01-11", "2 of 2")
+    assert dev_mutation.plan([], small) == [] and dev_mutation.next_lines(small) == {}, "read whole since"

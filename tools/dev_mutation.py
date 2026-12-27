@@ -377,7 +377,7 @@ def render_row(run):
 
 
 _SECTION_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})$")
-_MODULE_ROW_RE = re.compile(r"^\| `([\w/]+\.py)` \| (?:lines \d+-(\d+) of|\d+ of|`[^`]+` \((?!not checked))")
+_MODULE_ROW_RE = re.compile(r"^\| `([\w/]+\.py)` \| (?:lines \d+-(\d+) of (\d+)|(\d+) of|`[^`]+` \((?!not checked))")
 _LEFT = "Left for the next run: "
 
 
@@ -392,10 +392,21 @@ def last_run(ledger):
     return dates
 
 
+def newest_parts(ledger):
+    """`{module: (last, of)}` of each module whose newest reading is of a part."""
+    parts = {}
+    for row in filter(None, map(_MODULE_ROW_RE.match, ledger.splitlines())):
+        module, last, of, whole = row.groups()
+        if last:
+            parts[module] = int(last), int(of)
+        elif whole:
+            parts.pop(module, None)
+    return parts
+
+
 def next_lines(ledger):
     """`{module: line}`: the one after the part its newest row names. Lines move in a week, by less than a part."""
-    ends = (match for line in ledger.splitlines() if (match := _MODULE_ROW_RE.match(line)) and match.group(2))
-    return {match.group(1): int(match.group(2)) + 1 for match in ends}
+    return {module: last + 1 for module, (last, _of) in newest_parts(ledger).items()}
 
 
 def left_over(ledger):
@@ -405,9 +416,10 @@ def left_over(ledger):
 
 
 def plan(touched, ledger):
-    """The touched modules and what the last run left, the longest unread first."""
+    """The touched modules, what the last run left and what is read in part, the longest unread first."""
     dates = last_run(ledger)
-    known = set(touched) | {module for module in left_over(ledger) if (REPO / module).exists()}
+    begun = [module for module, (last, of) in newest_parts(ledger).items() if last < of]
+    known = set(touched) | {module for module in [*left_over(ledger), *begun] if (REPO / module).exists()}
     return sorted(known, key=lambda module: (dates.get(module, ""), module))
 
 

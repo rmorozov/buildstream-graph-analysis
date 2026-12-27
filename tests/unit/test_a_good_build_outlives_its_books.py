@@ -15,7 +15,9 @@ from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate
 from tools.jobserver.ledger import read_jobserver_ledger
 
 pytestmark = pytest.mark.timeout(120)
-FULL, FREE = "ln -sfn /dev/full $(BOOK)", "ln -sfn $(BOOK).jsonl $(BOOK)"
+#: One rename: Ubuntu 26.04's `ln -sfn` unlinks first, and a row written in that gap makes a new file there.
+SWAP = "ln -s {} $(BOOK).$$$$ && mv -T $(BOOK).$$$$ $(BOOK)"
+FULL, FREE = SWAP.format("/dev/full"), SWAP.format("$(BOOK).jsonl")
 #: What the third of 12 jobs does to the ledger, and the ninth; from the start it is full already.
 DISKS = {"from the start": (":", ":"), "half way": (FULL, ":"), "full, then free": (FULL, FREE)}
 OWED = "left to the leak audit"

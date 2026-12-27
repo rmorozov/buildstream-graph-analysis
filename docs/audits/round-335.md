@@ -28,9 +28,9 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **Second attack, on the finished code**: no High, no token lost or made. One Medium, a filesystem with no FIFOs still ended the capture, repaired; three Lows below.
 - **Codex and CI**: a line for another user's terminal could still wait for ever. The first repair, a timer, lost the caller's own alarm: a third attack found it, and a child
   writes there now; the attack's scripts are clean on it.
-- **CI's repeat pass reddened two dtlto cells, one held for 30 s, and the tests were the fault**: four backends at once ran `ln -sfn`, which Ubuntu 26.04's coreutils
+- **CI's repeat pass reddened three cells, one held for 30 s, and the tests were the fault**: four backends at once ran `ln -sfn`, which Ubuntu 26.04's coreutils
   does as unlink, then link. One failed (`Already exists`) and waited for the full stderr with its own message, the client waited for it as it must; in the other file
-  a release row went to a new file in the gap. With that `ln`
+  a row went to a new file in the gap. With that `ln`
   the old cell hung within a minute here; with one rename 224 runs of it ended in 1.4 s at most.
 - **Joined with rounds 334 and 336**, attacked again: no High, the join broke nothing; one Low of the child's repaired, two below. CI named a guide row, an inventory and a text pin that no local run had chosen.
   `tools-native_trace.md` had the pool escapes read after the shards (`UX-3781`); it was read for review 72, which round 336 carries.

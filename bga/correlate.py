@@ -2622,10 +2622,13 @@ def _longest(per_element: dict, key: str) -> list:
 
 
 def _slot_time_unnamed(per_element: dict, idle: dict) -> Optional[int]:
-    """What left the pool less what the rows of `per_element` say was held; None where the vault was not counted."""
+    """What left the pool less what the rows of `per_element` say was held, at least; None where the vault was
+    not counted, or a gap between its ticks hides whether there was any."""
     if idle.get("held_us") is None:
         return None
     named = sum(row.get("slot_time_us") or 0 for row in per_element.values())
+    if idle["held_us"] <= named and idle.get("gap_us"):
+        return None
     return max(0, idle["held_us"] - named)
 
 

@@ -6997,8 +6997,8 @@ _ANALYZE_HINTS["jobserver"] = {
             "title": "Slot time no element accounts for",
             "description": "Slot time that left the pool and that no element's row counts: cargo and rustc keep no "
             "count, a tool that was killed or had no room to write it wrote none, and some sandboxes have no element's name. Read from the "
-            "tokens left at each controller tick, so a few tenths of a second are the ticks' own error; null when "
-            "the capture did not count them.",
+            "tokens left at each controller tick, so a few tenths of a second are the ticks' own error, and it is at "
+            "least that where the ticks left a gap; null when the capture did not count them or a gap hides it.",
         },
         "longest_holders": {
             "description": "The elements that held the pool's slots longest, at most three; empty when none did or the "

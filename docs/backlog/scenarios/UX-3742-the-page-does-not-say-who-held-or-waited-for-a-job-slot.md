@@ -128,6 +128,7 @@ The vault lacked 40.4 token-seconds in the same run, by ticks of 0.25 s. The pag
 | a held token is not `drew`; a killed client reads "offered, not drawn" | 1, 1 |
 | the page's list of waits left empty | 1 |
 | slot time under a name that is no element taken as named; an unknown wait beside a measured zero read as zero; a wait known in part not said to be | 1, 1, 1 |
+| the scheduler's tokens taken off for time no tick counted; what a gap hides told as none | 3, 1 |
 | the report silent on a wait, on time no one counts, on a killed tool | 1, 1, 1 |
 
 **The verifier**, on `6c770bf09`: a run of its own (a fake `bst`, real `bwrap`, a pool of 4) gave 17.01 s held and 4.00 s waited against 1.00 s and 2.00 s, named so in the text and on the page. Its findings, all fixed:
@@ -146,5 +147,6 @@ FAILED ...::test_the_report_names_the_holder_and_the_waiter_of_a_real_run
 ```
 
 Codex on PR 576, both fixed: slot time under the shim's tag was told by no line, and a wait measured in part (a make with its own `-jN`) read as the whole. `waits_unread` counts those now.
+Its second read, fixed: the scheduler's holds were taken off whole, a gap of the controller's ticks with them. They are taken over the counted time, `gap_us` says the rest, and slot time no element has is null where a gap hides it.
 
 **Deviation:** the row asked for what is recorded to be shown. Nothing was recorded for make and ninja, so they record it now: a new capture is needed. cargo and rustc still keep no count.

@@ -494,7 +494,9 @@ _JOBSERVER = {
         ("clients", "slots_peak", "slot_time_us", "wait_us", "unread", "wait_unread", "lone_makes"),
     ),
     "jobserver_slots.unnamed": "C",
-    **_counts("jobserver_slots.idle", ("beside_client_us", "no_client_us", "unused_us", "held_us", "counted_us")),
+    **_counts(
+        "jobserver_slots.idle", ("beside_client_us", "no_client_us", "unused_us", "held_us", "counted_us", "gap_us")
+    ),
 }
 
 _RECC_NETWORK = ("lookups", "lookup_failed", "lookup_ms", "fetch_ms", "upload_ms", "uploads")

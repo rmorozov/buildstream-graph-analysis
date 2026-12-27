@@ -42,11 +42,13 @@ class _Holder:
         self.held = 0.0
         self.wait: Optional[float] = 0.0
 
-    def move(self, t: float, tokens: int) -> None:
+    def move(self, t: float, tokens: int) -> int:
+        was = self.now
         self.held += self.now * max(0.0, t - self.last)
         self.last = max(self.last, t)
         self.now = max(0, self.now + tokens)
         self.most = max(self.most, self.now)
+        return self.now - was
 
 
 class Slots:
@@ -57,6 +59,7 @@ class Slots:
         self.open: dict = {}  # a make or ninja that wrote no end yet -> who
         self.holders: dict = {}
         self.own: dict = {}  # the scheduler's holds: an element's free slot, taken from the patched pool
+        self.steps: list = []  # (wall clock, tokens more) of them all
         self.alone: dict = {}  # UX-3923: (sandbox, image) -> who
         self.metered, self.booked = _Spans(), _Spans()  # the time one that ended was alive: CLOCK_MONOTONIC, wall clock
         self.at, self.free, self.lent = array("d"), array("q"), array("q")
@@ -117,16 +120,20 @@ class Slots:
         holder = holders.get(key)
         if event == "acquire":
             holder = holder or holders.setdefault(key, _Holder(who, t))
-            holder.move(t, tokens)
+            moved = holder.move(t, tokens)
             if row.get("subpool") is not None or not _seconds(row.get("wait_s")):
                 holder.wait = None  # a relay's pipe went dry, whether or not its make wanted one
             elif holder.wait is not None:
                 holder.wait += row["wait_s"]
         elif holder is not None and (mine or event == "release"):
-            holder.move(t, -tokens)  # a relay gives back in other lots than it took
+            moved = holder.move(t, -tokens)  # a relay gives back in other lots than it took
             if not mine and not holder.now:
                 self._ended(who, (holder.at, t), holder.most, round(holder.held * 1e6), holder.wait)
                 del holders[key]  # a relay that borrows again opens another
+        else:
+            return
+        if mine:
+            self.steps.append((t, moved))
 
     def _ended(self, who: tuple, wall: tuple, most: int, held_us: int, wait: Optional[float]) -> None:
         self.booked.add(*wall)
@@ -162,25 +169,25 @@ class Slots:
     def _idle(self) -> Optional[dict]:
         """`unused_us`, token-time the vault held at both ends of a tick, split by whether a client that had touched the
         pool was alive (None where one never wrote its end); `held_us`, what was out of it, less the scheduler's;
-        `counted_us`, how much of the build the ticks speak for. None when no two near ticks counted the vault, or a broker
+        `counted_us`, how much of the build the ticks speak for, `gap_us` the rest. None when no two near ticks counted the vault, or a broker
         dealt its tokens to the elements."""
         if self.brokered:
             return None
         live = _Spans(heapq.merge(self.metered.shifted(0.0), self.booked.shifted(self.offset or 0.0)))
         beside = unused = counted = held = 0.0
+        mine = _Level((t - (self.offset or 0.0), more) for t, more in self.steps)
         for a, b, tokens, out in self._ticks():
             counted += b - a
-            held += out * (b - a)
+            held += out * (b - a) - mine.within(a, b)
             unused += tokens * (b - a)
             beside += tokens * live.within(a, b) if tokens else 0.0
         if not counted:
             return None
-        last = self.at[-1] + (self.offset or 0.0)
-        mine = sum(holder.held + holder.now * max(0.0, last - holder.last) for holder in self.own.values())
         figures = {"beside_client_us": beside, "no_client_us": unused - beside}
         if self.open or self.holders:
             figures = dict.fromkeys(figures)
-        figures |= {"unused_us": unused, "held_us": max(0.0, held - mine), "counted_us": counted}
+        figures |= {"unused_us": unused, "held_us": max(0.0, held), "counted_us": counted}
+        figures["gap_us"] = max(self.at) - min(self.at) - counted
         return {name: None if value is None else round(value * 1e6) for name, value in figures.items()}
 
     def _ticks(self) -> Iterator[tuple]:
@@ -237,6 +244,25 @@ class _Spans:
             total += min(b, self.ends[i]) - max(a, self.starts[i])
             i += 1
         return total
+
+
+class _Level:
+    """Tokens held, from its steps, and their integral over a span."""
+
+    def __init__(self, steps: Iterable) -> None:
+        self.times, self.levels, self.sums = array("d"), array("q"), array("d")
+        for t, more in sorted(steps):
+            last = (t - self.times[-1]) * self.levels[-1] + self.sums[-1] if self.times else 0.0
+            self.levels.append((self.levels[-1] if self.levels else 0) + more)
+            self.times.append(t)
+            self.sums.append(last)
+
+    def _until(self, t: float) -> float:
+        i = bisect.bisect_right(self.times, t) - 1
+        return self.sums[i] + self.levels[i] * (t - self.times[i]) if i >= 0 else 0.0
+
+    def within(self, a: float, b: float) -> float:
+        return self._until(b) - self._until(a)
 
 
 def summarize_jobserver_slots(rows: Iterable, named: Optional[dict] = None) -> Optional[dict]:

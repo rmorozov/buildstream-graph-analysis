@@ -112,6 +112,7 @@ def test_the_unused_slots_are_split_by_whether_a_client_was_alive():
         "no_client_us": 10_500_000,
         "held_us": 15_000_000,
         "counted_us": 11_000_000,
+        "gap_us": 0,
     }
     wrapped = [_booked("acquire", "7", 0, 3), _booked("release", "7", 7.5, 3)]
     assert slots.summarize_jobserver_slots([*ticks, *wrapped])["idle"] == idle, "its rows are on the wall clock"
@@ -136,6 +137,16 @@ def test_a_farms_loans_are_held_and_a_plans_dealt_tokens_are_not():
     held = [_booked(event, "7", 1, 1, tool="bst-scheduler") for event in ("acquire", "leaked")]
     assert slots.summarize_jobserver_slots([*lent, held[0]])["idle"]["held_us"] == 5_000_000, "open to the end"
     assert slots.summarize_jobserver_slots([*lent, *held])["idle"]["held_us"] == 6_000_000
+
+
+def test_what_was_held_while_no_tick_counted_is_left_out_of_both_sides():
+    ticks = [_tick(at, 0, pool=2) for at in (0.0, 1.0, 10.0, 11.0)]
+    mine = [_booked("acquire", "7", 0, 1, tool="bst-scheduler"), _booked("release", "7", 11, 1, tool="bst-scheduler")]
+    read = slots.summarize_jobserver_slots([*ticks, *mine])
+    assert (read["idle"]["held_us"], read["idle"]["gap_us"]) == (2_000_000, 9_000_000)
+    assert _capture(read)[0]["slot_time_unnamed_us"] == 2_000_000
+    read = slots.summarize_jobserver_slots([*ticks, *mine, *_make("7", 0, 11, 9.0)], {"7": "h.bst"})
+    assert _capture(read)[0]["slot_time_unnamed_us"] is None, "what it held in the gap may hide another's"
 
 
 def test_a_client_with_no_end_leaves_the_split_unknown_and_the_whole_known():

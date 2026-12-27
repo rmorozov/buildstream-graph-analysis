@@ -2431,6 +2431,12 @@ def _say_baselines(baselines: set) -> None:
         )
 
 
+def _captured_at(snapshot: str) -> float:
+    """UX-4002: when a snapshot was taken, by its stamp. A copied or restored directory has the copy's date."""
+    stamped = run_store.stamp_time(os.path.basename(snapshot))
+    return os.path.getmtime(snapshot) if stamped is None else stamped
+
+
 def _prune(
     project: str, keep: Optional[int], older_than: Optional[float], dry_run: bool, max_store: Optional[int] = None
 ) -> int:
@@ -2468,7 +2474,7 @@ def _prune(
         doomed.extend(live[:-keep] if keep > 0 else list(live))
     if older_than is not None:
         cutoff = time.time() - older_than * 86400
-        doomed.extend(s for s in live if os.path.getmtime(s) < cutoff)
+        doomed.extend(s for s in live if _captured_at(s) < cutoff)
     if max_store is not None:
         # Applied to what the other rules leave, so `--keep 5
         # --max-store 20G` means "the newest five, and under 20 GiB" -

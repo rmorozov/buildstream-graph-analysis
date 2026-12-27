@@ -671,6 +671,16 @@ def resolve_snapshot(token: str, start: Optional[str] = None) -> str:
     return matches[0]
 
 
+def stamp_time(name: str) -> Optional[float]:
+    """The instant a snapshot's name gives, `<stamp>-01` included; `None` for a name that is no stamp."""
+    if not _BARE_STAMP.match(name):
+        return None
+    try:
+        return datetime.strptime(name[:16], _STAMP).replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
 def new_snapshot_dir(project: str, now: Optional[datetime] = None) -> str:
     """Create and return the next snapshot directory.
 

@@ -215,6 +215,9 @@ bga snapshot --prune --max-store 20G --dry-run  # oldest first, until the store 
 alone it refuses with `Error: prune needs --keep N, --older-than DAYS and/or
 --max-store SIZE. Nothing was deleted.` `@last`, `@prev` and the newest
 healthy run are never deleted ([`cli.md`](cli.md#bga-snapshot--the-local-loop-ux-126)).
+`--older-than` goes by the time in the snapshot's name, so a store that was
+copied or restored is pruned by when its builds ran (`UX-4002`); a directory
+with another name goes by its own date.
 `--prune` always deletes a snapshot that has no `run/` directory, whatever
 `--keep` says, unless its capture is still running (`UX-167`, `UX-1309`, the
 `husks` list in `tools/bga_snapshot.py`): an interrupted capture or a

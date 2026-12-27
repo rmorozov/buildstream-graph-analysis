@@ -1550,6 +1550,7 @@ host/v1                                                       (read, normalised 
   "wall_clock": {},
   "host": {},
   "build_class": {"type": "review", "variant": {"sanitizer": "address"}},
+  "release": "27.1.0",
   "resource_capacities": {},
   "max_jobs": {},
   "cpu_accounting": {}
@@ -1571,6 +1572,11 @@ case-sensitive. Two runs declaring different classes are refused by
 `bga compare`'s gates with `EXIT_MISMATCHED_RUNS` unless `--blend` is
 passed, and a store holding more than one is refused by `bga snapshot
 --aggregate` the way two host classes already are.
+
+`release` (`UX-4007`) is a permitted addition too: the release a
+pipeline says this build belongs to, via `--release` or `$BGA_RELEASE`,
+free text and absent where nothing was declared. It is not part of the
+comparison class, so it refuses nothing and divides no population.
 
 ---
 

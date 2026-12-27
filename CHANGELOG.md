@@ -122,6 +122,9 @@ With no gate loaded, a make with a `MAKEFLAGS=` word on its command line runs as
 escape a make that restarted itself, ran on borrowed tokens or lost its pool and ran one job (`UX-2044`, `UX-3920`, `UX-3921`). A report of 2 million processes holds 340 MB in its
 main process, 1,844 before, and one of 237,059 is ready 14 to 21 s sooner (`UX-3782`, `UX-3293`, `UX-3781`).
 
+A capture keeps the release its pipeline names: `BGA_RELEASE`, or `--release` on `bga extract` and `bga run-context` (`UX-4007`; `release` in `run-context/v9` and `run_instance.release` in `analyze/v7`,
+additions). `bga analyze` prints it. It is not part of the build class and changes no comparison; a build that declares none is recorded as before.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

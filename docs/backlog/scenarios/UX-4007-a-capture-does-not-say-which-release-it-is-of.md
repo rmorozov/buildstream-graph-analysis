@@ -1,6 +1,6 @@
 # UX-4007: a capture does not say which release it is of
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 337, the first slice of [`UX-3746`](UX-3746-no-answer-says-how-build-cost-moved-across-releases.md) (Ruslan's choice, 2026-12-27) | **Serves:** R7, R8 | **Topic:** store | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 337, the first slice of [`UX-3746`](UX-3746-no-answer-says-how-build-cost-moved-across-releases.md) (Ruslan's choice, 2026-12-27) | **Serves:** R7, R8 | **Topic:** store | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_capture_names_its_release.py`
 
@@ -26,3 +26,28 @@ Comparing releases (`UX-4008`). A flag on `bga snapshot`: the build type has non
 
 A capture by each producer keeps the name and an undeclared one has no key; a night of a new release is judged against the band of the old one's nights; an anonymized export replaces the name.
 Mutations: put the name in `build_class`; export it as it is; leave it out of one producer.
+
+## Outcome (round 337, 2026-12-27)
+
+**Premise:** held. **The gap:** three captures of real BuildStream 2.8.2 builds by `bga snapshot`, the environment as named, `main` keeps none of it:
+
+```text
+environment                                run-context.json                            bga analyze
+BGA_BUILD_TYPE=night BGA_RELEASE=27.0.0    release 27.0.0, class night                 Release: 27.0.0
+BGA_BUILD_TYPE=night BGA_RELEASE=27.1.0    release 27.1.0, class night                 Release: 27.1.0, from its bundle too
+neither                                    no `release`, no `build_class`              no line
+```
+
+`bga compare` of the first two judges them as one class.
+
+**Mutations** (12 tests, all green before and after):
+
+```text
+the name also in build_class     5 failed      left out of bst_extract_run      2 failed
+the variable not read            3 failed      left out of bst_run_context      4 failed
+the variable over the flag       2 failed      exported under its own name      1 failed
+a blank kept                     2 failed      not loaded / not printed         1 failed each
+```
+
+**Deviation:** `--release` is on `bga extract` and `bga run-context`, not on `bga snapshot`, as the build type is. The real capture's anonymized export was refused for another member (`UX-4009`),
+so the replacement of the name is held by the policy's own test.

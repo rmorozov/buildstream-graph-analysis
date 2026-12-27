@@ -4,9 +4,8 @@ Run on 2026-12-26 on `claude/project-thread-4o7kjt`, base main `13addcc87`. Rusl
 release is in it.
 
 ```text
-closed        UX-3743
-decided       UX-3746, open: the mark of a release waits for Ruslan's choice
-filed         UX-4000 (High), UX-4001 to UX-4005 (Medium), UX-4006 (Low); UX-4007 to UX-4019 unused
+closed        UX-3743, UX-3746, UX-4007
+filed         UX-4000 (High), UX-4001 to UX-4005 (Medium), UX-4006 (Low), UX-4008, UX-4009 (Medium); UX-4010 to UX-4019 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -21,9 +20,14 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 The table and its commands are in [`UX-3743`](../backlog/scenarios/UX-3743-the-store-is-not-read-at-hundreds-of-builds-a-day.md), the scripts in [`data/round-337`](data/round-337), the design in
 [`release-cost.md`](../design/release-cost.md).
 
+## What the owner chose, 2026-12-27
+
+- **A release is a name the pipeline declares**, the build number without its last part. His numbers showed that ordering releases by date was wrong, and the design was corrected.
+- **A capture keeps that name now** (`UX-4007`), so the nights taken from here on can be compared by release when the command exists (`UX-4008`).
+
 ## Checks
 
-- **No code changed.** The scripts were run again after their last edit, and gave the figures quoted; the raw log in the fixture is a real head repeated, so nothing here reads a timeline.
+- **The readings changed no code**, and `UX-4007` did: nine mutations red, three real captures. The scripts were run again after their last edit, and gave the figures quoted; the raw log in the fixture is a real head repeated, so nothing here reads a timeline.
 - **Not read**: a store on a network disk, two hosts writing one store, 3,000 whole bundles.
 
 ## Agents

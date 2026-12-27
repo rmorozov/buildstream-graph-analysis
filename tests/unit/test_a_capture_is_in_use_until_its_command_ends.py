@@ -80,6 +80,13 @@ def _two_newer(project, **prune):
     _prune(project, **{"keep": None, "older_than": None, "dry_run": False, **prune})
 
 
+def _hold(snapshot):
+    """Another command's mark on `snapshot`, until it is ended."""
+    mark = bga_snapshot._InUse()
+    mark.mark(snapshot)
+    return mark
+
+
 @pytest.mark.parametrize("rule", [{"keep": 2}, {"older_than": -9e5}, {"max_store": 1}])
 @pytest.mark.parametrize("step", ["_analyze", "_baseline_for", "_say_what_it_weighs"])
 def test_a_prune_after_the_build_takes_neither_side(project, monkeypatch, compared, step, rule):
@@ -106,15 +113,18 @@ def test_the_baseline_kept_is_the_healthy_one_and_it_is_named(project, capsys):
     assert f"kept {OLD} - what a capture in progress is compared with" in capsys.readouterr().out
 
 
-def test_a_budget_is_met_without_counting_the_baseline_as_freed(project):
-    old, failed = _run(project, OLD), _run(project, "20260101T000002Z", failed_elements=["a.bst"])
-    for path in (old, failed):
+@pytest.mark.parametrize("beside", [{}, {"keep": 3}, {"older_than": 1}])
+def test_a_budget_counts_the_baseline_as_kept(project, beside):
+    """Another rule that names the baseline too does not take its bytes out of the budget."""
+    old, live = _run(project, OLD), _run(project, "20260101T000002Z")
+    spare = _run(project, "29990101T000000Z")
+    for path in (old, spare):
         with open(os.path.join(path, "payload"), "wb") as handle:
             handle.write(b"x" * 100_000)
-    with bga_snapshot._in_use() as mark:
-        mark.mark(_run(project, "20260101T000003Z"))
-        _two_newer(project, max_store=150_000)
-    assert os.path.isdir(old) and not os.path.isdir(failed)
+    held = _hold(live)
+    _two_newer(project, max_store=150_000, **beside)
+    held.end()
+    assert os.path.isdir(old) and os.path.isdir(live) and not os.path.isdir(spare)
 
 
 def test_a_deleted_baseline_is_replaced_by_the_next_and_said(project, monkeypatch, compared, capsys):
@@ -126,13 +136,6 @@ def test_a_deleted_baseline_is_replaced_by_the_next_and_said(project, monkeypatc
     assert [baseline for baseline, _ in compared] == [older]
     said = f"Comparing against 20260101T000000Z: {OLD}, the baseline when this build started, was deleted since."
     assert said in capsys.readouterr().out
-
-
-def _hold(snapshot):
-    """Another command's mark on `snapshot`, until it is ended."""
-    mark = bga_snapshot._InUse()
-    mark.mark(snapshot)
-    return mark
 
 
 @pytest.mark.parametrize("prune_when", ["it still runs", "it has ended"])

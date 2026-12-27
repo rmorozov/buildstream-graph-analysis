@@ -67,7 +67,7 @@ the baseline removed by hand, no other run       Error: baseline directory does 
 overlapping builds the run that was compared was still deleted. It named a gap of `main`'s too, a prune between the directory and its marker, closed here for a
 directory under 10 s old. It also found that a killed container's marker, whose pid was 1, read as in progress for ever.
 
-**Mutations** (25 tests, green before and after):
+**Mutations** (27 tests, green before and after):
 
 ```text
 mark ends with the build                     10 red     deleted not said                              5 red
@@ -78,10 +78,14 @@ every empty one is spared                     1 red     later builds stand in   
 marker left behind                           10 red     said though a newer run is taken              1 red
 signals raise before the gzip                 1 red     writer gives up when a reader looks           1 red
 no lock                                       3 red     baseline not kept                            15 red
-free lock, the pid still asked                2 red     budget ignores baselines                      1 red
+free lock, the pid still asked                2 red     budget ignores baselines                      6 red
 kept only as if it builds nothing             1 red     a new directory is a husk                     1 red
 a run in progress is a baseline               2 red     said of the other kind                        2 red
+the budget before the kept are taken out      2 red
 ```
+
+**Codex** on PR 579, one P2: with `--keep` or `--older-than` beside `--max-store`, a baseline that the first rule named was taken out of the budget and then kept, so the
+store stayed over its size with a run left to delete. The kept ones are taken out before the budget is counted.
 
 **What a user will see:** `prune` keeps up to two runs more for each capture in progress. A build that overlaps an older one is compared with that one if it has
 ended by then, where it was compared with the last to have ended at its start.

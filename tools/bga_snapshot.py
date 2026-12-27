@@ -2487,6 +2487,8 @@ def _prune(
     if older_than is not None:
         cutoff = time.time() - older_than * 86400
         doomed.extend(s for s in live if _captured_at(s) < cutoff)
+    # Before the budget, which counts what stays on the disk.
+    doomed = [s for s in dict.fromkeys(doomed) if s not in protected | baselines | in_flight]
     if max_store is not None:
         # Applied to what the other rules leave, so `--keep 5
         # --max-store 20G` means "the newest five, and under 20 GiB" -
@@ -2495,7 +2497,6 @@ def _prune(
         doomed.extend(
             over_budget(surviving, max_store, protected | baselines, run_store.snapshot_size_bytes, in_flight)
         )
-    doomed = [s for s in dict.fromkeys(doomed) if s not in protected | baselines | in_flight]
 
     skipped = [s for s in snapshots if s in protected]
     if not doomed:

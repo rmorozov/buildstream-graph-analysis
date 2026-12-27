@@ -21,7 +21,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Real builds**: five cells on BuildStream 2.8.2, main beside this tree, in `UX-4003`. All five lose a run on main; here none of the four that `prune` could cause does.
 - **The verifier held the first version**, on overlapping builds and on a killed container's marker. Both were repaired and the overlap is a real-build cell now.
-- **Mutations**: 28 red, in the three task files and the signal guard.
+- **Codex** on PR 579: one P2, `--max-store` beside another rule did not count a kept baseline; repaired, with its guard.
+- **Mutations**: 29 red, in the three task files and the signal guard.
 - **Not read**: a store on a network disk written from several hosts, which the row leaves out.
 
 ## Agents

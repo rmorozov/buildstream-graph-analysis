@@ -56,15 +56,21 @@ CodSpeed Graviton, 16 cores, `examples/11-serial-giant`, n=3 per arm):
 Memory differences between arms sat under 50 MB, inside the uncaptured
 build's own spread. One shape on one host: your pilot's first number.
 
-**`report`** unpacks the newest kept bundle of the same class as the
-baseline and runs `bga compare --band-from-class --bundles` against
-the kept tree with both regression gates and `--format ci-comment`
-(`UX-1286`; the band skips members from another host, `UX-1285`). It
+**`report`** runs `bga compare @class CANDIDATE --band-from-class --bundles`
+against the kept tree with both regression gates and `--format ci-comment`
+(`UX-1286`). `@class` is the newest kept build that finished, of the same
+class, kind and host, and the band takes its members by the same rule
+([which builds count](ci-comment.md#which-earlier-builds-count)), so a
+review that failed is kept and judges nothing (`UX-4020`). It
 prints the comment, appends one line to `PILOT_KEEP_DIR/verdicts.tsv`,
 and exits 0 whatever the verdict. Below 4 kept runs of the class before
-this build the band refuses (exit 8): the band needs 3 runs besides the
-two it compares, and the baseline is one of the kept. The kit then
-comments against the fixed 1% rule, which the comment names.
+this build that count, the band refuses (exit 8): the band needs 3 runs
+besides the two it compares, and the baseline is one of the kept. The kit
+then comments against the fixed 1% rule, which the comment names. With no
+kept build that counts, the comment says **NOT JUDGED** and why.
+
+The script and the pinned commit go together: when you copy a newer
+script, move `PILOT_BGA_COMMIT` too. An older `bga` does not know `@class`, and the comment then says NOT JUDGED.
 
 ## Every switch
 
@@ -135,8 +141,8 @@ one unless `PILOT_ENFORCE=on`:
 | 0 | compared; no gate failed | comments |
 | 4 | slower than the band (or the 1% rule) and than the machine explains (`UX-3424`), or an element FAILED in either run — stderr names which | comments; fails the job only when enforcing |
 | 5 | less efficient | comments; fails the job only when enforcing |
-| 6 | refused: another host or class, or not comparable | comments; the refusal is on stderr |
-| 8 | fewer than 4 kept runs of the class before this build | comments against the 1% rule |
+| 6 | refused: this build did not finish, or the pair is not comparable | comments, with the reason; the job passes |
+| 8 | fewer than 4 kept runs of the class before this build | comments against the 1% rule; with none that counts, that nothing was judged |
 
 ## What two weeks measure
 
@@ -145,7 +151,8 @@ one unless `PILOT_ENFORCE=on`:
   wall seconds, exit code. The `plain` `review` lines, which the sample
   rate supplies, are the control for the `captured` ones.
 - **The band's width and its false alarms**: `verdicts.tsv` holds one
-  line per report — stamp, type, variant, `band` or `rule`, exit code.
+  line per report — stamp, type, variant, `band`, `rule` or `none`
+  (nothing was judged), exit code.
   An exit 4 on a change your team judges inert is a false alarm.
 - **Whether 10 runs is the window**: `PILOT_BAND_WINDOW` against the
   same tree, re-run on kept bundles.

@@ -135,6 +135,12 @@ main process, 1,844 before, and one of 237,059 is ready 14 to 21 s sooner (`UX-3
 A capture keeps the release its pipeline names: `BGA_RELEASE`, or `--release` on `bga extract` and `bga run-context` (`UX-4007`; `release` in `run-context/v9` and `run_instance.release` in `analyze/v7`,
 additions). `bga analyze` prints it. It is not part of the build class and changes no comparison; a build that declares none is recorded as before.
 
+**What a build is judged by changes.** `bga compare --band-from-class`, the page and the store's trend take an earlier build only if it finished, built something, and is of the same
+build class, kind (full or incremental) and host, and they say how many they passed over and why (`UX-4000`, `UX-4004`). A slowdown that failed builds hid from
+`--fail-on-regression` now exits `4`, and one cold build no longer stops the gate. `bga compare @class` takes the baseline by the same rule, and the pilot kit uses it: a review after a
+failed build was not judged and passed, and is judged now (`UX-4020`). What the kit still cannot judge it always says in the comment, and the job passes. The kit's script and `PILOT_BGA_COMMIT` move
+together. `baseline_band_passed_over` in `compare/v2` is an addition.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

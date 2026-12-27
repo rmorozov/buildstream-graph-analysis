@@ -1365,7 +1365,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print()
         baseline, skipped = _baseline_for(snapshot, previous)
         if skipped:
-            print(_walkback_notice(baseline, skipped))
+            print(_walkback_notice(baseline, skipped, snapshot))
         if baseline is not None:
             with progress.timed("compare", say="Comparing against the baseline..."):
                 _compare(baseline, snapshot)
@@ -1708,8 +1708,18 @@ def _built_nothing(snapshot: str) -> bool:
     return run_store.built_nothing(os.path.join(snapshot, RUN_SUBDIR))
 
 
-def _skipped_because(skipped: list[str]) -> str:
-    """Each kind of skipped snapshot, named with what is wrong with it as a baseline."""
+def _skipped_because(skipped: list[str], snapshot: Optional[str] = None) -> str:
+    """Each kind of skipped snapshot, named with what is wrong with it as a baseline (for `snapshot`)."""
+    from bga import counted
+
+    other: dict[str, list[str]] = {}
+    if snapshot:
+        like = counted.Like.of(os.path.join(snapshot, RUN_SUBDIR))
+        for path in skipped:
+            why = like.why_not(os.path.join(path, RUN_SUBDIR))
+            if why in (counted.OTHER_CLASS, counted.OTHER_HOST, counted.OTHER_KIND):
+                other.setdefault(why, []).append(path)
+        skipped = [path for path in skipped if not any(path in paths for paths in other.values())]
     unfinished = [p for p in skipped if not _built_nothing(p)]
     cached = [p for p in skipped if _built_nothing(p)]
 
@@ -1722,6 +1732,7 @@ def _skipped_because(skipped: list[str]) -> str:
         said.append(f"{named(unfinished)} {records} that did not finish")
     if cached:
         said.append(f"{named(cached)} built nothing, everything was cached")
+    said += [f"{named(paths)}: {counted.SAID[why]}" for why, paths in other.items()]
     return "; ".join(said)
 
 
@@ -1747,11 +1758,20 @@ def _healthy_baseline(previous, to_compare: bool = True):
 
 
 def _baseline_for(snapshot: str, previous):
-    """The run to compare `snapshot` with: a run that built nothing goes against its neighbour, whatever that built."""
+    """The run to compare `snapshot` with, and those passed over: the newest that `counted.Like` counts for it.
+
+    Where none counts, the newest that finished: `bga compare` then says why that pair is refused, or marks it.
+    """
+    from bga import counted
+
+    like = counted.Like.of(os.path.join(snapshot, RUN_SUBDIR))
+    for index in range(len(previous) - 1, -1, -1):
+        if like.why_not(os.path.join(previous[index], RUN_SUBDIR)) is None:
+            return previous[index], list(previous[index + 1 :])
     return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
 
 
-def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
+def _walkback_notice(baseline: Optional[str], skipped: list[str], snapshot: Optional[str] = None) -> str:
     """What the walk-back says it did, and why.
 
     `UX-164` item 2: the sentence was built for a plural list and read
@@ -1762,12 +1782,12 @@ def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
     """
     if baseline is None:
         return (
-            f"No comparison: no previous snapshot is a baseline. {_skipped_because(skipped)}. A duration delta against "
+            f"No comparison: no previous snapshot is a baseline. {_skipped_because(skipped, snapshot)}. A duration delta against "
             f"one is not a measurement. `bga compare` on an explicit pair still works."
         )
     return (
         f"Comparing against {os.path.basename(baseline.rstrip('/'))} "
-        f"rather than the previous snapshot: {_skipped_because(skipped)}."
+        f"rather than the previous snapshot: {_skipped_because(skipped, snapshot)}."
     )
 
 

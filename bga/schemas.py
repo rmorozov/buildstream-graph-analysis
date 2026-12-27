@@ -2061,6 +2061,7 @@ _COMPARE_ALWAYS_WRITTEN = (
     "baseline_band_sources",
     "baseline_band_origin",
     "baseline_band_skipped_for_host",
+    "baseline_band_passed_over",
     "total_duration_delta_share",
     "findings_diff",
     "edge_diff",
@@ -2106,6 +2107,8 @@ _COMPARE_OPTIONAL = {
     # `UX-1298`: `{"kind": "store"|"bundles", "path"}` and `{"count", "fields"}`; `null` without `--band-from-class`.
     "baseline_band_origin": "object",
     "baseline_band_skipped_for_host": "object",
+    # `UX-4000`: `{"count", "by_reason"}`, the earlier runs of the class that did not count; `null` as above.
+    "baseline_band_passed_over": "object",
     # `UX-1257`: the wall delta over the baseline's wall-clock; `null` with no baseline total.
     "total_duration_delta_share": "number",
     # `UX-1277`: findings new, persisting and resolved since the baseline, by id; `null` on a refusal.

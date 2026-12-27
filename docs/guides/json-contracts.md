@@ -120,7 +120,8 @@ the real payload instead of by validation:
 ```bash
 bga compare --schema | jq '."bga:always_written"'
 # ["verdict_provenance", "build_class_comparison", "baseline_band_sources", "baseline_band_origin",
-#  "baseline_band_skipped_for_host", "total_duration_delta_share", "findings_diff"]
+#  "baseline_band_skipped_for_host", "baseline_band_passed_over", "total_duration_delta_share", "findings_diff",
+#  "edge_diff", "shift_discount", "low_confidence_reasons", "next_steps"]
 ```
 
 `compare/v2`'s `verdict_provenance` is the worked example. `UX-610`
@@ -186,7 +187,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **865 keys** today, and
+its own nine buckets are not. The surface is **866 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a

@@ -404,45 +404,46 @@ def _json_dict(path: str) -> dict:
 
 def runs_of_class(
     project: str,
-    declared: Optional[dict],
-    window: int,
+    candidate: str,
+    window: Optional[int] = None,
     exclude: tuple = (),
-    host: Optional[dict] = None,
-) -> tuple[list[str], list[str]]:
-    """The `window` most recent runs in this store declaring `declared`.
+    any_host: bool = False,
+) -> tuple[list[str], dict[str, list[str]]]:
+    """The `window` newest runs of this store that `candidate` may be judged by, and those passed over, by reason.
 
-    `UX-899`: the population a noise band is drawn from is the
-    candidate's own class, so the selection is exact - `buildclass`'s
-    comparison, not a substring or a prefix of the stamp. Newest first,
-    because a window of the last N is what a gate wants and the oldest
-    runs are the ones describing a different tree.
-
-    An undeclared candidate selects undeclared runs: a store whose
-    pipeline never declared a class is still one population, and
-    refusing it would make the gate unavailable to every store that
-    predates `UX-898`.
-
-    `UX-1285`: given the candidate's `host`, a member measured on another
-    machine is skipped and returned second; a run with no manifest
-    on either side is kept, as `hostinfo.classify` keeps it.
+    `UX-899`, `UX-4000`: newest first, by `counted.Like`'s rule; the walk goes past a build that does not count
+    until the window is full. A run of another class is not one of the population, so it is not named.
+    Only builds begun before `candidate`: a later one cannot change an answer already given.
     """
-    from . import buildclass, hostinfo
+    from . import counted
 
+    like = counted.Like.of(candidate, any_host=any_host)
     skip = {os.path.realpath(path) for path in exclude if path}
-    selected, skipped = [], []
-    for snapshot in reversed(list_runs(project)):
+    snapshots = list_runs(project)
+    own = os.path.dirname(os.path.abspath(candidate))
+    before = os.path.basename(own) if own in snapshots else stamp_of(candidate)
+    selected: list[str] = []
+    passed: dict[str, list[str]] = {}
+    for snapshot in reversed(snapshots):
         run_dir = os.path.join(snapshot, RUN_SUBDIR)
-        if os.path.realpath(run_dir) in skip:
+        if os.path.realpath(run_dir) in skip or (before and os.path.basename(snapshot) >= before):
             continue
-        if not buildclass.same_class(declared, declared_class(run_dir)):
+        reason = like.why_not(run_dir)
+        if reason == counted.OTHER_CLASS:
             continue
-        if host and hostinfo.differing_fields(declared_host(run_dir), host):
-            skipped.append(run_dir)
+        if reason:
+            passed.setdefault(reason, []).append(run_dir)
             continue
         selected.append(run_dir)
-        if len(selected) >= window:
+        if window and len(selected) >= window:
             break
-    return selected, skipped
+    return selected, passed
+
+
+def stamp_of(run_dir: str) -> Optional[str]:
+    """The stamp of the snapshot that `run_dir` is the `run/` of, or `None` where it has none."""
+    name = os.path.basename(os.path.dirname(os.path.abspath(run_dir)))
+    return name if _BARE_STAMP.match(name) else None
 
 
 def read_resource_profile(snapshot: str) -> dict:

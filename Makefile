@@ -16,7 +16,7 @@ help:
 	@echo "  make test-e2e    - Run end-to-end tests directly"
 	@echo "  make lint        - Run code linting (ruff)"
 	@echo "  make lint-docs   - Markdown correctness (UX-98); part of make lint"
-	@echo "  make sizes       - The size ledger's ratchet (UX-712); not part of make lint"
+	@echo "  make sizes       - The size ratchet against the merge-base (UX-712); not part of make lint"
 	@echo "  make dev-run     - Analyze a sample fixture and print a real report (fast smoke check)"
 	@echo "  make clean       - Remove build artifacts and cache"
 	@echo "  make check-clean - Fail if any ignored/build-artifact path is tracked by git"
@@ -164,7 +164,7 @@ lint-docs:
 	git ls-files -z -- README.md CLAUDE.md REVIEW.md CHANGELOG.md 'docs/*.md' '.claude/*.md' \
 	  | xargs -0 -r python3 -m pymarkdown --config .pymarkdown.json scan
 
-# UX-712: the size ledger - a file's longest function, its own line
+# UX-712: the size check - a file's longest function, its own line
 # count, and pylint's duplicate-code block count, none of which have a
 # finding identity. Not in `make lint`: pylint's duplicate-code sweep
 # alone measured ~22s here, on every push nobody asked for; the pace of

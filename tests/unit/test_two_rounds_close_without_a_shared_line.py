@@ -2,7 +2,7 @@
 
 (a) two scratch branches each run the closer's machine-written steps for their own
 round - close two adjacent open rows through the real `--move`, file one row, write the
-round document and a runs fragment - and merge in either order with no conflict and a
+round document and a runs fragment, grow a tool file of its own (`UX-2470`) - and merge in either order with no conflict and a
 clean `--check`; (b) the registers that
 used to take every round's row are untracked or frozen at round 236.
 
@@ -35,6 +35,7 @@ OPEN_IDS = tuple(range(9801, 9807))
 #: Files the scratch repo carries from the real tree; the stand-ins below are what the recipe must leave alone. No
 #: `.gitattributes`: GitHub's merge does not run its union driver (`UX-2471`).
 COPIED = ("tools/dev_track_cost.py",)
+SIZES_TOOL = REPO / "tools/dev_sizes.py"
 FROZEN_STAND_INS = {
     f"{AUDITS}/agent-runs.md": "# Agent runs\n\nFrozen at round 236.\n",
     f"{AUDITS}/directions-history.md": "# History\n\n| round | found |\n|---|---|\n| [236](round-236.md) | x |\n",
@@ -109,8 +110,16 @@ def _round_document(repo, round_):
     _write(repo, f"{AUDITS}/round-{round_}.md", f"# Round {round_} - a lane\n\nBody.\n")
 
 
+def _grow_a_tool_file(repo, round_):
+    """A longer tool file, and the line that says so in the lane's own row (`UX-2470`)."""
+    _write(repo, f"tools/lane_{round_}.py", "x = 1\ny = 2\n")
+    row = repo / f"{SCENARIOS}/UX-{9000 + round_}-a-row-filed-in-round-{round_}.md"
+    named = f"**Raises:** `tools/lane_{round_}.py`\n\n**Guard:**"
+    row.write_text(row.read_text(encoding="utf-8").replace("**Guard:**", named), encoding="utf-8")
+
+
 #: The closer's machine-written steps; each takes `(repo, round_)` and touches only that round's own files.
-RECIPE = [_close_two_adjacent_rows, _file_one_row, _runs_fragment, _round_document]
+RECIPE = [_close_two_adjacent_rows, _file_one_row, _runs_fragment, _round_document, _grow_a_tool_file]
 
 
 def _scratch(tmp_path):
@@ -121,6 +130,8 @@ def _scratch(tmp_path):
         _write(repo, rel, (REPO / rel).read_text(encoding="utf-8"))
     for rel, text in FROZEN_STAND_INS.items():
         _write(repo, rel, text)
+    for round_ in (237, 238):
+        _write(repo, f"tools/lane_{round_}.py", "x = 1\n")
     for n in OPEN_IDS:
         _write(repo, f"{SCENARIOS}/UX-{n}-a-row.md", _TASK.format(n=n))
     _write(repo, f"{SCENARIOS}/README.md", "# Index\n\n" + "\n".join(_open_row(n) for n in OPEN_IDS) + "\n")
@@ -151,6 +162,12 @@ def _check(repo):
     return done.returncode, done.stdout + done.stderr
 
 
+def _sizes(repo):
+    argv = [sys.executable, str(SIZES_TOOL), "--check", "--root", str(repo), "--base", "main", "--paths", "tools"]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)
+    return done.returncode, done.stdout + done.stderr
+
+
 def _merge_both_ways(repo, first, second):
     """`[(order, returncode, conflicted paths, --check result)]` merging each lane into the other."""
     found = []
@@ -177,6 +194,18 @@ def test_the_check_reads_the_scratch_trees_own_audits(tmp_path):
 
 
 class TestTwoClosesMergeCleanly:
+    def test_two_lanes_that_each_grow_a_tool_file_pass_the_size_check_merged(self, tmp_path):
+        """`UX-2470`: each growth is measured and is said in its own lane's row, so no ledger is shared."""
+        repo = _scratch(tmp_path)
+        _lane(repo, 237)
+        _lane(repo, 238)
+        for ours, theirs in ((237, 238), (238, 237)):
+            _git(repo, "checkout", "-q", "-B", "try", f"lane-{ours}")
+            _git(repo, "merge", "--no-edit", f"lane-{theirs}")
+            code, said = _sizes(repo)
+            assert code == 0, said
+            assert [f"raised: tools/lane_{n}.py file_lines 1 -> 2" in said for n in (237, 238)] == [True, True], said
+
     def test_two_lanes_merge_in_either_order(self, tmp_path):
         repo = _scratch(tmp_path)
         _lane(repo, 237)
@@ -251,6 +280,7 @@ class TestTwoClosesMergeCleanly:
                 f"{AUDITS}/runs/round-237.md",
                 *(f"{SCENARIOS}/closed/UX-{n}.md" for n in closed),
                 f"{SCENARIOS}/UX-{filed}-a-row-filed-in-round-237.md",
+                "tools/lane_237.py",
                 *(f"{SCENARIOS}/UX-{n}-a-row.md" for n in closed),
             ]
         ), changed

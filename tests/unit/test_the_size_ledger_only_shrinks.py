@@ -1,17 +1,20 @@
-"""UX-712: the size ledger's three counts, and that it only shrinks.
+"""UX-712, UX-2470: the three size counts, and that a lane only shrinks them or says that it does not.
 
-A temporary package and a temporary reference file, so these mutate
-sizes without touching the real `tests/quality_reference.json`.
+A scratch repository with a package of its own: the base is a commit, and no ledger is a file.
 """
 
-import json
 import os
 import pathlib
 import subprocess
 import sys
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "dev_sizes.py"
+sys.path.insert(0, str(REPO))
+
+from tools import dev_sizes
 
 SMALL = "def f():\n    return 1\n"
 
@@ -24,176 +27,150 @@ BODY = (
 )
 
 
-def _run(root, reference, *flags):
-    cmd = [sys.executable, str(TOOL), "--root", str(root), "--paths", "pkg", "--reference", str(reference), *flags]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+GROWN = "def f():\n" + BODY
+TASK = "docs/backlog/scenarios/UX-9001-a-row.md"
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+def _git(root, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    cfg = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", *cfg, *args], cwd=root, check=True, capture_output=True, env=env)
 
 
-def _load(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+def _commit(root, files):
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "x")
 
 
-def _fake_pylint(tmp_path, script):
-    """A `pylint` on `PATH` ahead of the real one, standing in for a
-    broken install."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    fake = bin_dir / "pylint"
+@pytest.fixture
+def tree(tmp_path):
+    root = tmp_path / "tree"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    _commit(root, {"pkg/m.py": SMALL, "pkg/n.py": SMALL, TASK: "# UX-9001: a row\n"})
+    return root
+
+
+def _check(root, base="HEAD^1"):
+    cmd = [sys.executable, str(TOOL), "--check", "--root", str(root), "--paths", "pkg"]
+    done = subprocess.run([*cmd, *(["--base", base] if base else [])], capture_output=True, text=True, check=False)
+    return done.returncode, done.stdout + done.stderr
+
+
+def _fake_pylint(tmp_path, monkeypatch, script):
+    """A `pylint` on `PATH` ahead of the real one, standing in for a broken install."""
+    fake = tmp_path / "bin" / "pylint"
+    fake.parent.mkdir()
     fake.write_text(script, encoding="utf-8")
     fake.chmod(0o755)
-    return bin_dir
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
 
 
 class TestTheThreeCells:
-    def test_longest_function_and_file_lines_are_measured(self, tmp_path):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, "def f():\n" + BODY)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        row = _load(reference)["files"]["pkg/m.py"]
-        assert row["longest_function"] == 9
-        assert row["file_lines"] == 9
-        assert row["duplicate_blocks"] == 0
+    def test_the_longest_function_and_the_files_lines_are_measured(self, tree):
+        _commit(tree, {"pkg/m.py": GROWN + "\n\n" + SMALL})
+        assert dev_sizes.measure(tree, ["pkg"])["pkg/m.py"] == {
+            "longest_function": 9,
+            "file_lines": 13,
+            "duplicate_blocks": 0,
+        }
 
-    def test_a_duplicate_block_is_attributed_to_both_real_files(self, tmp_path):
-        """pylint attributes every `duplicate-code` finding in a run to
-        whichever module it analysed last - not the files the
-        duplication is in - so this checks the count lands on both
-        participants instead of on one arbitrary third file."""
-        module = tmp_path / "pkg" / "m.py"
-        other = tmp_path / "pkg" / "o.py"
-        third = tmp_path / "pkg" / "z.py"
-        reference = tmp_path / "reference.json"
-        _write(module, "def f():\n" + BODY)
-        _write(other, "def g():\n" + BODY)
-        _write(third, SMALL)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        rows = _load(reference)["files"]
-        assert rows["pkg/m.py"]["duplicate_blocks"] == 1
-        assert rows["pkg/o.py"]["duplicate_blocks"] == 1
-        assert rows["pkg/z.py"]["duplicate_blocks"] == 0
+    def test_a_duplicate_block_is_counted_in_both_files_that_have_it(self, tree):
+        """pylint names whichever module it analysed last, so the count is read from its message."""
+        _commit(tree, {"pkg/m.py": GROWN, "pkg/n.py": GROWN.replace("f()", "g()"), "pkg/z.py": SMALL})
+        rows = dev_sizes.measure(tree, ["pkg"])
+        assert {name: row["duplicate_blocks"] for name, row in rows.items()} == {
+            "pkg/m.py": 1,
+            "pkg/n.py": 1,
+            "pkg/z.py": 0,
+        }
 
 
 class TestTheRatchet:
-    def test_a_grown_cell_reds_check(self, tmp_path):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, SMALL)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        _write(module, "def f():\n" + BODY)
-        check = _run(tmp_path, reference, "--check")
-        assert check.returncode == 1
-        assert "grew: pkg/m.py longest_function 2 -> 9" in check.stdout
+    def test_a_file_that_grew_is_red_and_the_line_to_write_is_printed(self, tree):
+        _commit(tree, {"pkg/m.py": GROWN})
+        code, said = _check(tree)
+        assert code == 1
+        assert "grew: pkg/m.py longest_function 2 -> 9" in said and "**Raises:** `pkg/m.py`" in said
+        assert "pkg/n.py" not in said
 
-    def test_ten_lines_added_to_a_function_reds_check(self, tmp_path):
-        """The Acceptance Test's own mutation shape: a function grows
-        by ten lines and its row grows, red."""
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        before = "def f():\n" + BODY
-        _write(module, before)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        extra = "".join(f"    _ = {n}\n" for n in range(10))
-        after = "def f():\n" + BODY + extra
-        _write(module, after)
-        check = _run(tmp_path, reference, "--check")
-        assert check.returncode == 1
-        assert "grew: pkg/m.py longest_function" in check.stdout
+    def test_a_file_that_shrank_is_clean_and_its_next_growth_is_red(self, tree):
+        _commit(tree, {"pkg/m.py": GROWN})
+        _commit(tree, {"pkg/m.py": SMALL})
+        assert _check(tree)[0] == 0
+        _commit(tree, {"pkg/m.py": GROWN})
+        assert _check(tree)[0] == 1
 
-    def test_a_shrunk_cell_leaves_check_clean_once_adopted(self, tmp_path):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, "def f():\n" + BODY)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        _write(module, SMALL)
-        assert _run(tmp_path, reference, "--check").returncode == 0
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        row = _load(reference)["files"]["pkg/m.py"]
-        assert row["longest_function"] == 2
-        assert _run(tmp_path, reference, "--check").returncode == 0
+    def test_a_file_that_the_base_does_not_have_is_not_judged(self, tree):
+        _commit(tree, {"pkg/o.py": "def g():\n" + BODY})
+        assert _check(tree)[0] == 0
+
+    def test_a_growth_not_committed_yet_is_seen(self, tree):
+        (tree / "pkg/m.py").write_text(GROWN, encoding="utf-8")
+        assert _check(tree, "HEAD")[0] == 1
 
 
-class TestAdoptRefusesToMoveACellUp:
-    def test_adopt_without_force_banks_a_shrink_and_names_the_grow(self, tmp_path):
-        """`UX-787`: one file shrunk, another grown - the shrink is
-        written in the same run that refuses the grow, not held back
-        by it."""
-        shrinking = tmp_path / "pkg" / "m.py"
-        growing = tmp_path / "pkg" / "n.py"
-        reference = tmp_path / "reference.json"
-        _write(shrinking, "def f():\n" + BODY)
-        _write(growing, SMALL)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        _write(shrinking, SMALL)
-        _write(growing, "def g():\n" + BODY)
-        adopt = _run(tmp_path, reference, "--adopt")
-        assert adopt.returncode == 1
-        assert "refused: pkg/n.py longest_function 2 -> 9" in adopt.stdout
-        rows = _load(reference)["files"]
-        assert rows["pkg/m.py"]["longest_function"] == 2
-        assert rows["pkg/n.py"]["longest_function"] == 2
+class TestARaiseIsSaidInTheLanesOwnTaskFile:
+    def test_a_file_that_a_new_line_names_may_grow_and_no_other(self, tree):
+        _commit(tree, {"pkg/m.py": GROWN, TASK: "# UX-9001: a row\n\n**Raises:** `pkg/m.py`\n"})
+        code, said = _check(tree)
+        assert code == 0 and "raised: pkg/m.py longest_function 2 -> 9" in said, said
+        _commit(tree, {"pkg/n.py": "x = 1\n" + GROWN.replace("f()", "g()")})
+        code, said = _check(tree, "HEAD~2")
+        assert code == 1 and "grew: pkg/n.py" in said and "grew: pkg/m.py" not in said, said
 
-    def test_adopt_with_force_moves_the_cell_up(self, tmp_path):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, SMALL)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        _write(module, "def f():\n" + BODY)
-        assert _run(tmp_path, reference, "--adopt", "--force").returncode == 0
-        row = _load(reference)["files"]["pkg/m.py"]
-        assert row["longest_function"] == 9
-        assert _run(tmp_path, reference, "--check").returncode == 0
+    def test_a_line_that_the_base_has_raises_nothing_more(self, tree):
+        _commit(tree, {TASK: "# UX-9001: a row\n\n**Raises:** `pkg/m.py`\n"})
+        _commit(tree, {"pkg/m.py": GROWN})
+        assert _check(tree)[0] == 1
 
 
-class TestANewFileIsRecordedNotJudged:
-    def test_a_file_missing_from_the_reference_does_not_red_check(self, tmp_path):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, SMALL)
-        assert _run(tmp_path, reference, "--adopt").returncode == 0
-        other = tmp_path / "pkg" / "o.py"
-        _write(other, "def g():\n" + BODY)
-        assert _run(tmp_path, reference, "--check").returncode == 0
+class TestTheBase:
+    def test_a_lane_is_held_against_where_it_left_main_and_main_against_its_last_merge(self, tree):
+        _git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+        _git(tree, "checkout", "-q", "-b", "lane")
+        _commit(tree, {"pkg/m.py": GROWN})
+        _commit(tree, {"docs/x.md": "x\n"})
+        assert _check(tree, None)[0] == 1
+        _git(tree, "checkout", "-q", "main")
+        _git(tree, "merge", "-q", "--no-ff", "lane")
+        _git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+        assert _check(tree, None)[0] == 1
+
+    def test_a_lane_with_no_python_measures_nothing(self, tree, tmp_path, monkeypatch):
+        _fake_pylint(tmp_path, monkeypatch, "#!/bin/sh\nexit 32\n")
+        _commit(tree, {"docs/x.md": "x\n"})
+        assert _check(tree)[0] == 0
+
+    def test_a_base_with_none_of_the_paths_is_an_empty_one(self, tree):
+        assert dev_sizes.measure_at(tree, "HEAD", ["nowhere"]) == {}
 
 
 class TestABrokenPylintIsAFailureNotZeroDuplicates:
     """`UX-788`: a swallowed pylint run must not read as a clean sweep."""
 
-    def test_a_nonzero_exit_with_no_json_raises(self, tmp_path, monkeypatch):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, SMALL)
-        bin_dir = _fake_pylint(tmp_path, "#!/bin/sh\nexit 32\n")
-        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-        result = _run(tmp_path, reference, "--adopt")
-        assert result.returncode == 2
-        assert "pylint exited 32" in result.stdout
-
-    def test_an_ok_exit_with_non_json_output_raises(self, tmp_path, monkeypatch):
-        module = tmp_path / "pkg" / "m.py"
-        reference = tmp_path / "reference.json"
-        _write(module, SMALL)
-        bin_dir = _fake_pylint(tmp_path, "#!/bin/sh\necho 'not json'\nexit 0\n")
-        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-        result = _run(tmp_path, reference, "--adopt")
-        assert result.returncode == 2
-        assert "pylint did not print JSON" in result.stdout
+    @pytest.mark.parametrize(
+        ("script", "said"),
+        [("exit 32", "pylint exited 32"), ("echo 'not json'\nexit 0", "pylint did not print JSON")],
+    )
+    def test_it_is_an_error(self, tree, tmp_path, monkeypatch, script, said):
+        _fake_pylint(tmp_path, monkeypatch, f"#!/bin/sh\n{script}\n")
+        _commit(tree, {"pkg/m.py": GROWN})
+        code, out = _check(tree)
+        assert code == 2 and said in out, out
 
 
 class TestPylintReadsTheFilesInOneOrder:
     """`UX-1126`: R0801's grouping follows file order, so a directory's walk order moved a cell on CI."""
 
-    def test_pylint_is_handed_the_sorted_files_not_the_directory(self, tmp_path, monkeypatch):
-        for name in ("pkg/z.py", "pkg/a.py", "pkg/sub/m.py"):
-            _write(tmp_path / name, SMALL)
+    def test_pylint_is_handed_the_sorted_files_not_the_directory(self, tree, tmp_path, monkeypatch):
         argv = tmp_path / "argv.txt"
-        bin_dir = _fake_pylint(tmp_path, f'#!/bin/sh\nprintf "%s\\n" "$@" > {argv}\necho "[]"\n')
-        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-        assert _run(tmp_path, tmp_path / "reference.json", "--adopt").returncode == 0
+        _fake_pylint(tmp_path, monkeypatch, f'#!/bin/sh\nprintf "%s\\n" "$@" > {argv}\necho "[]"\n')
+        _commit(tree, {"pkg/z.py": SMALL, "pkg/a.py": SMALL, "pkg/sub/m.py": SMALL})
+        dev_sizes.measure(tree, ["pkg"])
         files = [a for a in argv.read_text().splitlines() if not a.startswith("--")]
-        assert files == ["pkg/a.py", "pkg/sub/m.py", "pkg/z.py"]
+        assert files == ["pkg/a.py", "pkg/m.py", "pkg/n.py", "pkg/sub/m.py", "pkg/z.py"]

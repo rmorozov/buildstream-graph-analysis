@@ -15,8 +15,7 @@ already past the Required Fix's 40% ceiling, and the journey count is
 nowhere near one per published contract (`bga.contracts.ids()`). Both
 are printed rather than hidden; only the browser share is a hard gate,
 held to "never rises" against `tests/shape_ledger.json` - adopted by
-a real run (`--adopt`), the shape `dev_sizes.py --adopt` holds its own
-floor in, not typed into this file.
+a real run (`--adopt`), not typed into this file.
 """
 
 import argparse
@@ -29,8 +28,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
 CI_REFERENCE = TESTS / "ci_reference.json"
-#: `tests/quality_reference.json`'s own directory and shape - a small
-#: adopted-figure ledger, not a typed constant.
+#: A small adopted-figure ledger, not a typed constant.
 LEDGER = TESTS / "shape_ledger.json"
 #: Points of drift the ledger absorbs before the guard reds - the same
 #: role `UX-476`'s shift gives a duration reading.

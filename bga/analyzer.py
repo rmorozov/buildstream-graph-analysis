@@ -168,9 +168,8 @@ def _run_instance(run_context, loaded_from) -> dict:
     # reader that loaded one and not the other holds half a class.
     # Omitted when nothing was declared, which keeps every document a
     # capture without it produces byte-identical to today's.
-    declared = getattr(run_context, 'build_class', None) if run_context else None
-    if declared:
-        instance['build_class'] = declared
+    declared = {name: getattr(run_context, name, None) for name in ('build_class', 'release')}
+    instance.update({name: value for name, value in declared.items() if value})
     # UX-326: what was asked to be built. Published because the advice
     # block has to *spell* the command that would capture this run
     # again, and `bga snapshot <project>` - which is what it printed

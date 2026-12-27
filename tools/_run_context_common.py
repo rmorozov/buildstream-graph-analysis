@@ -334,12 +334,17 @@ _VARIANT_HELP = (
     "at once. Defaults to $BGA_BUILD_VARIANT, which takes the "
     "same pairs comma-separated."
 )
+_RELEASE_HELP = (
+    "The release this build belongs to, such as 27.1.0. Free text, kept with the run; "
+    "it does not divide builds into populations. Defaults to $BGA_RELEASE."
+)
 
 
 def add_build_class_arguments(parser) -> None:
-    """`--build-type` and `--variant` on a run-context producer."""
+    """`--build-type`, `--variant` and `--release` on a run-context producer."""
     parser.add_argument("--build-type", default=None, help=_BUILD_TYPE_HELP)
     parser.add_argument("--variant", action="append", default=None, metavar="NAME=VALUE", help=_VARIANT_HELP)
+    parser.add_argument("--release", default=None, metavar="NAME", help=_RELEASE_HELP)
 
 
 def build_class_from_args(args) -> Optional[tuple]:
@@ -383,6 +388,16 @@ def add_build_class(run_context: dict, build_type: Optional[str] = None, variant
         declared = buildclass.declare(kind, dimensions)
         if declared:
             run_context["build_class"] = declared
+
+
+def add_release(run_context: dict, release: Optional[str] = None) -> None:
+    """`UX-4007`: the release the pipeline says this build belongs to; no key where it says none.
+
+    Beside `build_class`, not in it: two releases of one class are what a trend compares.
+    """
+    declared = (release or os.environ.get("BGA_RELEASE") or "").strip()
+    if declared:
+        run_context["release"] = declared
 
 
 def add_producer(run_context: dict) -> None:

@@ -256,7 +256,8 @@ class TestTheSelectorStillSelects:
     # `UX-3774`'s guard names `bga.cli`: max 306 over 1332; with round 333, max 309 over 1338.
     # Round 333 adds three naming `bga.cli`: max 308 over 1335.
     # `UX-3744`'s guard names `bga.cli`: max 310 over 1344.
-    CEILING = {"median": 49, "p90": 87, "max": 310}
+    # `UX-4007`'s guard names `bga.cli`: max 311 over 1346.
+    CEILING = {"median": 49, "p90": 87, "max": 311}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

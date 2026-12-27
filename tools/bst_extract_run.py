@@ -50,6 +50,7 @@ from ._run_context_common import (
     add_memory_capacity_fields,
     add_producer,
     add_queue_seam,
+    add_release,
     add_reused_commands,
     add_start_clock_source,
     build_class_from_args,
@@ -708,6 +709,7 @@ def extract_run(
     artifact_weights: bool = False,
     build_type: Optional[str] = None,
     variant: Optional[dict] = None,
+    release: Optional[str] = None,
     cache_key_set: Optional[dict] = None,
     bst_global_options: Optional[Sequence[str]] = None,
     baseline_run_dir: Optional[str] = None,
@@ -922,6 +924,7 @@ def extract_run(
     # UX-898/UX-903: and what build it was. Parity with
     # `tools/bst_run_context.py`, which UX-18 exists to keep.
     add_build_class(run_context, build_type=build_type, variant=variant)
+    add_release(run_context, release)
     add_producer(run_context)
     if wall_start_us is not None and wall_end_us is not None:
         run_context["wall_clock"] = {"start_us": wall_start_us, "end_us": wall_end_us}
@@ -1397,6 +1400,7 @@ def main() -> int:
             artifact_weights=args.artifact_weights,
             build_type=build_type,
             variant=variant,
+            release=args.release,
             command_targets=args.target,
         )
     except (RuntimeError, FileNotFoundError) as e:

@@ -693,6 +693,8 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
     declared = _format_build_class(instance)
     if declared:
         lines.append(declared)
+    if instance.get('release'):
+        lines.append(f"Release: {instance['release']}")
     lines.extend(reused.said(instance))
     lines.append(f"Total Duration: {result.total_duration_us / 1e6:.1f}s")
     lines.extend(_format_queue_wait(instance))

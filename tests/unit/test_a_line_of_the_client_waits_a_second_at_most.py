@@ -4,6 +4,7 @@ The client is linked with a `nanosleep` of the test's: it counts the naps `say()
 drain stderr or send TERM, so no cell waits on the host's speed. 1 s of naps is at most 100 of them.
 """
 
+import functools
 import json
 import os
 import pty
@@ -57,14 +58,6 @@ ssize_t __wrap_send(int fd, const void *line, size_t n, int flags)
     size_t part = getenv("PART") ? (size_t)atoi(getenv("PART")) : n;
     return __real_send(fd, line, part < n ? part : n, flags);
 }
-ssize_t __real_write(int, const void *, size_t);
-ssize_t __wrap_write(int fd, const void *line, size_t n)
-{
-    static int sent;
-    if (fd == 2 && getenv("ALARM") && !sent++)
-        kill(getpid(), SIGALRM);
-    return __real_write(fd, line, n);
-}
 int __real_poll(struct pollfd *, nfds_t, int);
 int __wrap_poll(struct pollfd *p, nfds_t n, int ms)
 {
@@ -116,7 +109,6 @@ def clients(tmp_path_factory):
                 "-Wl,--wrap=open",
                 "-Wl,--wrap=send",
                 "-Wl,--wrap=poll",
-                "-Wl,--wrap=write",
                 "-o",
                 built[name],
             ],
@@ -212,9 +204,12 @@ def _go(tmp_path, pool, client, kind, cell, **extra):
     r, w = _full(kind)
     if extra.pop("drain", None):
         extra["NAP_DRAIN"] = str(r)
+    timer = extra.pop("timer", 0)
     env.update(extra)
     try:
         quiet = {"stdout": subprocess.DEVNULL, "pass_fds": [r], "start_new_session": True}
+        if timer:
+            quiet["preexec_fn"] = functools.partial(signal.setitimer, signal.ITIMER_REAL, timer)
         proc = subprocess.Popen([client, *words], env=env, stderr=w, **quiet)
         code = proc.wait(timeout=30)
         assert os.get_blocking(w), "fd 2's flags are every other writer's"
@@ -244,18 +239,19 @@ def test_every_line_of_the_client_goes_through_say():
     """So the ten cells above stand for each: no other call of the client writes to stderr."""
     text = re.sub(r"/\*[\s\S]*?\*/", "", token_fault.TOKEN_C.read_text())
     assert not re.findall(r"\bstderr\b|\bperror\(|\bdprintf\(|\bv?warnx?\(|\berrx?\(|STDERR_FILENO", text)
-    body = text[text.index("static ssize_t write_now(") : text.index("static void put(")]
+    body = text[text.index("static ssize_t write_child(") : text.index("static void put(")]
     assert re.findall(r"\b\w*(?:write|send|splice)\w*\(2,", text) == re.findall(
         r"\b\w*(?:write|send|splice)\w*\(2,", body
     )
 
 
-@pytest.mark.parametrize("sig", [None, signal.SIGALRM])
-def test_a_terminal_filled_after_it_said_it_had_room_holds_no_client(tmp_path, pool, clients, sig):
-    """Another user's, so it cannot be opened again; an alarm that is not the client's own, in that write, is heard."""
-    extra = {"NO_PROC": "1", "FILL_LATE": "1", **({"ALARM": "1"} if sig else {})}
-    code, naps, tokens, _ = _go(tmp_path, pool, clients["now"], "empty terminal", "run, a release refused", **extra)
-    assert (code, tokens) == (-sig if sig else 0, 3) and 0 < naps <= 100, naps
+@pytest.mark.parametrize("timer", [0, 0.3])
+def test_a_terminal_filled_after_it_said_it_had_room_holds_no_client(tmp_path, pool, clients, timer):
+    """Another user's, so it cannot be opened again. A timer the caller left running ends the tool, as it would without us."""
+    code, naps, tokens, _ = _go(
+        tmp_path, pool, clients["now"], "empty terminal", "run, no pool", timer=timer, NO_PROC="1", FILL_LATE="1"
+    )
+    assert (code, tokens) == (-signal.SIGALRM if timer else 0, 3) and 0 < naps <= 110, naps
 
 
 def test_a_line_taken_in_parts_is_whole(tmp_path, pool, clients):

@@ -89,13 +89,14 @@ tokens. The breaker's clock: 1.02 s at most in 60 runs.
 | no `vmsplice` for a pipe before 6.5 with no `/proc` | 2 of 30 |
 | the line's own SIGPIPE let through | 3 of 30 |
 | `usage()` past `say()`; a nap of 100 ms, counted as one; a part taken for the whole | 1; 16; 1 of 26 |
-| a plain write once another user's terminal said it has room; the caller's alarm in that write dropped | 2; 1 of 30 |
+| a plain write once another user's terminal said it has room; its child never killed; the caller's timer stopped | 2; 2; 1 of 30 |
 
 The ten cells stand for each `say()` site because nothing else in `token.c` writes to stderr, which a guard reads; `usage()` did, and goes through `say()` now. A line a
 socket or a terminal takes in parts is written on from where it stopped.
 
 **Codex on PR 575.** A terminal that cannot be opened again, as under `su`, was asked for room and then written to; another writer that filled it between held the client for
-ever. That write now ends each 10 ms by a timer (`write_cut`), and the caller's timer, handler, mask and own alarm are kept.
+ever. A timer of ours round that write lost the caller's own alarm (the breaker, three Mediums), so a child writes there and is killed when the second is spent
+(`write_child`): no signal of the caller's is touched, and the child's end sends none.
 
 **Deviation from the Required Fix.** A command that cannot be run now ends with 127 where its stderr's reader is gone; it was 141. The wrappers' and the gate's own
 lines are `UX-3960`.

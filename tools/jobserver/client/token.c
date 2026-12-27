@@ -47,7 +47,6 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
-#include <sys/time.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -133,38 +132,45 @@ static int64_t mono_ns(void)
     return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
 }
 
-static volatile sig_atomic_t g_alarmed; /* a SIGALRM of someone else's, heard while the one of `write_cut` was awaited */
+#define SAY_NS INT64_C(1000000000)
+static int64_t g_said; /* what this process has waited for room in stderr */
 
-static void cut(int sig, siginfo_t *from, void *context)
+static void say_nap(void)
 {
-    (void)sig, (void)context;
-    g_alarmed |= from->si_code != SI_KERNEL;
+    struct timespec nap = {0, 10000000}; /* never poll(): a pipe's POLLOUT is no promise of room for this line */
+    int64_t began = mono_ns();
+    nanosleep(&nap, NULL);
+    g_said += mono_ns() - began;
 }
 
-/* `write` that a timer ends after 10 ms, and each 10 ms on, so one that starts to wait late is ended too: EAGAIN then.
- * The caller's timer, handler and mask are back after it, and a SIGALRM that was not the timer's is sent on. */
-static ssize_t write_cut(int fd, const char *line, size_t n)
+/* `write` to a stderr that has no write which does not wait, from a child that is killed when SAY_NS is spent: a timer would be
+ * the caller's own. No signal reaches the child, and its end sends none; it goes with this process, so it holds no pool fd past it. */
+static ssize_t write_child(const char *line, size_t n)
 {
-    struct sigaction own = {.sa_sigaction = cut, .sa_flags = SA_SIGINFO}, was;
-    struct itimerval ten = {{0, 10000}, {0, 10000}}, none = {{0, 0}, {0, 0}}, timer;
-    sigset_t alarmed, mask;
-    sigemptyset(&alarmed);
-    sigaddset(&alarmed, SIGALRM);
-    g_alarmed = 0;
-    setitimer(ITIMER_REAL, &none, &timer);
-    sigaction(SIGALRM, &own, &was);
-    sigprocmask(SIG_UNBLOCK, &alarmed, &mask);
-    setitimer(ITIMER_REAL, &ten, NULL);
-    ssize_t w = quiet_write(fd, line, n);
-    int e = w < 0 && errno == EINTR ? EAGAIN : errno;
-    setitimer(ITIMER_REAL, &none, NULL);
+    sigset_t all, mask;
+    pid_t me = getpid();
+    sigfillset(&all);
+    sigprocmask(SIG_SETMASK, &all, &mask);
+    long child = syscall(SYS_clone, 0L, 0L, 0L, 0L, 0L);
+    if (child == 0) {
+        ssize_t w = 0;
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        for (; n && getppid() == me && (w = write(2, line, n)) > 0; n -= (size_t)w)
+            line += w;
+        syscall(SYS_exit_group, n ? 1L : 0L);
+    }
+    int e = errno, status = 0, naps = 0;
     sigprocmask(SIG_SETMASK, &mask, NULL);
-    sigaction(SIGALRM, &was, NULL);
-    setitimer(ITIMER_REAL, &timer, NULL);
-    if (g_alarmed)
-        kill(getpid(), SIGALRM);
     errno = e;
-    return w;
+    if (child < 0)
+        return -1;
+    while (waitpid((pid_t)child, &status, __WALL | WNOHANG) == 0) {
+        if (naps++ && g_said >= SAY_NS) /* a terminal with room gets its line whatever was waited before */
+            kill((pid_t)child, SIGKILL);
+        say_nap();
+    }
+    errno = EIO; /* killed or refused: what it had not written is dropped */
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? (ssize_t)n : -1;
 }
 
 /* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
@@ -185,7 +191,7 @@ static ssize_t write_now(const struct stat *to, const char *line, size_t n)
     if (fd < 0 && S_ISCHR(kind)) { /* another user's terminal, as under su: asked first; another writer may fill it between */
         int room = poll(&err, 1, 0) == 1 && (err.revents & POLLOUT);
         errno = EAGAIN;
-        return room ? write_cut(2, line, n) : -1;
+        return room ? write_child(line, n) : -1;
     }
     if (fd < 0) { /* no /proc and a kernel before 6.5: a page the pipe keeps, so it is never written again */
         char *page = S_ISFIFO(kind) ? mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
@@ -196,13 +202,10 @@ static ssize_t write_now(const struct stat *to, const char *line, size_t n)
     return w;
 }
 
-#define SAY_NS INT64_C(1000000000)
-
 /* A line for a human. UX-3668: over its life a process waits SAY_NS in all for a stderr with no room,
  * then drops what still finds none: what a line says of a token is in the ledger too, or is the leak audit's. */
 static void say(const char *fmt, ...)
 {
-    static int64_t spent;
     char line[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -218,17 +221,13 @@ static void say(const char *fmt, ...)
     sigaddset(&own, SIGXFSZ);
     sigprocmask(SIG_BLOCK, &own, &before);
     for (size_t at = 0; at < len;) {
-        int64_t began = mono_ns();
         ssize_t w = write_now(&to, line + at, len - at); /* a socket or a terminal may take a part */
         if (w > 0)
             at += (size_t)w;
-        if (w >= 0)
-            continue;
-        if (errno != EAGAIN || spent >= SAY_NS)
+        else if (w == 0 || errno != EAGAIN || g_said >= SAY_NS)
             break;
-        struct timespec nap = {0, 10000000}; /* never poll(): a pipe's POLLOUT is no promise of room for this line */
-        nanosleep(&nap, NULL);
-        spent += mono_ns() - began;
+        else
+            say_nap();
     }
     sigprocmask(SIG_SETMASK, &before, NULL);
 }

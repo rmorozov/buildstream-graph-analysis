@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 337, reading the store at the owner's daily load ([`UX-3743`](UX-3743-the-store-is-not-read-at-hundreds-of-builds-a-day.md)) | **Serves:** R4, R7 | **Topic:** store | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_trend_judges_a_run_by_its_own_kind.py`, `tests/unit/test_part_29_reads_the_store_it_has.py`
 
 ## Motivation
 
@@ -16,6 +16,14 @@ history of cmake-stage1 in a review run, s    2068, 996, 2034, 1061, 2174, 1084,
 ```
 
 The page draws those six as regressions, and an element's spread is the distance between two kinds of build.
+
+## Decision
+
+```text
+Trend:     `_mark_verdicts` keeps one population for each host and `buildclass.key`, and inside it judges by kind, so that one cold night is no regression
+History:   `element_history` filters by `buildclass.same_class`
+Page:      its band is UX-4000's walk, which has the class
+```
 
 ## Decomposition
 
@@ -34,3 +42,25 @@ Which finished runs count (`UX-4000`).
 ## Acceptance Test
 
 The store above: no run is called regressed, and the review's history holds only reviews. Mutations: drop the class in each reader.
+
+## Outcome (round 338, 2026-12-27)
+
+**The gap and the close**, `pooled.py` on 40 builds with nothing changed, each second one a night twice as long, cloned from one real BuildStream build; `main` at `0d14e8ad7` and this branch:
+
+```text
+main     night: 3 of 20 "regressed", 16 "within_observed_range"     history of lib.bst in a review, s: 35 17 32 16 31 16 30 14 29 15 28 14
+branch   night: none, 16 "no_significant_change", 1 "improved"      history of lib.bst in a review, s: 18 19 18 18 17 17 17 16 16 14 15 14
+```
+
+The one "improved" is the fourth night, 0.05 s below the shortest of the three before it (72.67 s; 72.71, 74.16, 74.37): a band of three runs is narrow, for one class as for all.
+
+**Mutations** (12 tests of the trend, 12 of Part 29):
+
+```text
+trend: the class dropped       5 failed     trend: a run that built nothing counts     1 failed
+trend: the host dropped        1 failed     history: the class dropped                 1 failed
+trend: the kind dropped        1 failed     the key ignores the variant                1 failed
+```
+
+**Deviation:** the filing said that a store which declares no class answers as today. It does, but for the kind: a cold build among incremental ones is no longer called a regression, and a
+build that found everything cached is no longer what the next one is judged by. That is `UX-4000`'s rule, and the batch asked for one.

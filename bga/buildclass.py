@@ -156,6 +156,11 @@ def same_class(one: Optional[dict], other: Optional[dict]) -> bool:
     return not differing_fields(one, other)
 
 
+def key(block: Optional[dict]) -> tuple:
+    """One value per population of `same_class`, to group a store's runs by."""
+    return ((block or {}).get("type"), tuple(sorted(_variant_of(block).items())))
+
+
 def _value_clause(field: str, baseline: Optional[dict], candidate: Optional[dict]) -> str:
     """One `label: a vs b` clause, naming both values it saw."""
     label = _FIELD_LABELS.get(field, field)

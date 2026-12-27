@@ -2083,22 +2083,35 @@ def _mark_verdicts(rows: list[dict]) -> None:
 
     `None` below `MIN_BASELINE_RUNS`, where there is no band to judge
     against, and for any run that is not a measurement at all.
+
+    `UX-4004`: the runs before it of its own build class and host, and of its kind (`counted`).
     """
+    from bga import buildclass, counted
     from bga.compare import classify_against_band, compute_band, widen_band
 
-    history: list[int] = []
+    populations: dict[tuple, list[tuple]] = {}
     for row in rows:
         duration = row.get("total_duration_us")
         if duration is None or row.get("incomplete_reason"):
             row["verdict_kind"] = None
             continue
+        kind, cached = _kind_and_cached(row.get("cache_hit_rate"))
+        population = populations.setdefault((row.get("host_class"), buildclass.key(row.get("build_class"))), [])
+        history = [us for us, was, empty in population if counted.kinds_match(kind, was) and (cached or not empty)]
         band = compute_band(history) if history else None
         if band is None:
             row["verdict_kind"] = None
         else:
             widened = widen_band(band, band["median_us"])
             row["verdict_kind"] = classify_against_band(duration, widened)
-        history.append(duration)
+        population.append((duration, kind, cached))
+
+
+def _kind_and_cached(hit_rate: Optional[float]) -> tuple[Optional[str], bool]:
+    """A row's `run_mode`, and whether it built nothing, from the share of its elements that were cached."""
+    if hit_rate is None:
+        return None, False
+    return ("incremental" if hit_rate else "full"), hit_rate == 1
 
 
 def _incomplete_reason(snapshot: str):

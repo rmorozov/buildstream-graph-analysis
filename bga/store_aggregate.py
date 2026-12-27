@@ -646,7 +646,7 @@ def element_history(run_dir: Optional[str], measured: Optional[dict[str, int]]) 
     a bounded per-element slice beside every snapshot and the page
     already draws it as a sparkline. This is those rows, as samples.
 
-    One host class - this run's - because `UX-186`'s refusal is not
+    One build class (`UX-4004`) and one host class - this run's - because `UX-186`'s refusal is not
     suspended by asking the question per element: a duration measured
     on another machine is a different population, not another sample.
 
@@ -682,6 +682,8 @@ def element_history(run_dir: Optional[str], measured: Optional[dict[str, int]]) 
         if row.get("stamp", "") >= stamp or row.get("incomplete_reason"):
             continue
         if (row.get("host_class") or UNKNOWN_HOST_CLASS) != label:
+            continue
+        if not buildclass.same_class(row.get("build_class"), here.get("build_class")):  # `UX-4004`
             continue
         runs += 1
         for entry in row.get("elements") or []:

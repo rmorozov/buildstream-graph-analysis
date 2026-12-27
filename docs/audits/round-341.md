@@ -5,7 +5,7 @@ Three of the four rows change behaviour, so the merge is Ruslan's.
 
 ```text
 closed        UX-3943, 3960, 3961, 4009
-filed         none; UX-4080 to UX-4099 unused
+filed         UX-4080; UX-4081 to UX-4099 unused
 lows ended    7687526, 43a6aa4, 24258f3, 6815f0e, by UX-3961
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -21,7 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## Checks
 
 - **Real captures**: run 52081362811, its slots counted again from its ledger: `components/ninja.bst` alone changes, 12 `drew` and 10 `offered, not drawn` stay. Run 51992599427, from before clients were counted, does not change.
-- **Two attacks**: no High. Three Mediums, all in the new line of the wrappers and the gate (a writer left behind at a process limit, a fork refused in a tool that had none, make's handler run in the gate's child): repaired, and
+- **Three attacks**, the third on the answer to Codex (below): no High. Three Mediums, all in the new line of the wrappers and the gate (a writer left behind at a process limit, a fork refused in a tool that had none, make's handler run in the gate's child): repaired, and
   the attack's scripts read clean. The second pass found Lows only.
 - **Two verifiers**: the element built alone still read `drew`; a killed tool read `drew` where the documents said `null`; the report's workers outlived a TERM. All repaired. One guard read only its fixture: rewritten.
 - **Mutations**: 24 in the four task files, each red.
@@ -37,11 +37,15 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - low · `tools/bst_native_build_tracer.py` · signal · interrupt · with a second thread a handler that raises can leave three signals blocked; a capture has none there · `SIGINT in _signals_blocked, 113 of 13570`
 - low · `bga/viewer/views.js` · unrun-mode · message · a capture that lost its records and saw no process reads "Plane 2 not captured" in the page's status line, on main too · `lost_records and process_count 0`
 
+## Codex
+
+PR 581 at `0a9a46097`: one finding, on UX-3943: a second at the ceiling does not cover what the pool's ticks may miss. True; repaired with the ticks' own distance and error, and written in the task file.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| breaker | opus-5-6 | high | UX-3960, UX-3961 | two passes: no High; three Mediums and two Lows repaired, eight Lows written down | 404k | 50 | 34.9 m | $4.07 |
+| breaker | opus-5-6 | high | UX-3943, UX-3960, UX-3961 | three passes: no High; four Mediums and two Lows repaired, eight Lows written down, one row filed | 472k | 60 | 39.5 m | $4.72 |
 | verifier | sonnet-5-6 | high | UX-3943, UX-3960, UX-3961, UX-4009 | held on the element built alone, a killed tool's verdict and workers that outlive a TERM; all repaired | 293k | 47 | 30.6 m | $1.70 |
 | verifier | haiku-5-5 | high | UX-3943, UX-4009 | blind: figures hold; one guard read only its fixture, rewritten | 80k | 27 | 4.4 m | $0.04 |
 | session | opus-5-6 | - | UX-3943, UX-3960, UX-3961, UX-4009 | four Mediums closed, four Lows ended | 631k | 143 | 68 m | $12.10 |

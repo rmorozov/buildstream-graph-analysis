@@ -20,7 +20,7 @@ track: judgement: when the slots that no one named are too few to be this elemen
 
 ```text
 Route:     a wide element with no client that held a slot drew only if the slots no one
-           named could have been its own: its CPU past one core must fit in `held - named` plus the ceiling for each gap and one second more. It
+           named could have been its own: its CPU past one core must fit in `held - named` plus the ceiling for each gap and what the ticks can miss. It
            does not fit: "outside the pool". It could: no verdict, a killed client's element too. A capture in which nothing counted
            itself, an older one or one with no gate, keeps "drew" where the slots do not rule it out
 Rejected:  the peak alone: that is the row. The unnamed sum alone: it is never exactly nought, so every element would be unknown
@@ -54,18 +54,18 @@ The capture above reads "outside the pool" for `components/ninja.bst` and keeps 
 
 ```text
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_tool_beside_the_pool_is_told_from_one_that_drew.py
-14 passed in 0.34s
+20 passed in 1.37s
 $ # mutation: the peak alone decides
-11 failed, 3 passed in 0.99s
+(at 14 tests) 11 failed, 3 passed in 0.99s
 ```
 
 **The gap, measured.** Run 52081362811 on main: `components/ninja.bst yes 12/4 drew`, no slots beside it.
 
 **The close, measured.** The same capture, its slots counted again from its own ledger so that `gap_us` is there: `components/ninja.bst` `outside the pool`, 12 `drew`, 10 `offered, not drawn`. It used 128.4 s of CPU
-in 99.4 s, 29.0 s more than one core gives; 7,855.97 slot-s were out, 7,853.60 are named, and the 2.37 left with one second at the ceiling make 6.4. The report as that run wrote it lacks `gap_us` and reads `null`.
+in 99.4 s, 29.0 s more than one core gives; 7,855.97 slot-s were out, 7,853.60 are named, which leaves 2.37. The report as that run wrote it lacks `gap_us` and reads `null`.
 Run 51992599427, from before clients were counted, reads as before: 12 `drew`.
 
-Why it is proof: strike the row of any of the 12 counted elements, as if its tool kept no count, and the slots then unnamed cover its CPU; a test does that for each.
+What supports it: strike the row of any of the 12 counted elements, as if its tool kept no count, and the slots then unnamed cover its CPU; a test does that for each.
 
 | mutation | reds |
 |---|---|
@@ -77,6 +77,19 @@ Why it is proof: strike the row of any of the 12 counted elements, as if its too
 
 **The verifiers' findings.** The element built alone, the others cached, still read `drew`: nothing counted itself there. The rule no longer asks for that. An element whose client was killed read `drew` at a wide
 peak where the documents said `null`; it reads `null`.
+
+**Codex's finding (PR 581), true and repaired.** What was out of the pool is sampled, so a cargo's short jobs may lie between the ticks; one second at the ceiling did not cover that. A capture now says how far apart its ticks
+were (`idle.tick_us`) and one deviation of the count they make (`idle.held_error_us`), both additive. The rule allows three deviations of what such ticks can miss, `sqrt(tick * ceiling * CPU beyond one core + held_error^2)`,
+in place of the second. On the run above: ticks 0.283 s apart, an error of 2.5 slot-s, 18.8 allowed, so 21.2 against 29.0, still outside. A capture without the two keys reads `null`.
+An attack on the first repair, which kept the second, found 12 of 200 simulated cargos called outside beside 2,630 short jobs of a neighbour (72 of 200 before it); the capture's own error in place of the second makes it 0 of 200.
+Where the ticks stop or slow under one element alone the rule can still err: UX-4080. Declined: Codex's example, 40 jobs in a row that each fall between two ticks, needs a tool in step with the controller's clock; no count from ticks can exclude that, and the contract says "as far as the pool's samples tell".
+
+| mutation of the repair | reds |
+|---|---|
+| no deviations allowed for | 4 of 20 |
+| the count's own error left out | 2 of 20 |
+| only the count's own error | 2 of 20 |
+| `tick_us` the plain mean of the ticks | 1 of 62 (`test_the_slots_an_element_held_are_named.py`) |
 
 **What a comparison says.** `bga compare` never reads the pool's verdicts, so an old capture beside a new one compares as before. Two `bga analyze` reports side by side can show `drew` and `outside the pool`
 for one build.

@@ -5,13 +5,17 @@ slots no one named cannot be its own, and not known where they can.
 reads: `components/ninja.bst` builds itself with `./ninja.bootstrap`, a name no wrapper and no counter knows.
 """
 
+import bisect
 import copy
 import json
+import math
 import pathlib
+import random
 
 import pytest
 
 from bga.correlate import compute_jobserver_block, jobserver_undrawn
+from tools.jobserver.slots import summarize_jobserver_slots
 
 FIXTURE = pathlib.Path(__file__).parents[1] / "fixtures" / "ninja_beside_the_pool" / "report.json"
 NINJA = "components/ninja.bst"
@@ -64,6 +68,19 @@ def _no_gap_told(report):
     del report["jobserver_slots"]["idle"]["gap_us"]
 
 
+def _no_tick_told(report):
+    del report["jobserver_slots"]["idle"]["tick_us"]
+
+
+def _no_error_told(report):
+    del report["jobserver_slots"]["idle"]["held_error_us"]
+
+
+def _slow_ticks(report):
+    """Two seconds apart: jobs of a cargo that are shorter may lie between them."""
+    report["jobserver_slots"]["idle"]["tick_us"] = 2_000_000
+
+
 def _no_cpu(report):
     report["binary_cost"][NINJA] = {"available": False}
 
@@ -72,16 +89,77 @@ def _no_ceiling(report):
     report["jobserver_pool"]["ceiling"] = None
 
 
-def _brief(report):
-    """Two seconds at four cores: less than the ticks may miss."""
-    next(row for row in report["per_element_parallelism"] if row["element"] == NINJA)["element_span_s"] = 2.0
-    report["binary_cost"][NINJA]["measured_cpu_us"] = 8_000_000
+def _near(report):
+    """17.5 s beyond one core: 2.4 slot-s are unnamed, 13.4 may lie between the ticks, 15.4 with the holds that are named."""
+    report["binary_cost"][NINJA]["measured_cpu_us"] = 116_904_000
 
 
-@pytest.mark.parametrize("lacks", [_uncounted, _no_ticks, _no_gap_told, _no_cpu, _no_ceiling, _brief])
+@pytest.mark.parametrize(
+    "lacks",
+    [_uncounted, _no_ticks, _no_gap_told, _no_tick_told, _no_error_told, _slow_ticks, _no_cpu, _no_ceiling, _near],
+)
 def test_what_the_capture_cannot_rule_out_is_not_known(report, lacks):
     lacks(report)
     assert _verdicts(report)[NINJA] is None
+
+
+def _sampled(held, ticks):
+    """The figures of a pool of four, looked at at `ticks`, that lent three tokens for each `(from, to)` of `held`."""
+    rows = []
+    for at in ticks:
+        last = bisect.bisect_right(held, (at, math.inf)) - 1
+        out = 3 if last >= 0 and at < held[last][1] else 0
+        rows.append({"action": "hold", "t_us": round(at * 1e6), "mono_s": at, "vault": 4 - out, "out": out})
+    return summarize_jobserver_slots(rows)
+
+
+def _cargo(seed):
+    """Jobs of 0.2 s on three slots at random times of a run of 1,000 s, and the CPU they took beside the free slot's."""
+    dice, at, held = random.Random(seed), 0.0, []
+    while (at := at + dice.expovariate(0.5)) < 999:
+        held.append((at, at + 0.2))
+        at += 0.2
+    report = {
+        "jobserver_pool": {"ceiling": 4},
+        "jobserver_slots": _sampled(held, range(1001)),
+        "per_element_parallelism": [{"element": "a.bst", "element_span_s": 1000.0}],
+    }
+    return report | {"binary_cost": {"a.bst": {"measured_cpu_us": 1000e6 + 3e6 * sum(b - a for a, b in held)}}}
+
+
+def test_a_cargo_whose_jobs_fall_between_the_ticks_is_never_called_outside():
+    """The ticks fall on its jobs by chance, so they can count far less than it held; without the deviations some read outside."""
+    assert not [seed for seed in range(60) if jobserver_undrawn(_cargo(seed), ["a.bst"])["a.bst"]]
+
+
+def _beside_short_jobs(seed):
+    """A cargo that held a slot for 30 s of an hour, beside another element's jobs of 0.3 s, whose slots are named."""
+    dice, at, jobs = random.Random(seed), 0.0, []
+    while (at := at + dice.expovariate(1.0)) < 3599:
+        jobs.append((at, at + 0.3))
+        at += 0.3
+    ticks = [tick * 0.283 for tick in range(12700)]
+    cargo = 30e6
+    idle = _sampled(jobs, ticks)["idle"]
+    idle["held_us"] += cargo
+    named = {"b.bst": {"clients": 1, "slot_time_us": 3e6 * sum(b - a for a, b in jobs)}}
+    return {
+        "jobserver_pool": {"ceiling": 4},
+        "jobserver_slots": {"by_element": named, "idle": idle},
+        "per_element_parallelism": [{"element": "a.bst", "element_span_s": 60.0}],
+        "binary_cost": {"a.bst": {"measured_cpu_us": 60e6 + cargo}},
+    }
+
+
+def test_a_cargo_beside_many_short_jobs_of_another_element_is_never_called_outside():
+    """The count of those jobs is off by chance too, and by more than this cargo alone could be missed for."""
+    assert not [seed for seed in range(40) if jobserver_undrawn(_beside_short_jobs(seed), ["a.bst", "b.bst"])["a.bst"]]
+
+
+def test_the_same_run_with_nothing_drawn_is_outside():
+    """The allowance is no blanket: three cores for as long, and the pool untouched."""
+    report = _cargo(0) | {"jobserver_slots": _sampled([], range(1001))}
+    assert jobserver_undrawn(report, ["a.bst"])["a.bst"] is True
 
 
 def test_a_client_of_no_element_of_the_build_may_be_this_ones(report):

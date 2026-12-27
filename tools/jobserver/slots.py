@@ -171,15 +171,18 @@ class Slots:
         """`unused_us`, token-time in the vault, split by whether a client that had touched the pool was alive (None
         where one never wrote its end); `held_us`, what was out of it, less the scheduler's; both the mean of a tick's
         two ends, so they add up to the pool. `counted_us`, how much of the build the ticks speak for, `gap_us` the
-        rest. None when no two near ticks counted the vault, or a broker dealt its tokens to the elements."""
+        rest, `tick_us` the mean time between two ticks, a long one weighing by its length, and `held_error_us` one
+        standard deviation of `held_us`, by how what was out differs from tick to tick. None when no two near ticks counted the vault, or a broker dealt its tokens to the elements."""
         if self.brokered:
             return None
         offset = statistics.median(self.offsets) if self.offsets else 0.0  # a lost row makes one of them wrong
         live = _Spans(heapq.merge(self.metered.shifted(0.0), self.booked.shifted(offset)))
-        beside = unused = counted = held = 0.0
+        beside = unused = counted = held = squared = varied = 0.0
         mine = _Level((t - offset, more) for t, more in self.steps)
-        for a, b, tokens, out in self._ticks():
+        for a, b, tokens, out, moved in self._ticks():
             counted += b - a
+            squared += (b - a) ** 2
+            varied += ((b - a) * moved) ** 2 / 2
             held += out * (b - a) - mine.within(a, b)
             unused += tokens * (b - a)
             beside += tokens * live.within(a, b) if tokens else 0.0
@@ -190,13 +193,14 @@ class Slots:
             figures = dict.fromkeys(figures)
         figures |= {"unused_us": unused, "held_us": max(0.0, held), "counted_us": counted}
         figures["gap_us"] = max(self.at) - min(self.at) - counted
+        figures |= {"tick_us": squared / counted, "held_error_us": varied**0.5}
         return {name: None if value is None else round(value * 1e6) for name, value in figures.items()}
 
     def _ticks(self) -> Iterator[tuple]:
         ticks = sorted(zip(self.at, self.free, self.lent))
         for (a, was, out), (b, now, then) in zip(ticks, ticks[1:]):
             if min(was, now, out, then) >= 0 and 0 < b - a <= GAP_S:
-                yield a, b, (was + now) / 2, (out + then) / 2
+                yield a, b, (was + now) / 2, (out + then) / 2, then - out
 
 
 def _row() -> dict:

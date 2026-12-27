@@ -495,7 +495,17 @@ _JOBSERVER = {
     ),
     "jobserver_slots.unnamed": "C",
     **_counts(
-        "jobserver_slots.idle", ("beside_client_us", "no_client_us", "unused_us", "held_us", "counted_us", "gap_us")
+        "jobserver_slots.idle",
+        (
+            "beside_client_us",
+            "no_client_us",
+            "unused_us",
+            "held_us",
+            "counted_us",
+            "gap_us",
+            "tick_us",
+            "held_error_us",
+        ),
     ),
 }
 

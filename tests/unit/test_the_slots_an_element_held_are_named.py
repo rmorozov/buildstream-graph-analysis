@@ -113,6 +113,8 @@ def test_the_unused_slots_are_split_by_whether_a_client_was_alive():
         "held_us": 15_000_000,
         "counted_us": 11_000_000,
         "gap_us": 0,
+        "tick_us": 1_000_000,
+        "held_error_us": 3_000_000,
     }
     wrapped = [_booked("acquire", "7", 0, 3), _booked("release", "7", 7.5, 3)]
     assert slots.summarize_jobserver_slots([*ticks, *wrapped])["idle"] == idle, "its rows are on the wall clock"
@@ -276,6 +278,12 @@ def test_unused_slots_over_a_gap_are_the_least_they_can_be():
     ticks = [_tick(at, 3) for at in (0.0, 1.0, 61.0, 62.0)]
     text = _capture(slots.summarize_jobserver_slots([*ticks, *_make("7", 0, 62, 0, most=0)], {"7": "h.bst"}))[1]
     assert "Slots unused: at least 6.00 slot-s" in text and "The pool was not counted for 60.00s" in text
+
+
+def test_a_long_time_between_two_ticks_weighs_by_its_length():
+    """What the ticks may miss grows with it: three short ones do not hide it."""
+    idle = slots.summarize_jobserver_slots([_tick(at, 3) for at in (0.0, 1.0, 2.0, 3.0, 6.0)])["idle"]
+    assert (idle["counted_us"], idle["tick_us"]) == (6_000_000, 2_000_000)
 
 
 def test_a_token_that_moves_is_unused_or_held_and_never_neither():

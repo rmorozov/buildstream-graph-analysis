@@ -128,7 +128,9 @@
    "unused_us": 2146561298,
    "held_us": 7855973788,
    "counted_us": 3871981519,
-   "gap_us": 0
+   "gap_us": 0,
+   "tick_us": 283029,
+   "held_error_us": 2538086
   }
  },
  "jobserver_pool": {

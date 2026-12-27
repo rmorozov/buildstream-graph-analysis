@@ -2653,21 +2653,24 @@ def _slot_time_unnamed(per_element: dict, idle: dict) -> Optional[int]:
     return max(0, idle["held_us"] - named)
 
 
-#: What the vault's ticks may miss of a hold, per slot: the controller looks several times a second.
-_TICK_ERROR_US = 1_000_000
+#: How far below the truth the vault's ticks may put what was out of it, in standard deviations.
+_TICK_SIGMAS = 3
 
 
 def jobserver_undrawn(native_report: dict, elements: list) -> dict:
     """UX-3943: `{element: True}` where its CPU beyond one core for the whole of its run is more than the slot time that no
-    tool of `elements` names, so it was not drawn; else False, or None where the capture counts no clients."""
+    tool of `elements` names; else False, or None where the capture counts no clients. The ticks sample that time:
+    one deviation of `beyond` drawn in holds shorter than a tick is `sqrt(tick * ceiling * beyond)` at most, and that of the
+    holds they fell on is `held_error_us`."""
     slots = native_report.get("jobserver_slots") or {}
     rows, idle = slots.get("by_element") or {}, slots.get("idle") or {}
     rest = False if any(row.get("clients") or row.get("unread") for row in rows.values()) else None
     ceiling = (native_report.get("jobserver_pool") or {}).get("ceiling")
-    if None in (ceiling, idle.get("held_us"), idle.get("gap_us")):
+    tick, error = idle.get("tick_us"), idle.get("held_error_us")
+    if ceiling is None or tick is None or error is None or None in (idle.get("held_us"), idle.get("gap_us")):
         return dict.fromkeys(elements, rest)
     named = sum((rows.get(uid) or {}).get("slot_time_us") or 0 for uid in set(elements))
-    most = max(0, idle["held_us"] - named) + ceiling * (idle["gap_us"] + _TICK_ERROR_US)
+    most = max(0, idle["held_us"] - named) + ceiling * idle["gap_us"]
     costs = native_report.get("binary_cost") or {}
     spans = {
         row.get("element"): row.get("element_span_s") for row in native_report.get("per_element_parallelism") or []
@@ -2675,7 +2678,8 @@ def jobserver_undrawn(native_report: dict, elements: list) -> dict:
     beyond = {
         uid: ((costs.get(uid) or {}).get("measured_cpu_us") or 0) - (spans.get(uid) or 0) * 1e6 for uid in elements
     }
-    return {uid: True if spans.get(uid) and beyond[uid] > most else rest for uid in elements}
+    missed = {uid: _TICK_SIGMAS * math.sqrt(tick * ceiling * max(0, more) + error**2) for uid, more in beyond.items()}
+    return {uid: True if spans.get(uid) and beyond[uid] > most + missed[uid] else rest for uid in elements}
 
 
 def compute_jobserver_block(

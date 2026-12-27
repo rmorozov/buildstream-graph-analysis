@@ -1,8 +1,8 @@
 # UX-3381: the weekly mutation run reads no mutant of the largest modules
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3380`'s second trial, round 296, 2026-12-24 | **Serves:** a session reading the mutation ledger | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3380`'s second trial, round 296, 2026-12-24 | **Serves:** a session reading the mutation ledger | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names it
+**Guard:** `tests/unit/test_a_mutant_stays_inside_its_memory.py`
 
 ## Motivation
 
@@ -34,3 +34,44 @@ Splitting the modules themselves.
 ## Acceptance Test
 
 `bga/findings.py` given 20 min reads mutants, its row names the part, and the next run takes another part.
+
+## Outcome (round 342, 2026-12-27) — 🟢 Done
+
+**Premise:** held; the lost run of the same morning read 0 of 8,558 in `bga/findings.py` and 0 of 20,026 in `tools/bst_native_build_tracer.py`, 20 min each.
+
+### After
+
+A module's weight is each line's bytes times the bytes of the function it is in, which is what `mutmut` writes. Above 100 M the module is read in parts of that weight, in order, a long
+function cut where the weight says; `tools/dev_mutation_run.py` hands `mutmut` the lines through its own filter for covered ones.
+
+```text
+module                              whole    parts
+bga/findings.py                     732 M    8
+bga/cli.py                          683 M    7
+tools/bst_native_build_tracer.py  5,378 M    55
+bga/compare.py, tools/bga_view.py            5, 3
+```
+
+`python3 tools/dev_mutation.py --module bga/findings.py --budget 20`, 4 cores, 16 GB, then again with that row in the ledger and 8 min:
+
+```text
+| `bga/findings.py` | lines 1-944 of 4396: 144 of 1135 (out of its 20 min) | 118 | 26 | 97 | 14 | 10 |
+| `bga/findings.py` | lines 945-1528 of 4396: 3 of 1059 (out of its 8 min) | 3 | 0 | 97 | 14 | 165 |
+```
+
+The part's file is 4 MB, compiled in 0.6 s, where the whole one is 30 MB. Its 97 guard files take seven of the 20 minutes before the first mutant.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| P1 | the next run does not read where the last one ended | 1 failed, 8 passed |
+| P2 | a part is cut at functions only | 4 failed, 5 passed |
+| P3 | the row does not name the part | 1 failed, 8 passed |
+| P4 | past the end it does not begin again | 2 failed, 8 passed |
+| P5 | the lines are not handed to `mutmut` | 1 failed, 9 passed |
+
+### Deviation from the Required Fix
+
+A part is not read to its end: `mutmut` takes the mutants with the cheapest tests first, and 991 of the 1,135 here were left. The next run goes on to the next part all the same, so that each part of a module is
+seen in turn; the row says how many were read.

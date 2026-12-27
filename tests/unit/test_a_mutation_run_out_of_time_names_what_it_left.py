@@ -29,7 +29,7 @@ def clock(monkeypatch, tmp_path):
     """Every module takes 20 min of a fake clock; the slice each was given is kept."""
     now, slices = [0.0], []
 
-    def run_module(module, max_children, seconds=None):
+    def run_module(module, max_children, seconds=None, start=1):
         slices.append(seconds)
         now[0] += 1200
         return _run_of(module)

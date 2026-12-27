@@ -16,6 +16,9 @@ ledger row. A guard red in the unmutated copy is left out and counted
 longest unread first (`UX-3140`); `--merge` writes one section from
 the shards and names every module none of them ran.
 
+A module too large for one run is read a part at a time (`UX-3381`):
+its row says which lines, and the next run starts after them.
+
 `mutmut` needs a full working copy under `mutants/` to import anything
 real - a guard reads paths relative to its own file's parents, so a
 copy missing a directory a guard reads fails for a reason that is not
@@ -24,6 +27,7 @@ the mutation. `source_paths` below is therefore the whole tree, with
 """
 
 import argparse
+import ast
 import contextlib
 import datetime
 import json
@@ -41,6 +45,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import dev_mutation_baseline
 import dev_touching as dt
+import process_tree
 
 LEDGER = REPO / "docs" / "audits" / "mutation.md"
 PYPROJECT = REPO / "pyproject.toml"
@@ -70,8 +75,13 @@ TEST_S = 60
 _ENDED = "out of its"
 #: How long `mutmut` has to stop its workers once its time is up.
 GRACE_S = 30
+#: How often the run's processes are measured: a mutant that loops took 1 GB a second.
+LOOK_S = 0.25
 #: A module is started with this much left or not at all: its guards all run once before the first mutant.
 FLOOR_S = 1200
+#: What a run may mutate, in bytes of source times the bytes of the function each is in: `mutmut` writes a whole
+#: function for each of its mutants. This much is about 1,100 mutants in a 4 MB file; `bga/findings.py` whole is 732.
+PART_WEIGHT = 100_000_000
 _NO_GUARD_REACHES = "could not find any test case for any mutant"
 
 
@@ -160,27 +170,86 @@ def _clean():
     CACHE.unlink(missing_ok=True)
 
 
+def _memory_each(workers):
+    """The bytes one process of a run may hold: all workers at it leave half of this machine to the rest."""
+    return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // (2 * workers)
+
+
+def part_of(source, start=1):
+    """`(first, last, of)`: the lines from `start` on that weigh `PART_WEIGHT`, or None when all of `source` does not."""
+    sizes = [len(line.encode()) for line in source.splitlines(keepends=True)]
+    each = [0] * len(sizes)  # a line's own weight; one in no function is never mutated
+    bodies = [ast.parse(source).body]
+    while bodies:
+        for node in bodies.pop():
+            if isinstance(node, ast.ClassDef):
+                bodies.append(node.body)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                lines = range(node.lineno - 1, node.end_lineno or node.lineno)
+                whole = sum(sizes[n] for n in lines)
+                for n in lines:
+                    each[n] = sizes[n] * whole
+    if sum(each) <= PART_WEIGHT:
+        return None
+    first = start if start <= len(each) and sum(each[start - 1 :]) else 1
+    last, weight = first, each[first - 1]
+    while last < len(each) and weight + each[last] <= PART_WEIGHT:
+        weight += each[last]
+        last += 1
+    return first, last, len(each)
+
+
 def _run(argv, **kw):
     return subprocess.run(argv, cwd=REPO, text=True, capture_output=True, **kw)
 
 
-def _mutate(argv, seconds):
-    """`mutmut run`'s output, ended after `seconds`; what it measured by then is on disk under `mutants/`."""
+def _end_the_grown(rows, members, limit):
+    """End each process of the run that holds more than `limit` bytes, and say which: a mutant's loop, or what it started."""
+    for member in members(rows):
+        with contextlib.suppress(OSError, IndexError):
+            held = int(pathlib.Path(f"/proc/{member[0]}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+            if held > limit:
+                said = b" ".join(process_tree.words(member[0])).decode("utf-8", "replace")
+                if process_tree.send(member, signal.SIGKILL):
+                    print(f"ended at {held >> 20} MB of {limit >> 20}: {said[:160]}", file=sys.stderr, flush=True)
+
+
+def _mutate(argv, seconds, memory=None):
+    """`mutmut run`'s output, ended after `seconds`; what it measured by then is on disk under `mutants/`.
+
+    A process of it past `memory` bytes is ended alone, and the run goes on (`UX-4100`). By its size, not by a limit of its
+    own: a browser maps more than any that would hold a mutant.
+    """
+    me, rows = os.getpid(), process_tree.scan()
+    before = process_tree.living(rows, process_tree.below(rows, me))
+    adopter = process_tree.adopt_orphans(True)  # what a guard leaves behind stays below this process
+
+    def members(rows):
+        return process_tree.living(rows, process_tree.below(rows, me, before), before)
+
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as said:
         # A file, not a pipe: a process a guard left behind would hold a pipe open past the end.
-        proc = subprocess.Popen(argv, cwd=REPO, stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
-        ended = ""
+        proc = process_tree.started(
+            subprocess.Popen, argv, cwd=REPO, stdout=said, stderr=subprocess.STDOUT, start_new_session=True
+        )
+        ended, end = "", time.monotonic() + (float("inf") if seconds is None else seconds)
         try:
-            proc.wait(timeout=seconds)
-        except subprocess.TimeoutExpired:
-            ended = f"\n{_ENDED} {seconds / 60:.0f} min\n"
-            proc.send_signal(signal.SIGINT)  # `mutmut` stops its own workers on it
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=GRACE_S)
+            while proc.poll() is None and time.monotonic() < end:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=max(0, min(LOOK_S, end - time.monotonic())))
+                if memory:
+                    _end_the_grown(process_tree.scan(), members, memory)
+                process_tree.reap(before)
+            if proc.poll() is None:
+                ended = f"\n{_ENDED} {(seconds or 0) / 60:.0f} min\n"
+                proc.send_signal(signal.SIGINT)  # `mutmut` stops its own workers on it
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=GRACE_S)
         finally:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
+            process_tree.kill(members)
             proc.wait()
+            process_tree.reap(before)
+            process_tree.adopt_orphans(adopter)
         said.seek(0)
         return said.read() + ended
 
@@ -210,9 +279,10 @@ def _measured(said, results, late):
     }
 
 
-def run_module(module, max_children, seconds=None):
-    """One module's mutation run: `{module, guards, total, read, survivors, counts, red, late, why}`.
+def run_module(module, max_children, seconds=None, start=1):
+    """One module's mutation run: `{module, guards, total, read, survivors, counts, red, late, why, part}`.
 
+    `part`: `part_of`'s lines from `start`, where the module is too large to be read whole.
     `survivors`: `(mutant, status)` for every mutant that ran and no
     guard is known to have killed. When no guard calls the module at
     all `mutmut` stops early with no verdict, and each mutant is then
@@ -232,15 +302,19 @@ def run_module(module, max_children, seconds=None):
         "red": [],
         "late": [],
         "why": "",
+        "part": None,
     }
     if not guards:
         return run
+    run["part"] = part = part_of((REPO / module).read_text(encoding="utf-8"), start)
+    mutmut = ["tools/dev_mutation_run.py", module, f"{part[0]}-{part[1]}"] if part else ["-m", "mutmut"]
 
     original = PYPROJECT.read_text(encoding="utf-8")
     PYPROJECT.write_text(original + _mutmut_config(module, guards, max_children, seconds), encoding="utf-8")
     _clean()
     try:
-        said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], seconds)
+        argv = [sys.executable, *mutmut, "run", "--max-children", str(max_children)]
+        said = _mutate(argv, seconds, _memory_each(max_children))
         results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"]).stdout
         for key, name in (("red", dev_mutation_baseline.RED), ("late", dev_mutation_baseline.LATE)):
             kept = MUTANTS_DIR / name
@@ -274,8 +348,9 @@ def render_reading(run):
     """The module's own row: how much of it was read, so a survivor count has its denominator."""
     counts = run.get("counts", {})
     why = f" ({run['why'][:120]})".replace("|", "/") if run.get("why") else ""
+    part = "lines {}-{} of {}: ".format(*run["part"]) if run.get("part") else ""
     return (
-        f"| `{run['module']}` | {run.get('read', 0)} of {run.get('total', 0)}{why} | {counts.get('caught', 0)} "
+        f"| `{run['module']}` | {part}{run.get('read', 0)} of {run.get('total', 0)}{why} | {counts.get('caught', 0)} "
         f"| {len(run['survivors'])} | {len(run['guards'])} | {len(run.get('red', []))} | {len(run.get('late', []))} |\n"
     )
 
@@ -302,7 +377,7 @@ def render_row(run):
 
 
 _SECTION_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})$")
-_MODULE_ROW_RE = re.compile(r"^\| `([\w/]+\.py)` \| (?:\d+ of|`[^`]+` \((?!not checked))")
+_MODULE_ROW_RE = re.compile(r"^\| `([\w/]+\.py)` \| (?:lines \d+-(\d+) of|\d+ of|`[^`]+` \((?!not checked))")
 _LEFT = "Left for the next run: "
 
 
@@ -315,6 +390,12 @@ def last_run(ledger):
         elif row := _MODULE_ROW_RE.match(line):
             dates[row.group(1)] = date
     return dates
+
+
+def next_lines(ledger):
+    """`{module: line}`: the one after the part its newest row names. Lines move in a week, by less than a part."""
+    ends = (match for line in ledger.splitlines() if (match := _MODULE_ROW_RE.match(line)) and match.group(2))
+    return {match.group(1): int(match.group(2)) + 1 for match in ends}
 
 
 def left_over(ledger):
@@ -330,7 +411,7 @@ def plan(touched, ledger):
     return sorted(known, key=lambda module: (dates.get(module, ""), module))
 
 
-def run_all(modules, max_children, budget_s=None, save=lambda runs: None):
+def run_all(modules, max_children, budget_s=None, save=lambda runs: None, starts=()):
     """Each module's run, until the budget is spent; every module gets an even share of what is left."""
     end = time.monotonic() + (budget_s or 0)
     runs = []
@@ -341,7 +422,7 @@ def run_all(modules, max_children, budget_s=None, save=lambda runs: None):
             if remaining < min(FLOOR_S, budget_s / 2):
                 break
             seconds = min(remaining, max(FLOOR_S, remaining / (len(modules) - position)))
-        runs.append(run_module(module, max_children, seconds))
+        runs.append(run_module(module, max_children, seconds, dict(starts).get(module, 1)))
         print(render_reading(runs[-1]), end="", flush=True)
         save(runs)
     return runs
@@ -416,6 +497,7 @@ def main(argv=None):
         write_ledger(date, runs, dry_run=not args.write, left=left)
         return 0
 
+    ledger = LEDGER.read_text(encoding="utf-8") if LEDGER.exists() else ""
     if args.module:
         modules = args.module
     else:
@@ -423,7 +505,6 @@ def main(argv=None):
         if since is None:
             found = _run(["git", "rev-list", "-1", "--before=7 days ago", "HEAD"])
             since = found.stdout.strip() or None
-        ledger = LEDGER.read_text(encoding="utf-8") if LEDGER.exists() else ""
         modules = plan(touched_modules(since) if since else [], ledger)
     index, count = (int(part) for part in args.shard.split("/"))
     planned, modules = modules, modules[index - 1 :: count]
@@ -443,7 +524,8 @@ def main(argv=None):
             print(f"{module}\n    <- {guards or '(no guard names it)'}")
         return 0
 
-    runs = run_all(modules, args.max_children, None if args.budget is None else args.budget * 60, save)
+    budget = None if args.budget is None else args.budget * 60
+    runs = run_all(modules, args.max_children, budget, save, next_lines(ledger))
     if not args.out:
         done = {run["module"] for run in runs}
         write_ledger(date, runs, dry_run=not args.write, left=[module for module in modules if module not in done])

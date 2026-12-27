@@ -555,7 +555,9 @@ holds** (`UX-300`), and `bga` still warns once the store passes 2 GB.
 What `prune` will never delete is `@last`, `@prev`, and — when both of
 those record builds that did not finish — the newest *healthy* run,
 because that is the baseline the next comparison walks back to
-(`UX-167`).
+(`UX-167`). A capture in progress and the run it will be compared with stay
+too, until its `bga snapshot` ends (`UX-4003`). If that run is deleted by other
+means, the comparison takes the next healthy one and says so.
 
 ```bash
 bga snapshot prune --max-store 20G --dry-run   # oldest-first, under a budget

@@ -218,9 +218,11 @@ healthy run are never deleted ([`cli.md`](cli.md#bga-snapshot--the-local-loop-ux
 `--prune` always deletes a snapshot that has no `run/` directory, whatever
 `--keep` says, unless its capture is still running (`UX-167`, `UX-1309`, the
 `husks` list in `tools/bga_snapshot.py`): an interrupted capture or a
-`--no-inject` one leaves exactly that. A running capture is marked by
-`capture.pid` and is kept, counted in `--keep` and `--max-store` but never
-deleted.
+`--no-inject` one leaves exactly that. A capture is marked by
+`capture.pid` until `bga snapshot` ends, its analysis and comparison
+included. Until then it is kept, and so is the run it will be compared with
+(`UX-4003`): both are counted in `--keep` and `--max-store` but never deleted.
+The mark holds between containers that share the store on one host.
 The [pilot](pilot.md) keeps its own 30 bundles per class and does not touch
 `.bga/runs`.
 

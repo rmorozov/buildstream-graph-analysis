@@ -35,6 +35,7 @@ https://github.com/rmorozov/buildstream-graph-analysis/blob/main/docs/guides/rea
 """
 import argparse
 import contextlib
+import fcntl
 import functools
 import gzip
 import json
@@ -76,7 +77,7 @@ WRAPPED_LOG_NAME = run_store.BUILD_LOG_NAME
 # `UX-378`, named in `run_store` so the layout has one authority.
 HOST_SAMPLES_NAME = run_store.HOST_SAMPLES_NAME
 CONTEXT_NAME = "capture-context.txt"
-# UX-1309: the writer's pid while its capture runs; `_prune` spares a live one.
+# UX-1309, UX-4003: the writer's pid, locked, while its command runs; `_prune` spares a live one.
 CAPTURE_PID_NAME = "capture.pid"
 # UX-3225: what a new project captures with; the help, the config and the context all read it.
 STICKY_DEFAULTS = {"trace_opens": True, "trace_spine": "auto"}
@@ -428,6 +429,7 @@ def take_snapshot(
     fresh_cache: bool = False,
     fit: Optional[int] = None,
     jobserver_fit: bool = False,
+    in_use: "Optional[_InUse]" = None,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -458,15 +460,17 @@ def take_snapshot(
     the same `BGA_JOBSERVER_MODE` shape (UX-856) - the tracer's `run`
     reads it straight from the environment, no CLI flag, so `--help`
     never grows.
+
+    `in_use` (UX-4003): the command's own mark, which outlives this call; without one the mark ends with the capture.
     """
     from bga.cli import apply_capture_env_flags, resolve_jobserver_ceiling, set_jobserver_mode_env
 
     from .bst_native_build_tracer import main as capture_main
 
     apply_capture_env_flags(list(capture_env_flags))  # UX-2552: what these refuse has made no directory yet
-    with _directory(project, snapshot) as snapshot:
-        with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
-            handle.write(str(os.getpid()))
+    own = _InUse() if in_use is None else contextlib.nullcontext(in_use)
+    with own as mark, _directory(project, snapshot) as snapshot:
+        mark.mark(snapshot)
         stamp = _producer_stamp()
         progress.set_on_row(lambda: _write_tail(snapshot, stamp))
         mode, ceiling, seed = resolve_jobserver_ceiling(
@@ -585,7 +589,6 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
         raise
     finally:
         progress.set_on_raw_log_ready(None)
-        _remove_capture_pid(snapshot)
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
             try:
@@ -1264,6 +1267,26 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
+    with _InUse() as in_use:
+        return _capture_and_report(
+            args, project, command, config, previous, cache, plan_path, patch_version, fit, in_use
+        )
+
+
+def _capture_and_report(
+    args: argparse.Namespace,
+    project: str,
+    command: list[str],
+    config: dict,
+    previous: list[str],
+    cache: Optional[str],
+    plan_path: Optional[str],
+    patch_version: Optional[str],
+    fit: Optional[int],
+    in_use: "_InUse",
+) -> int:
+    """The capture and every step after it, all while `in_use` marks the snapshot. Returns the command's exit code."""
+    expected, _ = _healthy_baseline(previous)
     with _fresh_cache(cache, project):
         snapshot, build_exit = take_snapshot(
             project,
@@ -1283,6 +1306,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             fresh_cache=args.fresh_cache,
             fit=fit,
             jobserver_fit=args.jobserver_fit,
+            in_use=in_use,
         )
         capture_owner.current().mode = capture_owner.CUTTABLE
         lost_a_record, build_exit = _lost_a_record(build_exit)
@@ -1363,7 +1387,11 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if not args.no_compare and previous:
         print()
-        baseline, skipped = _baseline_for(snapshot, previous)
+        there = [run for run in previous if run_store.has_run(run)] or _runs_before(project, snapshot)
+        baseline, skipped = _baseline_for(snapshot, there)
+        deleted = expected if expected and not run_store.has_run(expected) else None
+        if deleted:
+            print(_deleted_notice(deleted, baseline, skipped))
         if skipped:
             print(_walkback_notice(baseline, skipped))
         if baseline is not None:
@@ -1749,6 +1777,21 @@ def _healthy_baseline(previous, to_compare: bool = True):
 def _baseline_for(snapshot: str, previous):
     """The run to compare `snapshot` with: a run that built nothing goes against its neighbour, whatever that built."""
     return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
+
+
+def _runs_before(project: str, snapshot: str, passed: "set | frozenset" = frozenset()) -> list[str]:
+    """The runs whose captures started before `snapshot`'s, oldest first, without those in `passed`."""
+    return [run for run in run_store.list_runs(project) if run < snapshot and run not in passed]
+
+
+def _deleted_notice(deleted: str, baseline: Optional[str], skipped: list[str]) -> str:
+    """UX-4003: the baseline of when the build started is gone from the store, and what is used in its place."""
+    name = os.path.basename(deleted)
+    if skipped:  # `_walkback_notice` follows and names the baseline
+        return f"{name}, the baseline when this build started, was deleted since."
+    if baseline is None:
+        return f"No comparison: {name}, the baseline when this build started, was deleted since, and no other is left."
+    return f"Comparing against {os.path.basename(baseline)}: {name}, the baseline when this build started, was deleted since."
 
 
 def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
@@ -2310,13 +2353,54 @@ def _remove_capture_pid(snapshot: str) -> None:
         os.remove(os.path.join(snapshot, CAPTURE_PID_NAME))
 
 
+class _InUse:
+    """UX-4003: a snapshot is in use until its command ends, so `prune` spares it in the steps after the build too.
+
+    The marker holds the pid, and a lock on it says the same in another container, where the pid means nothing. The kernel
+    drops the lock when the command is killed.
+    """
+
+    def __init__(self):
+        self.snapshot: Optional[str] = None
+        self.handle = None
+
+    def __enter__(self) -> "_InUse":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        if self.snapshot is not None:
+            _remove_capture_pid(self.snapshot)
+        if self.handle is not None:
+            self.handle.close()
+
+    def mark(self, snapshot: str) -> None:
+        self.snapshot = snapshot
+        self.handle = open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8")
+        self.handle.write(str(os.getpid()))
+        self.handle.flush()
+        with contextlib.suppress(OSError):  # a filesystem with no locks: the pid alone, as before
+            fcntl.flock(self.handle, fcntl.LOCK_EX)
+
+
+def _locked(handle) -> bool:
+    try:
+        fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _capture_alive(snapshot: str) -> bool:
-    """True while the capture that wrote this snapshot's pid marker runs.
+    """True while the command that wrote this snapshot's marker runs: it holds the lock, or its pid lives.
 
     A missing, unreadable, absurd or dead-pid marker is a husk; `PermissionError` means alive.
     """
     try:
         with open(os.path.join(snapshot, CAPTURE_PID_NAME), encoding="utf-8") as handle:
+            if _locked(handle):
+                return True
             pid = int(handle.read().strip())
     except (OSError, ValueError):
         return False
@@ -2329,6 +2413,22 @@ def _capture_alive(snapshot: str) -> bool:
     except (OSError, OverflowError):
         return False
     return True
+
+
+def _baselines_in_use(project: str, in_flight: set) -> set:
+    """UX-4003: the run each capture in progress will be compared with, whether or not it turns out to build anything."""
+    keep = set()
+    for snapshot in in_flight:
+        before = _runs_before(project, snapshot, in_flight)
+        keep.update(_healthy_baseline(before, to_compare)[0] for to_compare in (True, False))
+    return keep - {None}
+
+
+def _say_baselines(baselines: set) -> None:
+    if baselines:
+        print(
+            f"kept {', '.join(sorted(map(os.path.basename, baselines)))} - what a capture in progress is compared with"
+        )
 
 
 def _prune(
@@ -2352,6 +2452,7 @@ def _prune(
         return 0
     protected = _protected(project)
     in_flight = {s for s in snapshots if _capture_alive(s)}
+    baselines = _baselines_in_use(project, in_flight) - protected
 
     # UX-167: a snapshot with no run directory - an interrupted capture
     # from before UX-157, or a `--no-inject` session - is not in
@@ -2373,8 +2474,10 @@ def _prune(
         # --max-store 20G` means "the newest five, and under 20 GiB" -
         # the stricter of the two, not the second overruling the first.
         surviving = [s for s in snapshots if s not in set(doomed)]
-        doomed.extend(over_budget(surviving, max_store, protected, run_store.snapshot_size_bytes, in_flight))
-    doomed = [s for s in dict.fromkeys(doomed) if s not in protected and s not in in_flight]
+        doomed.extend(
+            over_budget(surviving, max_store, protected | baselines, run_store.snapshot_size_bytes, in_flight)
+        )
+    doomed = [s for s in dict.fromkeys(doomed) if s not in protected | baselines | in_flight]
 
     skipped = [s for s in snapshots if s in protected]
     if not doomed:
@@ -2382,6 +2485,7 @@ def _prune(
             f"Nothing to prune: {plural(len(snapshots), 'snapshot')}, "
             f"{len(skipped)} of them still referred to by @last/@prev."
         )
+        _say_baselines(baselines)
         if max_store is not None:
             held = run_store.store_size_bytes(project)
             print(
@@ -2389,7 +2493,7 @@ def _prune(
                 f"{'over' if held > max_store else 'within'} the "
                 f"{run_store.human_bytes(max_store)} asked for."
                 + (
-                    " Everything above it is protected by @last/@prev or still being captured."
+                    " Everything above it is protected by @last/@prev, still being captured, or the baseline of a capture in progress."
                     if held > max_store
                     else ""
                 )
@@ -2418,8 +2522,8 @@ def _prune(
         if remaining > max_store:
             print(
                 f"  still over the {run_store.human_bytes(max_store)} "
-                f"asked for - what is left is protected by @last/@prev "
-                f"or still being captured."
+                f"asked for - what is left is protected by @last/@prev, "
+                f"still being captured, or the baseline of a capture in progress."
             )
     if husk_count:
         # Counted separately because they are a different thing: not old
@@ -2428,6 +2532,7 @@ def _prune(
     if skipped:
         names = ", ".join(os.path.basename(s) for s in skipped)
         print(f"kept {names} - @last/@prev, which the next comparison needs")
+    _say_baselines(baselines)
     return 0
 
 

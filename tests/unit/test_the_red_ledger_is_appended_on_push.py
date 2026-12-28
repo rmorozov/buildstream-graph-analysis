@@ -67,7 +67,12 @@ def test_an_absent_ledger_reads_unrecorded(monkeypatch):
 class TestThePullRequestsHeads:
     """`UX-4101`. The pull request is `H1`, `H2`, `H3`, merged at `H3`; `S1` is of the one it was stacked on."""
 
-    PULL = {"number": 7, "created_at": "2026-01-02T00:00:00Z", "head": {"sha": "H3", "ref": "lane", "repo": {"id": 1}}}
+    PULL = {
+        "number": 7,
+        "created_at": "2026-01-02T00:00:00Z",
+        "head": {"sha": "H3", "ref": "lane", "repo": {"id": 1}},
+        "merged_at": "2026-01-05T00:00:00Z",
+    }
     RED, GREEN = {"tests.unit.test_a": "failure"}, {"tests.unit.test_a": None}
 
     @pytest.fixture
@@ -93,6 +98,7 @@ class TestThePullRequestsHeads:
         api.run(1, "H1", "success", [("junit-shard-1", self.GREEN)])
         api.run(2, "elsewhere", "failure", [("junit-shard-1", self.RED)], branch="another")
         api.run(4, "a fork's", "failure", [("junit-shard-1", self.RED)], fork=2)  # its branch has the same name
+        api.run(5, "the next one's", "failure", [("junit-shard-1", self.RED)], at="2026-01-06T00:00:00Z")
         api.run(3, "before", "failure", [("junit-shard-1", self.RED)], at="2026-01-01T12:00:00Z")
         assert self._catches(api) == []
 

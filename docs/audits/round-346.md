@@ -38,5 +38,6 @@ No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Thirty-one mutations red over five test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).
+Thirty-two mutations red over five test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).
 The outside review of `b72d657d8` found two faults, both in `dev_red_ledger.py` and both fixed: a fork's branch of the same name (`UX-4101`), and a green run of another tree (`UX-4181`).
+The review of `9e9dceb2b` found a third there, fixed: runs of the same branch after the merge (`UX-4101`).

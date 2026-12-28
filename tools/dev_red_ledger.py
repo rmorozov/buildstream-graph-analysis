@@ -206,10 +206,11 @@ class Runs:
         heads = {commit["sha"] for commit in commits} | {pull["head"]["sha"]}
         since = min([commit["commit"]["committer"]["date"] for commit in commits] + [pull["created_at"]])
         out, home = [], (pull["head"]["repo"] or {}).get("id")
+        until = pull["merged_at"] or "9"  # the branch may be another pull request's after the merge
         for conclusion in ("failure", "cancelled"):
             for run in self.of_pulls(conclusion, f"created={urllib.parse.quote('>=' + since)}"):
                 of = (run["head_repository"] or {}).get("id"), run["head_branch"]  # two forks may share a branch's name
-                own = home and of == (home, pull["head"]["ref"]) and run["created_at"] >= pull["created_at"]
+                own = home and of == (home, pull["head"]["ref"]) and pull["created_at"] <= run["created_at"] <= until
                 if own or run["head_sha"] in heads:
                     out.append(run["id"])
         return out

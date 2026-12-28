@@ -83,16 +83,20 @@ It does not matter to the kit whether a job has a machine to itself (`UX-4120`):
 
 - **Each job works in a folder of its own**, `$TMPDIR/bga-pilot-<uid>/<job>`, with its own `bga`. A job
   is its project directory, so two jobs with two checkouts never meet. Where two jobs build in **one**
-  directory at the same time, give each a `PILOT_JOB`; without it the second builds without `bga`.
+  directory at the same time, give each a `PILOT_JOB`; without it the second builds without `bga`, and
+  neither gets a comment. Set it too where your three steps are separate jobs that each check out anew:
+  the kit takes a new checkout for a new job, and says that `setup` did not pass.
 - **`PILOT_KEEP_DIR` may be shared**, between jobs and between machines. A bundle appears there whole, two
   builds that start in one second get two names (`...Z` and `...Z-01`), and an old bundle is not deleted
-  while another job reads it. On a network disk that last point needs `flock` to work there.
-- **Nothing piles up.** `report` removes the build's snapshot (39 MB in one real capture), and `setup`
+  while another job reads it: after a minute of waiting the next build deletes it. On a network disk that
+  needs `flock` to work there.
+- **Nothing piles up.** `report` removes the build's snapshot, and `setup`
   removes the folders that no step used for a day, such as those of cancelled jobs. The install,
   31 MB, stays in the job's folder until then.
-- **A cancelled job ends its build.** `capture` passes SIGINT, SIGTERM and SIGHUP on, exits with 128 plus the
+- **A cancelled job ends its build.** `capture` ends it on SIGINT, SIGTERM and SIGHUP, exits with 128 plus the
   signal's number, and keeps nothing of that build but its line in `builds.tsv`. Start it so that your CI's signal
   reaches it: `exec ci/bga-pilot.sh capture` where the step is a shell script. A SIGKILL cannot be passed on.
+  A build that does not end by itself is killed after 40 s, or in about 4 s once a second signal comes.
 
 ## Every switch
 
@@ -117,7 +121,7 @@ needed to find or turn off one.
 | `PILOT_CROSS_HOST` | `off` | `off`, `on` | `--allow-cross-host`: band members and baseline from other machines count. Only for a uniform fleet |
 | `PILOT_KEEP_DIR` | `bga-pilot-kept` | a directory | the kept bundle tree and its two `.tsv` files; the workflow restores it from a cache, saves it off pull requests, and uploads the `.tsv` files from every run |
 | `PILOT_KEEP_LAST` | `30` | a count | bundles kept per class; older ones are deleted at capture |
-| `PILOT_JOB` | (empty) | any text | a name that this job's three steps share and no other job that runs now has, such as your CI's job id. Needed only where two jobs build in one project directory at the same time |
+| `PILOT_JOB` | (empty) | any text | a name that this job's three steps share and no other job that runs now has, such as your CI's job id. Needed where two jobs build in one project directory at the same time, or the steps have a checkout each |
 | `PILOT_ENFORCE` | `off` | `off`, `on` | `on` re-applies exit 4 or 5 to the job: the switch from report-only to gating |
 
 `capture run`'s own defaults are `--trace-opens` off and the spine off;

@@ -40,14 +40,14 @@ The five cells above on real builds, and the build of a job whose recording is r
 
 ```text
 A job is      its project directory, by path and inode: two jobs have two checkouts, and containers that share a /tmp may each call theirs /workspace.
-              PILOT_JOB names it where two jobs build in one directory; without it the second builds plain and says so.
-Rejected      the CI's own job ids: a pipeline may run the three steps as three jobs, which works today
+              PILOT_JOB names it where two jobs build in one directory; without it the second builds plain, and neither gets a comment.
+Rejected      the CI's own job ids: a pipeline may run the three steps as three jobs. Where each of those checks out anew, PILOT_JOB is needed now.
 The install   an environment in the job's folder. A shared one keeps an older commit, and an install there replaces files under a running capture.
 Began?        a `bst` says so in the wrapped log, a script in a file of its own; only where neither does the build runs again, so never twice
 Its code      the same two say how the build ended, so a record that bga lost does not fail the step
-A signal      bga gets it as it came. A plain `bst` gets SIGINT, for SIGTERM leaves its cache daemon running; a script around it gets SIGTERM first, or it
-              would go on to its next step. Its processes are found by a mark in their environment.
-A bundle      is written beside its place and renamed; the oldest are deleted under a lock that a comparison holds too
+A signal      bga gets it as it came. A plain `bst` gets SIGINT, for SIGTERM leaves its cache daemon running. What is around it, a script or a `timeout`, is
+              stopped meanwhile and gets SIGTERM after, or a script would go on to its next step. The processes are found by a mark in their environment.
+A bundle      is written beside its place and renamed; the oldest are deleted under a lock that a comparison holds too, or by the next build where that takes over a minute
 ```
 
 ## Outcome (round 343, 2026-12-28)
@@ -55,23 +55,28 @@ A bundle      is written beside its place and renamed; the oldest are deleted un
 **The close**, the acceptance command, BuildStream 2.8.2, 4 cores, one agent with two jobs:
 
 ```text
-$ BST_BIN=/tmp/pk/bin docs/audits/data/round-343/shared_machine.sh /tmp/r1 acd1462e9d51902e87bc00c8d60256b8c16d80e4
+$ BST_BIN=/tmp/pk/bin docs/audits/data/round-343/shared_machine.sh /tmp/r1 acd1462e9d51902e87bc00c8d60256b8c16d80e4 0d14e8ad7424cac0d5cc7039118af5eaa3175b50
+a newer commit on a kept machine
+       1 0d14e8ad7424cac0d5cc7039118af5eaa3175b50
+       2 acd1462e9d51902e87bc00c8d60256b8c16d80e4
 one build each, for a baseline
 two reviews overlap
   b: build of 6 s, exit 0
-  b: wall-clock 1.7s → 6.6s (+4.9s, +287.0%)
+  b: wall-clock 1.6s → 6.6s (+5.0s, +319.7%)
   a: build of 1 s, exit 0
-  a: wall-clock 1.7s → 1.7s (+0.1s, +3.1%)
+  a: wall-clock 1.6s → 1.6s (+0.0s, +0.6%)
 two start in one second
   b: build of 2 s, exit 0
   a: build of 2 s, exit 0
-  b: wall-clock 2.7s → 2.6s (-0.1s, -3.3%)
-  a: wall-clock 6.6s → 2.7s (-3.9s, -58.7%)
+  b: wall-clock 2.6s → 2.6s (-0.0s, -0.5%)
+  a: wall-clock 6.6s → 2.6s (-4.0s, -60.6%)
 the recording cannot begin
   exit 0, unready
 cancelled, captured: exit 143, left running: 0
+cancelled, captured, timeout: exit 143, left running: 0
 cancelled, plain: exit 143, left running: 0
-bundles: 20261228T142246Z 20261228T142250Z 20261228T142256Z 20261228T142257Z 20261228T142311Z 20261228T142311Z-01 
+cancelled, plain, timeout: exit 143, left running: 0
+bundles: 20261228T150722Z 20261228T150726Z 20261228T150731Z 20261228T150732Z 20261228T150746Z 20261228T150746Z-01 
 left in the temporary directory: 62M, 0 snapshots
 ```
 
@@ -90,21 +95,24 @@ a build that fails                not run                                       
 
 A plain `bst` ends on SIGTERM in 10 ms and leaves its cache daemon; on SIGINT in 100 ms and takes it along. So the kit sends it SIGINT.
 
-**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (39 pass unmutated), 30 of 31 red:
+**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (50 pass unmutated), 41 of 43 red:
 
 ```text
-one folder for every job              red   no build where bga refused             red   deletion does not wait             red
-two builds may claim one name         red   a failed build runs again              red   no lock under a comparison         red
-a kept name is free again             red   bga's exit code is the step's          red   half a bundle can be read          red
-report leaves the snapshot            red   a script says nothing itself           red   the claim stays                    red
-capture leaves the earlier result     red   a script's mark comes late             red   the step's shell gets the cancel   red
-no sweep / one in use / a young one   red   no signal reaches bga / a plain build  red   a cancelled build is kept          red
-the machine's own bga counts / runs   red   a bst gets SIGTERM                     red   a link / somebody's folder is used red
-setup wipes a folder in use           red   a script gets SIGINT                   red   no lock for the class              red
-a build inherits the locks            red   `trap -` before a plain build is gone  GREEN
+red    one folder for every job; two builds may claim one name; a kept name is free again; an old claim stays; a young one goes; report leaves the snapshot;
+       capture leaves the earlier result; no sweep; it takes one in use; it takes a young one; the machine's own bga counts; it runs; setup wipes a folder in use;
+       no lock for the class; a build inherits the locks; a link is used; somebody's folder is used; report trusts any folder; the other's result is read
+red    no build where bga refused; a failed build runs again; bga's exit code is the step's; a script says nothing itself; a script's mark comes late
+red    no signal reaches bga; none reaches a plain build; a bst gets SIGTERM; nothing stands still; what stood still is not woken; a second signal does not hurry;
+       a cancelled build is kept; a cancelled export is waited for; it is no cancel; a cancelled comparison runs on; it is judged; the step's shell gets the cancel
+red    no lock under a comparison; deletion does not wait; it goes on without the lock; half a bundle can be read; the claim stays
+GREEN  `trap -` before a plain build is gone; a `timeout` counts as a `bst`
 ```
 
-The green one changes nothing on bash 5.2, which does not ignore SIGINT in `( ) &`; POSIX lets a shell do so, and the line stays. Two passed at first and got a test: the link, and a script killed before it said how it ended.
+The first green one changes nothing on bash 5.2, which does not ignore SIGINT in `( ) &`; POSIX lets a shell do so. With the second a `bst` gets the same SIGINT twice.
+
+**The verifier** reproduced seven faults in the first version, all fixed here with a test each: `report` ran the program that a foreign folder named; a cancel of `timeout 3600 bst` took over 20 s and CI
+kills before that; two jobs in one directory, and the second read the first's numbers; a signal during the export or the comparison left those running; a bundle was deleted under a reader after a minute;
+`--max-store` deleted more than it had to (`UX-4021`); and a new checkout between two steps is a new job, which stays so and is said.
 
 **A user will see:** the working folder, the place of `bga` and the exit code of a build whose record was lost change (`CHANGELOG.md`). Three commands, the kept tree and the columns of its two files do not.
 

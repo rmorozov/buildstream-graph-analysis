@@ -4,6 +4,7 @@ The kit is real and so are `bga compare` and `bga bundle`; the capture, `bst` an
 is its project directory, as in the kit.
 """
 
+import fcntl
 import hashlib
 import os
 import shutil
@@ -80,6 +81,7 @@ class Machine:
             "bga",
             f"""#!/bin/bash
             echo "$*" >>"{tmp}/calls"
+            if [ "$1" = "${{FAKE_SLOW:-}}" ]; then : >"$FAKE_HELD"; exec sleep 60; fi
             if [ "$1" = compare ]; then flock -n -x "{self.kept}/review/default/.lock" true && echo unlocked >>"{tmp}/calls"; fi
             if [ "$1" = capture ]; then shift 2; exec {sys.executable} {tmp}/capture.py "$@"; fi
             exec {sys.executable} -m bga.cli "$@"
@@ -271,6 +273,25 @@ def test_two_jobs_in_one_directory_do_not_mix_and_pilot_job_parts_them(machine):
     first.communicate(timeout=60)
 
 
+def test_neither_of_two_jobs_in_one_directory_gets_the_others_numbers(machine):
+    machine.work("a")
+    meet = machine.tmp / "meet"
+    first = machine.start("a", "capture", seconds=200, FAKE_MEET=str(meet))
+    while not list(machine.tmp.glob("meet.*")):
+        assert first.poll() is None, first.communicate()
+        time.sleep(0.02)
+    assert machine.run("a", "capture").returncode == 0
+    (machine.tmp / "meet.2").touch()
+    assert first.wait(timeout=60) == 0
+    first.communicate()
+
+    for _ in range(2):
+        done = machine.run("a", "report")
+        assert done.returncode == 0 and done.stdout == "" and "set PILOT_JOB" in done.stderr
+    assert machine.run("a", "capture", seconds=100).returncode == 0
+    assert "verdict exit" in machine.run("a", "report").stderr, "the next build has its own again"
+
+
 def test_a_daemon_that_a_build_left_does_not_hold_the_folder(machine):
     machine.work("a")
     leave = ("bash", "-c", 'setsid sleep 60 >/dev/null 2>&1 & echo $! >"$FAKE_HELD"')
@@ -305,6 +326,22 @@ def test_a_work_folder_that_is_not_ours_is_not_used_and_the_build_runs(machine, 
 
     assert done.returncode == 7 and "no working folder" in done.stderr
     assert machine.ran.read_text() == "bst build all.bst\n"
+
+
+def test_a_report_runs_nothing_from_a_folder_that_is_not_ours(machine):
+    work = machine.work("a")
+    assert machine.run("a", "capture", seconds=100).returncode == 0
+    assert machine.run("a", "report").returncode == 0
+    assert machine.run("a", "capture", seconds=100).returncode == 0
+    (work / "ready").write_text(f"{machine.bin}/planted\n")
+    machine.tool("planted", f"#!/bin/bash\n: >{machine.tmp}/planted-ran\n")
+    machine.root.rename(machine.tmp / "theirs")
+    machine.root.symlink_to(machine.tmp / "theirs")
+
+    done = machine.run("a", "report")
+
+    assert done.returncode == 0 and "is not this user's" in done.stderr
+    assert not (machine.tmp / "planted-ran").exists()
 
 
 def _living(group):
@@ -371,6 +408,53 @@ class TestACancelledJobTakesItsBuildAlong:
         assert not _living(build.pid)
         assert machine.builds()[0][5] == str(128 + sig)
 
+    @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+    def test_a_bst_under_a_timeout(self, machine, sig):
+        """`timeout` gives its command a process group, and passes a SIGTERM of its own on."""
+        build = machine.start("a", "capture", "timeout", "60", "bst", "build", "all.bst", FAKE_BUILD_HOLDS="1")
+        machine.wait_held()
+        began = time.time()
+        build.send_signal(sig)
+        _, err = build.communicate(timeout=30)
+        assert build.returncode == 128 + sig and time.time() - began < 10, err
+        assert machine.ran.read_text().splitlines()[1:] == ["bst INT"]
+        assert not subprocess.run(["pgrep", "-f", str(machine.bin)], capture_output=True, text=True).stdout
+
+    def test_a_second_signal_does_not_wait(self, machine):
+        machine.tool(
+            "bst",
+            """#!/bin/bash
+            trap '' INT TERM
+            : >"$FAKE_HELD"
+            for ((n = 0; n < 600; n++)); do sleep 0.1; done
+            """,
+        )
+        build = machine.start("a", "capture")
+        machine.wait_held()
+        build.send_signal(signal.SIGINT)
+        time.sleep(1)
+        began = time.time()
+        build.send_signal(signal.SIGTERM)
+        build.communicate(timeout=60)
+        assert build.returncode == 130 and time.time() - began < 15, "20 s for each of three signals without it"
+        assert not _living(build.pid)
+
+    @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+    @pytest.mark.parametrize("step, slow", [("capture", "bundle"), ("report", "compare")])
+    def test_what_bga_does_after_the_build(self, machine, sig, step, slow):
+        work = machine.work("a")
+        for _ in range(2 if step == "report" else 0):
+            assert machine.run("a", "capture", seconds=100).returncode == 0
+        kept = machine.kept / "review/default"
+        before = machine.bundles() if kept.exists() else []
+        proc = machine.start("a", step, seconds=100, FAKE_SLOW=slow)
+        machine.wait_held()
+        proc.send_signal(sig)
+        _, err = proc.communicate(timeout=30)
+        assert proc.returncode == 128 + sig, err
+        assert not _living(proc.pid) and not (work / "build-review-default").exists()
+        assert machine.bundles() == before and not list(kept.glob(".building-*"))
+
     def test_a_captured_build(self, machine):
         work = machine.work("a")
         build = machine.start("a", "capture", FAKE="hold")
@@ -413,3 +497,30 @@ def test_the_oldest_bundles_go_only_between_comparisons(machine):
             go.unlink()
         build.communicate(timeout=60)
     assert len(machine.bundles()) == 2
+
+
+def test_a_deletion_that_waited_a_minute_is_left_to_the_next_build(machine):
+    machine.work("a")
+    machine.tool(
+        "flock", f'#!/bin/bash\n[ "$1 $2" = "-w 60" ] && set -- -w 0.3 "${{@:3}}"\nexec {shutil.which("flock")} "$@"\n'
+    )
+    kept = machine.kept / "review/default"
+    kept.mkdir(parents=True)
+    shutil.copy(__file__, kept / "20260901T000000Z.bga-bundle.tar.gz")
+    with open(kept / ".lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        assert machine.run("a", "capture", seconds=100, PILOT_KEEP_LAST="1").returncode == 0
+        assert len(machine.bundles()) == 2
+    assert machine.run("a", "capture", seconds=100, PILOT_KEEP_LAST="1").returncode == 0
+    assert len(machine.bundles()) == 1
+
+
+def test_the_claim_of_a_build_that_was_killed_goes_after_a_week(machine):
+    machine.work("a")
+    kept = machine.kept / "review/default"
+    old, young = kept / ".building-20260901T000000Z", kept / ".building-20260902T000000Z"
+    for claim, days in ((old, 8), (young, 6)):
+        claim.mkdir(parents=True)
+        os.utime(claim, (time.time() - days * 86400,) * 2)
+    assert machine.run("a", "capture", seconds=100).returncode == 0
+    assert young.exists() and not old.exists()

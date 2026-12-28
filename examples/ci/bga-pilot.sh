@@ -76,10 +76,13 @@ name_work() {
     STATE_DIR="$WORK_DIR/build-$(slug "$PILOT_BUILD_TYPE")-$(slug "${PILOT_BUILD_VARIANT:-default}")"
 }
 
-open_work() {
-    (umask 077 && mkdir -p "$WORK_ROOT") || return 1
-    # /tmp is anyone's: a folder that somebody else made under this name is not used
+# /tmp is anyone's, and `ready` names a program to run: a folder that somebody else made under this name is not used.
+work_is_ours() {
     if [ -L "$WORK_ROOT" ] || [ ! -O "$WORK_ROOT" ]; then say "$WORK_ROOT is not this user's"; return 1; fi
+}
+
+open_work() {
+    (umask 077 && mkdir -p "$WORK_ROOT") && work_is_ours || return 1
     mkdir -p "$WORK_DIR" && touch "$WORK_DIR/used"
 }
 
@@ -127,86 +130,135 @@ cmd_setup() {
     local venv="$WORK_DIR/venv" pip
     if ! { pip="$(python3 -c 'import os, pip; print(os.path.dirname(pip.__file__))')" \
         && python3 -m venv --without-pip "$venv" \
-        && "$venv/bin/python" "$pip" install --quiet --disable-pip-version-check --ignore-installed \
-            "bga @ git+$PILOT_BGA_REPO@$PILOT_BGA_COMMIT" 9>&- \
+        && run bga "$venv/bin/python" "$pip" install --quiet --disable-pip-version-check --ignore-installed \
+            "bga @ git+$PILOT_BGA_REPO@$PILOT_BGA_COMMIT" \
         && [ -x "$venv/bin/bga" ]; }; then
         say "install failed"
-        exit 1
+        exit "${STOPPED:-1}"
     fi
     # A failed doctor fails this step and leaves no `ready`: `capture` then runs the plain build.
-    "$venv/bin/bga" doctor "$PILOT_PROJECT" 9>&- || { say "bga doctor failed: the build will run without bga"; exit 1; }
+    run bga "$venv/bin/bga" doctor "$PILOT_PROJECT" || { say "bga doctor failed: the build will run without bga"; exit "${STOPPED:-1}"; }
     printf '%s\n' "$venv/bin/bga" >"$WORK_DIR/ready"
 }
 
-# --- one build, and the signals that end it ---
+# --- the programs that a step runs, and the signals that end them ---
 STOPPED="" # the first signal's exit code
-CHILD=""   # the build's pid while it runs
-CLAIM=""   # this build's name in the kept directory
+SIGNALS=0
+CHILD=""  # the program's pid while it runs
+PASSED="" # whether it got the signal
 MARK="BGA_PILOT_BUILD=$$-$RANDOM"
 
 on_signal() {
     STOPPED="${STOPPED:-$2}"
-    # bga ends its build itself, and takes a signal that came to its whole group too for one
-    if [ "$ARM" = captured ] && [ -n "$CHILD" ]; then kill -s "$1" "$CHILD" 2>/dev/null; fi
+    SIGNALS=$((SIGNALS + 1))
+    if [ -n "$CHILD" ]; then pass_on "$1"; fi
+}
+
+# bga ends its build itself, by the signal it gets. A second signal makes `stop_plain` hurry.
+pass_on() {
+    if [ "$ARM" = bga ]; then
+        PASSED=1
+        kill -s "$1" "$CHILD" 2>/dev/null
+    elif [ -z "$PASSED" ]; then
+        PASSED=1
+        stop_plain
+    fi
 }
 
 # The processes of a plain build, by the mark in their environment: a script's death leaves its `bst` to nobody.
 marked() { grep -lzxF -- "$MARK" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3; }
 
-group_of() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f3; }
+# `bst` itself or the interpreter that runs it, and not the `timeout 3600 bst` around it
+is_bst() {
+    local -a argv=()
+    mapfile -d '' -t argv 2>/dev/null <"/proc/$1/cmdline"
+    local word name="${argv[0]:-}"
+    case "${name##*/}" in
+        python* | bash | sh)
+            for word in "${argv[@]:1}"; do
+                name="$word"
+                if [ "${word#-}" = "$word" ]; then break; fi
+            done
+            ;;
+    esac
+    case "${name##*/}" in bst | .bst-wrapped) ;; *) return 1 ;; esac
+}
 
-is_bst() { tr '\0' '\n' <"/proc/$1/cmdline" 2>/dev/null | head -n 3 | grep -qE '(^|/)bst$'; }
+running_bst() {
+    local pid
+    for pid in $(marked); do if is_bst "$pid"; then echo "$pid"; fi; done
+}
 
-# A `bst` gets the SIGINT of a Ctrl-C: it ends its jobs and its cache daemon, which SIGTERM leaves running. The script
-# around it gets SIGTERM, and before it, or it would go on to its next step. What is left after 20 s gets less choice.
+# What runs PID, up to this script: the script or the `timeout` around a `bst`.
+around() {
+    local pid="$1"
+    while pid="$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f2)" && [ "${pid:-1}" -gt 1 ] && [ "$pid" != $$ ]; do
+        if ! is_bst "$pid"; then echo "$pid"; fi
+    done
+}
+
+# within CMD ...: up to 20 s for CMD to say nothing, and 2 s once a second signal came
+within() {
+    local tries
+    for ((tries = 0; tries < (SIGNALS > 1 ? 10 : 100); tries++)); do
+        if [ -z "$("$@")" ]; then return; fi
+        sleep 0.2
+    done
+    return 1
+}
+
+left() {
+    marked
+    if kill -0 "$CHILD" 2>/dev/null; then echo "$CHILD"; fi
+}
+
+# A `bst` gets the SIGINT of a Ctrl-C: it ends its jobs and its cache daemon, which SIGTERM leaves running. What is around it
+# stands still meanwhile, or a script would go on to its next step and a `timeout` would pass its own signal on.
 stop_plain() {
-    local signal pid tries group
-    group="$(group_of $$)"
+    local signal pid tries running
     for tries in 1 2 3 4 5 6 7 8 9 10; do # the mark is there from the command's own exec on
         if marked | grep -qx "$CHILD" || ! kill -0 "$CHILD" 2>/dev/null; then break; fi
         sleep 0.1
     done
-    for pid in $CHILD $(marked); do
-        if [ "$(group_of "$pid")" = "$group" ] && ! is_bst "$pid"; then kill -s TERM "$pid" 2>/dev/null; fi
-    done
-    for pid in $CHILD $(marked); do
-        if [ "$(group_of "$pid")" = "$group" ] && is_bst "$pid"; then kill -s INT "$pid" 2>/dev/null; fi
-    done
+    running="$(running_bst)"
+    for pid in $(for tries in $running; do around "$tries"; done); do kill -s STOP "$pid" 2>/dev/null; done
+    for pid in $running; do kill -s INT "$pid" 2>/dev/null; done
+    within running_bst
     for signal in TERM KILL; do
-        for ((tries = 0; tries < 100; tries++)); do
-            if [ -z "$(marked)" ] && ! kill -0 "$CHILD" 2>/dev/null; then return; fi
-            sleep 0.2
-        done
-        for pid in $CHILD $(marked); do kill -s "$signal" "$pid" 2>/dev/null; done
+        for pid in $(left); do kill -s "$signal" "$pid" 2>/dev/null; done
+        for pid in $(left); do kill -s CONT "$pid" 2>/dev/null; done
+        if within left; then return; fi
     done
 }
 
-# run_build captured|plain CMD ...: in the background, for bash runs a trap only once a foreground command ended.
-run_build() {
+# run plain|bga CMD ...: in the background, for bash runs a trap only once a foreground command ended.
+run() {
     local rc
     ARM="$1"
     shift
+    PASSED=""
     trap 'on_signal HUP 129' HUP
     trap 'on_signal INT 130' INT
     trap 'on_signal TERM 143' TERM
     if [ "$ARM" = plain ]; then
         # `trap -`: POSIX starts a background command with SIGINT ignored, which ends `bst` cleanly; bash 5.2 does not here
-        (trap - HUP INT QUIT TERM && cd "$PILOT_PROJECT" && exec env "$MARK" "$@") <&0 8>&- 9>&- &
+        (trap - HUP INT QUIT TERM && cd "$PILOT_PROJECT" && exec env "$MARK" "$@") <&0 7>&- 8>&- 9>&- &
     else
-        (trap - HUP INT QUIT TERM && exec "$@") <&0 8>&- 9>&- &
+        (trap - HUP INT QUIT TERM && exec "$@") <&0 7>&- 8>&- 9>&- &
     fi
     CHILD=$!
-    if [ -n "$STOPPED" ]; then kill -s TERM "$CHILD" 2>/dev/null; fi
+    if [ -n "$STOPPED" ] && [ -z "$PASSED" ]; then pass_on TERM; fi
     while :; do
         rc=0
         wait "$CHILD" || rc=$?
-        if [ -n "$STOPPED" ] && [ "$ARM" = plain ]; then stop_plain; fi
         if ! kill -0 "$CHILD" 2>/dev/null; then break; fi
     done
     CHILD=""
     trap - HUP INT TERM
     return "${STOPPED:-$rc}"
 }
+
+CLAIM="" # this build's name in the kept directory
 
 # The build's name: its second, and a number where another build of the class has that one, on any machine that
 # shares the kept directory. The claim is a directory there, so two builds cannot both make it.
@@ -246,7 +298,7 @@ build_end() {
 plain_build() {
     local arm="$1" began=$SECONDS rc=0
     shift
-    run_build plain "$@" || rc=$?
+    run plain "$@" || rc=$?
     ledger_build "$NAME" "$arm" $((SECONDS - began)) "$rc"
     return "$rc"
 }
@@ -271,10 +323,11 @@ cmd_capture() {
         why="no working folder"
     elif ! hold 9 "$WORK_DIR/used" -s || ! hold 8 "$STATE_DIR.lock"; then
         why="another job builds this class in the same project directory; set PILOT_JOB to a name that only this job has"
+        touch "$STATE_DIR/mixed" 2>/dev/null # `report` cannot tell whose result that is, then
     else
         rm -rf "$STATE_DIR" # an earlier build's result is not this one's, whatever becomes of this one
         if [ ! -s "$WORK_DIR/ready" ]; then
-            why="setup did not pass"
+            why="setup did not pass, or ran in another checkout: then set PILOT_JOB"
         elif [ "$PILOT_BUILD_TYPE" = review ] && [ $((RANDOM % 100)) -ge "$PILOT_REVIEW_SAMPLE" ]; then
             why="not in the ${PILOT_REVIEW_SAMPLE}% review sample"
             arm=plain
@@ -303,7 +356,7 @@ cmd_capture() {
     fi
 
     local began=$SECONDS rc=0 end
-    run_build captured "$(cat "$WORK_DIR/ready")" capture run "${capture[@]}" "$PILOT_PROJECT" "$snapshot/plane2.json" \
+    run bga "$(cat "$WORK_DIR/ready")" capture run "${capture[@]}" "$PILOT_PROJECT" "$snapshot/plane2.json" \
         -- "${recorded[@]}" || rc=$?
     if [ -n "$STOPPED" ]; then
         ledger_build "$NAME" captured $((SECONDS - began)) "$rc"
@@ -327,6 +380,11 @@ cmd_capture() {
     esac
     ledger_build "$NAME" captured $((SECONDS - began)) "$rc"
     keep_bundle "$kept" "$snapshot"
+    if [ -n "$STOPPED" ]; then
+        say "cancelled; this build is not kept"
+        rm -rf "$STATE_DIR"
+        return "$STOPPED"
+    fi
     rm -f "$STATE_DIR/build.log" "$STATE_DIR/end"
     touch "$WORK_DIR/used"
     return "$rc"
@@ -340,7 +398,7 @@ keep_bundle() {
     elif [ -z "$CLAIM" ]; then
         say "this build is not kept"
     # beside its place, so a report of another job never reads half of it
-    elif "$(cat "$WORK_DIR/ready")" bundle --export "$snapshot" -o "$CLAIM/bundle.tar.gz" >&2 \
+    elif run bga "$(cat "$WORK_DIR/ready")" bundle --export "$snapshot" -o "$CLAIM/bundle.tar.gz" >&2 \
         && mv "$CLAIM/bundle.tar.gz" "$kept/$NAME.bga-bundle.tar.gz"; then
         printf '%s\n' "$NAME" >"$STATE_DIR/candidate"
         drop_old "$kept"
@@ -353,7 +411,11 @@ keep_bundle() {
 
 drop_old() {
     local -a all=()
-    exec 7>>"$1/.lock" && flock -w 60 7 # not under another job's comparison, which opens each of them
+    # Not under another job's comparison, which opens each of them: after a minute the next build does it.
+    if exec 7>>"$1/.lock" && command -v flock >/dev/null; then
+        flock -w 60 -E 75 7
+        if [ $? -eq 75 ]; then return; fi
+    fi
     mapfile -t all < <(find "$1" -maxdepth 1 -name '*.bga-bundle.tar.gz' | sort)
     local drop=$((${#all[@]} - PILOT_KEEP_LAST)) i
     for ((i = 0; i < drop; i++)); do rm -f "${all[$i]}"; done
@@ -362,6 +424,11 @@ drop_old() {
 
 cmd_report() {
     local bga candidate kept stamp rc=0
+    if [ -e "$WORK_ROOT" ] && ! work_is_ours; then return 0; fi
+    if [ -e "$STATE_DIR/mixed" ]; then
+        say "two jobs built this class in one project directory; no comment, for it could be the other's: set PILOT_JOB"
+        return 0
+    fi
     if [ ! -s "$STATE_DIR/candidate" ]; then
         say "no capture this build; no comment"
         return 0
@@ -397,17 +464,18 @@ judge() {
     local rc=0 judged=band
     rm -f "$comment"
     exec 7>>"$kept/.lock" && flock -s -w 60 7
-    "$bga" compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" 2>"$errors" || rc=$?
+    run bga "$bga" compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" 2>"$errors" || rc=$?
     cat "$errors" >&2
     if [ "$rc" -eq 8 ]; then
         # Exit 8: under three kept runs that count besides the baseline. The comment says it is the fixed 1% rule.
         say "band refused (exit 8): too few kept runs of this class yet; commenting against the fixed 1% rule"
         judged=rule
         rc=0
-        "$bga" compare "${compare[@]}" 2>"$errors" || rc=$?
+        run bga "$bga" compare "${compare[@]}" 2>"$errors" || rc=$?
         cat "$errors" >&2
     fi
     exec 7>&-
+    if [ -n "$STOPPED" ]; then return "$STOPPED"; fi
     if [ ! -s "$comment" ]; then
         judged=none
         # The reviewer reads that nothing was judged; a job that only passed would say that all is well.

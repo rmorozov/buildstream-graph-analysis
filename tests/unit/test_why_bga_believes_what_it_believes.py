@@ -139,7 +139,7 @@ class TestTheTableCoversTheFindings:
     def _finding_ids(self):
         import re
 
-        source = open("bga/findings.py", encoding="utf-8").read()
+        source = "".join(open(f"bga/{name}.py", encoding="utf-8").read() for name in ("findings", "recc_findings"))
         return set(re.findall(r"_finding\(\s*\n?\s*'([a-z0-9-]+)'", source))
 
     def test_every_finding_the_pipeline_emits_can_be_explained(self):

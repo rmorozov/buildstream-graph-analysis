@@ -55,10 +55,15 @@ ANALYSIS_ADDITIONS = {
     "structural",
     "built_uids",
     "upstream_exposure",
+    # UX-3414: what the findings rank by and the payload does not repeat.
+    "downstream_ranking",
+    "rebuild_distribution",
     "run_id",
     "run_instance",
     "memory_envelope",
+    "slot_memory",
     "plane2_absence",
+    "plane2_passed",
     "total_duration_us",
     "pipeline_overhead",
     "timestamp_agreement",
@@ -86,12 +91,16 @@ ANALYSIS_ADDITIONS = {
     # `UX-1005` track A: read only by `cli.py`'s own text renderer,
     # never published in `--format json` - see the field's own comment.
     "builder_pool_recommendation",
+    # `UX-3735`: the project's declared rate, for the text report alone.
+    "build_rate",
     # `UX-1073`: what the analysis was computed from, for `compare`'s reuse.
     "fingerprint",
     # `UX-1327`: the run rolled up by junction prefix.
     "by_junction",
     # `UX-1401`: the pruning edges, read only by the `pruning-edge` finding.
     "pruning_edges",
+    # `UX-2841`: the replayed savings, read only by the `slot-saving-ranking` finding.
+    "slot_savings",
 }
 
 # Likewise for 32.1's six against what `load_run_context` reads.
@@ -119,7 +128,10 @@ RUN_CONTEXT_ADDITIONS = {
     "cache_capacity",
     # `UX-907`: and what each element's artifact weighs inside it,
     # walked from the CAS the refs point into.
+    "artifact_outputs",
     "artifact_weights",
+    # `UX-3621`: the elements an action cache answered.
+    "reused_commands",
 }
 
 

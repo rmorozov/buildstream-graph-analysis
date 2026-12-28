@@ -165,10 +165,10 @@ def subtract_admission_wait(
     spans: list[TaskSpan],
     wait_us_by_element: Optional[dict],
 ) -> list[TaskSpan]:
-    """UX-1005 track B: an admitted sandbox's shim blocks on a real
-    token before `bwrap` starts (`tools/native_trace/bwrap_shim.
-    run_admitted`, ledger event `admission_wait`, read by `tools.
-    jobserver.ledger.admission_wait_by_element`) - time BuildStream's
+    """UX-1005 track B: in a capture made before UX-2611, a sandbox's
+    shim could block on a real token before `bwrap` started (ledger
+    event `admission_wait`, read by `tools.jobserver.ledger.
+    ledger_reductions`) - time BuildStream's
     own BUILD span includes at its front. Finish stays fixed (this
     module's own contract, see the docstring above); the wait moves the
     start later and duration absorbs it, clamped to the span's own
@@ -515,8 +515,8 @@ def clamp_task_starts(
 
 
 def admission_wait_by_element_from_ledger(ledger_rows: list) -> dict:
-    """UX-1005 track C: `tools.jobserver.ledger.admission_wait_by_element`'s
-    own reduction, duplicated rather than imported - `bga` never imports
+    """UX-1005 track C: `tools.jobserver.ledger.ledger_reductions`'
+    own sum, duplicated rather than imported - `bga` never imports
     `tools` (the boundary `bga/correlate.py::compute_jobserver_shares`
     already draws for this same ledger)."""
     totals: dict = {}

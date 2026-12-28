@@ -204,8 +204,9 @@ def _differences(real, anon, shift: int, path=""):
 
 #: A topology's own shift, real minus `bundle.CANONICAL_ORIGIN_US["wall"]`
 #: (`UX-1062`) rather than 0 - this makes it a real one, not a stub at 0.
-EPOCH_US = 1_790_000_000_000_000
-TOPOLOGY_SHIFT = EPOCH_US - bundle.CANONICAL_ORIGIN_US["wall"]
+#: `UX-2711`: a real capture starts off the analyzer's 50 ms grid, so this does.
+EPOCH_US = 1_790_000_000_283_000
+TOPOLOGY_SHIFT = EPOCH_US // 10**6 * 10**6 - bundle.CANONICAL_ORIGIN_US["wall"]
 
 
 def _topology(name: str, tmp_path: pathlib.Path) -> pathlib.Path:
@@ -281,4 +282,22 @@ def test_analysis_commutes_with_anonymization(case):
     real = _map(case.real, case.translate)
     anon = _map(case.anon, case.untouched)
     found = _differences(real, anon, case.shift)
+    assert not found, "\n".join(found[:40])
+
+
+def test_a_capture_off_the_analyzers_grid_commutes(tmp_path):
+    """UX-2711: spans 30 ms apart snap to the same 50 ms bins on both sides."""
+    run = _topology("fan_in", tmp_path)
+    trace, context = (
+        json.loads((run / name).read_text(encoding="utf-8")) for name in ("trace.json", "run-context.json")
+    )
+    context["trace_epsilon_us"] = 50_000
+    context["wall_clock"]["end_us"] = EPOCH_US + 2_000_000
+    for index, span in enumerate(trace["spans"]):
+        span["ts_us"] = EPOCH_US + (span["ts_us"] - EPOCH_US) * 100 + 30_000 * index
+        span["dur_us"] = 700_000
+    for name, document in (("trace.json", trace), ("run-context.json", context)):
+        (run / name).write_text(json.dumps(document), encoding="utf-8")
+    case = _Case(run, tmp_path)
+    found = _differences(_map(case.real, case.translate), _map(case.anon, case.untouched), case.shift)
     assert not found, "\n".join(found[:40])

@@ -1,0 +1,30 @@
+#!/bin/sh
+# UX-3182: ahead of the project's own recc, with a farm alone. A compile (`-c`) lends its job's token while the farm runs it;
+# a link keeps the pool it was given, and everything else is recc's own.
+bga_ifs=$IFS bga_real=
+set -f
+IFS=:
+for bga_dir in $PATH; do
+    bga_dir=${bga_dir:-.}
+    if [ -f "$bga_dir/recc" ] && [ -x "$bga_dir/recc" ] && ! [ "$bga_dir/recc" -ef "$0" ]; then
+        bga_real=$bga_dir/recc
+        break
+    fi
+done
+IFS=$bga_ifs
+set +f
+if [ -z "$bga_real" ]; then
+    echo "bga: recc: none on PATH past bga's own" >&2
+    exit 127
+fi
+case ${1##*/} in
+    *sh) ;; # `sh -c` compiles nothing itself
+    *)
+        for bga_arg; do
+            if [ "$bga_arg" = -c ] && [ -x "${BGA_TOKEN:-}" ]; then
+                exec "$BGA_TOKEN" lend -- "$bga_real" "$@"
+            fi
+        done
+        ;;
+esac
+exec "$bga_real" "$@"

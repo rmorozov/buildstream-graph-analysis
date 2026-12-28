@@ -13,7 +13,7 @@ import subprocess
 import pytest
 
 from tests import jobserver_harness
-from tools.jobserver import _io, admission
+from tools.jobserver import _io
 from tools.jobserver import broker as broker_mod
 from tools.jobserver import controller as controller_mod
 
@@ -75,7 +75,6 @@ def test_no_bare_os_write_outside_the_helper():
 #: UX-1462 review 3: each module that writes a `+` token, and the one function allowed to.
 TOKEN_HELPERS = {
     "tools/jobserver/_io.py": "_put_tokens",
-    "tools/native_trace/bwrap_shim.py": "_return_token",
     "tools/jobserver/bst_scheduler.py": "_put",  # UX-2213: runs in bst's interpreter, imports no sibling
 }
 
@@ -211,17 +210,6 @@ def test_the_broker_audit_refills_every_token(tmp_path, monkeypatch, running):
     assert (_readable(target), broker.tokens_refilled) == (3, 3)
 
 
-def test_an_admission_grant_counts_what_landed(tmp_path, monkeypatch):
-    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
-    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
-    requests = tmp_path / "requests.jsonl"
-    requests.write_text('{"element":"a.bst","pid":7,"t":1}\n', encoding="utf-8")
-    broker = admission.AdmissionBroker(vault, proxies, {"a.bst": 1}, str(requests))
-    _Stingy(monkeypatch, vault, proxies["a.bst"])
-    broker.tick()
-    assert (broker.grants, _readable(proxies["a.bst"]), _readable(vault)) == (1, 1, 2)
-
-
 def _rows(path):
     with open(path, encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
@@ -284,17 +272,6 @@ def test_a_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch):
     _refusing(monkeypatch, vault)
     broker.tick()
     assert [row["tokens"] for row in _rows(broker.ledger_path) if row.get("event") == "shortfall"] == [3]
-
-
-def test_an_admission_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch):
-    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
-    requests = tmp_path / "requests.jsonl"
-    requests.write_text('{"element":"unproxied.bst","pid":7,"t":1}\n', encoding="utf-8")
-    ledger = tmp_path / "ledger.jsonl"
-    broker = admission.AdmissionBroker(vault, {}, {}, str(requests), str(ledger))
-    _refusing(monkeypatch, vault)
-    broker.tick()
-    assert [row["tokens"] for row in _rows(ledger) if row.get("event") == "shortfall"] == [3]
 
 
 def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):

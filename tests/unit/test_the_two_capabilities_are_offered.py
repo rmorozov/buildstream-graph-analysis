@@ -210,19 +210,22 @@ class TestTheBlastSectionSpellsItsCommand:
         from tools.bga_view import payloads
 
         steps = payloads(str(pages[label]["run"]))["report.json"].get("next_steps") or []
-        published = [" ".join(step["argv"]) for step in steps if (step.get("argv") or [None, None])[1] == "blast"]
+        run = str(pages[label]["run"])
+        published = [
+            " ".join("RUN" if part == run else part for part in step["argv"])
+            for step in steps
+            if (step.get("argv") or [None, None])[1] == "blast"
+        ]
         assert published, f"{label}: the run publishes no blast step"
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
         assert out["blast"]["command"] in published, (
             f"{label}: {out['blast']['command']!r} is not one of the published steps {published}"
         )
 
-    def test_the_run_path_is_in_it(self, browser, pages, label):
-        """`<run>` was the other half of the placeholder."""
+    def test_the_run_is_the_readers_own(self, browser, pages, label):
+        """An export is read on another machine, so it says RUN and not the capture host's path (`UX-2854`)."""
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
-        assert str(pages[label]["run"]) in out["blast"]["command"], (
-            f"{label}: the command does not name this run: {out['blast']['command']}"
-        )
+        assert out["blast"]["command"].endswith(" RUN"), f"{label}: {out['blast']['command']}"
 
     def test_the_section_names_the_capability_not_its_absence(self, browser, pages, label):
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)

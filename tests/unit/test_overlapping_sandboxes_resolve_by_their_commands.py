@@ -7,7 +7,9 @@ when every other element whose span holds it is settled: its logs complete, insi
 """
 
 import json
+import math
 import os
+import random
 import shlex
 import subprocess
 import sys
@@ -359,9 +361,51 @@ def test_the_tolerance_admits_the_measured_lead_and_no_more(tmp_path):
     early = dict(invocations[1], started_at=spans[1]["start"] - 0.46)  # UX-64's widest measured lead
     result = _correlate([early], spans, {"2": 5.0}, read)
     assert result["resolved"] == {"2": "b.bst"}
-    too_early = dict(invocations[1], started_at=spans[1]["start"] - 1.5)
+    ticked = dict(invocations[1], started_at=spans[1]["start"] - 1.46)  # UX-3426: printed a whole tick late as well
+    assert _correlate([ticked], spans, {"2": 5.0}, read)["resolved"] == {"2": "b.bst"}
+    too_early = dict(invocations[1], started_at=spans[1]["start"] - 1.6)
     result = _correlate([too_early], spans, {"2": 5.0}, read)
     assert (result["resolved"], result["ambiguous"]) == ({}, ["2"])
+
+
+def _on_the_tick(seed):
+    """Twelve sandboxes on four builders, two or three to a digest, logged on `bst`'s 1 s tick and read up to 0.46 s later."""
+    draw = random.Random(seed)
+    phase, free = draw.random(), [0.0] * 4
+    spans, invocations, digests, durations, truth = [], [], {}, {}, {}
+    for number in range(12):
+        slot = min(range(4), key=free.__getitem__)
+        began = free[slot] + draw.uniform(0, 0.3)
+        ran, took = began + draw.uniform(0.05, 0.5), draw.choice([0.3, 1, 3, 8])
+        free[slot] = ran + took + 0.1
+        start, end = (math.ceil(at - phase) + phase + draw.uniform(0, 0.46) for at in (began, free[slot]))
+        element, digest, key = f"e{number}.bst", f"d{draw.randrange(5)}", str(number)
+        spans.append({"element": element, "start": start, "end": end})
+        invocations.append({"invocation_id": key, "started_at": ran, "commands_digest": digest})
+        digests.setdefault(digest, []).append(element)
+        durations[key], truth[key] = took, element
+    return invocations, spans, durations, digests, truth
+
+
+def test_a_start_line_printed_on_the_tick_never_hands_a_sandbox_to_its_neighbour():
+    """UX-3426: at a 1.0 s allowance the true element drops out and one with the same commands is named."""
+    named = wrong = 0
+    for seed in range(300):
+        invocations, spans, durations, digests, truth = _on_the_tick(seed)
+        settled = set(truth.values())
+        found = correlate_invocations(invocations, spans, durations, digests, settled)["resolved"]
+        named += len(found)
+        wrong += sum(truth[key] != element for key, element in found.items())
+    assert named > 1000
+    assert wrong == 0
+
+
+def test_a_neighbour_with_the_same_commands_a_second_later_is_ambiguous():
+    """UX-3426: `a.bst` ends as `b.bst` starts, and either could have run it."""
+    spans = [{"element": "a.bst", "start": 10.9, "end": 12.0}, {"element": "b.bst", "start": 12.0, "end": 13.0}]
+    ran = {"invocation_id": 1, "started_at": 10.8, "commands_digest": "d"}
+    result = correlate_invocations([ran], spans, {"1": 0.9}, {"d": ["a.bst", "b.bst"]}, {"a.bst", "b.bst"})
+    assert (result["resolved"], result["ambiguous"]) == ({}, ["1"])
 
 
 def test_the_shim_records_the_digest_in_its_invocation_row_and_no_null(tmp_path):
@@ -411,6 +455,8 @@ def test_the_report_resolves_by_the_commands_the_real_shim_recorded(tmp_path):
         for n in range(3):
             handle.write(WRAPPED.format(n=2, element=f"g{n}.bst", message=f"g{n}.log") + "\n")
         handle.write("[wrapper][2026-11-28 10:01:02,000] INFO: [00:01:00][0000abcd][build:e.bst] SUCCESS e\n")
+        for element in ("c.bst", "d.bst", "d2.bst", "g0.bst", "g1.bst", "g2.bst"):  # ended before either sandbox
+            handle.write(f"[wrapper][2026-11-28 10:00:03,000] INFO: [00:00:01][0000abcd][build:{element}] FAILURE no\n")
     rows = tmp_path / "invocations.jsonl"
     recorded = _run_real_shim(tmp_path, rows)
     assert [row.get("commands_digest") for row in recorded] == [row["commands_digest"] for row in invocations]
@@ -527,9 +573,10 @@ def _unknown_digest_among(holders, settled):
     return correlate_invocations([invocation], spans, durations={"1": 5.0}, command_digests={}, settled=set(settled))
 
 
-def test_an_unknown_digest_among_settled_and_unsettled_holders_resolves_to_the_one_unsettled():
+def test_an_unknown_digest_among_settled_and_unsettled_holders_is_not_the_one_unsettleds():
+    """UX-3581: a settled log may lack a sandbox its element's plugin ran."""
     result = _unknown_digest_among(["S1", "S2", "U1"], {"S1", "S2"})
-    assert (result["resolved"], result["by_timing"], result["ruled_out_by_logs"]) == ({"1": "U1"}, 1, 0)
+    assert (result["resolved"], result["ambiguous"], result["ruled_out_by_logs"]) == ({}, ["1"], 0)
 
 
 def test_an_unknown_digest_among_one_settled_and_two_unsettled_holders_is_ambiguous():

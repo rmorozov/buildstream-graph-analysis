@@ -1,6 +1,6 @@
 # BuildStream Build Efficiency Analyzer - Makefile
 
-.PHONY: lint-code test push-check test-tiers test-small test-medium test-large test-fast test-touching test-e2e lint lint-docs sizes dev-run clean check-clean install dev help records
+.PHONY: lint-code test test-shard push-check test-tiers test-small test-medium test-large test-fast test-touching test-e2e lint lint-docs sizes dev-run clean check-clean install dev help records
 
 # Default target
 help:
@@ -66,16 +66,22 @@ test: records lint
 	python -m pytest tests/ -q -m "not lab_root" $(PYTEST_XDIST) $(PYTEST_ARGS)
 	@git rev-parse HEAD > .gate-covered
 
+# UX-2690: one of N runners' share of `test`, for CI's `suite` job; no lint and no marker, which a share cannot earn.
+test-shard:
+	python -m pytest tests/ -q -m "not lab_root" --shard $(SHARD) $(PYTEST_XDIST) $(PYTEST_ARGS)
+
 # UX-948: the gate before a push; CI's full matrix is the gate before merge.
 # The selector diffs against the merge-base: HEAD's own diff is empty once
 # the change is committed. The marker line is last, so any red skips it.
 # UX-1112: markdown is linted only where it changed against the merge-base
 # (`make lint` and CI scan all of it); a `.pymarkdown.json` change scans all.
+# UX-2692: file-seconds on CI's clock, about five minutes on four cores; past it the pull request's suite answers.
+PUSH_BUDGET ?= 600
 push-check: records lint-code
 	base=$$(git merge-base HEAD origin/main) && python3 tools/dev_lint_docs.py --base "$$base" > .lint-docs.list && xargs -0 -r -a .lint-docs.list python3 -m pymarkdown --config .pymarkdown.json scan; status=$$?; rm -f .lint-docs.list; exit $$status
-	base=$$(git merge-base HEAD origin/main) && python tools/dev_touching.py --base "$$base"
 	python3 tools/dev_sizes.py --check
 	python3 tools/dev_close_task.py --check
+	base=$$(git merge-base HEAD origin/main) && python tools/dev_push_tests.py --base "$$base" --budget $(PUSH_BUDGET)
 	@git rev-parse HEAD > .gate-covered
 
 # UX-418: the full suite, then which files have outgrown their tier.
@@ -88,19 +94,20 @@ test-tiers: records
 	@python tools/dev_tier_drift.py "$(CURDIR)/.tier-report.xml"; \
 	  status=$$?; rm -f "$(CURDIR)/.tier-report.xml"; exit $$status
 
+# UX-3749: no tier takes the root-only lab cells either: CI's step for them is where they run.
 test-small:
-	python -m pytest tests/ -m small -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "small and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 test-medium:
-	python -m pytest tests/ -m medium -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "medium and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 test-large:
-	python -m pytest tests/ -m large -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "large and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 # Everything that does not need a real bst build - the widest tier a
 # machine without BuildStream can actually run to completion.
 test-fast:
-	python -m pytest tests/ -m "small or medium" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -m "(small or medium) and not lab_root" -q $(PYTEST_XDIST) $(PYTEST_ARGS)
 
 # UX-336: the inner loop. Maps the working diff to the test files that
 # name the modules it touched (tools/dev_touching.py explains why grep

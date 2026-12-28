@@ -1,17 +1,11 @@
 """UX-1656: once the decisions reader starts over on a truncate or a replace, a live sandbox's row may be lost,
-so `_expire_unclaimed` refunds nothing before stop; seeds 4808 and 4809 of the harness walk, and the reader's count."""
+so `_expire_unclaimed` refunds nothing before stop: the reader's count, and
+a live twin's tokens still owed however many reads go by."""
 
 import os
 
-import pytest
-
-from tests import jobserver_harness
+from tests.unit import test_the_pool_never_holds_more_than_its_ceiling as pool_test
 from tools.jobserver import _io
-
-
-@pytest.mark.parametrize("seed", [4808, 4809])
-def test_the_walk_that_found_it_is_green(tmp_path, monkeypatch, seed):
-    jobserver_harness.walk(tmp_path, monkeypatch, seed)
 
 
 def test_a_truncate_and_a_replace_each_count_as_a_start_over(tmp_path):
@@ -28,3 +22,16 @@ def test_a_truncate_and_a_replace_each_count_as_a_start_over(tmp_path):
     os.replace(path.with_suffix(".new"), path)
     rows, cursor = _io._read_rows(str(path), cursor)
     assert len(rows) == 2 and cursor.restarts == 2
+
+
+def test_a_live_twins_tokens_stay_owed_until_the_stop(tmp_path):
+    """The restart lost the live twin's row, and its holder is in a pid namespace no look vouches for."""
+    broker, vault, client, _ledger, _holders = pool_test._twin_exit_after_a_decisions_restart(
+        tmp_path, [(str(os.getpid()), 2, 2)], pidns="pid:[1]"
+    )
+    for _ in range(5):
+        broker.poll()
+    assert (broker.debt, _io._readable_tokens(vault)) == ({"a.bst": {"unclaimed": 2}}, 1)
+    os.write(client, b"++")
+    broker.stop()
+    assert (broker.debt, _io._readable_tokens(vault)) == ({}, 3)

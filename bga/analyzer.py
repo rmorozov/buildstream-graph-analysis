@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import hostinfo, progress
+from . import hostinfo, progress, reused, slot_saving
 from . import shown as qty
 from .attribution.blame_chain import BlameChainAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_accounting
@@ -23,26 +23,29 @@ from .floors import (
     compute_exclusive_serialization_bound,
     compute_t_infinity_observed,
 )
-from .floors.cpu import CAPACITY_SOURCE
+from .floors.cpu import CAPACITY_SOURCE, priced_cpus
 from .floors.cpu import governing_cores as _governing_cores
 from .graph.edg import (
     JOINT_SAVING_SET_SIZE,
     analyze_graph,
     compute_element_durations,
     compute_element_stage_durations,
+    compute_joint_saving,
     compute_latent_heavies,
     compute_optimization_horizon,
     compute_realizable_savings,
+    element_order,
     price_joint_saving,
 )
 from .ingest.loader import load_all
-from .ingest.models import STRUCTURAL_ELEMENT_KINDS, AnalysisResult, Graph, RunContext, TaskKind, Trace
+from .ingest.models import STRUCTURAL_ELEMENT_KINDS, AnalysisResult, Graph, Resource, RunContext, TaskKind, Trace
 from .junction_rollup import compute_by_junction
 from .junction_rollup import project_name as junction_project_name
 from .normalize.timestamps import normalize_trace, spans_below_resolution
 from .occupancy.sweep import compute_occupancy_stats, compute_task_horizon
 from .plural import plural
 from .replay.scheduler import ReplayScheduler
+from .run_store import as_typed
 from .structural import StructuralAnalyzer
 from .structural.models import deferral_risk_for
 from .units import s_to_us as _s_to_us
@@ -113,6 +116,12 @@ _SECTION_STAGES = {
 }
 
 
+def _queue_wait(run_context) -> dict:
+    """`{queue_wait_us}` where the capture measured one: an absence is not a wait of zero."""
+    waited = getattr(run_context, 'queue_wait_us', None)
+    return {} if waited is None else {'queue_wait_us': waited}
+
+
 def _run_instance(run_context, loaded_from) -> dict:
     """UX-95: the facts that distinguish two captures of one identity.
 
@@ -129,7 +138,7 @@ def _run_instance(run_context, loaded_from) -> dict:
     printing "unknown" beside a real path is worse than printing the
     path alone.
     """
-    instance = {}
+    instance = {**_queue_wait(run_context), **priced_cpus(run_context)}
     start_us = getattr(run_context, 'wall_start_us', None) if run_context else None
     if start_us:
         instance['started_at_us'] = start_us
@@ -138,7 +147,7 @@ def _run_instance(run_context, loaded_from) -> dict:
             tz=timezone.utc,
         ).strftime('%Y-%m-%d %H:%M:%S UTC')
     if loaded_from:
-        instance['run_dir'] = loaded_from
+        instance['run_dir'] = as_typed(str(loaded_from))
     # UX-186: which machine measured it. Part of *which run this is*, so
     # it rides with the rest of the instance facts rather than becoming
     # a second channel `bga compare` would have to load separately.
@@ -159,9 +168,8 @@ def _run_instance(run_context, loaded_from) -> dict:
     # reader that loaded one and not the other holds half a class.
     # Omitted when nothing was declared, which keeps every document a
     # capture without it produces byte-identical to today's.
-    declared = getattr(run_context, 'build_class', None) if run_context else None
-    if declared:
-        instance['build_class'] = declared
+    declared = {name: getattr(run_context, name, None) for name in ('build_class', 'release')}
+    instance.update({name: value for name, value in declared.items() if value})
     # UX-326: what was asked to be built. Published because the advice
     # block has to *spell* the command that would capture this run
     # again, and `bga snapshot <project>` - which is what it printed
@@ -186,6 +194,8 @@ def _run_instance(run_context, loaded_from) -> dict:
     jobserver = getattr(run_context, 'jobserver', None) if run_context else None
     if jobserver:
         instance['jobserver'] = jobserver
+    # UX-3621: the elements whose times are a cache lookup's, where there are any.
+    instance.update(reused.recorded(run_context))
     # UX-202: why this run is not a measurement, if it is not - the one
     # `UX-185` accessor, published rather than left for a consumer to
     # re-derive from `build_outcome`. The evidence header states what
@@ -321,7 +331,8 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
         out['blast_radius'] = {
             br.element_uid: {
                 'downstream_count': br.downstream_count,
-                'weighted_duration_us': br.downstream_weighted_duration_us,
+                'rebuild_count': br.rebuild_count,
+                'weighted_duration_us': br.rebuild_weighted_duration_us,
                 'is_leaf': br.is_leaf,
                 'risk_score': br.risk_score,
                 # P4-12 Direction 1/2 (non-spec, additive, presentation
@@ -335,7 +346,9 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
             }
             for br in diag_result.blast_radius
         }
-        out['top_blast_radius'] = [br.element_uid for br in diag_result.top_blast_radius_elements[:5]]
+        rebuilding = diag_result.top_blast_radius_elements[:5]  # UX-3414: none where no change rebuilds another
+        if rebuilding:
+            out['top_blast_radius'] = [br.element_uid for br in rebuilding]
         # UX-259: the shape the counts come from. `753 downstream`
         # is p99.9 in a graph of 1,202 and unremarkable in one of
         # forty thousand, and the *number* is what travels into a
@@ -353,30 +366,41 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
         # UX-173: which order the ranking above is in, published
         # rather than inferable - "ranked by cost" and "ranked by
         # count because nothing was measured" are different claims.
-        out['blast_radius_ranked_by'] = (
-            'measured-rebuild-time'
-            if any(br.downstream_weighted_duration_us for br in diag_result.blast_radius)
-            else 'element-count'
-        )
+        if rebuilding:
+            out['blast_radius_ranked_by'] = (
+                'measured-rebuild-time'
+                if any(br.rebuild_weighted_duration_us for br in rebuilding)
+                else 'element-count'
+            )
     return out
 
 
 #: `UX-1159`: a skipped capacity input in a reader's words; `skipped_inputs` keeps the key.
 _INPUT_WORDS: dict[str, str] = {
     'native_max_jobs': 'the --max-jobs value',
-    'governing core count (host_cpu_count/cpu_budget)': 'a core count (the host or a CPU budget)',
+    'governing core count (host_cpu_count/cpu_budget)': "the host's core count or a CPU budget",
 }
 
 
-def _inputs_said(skipped: list[str]) -> str:
-    return ", ".join(_INPUT_WORDS.get(name, name) for name in skipped)
+def _inputs_said(skipped: list[str], run_context=None) -> str:
+    """The skipped inputs in words; one whose near namesake the run context does hold says what that one is (`UX-3776`)."""
+    builders = getattr(run_context, 'max_jobs', None)
+    given = (getattr(run_context, 'cpu_accounting', None) or {}).get('effective_cpus')
+    beside = {}
+    if builders:
+        beside['native_max_jobs'] = f" (the {builders} that the run context holds is the builder count)"
+    if isinstance(given, (int, float)):
+        beside['governing core count (host_cpu_count/cpu_budget)'] = (
+            f" (the build was given {given:g} of the host's CPUs, and how many it has is not recorded)"
+        )
+    return ", ".join(_INPUT_WORDS.get(name, name) + beside.get(name, "") for name in skipped)
 
 
-def _capacity_verdict_sentence(over: bool, under: bool, skipped: list) -> str:
+def _capacity_verdict_sentence(over: bool, under: bool, skipped: list, run_context=None) -> str:
     """`UX-1150`: the capacity verdict's three booleans as the one sentence they answer."""
     if skipped:
         return (
-            f"The capacity checks did not run — {_inputs_said(skipped)} missing — "
+            f"The capacity checks did not run — {_inputs_said(skipped, run_context)} missing — "
             "so neither over- nor undersubscription was tested."
         )
     said = []
@@ -643,8 +667,6 @@ class BuildEfficiencyAnalyzer:
         # break analysis of the resources it does recognize.
         resource_capacity = {}
         if self.run_context and self.run_context.resource_capacities:
-            from .ingest.models import Resource
-
             for name, capacity in self.run_context.resource_capacities.items():
                 try:
                     resource_capacity[Resource(name)] = capacity
@@ -1117,7 +1139,7 @@ class BuildEfficiencyAnalyzer:
             logger.warning(
                 "declared cpu_budget=%d exceeds this environment's detected "
                 "host_cpu_count=%d — the declared budget itself may be "
-                "unrealistic here (see UX-15)",
+                "unrealistic here",
                 cpu_budget,
                 host_cpu_count,
             )
@@ -1190,7 +1212,7 @@ class BuildEfficiencyAnalyzer:
             logger.warning(
                 "builders=%d x native max-jobs=%d%s = %d potential concurrent "
                 "processes vs a governing ceiling of %d cores (%s) — more than "
-                "%gx the cores, past the ratio UX-09 measured as genuinely "
+                "%gx the cores, past the ratio measured as genuinely "
                 "slower on a real host (BuildStream's own unconfigured default "
                 "here would be %d)",
                 builders,
@@ -1263,7 +1285,7 @@ class BuildEfficiencyAnalyzer:
                 "builders=%d exceeds the governing ceiling of %d cores (%s) — "
                 "BuildStream dispatches that many elements concurrently and each "
                 "runs at least one process, so the host is oversubscribed even at "
-                "--max-jobs 1 (see UX-09/UX-28)",
+                "--max-jobs 1",
                 builders,
                 governing_cores,
                 capacity_source,
@@ -1342,7 +1364,7 @@ class BuildEfficiencyAnalyzer:
             logger.warning(
                 "estimated memory demand: builders=%d x native max-jobs=%d%s x "
                 "~%dMB/job = ~%dMB vs a declared memory budget of %dMB — risk of "
-                "swap (see UX-21); this is a config-driven estimate, not a "
+                "swap; this is a config-driven estimate, not a "
                 "real per-task memory measurement",
                 builders,
                 resolved_native_max_jobs,
@@ -1396,7 +1418,7 @@ class BuildEfficiencyAnalyzer:
         over = bool(types & {'resource_oversubscription', 'dispatch_oversubscription'})
         under = 'resource_undersubscription' in types
         return {
-            'verdict': _capacity_verdict_sentence(over, under, skipped),
+            'verdict': _capacity_verdict_sentence(over, under, skipped, getattr(self, 'run_context', None)),
             'oversubscribed': over,
             'undersubscribed': under,
             'checks_ran': not skipped,
@@ -1476,7 +1498,7 @@ class BuildEfficiencyAnalyzer:
             note += (
                 " Capacity checks (over/under-subscription, memory) did not run for "
                 "this run — missing: "
-                + _inputs_said(self.capacity_check_skipped_inputs)
+                + _inputs_said(self.capacity_check_skipped_inputs, self.run_context)
                 + ". They are inert here, not passing; a wrapped log records "
                 "--max-jobs on its own first line, or declare the missing "
                 "value explicitly at extraction time."
@@ -1535,7 +1557,7 @@ class BuildEfficiencyAnalyzer:
         # which is exactly the situation the UX-81 baseline history now
         # creates every week.
         result.run_instance = _run_instance(self.run_context, self.loaded_from)
-        # `UX-407`: the two the restructuring projection needs. The
+        # `UX-407`: what the restructuring projection needs. The
         # join in `bga/report/json.py` already runs `correlate()`; it
         # could not compute the *replay* without the normalized tasks
         # and the run context, so the finding reached the document with
@@ -1547,6 +1569,7 @@ class BuildEfficiencyAnalyzer:
         # analysis document, which does not exist at this point.
         result.normalized_tasks = self.normalized_tasks
         result.run_context = self.run_context
+        vars(result)['dependencies'] = self.graph.dependencies if self.graph else None
 
         # Compute horizon for total duration
         occupancy_stats = compute_occupancy_stats(self.normalized_tasks)
@@ -1659,6 +1682,7 @@ class BuildEfficiencyAnalyzer:
                 # truthful names remain.
                 'critical_path_detail': self._build_critical_path_detail(graph_analysis['critical_path']),
                 'downstream_count': graph_analysis['downstream_count'],
+                'rebuild_count': {u: graph_analysis['rekeyed'].count(u) for u in graph_analysis['downstream_count']},
                 'slack': graph_analysis['slack'],
                 # UX-70: is this build a chain or a mesh? The share of
                 # elements with zero slack decides whether "optimize the
@@ -1704,6 +1728,7 @@ class BuildEfficiencyAnalyzer:
                     result.signals['critical_path_detail'],
                 )
             )
+            vars(result)['joint_alone_us'] = getattr(self, '_joint_alone_us', None)
 
         # UX-92: what the cache did. Outside the graph-analysis block
         # above because it needs neither a critical path nor
@@ -1789,6 +1814,7 @@ class BuildEfficiencyAnalyzer:
         if 'diagnostics' in stages:
             with progress.ticker("analyzing: diagnostics") as tick:
                 result.signals.update(self._compute_diagnostics(occupancy_stats, graph_analysis))
+                self._keep_rankings(result)
                 tick.step()
 
         # Structural Analysis (M6)
@@ -1828,6 +1854,19 @@ class BuildEfficiencyAnalyzer:
             result.pruning_edges = proposals(
                 self.graph, self.replay_scheduler, "the trace has ordering violations" if ordering else None
             )
+
+            from .findings import DIAGNOSIS_CAPACITY_BOUND, diagnose
+
+            if diagnose(result)['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND:
+                blast = (result.signals or {}).get('blast_radius') or {}
+                fixed = {u for u, b in blast.items() if b.get('is_foundation') or b.get('is_structural_kind')}
+                graph = self.graph
+                result.slot_savings = slot_saving.ranking(
+                    self.replay_scheduler,
+                    graph.dependencies if graph else (),
+                    element_order(graph) if graph else {},
+                    fixed,
+                )
 
         self.analysis_result = result
         return result
@@ -2016,6 +2055,8 @@ class BuildEfficiencyAnalyzer:
             )
         ]
         recommended = [step['element_uid'] for step in horizon[:JOINT_SAVING_SET_SIZE]]
+        # UX-3420: the terms of `sum_of_individual_us`, for the finding that prints the sum; not published.
+        self._joint_alone_us = [compute_joint_saving(self.graph, dict(durations), [uid]) for uid in recommended]
         return {
             'optimization_horizon': horizon,
             'joint_saving': price_joint_saving(self.graph, dict(durations), horizon[:JOINT_SAVING_SET_SIZE])
@@ -2212,6 +2253,8 @@ class BuildEfficiencyAnalyzer:
                 # bga/normalize/timestamps.py, so no new capture or
                 # graph plumbing is needed for the split.
                 'ready_us': task.ready_us,
+                # UX-2846: a fetch overlaps the builds without taking one of their CPUs.
+                'holds_cpu': Resource.PROCESS in task.resources,
             }
             task_intervals.append(interval)
 
@@ -2261,6 +2304,14 @@ class BuildEfficiencyAnalyzer:
         self._utilization_result = util_result
 
         return util_result.to_dict()
+
+    def _keep_rankings(self, result) -> None:
+        """UX-3414: what the findings rank by and the payload does not repeat."""
+        found = getattr(self, '_diagnostics_result', None)
+        if found is None:  # nothing was diagnosed, so nothing to rank
+            return
+        result.downstream_ranking = [br.element_uid for br in found.top_downstream_elements[:5]]
+        result.rebuild_distribution = blast_radius_distribution([br.rebuild_count for br in found.blast_radius])
 
     def _compute_diagnostics(self, occupancy_stats: dict, graph_analysis: dict) -> dict:
         """

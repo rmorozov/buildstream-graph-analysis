@@ -47,8 +47,9 @@ import importlib
 import sys
 from typing import Optional
 
-# alias -> (module, one-line help). Ordered as the workflow runs, because
-# `bga --help` prints them in this order and that ordering is the point.
+from . import needs
+
+# alias -> (module, one-line help). `bga/needs.py` groups and orders them for `bga --help`.
 TOOL_ALIASES: dict[str, tuple[str, str]] = {
     "wrap": (
         "tools.bst_run_wrapped",
@@ -100,7 +101,7 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
     ),
     "cache-logs": (
         "tools.bst_cache_logs",
-        "Plane 3: mine BuildStream's own element logs",
+        "What past builds rebuilt, how often and at what cost, from BuildStream's logs",
     ),
     "cross-check": (
         "tools.bga_cross_check",
@@ -118,9 +119,13 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
         "tools.bga_snapshot",
         "Capture, analyze and compare - the whole local loop",
     ),
+    "reuse": (
+        "tools.reuse.cli",
+        "Run a build that reuses outputs of identical commands",
+    ),
     "doctor": (
         "tools.bga_doctor",
-        "Check this machine can capture at all",
+        "Say what can be done here, and check the machine",
     ),
     "baseline": (
         "tools.bst_baseline_set",
@@ -129,52 +134,22 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
 }
 
 
-# Maintainer tools: runnable as `bga <name>`, listed apart from the commands a user reads.
-MAINTAINER_ALIASES = ("release-notes",)
-
 START_HERE = (
     "Start here:\n"
-    "  bga doctor .                          can this machine capture at all?\n"
+    "  bga doctor .                          what can I do here: read, capture, both?\n"
     "  bga snapshot -- bst build TARGET      capture, analyze and compare\n"
     "  bga view                              the report, in a browser\n"
 )
 
 
-def format_tool_help() -> str:
-    """The alias block for `bga --help`, listing what each one wraps.
+def format_tool_help(native: Optional[dict[str, str]] = None) -> str:
+    """The command list of `bga --help`, grouped by what each needs (`UX-3311`); `native` is the parser's own, name -> help.
 
-    Naming the underlying module matters: these are still separately
-    usable programs, and a user who wants to script one directly (or read
-    its `--help`) needs to know where it lives.
+    An alias is printed with the module it wraps: these stay separately usable programs, and a
+    reader who wants to script one needs to know where it lives.
     """
-    width = max(len(name) for name in TOOL_ALIASES)
-
-    def line(alias):
-        module, help_text = TOOL_ALIASES[alias]
-        return f"  {alias:<{width}}  {help_text}  ({module})"
-
-    lines = [
-        # "capture & conversion" undersold what is in this list: three
-        # of these (`capture`, `cache-logs`, `baseline`) are whole
-        # analyses with their own reports, not format converters, and a
-        # reader scanning for Plane 2 or Plane 3 skipped the section
-        # that has them.
-        "capture, analysis and conversion (thin aliases for the programs in",
-        "tools/, which remain runnable directly as `python3 -m <module>`):",
-    ]
-    for alias in TOOL_ALIASES:
-        if alias in MAINTAINER_ALIASES:
-            continue
-        # UX-158: one line each, module included. The module used to get a
-        # second line per alias, which doubled this block on the one
-        # screen every user reads first - but dropping it outright was
-        # wrong: these stay independently runnable, and a reader who
-        # wants to script one needs to know where it lives (the test
-        # above this behaviour caught that).
-        lines.append(line(alias))
-    lines.append("maintainer tools (not part of analysing a build):")
-    lines.extend(line(alias) for alias in MAINTAINER_ALIASES)
-    return "\n".join(lines)
+    aliases = {name: f"{help_text}  ({module})" for name, (module, help_text) in TOOL_ALIASES.items()}
+    return needs.listing({**(native or {}), **aliases})
 
 
 # UX-94: the same code is importable under two names, and which one
@@ -209,6 +184,14 @@ def _import_tool(module_name: str):
         # No top-level `tools` - an installed wheel. Let this one raise
         # if it fails too: it names the module that is genuinely absent.
         return importlib.import_module(_INSTALLED_PREFIX + module_name)
+
+
+def _help_asked(argv: list[str]) -> Optional[tuple[str, ...]]:
+    """The command, and its subcommand, whose help `argv` asks for. A `-h` further on may be the wrapped build's."""
+    asked = ("-h", "--help")
+    if argv[1:2] and argv[1] in asked:
+        return (argv[0],)
+    return (argv[0], argv[1]) if argv[2:3] and argv[2] in asked and not argv[1].startswith("-") else None
 
 
 def dispatch(argv: list[str]) -> Optional[int]:
@@ -250,9 +233,14 @@ def dispatch(argv: list[str]) -> Optional[int]:
     main = getattr(module, "main", None)
     if main is None:  # pragma: no cover - every listed tool has one
         raise SystemExit(f"{module_name} has no main() to dispatch to")
+    if named := _help_asked(argv):
+        print(needs.line(*named), flush=True)
     saved = sys.argv
     sys.argv = [f"bga {alias}"] + list(argv[1:])
     try:
         return int(main() or 0)
     finally:
         sys.argv = saved
+        # `capture run` ends in `cli.capture_run_epilog`, which holds its own.
+        if named and len(named) == 1 and (ends := needs.settings(*named)):  # argparse exits on --help
+            print(f"\n{ends}")

@@ -91,7 +91,7 @@ class TestPoolFromTheCalibratedKnee:
         assert "uncalibrated" in recommendation["pool_reading"]
 
 
-class TestTheSafeCapIsHonestAboutAdmission:
+class TestTheSafeCapIsHonestAboutItsBasis:
     def test_safe_cap_is_the_cores_the_critical_path_element_leaves_free(self):
         """16 host cores, the critical path's own element needs 8 for its
         native max-jobs: the safe cap is the other 8, not the ready-set
@@ -104,6 +104,13 @@ class TestTheSafeCapIsHonestAboutAdmission:
         assert recommendation["ready_set_width"] == 25
         assert recommendation["safe_builder_cap"] == 8
         assert recommendation["safe_builder_cap"] < recommendation["ready_set_width"]
+
+    def test_the_caveat_names_the_reading_and_no_removed_mode(self):
+        caveat = compute_builder_pool_recommendation(ready_set_width=25, host_cpu_count=16, critical_path_max_jobs=8)[
+            "caveat"
+        ]
+        assert "auto 182 s at 32, 118.3 s at 8" in caveat
+        assert "admission" not in caveat.lower()
 
     def test_no_recommendation_without_a_ready_set_width_or_host_cores(self):
         assert compute_builder_pool_recommendation(None, 16, 8) == {}
@@ -132,8 +139,9 @@ class TestTheDefaultIsTheSafeCapUnderAuto:
         first = _builder_pool_text_lines(self.RECOMMENDATION)[0]
         assert first.startswith("Builders: 8 with --jobserver auto")
 
-    def test_the_ready_set_width_is_named_as_admission_only(self):
+    def test_the_ready_set_line_says_what_the_safe_cap_rests_on(self):
         from bga.cli import _builder_pool_text_lines
 
         lines = _builder_pool_text_lines(self.RECOMMENDATION)
-        assert any("25" in line and "BGA_ADMISSION=1" in line for line in lines)
+        assert any("25" in line and "182 s at 32 builders, 118.3 s at the cap of 8" in line for line in lines)
+        assert not any("admission" in line.lower() for line in lines)

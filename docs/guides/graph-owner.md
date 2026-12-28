@@ -89,6 +89,10 @@ Blast radius: core.bst
   Cost: 43.2 s of build work, measured for 9 of 9
 [... elided: a blank line ...]
   Work is the sum of those elements' own durations, not wall clock.
+[... elided: a blank line ...]
+Next:
+  What making core.bst instant would save this build.
+    bga whatif tests/fixtures/macro_micro/run --element core.bst
 ```
 
 Touching `core.bst` rebuilds 9 of 11 elements. `bga whatif` prices the
@@ -100,7 +104,15 @@ $ bga whatif tests/fixtures/macro_micro/run --element core.bst --element codegen
 What if these were fixed: core.bst, codegen.bst
   Makespan 43.200s -> 24.150s (saves 19.050s)
   Their individual savings add up to 12.050s, which is not what they are worth together (19.050s) - what one fix is worth depends on the others.
+  Compute cost: saves 19.050s = 0.0212 core-hours
+    core-hours: an estimate, time x this host's 4 logical CPUs, as if the build had them to itself
   A structural projection over this run's measured durations: "fixed" means the element becomes instant and nothing else about the build changes. An upper bound on what the selection can be worth, not a forecast - a re-capture is still the ground truth.
+[... elided: a blank line ...]
+Next:
+  What changing core.bst rebuilds.
+    bga blast core.bst tests/fixtures/macro_micro/run
+  What changing codegen.bst rebuilds.
+    bga blast codegen.bst tests/fixtures/macro_micro/run
 ```
 
 `core.bst` alone saves 12.05 s because `codegen.bst` (7.0 s, beside the
@@ -115,6 +127,26 @@ critical path" with the longest duration: once the first is instant, it
 is what the chain becomes. Re-run `bga whatif @last --element A` against
 `--element A --element B` and keep the pair only if the second number
 exceeds the first.
+
+**How often.** Reach is not cost until a change comes. `bga churn` replays
+the project's git log and reports, per element, the commits that changed its
+key and the elements a change of its own re-keys - no run needed
+([cli.md](cli.md#bga-churn--how-often-each-elements-key-changes-ux-1800)).
+With `--run` it prices those re-keys in that run's build times and ranks whose
+changes cost most; its first line says how much of the window the run
+measured. `Quiet couplings` names the shared file, build tool or run-time edge that
+ties a narrow element to a wide one, and the re-keyed builds a cut would have
+saved.
+
+**Which change first.** `bga moves` puts every such change in one list, best
+first, and prices each after the ones above it are made, because two that cut
+the same path do not add up. With `--run` it ranks by that run's build time and
+adds the dependencies nobody opened, the headers worth an element of their own
+and the compiles recc could reuse; with `--pair` the outputs that came out
+unchanged. It ends with the moves to try and the commit to try each on
+([cli.md](cli.md#bga-moves--which-change-to-the-graph-to-make-first-ux-1815)).
+Before splitting headers off, `bga interface-churn` reads from the upstream's
+own history how often they change, and which files move at every release.
 
 ## 4. Several variants: `bga variant-cost`
 

@@ -1,8 +1,8 @@
 # UX-2353: joined_load re-reads the whole decisions file every tick
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 231's verifier and merged-head breaker (UX-2140, cc0e8297c, 2026-12-19); UX-2016's pass 2 Low 10 in its design form | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 231's verifier and merged-head breaker (UX-2140, cc0e8297c, 2026-12-19); UX-2016's pass 2 Low 10 in its design form | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3761; the guard is that row's
 
 ## Motivation
 
@@ -28,3 +28,7 @@ The proc table walk itself.
 ## Acceptance Test
 
 At 100,000 decision rows, `joined_load` costs under 5 ms a tick after its first read, with the same result as a full read.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3761`](UX-3761-a-token-waits-for-nobody-or-a-tick-grows-with-the-build-and-the-pool-runs-below-its-size.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

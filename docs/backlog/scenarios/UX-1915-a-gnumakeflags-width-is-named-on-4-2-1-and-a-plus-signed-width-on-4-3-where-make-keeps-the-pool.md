@@ -1,8 +1,8 @@
 # UX-1915: a GNUMAKEFLAGS width is named on 4.2.1, and a `-j+8` on 4.3, where make keeps the pool
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1913` | **Found by:** the steward's breaker brk392g on #392 (9ba153e7, B1; /mnt/project-files/steward-breaker-2026-12-04/brk392g/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1913` | **Found by:** the steward's breaker brk392g on #392 (9ba153e7, B1; /mnt/project-files/steward-breaker-2026-12-04/brk392g/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -30,3 +30,16 @@ A MAKEFLAGS width on 4.2.1 (`UX-1913`).
 
 brk392g's B1 cells (`cbatch.py out_c1.txt`, `out_t.txt`): 0 false rows on 4.2.1 and for `-j+8` on 4.3; 4.4.1's
 GNUMAKEFLAGS escapes still named. Mutation: the version evidence ignored (red on 4.2.1).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): No GNUMAKEFLAGS assignment is read. An argv option -j+8 still reads 8 (not the row's GNUMAKEFLAGS spelling; 4.3 behaviour on it not run).
+
+```text
+1915 jobs_word='' preflight='' width=None
+1915b ['-j+8'] jobs_word='8' width=8
+```
+
+Control: none (the reading was added on unmerged #392)

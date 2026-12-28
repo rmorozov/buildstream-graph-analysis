@@ -180,7 +180,7 @@ def test_nothing_is_written_until_the_owner_approves(tmp_path):
     assert "kept verbatim" in screen and "cmake" in screen and "residue scan: clean" in screen
 
 
-def test_documents_are_rewritten_in_place_and_times_shift_to_zero(tmp_path):
+def test_documents_are_rewritten_in_place_and_times_shift_to_the_canonical_second(tmp_path):
     path, _manifest, pmap = _export(tmp_path, "macro_micro")
     decoded = _decoded(path)
     graph = json.loads(decoded["capture/run/graph.json"])
@@ -193,8 +193,9 @@ def test_documents_are_rewritten_in_place_and_times_shift_to_zero(tmp_path):
     assert [s["dur_us"] for s in trace["spans"]] == [s["dur_us"] for s in source["spans"]]
     context = json.loads(decoded["capture/run/run-context.json"])
     wall = [context["wall_clock"]["start_us"], *(s["ts_us"] for s in trace["spans"])]
-    assert min(wall) == bundle.CANONICAL_ORIGIN_US["wall"]
+    # UX-2711: a shift is whole seconds, so the capture keeps its place on the analyzer's grid
     real = json.loads(_source("macro_micro", "run-context.json").read_text(encoding="utf-8"))
+    assert min(wall) - bundle.CANONICAL_ORIGIN_US["wall"] == real["wall_clock"]["start_us"] % 10**6
     assert (
         context["wall_clock"]["end_us"] - context["wall_clock"]["start_us"]
         == real["wall_clock"]["end_us"] - real["wall_clock"]["start_us"]
@@ -221,7 +222,7 @@ def test_an_anonymized_analysis_still_has_a_start_at_the_canonical_origin(tmp_pa
     path, _manifest, _pmap = _export(tmp_path, "macro_micro")
     target, _loaded = bundle.load(path, str(tmp_path / "far"))
     instance = analyze_run(pathlib.Path(target) / "run").run_instance
-    assert instance.get("started_at_us") == CANONICAL_S * 10**6
+    assert 0 <= instance.get("started_at_us") - CANONICAL_S * 10**6 < 10**6
     assert instance.get("started_at") == "2000-01-01 00:00:00 UTC"
 
 

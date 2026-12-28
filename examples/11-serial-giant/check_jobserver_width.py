@@ -50,7 +50,8 @@ def check_switch(plane2_path):
     """
     report = json.load(open(plane2_path, encoding="utf-8"))
     rows = {row.get("element"): row
-            for row in (report.get("jobserver_decisions") or [])
+            for row in sorted(report.get("jobserver_decisions") or [],
+                              key=lambda row: bool(row.get("build_root")))  # UX-3940: the build's own row speaks
             if row.get("element") in SWITCH_ARMS}
     missing = sorted(set(SWITCH_ARMS) - set(rows))
     if missing:

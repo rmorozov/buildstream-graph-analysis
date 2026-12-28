@@ -11,13 +11,16 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
+import warnings
 
 import pytest
 
@@ -101,7 +104,8 @@ SLEEPER = (
     "import json, os, sys, time\n"
     "pp = os.getppid()\n"
     "gp = int(open('/proc/%d/stat' % pp).read().rsplit(')', 1)[1].split()[1])\n"
-    "json.dump({'sleeper': os.getpid(), 'bst': pp, 'capture': gp}, open(sys.argv[1], 'w'))\n"
+    "with open(sys.argv[1] + '.tmp', 'w') as out:\n    json.dump({'sleeper': os.getpid(), 'bst': pp, 'capture': gp}, out)\n"
+    "os.rename(sys.argv[1] + '.tmp', sys.argv[1])\n"
     "time.sleep(300)\n"
 )
 PLANTED = r"""
@@ -519,9 +523,16 @@ def cg(lab_cgroup):
 def alive(pid):
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (ProcessLookupError, FileNotFoundError):  # reaped before or after the signal, or as its stat was read
         return False
-    return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def test_a_process_reaped_between_the_two_looks_is_not_alive(monkeypatch):
+    done = subprocess.Popen(["true"])
+    done.wait()
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+    assert alive(done.pid) is False
 
 
 # Two sandboxes' pid 5; box A's process execs cc1 (same start) and is charged; box B's runs free; box A's pid 5 is
@@ -586,12 +597,15 @@ class TestOneMeterLifetimeIsSettledFromItsOwnRows:
         lives = []
         for _ in range(2):
             meter = lab.Meter(tmp_path / "m", tj, 4)
-            time.sleep(0.2)
+            until = time.monotonic() + 120
+            while time.monotonic() < until and not any(r["row"] == "tick" for r in lab.meter_rows(meter)):
+                time.sleep(0.02)
             meter.stop()
             lives.append(meter)
         rows = lab.read_jsonl(lives[1].records)
         first, second = (r for r in rows if r["row"] == "closing")
         assert (first["life"], second["life"]) == (lives[0].manifest["life"], lives[1].manifest["life"])
+        second["no_runnable"] = 0  # a loaded host may starve a life this short
         first["no_runnable"] = 10**6  # the first lifetime starved: its closing row alone refuses
         pathlib.Path(lives[1].records).write_text("".join(json.dumps(r) + "\n" for r in rows))
         box = lab.Lab.__new__(lab.Lab)
@@ -653,6 +667,41 @@ class TestTheRunsCgroup:
         driver.unreaped = []
         driver.mark("next")
 
+    def _listener(self, meter):
+        short = tempfile.mkdtemp(prefix="d-")
+        assert meter.control(f"listen {short} {meter.manifest['nonce']}").startswith("ok ")
+        return short
+
+    def test_the_mark_after_a_silent_meter_drops_the_listener_it_still_holds(self, driver, monkeypatch):
+        """Codex on PR 549: one late answer refused every later run on that meter, `err live`."""
+        short = self._listener(driver.meter)
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (0.3,))
+        os.kill(driver.meter.pid, signal.SIGSTOP)
+        try:
+            assert isinstance(driver.unheard(), lab.Silent)
+            with pytest.raises(lab.Silent):
+                driver.mark("still silent")
+        finally:
+            os.kill(driver.meter.pid, signal.SIGCONT)
+            monkeypatch.setattr(lab.Meter.control, "__defaults__", (lab.CONTROL_S,))
+        driver.mark("next")
+        driver.mark("and the one after")
+        shutil.rmtree(short, ignore_errors=True)
+
+    def test_a_listener_made_by_a_meter_that_answered_late_is_dropped_before_the_next_mark(self, driver, tmp_path):
+        ended, real = [], driver.meter
+
+        def late(line):
+            real.control(line)
+            raise lab.Silent("listen: late")
+
+        box = lab.Lab.__new__(lab.Lab)
+        box.driver, box.ctl, box.end_run = driver, tempfile.gettempdir(), lambda cg, proc: ended.append((cg, proc))
+        with pytest.raises(lab.Silent):
+            box.listen(types.SimpleNamespace(control=late, manifest=real.manifest), "cg")
+        assert ended == [("cg", None)]
+        driver.mark("next")
+
     def test_a_shim_whose_join_fails_is_refused_shim_join_though_the_capture_was_expected_to_exit_1(self, cg):
         """v4.6 5: a hook-off capture exits 1 by design; only the ack says the shim joined."""
         removed = cg + "-removed"
@@ -679,8 +728,9 @@ class TestTheRunsCgroup:
         """A1: the lab stays in the host pid namespace; what the capture's getpid says the sampler records."""
         for path in ("tools/vcpu/lab.py", "tools/vcpu/runcg.py"):
             assert "CLONE_NEWPID" not in (REPO / path).read_text() and "unshare(" not in (REPO / path).read_text()
+        before = time.time()
         proc = runcg.spawn(
-            cg, [sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(5)"],
+            cg, [sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(300)"],
             stdout=subprocess.PIPE, text=True,
         )  # fmt: skip
         try:
@@ -689,7 +739,7 @@ class TestTheRunsCgroup:
             sampler.sample()
             assert told == proc.pid and sampler.pids[told]["nspid"][0] == told
             start = sampler.pids[told]["start"]
-            assert abs(start - time.time()) < 5, start
+            assert before - 5 < start < time.time() + 5, start
         finally:
             proc.kill()
             proc.wait()
@@ -699,7 +749,7 @@ class TestTheRunsCgroup:
         try:
             mine = runcg.spawn(cg, [sys.executable, "-c", "import time; time.sleep(60)"])
             assert set(lab.Sampler(cg).live()) == {mine.pid}
-            assert runcg.remove(cg, 5.0) == [] and mine.wait(5) == -signal.SIGKILL
+            assert runcg.remove(cg, 60.0) == [] and mine.wait(60) == -signal.SIGKILL
             assert foreign.poll() is None, "the cgroup's kill reached a stranger"
             os.mkdir(cg)
         finally:
@@ -854,18 +904,88 @@ def test_under_a_read_only_cgroup2_the_lab_root_step_exits_nonzero_with_or_witho
 # --- a real run through the lab ----------------------------------------------------------------------------
 
 
+def judged(make, want=()):
+    """UX-2289: the first of three `make(attempt)` whose runs the harness refused for nothing but `want`. A busy host
+    may have a run refused, which judges nothing, so it is made again, and said; a harness that refuses each one reds."""
+    said = []
+    for attempt in range(3):
+        made = make(attempt)
+        runs = made if isinstance(made, list) else [made]
+        refused = {
+            r["id"]: {k: r.get("harness", {}).get(k, r.get("why")) for k in r["refused"]}
+            for r in runs
+            if set(r["refused"]) - set(want)
+        }
+        if not refused:
+            return made
+        said.append(refused)
+        warnings.warn(f"lab attempt {attempt} refused: {refused}", stacklevel=2)
+    raise AssertionError(f"the harness refused every attempt: {said}")
+
+
+def executed(rig, specs):
+    """The first of three labs, a new one for each attempt, whose runs of `specs(lab)` the harness did not refuse."""
+    labs = []
+
+    def execute(_):
+        for lb in labs[-1:]:
+            lb.close()
+        labs.append(rig.make())
+        return labs[-1].execute(specs(labs[-1]))
+
+    judged(execute)
+    return labs[-1]
+
+
+@pytest.mark.parametrize("refusals, tried", [(0, 1), (2, 3)])
+def test_a_refused_run_is_made_again(refusals, tried):
+    runs = [{"id": "r", "refused": ["exit"], "harness": {"exit": {"value": 1}}}] * refusals
+    runs += [{"id": "r", "refused": [], "harness": {}}]
+    made = []
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert judged(lambda n: made.append(n) or runs[n])["refused"] == []
+    assert len(made) == tried and len(caught) == refusals
+
+
+@pytest.mark.filterwarnings("ignore:lab attempt")
+def test_a_refused_execute_is_made_again_in_a_new_lab():
+    """UX-3726: `execute` keeps a refused run in its list, so the next attempt needs a lab of its own."""
+    labs, closed = [], []
+
+    def make():
+        name, run = len(labs), {"id": "r", "refused": [] if labs else ["mark"], "why": "silent"}
+        labs.append(types.SimpleNamespace(execute=lambda specs: [run], close=lambda: closed.append(name)))
+        return labs[-1]
+
+    assert executed(types.SimpleNamespace(make=make), lambda lb: [spec()]) is labs[1]
+    assert len(labs) == 2 and closed == [0]
+
+
+@pytest.mark.filterwarnings("ignore:lab attempt")
+def test_a_harness_that_refuses_every_run_reds():
+    with pytest.raises(AssertionError, match="refused every attempt.*records_window"):
+        judged(lambda _: [{"id": "r", "refused": ["records_window"], "harness": {}}])
+
+
 @NEEDS
 @pytest.mark.usefixtures("idle_host_not_needed")
 class TestARealRunThroughTheLab:
-    def test_a_cc1_of_two_seconds_then_as_has_a_start_lag_of_milliseconds_labelled_post_exec(self, rig):
+    def test_a_cc1_of_two_seconds_then_as_has_a_start_lag_no_longer_than_its_process_labelled_post_exec(self, rig):
         rig.steps(gcc_step(rig.tools, rig.topo_dir))
         lb = rig.make()
-        run = lb.run_one(spec(), meter=self._meter(lb, rig), run_dir=self._dir(rig, "a"))
+        meter = self._meter(lb, rig)
+        run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         records_ = lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl"))
         charges = [r for r in records_ if r.get("row") == "charge"]
         assert [c["kind"] for c in charges] == ["cc1", "as"] and charges[0]["virtual_s"] > 1.9
         lag = run["harness"]["start_lag_p99_ms"]
-        assert lag["label"] == "post-exec; spawn queue unmeasured" and lag["value"] < 500, lag
+        assert lag["label"] == "post-exec; spawn queue unmeasured"
+        assert lag["value"] == max(c["start_lag_ms"] for c in charges), lag
+        since_boot = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+        for c in charges:  # UX-3382: a load moves both sides; an origin before the process is over the right one
+            born = c["peer_start"] / os.sysconf("SC_CLK_TCK") - since_boot
+            assert 0 < c["start_lag_ms"] / 1000 <= c["arrive"] - born, (c, born)
         driver_start = min(
             r["ts"] for r in lab.parse_trace(run["capture"].replace(".json", ".log")) if r["event"] == "START"
         )
@@ -875,12 +995,12 @@ class TestARealRunThroughTheLab:
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
         lb = rig.make()
         meter = self._meter(lb, rig)
-        first = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        first = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         assert first["reap_count"] >= 1 and first["checks"]["C6"]["verdict"] == "fail"
         pid = first["checks"]["C6"]["outlived"][0]["pid"]
         assert not alive(pid)
         rig.steps()
-        second = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "b"))
+        second = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")))
         assert (
             second["reap_count"] == 0 and second["checks"]["C6"]["verdict"] == "pass" and second["verdict"] == "passed"
         )
@@ -889,19 +1009,15 @@ class TestARealRunThroughTheLab:
         rig.steps()
         lb = rig.make(env={"STUB_EXIT": "3"})
         meter = self._meter(lb, rig)
-        failed = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        failed = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["exit"])
         assert failed["refused"] == ["exit"] and "costs" not in failed
         lb.env["STUB_EXIT"] = "0"
-        passed = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "b"))
-        assert passed["verdict"] == "passed" and "costs" in passed, (
-            passed["refused"],
-            {k: v for k, v in passed["harness"].items() if k in passed["refused"]},
-        )
+        passed = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")))
+        assert passed["verdict"] == "passed" and "costs" in passed
 
     def test_lab_json_is_stamped_modelled_and_carries_no_wall_delta_or_order(self, rig):
         rig.steps(gcc_step(rig.tools, rig.topo_dir))
-        lb = rig.make()
-        lb.execute([spec()])
+        lb = executed(rig, lambda lb: [spec()])
         doc = json.loads(lb.write().read_text())
         assert doc["schema"] == "bga-lab/1" and doc["modelled"] is True
         assert not [k for k in lab._keys(doc) if lab.TIME_KEYS.search(k)], sorted(set(lab._keys(doc)))
@@ -921,53 +1037,85 @@ class TestARealRunThroughTheLab:
         clone = lb.root / "runs" / lb.run_id(spec()) / "project" / "bga-topology.json"
         assert clone.stat().st_ino == (rig.topo_dir / "bga-topology.json").stat().st_ino
 
-    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig, monkeypatch):
-        """Codex on #427: every run shared ~/.cache/buildstream, so a repeat reused the first run's artifacts."""
+    @pytest.mark.filterwarnings("ignore:lab attempt")
+    @pytest.mark.parametrize("silent_mark", [False, True])
+    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig, monkeypatch, silent_mark):
+        """Codex on #427: every run shared ~/.cache/buildstream, so a repeat reused the first run's artifacts.
+
+        UX-3726: a second run refused at its mark builds nothing, and is made again."""
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", CACHE_WRITER]})
         lb = rig.make()
         meter = self._meter(lb, rig)
         depth, real = [], lab.rmtree
         monkeypatch.setattr(lab, "rmtree", lambda path, **k: depth.append(lab._depth[0]) or real(path, **k))
+        real_mark, dirs = lb.driver.mark, []
+
+        def mark(run_id):
+            if silent_mark and len(dirs) == 2:
+                raise lab.Silent("mark: the meter gave no answer in 5 s")
+            return real_mark(run_id)
+
+        def made(name, n):
+            dirs.append(self._dir(rig, f"{name}{n}"))
+            return lb.run_one(spec(), meter=meter, run_dir=dirs[-1])
+
+        monkeypatch.setattr(lb.driver, "mark", mark)
         for name in ("a", "b"):
-            run_dir = self._dir(rig, name)
-            run = lb.run_one(spec(), meter=meter, run_dir=run_dir)
+            run = judged(lambda n, name=name: made(name, n))
+            run_dir = dirs[-1]
             env = json.loads(rig.env.read_text())
             conf = (run_dir / "xdg" / "buildstream2.conf").read_text()
             assert env["XDG_CACHE_HOME"] == str(run_dir / "cache"), env.get("XDG_CACHE_HOME")
             assert f'cachedir: "{run_dir / "cache" / "buildstream"}"\n' in conf
             assert run["cache"] == "removed" and not (run_dir / "cache").exists()
-        assert depth == [1, 1], depth  # removed inside critical()
+        assert len(depth) >= 2 and set(depth) == {1}, depth  # removed inside critical()
 
     def test_the_hook_off_run_drops_the_hook_from_the_preload_and_the_normal_run_keeps_it(self, rig):
         rig.steps()
         lb = rig.make()
         meter = self._meter(lb, rig)
-        normal = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        normal = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         assert "hook.so" in json.loads(rig.env.read_text())["BST_TRACE_PRELOAD_SO"]
-        off = lb.run_one(spec(kind="hookoff", no_hook=True), meter=meter, run_dir=self._dir(rig, "b"))
+        hookoff = spec(kind="hookoff", no_hook=True)
+        off = judged(lambda n: lb.run_one(hookoff, meter=meter, run_dir=self._dir(rig, f"b{n}")))
         assert "hook.so" not in json.loads(rig.env.read_text())["BST_TRACE_PRELOAD_SO"]
         ran = (rig.capture.parent / "capture.py.ran").read_text().splitlines()
-        assert ["--model-no-hook" in line.split() for line in ran] == [False, True]
+        flagged = ["--model-no-hook" in line.split() for line in ran]
+        assert flagged[0] is False and flagged[-1] is True and flagged == sorted(flagged)
         assert normal["verdict"] == off["verdict"] == "passed" and off["no_hook"] is True
 
     def test_a_hook_off_runs_expected_exit_1_is_not_a_failure_and_judges_no_check(self, rig):
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
         lb = rig.make(env={"STUB_CAPTURE_EXIT": "1"})
         meter = self._meter(lb, rig)
-        off = lb.run_one(spec(kind="hookoff", no_hook=True), meter=meter, run_dir=self._dir(rig, "a"))
+        hookoff = spec(kind="hookoff", no_hook=True)
+        off = judged(lambda n: lb.run_one(hookoff, meter=meter, run_dir=self._dir(rig, f"a{n}")))
         assert off["verdict"] == "passed" and off["refused"] == [] and "costs" in off
         assert off["harness"]["exit"]["verdict"] == "pass" and "expected" in off["harness"]["exit"]["label"]
         assert list(off["checks"]) == ["judged"] and off["harness"]["free_runs"]["verdict"] == "n/a"
         assert off["reap_count"] >= 1  # the orphan is still reaped, only not judged
         rig.steps()
-        normal = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "b"))
+        normal = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")), ["exit"])
         assert normal["refused"] == ["exit"] and "C6" in normal["checks"], "exit 1 is a failure off a hook-off run"
 
     def test_a_stalled_run_names_what_outlived_it(self, rig, monkeypatch):
-        monkeypatch.setattr(lab, "deadline_s", lambda *a, **k: 1.5)
-        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "import time; time.sleep(60)"]})
+        """UX-3726: the deadline runs from the sleeper's start; beside load the build had not begun after a fixed 1.5 s."""
+        marker = rig.tmp / "sleeps"
+
+        def once_it_sleeps(*_args, **_opts):
+            until = time.monotonic() + 120
+            while not marker.exists() and time.monotonic() < until:
+                time.sleep(0.02)
+            assert marker.exists(), "the build never started"
+            marker.unlink()
+            return 0.2
+
+        monkeypatch.setattr(lab, "deadline_s", once_it_sleeps)
+        sleeper = f"import pathlib, time; pathlib.Path({str(marker)!r}).touch(); time.sleep(60)"
+        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", sleeper]})
         lb = rig.make()
-        run = lb.run_one(spec(), meter=self._meter(lb, rig), run_dir=self._dir(rig, "a"))
+        meter = self._meter(lb, rig)
+        run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["exit"])
         label = run["harness"]["exit"]["label"]
         assert (
             run["refused"] == ["exit"]
@@ -975,10 +1123,39 @@ class TestARealRunThroughTheLab:
             and label != "stalled: outlived by []"
         )
 
+    def test_a_meter_that_answers_too_late_refuses_the_run_and_the_next_one_passes(self, rig, monkeypatch):
+        """UX-3669: a silent meter ended the lab in a TimeoutError; its run is refused with the meter's state."""
+        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
+        lb = rig.make()
+        meter, held, step = self._meter(lb, rig), [], lb._step
+        left = []
+
+        def stop_it(name):
+            if name == "capture_exit" and not held:
+                monkeypatch.setattr(
+                    lab.Meter.control, "__defaults__", (0.5,)
+                )  # not before: a loaded meter's mark takes longer
+                os.kill(meter.pid, signal.SIGSTOP)
+                held.append(meter.pid)
+            if name == "cg_kill":
+                left.append(os.path.join(str(lb.cg), f"run-{lb.k - 1}"))
+            return step(name)
+
+        monkeypatch.setattr(lb, "_step", stop_it)
+        try:
+            run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["meter"])
+        finally:
+            os.kill(meter.pid, signal.SIGCONT)
+        assert (run["verdict"], run["refused"]) == ("refused", ["meter"]) and "costs" not in run
+        assert re.search(r"^mark: the meter gave no answer in 0\.5 s; .*, then state T, ", run["why"]), run["why"]
+        assert run["cache"] == "removed" and left and not os.path.exists(left[0])
+        monkeypatch.setattr(lab.Meter.control, "__defaults__", (lab.CONTROL_S,))
+        again = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")), ["C6"])
+        assert again["refused"] == []
+
     def test_the_meter_dir_says_modelled_and_the_sampler_stamps_are_not_in_lab_json(self, rig):
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", "pass"]})
-        lb = rig.make()
-        lb.execute([spec()])
+        lb = executed(rig, lambda lb: [spec()])
         doc = json.loads(lb.write().read_text())
         run = doc["runs"][0]
         assert (pathlib.Path(run["model_dir"]) / "MODELLED").read_text().startswith("modelled")
@@ -1007,18 +1184,17 @@ class TestARealRunThroughTheLab:
         proc = subprocess.Popen([sys.executable, str(script), str(rig.tmp / "args.json")], start_new_session=True)
         started = []
         try:
-            deadline = time.monotonic() + 30
-            while not marker.exists() and time.monotonic() < deadline:
+            deadline = time.monotonic() + 120  # UX-2289: 30 s ran out beside a whole suite
+            while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.05)
-            assert marker.exists(), "the build never started"
-            time.sleep(0.2)
+            assert marker.exists(), f"the build never started; the lab's exit: {proc.poll()}"
             pids = json.loads(marker.read_text())
             meters = list((rig.tmp / "out").rglob("manifest.json"))
             pids["meter"] = json.loads(meters[0].read_text())["pid"]
             started = list(pids.values())
             assert all(alive(p) for p in started)
             proc.send_signal(signal.SIGTERM)
-            assert proc.wait(30) != 0
+            assert proc.wait(120) != 0
             assert [name for name, p in pids.items() if alive(p)] == []
         finally:
             for p in started:
@@ -1045,10 +1221,12 @@ class TestC5aOnRealRuns:
             {"element": "planted.bst", "argv": [rig.tools.affine], "wait": False},
             {"element": "planted.bst", "argv": [rig.tools.online], "wait": False},
         )
-        lb = rig.make()
-        specs = lab.expand(lb.topo, [], ["off"], [1], 1, c5=True, c0=C0)
-        lb.execute(specs)
-        return lb, specs
+
+        def specs(lb):
+            return lab.expand(lb.topo, [], ["off"], [1], 1, c5=True, c0=C0)
+
+        lb = executed(rig, specs)
+        return lb, specs(lb)
 
     def test_the_affinity_tool_reads_4_2_3_and_is_flagged_the_online_tool_is_only_a_suspect(self, rig, monkeypatch):
         lb, specs = self.run_points(rig, monkeypatch)

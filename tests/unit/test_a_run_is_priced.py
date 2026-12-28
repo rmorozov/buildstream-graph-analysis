@@ -361,6 +361,11 @@ DATE_MISMATCH_WAIVER["223"] = (
     "round 223's document states 2026-12-15; it was round-222.md until the 2026-12-16 catch-up onto #423 renamed it "
     "inside a merge commit, which `--diff-filter=A` does not read",
 )
+DATE_MISMATCH_WAIVER["291"] = (
+    None,
+    "round 291's document states 2026-12-24, its commit's own date; it was added inside the merge a9362a977, which "
+    "`--diff-filter=A` does not read",
+)
 
 
 #: `UX-772`'s verifier: a round whose document states no recognized

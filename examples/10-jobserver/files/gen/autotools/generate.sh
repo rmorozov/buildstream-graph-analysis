@@ -23,19 +23,24 @@ NAME="$1"
 COUNT="${2:-64}"
 LINES="${3:-1800}"
 
+# The body is written once, 100 lines a write, and every unit includes it: one write a line was one round trip
+# through the sandbox's FUSE a line, 54 of a 70 s giant on a 5950X (UX-2501).
+{
+  j=0 chunk=
+  while [ "$j" -lt "$LINES" ]; do
+    chunk="$chunk  x = x * 1664525u + 1013904223u + UNIT + ${j}u;
+"
+    j=$((j + 1))
+    [ $((j % 100)) -ne 0 ] || { printf '%s' "$chunk"; chunk=; }
+  done
+  printf '%s' "$chunk"
+} > body.h
+
 i=0
 while [ "$i" -lt "$COUNT" ]; do
   n=$(printf '%02d' "$i")
-  {
-    printf '#include "%s.h"\n' "$NAME"
-    printf 'unsigned int %s_probe_%s(unsigned int x) {\n' "$NAME" "$n"
-    j=0
-    while [ "$j" -lt "$LINES" ]; do
-      printf '  x = x * 1664525u + 1013904223u + %su + %su;\n' "$i" "$j"
-      j=$((j + 1))
-    done
-    printf '  return x;\n}\n'
-  } > "unit_${n}.c"
+  printf '#include "%s.h"\n#define UNIT %su\nunsigned int %s_probe_%s(unsigned int x) {\n#include "body.h"\n  return x;\n}\n' \
+    "$NAME" "$i" "$NAME" "$n" > "unit_${n}.c"
   i=$((i + 1))
 done
 

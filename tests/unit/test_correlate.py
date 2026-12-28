@@ -19,6 +19,7 @@ import sys
 
 import pytest
 
+from bga import schemas
 from bga.correlate import correlate, format_correlation
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -422,7 +423,7 @@ def test_a_single_process_serialization_point_reaches_the_join():
 def test_peak_memory_reaches_the_join():
     steps = _steps(correlate(_real_analysis(), _rich_native()), CMAKE)
 
-    assert any("1902 MiB" in step for step in steps)
+    assert any("1.9 GiB" in step for step in steps)
 
 
 def test_measured_findings_outrank_the_hedged_one():
@@ -532,7 +533,7 @@ def test_a_name_that_is_not_a_declared_element_never_enters_the_join():
         "sensitivity": {"top_opportunities": [], "critical_path_us": 50_000_000},
     }
     native = _native(unused=[{"element": "flit_core.bst", "dependency": "d.bst"}])
-    native["by_element"]["flit_core.bst"] = 5
+    native["by_element"] |= {"flit_core.bst": 5, "real.bst": 1}
 
     result = correlate(analysis, native)
 
@@ -641,6 +642,7 @@ class TestTheReportArgumentIsOptionalWhenTheCaptureKeptThemTogether:
 
         assert result.returncode == 2, result.stdout
         document = json.loads(result.stdout)
+        assert document["schema"] == schemas.REFUSAL
         assert document["refused"] == "no_plane2_report"
         assert "captured without Plane 2" in document["reason"]
 
@@ -649,3 +651,30 @@ class TestTheReportArgumentIsOptionalWhenTheCaptureKeptThemTogether:
 
         assert result.returncode == 2
         assert "has no Plane 2 report" in result.stderr
+
+
+class TestReadsNobodyMeasured:
+    """UX-3701: an empty list of never-read dependencies means none was found only where the capture looked."""
+
+    def _said(self, declared):
+        native = {**_native(), "declared_vs_used": declared}
+        joined = correlate(_analysis(critical_path=["a.bst"]), native)
+        return joined["reads_unmeasured"], format_correlation(joined)
+
+    @pytest.mark.parametrize("declared", [None, {}, {"available": False}])
+    def test_a_capture_with_no_opened_files_says_so_and_how(self, declared):
+        reason, text = self._said(declared)
+        assert (
+            reason == "the capture recorded no opened files; `bga snapshot --trace-opens -- <your build>` records them"
+        )
+        assert f"never read: not measured, {reason}.\n" in text + "\n"
+
+    def test_the_reports_own_reason_is_kept(self):
+        """The opens are recorded and the project is not there: recording them again is no answer."""
+        reason, text = self._said({"available": False, "note": "pass --project-dir."})
+        assert reason == "pass --project-dir." and "not measured, pass --project-dir.\n" in text + "\n"
+        assert "--trace-opens" not in text
+
+    def test_a_capture_that_looked_says_nothing(self):
+        reason, text = self._said({"available": True, "unused_candidates": [], "used": []})
+        assert reason is None and "not measured" not in text

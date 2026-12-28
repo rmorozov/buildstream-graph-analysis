@@ -6,7 +6,10 @@ row cannot undercount it); `jobserver_pool.tickets_booked` publishes it, None wh
 import json
 import os
 import pathlib
+import re
 import subprocess
+
+import pytest
 
 from tools.jobserver import _io, report_block
 from tools.jobserver import controller as controller_mod
@@ -99,6 +102,7 @@ def test_the_arms_line_prints_the_published_count_and_shares(tmp_path):
     shares = {"tokens_idle_share": 0.25, "tokens_starved_share": 0.5, "ticks": 8}
     line = _shares(tmp_path, _v4({"tickets_booked": 1}, shares))
     assert "idle 0.25 starved 0.50" in line
+    assert "admit" not in line and "rank" not in line
     assert line.endswith("tickets 1")
 
 
@@ -120,10 +124,11 @@ def test_a_later_broker_row_without_the_key_does_not_hide_the_controllers_count(
     assert _pool_block(ledger)["tickets_booked"] == 2
 
 
-def test_the_unread_final_row_carries_the_booked_count_too(tmp_path):
+def test_the_unread_final_row_carries_the_booked_count_too(tmp_path, monkeypatch):
     pc, ledger = _controller(tmp_path, tickets=True)
     pc._posted = ("busy_over", "busy 5>capacity 1")
-    pc.stop(peer_unknown="another writer may still move tokens")
+    monkeypatch.setattr(controller_mod, "_count_tokens", lambda fd: None)  # a vault nothing can count
+    pc.stop()
     (final,) = [
         row
         for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))
@@ -132,3 +137,15 @@ def test_the_unread_final_row_carries_the_booked_count_too(tmp_path):
     assert final["balanced"] is None and final["vault"] is None, "the early-return row"
     assert final["tickets_booked"] == 1
     assert _pool_block(ledger)["tickets_booked"] == 1
+
+
+def test_the_grant_leg_runs_off_auto_and_patched():
+    script = ARMS.read_text(encoding="utf-8")
+    leg = script.split("\n    grant)", 1)[1].split(";;", 1)[0]
+    assert re.findall(r"^\s*build (\S+) ", leg, re.M) == ["off", "auto", "patched"]
+
+
+@pytest.mark.parametrize("path", ["examples/11-serial-giant/graviton_arms.sh", ".github/workflows/ci.yml"])
+def test_no_lab_script_asks_for_the_removed_mode(path):
+    asked = re.findall(r"BGA_ADMISSION|PILOT_ADMISSION\W+on", (REPO / path).read_text(encoding="utf-8"))
+    assert asked == []

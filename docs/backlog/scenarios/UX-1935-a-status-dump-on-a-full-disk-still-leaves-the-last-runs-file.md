@@ -1,8 +1,8 @@
 # UX-1935: a status dump on a nearly full disk can fail where the old write fit, and a later dump still leaves the last run's file
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 209's breaker code pass 2 on 2a2d3144c (`/tmp/brk208-code1/wps.py`, `ct.py`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 209's breaker code pass 2 on 2a2d3144c (`/tmp/brk208-code1/wps.py`, `ct.py`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -31,3 +31,17 @@ Hard links (UX-1826's residual).
 ## Acceptance Test
 
 wps.py: no previous-run block read as current. Mutation: the run-id compare removed (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): stale ctl and brk files on a full 16k tmpfs, `_write_pool_status`: ctl absent, brk rewritten; no old JSON left (ENOSPC still fails the dump).
+
+```text
+full/ctl.json ABSENT
+full/brk.json {"x": 1}
+[('full/ctl.json', 28, '.../full/ctl.json')]
+```
+
+Control: same script on 2a2d3144c's tree: `raised 28`, brk.json still `{"previous":"run"}`.

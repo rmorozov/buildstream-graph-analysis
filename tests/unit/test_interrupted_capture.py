@@ -24,7 +24,7 @@ class _FakeProc:
     ladder can be walked without real processes."""
 
     def __init__(self, dies_after=0):
-        self.pid = os.getpid()
+        self.pid = 2**22 + 1  # past any pid_max: the kill step walks what is below it
         self.signals = []
         self.dies_after = dies_after
         self.waits = 0
@@ -63,8 +63,10 @@ class TestTheBuildIsStoppedNotOrphaned:
         sent = []
         monkeypatch.setattr(os, "killpg", lambda pgid, sig: sent.append(sig))
         monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
+        monkeypatch.setattr("tools.bst_run_wrapped.TERM_WAIT_S", 0.01)
+        monkeypatch.setattr("tools.bst_run_wrapped.KILL_WAIT_S", 0.01)
 
-        shutdown_build_group(_FakeProc(dies_after=99), grace=0.01)
+        shutdown_build_group(_FakeProc(dies_after=10**9), grace=0.01)
 
         assert sent == [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
 

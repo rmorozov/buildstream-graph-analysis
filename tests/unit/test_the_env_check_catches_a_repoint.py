@@ -7,7 +7,11 @@ without a broken environment; `main`'s I/O is the thin shell around
 them."""
 
 import pathlib
+import subprocess
 
+import pytest
+
+from tools import dev_env_check
 from tools.dev_env_check import (
     TOOLS,
     bga_install_ok,
@@ -127,6 +131,44 @@ class TestTheBgaInstallIsUnderTheMainCheckout:
     def test_a_missing_import_is_rejected(self):
         assert not bga_install_ok(None, REPO)
         assert not bga_install_ok("", REPO)
+
+
+class TestAWorktreeSharesItsMainCheckoutsInstall:
+    """`UX-1830`: the whole command, in a real `git worktree`, with `bga` resolving to each place in turn."""
+
+    @pytest.fixture()
+    def trees(self, tmp_path, monkeypatch):
+        main, linked = tmp_path / "main", tmp_path / "main" / ".claude" / "worktrees" / "agent-1"
+        run = lambda *argv: subprocess.run(["git", "-C", str(main), *argv], check=True, capture_output=True)
+        main.mkdir()
+        run("init", "-q")
+        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+        run("worktree", "add", "-q", "--detach", str(linked))
+        monkeypatch.setattr(dev_env_check, "TOOLS", {})
+        return main, linked
+
+    def ask(self, monkeypatch, capsys, checkout, bga_under):
+        monkeypatch.setattr(dev_env_check, "REPO", checkout)
+        monkeypatch.setattr(dev_env_check, "_imported_bga_file", lambda: str(bga_under / "bga" / "__init__.py"))
+        code = dev_env_check.main()
+        said = capsys.readouterr()
+        return code, said.out + said.err
+
+    def test_the_main_checkouts_bga_is_ok_from_a_worktree_and_says_so(self, trees, monkeypatch, capsys):
+        main, linked = trees
+        code, said = self.ask(monkeypatch, capsys, linked, main)
+        assert code == 0, said
+        assert "the main checkout's" in said
+        code, said = self.ask(monkeypatch, capsys, main, main)
+        assert code == 0, said
+        assert "the main checkout's" not in said
+
+    def test_a_repoint_and_a_stale_install_still_red_from_a_worktree(self, trees, monkeypatch, capsys, tmp_path):
+        main, linked = trees
+        for elsewhere in (linked, tmp_path / "site-packages"):
+            code, said = self.ask(monkeypatch, capsys, linked, elsewhere)
+            assert code == 1, said
+            assert f"pip install -e {main}`" in said, "the repair names the main checkout, never the worktree"
 
 
 class TestWhatPathAnswersIsWhatIsPinned:

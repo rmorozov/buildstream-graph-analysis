@@ -1,8 +1,8 @@
 # UX-2491: no guide names a replayed failure's lead sentence or `build_outcome.replayed_failures`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** a user whose report opens with a failure bst replayed from its cache | **Topic:** docs | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** a user whose report opens with a failure bst replayed from its cache | **Topic:** docs | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; no guard reads a guide's account of a failed build
+**Guard:** none — joined into UX-3778; the guard is that row's
 
 ## Motivation
 
@@ -41,3 +41,7 @@ The replay's detection (`UX-2226`'s Pipeline-header read); the viewer.
 ## Acceptance Test
 
 `git grep -c "replayed_failures" -- docs/guides` reads at least 1, and `test_docs_links_and_commands.py` is green.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3778`](UX-3778-four-shipped-answers-and-switches-are-in-no-guide.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

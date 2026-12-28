@@ -1,8 +1,8 @@
 # UX-1795: `codex-reviews.md` lists four of the merge hook's printing commands and three of its seven executors, by hand
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a session reading what the Codex merge hook refuses | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a session reading what the Codex merge hook refuses | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_the_codex_review_is_read_from_github.py` cites `codex-reviews.md` and reads neither list
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -45,3 +45,15 @@ Changing which commands the hook exempts; the merge-queue and alias gaps the gui
 
 A guard reads `QUOTERS`, `GIT_RECORDS` and `EXECUTORS` from the hook and requires every member in
 `codex-reviews.md`. Mutation: a member added to `QUOTERS` (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): grep of codex-reviews.md against codex_before_merge.py.
+
+```text
+codex-reviews.md:47-48  (`echo`, `printf`, `grep`, `git commit`) and no shell, `eval` or `xargs`
+QUOTERS = {"echo", "printf", "grep", "rg"}
+EXECUTORS = SHELLS | {"xargs", "parallel", "source", "."}
+```

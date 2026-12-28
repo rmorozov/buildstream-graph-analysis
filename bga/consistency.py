@@ -29,7 +29,6 @@ def read_verdicts(result, headline: Optional[dict]) -> dict:
         'lb_us': lb,
         't_infinity_us': floors.get('t_infinity_observed'),
         'lb_share_of_wall': lb / wall if lb is not None and wall else None,
-        'lb_cpu_binds': floors.get('lb_cpu_binds'),
         'binding_constraint': recommendation.get('binding_constraint'),
         'builders_change': recommendation.get('builders_change'),
         'potential_oversubscription': utilisation.get('potential_oversubscription'),
@@ -75,22 +74,15 @@ PAIRS = (
         lambda v: ('oversubscribed', 'not oversubscribed, checks ran'),
     ),
     Pair(
-        'binding_constraint_vs_cpu_floor',
-        'capacity_recommendation.binding_constraint',
-        'floors.lb_cpu_binds',
-        lambda v: v['binding_constraint'] == 'CPU' and v['lb_cpu_binds'] is False,
-        lambda v: ('CPU binds', 'the CPU floor does not bind'),
-    ),
-    Pair(
         'capacity_bound_vs_recommendation',
         'headline.diagnosis',
         'capacity_recommendation.builders_change',
         lambda v: (
             v['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND
             and v['builders_change'] == 0
-            and v['binding_constraint'] not in (None, 'host_cores')
+            and v['binding_constraint'] == 'graph'
         ),
-        lambda v: (DIAGNOSIS_CAPACITY_BOUND, f"keep builders, {v['binding_constraint']} binds and is not a cap"),
+        lambda v: (DIAGNOSIS_CAPACITY_BOUND, 'keep builders, the graph allows no more'),
     ),
     Pair(
         'capacity_bound_vs_capacity_verdict',
@@ -98,13 +90,43 @@ PAIRS = (
         'capacity_verdict',
         lambda v: (
             v['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND
+            and (v['builders_change'] or 0) > 0
             and v['capacity_checks_ran'] is True
             and v['capacity_oversubscribed'] is False
             and v['capacity_undersubscribed'] is False
         ),
-        lambda v: (DIAGNOSIS_CAPACITY_BOUND, 'capacity matched demand, checks ran'),
+        lambda v: (
+            f"{DIAGNOSIS_CAPACITY_BOUND}, {v['builders_change']} more builders advised",
+            'capacity matched demand, checks ran',
+        ),
     ),
 )
+
+
+#: UX-2922: each verdict as its section is about it, so the sentence leads a reader there.
+READER_NAMES = {
+    'headline.diagnosis': 'The diagnosis',
+    'floors.lb': 'The wall-clock bounds',
+    'floors.lb_cpu_binds': 'The wall-clock bounds',
+    'utilisation.potential_oversubscription': 'What the machine cost',
+    'capacity_verdict.oversubscribed': 'Whether the capacity was right',
+    'capacity_verdict': 'Whether the capacity was right',
+    'capacity_recommendation.binding_constraint': 'What the capacity should be',
+    'capacity_recommendation.builders_change': 'What the capacity should be',
+}
+
+#: The verdicts the first screen acts on: a pair holding one is named beside its confidence.
+DECIDING = frozenset(
+    {
+        'headline.diagnosis',
+        'capacity_recommendation.binding_constraint',
+        'capacity_recommendation.builders_change',
+    }
+)
+
+
+def _said(reads: str) -> str:
+    return reads.replace('_', '-')
 
 
 def disagreements(verdicts: dict) -> list[dict]:
@@ -120,7 +142,8 @@ def disagreements(verdicts: dict) -> list[dict]:
                 'pair': row.pair,
                 'left': {'verdict': row.left, 'reads': left_reads},
                 'right': {'verdict': row.right, 'reads': right_reads},
-                'detail': f"{row.left} reads {left_reads}; {row.right} reads {right_reads}",
+                'detail': f"{READER_NAMES[row.left]}: {_said(left_reads)}. {READER_NAMES[row.right]}: {_said(right_reads)}.",
+                'decides': bool({row.left, row.right} & DECIDING),
             }
         )
     return out

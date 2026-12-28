@@ -165,6 +165,10 @@ def plans(total: int, sigs: tuple, storms: bool = True, seeds: int = 20) -> Iter
             yield f"one {signal.Signals(sig).name} at {at}", lambda n, _site, at=at, sig=sig: sig if n == at else None
         if storms:
             yield f"storm from {at}", lambda n, _site, at=at: sigs[n % len(sigs)] if n >= at else None
+    yield from seeded(total, sigs, seeds)
+
+
+def seeded(total: int, sigs: tuple, seeds: int) -> Iterator[tuple[str, Hits]]:
     for seed in range(seeds):
         rng = random.Random(seed)
         chosen = {at: rng.choice(sigs) for at in rng.sample(range(1, total + 1), rng.randint(2, min(4, total)))}

@@ -15,6 +15,7 @@ import pytest
 from tests import jobserver_harness
 from tools.jobserver import _io
 from tools.jobserver import audit as audit_mod
+from tools.jobserver import broker as broker_mod
 from tools.jobserver import ledger as ledger_mod
 from tools.jobserver.broker import Broker
 
@@ -324,8 +325,10 @@ def test_an_exit_read_that_recovers_after_the_next_grant_pays_each_hold_once(mak
         return real(self)
 
     monkeypatch.setattr(audit_mod._HolderTail, "refresh", refresh)
-    broker.note_done("e")
-    assert broker._unclosed == {"e"}
+    with monkeypatch.context() as unseen:  # UX-2083: a holder the exit cannot vouch for is paid by it
+        unseen.setattr(broker_mod, "_holder_lives", lambda key: False)
+        broker.note_done("e")
+    assert set(broker._unclosed) == {"e"}
     rig.start("e", "n2")
     broker.tick()  # the tail read recovers inside this tick
     rig.take(rig.proxy["e"], holder.pid)

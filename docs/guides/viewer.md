@@ -81,7 +81,7 @@ The page carries three things a table could not say:
   `BASELINE` (an alias, stamp prefix or path) instead of the run before
   `RUN` in the same store.
 - **The store trend.** `--list` made visual. Snapshots that are not
-  measurements (failed, interrupted, suspended) are drawn as squares
+  measurements (failed, interrupted, suspended) are drawn as crosses
   rather than dropped — they are on the disk, so they are on the chart.
 - **The blast explorer.** A box taking a url, a path or an element
   name, answered by `blast.json?target=…`, which calls the same
@@ -202,21 +202,21 @@ The report ends with the next commands, chosen by what this run
 measured, with the run path and the element already filled in.
 
 Verbatim from `bga gen-synthetic --store /tmp/bga-demo` then
-`cd /tmp/bga-demo && bga analyze @last`, 2026-09-03 (`UX-577`) — the
+`cd /tmp/bga-demo && bga analyze @last`, 2026-12-24 (`UX-577`) — the
 seed store `UX-330` plants, so this block is **reproducible, not
-kept**: the same two commands print the same eight lines on any
+kept**: the same two commands print the same lines on any
 machine. It used to quote a stamp from an `examples/06` store that no
 clone has, advising a `compare` that store refused with exit 6.
 
 ```text
 Next:
-  layer02/mod001.bst is the longest thing on the critical path at 14.4s, 54% of it - the build cannot finish sooner than this chain.
+  layer02/mod001.bst is the first thing to fix, worth 6.6 s: the longest thing on the critical path at 14.4 s, 54.2% of it.
     bga blast layer02/mod001.bst @20260303T091500Z
-  layer02/mod001.bst is the first thing to fix, worth 6.6s - this is what changing it rebuilds.
-    bga blast layer02/mod001.bst @20260303T091500Z
-  Make the change, then capture it the same way - run it in /tmp/bga-demo.
+  Plane 2 measured this run, so the join can say whether layer02/mod001.bst is compute-bound or under-parallelized.
+    bga correlate @20260303T091500Z
+  Make the change, then capture it again — run it in /tmp/bga-demo.
     bga snapshot -- bst build all.bst
-  Whether it helped, judged against this store's noise - run it in /tmp/bga-demo.
+  Whether it helped, read against the elements that did not change where they can say, else a fixed 1%. Three or more runs of one unchanged build, passed as --baseline-run, measure the noise — run it in /tmp/bga-demo.
     bga compare @prev @last
 ```
 
@@ -322,8 +322,9 @@ how a thin viewer stops being one.
 ### Two drawings, and no DAG viewer (`UX-206`)
 
 - **The chain, drawn** — the critical path as a sequence of boxes whose
-  widths are the published `share_of_path`. Long chains fold in the
-  middle (`UX-187`'s fold) and open in place.
+  widths are the published `share_of_path`. A long chain keeps its
+  longest elements, in chain order, in at most eleven rows; the rest
+  fold where they stand and open in place (`UX-2924`).
 - **The blast tree** — a blast answer as an indented hierarchy, direct
   consumers first, then the closure by depth, each row with its kind
   and measured work. The depth is published in `blast/v2` as
@@ -331,7 +332,7 @@ how a thin viewer stops being one.
 
 A general BuildStream DAG rendering stays deliberately unbuilt — it
 answers no question anyone asks. The argument is in
-[Direction 7](../design/directions.md).
+[Direction 7's](../audits/directions-arguments.md#direction-7-the-viewer--a-thin-window-onto-the-json-argued-2026-08-21-round-21).
 
 ### The report as one file (`UX-195`)
 
@@ -490,7 +491,7 @@ real capture of `examples/06` (871 events, both planes merged):
 
 `--perfetto` needs the server alive while the tab fetches the trace, so
 it does not exit the moment the browser launches — Ctrl-C once Perfetto
-has it. A run with no raw Plane 2 log has no timeline to hand over and
+has it. A run with no build log has no timeline to hand over and
 exits **7** rather than opening a page that would 404.
 
 The handoff page also carries a list of **questions worth asking in

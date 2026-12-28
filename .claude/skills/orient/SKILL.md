@@ -23,6 +23,7 @@ Outcome is written.
 | which tier a test file is in, and why | `grep -n "<file>" tests/tiers.py` |
 | every skip the suite can take, as written | `python3 -m pytest tests/ --co -q 2>/dev/null \| tail -1` then `tests/skip_reasons.py` |
 | the open backlog, the overview's default reading | `dev_close_task.py --open` — High and Medium, one line for the parked Lows (`--open --lows` lists them; `UX-2414`) |
+| the small findings that wait, grouped by part and effect | `dev_lows.py`; one group: `dev_lows.py --group hook stops` (`UX-3751`) |
 | the round that filed or closed an item | `grep -rn "UX-<n>" docs/backlog/scenarios/closed/`; open: `dev_close_task.py --index` |
 
 Four rules that keep the lookups cheap:

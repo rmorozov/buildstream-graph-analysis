@@ -7,8 +7,10 @@ import array
 import bisect
 import contextlib
 import dataclasses
+import errno
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -88,6 +90,10 @@ _UNARMED = "bst never armed the keeper's C pipe: whether its tree ended clean is
 
 
 _UNSEEN = "a bst tree that did not end clean held pool tokens no ledger row names: lost unseen"
+
+
+#: UX-2654: a signal ended an unpatched build, whose clients write no row for what they held.
+_CUT_SHORT = "a signal ended the build: tokens its clients still held are named by no ledger row"
 
 
 _UNCOUNTABLE = "the vault could not be counted around a bst-scheduler refund: whether it landed is unknown"
@@ -235,13 +241,6 @@ def _drain_vault(owner) -> int:
     return moved
 
 
-def _drain_into_unsent(owner, fd: int) -> None:
-    """UX-1462 review 4: read `fd` dry, each byte `owner.unsent` the moment it is read; a read failing
-    past its tries raises (review 5) - what was read is already booked."""
-    while read := len(_read_tokens(fd, 65536)):
-        owner.unsent += read
-
-
 def _count_tokens(fd: int) -> Optional[int]:
     """UX-1462 review 5: `FIONREAD` for a final row - `None` when the FIFO cannot be counted, never 0."""
     readable = array.array("i", [0])
@@ -252,8 +251,17 @@ def _count_tokens(fd: int) -> Optional[int]:
     return readable[0]
 
 
-_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # the signals a Python handler turns into raises
-_RESTORE_TRIES = 3  # a restore a raise cut short is run again this many times
+# the signals a Python handler turns into raises; QUIT only has one under UX-2273's model
+_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+
+
+def capture_owner():
+    """UX-1931: the capture's live signal owner, known by the handler it installed; None for any other caller.
+    Read by attribute: this package imports nothing of `tools`."""
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    found = [getattr(signal.getsignal(sig), "__self__", None) for sig in _HELD]
+    return next((owner for owner in found if getattr(owner, "owns_the_capture", False)), None)
 
 
 class _Held:
@@ -272,6 +280,24 @@ class _Held:
         self.held.append(signum)
 
 
+def _handlers_back(saved: dict) -> None:
+    """UX-2287: every handler back in one C call, so no check point finds some back and some not. Only a signal another
+    thread took can cut the call, at a `signal()` inside it: it runs again, twice at most, and the first raise goes on."""
+    try:
+        tuple(map(_signal.signal, saved, saved.values()))
+    except BaseException:
+        try:
+            tuple(map(_signal.signal, saved, saved.values()))
+        finally:
+            tuple(map(_signal.signal, saved, saved.values()))
+        raise
+
+
+def _handlers_to(handler, saved: dict) -> None:
+    """UX-2287: `handler` on each signal of `saved` in one C call; a cut one raises, and its block's end puts all back."""
+    tuple(map(_signal.signal, saved, itertools.repeat(handler)))
+
+
 @contextlib.contextmanager
 def _signals_held():
     """UX-1650 breaker: on the main thread, a signal's handler runs after the block, not at the end of the `os.write`
@@ -279,35 +305,37 @@ def _signals_held():
     if threading.current_thread() is not threading.main_thread():
         yield
         return
+    owner = capture_owner()
+    if owner is not None:  # UX-1931: the capture's owner records it
+        with owner.held():
+            yield
+        return
     block = _Held()
     before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     try:
         try:
             _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
-            for sig in _HELD:
-                handler = signal.getsignal(sig)
-                if callable(handler):
-                    block.saved[sig] = handler  # kept before the swap, so the restore below never loses it
-                    signal.signal(sig, block._on)
+            block.saved = {sig: handler for sig in _HELD if callable(handler := signal.getsignal(sig))}
+            _handlers_to(block._on, block.saved)
         finally:
             _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: a C call, no check point before it
         yield
     finally:
-        late = None
         try:
-            for _ in range(_RESTORE_TRIES):  # UX-1700: SIGINT last, so one pending as the others go back is recorded
+            _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+        finally:  # a second signal another thread took may raise in the call above
+            try:
+                tuple(map(_signal.signal, block.saved, block.saved.values()))
+            except BaseException:
+                _handlers_back(block.saved)
+                raise
+            finally:
+                block.closed = True
                 try:
-                    for sig in sorted(block.saved, key=lambda sig: sig == signal.SIGINT):
-                        signal.signal(sig, block.saved[sig])
-                    break
-                except BaseException as raised:
-                    late = late or raised
-        finally:
-            block.closed = True
-        if block.held:
-            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
-        if late is not None:
-            raise late
+                    _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # one pending runs here, on the caller's
+                finally:
+                    if block.held:
+                        signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
 
 
 def _send_home(owner, carried: Optional[int] = None) -> None:
@@ -330,6 +358,17 @@ def _dead_and_live(holders: dict, dead_unpaid: dict) -> tuple[int, int]:
     return dead, sum(tokens for _tool, tokens, _element in holders.values()) - dead
 
 
+def _cut_short(row: dict) -> dict:
+    """UX-2654: a final row short of tokens after a signal ended the build: null, the loss `unseen`. A surplus, a debt
+    or a token still lent is the pool's own, and stays false."""
+    if row["balanced"] is not False or row["surplus"] or row["debt"] or row["lent"]:
+        return {}
+    unseen = (
+        row["pool"] + row.get("loans", 0) + row.get("extra", 0) + row.get("gone", 0) - row["vault"] - row["outstanding"]
+    )
+    return {"balanced": None, "unknown": _CUT_SHORT, "unseen": unseen} if unseen > 0 else {}
+
+
 def _shortfall(owed: int, landed: int) -> dict:
     """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
     return {"shortfall": owed - landed} if landed < owed else {}
@@ -346,9 +385,9 @@ def _landed(written: int, framed: int) -> bool:
     return written >= framed - 1
 
 
-def _json_objects(line: bytes) -> list:
+def _json_objects(line: bytes, ends: Optional[list] = None) -> list:
     """`line_rows`, each a JSON object or None; `[]` for a blank line."""
-    return [row if isinstance(row, dict) else None for row in line_rows(line)]
+    return [row if isinstance(row, dict) else None for row in line_rows(line, ends)]
 
 
 def _landed_rows(rest: bytes) -> list:
@@ -519,6 +558,27 @@ def _thread_exits() -> None:
                 _HANDED.remove((fd, holders))
                 with contextlib.suppress(OSError):
                     os.close(fd)
+
+
+def _quiet_start(thread: threading.Thread) -> None:
+    """UX-2964: as `tools.process_tree.quiet_start`, which this package cannot reach."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+    try:
+        thread.start()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+#: What a host answers that has no more to give, keeps a file from this user, or has no FIFO on this filesystem.
+_REFUSALS = "EACCES EAGAIN EDQUOT EFBIG EIO EMFILE ENFILE ENOBUFS ENOMEM ENOSPC ENOSYS EOPNOTSUPP EPERM EROFS"
+_REFUSED = frozenset(getattr(errno, name) for name in _REFUSALS.split())
+
+
+def host_refused(error: BaseException) -> bool:
+    """UX-3779: whether the host refused a thread or a file; any other error is a fault of bga's own."""
+    if isinstance(error, OSError):
+        return error.errno in _REFUSED
+    return isinstance(error, MemoryError) or isinstance(error, RuntimeError) and "can't start new thread" in str(error)
 
 
 def _run_guarded(owner, step, interval_s: float, loop: str) -> None:

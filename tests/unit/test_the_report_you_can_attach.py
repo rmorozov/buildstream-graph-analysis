@@ -1263,7 +1263,7 @@ class TestItRendersTheSameThing:
     served payload goes through."""
 
     def _render_export(self, path):
-        script = _EXPORT_HARNESS % json.dumps(str(path))
+        script = (_EXPORT_HARNESS % json.dumps(str(path))).replace("@DECODE@", view._MODULE_DECODE)
         result = subprocess.run(
             [node, "--input-type=module", "-e", script], capture_output=True, text=True, cwd=os.getcwd(), timeout=90
         )
@@ -2132,9 +2132,8 @@ _installDocument({ getElementById: (id) => nodes[id] ?? makeNode("div") });
 globalThis.fetch = () => { throw new Error("the export fetched something"); };
 
 // `UX-1052`: the module travels gzipped; the loader inflates it the same way.
-const source = gunzipSync(Buffer.from(html.match(
-  /<script type="application\\/gzip" id="bga-module-gz">([^<]*)<\\/script>/)[1],
-  "base64")).toString("utf-8");
+const packed = html.match(/<script type="application\\/gzip" id="bga-module-gz">([^<]*)<\\/script>/)[1];
+@DECODE@const source = gunzipSync(bytes).toString("utf-8");
 const mod = await import(
   "data:text/javascript;base64," + Buffer.from(
     source + "\\nexport { render, inlined, load };").toString("base64"));

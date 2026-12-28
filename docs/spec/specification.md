@@ -1522,6 +1522,11 @@ analyze/v7          compare/v2    blast/v2      correlate/v2  (published outputs
 store/v1            store-aggregate/v1          whatif/v1     (published outputs - 32.5)
 sweep/v1            capacity-model/v1                         (what capacity buys - 32.5)
 junction-cost/v1                                              (N variant builds against one junctioned invocation - 32.5, UX-904)
+cutoff/v1                                                     (rebuilds whose output did not change - 32.5, UX-1807)
+churn/v1                                                      (how often each element's key changes - 32.5, UX-1800)
+moves/v1                                                      (the graph changes that spare most rebuilds - 32.5, UX-1815)
+interface-churn/v1                                            (how often an upstream's interface changes - 32.5, UX-1804)
+refusal/v1                                                    (why a command printed no document - 32.5, UX-3703)
 tail/v1                                                       (what bga cost after the build - 32.5, UX-1078)
 host/v2                                                       (the measuring machine - UX-186)
 sources/v1                                                    (the source inventory - UX-171)
@@ -1545,6 +1550,7 @@ host/v1                                                       (read, normalised 
   "wall_clock": {},
   "host": {},
   "build_class": {"type": "review", "variant": {"sanitizer": "address"}},
+  "release": "27.1.0",
   "resource_capacities": {},
   "max_jobs": {},
   "cpu_accounting": {}
@@ -1566,6 +1572,11 @@ case-sensitive. Two runs declaring different classes are refused by
 `bga compare`'s gates with `EXIT_MISMATCHED_RUNS` unless `--blend` is
 passed, and a store holding more than one is refused by `bga snapshot
 --aggregate` the way two host classes already are.
+
+`release` (`UX-4007`) is a permitted addition too: the release a
+pipeline says this build belongs to, via `--release` or `$BGA_RELEASE`,
+free text and absent where nothing was declared. It is not part of the
+comparison class, so it refuses nothing and divides no population.
 
 ---
 
@@ -1669,7 +1680,7 @@ key:
 
 | output | schema | printed by |
 |---|---|---|
-| `bga analyze --format json` (and every section subcommand) | `analyze/v7` | `bga analyze --schema` |
+| `bga analyze --format json` (`json-brief`, and every section subcommand) | `analyze/v7` | `bga analyze --schema` |
 | `bga compare --format json` | `compare/v2` | `bga compare --schema` |
 | `bga blast --format json` | `blast/v2` | `bga blast --schema` |
 | `bga correlate --format json` | `correlate/v2` | `bga correlate --schema` |
@@ -1678,7 +1689,12 @@ key:
 | `bga snapshot --capacity N,RATE --format json` | `capacity-model/v1` | as above |
 | `bga whatif --format json` | `whatif/v1` | as above |
 | `bga junction-cost --format json` | `junction-cost/v1` | `bga junction-cost --schema` |
+| `bga cutoff --format json` | `cutoff/v1` | `bga cutoff --schema` |
+| `bga churn --format json`: the project's git log replayed over today's graph; per element how often its key changes, per commit what it re-keyed, or with `--diff` one change set's re-keyed elements (`UX-1800`) | `churn/v1` | `bga churn --schema` |
+| `bga moves --format json`: the changes to a project's graph ranked by the rebuilds they would have spared, each priced after the ones above it (`UX-1815`) | `moves/v1` | `bga moves --schema` |
+| `bga interface-churn --format json`: how often a source repository's interface files change, by commit and by release, and which are version stamps (`UX-1804`) | `interface-churn/v1` | `bga interface-churn --schema` |
 | `bga sweep --format json` | `sweep/v1` | as above |
+| any command with `--format json` that exits non-zero and has printed no document: `refused`, a code; `reason`, what stderr says; `exit_code` (`UX-3703`) | `refusal/v1` | `bga refusal --schema` |
 | `tail.json` beside a snapshot, written by `bga snapshot`: each phase's wall and peak RSS, staged `before`/`after` the build, and the build's own wall (`UX-1078`) | `tail/v1` | as above |
 | the host manifest inside `run-context.json` | `host/v2` | `bga.hostinfo.collect` |
 | the source inventory at `sources.json` in a run directory | `sources/v1` | `bga.sources.build_inventory` |
@@ -1734,7 +1750,7 @@ run directory for nine rounds while appearing in no registry, no guard
 and no document.
 
 **The versioning rule**: a field *rename or removal* bumps the version — and so does a key entering **`required`** under a live id (`UX-629`), because a document a consumer already wrote stops validating, which is a break by the only reading a consumer has. A *permitted* addition does not.
-So `additionalProperties` is true in all eleven schemas `bga/schemas.py` defines, and a consumer that pins `analyze/v7` keeps working while the tool grows.
+So `additionalProperties` is true in all sixteen schemas `bga/schemas.py` defines, and a consumer that pins `analyze/v7` keeps working while the tool grows.
 A key the emitter writes on every document therefore lands **permitted-and-always-written** rather than required: declared, named in the schema's own `bga:always_written` so `--schema` states the choice, and guaranteed against the real payload by a guard rather than by `required`.
 `compare/v2`'s `verdict_provenance` is the worked example — `UX-610` took its required set from 14 to 15 under an unmoved id, and this is that undone without a `v3`.
 
@@ -1793,7 +1809,7 @@ cannot tell a broken capture from a cheap one:
 | `.bga/runs/<stamp>/run/sources.json` | conditional | `sources/v1` | the source inventory (`UX-171`), read by `bga blast`. Absent means the capture could not resolve the project's sources, and `blast` says so rather than reporting an empty inventory. |
 | `.bga/runs/<stamp>/plane2.json` | conditional | `plane2/v4` | the Plane 2 report - what ran inside the sandboxes. Absent on a capture taken without Plane 2, and every Plane 2 section of every output is then absent rather than empty. |
 | `.bga/runs/<stamp>/plane2.log.gz` | conditional | — | the raw per-process trace the report was folded from, gzipped. `bga timeline` renders from this; absent means no timeline, which is a different absence from no report (`UX-329`). |
-| `.bga/runs/<stamp>/plane2-resource.json` | conditional | — | the two capacity scalars, beside the report so the aggregator never opens the big file for them (`UX-296`). Absent where the report is. |
+| `.bga/runs/<stamp>/plane2-resource.json` | conditional | — | the two capacity scalars, beside the report so the aggregator never opens the big file for them (`UX-296`), and the memory sizes of each element's jobs past 512 MiB, which `bga snapshot --jobserver-fit` reads (`UX-3042`). Absent where the report is. |
 | `.bga/runs/<stamp>/host-samples.jsonl` | conditional | `host-samples/v1` | the host's memory, swap and CPU while the build ran, one JSON per line (`UX-378`). Absent on a capture taken before that item or with sampling unavailable. |
 | `.bga/runs/<stamp>/analyze.json` | conditional | `analyze/v7` | the analysis this capture published, so `bga view` renders rather than re-deriving (`UX-296`). Absent means the viewer parses the run itself, and the trace carries no graph structure (`UX-380`). |
 | `.bga/runs/<stamp>/tail.json` | conditional | `tail/v1` | wall and peak RSS of each phase bga ran around the build, staged `before`/`after` it, and the build's own wall (`UX-1078`). `complete: false` is a tail that was interrupted; a phase that did not run has no row. Every aggregate sums `after` rows only. |
@@ -1958,6 +1974,16 @@ table against a real run's `confidence.hard_gates` in both directions,
 and reads the `Part 33.1's line` column against 33.1's own fenced
 blocks, so a seventh gate cannot arrive unnamed and a row cannot outlive
 the gate it names.
+
+### 32.7.6 Part 25's blast radius counts what a change re-keys (`UX-3414`)
+
+Part 25 computes `reachable_downstream_count` by reverse reachability
+over every edge. An element's cache key holds its build dependencies and
+their runtime closure, so a consumer that takes it only at runtime is
+reached and not rebuilt. Every published rebuild count is
+`compute_rekeyed`'s; reachability over every edge stays where the
+question is what waits on an element (leaf, choke point, serialization
+point). `tests/unit/test_a_blast_is_what_the_cache_keys_say.py` holds it.
 
 ---
 

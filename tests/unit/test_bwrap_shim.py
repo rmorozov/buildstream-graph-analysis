@@ -31,7 +31,6 @@ from tools.native_trace.bwrap_shim import (
     _downgrade_fifo_to_fd_if_sandbox_make_rejects_it,
     _element_kind_env,
     _gated,
-    _make_probe_cache_path,
     _resolve_kind_and_probe,
     _resolve_proxy_auth,
     build_shim_argv,
@@ -1075,7 +1074,6 @@ def test_fifo_style_downgrades_to_fd_when_the_sandbox_make_is_4_3(tmp_path):
 
     pool = _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(
         {"element_kind": "make", "real_bwrap": fake, "opts": []},
-        str(tmp_path / "make_probe.json"),
         pool={"fd": None, "fifo": fifo_path, "proxy_fd": None, "proxy_fifo": None},
     )
     try:
@@ -1118,7 +1116,6 @@ def test_fifo_style_stands_when_the_sandbox_make_is_4_4(tmp_path):
 
     pool = _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(
         {"element_kind": "make", "real_bwrap": fake, "opts": []},
-        str(tmp_path / "make_probe.json"),
         pool={"fd": None, "fifo": fifo_path, "proxy_fd": None, "proxy_fifo": None},
     )
 
@@ -1154,7 +1151,6 @@ def test_the_proxy_follows_the_same_downgrade_as_the_global_fifo(tmp_path):
 
     pool = _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(
         {"element_kind": "make", "real_bwrap": fake, "opts": []},
-        str(tmp_path / "make_probe.json"),
         pool={"fd": None, "fifo": None, "proxy_fd": None, "proxy_fifo": proxy_fifo_path},
     )
 
@@ -1173,7 +1169,7 @@ def test_a_kind_with_no_makeflags_is_never_probed_and_never_narrowed(tmp_path):
     marker = tmp_path / "marker"
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", marker, "/tmp/.bst-native-trace", "4.3")
 
-    style = sandbox_make_auth_style("unknown_kind", fake, [], str(tmp_path / "make_probe.json"))
+    style = sandbox_make_auth_style("unknown_kind", fake, [], {})
 
     assert style == "fifo"
     assert not marker.exists()
@@ -1187,9 +1183,7 @@ def test_ninja_static_is_never_probed_and_never_narrowed(tmp_path):
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", marker, "/tmp/.bst-native-trace", "4.3")
     ninja_probe = {"available": True, "jobserver_client": False}
 
-    style = sandbox_make_auth_style(
-        "cmake", fake, [], str(tmp_path / "make_probe.json"), kind_probe={"ninja_probe": ninja_probe}
-    )
+    style = sandbox_make_auth_style("cmake", fake, [], {}, kind_probe={"ninja_probe": ninja_probe})
 
     assert style == "fifo"
     assert not marker.exists()
@@ -1202,7 +1196,7 @@ def test_cmake_on_the_makefiles_path_is_now_narrowed(tmp_path):
     because `cmake` was outside `_MAKE_LIKE_KINDS`."""
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", tmp_path / "marker", "/tmp/.bst-native-trace", "4.3")
 
-    style = sandbox_make_auth_style("cmake", fake, [], str(tmp_path / "make_probe.json"))
+    style = sandbox_make_auth_style("cmake", fake, [], {})
 
     assert style == "fd"
 
@@ -1213,9 +1207,7 @@ def test_a_jobs_env_kind_is_now_narrowed(tmp_path):
     narrowing."""
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", tmp_path / "marker", "/tmp/.bst-native-trace", "4.3")
 
-    style = sandbox_make_auth_style(
-        "manual", fake, [], str(tmp_path / "make_probe.json"), kind_probe={"jobs_present": True}
-    )
+    style = sandbox_make_auth_style("manual", fake, [], {}, kind_probe={"jobs_present": True})
 
     assert style == "fd"
 
@@ -1228,21 +1220,19 @@ def test_a_cmake_element_resolving_to_a_jobserver_client_ninja_is_unnarrowed(tmp
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", marker, "/tmp/.bst-native-trace", "4.3")
     ninja_probe = {"available": True, "jobserver_client": True}
 
-    style = sandbox_make_auth_style(
-        "cmake", fake, [], str(tmp_path / "make_probe.json"), kind_probe={"ninja_probe": ninja_probe}
-    )
+    style = sandbox_make_auth_style("cmake", fake, [], {}, kind_probe={"ninja_probe": ninja_probe})
 
     assert style == "fifo"
     assert not marker.exists()
 
 
-def test_a_second_probe_make_call_is_served_from_the_cache_without_rerunning(tmp_path):
+def test_a_second_probe_make_call_in_one_sandbox_is_served_without_rerunning(tmp_path):
     marker = tmp_path / "marker"
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", marker, "/tmp/.bst-native-trace", "4.3")
-    cache_path = str(tmp_path / "make_probe.json")
+    answered: dict = {}
 
-    first = probe_make(fake, [], cache_path)
-    second = probe_make(fake, [], cache_path)
+    first = probe_make(fake, [], answered)
+    second = probe_make(fake, [], answered)
 
     assert first == second == {"available": True, "version": "GNU Make 4.3"}
     assert marker.read_text().splitlines() == ["run"]
@@ -1259,35 +1249,16 @@ def test_style_for_make_version_shares_the_4_4_cutoff_with_jobserver_auth_style(
     assert style_for_make_version("not a version string") == "fd"
 
 
-def test_make_probe_cache_path_is_keyed_per_element():
-    """`_make_probe_cache_path` (verifier): two elements share
-    `dirname(BST_TRACE_JOBSERVER)` but must not share a probe file -
-    `ninja_probe.json`'s own per-capture sharing is wrong for a make
-    that can genuinely differ element to element."""
-    jobserver_path = "/tmp/.bst-native-trace/jobserver"
-
-    cache_a = _make_probe_cache_path(jobserver_path, "mod-a.bst")
-    cache_b = _make_probe_cache_path(jobserver_path, "mod-b.bst")
-
-    assert cache_a != cache_b
-    assert os.path.dirname(cache_a) == os.path.dirname(cache_b) == "/tmp/.bst-native-trace"
-    assert _make_probe_cache_path(None, "mod-a.bst") is None
-
-
 def test_two_make_kind_elements_in_one_capture_each_probe_their_own_sandbox_make(tmp_path):
     """UX-874 (verifier): the junctioned/toolchain shape - two make-kind
     elements in one capture whose own tar-staged makes genuinely differ
     (4.4 and 4.3) must each get their own style, not the first
-    element's cached answer."""
-    jobserver_path = str(tmp_path / "jobserver")
+    element's answer."""
     fake_new = _fake_bwrap_with_make(tmp_path / "bwrap-new", tmp_path / "marker-new", "/tmp/.bst-native-trace", "4.4")
     fake_old = _fake_bwrap_with_make(tmp_path / "bwrap-old", tmp_path / "marker-old", "/tmp/.bst-native-trace", "4.3")
 
-    cache_a = _make_probe_cache_path(jobserver_path, "mod-a.bst")
-    cache_b = _make_probe_cache_path(jobserver_path, "mod-b.bst")
-
-    style_a = sandbox_make_auth_style("make", fake_new, [], cache_a)
-    style_b = sandbox_make_auth_style("make", fake_old, [], cache_b)
+    style_a = sandbox_make_auth_style("make", fake_new, [], {})
+    style_b = sandbox_make_auth_style("make", fake_old, [], {})
 
     assert style_a == "fifo"
     assert style_b == "fd"

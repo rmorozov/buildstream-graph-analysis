@@ -69,7 +69,7 @@ ROOTS = ("bga/", "tools/", "tests/", "docs/", "examples/", "schemas/")
 
 # Written by a test rather than read by it. A test that creates a
 # fixture under `tmp_path` names paths that must *not* be tracked.
-WRITTEN_NOT_READ = re.compile(r"tmp_path|tmpdir|mkdtemp|TemporaryDirectory")
+WRITTEN_NOT_READ = re.compile(r"tmp_path|tmpdir|mkdtemp|TemporaryDirectory|\.mkdir\(")
 
 # The one call a test may cite a record path beside: `dev_records.load`
 # fails loudly naming `fetch` when the record is absent (`UX-997` T2),
@@ -510,6 +510,13 @@ class TestTheCheckItselfDiscriminates:
             'import pytest, shutil\nM = pytest.mark.skipif(shutil.which("node") is None, reason="x")\n'
         )
         assert not _guards_absence('x = 1\n')
+
+    def test_a_directory_a_line_makes_is_no_citation_and_one_it_reads_is(self):
+        """UX-2659: a clone's empty `files/toolchain` is made, whatever this checkout staged there."""
+        made = '(clone / "examples/20-forced-width/files/toolchain").mkdir(parents=True)\n'
+        assert _cited_paths_of(made) == set()
+        read = 'os.listdir(ROOT / "examples/20-forced-width/files/toolchain")\n'
+        assert _cited_paths_of(made + read) == {"examples/20-forced-width/files/toolchain"}
 
     def test_a_path_only_ever_compared_as_text_is_not_a_citation(self):
         """`UX-462`. The gitignore-membership assertion, in miniature:

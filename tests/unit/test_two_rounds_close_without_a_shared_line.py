@@ -32,8 +32,9 @@ SCENARIOS = "docs/backlog/scenarios"
 CLOSE_TOOL = REPO / "tools/dev_close_task.py"
 #: Open task files the scratch backlog starts with; lane N closes the pair at its own offset.
 OPEN_IDS = tuple(range(9801, 9807))
-#: Files the scratch repo carries from the real tree; the stand-ins below are what the recipe must leave alone.
-COPIED = ("tools/dev_track_cost.py", ".gitattributes")
+#: Files the scratch repo carries from the real tree; the stand-ins below are what the recipe must leave alone. No
+#: `.gitattributes`: GitHub's merge does not run its union driver (`UX-2471`).
+COPIED = ("tools/dev_track_cost.py",)
 FROZEN_STAND_INS = {
     f"{AUDITS}/agent-runs.md": "# Agent runs\n\nFrozen at round 236.\n",
     f"{AUDITS}/directions-history.md": "# History\n\n| round | found |\n|---|---|\n| [236](round-236.md) | x |\n",
@@ -44,7 +45,7 @@ _TASK = (
     "# UX-{n}: a fixture row\n\n"
     "**Priority:** Low | **Status:** \U0001f534 Not Started | **Depends on:** — | "
     "**Serves:** nobody | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container\n\n"
-    "**Guard:** none — a fixture row\n\n## Motivation\n\nx\n\n## Outcome\n\nmeasured.\n"
+    "**Lows:** `process` · ours\n\n**Guard:** none — a fixture row\n\n## Motivation\n\nx\n\n## Outcome\n\nmeasured.\n"
 )
 
 
@@ -164,6 +165,17 @@ def _merge_both_ways(repo, first, second):
     return found
 
 
+def test_the_check_reads_the_scratch_trees_own_audits(tmp_path):
+    """`UX-2652`: a Low seen twice in the scratch tree is its finding, and one in this repository is not."""
+    repo = _scratch(tmp_path)
+    low = "- low \u00b7 `tools/a_scratch_file.py` \u00b7 capacity \u00b7 slow \u00b7 what \u00b7 `input`"
+    for n in (237, 238):
+        _write(repo, f"{AUDITS}/round-{n}.md", f"# Round {n}\n\n## Breaker Lows\n\n{low}\n")
+    code, out = _check(repo)
+    assert code == 1 and "`process` \u00b7 slow was seen 2 times" in out, out
+    assert "`tracer`" not in out, out
+
+
 class TestTwoClosesMergeCleanly:
     def test_two_lanes_merge_in_either_order(self, tmp_path):
         repo = _scratch(tmp_path)
@@ -237,7 +249,7 @@ class TestTwoClosesMergeCleanly:
             [
                 f"{AUDITS}/round-237.md",
                 f"{AUDITS}/runs/round-237.md",
-                f"{SCENARIOS}/closed/0001.md",
+                *(f"{SCENARIOS}/closed/UX-{n}.md" for n in closed),
                 f"{SCENARIOS}/UX-{filed}-a-row-filed-in-round-237.md",
                 *(f"{SCENARIOS}/UX-{n}-a-row.md" for n in closed),
             ]

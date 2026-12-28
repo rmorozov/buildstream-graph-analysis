@@ -19,6 +19,7 @@ DEV_ONLY = {
     "tools/dev_run.sh",
     "tools/dev_cloud_setup.sh",
     "tools/vcpu/payload.c",  # UX-2270: the scenario lab is never shipped
+    "tools/ci_apt.sh",  # UX-2759: CI's package install, run from the checkout
     "tools/ci_lab_cgroup.sh",  # UX-2275: CI's cgroup wrapper, run from the checkout
 }
 
@@ -76,13 +77,22 @@ def test_the_wrappers_are_shipped_by_their_own_glob():
     wrappers = os.path.relpath(JOBSERVER_WRAPPERS_DIR, ROOT)
     assert f"{wrappers}/ninja" in unshipped(setuptools)
     assert "tools/jobserver/client/wrappers/flto/gcc" in unshipped(setuptools)
-    setuptools["package-data"]["bga._tools.jobserver"] = ["client/wrappers/*", "client/wrappers/flto/*"]
+    setuptools["package-data"]["bga._tools.jobserver"] = [
+        "client/farm/*",
+        "client/wrappers/*",
+        "client/wrappers/flto/*",
+    ]
     assert unshipped(setuptools) == [
         "tools/jobserver/client/jsgate.c",
         "tools/jobserver/client/token.c",
         "tools/jobserver/client/trust.h",
     ]
-    setuptools["package-data"]["bga._tools.jobserver"] = ["client/*.c", "client/*.h", "client/wrappers/*"]
+    setuptools["package-data"]["bga._tools.jobserver"] = [
+        "client/*.c",
+        "client/*.h",
+        "client/farm/*",
+        "client/wrappers/*",
+    ]
     assert unshipped(setuptools) == [
         "tools/jobserver/client/wrappers/flto/c++",
         "tools/jobserver/client/wrappers/flto/cc",

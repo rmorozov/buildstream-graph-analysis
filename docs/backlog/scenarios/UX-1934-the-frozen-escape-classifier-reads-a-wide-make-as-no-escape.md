@@ -1,8 +1,8 @@
 # UX-1934: the frozen escape classifier reads a seven-digit make width as no escape, and no twin fixture notices
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 209's UX-1850 verifier (N1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 209's UX-1850 verifier (N1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -29,3 +29,14 @@ Changing the live reader.
 ## Acceptance Test
 
 The twin at -j1000000 and -j4294967298. Mutation: the live clamp removed (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): width() of the live and frozen readers; frozen is tests-only.
+
+```text
+1934 ['-j1000000'] width=999999 frozen=None
+1934b ['--jobs=4294967298'] width=2 frozen=None
+```

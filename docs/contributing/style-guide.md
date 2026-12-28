@@ -215,7 +215,7 @@ the round history already tells that story.
 The **open** rows are derived from the task files' headers
 (`dev_close_task.py --index`, `UX-2413`);
 [`closed.md`](../backlog/scenarios/closed.md) links the closed ones,
-verbatim in the numbered files under `closed/`, read through `closed_rows()`. A row closes in the same commit that flips its marker, and
+verbatim in the files under `closed/`, read through `closed_rows()`. A row closes in the same commit that flips its marker, and
 `UX ids are never renumbered` — they are load-bearing in task files,
 commit messages and guards.
 

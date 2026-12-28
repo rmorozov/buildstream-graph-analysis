@@ -25,10 +25,15 @@ can see is `records_embedded`, which the analysis publishes so that
 mystery about the tool.
 """
 
+import functools
 import json
 import os
 import sys
+from collections import Counter
 from typing import Optional
+
+from bga.plural import plural
+from bga.shown import command_line, duration
 
 SCHEMA = "plane2/v4"
 
@@ -146,7 +151,7 @@ DESTINATIONS = {
         "Processes per element, which is the input the attribution "
         "table is built from rather than an answer of its own — and "
         "`element_join` already carries one row per element. Publishing "
-        "it beside them would be `UX-288`'s duplicate population.",
+        "it beside them would publish one population twice.",
     ),
     "element_attribution": (
         TERMINAL,
@@ -172,6 +177,9 @@ DESTINATIONS = {
         "reader needs; the per-element breakdown is for diagnosing a "
         "capture, which is `bga doctor`'s job.",
     ),
+    "lost_records": (PAYLOAD, "plane2_coverage.lost_records", ""),
+    "unreadable": (PAYLOAD, "plane2_coverage.unreadable", ""),
+    "jobserver_refused": (PAYLOAD, "plane2_coverage.jobserver_refused", ""),
     "junction_names": (
         TERMINAL,
         "",
@@ -204,7 +212,7 @@ DESTINATIONS = {
     "compile_cost_by_subtree": (
         TERMINAL,
         "",
-        "Each element's compiler CPU by source subtree (UX-1573). It reaches a reader on correlate's "
+        "Each element's compiler CPU by source subtree. It reaches a reader on correlate's "
         "split-candidate line, which names the top three depth-1 subtrees; the per-element block is that "
         "line's input, and only an element the line names needs it.",
     ),
@@ -212,13 +220,26 @@ DESTINATIONS = {
         TERMINAL,
         "",
         "Per element where recc ran: its invocations, deps and compile runs, their CPU and recc's own, the "
-        "metrics counters and the compile CPU the hits avoided (UX-1808). `UX-1813`'s finding reads it; "
-        "absent when recc ran nowhere.",
+        "metrics counters, the time spent on its cache and the CPU the hits saved. "
+        "`recc-compiled-elsewhere` and `recc-cache-worth` read it; absent when recc ran nowhere.",
+    ),
+    "recc_server": (
+        TERMINAL,
+        "",
+        "What a build took from the cache server BuildStream is configured with: results new to this machine, the hits "
+        "among them or why they are not known, the host's own network bytes, and the longest wait with nothing compiling "
+        ". `recc-cache-worth` reads it; absent with no server or no recc.",
+    ),
+    "bazel": (
+        TERMINAL,
+        "",
+        "Per element where a bazel client built: the clients, those the hook alone saw, so their actions are missing, and "
+        "those with no `--jobs`. The capture's own text says what to do; absent when bazel ran nowhere.",
     ),
     "recc_metrics_unattributed": (
         TERMINAL,
         "",
-        "The counters of a statsd file no sandbox row claims (UX-1808): published so a null `metrics` is not read as off.",
+        "The counters of a statsd file no sandbox row claims, and the count of torn sidecar rows: published so a null `metrics` is not read as off.",
     ),
     "wrapped_command_exit_code": (
         TERMINAL,
@@ -237,6 +258,25 @@ COVERAGE_ADDITIONS = tuple(
     for block, (kind, where, _why) in DESTINATIONS.items()
     if kind == PAYLOAD and where.startswith("plane2_coverage.")
 )
+
+
+def shortfall(report: dict) -> list:
+    """UX-2632: what a capture lost or could not read, a line each; nothing for a whole one."""
+    unreadable = report.get("unreadable") or {}
+    named = (
+        ("trace_lines", "process record", "process records"),
+        ("opens_blocks", "block of opened paths", "blocks of opened paths"),
+        ("invocation_rows", "sandbox row", "sandbox rows"),
+        ("decision_rows", "jobserver decision row", "jobserver decision rows"),
+    )
+    parts = [plural(unreadable[key], one, many) for key, one, many in named if unreadable.get(key)]
+    lines = [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
+    if report.get("lost_records"):
+        lost = ", ".join(report["lost_records"])
+        lines.append(f"Lost or cut short, a write was refused: {lost} - no figure is given for what they lack.")
+    if report.get("jobserver_refused"):
+        lines.append(f"The job pool could not start, so this build ran without one: {report['jobserver_refused']}.")
+    return lines
 
 
 def coverage_additions(report: Optional[dict]) -> dict:
@@ -293,6 +333,54 @@ def _tick(row: dict) -> Optional[tuple]:
     if not (busy is None or finite) or not isinstance(pool, int) or not _count(pool) or not isinstance(t_us, int):
         return None
     return (busy, pool, t_us) if _count(t_us) else None
+
+
+def name_decisions(rows: list, named: Optional[dict], sandboxes_of: Optional[dict] = None) -> list:
+    """UX-3940: the shim's `rows`, each that names no element named by its sandbox in `named` (`{sandbox: element}`).
+
+    A build root several elements share names none of them; the sandbox's own commands do. The n-th row of a pid that
+    `sandboxes_of` counts is sandbox `PID.n`'s, when it has a row each; any other pid of two rows names no one. An
+    element that is none of the row's `candidates` is not taken, and a row that is named has none. A row with no
+    `bst show` behind it (`qualified: false`) carries the shim's tag, not a name. The capture, which knows
+    `sandboxes_of`, marks a row it could not name `unplaced`, so a later reader does not name it by its pid."""
+    named = named or {}
+    count = Counter(str(row.get("pid")) for row in rows if isinstance(row, dict))
+    seen: Counter = Counter()
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("unplaced"):
+            out.append(row)
+            continue
+        pid = str(row.get("pid"))
+        seen[pid] += 1
+        many = (sandboxes_of or {}).get(pid, 1)
+        element = named.get(pid if many == 1 else f"{pid}.{seen[pid]}") if count[pid] == many else None
+        owners = row.get("candidates")
+        nameless = row.get("element") is None or row.get("qualified") is False
+        if nameless and element and (not isinstance(owners, list) or not owners or element in owners):
+            row = {key: value for key, value in row.items() if key != "candidates"} | {"element": element}
+        elif nameless and sandboxes_of is not None:
+            row = {**row, "unplaced": True}
+        out.append(row)
+    return out
+
+
+def jobserver_decisions(report: Optional[dict]) -> list:
+    """The report's decision rows; one written before UX-3940 has its rows named here."""
+    report = report or {}
+    named = (report.get("invocation_correlation") or {}).get("resolved") or {}
+    ran = {row.get("element") for row in report.get("per_element_parallelism") or [] if isinstance(row, dict)}
+    rows = [
+        {**row, "qualified": False}  # from before UX-2187: a build root's own name, said to be an element's
+        if isinstance(row, dict)
+        and "qualified" not in row
+        and str(row.get("pid")) in named
+        and row.get("element")
+        and row["element"] not in ran
+        else row
+        for row in report.get("jobserver_decisions") or []
+    ]
+    return name_decisions(rows, named)
 
 
 def jobserver_reductions(report: dict) -> dict:
@@ -424,9 +512,9 @@ NOT_CAPTURED = (
     "per-process detail. `bga snapshot -- bst build TARGET` "
     "captures both planes."
 )
-NATIVE_REPORT_NOT_ATTACHED = (
-    "Plane 2 not attached to this run: a report exists at {report}; `bga correlate {run} {report}` joins them."
-)
+NOT_ATTACHED = "Plane 2 not attached to this run"
+NOT_JOINED = " It was not joined here: "
+NATIVE_REPORT_NOT_ATTACHED = NOT_ATTACHED + ": a report exists at {report}; `{command}` joins them."
 CAPTURED_NO_RAW_LOG = (
     "Plane 2 was captured — its report is beside this run "
     "— but the raw trace log it was built from was not "
@@ -467,6 +555,172 @@ CAPTURED_EMPTY = (
 )
 
 
+#: `UX-2851`: the commonest way a report is empty, and no flag or hook is to blame.
+NOTHING_BUILT = (
+    "Everything was cached, so nothing was built in this run and Plane 2 had no process to record. "
+    "It records the next build that builds something."
+)
+
+
+#: UX-1999: how a report of another build is told, wherever it is refused.
+OTHER_BUILD = "The Plane 2 report shares no element with this run"
+
+
+#: ... and one whose names match only without their junction.
+SHORT_NAMES = "The Plane 2 report names no element as this run does"
+
+
+def other_build(native_report: dict, elements) -> Optional[str]:
+    """UX-1999: why the report is not this run's, or None: it traced elements, and none of them is in `elements`.
+
+    A junctioned element can be known by its short name on one side, so names meet on their last component.
+    """
+    if (native_report.get("element_attribution") or {}).get("reliable") is False:
+        return None  # its names are not elements, which says nothing about the build
+    rows = native_report.get("by_element")
+    traced = sorted(name for name in rows if name.endswith(".bst")) if isinstance(rows, dict) else []
+    known = {uid.rsplit(":", 1)[-1] for uid in elements}
+    if not traced or not known or any(name.rsplit(":", 1)[-1] in known for name in traced):
+        return None
+    named = ", ".join(traced[:3]) + (f" and {len(traced) - 3} more" if len(traced) > 3 else "")
+    return f"{OTHER_BUILD}: it traced {named}. It is from a different build, or its names are not elements."
+
+
+def short_names(native_report: dict, elements) -> Optional[str]:
+    """UX-1999: why a report of this run joins none of it: it names junctioned elements without their junction."""
+    rows = native_report.get("by_element")
+    traced = sorted(name for name in rows if name.endswith(".bst")) if isinstance(rows, dict) else []
+    known = set(elements)
+    if not traced or not known or any(name in known for name in traced):
+        return None
+    return (
+        f"{SHORT_NAMES}: {', '.join(traced[:3])}{f' and {len(traced) - 3} more' if len(traced) > 3 else ''}. "
+        "They match its elements only without the junction that reaches them."
+    )
+
+
+def read_report(path) -> dict:
+    """The report at `path`; `OSError` or `ValueError`, in words, where it is not one (UX-2907)."""
+    with open(path, encoding="utf-8") as handle:
+        report = json.load(handle)
+    if not isinstance(report, dict):
+        raise ValueError(f"it holds a JSON {type(report).__name__}, not a report object")
+    return report
+
+
+def not_attached(run_dir: str, report: str, why: Optional[str] = None) -> str:
+    joins = command_line(['bga', 'correlate', run_dir, report])
+    said = NATIVE_REPORT_NOT_ATTACHED.format(report=report, command=joins)
+    return f"{said}{NOT_JOINED}{why}." if why else said
+
+
+#: UX-1680: an element's processes run inside its BUILD task. How far past it their span may read, on two clocks,
+#: and how much of it may pass before the first and after the last of them: a share of a long one, to a cap. 22 captures:
+#: 0.51 s, and 7.6 s, or 0.9% and 17.3 s at most.
+#: An element that ran longer than `UNTRACED_S` and has no time in the report is missing from it.
+TASK_SLACK_S = 1.0
+TASK_REST_S = 10.0
+TASK_REST_SHARE = 0.01
+TASK_REST_CAP_S = 20.0
+UNTRACED_S = 5.0
+
+
+def _last_name(uid: str) -> str:
+    return uid.rsplit(":", 1)[-1]
+
+
+def _build_seconds(run_dir: str) -> dict:
+    """`{element: seconds}` of the run's BUILD tasks, first start to last end."""
+    with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+        spans = json.load(handle)["spans"]
+    windows: dict = {}
+    for span in spans:
+        uid, kind = span["task_key"].split("|")[:2]
+        if kind == "BUILD":
+            windows.setdefault(uid, []).append((span["ts_us"], span["ts_us"] + span["dur_us"]))
+    return {
+        name: (max(end for _s, end in rows) - min(start for start, _e in rows)) / 1e6 for name, rows in windows.items()
+    }
+
+
+@functools.lru_cache(maxsize=8)
+def _why_another_run(run_dir: str, report: str, _stamps: tuple) -> Optional[str]:
+    """UX-1680: why the report is not known to be this run's, or None. Cache keys cannot say: two runs of one commit share them."""
+    try:
+        return _another_run(read_report(report), _build_seconds(run_dir))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        return "the two could not be compared"
+
+
+def _owners(traced: list, built: dict) -> dict:
+    """`{name in the report: the run's elements it may be}`; a name without its junction may be each that ends in it."""
+    named = set(traced)
+    ends: dict = {}
+    for uid in built:
+        ends.setdefault(_last_name(uid), []).append(uid)
+    return {
+        name: [uid for uid in ends.get(name, []) if uid == name or uid not in named]
+        if ":" not in name
+        else [uid for uid in (name,) if uid in built]
+        for name in traced
+    }
+
+
+def _another_run(native: dict, built: dict) -> Optional[str]:
+    traced = sorted(name for name in native["by_element"] if name.endswith(".bst"))
+    if not traced or (native.get("element_attribution") or {}).get("reliable") is False:
+        return "it names no element to compare with this run"
+    owners = _owners(traced, built)
+    strangers = [name for name in traced if not owners[name]]
+    if strangers:
+        more = f" and {len(strangers) - 1} more" if len(strangers) > 1 else ""
+        return f"it traced {strangers[0]}{more}, which this run did not build"
+    shared = [name for name in traced if len(owners[name]) > 1]
+    if shared:
+        return f"its {shared[0]} may be any of {len(owners[shared[0]])} elements of this run"
+    timed = [
+        (owners[row["element"]][0], built[owners[row["element"]][0]], row["element_span_s"])
+        for row in native.get("per_element_parallelism") or []
+        if row.get("element_span_s") and row["element"] in owners
+    ]
+    if not timed:
+        return "it holds no element's time to compare with this run"
+    for name, task, span in timed:
+        if not -TASK_SLACK_S <= task - span <= max(TASK_REST_S, min(TASK_REST_CAP_S, TASK_REST_SHARE * task)):
+            return f"its {name} ran for {duration(span * 1e6)} and this run's for {duration(task * 1e6)}, so it is from another run"
+    # `by_element` also names an element whose processes never ended, with no time to compare
+    known = {name for name, _task, _span in timed}
+    untraced = {name: task for name, task in built.items() if name not in known and task > UNTRACED_S}
+    if untraced:
+        name = max(untraced, key=lambda n: untraced[n])
+        return f"it holds no time of {name}, which this run built for {duration(untraced[name] * 1e6)}"
+    return None
+
+
+def published_report(run_dir: str) -> tuple:
+    """`(path, why)`: the `native-report.json` a published capture keeps, and why it is not known to be this run's.
+
+    One over the bound is not read, so it is not known either.
+    """
+    from . import run_store
+
+    run_dir = os.path.abspath(run_dir)
+    path = run_store.nearby_native_report(run_dir)
+    if path is None:
+        return None, None
+    try:
+        report, trace = os.stat(path), os.stat(os.path.join(run_dir, "trace.json"))
+    except OSError:
+        return path, "the two could not be compared"
+    if report.st_size > VIEW_MAX_BYTES:
+        return (
+            path,
+            f"it is {run_store.human_bytes(report.st_size)}, over the {run_store.human_bytes(VIEW_MAX_BYTES)} read here",
+        )
+    stamps = tuple((s.st_ino, s.st_ctime_ns, s.st_size) for s in (report, trace))
+    return path, _why_another_run(run_dir, path, stamps)
+
+
 def absence(run_dir: str, declined: bool = False):
     """Which absence this run has, as a sentence, or `None` for none.
 
@@ -482,19 +736,21 @@ def absence(run_dir: str, declined: bool = False):
     from . import run_store
 
     run_dir = os.path.abspath(run_dir)
-    if run_store.sibling_plane2(run_dir) is None:
-        nearby = run_store.nearby_native_report(run_dir)
-        if nearby:
-            return NATIVE_REPORT_NOT_ATTACHED.format(report=nearby, run=run_dir)
-        return NOT_CAPTURED
+    report = run_store.sibling_plane2(run_dir)
+    if report is None:
+        report, why = published_report(run_dir)
+        if report is None:
+            return NOT_CAPTURED
+        if why:
+            return not_attached(run_dir, report, why)
     if declined:
         return DECLINED
     if run_store.sibling_raw_log(run_dir) is None:
         return CAPTURED_NO_RAW_LOG
     # `UX-726`: last, because the three above are about what is *beside*
     # the run and this one is about what is *in* the report.
-    if _recorded_nothing(run_store.sibling_plane2(run_dir)):
-        return CAPTURED_EMPTY
+    if _recorded_nothing(report):
+        return NOTHING_BUILT if run_store.built_nothing(run_dir) else CAPTURED_EMPTY
     return None
 
 
@@ -509,8 +765,7 @@ def _recorded_nothing(path):
     if not path:
         return False
     try:
-        with open(path, encoding="utf-8") as handle:
-            return json.load(handle).get("process_count") == 0
+        return read_report(path).get("process_count") == 0
     except (OSError, ValueError):
         return False
 
@@ -535,7 +790,8 @@ def attachable(run_dir: str, stored: bool = False):
 
     path = run_store.sibling_plane2(os.path.abspath(run_dir))
     if path is None:
-        return None, None
+        published, why = published_report(run_dir)  # UX-1680: `absence` says why it is not used
+        return (None if why else published), None
     try:
         size = os.path.getsize(path)
     except OSError:
@@ -566,7 +822,7 @@ OVERLAP_FINDING = "overlap_exceeds_granted_width"
 PINNED_FINDING = "pinned_to_one_job"
 #: An argv `-j1` on a row no graph element answers for: the width is unknown, so it is not called pinned.
 WIDTH_UNKNOWN_FINDING = "granted_width_unknown"
-_WIDTH_FINDINGS = (OVERLAP_FINDING, PINNED_FINDING, WIDTH_UNKNOWN_FINDING)
+WIDTH_FINDINGS = (OVERLAP_FINDING, PINNED_FINDING, WIDTH_UNKNOWN_FINDING)
 _ARGV_PINS = (PINNED_FINDING, WIDTH_UNKNOWN_FINDING)
 
 
@@ -658,7 +914,7 @@ def apply_resolved_widths(native_report: dict, widths: dict[str, int]) -> int:
         width = lookup(entry.get("element"))
         entry["resolved_jobs"] = width
         was = entry.get("findings") or []
-        findings = [f for f in was if f not in _WIDTH_FINDINGS]
+        findings = [f for f in was if f not in WIDTH_FINDINGS]
         if width is None:
             entry["jobs_denominator"] = None
             entry["achieved_vs_requested"] = None

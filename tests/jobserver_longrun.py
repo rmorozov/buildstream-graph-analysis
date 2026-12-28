@@ -1,10 +1,9 @@
 """UX-1524: the pool's file readers over a long synthetic run - the bytes each takes per tick, and the final row.
 
-A seeded writer appends `rows` rows naming `elements` elements to the four files the pool tails - the wrapper
-ledger (an acquire and its release by this live host pid), the decision log, the admission requests (a request
-and its withdraw) and the trace log's END lines - one batch per scripted tick. Each tick then calls every reader
-once, alone, on the real `Broker`, `AdmissionBroker` and `PoolController`'s `MemoryGate`, counting the bytes its
-`open(...)` hands it; `PoolShutdown` writes the final rows. A tick's fault, seeded: `append` (a burst five times
+A seeded writer appends `rows` rows naming `elements` elements to the three files the pool tails - the wrapper
+ledger (an acquire and its release by this live host pid), the decision log and the trace log's END lines - one batch
+per scripted tick. Each tick then calls every reader once, alone, on the real `Broker` and `PoolController`'s
+`MemoryGate`, counting the bytes its `open(...)` hands it; `PoolShutdown` writes the final rows. A tick's fault, seeded: `append` (a burst five times
 the batch), `truncate` (one file emptied) or `half` (one file's last row cut, its rest written next tick).
 `python3 tests/jobserver_longrun.py [rows] [elements] [ticks]` prints the summary; 1,000,000 1,000 1,000 is the
 full run."""
@@ -23,25 +22,22 @@ if __name__ == "__main__":
 
 from tests import jobserver_harness
 from tools.jobserver import _io, _jsonl, broker, controller, memory, shutdown
-from tools.jobserver import admission as admission_mod
 
 CEILING = 8
 PROXIES = 8  # elements with a FIFO; the plan and the rows name every element
 FAULTS = ("none", "none", "append", "truncate", "half")
-FILES = ("ledger", "decisions", "requests", "trace")
+FILES = ("ledger", "decisions", "trace")
 # bytes a reader re-reads each tick to know the file is the one it read: `_HolderTail.last_line` (its whole last
 # row), `_roots_last`, a `_Cursor`'s `last` (UX-1545)
 IDENTITY = {
     "audit": lambda run: len(run.broker._holders.last_line),
     "sandboxes": lambda run: memory._ROW_CHECK,
     "decisions": lambda run: _io._ROW_CHECK,
-    "requests": lambda run: _io._ROW_CHECK,
 }
 # reader -> (the file it tails, how one tick calls it)
 READERS = {
     "audit": ("ledger", lambda run: run.broker.tick({})),
     "decisions": ("decisions", lambda run: run.broker._scan_decisions()),
-    "requests": ("requests", lambda run: run.admission.tick()),
     "sandboxes": ("decisions", lambda run: run.gate._sandboxes()),
     "finished": ("trace", lambda run: run.gate._read_finished()),
 }
@@ -96,11 +92,9 @@ class Run:
         plan = {element: i % 97 for i, element in enumerate(self.elements)}
         named = dict.fromkeys(self.elements[:PROXIES], "make")
         self.broker_fds = _io.create_jobserver_proxies(os.path.join(root, "bpx"), named)
-        self.admit_fds = _io.create_jobserver_proxies(os.path.join(root, "apx"), named)
         ledger = self.paths["ledger"]
         scratch = {"decisions": self.paths["decisions"]}
         self.broker = broker.Broker(vault, self.broker_fds, plan, ledger_path=ledger, scratch=scratch)
-        self.admission = admission_mod.AdmissionBroker(vault, self.admit_fds, plan, self.paths["requests"], ledger)
         paths = {"broker_owns_audit": True, "trace_log": self.paths["trace"], "decisions": self.paths["decisions"]}
         self.controller = controller.PoolController(
             vault, CEILING, capacity=CEILING, ledger_path=ledger, psi_paths=paths
@@ -109,15 +103,12 @@ class Run:
 
     def _row(self, i):
         element, t = self.elements[i % len(self.elements)], self.clock
-        kind = FILES[i % 4]
+        kind = FILES[i % len(FILES)]
         if kind == "ledger":
             key = {"tool": "cc", "pid": os.getpid(), "inv": "", "pidns": self.pidns, "element": element, "tokens": 1}
             text = "\n".join(json.dumps({"event": ev, **key, "t": t}) for ev in ("acquire", "release"))
         elif kind == "decisions":
             text = json.dumps({"element": element, "decision": "proxy", "max_jobs": 4, "pid": 100000 + i, "t": t})
-        elif kind == "requests":
-            row = {"element": element, "pid": 200000 + i, "t": t}
-            text = json.dumps(row) + "\n" + json.dumps({"event": "withdraw", **row})
         else:
             text = f"END pid={300000 + i} element={element} maxrss_kb={4 + i % 13} cmd=cc"
         return kind, (text + "\n").encode()
@@ -209,7 +200,7 @@ class Run:
                 with open(self.paths[name], "ab") as handle:
                     handle.write(rest)
             self.pending = {}
-            shutdown.PoolShutdown(self.controller, self.broker, self.admission).stop()
+            shutdown.PoolShutdown(self.controller, self.broker).stop()
         finally:
             del memory.open
             patch.undo()
@@ -217,7 +208,7 @@ class Run:
         return table, finals
 
     def close(self):
-        for fd in [self.vault, *self.broker_fds.values(), *self.admit_fds.values()]:
+        for fd in [self.vault, *self.broker_fds.values()]:
             os.close(fd)
 
 

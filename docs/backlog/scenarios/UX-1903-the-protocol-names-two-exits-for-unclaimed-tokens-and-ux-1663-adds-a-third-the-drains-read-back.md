@@ -1,8 +1,8 @@
 # UX-1903: `jobserver-protocol.md`'s `claimed` row gives unclaimed tokens two ends (a claim, an expiry), and `UX-1663` adds a third: a later drain that reads them back within the proxy's room books them as `drain_back`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a reader of a broker ledger reconciling an `unclaimed` debt against its `refills` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a reader of a broker ledger reconciling an `unclaimed` debt against its `refills` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_the_pool_never_holds_more_than_its_ceiling.py` (`test_1663_*`) holds the mechanism, and no guard reads the protocol's `claimed` row
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -48,3 +48,15 @@ The expiry sentence itself (`UX-1725`); the broker's mechanism.
 
 `grep -n "drain_back" docs/design/jobserver-protocol.md` reaches a sentence that says when a drain books it and from
 which debt.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): grep drain_back in jobserver-protocol.md.
+
+```text
+only hit, :366-367: `refills` splits the tokens written back by cause: `sandbox_exit`, `wrapper_audit`, `drain_back`.
+claimed row: claim or expiry only
+broker.py:298  within it, `unclaimed` goes home as `drain_back`
+```

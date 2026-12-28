@@ -94,7 +94,7 @@ def _setenv(argv, name):
     return next((argv[i + 2] for i, a in enumerate(argv) if a == "--setenv" and argv[i + 1] == name), None)
 
 
-def test_the_shim_names_one_table_per_sandbox_in_the_bind_dir(monkeypatch):
+def test_the_shim_gives_each_sandbox_a_table_on_its_own_tmpfs(monkeypatch):
     def argv(invocation_id):
         return build_shim_argv(
             "/usr/bin/bwrap", ["--dir", "/buildstream/p/a.bst", "sh"], "/host/bind", "/tmp/.t", "/tmp/.t/h.so",
@@ -102,8 +102,43 @@ def test_the_shim_names_one_table_per_sandbox_in_the_bind_dir(monkeypatch):
         )  # fmt: skip
 
     monkeypatch.setenv("BST_TRACE_OPENS", "1")
-    assert _setenv(argv(4), "BST_TRACE_OPENS_SEEN") == "/tmp/.t/opens-seen-4"
-    assert _setenv(argv(5), "BST_TRACE_OPENS_SEEN") == "/tmp/.t/opens-seen-5"
+    assert _setenv(argv(4), "BST_TRACE_OPENS_SEEN") == "/tmp/.t-seen/table"
+    assert argv(4)[argv(4).index("/tmp/.t-seen") - 1] == "--tmpfs"
+    assert _setenv(argv(4), "BST_TRACE_OPENS_REFUSED") == "/tmp/.t/opens-refused-4"
+    assert _setenv(argv(5), "BST_TRACE_OPENS_REFUSED") == "/tmp/.t/opens-refused-5"
     assert _setenv(argv(None), "BST_TRACE_OPENS_SEEN") is None
     monkeypatch.delenv("BST_TRACE_OPENS")
     assert _setenv(argv(4), "BST_TRACE_OPENS_SEEN") is None
+
+
+def test_the_table_of_a_real_sandbox_is_no_file_of_the_captures_disk(tmp_path, monkeypatch):
+    """UX-3004: a page of a disk's file can need a block at any store; a tmpfs page once allocated needs none."""
+    root = [
+        "--unshare-user",
+        "--unshare-pid",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--tmpfs",
+        "/tmp",
+    ]
+    if shutil.which("bwrap") is None or subprocess.run(["bwrap", *root, "true"], capture_output=True).returncode:
+        pytest.skip("this host has no bwrap that runs")
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C compiler on PATH")
+    subprocess.run([cc, "-shared", "-fPIC", "-O2", "-o", tmp_path / "h.so", _HOOK_C, "-ldl"], check=True)
+    monkeypatch.setenv("BST_TRACE_OPENS", "1")
+    script = "cat /etc/passwd /etc/passwd > /dev/null; cat /etc/passwd > /dev/null; stat -f -c %T /tmp/.t-seen/table"
+    argv = build_shim_argv(
+        shutil.which("bwrap"), [*root, "--dir", "/tmp/a.bst", "sh", "-c", script], str(tmp_path), "/tmp/.t",
+        "/tmp/.t/h.so", "/tmp/.t/trace.log", invocation_id=4,
+    )  # fmt: skip
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    assert (done.returncode, done.stdout) == (0, "tmpfs\n"), done
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["h.so", "trace.log"]
+    assert (tmp_path / "trace.log").read_text().splitlines().count("/etc/passwd") == 1

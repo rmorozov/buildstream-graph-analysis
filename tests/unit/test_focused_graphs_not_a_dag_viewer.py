@@ -221,8 +221,9 @@ class TestTheChainDrawn:
             for i in range(1202)
         ]
         out = _render("renderCriticalPath", {"critical_path_detail": detail})
-        assert out["folded"] == 1202 - 6 - 3, out["folded"]
-        assert out["hidden_before"] == out["folded"]
+        # `UX-2924`: `folded` is the first stretch's own count; the five longest stand between six stretches, eleven rows.
+        assert out["hidden_before"] == 1202 - 5, out["hidden_before"]
+        assert out["folded"] == 39, out["folded"]
         # Clicked: the middle appears between the two ends rather than
         # sending the reader elsewhere.
         assert out["hidden_after"] == 0
@@ -375,7 +376,7 @@ const hiddenCount = () => collect(node, "path-box", box)
 
 const before = hiddenCount();
 const more = find(node, "path-more");
-if (more) (more.listeners.click ?? []).forEach((f) => f());
+collect(node, "path-more", (n) => n).forEach((n) => (n.listeners.click ?? []).forEach((f) => f()));
 const after = hiddenCount();
 
 console.log(JSON.stringify({

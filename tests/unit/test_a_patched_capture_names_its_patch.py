@@ -17,10 +17,9 @@ VERSIONS = ("2.8.2", "unknown", "2.8.2.dev0+gabc")
 def _traced(tmp_path, monkeypatch, *, patched, version="2.8.2", carried=None):
     """`capture run`'s argv through the tracer's `main`, preflight stubbed to `version`; `(exit, report, block, stderr)`."""
     monkeypatch.setattr(tracer, "run_traced_build", lambda *a, **k: 0)
-    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}, {}))
+    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}))
     monkeypatch.setattr(tracer, "bst_patch_preflight", lambda cmd, env, project: (list(cmd), version))
     monkeypatch.delenv(cli.JOBSERVER_SEED_TYPED_ENV, raising=False)
-    monkeypatch.delenv("BGA_ADMISSION", raising=False)
     raw_log = tmp_path / "raw.log"
     raw_log.write_bytes(b"")
     output = tmp_path / "report.json"

@@ -33,7 +33,7 @@ def _element_path(checkout: str, tag: str) -> str:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
-        return read_scalar_key(path, "element-path") or "elements"
+        return os.path.normpath(read_scalar_key(path, "element-path") or ".")
     finally:
         os.unlink(path)
 
@@ -47,7 +47,7 @@ def names_for(junction: str, spec: dict) -> set:
     checkout, tag = spec["checkout"], spec["tag"]
     _git(checkout, ["rev-parse", f"{tag}^{{commit}}"])  # refuse a tag that is not there
     element_path = _element_path(checkout, tag)
-    prefix = element_path.rstrip("/") + "/"
+    prefix = "" if element_path == "." else element_path + "/"
     listing = _git(checkout, ["ls-tree", "-r", "--name-only", tag, "--", element_path])
     passed = set()
     for line in listing.splitlines():

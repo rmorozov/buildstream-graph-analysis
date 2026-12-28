@@ -237,6 +237,7 @@ KEYED_BY_ELEMENTS = "elements"
 #: key named `<something>_hints`.
 COMMAND = "bga:command"  # a scalar array that is one command line
 EXPLAINED_BY = "bga:explained_by"
+UNDRAWN = "bga:undrawn"  # UX-2922: row keys the page leaves to the JSON
 KEY_PATH = "bga:key_path"  # UX-1166: a string that is a path into this document
 
 PRESET_DIRECTIONS = ("asc", "desc")

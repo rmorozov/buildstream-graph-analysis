@@ -59,10 +59,10 @@ holds one builder slot and up to its own `max-jobs` cores, the 24 narrow
 elements are all ready at once, and only the builder count decides how
 many of them get a slot rather than a queue position.
 
-Related, open: `UX-1005` (bga recommends a builder count and a pool
+Related: `UX-1005`, closed (bga recommends a builder count and a pool
 size from a capture, from the ready-set width and the host's knee) -
-this project is the fixture that shape needs and does not have
-("narrow elements queued while cores idle"). Not implemented here.
+this project is the fixture that shape needs ("narrow elements queued
+while cores idle").
 
 ## Running it
 

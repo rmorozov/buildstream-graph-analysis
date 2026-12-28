@@ -53,7 +53,7 @@
  * reaped). See append_rusage.
  *
  * UX-46: when BST_TRACE_OPENS is set, this hook additionally interposes
- * open/openat and records the absolute paths a process read, emitting
+ * open/openat and stdio's fopen/freopen, and records the absolute paths a process read, emitting
  * them as OPEN lines at exit. That is what makes "which of this
  * element's declared build dependencies did its sandbox never touch?"
  * answerable - BuildStream stages every dependency into one shared
@@ -78,7 +78,9 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
+#include <link.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <fcntl.h>
@@ -86,7 +88,6 @@
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -121,8 +122,8 @@ static const char *g_invocation = NULL;
  * Design constraints, in priority order:
  *   1. Never break the wrapped build. Every failure path here degrades
  *      to "record nothing" and lets the real call through.
- *   2. Never recurse. Our own trace writes call open(); a guard flag
- *      keeps them out of the record.
+ *   2. Never recurse. The hook's own calls are raw system calls, so none
+ *      meets a wrapper; anybody else's open is recorded (UX-3010).
  *   3. Bounded memory and bounded work per call. A cmake configure opens
  *      thousands of files, most of them repeatedly.
  *
@@ -131,7 +132,7 @@ static const char *g_invocation = NULL;
  * a per-open write() would dominate the traced build's own runtime.
  */
 /* UX-57: both were raised ~4x and, more importantly, stopped being a
- * ceiling at all (see flush_open_record). The raise is close to free:
+ * ceiling at all (see write_out). The raise is close to free:
  * both live in .bss, so their pages are anonymous zero pages that are
  * only faulted in when actually written - a process that records 30
  * paths pays for 30 paths no matter how large these are declared. A
@@ -151,13 +152,12 @@ static const char *g_invocation = NULL;
 #ifndef PATH_MAX
 #define PATH_MAX 4096  /* not guaranteed by POSIX; glibc's <limits.h> value */
 #endif
-/* Bounds the fixed stack array `normalize_abs_path` walks a path's
- * segments into - deep enough for any real path, and a path deeper
- * than this is refused (record nothing) rather than overflowed. */
-#define MAX_PATH_SEGMENTS 512
+/* UX-3003: how often an opener looks again for a window another holds: an append is over sooner, a write is not waited for. */
+#ifndef OPEN_TRIES
+#define OPEN_TRIES 200
+#endif
 
 static int g_record_opens = 0;
-static __thread int g_in_hook = 0;
 /* UX-1788: one window per memory, installed once and never handed over. Its pid and img are fixed at install
  * (UX-1613: a window is written under the identity it was recorded under); a fork child installs a fresh one at its
  * first open and leaves the copy it inherited untouched, so no actor ever waits on another or empties shared state
@@ -166,13 +166,16 @@ struct window {
     unsigned long hashes[OPEN_SLOTS];
     char arena[OPEN_ARENA_BYTES];
     size_t arena_used;
-    unsigned unique, dropped, part, relative, dirfd;
+    unsigned dropped, part, relative, dirfd;
     unsigned said[3]; /* the counters as the last record said them: a count-only open is a record's news too */
     pid_t pid;
     uint64_t img;
     unsigned long pidns; /* the namespace `pid` is a number in: a pid read in another one names nobody */
-    int left;            /* the owner is not running in this memory: it left past its last write, or this is a copy */
+    int busy;            /* UX-3003: held to append, or to write and empty; whoever finds it held writes its own path */
+    int left;            /* the owner's threads that are leaving or have left this memory past their last write */
 };
+static char g_sent[OPEN_ARENA_BYTES];        /* a holder's copy of its arena while it writes: no mapping, no stack */
+static int g_sent_taken = 0;
 static struct window g_first;                /* the constructor's */
 static struct window *g_window = &g_first;   /* the last installed: the pid-only build's pointer, a fork's copy */
 static struct window **g_slot = NULL;        /* on the WIPEONFORK page: NULL in a fork child until it installs */
@@ -183,35 +186,22 @@ static struct window *window(void) {
 /* UX-1787: processes sharing this memory open concurrently, so a count is one atomic add. */
 #define COUNT(counter) __atomic_fetch_add(&(counter), 1u, __ATOMIC_RELAXED)
 
-/* UX-865: the opener's cwd, cached per thread and validated against a
- * process-wide generation. Two threads opening relative paths while a
- * third `chdir`s is a real race - a bare `g_cwd`/`g_have_cwd` pair
- * shared by every thread is a data race, torn or not. A `chdir` racing
- * an `open` is inherently racy at the kernel too (there is no instant
- * at which "the cwd" is well-defined across two threads that disagree
- * about it); this scheme only guarantees each thread reads a cwd that
- * was current at *some* instant, never a torn buffer. `chdir`/`fchdir`
- * bump the generation atomically rather than re-reading eagerly, to
- * keep them on the fast path; each thread re-reads `getcwd` lazily,
- * only when its own cached generation is stale. */
-static _Atomic unsigned g_cwd_generation = 0;
-static __thread char t_cwd[PATH_MAX];
-static __thread unsigned t_cwd_generation = 0;
-static __thread int t_have_cwd = 0;
-
 typedef int (*open_fn)(const char *, int, ...);
 typedef int (*openat_fn)(int, const char *, int, ...);
-typedef int (*chdir_fn)(const char *);
-typedef int (*fchdir_fn)(int);
 static open_fn g_real_open = NULL;
 static open_fn g_real_open64 = NULL;
 static openat_fn g_real_openat = NULL;
 static openat_fn g_real_openat64 = NULL;
-static chdir_fn g_real_chdir = NULL;
-static fchdir_fn g_real_fchdir = NULL;
 
-static void write_open_record(struct window *w);
-static void place_window(void);
+/* `at` is the stack where the program called the hook, the same for every name it calls from there; NULL for the last
+ * chance of what a block writes, which is always tried. */
+#define CALLED_AT ((char *)__builtin_dwarf_cfa())
+static int write_out(struct window *w, char *at, int leaving);
+static void write_block(struct window *w, char *lines, size_t used, char *at, int leaving);
+static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at);
+static void place_window(char *at);
+static void lost_without_a_call(void);
+__attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -226,201 +216,508 @@ static void place_window(void);
  * Paths repeated across windows are re-recorded, which is harmless:
  * the parser unions them per element, so the final read set is exact
  * either way. */
-static void flush_open_window(struct window *w) {
-    write_open_record(w);
-    memset(w->hashes, 0, sizeof(w->hashes));
-    w->arena_used = 0;
-    w->unique = 0;
+static void empty_window(struct window *w) { /* by the window's holder, once it is written */
+    for (size_t i = 0; i < OPEN_SLOTS; i++) {
+        __atomic_store_n(&w->hashes[i], 0, __ATOMIC_RELAXED);
+    }
+    __atomic_store_n(&w->arena_used, 0, __ATOMIC_SEQ_CST); /* before the holder reads `left` again */
     w->part++;
 }
 
-static unsigned long path_hash(const char *s) {
+static unsigned long path_hash(const char *path, size_t *len) {
     /* FNV-1a. Never returns 0 - 0 marks an empty slot. */
     unsigned long h = 1469598103934665603UL;
+    const char *s = path;
     for (; *s; s++) {
         h ^= (unsigned char)*s;
         h *= 1099511628211UL;
     }
-    return h ? h : 1;
+    *len = (size_t)(s - path);
+    return h > 3 ? h : 4; /* 1 to 3 are the tables' own */
 }
 
-/* UX-865: bumping the generation is the whole invalidation - no thread
- * re-reads `getcwd` until it next opens a relative path and notices
- * its own cached generation no longer matches. */
-static void bump_cwd_generation(void) {
-    atomic_fetch_add_explicit(&g_cwd_generation, 1, memory_order_release);
+/* Not libc's name, in an open or a block: a program that owns `strlen` and opens a file there would never come back. */
+static size_t length(const char *text) {
+    size_t len = 0;
+    while (text[len] != '\0') {
+        __asm__ volatile("" : : "r"(len)); /* or the compiler writes the call back in */
+        len++;
+    }
+    return len;
 }
 
-static const char *current_cwd(void) {
-    unsigned gen = atomic_load_explicit(&g_cwd_generation, memory_order_acquire);
-    if (!t_have_cwd || t_cwd_generation != gen) {
-        if (getcwd(t_cwd, sizeof(t_cwd)) == NULL) {
-            t_have_cwd = 0;
-            return NULL;
-        }
-        t_cwd_generation = gen;
-        t_have_cwd = 1;
+static int same_text(const char *a, const char *b) {
+    for (; *a != '\0' && *a == *b; a++, b++) {
     }
-    return t_cwd;
+    return *a == *b;
 }
 
-/* UX-865: collapse `.` and `..` segments of an absolute path lexically,
- * writing the result into `out`. No filesystem access - no `stat`, no
- * `readlink` - so a symlinked segment is not resolved; that alias gap
- * stays a caveat (bst_native_build_tracer.py's declared-vs-used note),
- * not a bug here. `in` and `out` may not overlap. Returns 0 (record
- * nothing) rather than overflow on a path deeper than
- * MAX_PATH_SEGMENTS or longer than `outsz`. */
-static int normalize_abs_path(const char *in, char *out, size_t outsz) {
-    size_t marks[MAX_PATH_SEGMENTS];
-    int n = 0;
-    size_t pos = 0;
-    if (outsz < 2) {
-        return 0;
+/* The same for libc's copies, which a program may own and ready in a constructor after this one's: `to` is no higher
+ * than `from` where they overlap. */
+static void copy(char *to, const char *from, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        to[i] = from[i];
+        __asm__ volatile("" : : : "memory");
     }
-    out[pos++] = '/';
-    const char *p = in;
-    while (*p == '/') {
-        p++;
-    }
-    while (*p) {
-        const char *seg = p;
-        while (*p && *p != '/') {
-            p++;
+}
+
+/* UX-865: `path` joined to the kernel's cwd in `out`, its `.` and `..` collapsed lexically with no filesystem access,
+ * so a symlinked segment is not resolved: that alias gap stays a caveat of declared-vs-used. 0 when it does not fit. */
+static int join_path(char *out, size_t size, const char *path) {
+    size_t used = length(out);
+    used -= used == 1; /* the root's own slash */
+    for (const char *p = path; *p;) {
+        size_t len = 0;
+        while (p[len] != '\0' && p[len] != '/') {
+            len++;
         }
-        size_t seglen = (size_t)(p - seg);
-        while (*p == '/') {
-            p++;
-        }
-        if (seglen == 0 || (seglen == 1 && seg[0] == '.')) {
-            continue;
-        }
-        if (seglen == 2 && seg[0] == '.' && seg[1] == '.') {
-            if (n > 0) {
-                n--;
-                pos = marks[n];
+        if (len == 2 && p[0] == '.' && p[1] == '.') {
+            while (used > 0 && out[--used] != '/') {
             }
-            continue;
-        }
-        if (n >= MAX_PATH_SEGMENTS) {
-            return 0;
-        }
-        marks[n++] = pos;
-        if (pos > 1) {
-            if (pos + 1 >= outsz) {
+        } else if (len > 0 && !(len == 1 && p[0] == '.')) {
+            if (used + 1 + len >= size) {
                 return 0;
             }
-            out[pos++] = '/';
+            out[used++] = '/';
+            copy(out + used, p, len);
+            used += len;
         }
-        if (pos + seglen >= outsz) {
-            return 0;
-        }
-        memcpy(out + pos, seg, seglen);
-        pos += seglen;
+        p += len + (p[len] == '/');
     }
-    out[pos] = '\0';
+    if (used == 0) {
+        out[used++] = '/';
+    }
+    out[used] = '\0';
     return 1;
 }
 
-static void record_open(const char *path) {
+/* UX-3012: room for one path, off the program's stack: a static page by one exchange; NULL with none free (more openers
+ * at once than pages, or handlers that jumped away with them). */
+#ifndef PATH_PAGES
+#define PATH_PAGES 16
+#endif
+static char g_pages[PATH_PAGES][PATH_MAX];
+static int g_page_taken[PATH_PAGES];
+
+static char *take_page(void) {
+    for (int i = 0; i < PATH_PAGES; i++) {
+        if (!__atomic_load_n(&g_page_taken[i], __ATOMIC_RELAXED) && !__atomic_exchange_n(&g_page_taken[i], 1, __ATOMIC_ACQUIRE)) {
+            return g_pages[i];
+        }
+    }
+    return NULL;
+}
+
+static void give_page(const char *page) {
+    __atomic_store_n(&g_page_taken[(size_t)(page - g_pages[0]) / PATH_MAX], 0, __ATOMIC_RELEASE);
+}
+
+/* A cell holds a path's hash with the low bit saying where its line is: set, in the log; clear, in the arena. */
+#define LANDED(h) ((h) | 1UL)
+#define IN_ARENA(h) ((h) & ~1UL)
+
+/* The slot of `h`, or the empty one it goes to; NULL in a full table. */
+static unsigned long *slot_of(struct window *w, unsigned long h) {
+    for (size_t probe = 0; probe < OPEN_SLOTS; probe++) {
+        unsigned long *cell = &w->hashes[((h >> 1) + probe) & (OPEN_SLOTS - 1)];
+        unsigned long held = __atomic_load_n(cell, __ATOMIC_ACQUIRE);
+        if (LANDED(held) == LANDED(h) || held == 0) {
+            return cell;
+        }
+    }
+    return NULL;
+}
+
+#ifndef APPEND_COPY /* a test stops the program inside an append */
+#define APPEND_COPY copy
+#endif
+
+/* By the window's holder. A writer reads whole lines, and a hash never comes before its line. */
+static int keep_line(struct window *w, unsigned long h, const char *path, size_t len) {
+    unsigned long *cell = slot_of(w, h);
+    size_t at = w->arena_used;
+    unsigned long held = cell != NULL ? __atomic_load_n(cell, __ATOMIC_ACQUIRE) : 0;
+    if (LANDED(held) == LANDED(h)) { /* read again: a landed path of another's may have taken the empty cell */
+        return 1;
+    }
+    if (cell == NULL || at + len + 1 > OPEN_ARENA_BYTES) {
+        return 0;
+    }
+    APPEND_COPY(w->arena + at, path, len);
+    w->arena[at + len] = '\n';
+    __atomic_store_n(&w->arena_used, at + len + 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(cell, IN_ARENA(h), __ATOMIC_RELEASE);
+    return 1;
+}
+
+/* UX-3003: with `left` set the leaving write may be past this line, so the opener writes it itself: the leaver sets
+ * `left` and then reads the arena, the opener adds its line and then reads `left`. */
+static int has_left(struct window *w) {
+    return __atomic_load_n(&w->left, __ATOMIC_SEQ_CST);
+}
+
+/* An open that is counted and not named; once the owner has left, no later block would say it. */
+static void count(struct window *w, unsigned *counter, char *at) {
+    __atomic_fetch_add(counter, 1u, __ATOMIC_SEQ_CST);
+    if (has_left(w) && g_trace_log != NULL) {
+        write_block(w, w->arena, 0, at, 0);
+    }
+}
+
+struct in_block {
+    char *at;
+    int level;
+};
+/* UX-3010: the block this storage is in, by its frame, or was in when a handler jumped. Volatile: glibc says
+ * `syscall` never comes back into this file, and a trap does. */
+static __thread volatile struct in_block t_in_block;
+enum { AT_THE_MASK = 9 }; /* the level while the mask is asked for, and after no answer: a handler there asks nothing */
+
+static void set_block(const struct in_block *b) {
+    t_in_block.level = b->level;
+    t_in_block.at = b->at;
+}
+
+/* Whether what is found may be asking still. A handler on an alternate stack can be above it too, but not this near: the
+ * hook's own frames below its call need more, down to that stack's end. */
+enum { NEAR = 256 };
+static int asking(const char *at) {
+    return t_in_block.level == AT_THE_MASK && (at < t_in_block.at || at - t_in_block.at >= NEAR);
+}
+
+static int lets_sigsys_in(void) {
+    uint64_t mask = ~(uint64_t)0;
+    return syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) == 0 && (mask >> (SIGSYS - 1) & 1) == 0;
+}
+
+/* In the handler of a trapped call of the hook's, for all it can tell: one more trap would end the program here. */
+static int in_a_trap(const char *at) {
+    return t_in_block.at != NULL && (asking(at) || (t_in_block.level != AT_THE_MASK && !lets_sigsys_in()));
+}
+
+/* Whoever finds it held looks again for a moment, then goes without. */
+static int take_window(struct window *w) {
+    for (int tries = 0; tries < OPEN_TRIES; tries++) {
+        if (!__atomic_load_n(&w->busy, __ATOMIC_RELAXED) && !__atomic_exchange_n(&w->busy, 1, __ATOMIC_SEQ_CST)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void record_path(struct window *w, const char *path, char *at) {
+    size_t len;
+    unsigned long h = path_hash(path, &len), *cell = slot_of(w, h);
+    if (len + 1 > OPEN_ARENA_BYTES) { /* no window holds it */
+        count(w, &w->dropped, at);
+        return;
+    }
+    unsigned long held = cell != NULL ? __atomic_load_n(cell, __ATOMIC_ACQUIRE) : 0;
+    if (held == LANDED(h) || (held == IN_ARENA(h) && !has_left(w))) {
+        return; /* in the log, or recorded in this window, and whoever leaves later reads it there */
+    }
+    int kept = 0, full = 1, first = t_in_block.at == NULL;
+    /* Arena or table full. UX-57: a real freedesktop-sdk build
+     * dropped 149,053 opens against 65,101 recorded here - a 70%
+     * loss, and UX-46 refuses to draw any conclusion from a
+     * truncated read set, so every heavy element was excluded from
+     * declared-vs-used analysis. Write the window out and continue
+     * instead of dropping. */
+    for (int pass = 0; pass < 2 && full; pass++) {
+        if (first) { /* a jump out of the append leaves the lock taken: the word says so to later blocks */
+            set_block(&(struct in_block){at, 1});
+        }
+        int taken = take_window(w);
+        if (taken) {
+            kept = !has_left(w) && keep_line(w, h, path, len);
+            __atomic_store_n(&w->busy, 0, __ATOMIC_RELEASE);
+        }
+        if (first) {
+            set_block(&(struct in_block){NULL, 0});
+        }
+        full = taken && !kept && !has_left(w) && pass == 0 && write_out(w, at, 0);
+    }
+    if (!kept || has_left(w)) {
+        write_alone(w, h, path, len, at);
+    }
+}
+
+/* UX-865: joined against the opener's own cwd rather than dropped - a compiler handed `-I../staged/include` opens
+ * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set; under a
+ * directory fd (UX-3291) it is counted in `dirfd`.
+ * UX-3011: the kernel is asked each time: a cache would be one for two processes on one thread-local storage. */
+/* UX-3291: the directory behind a descriptor by the kernel's own name for it, no link in it; from this thread's table, for
+ * it may have one of its own. 0 for a deleted one: its name ends so, and may be another directory's by now. */
+static int read_link_of(int fd, char *room) {
+    static const char gone[] = " (deleted)";
+    char link[48];
+    put(link, sizeof(link), "/proc/thread-self/fd/%d", fd);
+    long len = syscall(SYS_readlinkat, AT_FDCWD, link, room, PATH_MAX);
+    if (len <= 0 || len >= PATH_MAX) {
+        return 0;
+    }
+    room[len] = '\0';
+    return len < (long)sizeof(gone) || !same_text(room + len - (sizeof(gone) - 1), gone);
+}
+
+/* UX-3667: one word, the frame with its depth in the two low bits: as two, a process on this storage read half of each. */
+static __thread volatile uintptr_t t_in_cwd;
+#ifndef CWD_STEP /* a test waits between the steps */
+#define CWD_STEP
+#endif
+static __thread char *volatile t_under_fd;
+static __thread volatile int t_at_its_link; /* past the mask's question, which no filter traps then */
+
+/* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
+ * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
+static int read_cwd(char *room, char *at) {
+    uintptr_t was = t_in_cwd, here = (uintptr_t)at & ~(uintptr_t)3, found = was & ~(uintptr_t)3;
+    unsigned level = here < found ? (unsigned)(was & 3) + 1 : 1;
+    CWD_STEP;
+    if (found != 0 && here >= found && here - found < NEAR) { /* past a jump */
+        was = found = 0;
+    }
+    if (level > 2 || ((found != 0 || t_at_its_link) && !lets_sigsys_in())) {
+        return 0;
+    }
+    t_in_cwd = here | level;
+    CWD_STEP;
+    room[0] = '\0'; /* a handler that answers for the kernel fills in nothing */
+    long got = syscall(SYS_getcwd, room, PATH_MAX);
+    t_in_cwd = was;
+    return got > 0;
+}
+
+/* Nothing was asked here before UX-3291, so nothing is below a call of the hook's or where a trap would end the program. A
+ * word of its own: a handler of the mask's question that opens under the cwd goes on as if it were not asked. */
+static int read_descriptor(int dirfd, char *room, char *at) {
+    char *was = t_under_fd;
+    if (dirfd < 0 || t_in_cwd != 0 || t_in_block.at != NULL || (was != NULL && (at < was || at - was >= NEAR))) {
+        return 0;
+    }
+    t_under_fd = at;
+    room[0] = '\0';
+    int read = lets_sigsys_in();
+    if (read) {
+        t_at_its_link = 1;
+        read = read_link_of(dirfd, room);
+        t_at_its_link = 0;
+    }
+    t_under_fd = NULL;
+    return read;
+}
+
+/* A cwd outside the root reads `(unreachable)/..`, a pipe `pipe:[N]`. */
+static int read_directory(int dirfd, char *room, char *at) {
+    return (dirfd == AT_FDCWD ? read_cwd(room, at) : read_descriptor(dirfd, room, at)) && room[0] == '/';
+}
+
+static void record_joined(struct window *w, int dirfd, const char *path, char *room, char *at) {
+    int saved = errno;
+    if (read_directory(dirfd, room, at) && join_path(room, PATH_MAX, path)) {
+        COUNT(w->relative);
+        record_path(w, room, at);
+    } else {
+        count(w, dirfd == AT_FDCWD ? &w->dropped : &w->dirfd, at);
+    }
+    errno = saved;
+}
+
+__attribute__((noinline)) static void record_on_the_stack(struct window *w, int dirfd, const char *path, char *at) {
+    char room[PATH_MAX];
+    record_joined(w, dirfd, path, room, at);
+}
+
+static void record_relative(struct window *w, int dirfd, const char *path, char *at) {
+    char *page = take_page();
+    if (page != NULL) {
+        record_joined(w, dirfd, path, page, at);
+        give_page(page);
+    } else {
+        record_on_the_stack(w, dirfd, path, at);
+    }
+}
+
+static void record_openat(int dirfd, const char *path, char *at) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
     struct window *w = window();
-    char joined[PATH_MAX];
-    char resolved[PATH_MAX];
-    if (path[0] != '/') {
-        /* UX-865: joined against the opener's own cwd rather than
-         * dropped - a compiler handed `-I../staged/include` opens
-         * exactly this, and without the join the read is lost. Every
-         * way the join itself can fail (no cwd, too long, too deep) is
-         * counted in `dropped` too - a read this element made but this
-         * analysis could not record is exactly what `dropped` already
-         * means for the arena-overflow case, and the declared-vs-used
-         * analysis already refuses to trust a truncated read set. */
-        const char *cwd = current_cwd();
-        if (cwd == NULL) {
-            COUNT(w->dropped);  /* getcwd failed - cannot join safely */
-            return;
-        }
-        int written = snprintf(joined, sizeof(joined), "%s/%s", cwd, path);
-        if (written <= 0 || (size_t)written >= sizeof(joined)) {
-            COUNT(w->dropped);  /* joined path too long to record */
-            return;
-        }
-        if (!normalize_abs_path(joined, resolved, sizeof(resolved))) {
-            COUNT(w->dropped);  /* too deep for MAX_PATH_SEGMENTS/outsz */
-            return;
-        }
-        path = resolved;
-        COUNT(w->relative);
+    if (w == NULL) { /* place_window had none to give */
+        lost_without_a_call();
+    } else if (path[0] == '/') {
+        record_path(w, path, at);
+    } else {
+        record_relative(w, dirfd, path, at);
     }
-    size_t len = strlen(path);
-    if (len + 1 > OPEN_ARENA_BYTES) {
-        /* A single path longer than a whole window. Cannot be recorded
-         * by any windowing scheme, so it is counted rather than looped
-         * on forever. PATH_MAX is 4096; this is unreachable in practice
-         * and exists so the retry below is provably terminating. */
-        COUNT(w->dropped);
-        return;
-    }
-    /* Two attempts at most: the second runs against an empty window, in
-     * which the path provably fits and a free slot provably exists. */
-    for (int attempt = 0; attempt < 2; attempt++) {
-        unsigned long h = path_hash(path);
-        size_t slot = (size_t)(h & (OPEN_SLOTS - 1));
-        for (size_t probe = 0; probe < OPEN_SLOTS; probe++) {
-            size_t i = (slot + probe) & (OPEN_SLOTS - 1);
-            if (w->hashes[i] == h) {
-                return;  /* already recorded in this window */
-            }
-            if (w->hashes[i] == 0) {
-                if (w->arena_used + len + 1 > OPEN_ARENA_BYTES) {
-                    break;  /* arena full - flush and retry */
-                }
-                w->hashes[i] = h;
-                memcpy(w->arena + w->arena_used, path, len);
-                w->arena_used += len;
-                w->arena[w->arena_used++] = '\n';
-                w->unique++;
-                return;
-            }
-        }
-        /* Arena or table full. UX-57: a real freedesktop-sdk build
-         * dropped 149,053 opens against 65,101 recorded here - a 70%
-         * loss, and UX-46 refuses to draw any conclusion from a
-         * truncated read set, so every heavy element was excluded from
-         * declared-vs-used analysis. Write the window out and continue
-         * instead of dropping. */
-        if (attempt == 0) {
-            flush_open_window(w);
-        }
-    }
-    COUNT(w->dropped);  /* unreachable: kept so a future edit cannot silently lose paths */
 }
 
-/* UX-865: `openat`'s dirfd is only in play when `path` is relative and
- * `dirfd` is not AT_FDCWD - resolving that would need a directory-fd
- * to path lookup (`/proc/self/fd/N`), out of scope by the task's own
- * word, so it is counted and not joined against the process cwd,
- * which would be wrong. */
-static void record_openat(int dirfd, const char *path) {
-    if (path != NULL && path[0] != '/' && dirfd != AT_FDCWD) {
-        if (!g_record_opens) {
-            return;
-        }
-        COUNT(window()->dirfd);
-        return;
-    }
-    record_open(path);
+/* A walk opens every directory it meets, and reads no file by it: such an open only counts. */
+static int unless_a_walk(int dirfd, int flags) {
+    return (flags & O_DIRECTORY) != 0 && dirfd != AT_FDCWD ? -1 : dirfd;
+}
+
+static void record_open(const char *path, char *at) {
+    record_openat(AT_FDCWD, path, at);
+}
+
+/* Looks left, for this image, some 25 ms in all, at a flag that another process on this storage soon lets go; its own
+ * thread's, a signal later, never does. */
+static int g_patience = 10000 * OPEN_TRIES;
+static int look_again(void) {
+    return __atomic_load_n(&g_patience, __ATOMIC_RELAXED) > 0 && __atomic_fetch_sub(&g_patience, 1, __ATOMIC_RELAXED) > 0;
 }
 
 /* Resolved lazily rather than in the constructor: the constructor may
  * itself run before the loader is ready to serve dlsym on some paths,
  * and a NULL here must mean "pass through", never "crash". */
-static void *resolve(const char *name) {
+static void *ask_the_loader(const char *name) {
+    /* UX-3101: `dlsym` takes the loader's lock, which two processes on one storage own alike and may enter at once. */
+    static int taken = 0;
+    while (__atomic_exchange_n(&taken, 1, __ATOMIC_ACQUIRE) && look_again()) {}
     void *fn = dlsym(RTLD_NEXT, name);
+    __atomic_store_n(&taken, 0, __ATOMIC_RELEASE);
     return fn;
+}
+
+/* UX-3290: `dlsym` takes the loader's lock, which a `dlopen` holds while its library's constructor may wait for a thread
+ * that reads a file; so these names are looked up without it, in the objects loaded after the hook, as RTLD_NEXT is.
+ * libc is among those the program starts with: never unloaded, and ahead of all a `dlopen` adds. */
+extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
+
+/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). So
+ * it is near the object's own section either as linked or as loaded, which is told by the nearer where the two lie far apart. */
+#define TOLD_APART ((uintptr_t)1 << (sizeof(void *) == 8 ? 36 : 26))
+static int told_apart(const struct link_map *map) {
+    uintptr_t moved = map->l_addr;
+    return moved == 0 || (moved >= TOLD_APART && 0 - moved >= TOLD_APART);
+}
+
+static uintptr_t apart(uintptr_t a, uintptr_t b) {
+    return a > b ? a - b : b - a;
+}
+
+static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d) {
+    uintptr_t at = d->d_un.d_ptr, loaded = (uintptr_t)map->l_ld;
+    return apart(at, loaded) <= apart(at, loaded - map->l_addr) ? at : at + map->l_addr;
+}
+
+static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name) {
+    const ElfW(Sym) *symbols = NULL;
+    const char *strings = NULL;
+    const ElfW(Half) *versions = NULL;
+    const uint32_t *gnu = NULL, *sysv = NULL;
+    for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
+        if (d->d_tag == DT_SYMTAB) {
+            symbols = (const ElfW(Sym) *)table_at(map, d);
+        } else if (d->d_tag == DT_STRTAB) {
+            strings = (const char *)table_at(map, d);
+        } else if (d->d_tag == DT_VERSYM) {
+            versions = (const ElfW(Half) *)table_at(map, d);
+        } else if (d->d_tag == DT_GNU_HASH) {
+            gnu = (const uint32_t *)table_at(map, d);
+        } else if (d->d_tag == DT_HASH) {
+            sysv = (const uint32_t *)table_at(map, d);
+        }
+    }
+    if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
+        return NULL;
+    }
+    uint32_t hash = 5381, i = 0, end = 0;
+    const uint32_t *chain = NULL;
+    if (gnu != NULL) { /* bucket count, first hashed symbol, bloom words, shift; the bloom filter; buckets; chains */
+        for (const char *c = name; *c != '\0'; c++) {
+            hash = hash * 33 + (unsigned char)*c;
+        }
+        const uint32_t *buckets = (const uint32_t *)((const ElfW(Addr) *)(gnu + 4) + gnu[2]);
+        i = gnu[0] != 0 ? buckets[hash % gnu[0]] : 0;
+        chain = buckets + gnu[0] - gnu[1];
+        end = i != 0 ? UINT32_MAX : 0;
+    } else {
+        end = sysv[1];
+    }
+    for (; i < end; i++) {
+        const ElfW(Sym) *symbol = &symbols[i];
+        if ((chain == NULL || ((chain[i] ^ hash) >> 1) == 0) && symbol->st_shndx != SHN_UNDEF && symbol->st_value != 0 &&
+            (versions == NULL || (versions[i] & 0x8000) == 0) && same_text(strings + symbol->st_name, name)) {
+            return symbol;
+        }
+        if (chain != NULL && (chain[i] & 1) != 0) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* The loader's list, by the program's own DT_DEBUG: a program may have an `_r_debug` or a `getauxval` of its own, so no name is
+ * asked. Where the program's headers are is said behind its environment, on the stack: /proc/self/auxv names a packer's stub. */
+static const struct r_debug *g_loader = NULL;
+
+static void find_loader(int argc, char **argv, char **envp) {
+    if (argc < 0 || (uintptr_t)envp != (uintptr_t)argv + ((size_t)argc + 1) * sizeof(*argv)) {
+        return; /* musl passes a constructor nothing */
+    }
+    const ElfW(Phdr) *headers = NULL;
+    size_t n = 0;
+    while (*envp != NULL) {
+        envp++;
+    }
+    while (*envp == NULL) { /* more than one, where an earlier constructor took a variable out */
+        envp++;
+    }
+    for (const ElfW(auxv_t) *a = (const ElfW(auxv_t) *)envp; a->a_type != AT_NULL; a++) {
+        if (a->a_type == AT_PHDR) {
+            headers = (const ElfW(Phdr) *)a->a_un.a_val;
+        } else if (a->a_type == AT_PHNUM) {
+            n = a->a_un.a_val;
+        }
+    }
+    if (headers == NULL || n == 0 || headers[0].p_type != PT_PHDR) { /* first, where there is one */
+        return;
+    }
+    for (size_t i = 1; i < n; i++) {
+        if (headers[i].p_type == PT_DYNAMIC) {
+            const ElfW(Dyn) *d = (const ElfW(Dyn) *)((uintptr_t)headers - headers[0].p_vaddr + headers[i].p_vaddr);
+            for (; d->d_tag != DT_NULL; d++) {
+                if (d->d_tag == DT_DEBUG) {
+                    g_loader = (const struct r_debug *)d->d_un.d_ptr;
+                }
+            }
+        }
+    }
+}
+
+static void *find_in(const struct r_debug *loader, const char *name) {
+    const struct link_map *map = loader != NULL ? loader->r_map : NULL;
+    while (map != NULL && map->l_ld != _DYNAMIC) {
+        map = map->l_next;
+    }
+    while (map != NULL && (map = map->l_next) != NULL) {
+        if (!told_apart(map)) {
+            break;
+        }
+        const ElfW(Sym) *found = defined_in(map, name);
+        if (found != NULL) {
+            if ((found->st_info & 15) > STT_FUNC || found->st_shndx == SHN_ABS) {
+                break; /* an ifunc's resolver is the loader's to call */
+            }
+            return (void *)(map->l_addr + found->st_value);
+        }
+        if (defined_in(map, "__libc_start_main") != NULL) {
+            break; /* what follows libc may be unloaded meanwhile */
+        }
+    }
+    return ask_the_loader(name);
+}
+
+static void *resolve(const char *name) {
+    return find_in(g_loader, name);
+}
+
+/* `_r_debug` by name where the program does not say, for stdio alone, which UX-3290 gave it. */
+extern struct r_debug _r_debug __attribute__((weak));
+static void *resolve_stdio(const char *name) {
+    return find_in(g_loader != NULL ? g_loader : &_r_debug, name);
 }
 
 int open(const char *path, int flags, ...) {
@@ -438,12 +735,8 @@ int open(const char *path, int flags, ...) {
             return -1;
         }
     }
-    if (!g_in_hook) {
-        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
-        g_in_hook = 1;
-        record_open(path);
-        g_in_hook = 0;
-    }
+    place_window(CALLED_AT);
+    record_open(path, CALLED_AT);
     return g_real_open(path, flags, mode);
 }
 
@@ -461,12 +754,8 @@ int open64(const char *path, int flags, ...) {
             return open(path, flags, mode);
         }
     }
-    if (!g_in_hook) {
-        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
-        g_in_hook = 1;
-        record_open(path);
-        g_in_hook = 0;
-    }
+    place_window(CALLED_AT);
+    record_open(path, CALLED_AT);
     return g_real_open64(path, flags, mode);
 }
 
@@ -485,12 +774,8 @@ int openat(int dirfd, const char *path, int flags, ...) {
             return -1;
         }
     }
-    if (!g_in_hook) {
-        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
-        g_in_hook = 1;
-        record_openat(dirfd, path);
-        g_in_hook = 0;
-    }
+    place_window(CALLED_AT);
+    record_openat(unless_a_walk(dirfd, flags), path, CALLED_AT);
     return g_real_openat(dirfd, path, flags, mode);
 }
 
@@ -508,57 +793,145 @@ int openat64(int dirfd, const char *path, int flags, ...) {
             return openat(dirfd, path, flags, mode);
         }
     }
-    if (!g_in_hook) {
-        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
-        g_in_hook = 1;
-        record_openat(dirfd, path);
-        g_in_hook = 0;
-    }
+    place_window(CALLED_AT);
+    record_openat(unless_a_walk(dirfd, flags), path, CALLED_AT);
     return g_real_openat64(dirfd, path, flags, mode);
 }
 
-/* UX-865: the cached cwd is only valid until the process moves, so
- * both ways it can move are interposed the same way `open` is - no
- * `g_in_hook` guard needed, since neither calls back into `open`. */
-int chdir(const char *path) {
-    if (g_real_chdir == NULL) {
-        g_real_chdir = (chdir_fn)resolve("chdir");
-        if (g_real_chdir == NULL) {
-            errno = ENOSYS;
-            return -1;
+/* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
+ * C++ streams, cmake, ninja, pkg-config and bfd's ld read through `fopen`. */
+#define FORWARD(result, failed, name, types, args, dirfd, path)                                                        \
+    static result(*g_real_##name) types = NULL;                                                                        \
+    result name types {                                                                                                \
+        if (g_real_##name == NULL) {                                                                                   \
+            g_real_##name = (result(*) types)resolve_stdio(#name);                                                     \
+            if (g_real_##name == NULL) {                                                                               \
+                errno = ENOSYS;                                                                                        \
+                return failed;                                                                                         \
+            }                                                                                                          \
+        }                                                                                                              \
+        if ((uintptr_t)path + 4096 >= 8192) { /* no page is mapped there: libc answers for it */                       \
+            place_window(CALLED_AT);                                                                                   \
+            record_openat(dirfd, path, CALLED_AT);                                                                     \
+        }                                                                                                              \
+        return g_real_##name args;                                                                                     \
+    }
+
+FORWARD(FILE *, NULL, fopen, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
+FORWARD(FILE *, NULL, fopen64, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
+FORWARD(FILE *, NULL, freopen, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
+FORWARD(FILE *, NULL, freopen64, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
+FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
+FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
+FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), unless_a_walk(dirfd, flags), path)
+FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), unless_a_walk(dirfd, flags), path)
+
+/* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
+__attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {
+    size_t n = 0;
+    va_list ap;
+    va_start(ap, f);
+    for (; *f != '\0'; f++) {
+        char digits[24];
+        const char *text = f;
+        size_t len = 1;
+        if (*f == '%') {
+            size_t width = 0;
+            int longs = 0;
+            for (f++; *f >= '0' && *f <= '9'; f++) {
+                width = width * 10 + (size_t)(*f - '0');
+            }
+            for (; *f == 'l'; f++) {
+                longs++;
+            }
+            if (*f == 's') {
+                text = va_arg(ap, const char *);
+                len = length(text);
+            } else {
+                int64_t v = longs > 1 ? va_arg(ap, int64_t) : longs ? va_arg(ap, long) : va_arg(ap, int);
+                uint64_t left = (uint64_t)v;
+                int minus = *f == 'd' && v < 0;
+                unsigned base = *f == 'x' ? 16 : 10;
+                if (minus) {
+                    left = -left;
+                } else if (*f != 'd' && longs < 2) {
+                    left = longs ? (unsigned long)v : (unsigned)v;
+                }
+                len = 0;
+                do {
+                    digits[sizeof(digits) - ++len] = "0123456789abcdef"[left % base];
+                    left /= base;
+                } while (left != 0 || len < width);
+                if (minus) {
+                    digits[sizeof(digits) - ++len] = '-'; /* past the width: no caller gives a negative one */
+                }
+                text = digits + sizeof(digits) - len;
+            }
+        }
+        for (size_t i = 0; i < len; i++, n++) {
+            if (n + 1 < size) {
+                out[n] = text[i];
+            }
         }
     }
-    int rc = g_real_chdir(path);
-    if (rc == 0) {
-        bump_cwd_generation();
+    va_end(ap);
+    if (size > 0) {
+        out[n < size ? n : size - 1] = '\0';
     }
-    return rc;
+    return (int)n;
 }
 
-int fchdir(int fd) {
-    if (g_real_fchdir == NULL) {
-        g_real_fchdir = (fchdir_fn)resolve("fchdir");
-        if (g_real_fchdir == NULL) {
-            errno = ENOSYS;
-            return -1;
+/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
+static long read_proc(const char *path, char *buf, size_t cap) {
+    struct in_block was = {t_in_block.at, t_in_block.level};
+    if (was.at == NULL) { /* a filter may trap these too, and the handler's open ask for a block */
+        set_block(&(struct in_block){(char *)&was, 1});
+    }
+    long n = -1, fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        n = syscall(SYS_read, (int)fd, buf, cap - 1);
+        syscall(SYS_close, (int)fd);
+    }
+    set_block(&was);
+    if (fd < 0) {
+        return -1;
+    }
+    buf[n > 0 ? n : 0] = '\0';
+    return n;
+}
+
+/* UX-3043: `ru_maxrss` outlives an exec, so a small program that a large one started has the large one's. Where it is past
+ * what bga counts as a large job (slot_memory.py's FLOOR_KB) the memory's own peak is read, by this thread's name for it: a
+ * leader that is gone has none. In KiB, as `ru_maxrss`, which stands where /proc cannot say. */
+#define LARGE_KB (512L << 10)
+#ifndef STATUS_PATH
+#define STATUS_PATH "/proc/thread-self/status"
+#endif
+static long own_peak(long maxrss, char *status, size_t cap) {
+    static const char key[] = "\nVmHWM:";
+    if (maxrss <= LARGE_KB || read_proc(STATUS_PATH, status, cap) <= 0) {
+        return maxrss;
+    }
+    for (const char *p = status; *p != '\0'; p++) {
+        size_t n = 0;
+        while (key[n] != '\0' && p[n] == key[n]) {
+            n++;
+        }
+        if (key[n] == '\0') {
+            long kb = 0;
+            for (p += n; *p == ' ' || *p == '\t'; p++) {
+            }
+            for (; *p >= '0' && *p <= '9'; p++) {
+                kb = kb * 10 + (*p - '0');
+            }
+            return kb > 0 && kb < maxrss && *p == ' ' ? kb : maxrss;
         }
     }
-    int rc = g_real_fchdir(fd);
-    if (rc == 0) {
-        bump_cwd_generation();
-    }
-    return rc;
+    return maxrss;
 }
 
-static double monotonic_seconds(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
-}
-
-static double timeval_seconds(const struct timeval *tv) {
-    return (double)tv->tv_sec + (double)tv->tv_usec / 1e6;
-}
+#define TV "%ld.%06ld"
+#define TV_ARGS(tv) (long)(tv).tv_sec, (long)(tv).tv_usec
 
 /* UX-45: real, kernel-measured CPU time for this process, read in the
  * destructor - the one place in the whole system with access to the
@@ -581,15 +954,16 @@ static double timeval_seconds(const struct timeval *tv) {
  * rather than as zero - an unmeasured CPU time and a genuinely-zero one
  * are different claims, and conflating them is exactly the failure mode
  * UX-36 was written about). */
-static int format_rusage(char *buf, size_t size) {
+static int format_rusage(char *buf, size_t size, char *scratch, size_t cap) {
     struct rusage self, children;
-    if (getrusage(RUSAGE_SELF, &self) != 0) {
+    if (syscall(SYS_getrusage, RUSAGE_SELF, &self) != 0) {
         return 0;
     }
-    if (getrusage(RUSAGE_CHILDREN, &children) != 0) {
-        int n = snprintf(buf, size, " utime=%.6f stime=%.6f maxrss_kb=%ld",
-                         timeval_seconds(&self.ru_utime),
-                         timeval_seconds(&self.ru_stime),
+    self.ru_maxrss = own_peak(self.ru_maxrss, scratch, cap);
+    if (syscall(SYS_getrusage, RUSAGE_CHILDREN, &children) != 0) {
+        int n = put(buf, size, " utime=" TV " stime=" TV " maxrss_kb=%ld",
+                         TV_ARGS(self.ru_utime),
+                         TV_ARGS(self.ru_stime),
                          (long)self.ru_maxrss);
         return (n < 0 || (size_t)n >= size) ? 0 : n;
     }
@@ -617,15 +991,15 @@ static int format_rusage(char *buf, size_t size) {
      * emitted verbatim - they are what actually reached the device, so
      * a read served from page cache is genuinely zero and that is the
      * fact worth keeping. The reader converts. */
-    int n = snprintf(buf, size,
-                     " utime=%.6f stime=%.6f cutime=%.6f cstime=%.6f"
+    int n = put(buf, size,
+                     " utime=" TV " stime=" TV " cutime=" TV " cstime=" TV
                      " maxrss_kb=%ld cmaxrss_kb=%ld"
                      " inblock=%ld oublock=%ld majflt=%ld minflt=%ld"
                      " nvcsw=%ld nivcsw=%ld",
-                     timeval_seconds(&self.ru_utime),
-                     timeval_seconds(&self.ru_stime),
-                     timeval_seconds(&children.ru_utime),
-                     timeval_seconds(&children.ru_stime),
+                     TV_ARGS(self.ru_utime),
+                     TV_ARGS(self.ru_stime),
+                     TV_ARGS(children.ru_utime),
+                     TV_ARGS(children.ru_stime),
                      (long)self.ru_maxrss, (long)children.ru_maxrss,
                      (long)self.ru_inblock, (long)self.ru_oublock,
                      (long)self.ru_majflt, (long)self.ru_minflt,
@@ -635,18 +1009,6 @@ static int format_rusage(char *buf, size_t size) {
 
 /* UX-1864: ` start=<ticks>`, this process's start time on the initial time namespace's clock; "" when unread. */
 static char g_start[32];
-
-/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
-static long read_proc(const char *path, char *buf, size_t cap) {
-    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        return -1;
-    }
-    long n = syscall(SYS_read, (int)fd, buf, cap - 1);
-    syscall(SYS_close, (int)fd);
-    buf[n > 0 ? n : 0] = '\0';
-    return n;
-}
 
 /* Field `n` (3 or later) of a stat line, after the last `)`; NULL when the line is short. */
 static const char *stat_field(const char *stat, int n) {
@@ -707,9 +1069,122 @@ static void read_start(void) {
                          : 0;
     g_start[0] = '\0';
     if (start != 0) {
-        snprintf(g_start, sizeof(g_start), " start=%" PRIu64, start);
+        put(g_start, sizeof(g_start), " start=%" PRIu64, start);
     }
     errno = saved;
+}
+
+/* UX-2283: one CLOCK_MONOTONIC_RAW reading (no NTP slew) taken with the caller on the CPU, and its counters. */
+#ifndef SCHEDSTAT_PATH
+#define SCHEDSTAT_PATH "/proc/self/schedstat"
+#endif
+#ifndef TIMENS_PATH
+#define TIMENS_PATH "/proc/self/timens_offsets"
+#endif
+#ifndef SCHED_SLACK_NS
+#define SCHED_SLACK_NS 10000 /* getrusage's microseconds against schedstat's nanoseconds */
+#endif
+struct sched_snap {
+    uint64_t run, runq, at;
+    int64_t cpu_us;
+    long tns_len;
+    char tns[256];
+};
+static struct sched_snap g_began;
+/* UX-3084: a window, or why there is none, which END says: off the CPU at every try, a reading refused or empty. */
+enum { SNAP_NONE, SNAP_OK, SNAP_MOVED, SNAP_UNREAD };
+static int g_began_ok = SNAP_NONE;
+#ifndef SNAP_TRIES
+#define SNAP_TRIES 8
+#endif
+
+static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice into schedstat's first field */
+    struct rusage r;
+    if (syscall(SYS_getrusage, RUSAGE_SELF, &r) != 0) { /* a program may own the name */
+        return 0;
+    }
+    *us = ((int64_t)r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1000000 + r.ru_utime.tv_usec + r.ru_stime.tv_usec;
+    return 1;
+}
+
+/* Run ns, run-queue ns and arrivals; 0 when unread or malformed. */
+static int read_schedstat(uint64_t v[3]) {
+    char text[96];
+    if (read_proc(SCHEDSTAT_PATH, text, sizeof(text)) <= 0) {
+        return 0;
+    }
+    const char *p = text;
+    for (int i = 0; i < 3; i++) {
+        const char *first = p;
+        for (v[i] = 0; *p >= '0' && *p <= '9'; p++) {
+            if (v[i] > (UINT64_MAX - 9) / 10) {
+                return 0;
+            }
+            v[i] = v[i] * 10 + (uint64_t)(*p - '0');
+        }
+        if (p == first || *p++ != (i < 2 ? ' ' : '\n')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Equal waits and arrivals on both sides of the clock: the caller never left the CPU across it. `late` takes the
+ * run time after the clock (START), else before it (END), so a window never holds more run than span. START folds
+ * the slice in by a raw stat read: a program's own getrusage would run before its main. */
+static int take_snap(struct sched_snap *s, int late) {
+    uint64_t a[3], b[3];
+    char stat[64];
+    struct timespec ts;
+    s->tns_len = read_proc(TIMENS_PATH, s->tns, sizeof(s->tns));
+    int state = SNAP_MOVED;
+    for (int tries = 0; tries < SNAP_TRIES; tries++) {
+        if ((!late && !cpu_us(&s->cpu_us)) || !read_schedstat(a) || clock_gettime(CLOCK_MONOTONIC_RAW, &ts) != 0 ||
+            (late && read_proc("/proc/self/stat", stat, sizeof(stat)) <= 0) || !read_schedstat(b)) {
+            return SNAP_UNREAD;
+        }
+        if (b[2] == 0) { /* `0 0 0`: this kernel does not account */
+            return SNAP_UNREAD;
+        }
+        if (a[0] == 0 || b[0] == 0) { /* not folded in yet: the next reading may be */
+            state = SNAP_UNREAD;
+        } else if (a[1] == b[1] && a[2] == b[2]) {
+            s->run = late ? b[0] : a[0];
+            s->runq = a[1];
+            s->at = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+            return SNAP_OK;
+        }
+    }
+    return state;
+}
+
+/* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or ` sched=<why not>` unless the leader's
+ * CPU since the fork is the group's (no other thread worked, in an earlier image either) and the clock's time namespace never moved. */
+static void format_sched(char *buf, size_t size) {
+    static struct sched_snap now; /* off a small signal stack, as write_trace_line's line */
+    int saved = errno;
+    buf[0] = '\0';
+    int state = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE);
+    if (state == SNAP_OK) {
+        state = take_snap(&now, 0);
+    }
+    errno = saved;
+    if (state != SNAP_OK) {
+        put(buf, size, " sched=%s", state == SNAP_MOVED ? "moved" : "unread");
+        return;
+    }
+    if (now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
+        now.tns_len != g_began.tns_len || !same_text(now.tns, g_began.tns) ||
+        now.cpu_us * 1000 > (int64_t)now.run + SCHED_SLACK_NS) {
+        put(buf, size, " sched=other");
+        return;
+    }
+    int n = put(buf, size,
+                     " run_ns=%" PRIu64 " runq_ns=%" PRIu64 " span_ns=%" PRIu64 " life_runq_ns=%" PRIu64,
+                     now.run - g_began.run, now.runq - g_began.runq, now.at - g_began.at, now.runq);
+    if (n < 0 || (size_t)n >= size) {
+        buf[0] = '\0';
+    }
 }
 
 /* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS before any `--` and, when it
@@ -742,12 +1217,12 @@ static void read_jobserver_auth(void) {
     const char *word = NULL;
     size_t len = 0;
     for (const char *p = flags; *p != '\0';) {
-        while (*p == ' ' || *p == '\t' || *p == '\n') {
+        while (*p == ' ' || *p == '\t') {
             p++;
         }
-        const char *start = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n') {
-            p++;
+        const char *start = p; /* UX-3661: make's own split, as trust.h's flag_word */
+        for (; *p != '\0' && *p != ' ' && *p != '\t'; p++) {
+            p += *p == '\\' && p[1] != '\0';
         }
         if (p - start == 2 && start[0] == '-' && start[1] == '-') {
             break; /* UX-1516: make's command-line variables follow, as token.c's last_auth reads them */
@@ -763,8 +1238,13 @@ static void read_jobserver_auth(void) {
     if (word == NULL || len == 0 || len >= 512) {
         return;
     }
+    for (size_t i = 0; i < len; i++) {
+        if ((unsigned char)word[i] <= ' ') {
+            return; /* UX-3661: as trust.h's plain_word - it names no pool, and would cut this row */
+        }
+    }
     char value[512];
-    memcpy(value, word, len);
+    copy(value, word, len);
     value[len] = '\0';
     struct stat st;
     int have_ino = 0;
@@ -781,10 +1261,10 @@ static void read_jobserver_auth(void) {
                    st.st_ino == wst.st_ino;
     }
     if (have_ino) {
-        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%" PRIu64 ":%" PRIu64, value, (uint64_t)st.st_dev,
+        put(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%" PRIu64 ":%" PRIu64, value, (uint64_t)st.st_dev,
                  (uint64_t)st.st_ino);
     } else {
-        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
+        put(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
     }
 }
 
@@ -800,12 +1280,12 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
     size_t at = 0;
     int sep = 0, state = ARGV_WHOLE;
     *len = 0;
-    int cfd = open("/proc/self/cmdline", O_RDONLY);
+    long cfd = syscall(SYS_openat, AT_FDCWD, "/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
     if (cfd < 0) {
         return ARGV_UNREAD;
     }
     for (;;) {
-        ssize_t got = read(cfd, chunk, sizeof(chunk));
+        long got = syscall(SYS_read, (int)cfd, chunk, sizeof(chunk));
         if (got <= 0) {
             state = got < 0 ? ARGV_CUT : state;
             break;
@@ -845,35 +1325,147 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
             break;
         }
     }
-    close(cfd);
+    syscall(SYS_close, (int)cfd);
     *len = at;
     return state;
 }
 
-static void write_trace_line(const char *event, double ts, int with_rusage) {
+/* UX-3002: past `ulimit -f` the kernel sends SIGXFSZ to the thread that writes, and the program would die of the hook's
+ * write. Signals are held back in this thread meanwhile, so no handler leaves or execs with the mask; on EFBIG that one
+ * is taken back, unless it was pending before: then it is the program's. Not held: what a fault or a seccomp trap
+ * raises, for the kernel ends a program that blocks one. */
+#define XFSZ_BIT (1ULL << (SIGXFSZ - 1))
+#define FAULT_BITS (1ULL << (SIGSYS - 1) | 1ULL << (SIGSEGV - 1) | 1ULL << (SIGBUS - 1) | 1ULL << (SIGILL - 1) | \
+                    1ULL << (SIGFPE - 1) | 1ULL << (SIGTRAP - 1))
+struct held_signals {
+    uint64_t old;
+    int held, was_pending, saved_errno;
+    struct in_block outer;
+};
+
+static void hold_signals(struct held_signals *h) {
+    uint64_t all = ~FAULT_BITS, pending = 0;
+    h->old = 0;
+    h->held = syscall(SYS_rt_sigprocmask, SIG_BLOCK, &all, &h->old, sizeof(all)) == 0;
+    if (h->old & XFSZ_BIT) {
+        syscall(SYS_rt_sigpending, &pending, sizeof(pending));
+    }
+    h->was_pending = (pending & XFSZ_BIT) != 0;
+}
+
+/* After the held call that returned `result`. */
+static void take_back(const struct held_signals *h, long result) {
+    if (h->held && result < 0 && errno == EFBIG && !h->was_pending) {
+        uint64_t only = XFSZ_BIT;
+        long now[4] = {0, 0, 0, 0}; /* a zero timeout in either width */
+        syscall(SYS_rt_sigtimedwait, &only, NULL, now, sizeof(only));
+        errno = EFBIG;
+    }
+}
+
+static void release_signals(const struct held_signals *h) {
+    if (h->held) {
+        syscall(SYS_rt_sigprocmask, SIG_SETMASK, &h->old, NULL, sizeof(h->old));
+    }
+}
+
+/* Whether a block may be tried from `at`, or from the frame `h`, which it is then in. One
+ * that finds another is a handler that interrupted it, perhaps for a trap; or past a jump, from a frame no lower; or another
+ * process on this storage. A trap's handler has SIGSYS blocked, and one more trap would end the program; with SA_NODEFER it
+ * goes one deeper. */
+static int enter_block(struct held_signals *h, char *at) {
+    struct in_block here = {.at = at != NULL ? at : (char *)h, .level = 1}, was = {t_in_block.at, t_in_block.level};
+    uint64_t mask = ~(uint64_t)0; /* the kernel's own never has SIGKILL's bit: a handler that says 0 filled in nothing */
+    int above = here.at >= was.at, found = was.at != NULL;
+    int judged = at != NULL && found;
+    h->outer = was;
+    if (judged && (asking(at) || (!above && (here.level = was.level + 1) > 2))) {
+        return 0;
+    }
+    set_block(&(struct in_block){here.at, AT_THE_MASK}); /* before any call a filter may trap */
+    int answered = syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) == 0 && (mask >> (SIGKILL - 1) & 1) == 0;
+    if (judged && (!answered || (mask >> (SIGSYS - 1) & 1) != 0)) {
+        set_block(&was);
+        return 0;
+    }
+    if (found && above) { /* past a jump, or on an alternate stack over a block that goes on */
+        h->outer.level = 1;
+    }
+    if (answered) { /* else a handler in this block asks nothing: it would be the second trap */
+        set_block(&here);
+    }
+    return 1;
+}
+
+#define LOG_FLAGS (O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC)
+
+/* Each call a block makes is asked first in a form that does nothing and fails, so a filter that traps one enters its
+ * handler under the program's own mask; one that answers an open or a write is believed in nothing. */
+static int hold_block(struct held_signals *h, long nr) {
+    syscall(SYS_close, -1);
+    if (syscall(SYS_openat, AT_FDCWD, "", LOG_FLAGS, 0644) != -1 || syscall(nr, -1, NULL, 0L) != -1) {
+        return 0;
+    }
+    hold_signals(h);
+    return 1;
+}
+
+/* Every block of paths goes between these two. 0 when it must not be tried: the caller says so. */
+static int begin_block(struct held_signals *h, char *at) {
+    h->saved_errno = errno;
+    if (enter_block(h, at)) {
+        if (hold_block(h, SYS_writev)) {
+            return 1;
+        }
+        set_block(&h->outer);
+    }
+    errno = h->saved_errno;
+    return 0;
+}
+
+static void end_block(struct held_signals *h) {
+    release_signals(h); /* in the block still: this call may be trapped too */
+    set_block(&h->outer);
+    errno = h->saved_errno;
+}
+
+/* Every write the hook makes to the log, in a block. */
+static long write_log(const struct held_signals *h, int fd, const struct iovec *parts, int n) {
+    /* a lone buffer by `write`: a filter may allow no `writev` */
+    long written = n == 1 ? syscall(SYS_write, fd, parts[0].iov_base, parts[0].iov_len) : syscall(SYS_writev, fd, parts, n);
+    take_back(h, written);
+    return written;
+}
+
+/* Raw, as every call the hook makes itself: libc's `open`, `read` and `close` end a thread with a cancel pending there. */
+static int open_log(void) {
+    return (int)syscall(SYS_openat, AT_FDCWD, g_trace_log, LOG_FLAGS, 0644);
+}
+
+static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
+
+static int refused_file(int make);
+
+static void write_trace_line(const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
     }
-    /* UX-46: this function opens the trace log and /proc/self/cmdline
-     * through our own interposed open(). Without the guard the hook
-     * records its own bookkeeping as though the traced process had read
-     * those files, which would then be matched against artifact
-     * contents like any other read. */
-    int outer = g_in_hook;
-    g_in_hook = 1;
-    int fd = open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
-    if (fd < 0) {
-        g_in_hook = outer;
-        return;
-    }
+    struct held_signals h;
+    int saved = errno;
+    enter_block(&h, NULL); /* before the calls that fill the line */
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
     /* UX-379: 160 fitted the six fields `UX-45`/`UX-63` wrote with
      * little to spare; twelve need more. Oversized on purpose -
      * `format_rusage` returns 0 when the line does not fit, which
      * drops *every* field rather than the ones that overflowed. */
-    char rusage[384];
+    static char rusage[512], line[8192]; /* off a small signal stack: only the constructor and write_end's winner write them */
     rusage[0] = '\0';
     if (with_rusage) {
-        format_rusage(rusage, sizeof(rusage));
+        size_t used = (size_t)format_rusage(rusage, 384, line, sizeof(line)); /* the rest is format_sched's: neither drops the other */
+        if (g_single && used > 0) {
+            format_sched(rusage + used, sizeof(rusage) - used);
+        }
     }
 
     /* The whole line is composed into one buffer and written with a
@@ -890,9 +1482,8 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * the only free-form field, so the parser reads it as "everything
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
-    static char line[8192]; /* off a small signal stack: only the constructor and write_end's winner write it */
-    int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s%s argv=whole cmd=",
-                        event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
+    int head = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=%s inv=%s%s%s%s argv=whole cmd=",
+                        event, (int)g_pid, (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec, g_element ? g_element : "unknown",
                         g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
     size_t len = 0;
     if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
@@ -900,11 +1491,11 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         int state = frame_argv(line + head, sizeof(line) - 1 - (size_t)head, &framed);
         char *mark = line + head - strlen("whole cmd=");
         if (state == ARGV_CUT) { /* `cut` is two bytes shorter than `whole` */
-            memcpy(mark, "cut cmd=", 8);
-            memmove(mark + 8, line + head, framed);
+            copy(mark, "cut cmd=", 8);
+            copy(mark + 8, line + head, framed);
             len = (size_t)head - 2 + framed;
         } else if (state == ARGV_UNREAD) {
-            memcpy(mark, "unread cmd=", 11);
+            copy(mark, "unread cmd=", 11);
             len = (size_t)(mark - line) + 11;
         } else {
             len = (size_t)head + framed;
@@ -918,126 +1509,167 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         const char *inv = g_invocation ? g_invocation : "none";
         const char *words = with_rusage ? rusage : g_jsauth;
         size_t words_len = strlen(words), start_len = strlen(g_start);
-        int fixed = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=", event, (int)g_pid,
-                             (int)getppid(), ts);
+        int fixed = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=", event, (int)g_pid,
+                             (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec);
         size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + start_len + (sizeof(cut) - 1);
         if (fixed > 0 && need < sizeof(line)) {
             size_t room = sizeof(line) - 1 - need;
             size_t inv_kept = strnlen(inv, room);
             size_t kept = strnlen(element, room - inv_kept);
             len = (size_t)fixed;
-            memcpy(line + len, element, kept);
+            copy(line + len, element, kept);
             len += kept;
-            memcpy(line + len, inv_key, sizeof(inv_key) - 1);
+            copy(line + len, inv_key, sizeof(inv_key) - 1);
             len += sizeof(inv_key) - 1;
-            memcpy(line + len, inv, inv_kept);
+            copy(line + len, inv, inv_kept);
             len += inv_kept;
-            memcpy(line + len, words, words_len);
+            copy(line + len, words, words_len);
             len += words_len;
-            memcpy(line + len, g_start, start_len);
+            copy(line + len, g_start, start_len);
             len += start_len;
-            memcpy(line + len, cut, sizeof(cut) - 1);
+            copy(line + len, cut, sizeof(cut) - 1);
             len += sizeof(cut) - 1;
         }
     }
-    if (len > 0) {
-        ssize_t written = write(fd, line, len);
-        (void)written;
+    int held = len > 0 && hold_block(&h, SYS_write);
+    if (held) {
+        int fd = open_log();
+        long written = 0;
+        if (fd >= 0) {
+            written = write_log(&h, fd, &(struct iovec){line, len}, 1);
+            syscall(SYS_close, fd);
+        }
+        if (written <= 0) { /* UX-3001: a short one is a cut the reader sees */
+            refused_file(1);
+        }
+        release_signals(&h);
     }
-    close(fd);
-    g_in_hook = outer;
+    set_block(&h.outer);
+    errno = saved;
 }
 
 /* UX-1241: a path another process of this sandbox already wrote is not
  * written again - the parser unions an element's paths. Any failure or a
  * crowded table writes the path: a repeat is harmless, a lost one is not. */
 #ifndef SEEN_SLOTS
-#define SEEN_SLOTS 32768  /* power of two; 256 KiB, left with the capture's scratch */
+#define SEEN_SLOTS 32768  /* power of two; 256 KiB on the sandbox's own tmpfs (UX-3004) */
 #endif
 #define SEEN_MAX_PROBE 64
+#define REFUSED_SAID 1UL  /* the slot that says a refused block of this sandbox is in the log */
+#define REFUSED_UNSAID 2UL /* ... and that one was lost where no file could be made (UX-3010) */
 static _Atomic unsigned long *g_seen = NULL;
-static int g_seen_tried = 0;
+static char g_refused_path[PATH_MAX]; /* on the capture's disk: it is read once the sandbox and its table are gone */
 
-static void map_seen_table(void) {
-    g_seen_tried = 1;
-    const char *path = getenv("BST_TRACE_OPENS_SEEN");
+/* UX-3000: every page is allocated before one is touched: a hole on a full disk is a SIGBUS in the program we watch. */
+static int allocate(int fd, size_t bytes) {
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        return 0;
+    }
+    if ((size_t)st.st_size >= bytes) { /* only a finished fallocate leaves the whole size */
+        return 1;
+    }
+    struct held_signals h;
+    hold_signals(&h);
+#if __SIZEOF_LONG__ == 8
+    long result = syscall(SYS_fallocate, fd, 0, 0L, (long)bytes);
+#else /* each 64-bit argument as its two halves, little end first */
+    long result = syscall(SYS_fallocate, fd, 0, 0L, 0L, (long)bytes, 0L);
+#endif
+    take_back(&h, result);
+    release_signals(&h);
+    return result == 0;
+}
+
+/* From the constructor alone, as `map_seen_table`; UX-3001: also where no open is recorded. */
+static void name_refused_file(const char *refused) {
+    if (refused != NULL && strlen(refused) < sizeof(g_refused_path)) {
+        strcpy(g_refused_path, refused);
+    }
+}
+
+/* From the constructor alone: a program may later lose its descriptors, its environment or the right to call these. */
+static void map_seen_table(const char *path) {
     if (path == NULL || path[0] == '\0') {
         return;
     }
-    int outer = g_in_hook;
-    g_in_hook = 1;
-    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    g_in_hook = outer;
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) {
         return;
     }
     size_t bytes = (size_t)SEEN_SLOTS * sizeof(unsigned long);
-    struct stat st;
-    /* Every process extends to the same size, so racing ftruncates agree. */
-    if (fstat(fd, &st) != 0 || ((size_t)st.st_size < bytes && ftruncate(fd, (off_t)bytes) != 0)) {
-        close(fd);
-        return;
-    }
-    void *table = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    close(fd);
+    void *table = allocate(fd, bytes) ? mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
     if (table != MAP_FAILED) {
         g_seen = (_Atomic unsigned long *)table;
     }
+    syscall(SYS_close, fd);
 }
 
-/* 1 when this process is the sandbox's first to write `h`, or when the
- * table cannot say. */
-static int seen_first(unsigned long h) {
+/* Whether the sandbox's table holds `h`; with `add`, holds it from here on. A crowded table answers no. */
+static int seen(unsigned long h, int add) {
     size_t slot = (size_t)(h & (SEEN_SLOTS - 1));
     for (size_t probe = 0; probe < SEEN_MAX_PROBE; probe++) {
         _Atomic unsigned long *cell = &g_seen[(slot + probe) & (SEEN_SLOTS - 1)];
         unsigned long current = atomic_load_explicit(cell, memory_order_acquire);
-        if (current == 0) {
-            unsigned long expected = 0;
-            if (atomic_compare_exchange_strong_explicit(cell, &expected, h, memory_order_acq_rel,
-                                                        memory_order_acquire)) {
-                return 1;
-            }
-            current = expected;
-        }
-        if (current == h) {
+        if (current == 0 && (!add || atomic_compare_exchange_strong_explicit(cell, &current, h, memory_order_acq_rel,
+                                                                             memory_order_acquire))) {
             return 0;
         }
+        if (current == h) {
+            return 1;
+        }
     }
-    return 1;
+    return 0;
 }
 
-/* Compacts the arena to the paths no other process of this sandbox has
- * written yet, and returns how many remain. */
-static unsigned keep_first_in_sandbox(struct window *w) {
-    if (!g_seen_tried) {
-        map_seen_table();
+static unsigned g_unplaced = 0; /* opens a fork child lost before it had a window */
+
+static void lost_without_a_call(void) {
+    struct window *w = window();
+    COUNT(*(w != NULL ? &w->dropped : &g_unplaced));
+    if (g_seen != NULL) {
+        seen(REFUSED_UNSAID, 1);
     }
-    if (g_seen == NULL) {
-        return w->unique;
-    }
-    size_t read = 0, kept_bytes = 0;
-    unsigned kept = 0;
-    while (read < w->arena_used) {
-        char *start = w->arena + read;
-        char *end = memchr(start, '\n', w->arena_used - read);
-        size_t len = end ? (size_t)(end - start) + 1 : w->arena_used - read;
-        if (end) {
-            *end = '\0';
+}
+
+/* Compacts `lines` to the paths the table does not hold and returns the bytes left; with `add`, only adds each. */
+static size_t unseen_lines(char *lines, size_t used, int add) {
+    size_t kept = 0;
+    for (size_t read = 0; read < used;) {
+        char *start = lines + read, *end = start;
+        while (end < lines + used && *end != '\n') {
+            end++;
         }
-        int first = seen_first(path_hash(start));
-        if (end) {
-            *end = '\n';
+        if (end == lines + used) {
+            break;
         }
-        if (first) {
-            memmove(w->arena + kept_bytes, start, len);
-            kept_bytes += len;
-            kept++;
+        size_t len = (size_t)(end - start) + 1;
+        *end = '\0';
+        size_t path_len;
+        int held = seen(path_hash(start, &path_len), add);
+        *end = '\n';
+        if (!add && !held) {
+            copy(lines + kept, start, len);
+            kept += len;
         }
         read += len;
     }
-    w->arena_used = kept_bytes;
     return kept;
+}
+
+/* UX-2680, UX-3001: an empty file says a block or a line of this sandbox was refused: a name takes no data block, so a
+ * full disk holds it, and it is never taken back. Only calls a window's write already makes, but at the fd limit. */
+static int refused_file(int make) {
+    if (g_refused_path[0] == '\0') {
+        return 0;
+    }
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, g_refused_path, O_RDONLY | O_CLOEXEC | (make ? O_CREAT : 0), 0600);
+    if (fd >= 0) {
+        syscall(SYS_close, fd);
+    } else if (make && (errno == EMFILE || errno == ENFILE)) {
+        syscall(SYS_mknodat, AT_FDCWD, g_refused_path, S_IFREG | 0600, 0);
+    }
+    return fd >= 0;
 }
 
 /* UX-46: one OPEN record per process, listing the unique absolute paths
@@ -1058,73 +1690,167 @@ static unsigned long my_pidns(void);
 static int pidns_of(const struct window *w);
 
 static int opens_pending(struct window *w) {
-    return w->arena_used != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
+    return __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST) != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
 }
 
-/* The owner's write (snapshot 0) marks its paths seen sandbox-wide and says its counters; any other process's
- * (snapshot 1) stores nothing, so a second write of one window under its one key folds away (max, union). */
-static void write_window(struct window *w, int snapshot) {
-    if (!g_record_opens || g_trace_log == NULL || w == NULL || !opens_pending(w)) {
-        return;
-    }
-    /* Held to the end: a signal handler's open meanwhile must not record into a window mid-write. A snapshot may
-     * run in a child sharing its creator's TLS, so it opens raw and leaves the guard alone (I4). */
-    int outer = g_in_hook;
-    if (!snapshot) {
-        g_in_hook = 1;
-    }
-    int fd = snapshot ? (int)syscall(SYS_openat, AT_FDCWD, g_trace_log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644)
-                      : open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
+enum { HEAD_PARTS = 6 };
+
+/* One block: `used` bytes of whole lines and, with `alone`, one more without its newline; 1 once it landed whole.
+ * The holder's write (snapshot 0) leaves out what its sandbox has logged and says its counters; any other process's
+ * (snapshot 1) stores nothing in the window or the table, so a second write of one window under its one key folds away
+ * (max, union). UX-2680: a path is marked seen, and a counter said, only once the block carrying it has landed whole;
+ * a refused one, anyone's, leaves the refused file, and the next to land says so. */
+static int write_lines(const struct held_signals *h, struct window *w, int snapshot, char *lines, size_t used, int alone, int leaving) {
+    int fd = open_log();
     if (fd < 0) {
-        g_in_hook = outer;
-        return;
+        refused_file(1);
+        return 0;
     }
-    /* After the open, so a failed open marks nothing seen; the header goes
-     * out even when nothing is left, carrying the process and its counts. */
-    size_t used = __atomic_load_n(&w->arena_used, __ATOMIC_ACQUIRE);
-    unsigned unique = 0;
-    if (snapshot) {
-        for (size_t at = 0; at < used; at++) {
-            unique += w->arena[at] == '\n'; /* the lines read, so the block says exactly what it carries */
-        }
-    } else {
-        unique = w->unique = keep_first_in_sandbox(w);
-        used = w->arena_used;
+    size_t left = used;
+    int copied = !snapshot && g_seen != NULL && !__atomic_exchange_n(&g_sent_taken, 1, __ATOMIC_ACQUIRE);
+    if (copied) { /* a copy: a process sharing this memory may be reading the arena */
+        copy(g_sent, lines, used);
+        lines = g_sent;
+        left = unseen_lines(lines, used, 0);
+    }
+    unsigned unique = (unsigned)alone;
+    for (size_t at = 0; at < left; at++) {
+        unique += lines[at] == '\n'; /* the lines sent, so the block says exactly what it carries */
     }
     /* One reading of the counters, said and recorded alike: another thread's open after it stays pending. */
-    unsigned dropped = w->dropped, relative = w->relative, dirfd = w->dirfd;
-    char header[280]; /* 256 before `img=` */
+    unsigned said[3] = {w->dropped, w->relative, w->dirfd};
+    /* The first header promises a path that never comes: the reader counts one block of this element cut short. */
+    int refused = (g_seen == NULL || !seen(REFUSED_SAID, 0)) && ((g_seen != NULL && seen(REFUSED_UNSAID, 0)) || refused_file(0));
+    const char *element = g_element ? g_element : "unknown", *inv = g_invocation ? g_invocation : "none";
+    char pid[40], count[24], rest[144]; /* small, for a small signal stack; the names go out from where they are */
+    int pid_len = put(pid, sizeof(pid), "OPENS pid=%d element=", (int)w->pid);
+    int count_len = put(count, sizeof(count), " unique=%u", unique);
     /* UX-57: `part` distinguishes several windows written by one process
-     * (see flush_open_window) from several processes. Appended rather
+     * (see write_out) from several processes. Appended rather
      * than inserted so a reader of older logs, where it is absent, keeps
      * working. UX-865: `relative`/`dirfd` appended the same way, for the
-     * same reason. */
-    int n = snprintf(header, sizeof(header),
-                     "OPENS pid=%d element=%s inv=%s unique=%u dropped=%u"
-                     " part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
-                     (int)w->pid, g_element ? g_element : "unknown",
-                     g_invocation ? g_invocation : "none",
-                     unique, dropped, w->part, relative, dirfd, w->img);
-    if (n > 0 && (size_t)n < sizeof(header)) {
-        if (!snapshot) {
-            w->said[0] = dropped;
-            w->said[1] = relative;
-            w->said[2] = dirfd;
+     * same reason, and `stdio=1`, from UX-3290 on: this hook records `fopen`'s files too. UX-3292: `left=` and
+     * the START's own `start=`: that process, no child of it, leaves by `_exit`, and this is the last it says. */
+    int out = leaving && g_start[0] != '\0' && w->pid == g_pid && (g_mark == NULL || g_mark[MARK_PROCESS] != 0);
+    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 " stdio=1%s%s\n",
+                       said[0], w->part, said[1], said[2], w->img, out ? " left=" : "", out ? g_start + sizeof(" start=") - 1 : "");
+    struct iovec parts[2 * HEAD_PARTS + 2];
+    size_t bytes = left + (size_t)alone;
+    int n = 0;
+    for (int real = !refused; real < 2; real++) {
+        parts[n++] = (struct iovec){pid, (size_t)pid_len};
+        parts[n++] = (struct iovec){(char *)element, length(element)};
+        parts[n++] = (struct iovec){" inv=", 5};
+        parts[n++] = (struct iovec){(char *)inv, length(inv)};
+        parts[n++] = real ? (struct iovec){count, (size_t)count_len} : (struct iovec){" unique=1", 9};
+        parts[n++] = (struct iovec){rest, (size_t)rest_len};
+        for (int i = n - HEAD_PARTS; i < n; i++) {
+            bytes += parts[i].iov_len;
         }
-        /* The arena is already newline-separated, so the paths go out
-         * as one contiguous block. Each is prefixed by nothing: the
-         * parser reads `unique` lines following the header. One writev,
-         * so another process's append cannot land between the two. */
-        struct iovec parts[2] = {{header, (size_t)n}, {w->arena, used}};
-        ssize_t written = syscall(SYS_writev, fd, parts, 2);
-        (void)written;
+    }
+    /* The arena is already newline-separated, so the paths go out
+     * as one contiguous block. Each is prefixed by nothing: the
+     * parser reads `unique` lines following the header. One writev,
+     * so another process's append cannot land between them. */
+    parts[n++] = (struct iovec){lines, left};
+    parts[n++] = (struct iovec){"\n", (size_t)alone};
+    long written = write_log(h, fd, parts, n);
+    if (written == (long)bytes) {
+        if (copied) {
+            unseen_lines(lines, left, 1);
+        }
+        if (refused && g_seen != NULL) {
+            seen(REFUSED_SAID, 1);
+        }
+        for (int i = 0; i < 3 && !snapshot; i++) {
+            w->said[i] = said[i];
+        }
+    } else if (written <= 0) { /* a short one is a cut the reader sees */
+        refused_file(1);
+    }
+    if (copied) {
+        __atomic_store_n(&g_sent_taken, 0, __ATOMIC_RELEASE);
     }
     syscall(SYS_close, fd);
-    g_in_hook = outer;
+    return written == (long)bytes;
 }
 
-static void write_open_record(struct window *w) {
-    write_window(w, 0);
+static int can_write(void) {
+    return g_record_opens && g_trace_log != NULL;
+}
+
+/* A block that stores nothing in the window: a snapshot of its arena, or its counters alone. */
+static void write_block(struct window *w, char *lines, size_t used, char *at, int leaving) {
+    struct held_signals h;
+    if (!can_write()) {
+        return;
+    }
+    if (begin_block(&h, at)) {
+        write_lines(&h, w, 1, lines, used, 0, leaving);
+        end_block(&h);
+    } else {
+        lost_without_a_call();
+    }
+}
+
+static void write_snapshot(struct window *w, int leaving) {
+    if (w != NULL && opens_pending(w)) {
+        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST), NULL, leaving);
+    }
+}
+
+/* Writes the window and empties it, every signal held till its lock is given back; 0 when another thread has it. */
+static int write_out(struct window *w, char *at, int leaving) {
+    struct held_signals h;
+    if (!can_write() || !begin_block(&h, at)) {
+        return 0;
+    }
+    int taken = take_window(w);
+    if (taken) {
+        if (opens_pending(w)) { /* a reset with nothing pending would erase what a sharer records meanwhile */
+            write_lines(&h, w, 0, w->arena, w->arena_used, 0, leaving);
+            empty_window(w);
+        }
+        __atomic_store_n(&w->busy, 0, __ATOMIC_RELEASE);
+    }
+    end_block(&h);
+    return taken;
+}
+
+/* The path is in the log: said in the window's table, near its place or not at all, and trusted there from any state. */
+static void mark_landed(struct window *w, unsigned long h) {
+    for (size_t probe = 0; probe < SEEN_MAX_PROBE; probe++) {
+        unsigned long *cell = &w->hashes[((h >> 1) + probe) & (OPEN_SLOTS - 1)];
+        unsigned long held = __atomic_load_n(cell, __ATOMIC_ACQUIRE);
+        if ((held == 0 || held == IN_ARENA(h)) &&
+            __atomic_compare_exchange_n(cell, &held, LANDED(h), 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            return;
+        }
+        if (held == LANDED(h)) {
+            return;
+        }
+    }
+}
+
+/* UX-3003: one path as a block of its own, under the window's identity: from an opener that did not get the window. */
+static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at) {
+    if (!can_write()) {
+        return;
+    }
+    int landed = g_seen != NULL && seen(h, 0);
+    struct held_signals held;
+    if (!landed && begin_block(&held, at)) {
+        landed = write_lines(&held, w, 1, (char *)path, len, 1, 0);
+        if (landed && g_seen != NULL) {
+            seen(h, 1);
+        }
+        end_block(&held);
+    } else if (!landed) {
+        lost_without_a_call();
+    }
+    if (landed) {
+        mark_landed(w, h);
+    }
 }
 
 #ifndef KCMP_VM
@@ -1144,7 +1870,7 @@ static int same_memory(pid_t a, pid_t b) {
 /* A process's state letter from /proc, 0 with none (a chroot): one read, raw. */
 static char proc_state(pid_t pid) {
     char path[48], stat[256];
-    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    put(path, sizeof(path), "/proc/%d/stat", (int)pid);
     long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         return 0;
@@ -1160,7 +1886,7 @@ static char proc_state(pid_t pid) {
  * no memory while its group still runs in it. */
 static pid_t other_thread(pid_t leader) {
     char path[48], buf[512];
-    snprintf(path, sizeof(path), "/proc/%d/task", (int)leader);
+    put(path, sizeof(path), "/proc/%d/task", (int)leader);
     long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     pid_t found = 0;
     long n;
@@ -1182,7 +1908,7 @@ static pid_t other_thread(pid_t leader) {
  * not. 0 when unread, or when this /proc is another namespace's, whose numbers name other processes (UX-2311). */
 static int memory_dropped(pid_t pid) {
     char path[48], stat[512], self[24];
-    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    put(path, sizeof(path), "/proc/%d/stat", (int)pid);
     long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         return 0;
@@ -1205,7 +1931,7 @@ static int memory_dropped(pid_t pid) {
  * past its own exit_mm reads 1 (UX-2311). */
 static int group_shares(pid_t self, pid_t leader) {
     char path[48], buf[512];
-    snprintf(path, sizeof(path), "/proc/%d/task", (int)leader);
+    put(path, sizeof(path), "/proc/%d/task", (int)leader);
     long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     int shares = 0;
     long n;
@@ -1244,7 +1970,7 @@ static int owner_gone(struct window *w) {
     if (pidns_of(w) != 1) { /* a pid read in another namespace, or one not known, proves nothing */
         return 0;
     }
-    if (kill(w->pid, 0) != 0 && errno == ESRCH) {
+    if (syscall(SYS_kill, w->pid, 0) != 0 && errno == ESRCH) {
         return 1;
     }
     char state = proc_state(w->pid);
@@ -1276,13 +2002,14 @@ static void install_window(struct window **where, struct window *expected) {
         fresh->pid = fresh_identity();
         fresh->img = fresh_img();
         fresh->pidns = my_pidns();
+        fresh->dropped = __atomic_exchange_n(&g_unplaced, 0, __ATOMIC_RELAXED);
     } else {
         __atomic_store_n(&g_settled, (pid_t)syscall(SYS_getpid), __ATOMIC_RELAXED);
     }
     if (__atomic_compare_exchange_n(where, &expected, w, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&g_window, w, __ATOMIC_RELEASE);
         if (w != copy) {
-            write_window(copy, 1);
+            write_snapshot(copy, 0);
         }
     } else if (fresh != MAP_FAILED) {
         munmap(fresh, sizeof(*fresh));
@@ -1291,20 +2018,20 @@ static void install_window(struct window **where, struct window *expected) {
 
 /* Before an open records: the page's build reads one word, and installs once per memory at a fork child's first
  * open; without the page, a process that is neither the window's owner nor known to share its memory installs. */
-static void place_window(void) {
+static void place_window(char *at) {
     if (!g_record_opens) {
         return;
     }
     int saved = errno;
     if (g_slot != NULL) {
-        if (__atomic_load_n(g_slot, __ATOMIC_ACQUIRE) == NULL) {
+        if (__atomic_load_n(g_slot, __ATOMIC_ACQUIRE) == NULL && !in_a_trap(at)) {
             install_window(g_slot, NULL);
         }
     } else {
         struct window *w = __atomic_load_n(&g_window, __ATOMIC_ACQUIRE);
         pid_t self = (pid_t)syscall(SYS_getpid);
         if (self != w->pid && self != __atomic_load_n(&g_settled, __ATOMIC_RELAXED)) {
-            if (self != g_forked && owner_memory(self, w->pid) != 1) {
+            if (in_a_trap(at) || (self != g_forked && owner_memory(self, w->pid) != 1)) {
                 __atomic_store_n(&g_settled, self, __ATOMIC_RELAXED); /* sharing, or no answer: main's fold */
             } else {
                 install_window(&g_window, w);
@@ -1322,38 +2049,47 @@ static int is_mine(int which, pid_t pid) {
 /* UX-1550: an exec or `_exit` leaves the image before any destructor: the owner writes its window and empties it
  * (a failed exec writes none twice); any other process writes it, storing nothing, unless its owner provably still
  * runs here to write it itself. */
-static void leave_window(void) {
+static void leave_window(int leaving) {
     if (!g_record_opens) { /* an inert preload asks the kernel nothing a program's seccomp filter may refuse */
         return;
     }
     int saved = errno;
+    if (window() == NULL && __atomic_load_n(&g_unplaced, __ATOMIC_RELAXED) != 0) { /* its count is all this child has */
+        place_window((char *)&saved);
+    }
     struct window *w = window();
     if (w != NULL) {
         pid_t self = (pid_t)syscall(SYS_getpid);
         int ns = self == w->pid ? pidns_of(w) : -1;
         if (ns == 1) {
-            if (opens_pending(w)) { /* a reset with nothing pending would erase what a sharer records meanwhile */
-                flush_open_window(w);
+            __atomic_fetch_add(&w->left, 1, __ATOMIC_SEQ_CST); /* before the write: who opens later writes it itself */
+            int out = !opens_pending(w);
+            if (!out) {
+                out = write_out(w, NULL, leaving);
             }
-            __atomic_store_n(&w->left, 1, __ATOMIC_RELEASE); /* a sharer still here writes what it records later */
+            if (!out) {
+                write_snapshot(w, leaving); /* another thread's, and it may die with the process before it writes */
+            }
         } else if (opens_pending(w) && (ns == 0 || ((g_slot != NULL || self == g_settled) && owner_gone(w)))) {
-            write_window(w, 1); /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
+            write_snapshot(w, 0); /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
         }
     }
     errno = saved;
 }
 
-/* A failed exec returns to the owner, still in its memory. */
+/* A failed exec returns to the owner, still in its memory; another of its threads may be leaving all the same. */
 static int exec_returned(int result) {
     struct window *w = g_record_opens ? window() : NULL;
-    if (w != NULL && (pid_t)syscall(SYS_getpid) == w->pid) {
-        __atomic_store_n(&w->left, 0, __ATOMIC_RELEASE);
+    int saved = errno;
+    if (w != NULL && (pid_t)syscall(SYS_getpid) == w->pid && pidns_of(w) == 1 && has_left(w)) {
+        __atomic_fetch_sub(&w->left, 1, __ATOMIC_SEQ_CST);
     }
+    errno = saved;
     return result;
 }
 
 static void write_opens_before_exec(void) {
-    leave_window();
+    leave_window(0);
 }
 
 static int g_end_taken = 0;
@@ -1361,20 +2097,24 @@ static int g_threaded = 0;
 static __thread int t_exiting = 0;
 
 /* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
-static void write_end(void) {
+static void write_end(int single) {
     if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
-        write_trace_line("END", monotonic_seconds(), 1);
+        g_single = single;
+        write_trace_line("END", 1);
     }
 }
 
-/* No other thread of my group lives, read from the kernel: stat's pid and num_threads; for pid 1 alone, in the
- * constructor's pid namespace (a CLONE_NEWPID child reads pid 1, a new namespace's first, in its own). */
-static int alone(void) {
-    char stat[1024];
+/* The caller is its group's only thread, so its leader: stat's pid and num_threads (a dead leader still counts). */
+static int one_thread(void) {
+    char stat[512];
     const char *threads;
     return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
-           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 &&
-           (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
+           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1;
+}
+
+/* ... and, for pid 1 alone, in the constructor's pid namespace (a CLONE_NEWPID child reads pid 1 in its own). */
+static int alone(void) {
+    return one_thread() && (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
 }
 
 typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
@@ -1403,12 +2143,12 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 void _exit(int status) {
     if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
         if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
-            write_end();
+            write_end(1);
         } else {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
     }
-    leave_window();
+    leave_window(1);
     for (;;) {
         syscall(SYS_exit_group, status);
     }
@@ -1428,6 +2168,9 @@ pid_t fork(void) {
         return -1;
     }
     pid_t child = g_real_fork();
+    if (child == 0) {
+        g_patience = 0; /* else a child born with the flag taken waits for nobody */
+    }
     if (child == 0 && g_record_opens) { /* an inert preload asks the kernel nothing */
         g_forked = (pid_t)syscall(SYS_getpid);
     }
@@ -1436,7 +2179,6 @@ pid_t fork(void) {
 
 typedef int (*daemon_fn)(int, int);
 static daemon_fn g_real_daemon = NULL;
-static void *resolve(const char *name);
 
 /* glibc's daemon leaves its parent by an internal `_exit` past the wrapper: the parent writes its window first. */
 int daemon(int nochdir, int noclose) {
@@ -1444,7 +2186,7 @@ int daemon(int nochdir, int noclose) {
         errno = ENOSYS;
         return -1;
     }
-    leave_window();
+    leave_window(1);
     int result = g_real_daemon(nochdir, noclose);
     if (result != 0) {
         exec_returned(0); /* no fork: the owner stays */
@@ -1581,7 +2323,8 @@ static int pidns_of(const struct window *w) {
     return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
-__attribute__((constructor)) static void bst_trace_start(void) {
+__attribute__((constructor)) static void bst_trace_start(int argc, char **argv, char **envp) {
+    find_loader(argc, argv, envp);
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
@@ -1589,6 +2332,12 @@ __attribute__((constructor)) static void bst_trace_start(void) {
      * how a caller turns a feature *off*, and getenv returns "" for it. */
     const char *opens = getenv("BST_TRACE_OPENS");
     g_record_opens = (opens != NULL && opens[0] != '\0');
+    name_refused_file(getenv("BST_TRACE_OPENS_REFUSED"));
+    if (g_record_opens && g_trace_log != NULL) {
+        int saved = errno;
+        map_seen_table(getenv("BST_TRACE_OPENS_SEEN"));
+        errno = saved;
+    }
     g_pid = getpid();
     g_first.pid = g_pid;
     g_first.img = fresh_img();
@@ -1610,7 +2359,7 @@ __attribute__((constructor)) static void bst_trace_start(void) {
         ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
         if (n > 0) {
             exe[n] = '\0';
-            record_open(exe);
+            record_open(exe, CALLED_AT);
         }
     }
     /* No rusage on START: a process that has just been exec'd has
@@ -1620,12 +2369,18 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     if (g_trace_log != NULL) {
         read_start();
     }
-    write_trace_line("START", monotonic_seconds(), 0);
+    write_trace_line("START", 0);
+    if (g_trace_log != NULL) {
+        int saved = errno;
+        __atomic_store_n(&g_began_ok, take_snap(&g_began, 1), __ATOMIC_RELEASE);
+        errno = saved;
+    }
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    if (is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
-        write_end();
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
+        /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
+        write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
     }
-    leave_window();
+    leave_window(1);
 }

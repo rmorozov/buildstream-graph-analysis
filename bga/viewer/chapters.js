@@ -39,8 +39,8 @@
  * belongs to rather than in a bucket at the end.
  */
 
-import { duration, el, quantity, title } from "./format.js";
-import { headRow } from "./primitives.js";
+import { el, quantity, title } from "./format.js";
+import { duration, headRow } from "./primitives.js";
 
 /**
  * `UX-347`: **the distance budget, and what a folded chapter says.**
@@ -76,22 +76,69 @@ const BAND = {
   within_observed_range: "outside the noise band, inside the baseline runs' range",
   improved: "outside the noise band: improved",
   regressed: "outside the noise band: regressed",
+  host_speed: "no change beyond host speed",
 };
 
 /** `UX-1257`: the wall delta against the run before, published fields only; the decision panel's link. */
 export function compareDelta(comparison) {
-  const share = comparison?.total_duration_delta_share;
-  const delta = comparison?.deltas?.total_duration_us;
+  const read = comparison?.reused;  // UX-3621: the totals the verdict cites
+  const share = read?.read_delta_share ?? comparison?.total_duration_delta_share;
+  const delta = read?.read_delta_us ?? comparison?.deltas?.total_duration_us;
   if (typeof share !== "number" || typeof delta !== "number" || !BAND[comparison?.verdict_kind]) return null;
   const pct = (share * 100).toFixed(1).replace(/^-(0\.0)$/, "$1");
   return `${share > 0 && pct !== "0.0" ? "+" : ""}${pct}% (${duration(Math.abs(delta))} `
     + `${delta < 0 ? "faster" : "slower"}) than the run before`;
 }
 
+/** `UX-3415`: how far the control group's own ratio is uncertain, so the lead does not read as "the change did nothing". */
+function hiddenBy({ verdict_kind: kind, shift_discount: shift }) {
+  const ends = [shift?.ratio_low, shift?.ratio_high];
+  if (shift?.rekeyed) return changedBy(shift.rekeyed);
+  if (kind !== "host_speed" || ends.some((end) => typeof end !== "number")) return "";
+  const [low, high] = ends.map((end) => Math.round((end - 1) * 100));
+  const said = (pct) => (pct ? `${Math.abs(pct)}% ${pct > 0 ? "longer" : "shorter"}` : "the same time");
+  return low === high ? "" : `: the elements that did not change ran from ${said(low)} to ${said(high)}, `
+    + "and a change smaller than that does not show";
+}
+
+/** `UX-3425`: what the elements with a new cache key did by themselves, against what the unchanged ones predict. */
+function changedBy({ n, ratio, ratio_high: high, moved }) {
+  const pct = Math.abs(Math.round((ratio - 1) * 100));
+  const noise = Math.max(1, Math.round((high - ratio) * 100));
+  return `; the ${n === 1 ? "one element" : `${n} elements`} with a new cache key ran `
+    + (moved ? `${pct}% ${moved === "slower" ? "longer" : "shorter"} than the unchanged ones predict`
+      : `within ${noise}% of what the unchanged ones predict, which is noise`);
+}
+
+/** `UX-3621`: why no direction is named where one run reused what the other built. */
+function reuseRange(comparison) {
+  const said = [["baseline", "the run before's"], ["candidate", "this run's"]].flatMap(([side, whose]) => {
+    const total = comparison[side]?.total_duration_us, saved = comparison.reused?.[`${side}_saved_us`];
+    return total && saved ? [`${whose} ${duration(total)} would be up to ${duration(total + saved)}`] : [];
+  });
+  return said.length ? `No direction is named: with the reused elements built, ${said.join(" and ")}.` : null;
+}
+
+/** `UX-3622`: the elements only one run timed, from stored output: no total has what building them takes. */
+function reusedAlone({ elements, partly } = {}) {
+  const uids = Object.keys({ ...elements, ...partly });
+  if (!uids.length) return null;
+  const more = uids.length > 3 ? ` and ${uids.length - 3} more` : "";
+  return `Not in either total: what building ${uids.slice(0, 3).join(", ")}${more} takes. Only one run timed `
+    + `${uids.length === 1 ? "it" : "them"}, from stored output.`;
+}
+
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
 export function compareLead(comparison) {
+  return [leadOf(comparison), reusedAlone(comparison?.reused_alone)].filter(Boolean).join(" ") || null;
+}
+
+function leadOf(comparison) {
+  if (comparison?.verdict_kind === "different_work") return reuseRange(comparison);
   const delta = compareDelta(comparison);
-  return delta && `${delta}, ${BAND[comparison.verdict_kind]}.`;
+  const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
+  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"}` : "";
+  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}${read}.`;
 }
 
 /** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */
@@ -161,11 +208,12 @@ export const CHAPTERS = [
     // The widest change this graph can absorb, from `elements.blast_radius`
     // - the population the chapter's own first table ranks.
     answer(payload) {
-      const worst = largest(payload?.elements?.blast_radius, "downstream_count");
+      const worst = largest(payload?.elements?.blast_radius, "rebuild_count");
       if (!worst) return null;
+      if (!worst.value) return "No element's change rebuilds another.";  // UX-3414
       const cost = worst.row?.weighted_duration_us;
       return `A change to ${worst.key} rebuilds `
-        + `${quantity(worst.value, "count")} elements`
+        + `${quantity(worst.value, "count")} other element${worst.value === 1 ? "" : "s"}`
         + (typeof cost === "number" ? ` (${duration(cost)} of work)` : "")
         + " — the widest here.";
     },
@@ -858,7 +906,10 @@ export function revealAndLand(node, behavior, at) {
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");
   if (middle?.hidden) {
-    [...(middle.parentNode?.children ?? [])].find((tr) => tr.className === "fold-row")?.querySelector?.("button")?.click?.();
+    // `UX-2924`: several stretches fold, each behind the row before it.
+    let stub = middle;
+    while (stub && stub.className !== "fold-row") stub = stub.previousElementSibling;
+    stub?.querySelector?.("button")?.click?.();
   }
   const view = node?.ownerDocument?.defaultView ?? globalThis;
   let landed = null;

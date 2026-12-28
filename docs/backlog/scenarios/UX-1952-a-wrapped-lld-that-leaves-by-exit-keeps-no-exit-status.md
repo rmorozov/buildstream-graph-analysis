@@ -1,8 +1,8 @@
 # UX-1952: a wrapped lld that leaves by _exit keeps no exit status
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-210 architect's revision of `UX-1860` after breaker pass 1, 2026-12-06 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-210 architect's revision of `UX-1860` after breaker pass 1, 2026-12-06 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3767; the guard is that row's
 
 ## Motivation
 
@@ -28,3 +28,14 @@ The spine's statuses, already exact.
 ## Acceptance Test
 
 `dtlto.trace`: the link reads `exit_status "0"`. Mutation: the attach removed (None, red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3767`](UX-3767-a-command-run-through-our-client-starts-ends-or-is-recorded-otherwise-than-without-it.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): static `bga-token run -- env LD_PRELOAD=hook ld.lld --threads=1 -shared m.o`; --threads=4 keeps the status.
+
+```text
+--threads=1: [('/usr/bin/ld.lld --threads=1 -s', None, None)]   (log holds src=reap exit=0)
+--threads=4: [('/usr/bin/ld.lld --threads=4 -s', 'reap', '0')]
+```

@@ -729,9 +729,9 @@ def blast_radius_disagrees_with_horizon(
 
     `hub` is built first and everything depends on it; `heavy` is one of
     those dependents and is a hundred times longer than the hub. So
-    `hub` has the whole graph downstream of it and `heavy` has nothing,
-    while `heavy` is the entire critical path and `hub` is a rounding
-    error on it.
+    `hub` rebuilds the whole graph and `heavy` rebuilds only the short
+    `tail` behind it, while `heavy` is nearly the whole critical path
+    and `hub` is a rounding error on it.
 
     `elements.top_blast_radius` therefore ranks `hub` first and
     `optimization_horizon` ranks `heavy` first, on one honest capture.
@@ -741,18 +741,20 @@ def blast_radius_disagrees_with_horizon(
 
     What carries the inversion is the duration contrast, not the fan:
     found by mutation, `leaves=0` still inverts, while swapping
-    `hub_us` and `heavy_us` does not. The leaves stay because they give
-    the blast ranking more than two entries to be in order, which the
-    ordered-by-its-own-key clause reads.
+    `hub_us` and `heavy_us` does not. `tail` is what puts `heavy` in the
+    blast ranking at all: one that rebuilds nothing is not ranked (`UX-3414`).
     """
     hub, heavy = "hub.bst", "heavy.bst"
     leaf_uids = [f"leaf{i}.bst" for i in range(leaves)]
-    elements = [_element(hub)] + [_element(uid, requested_target=True) for uid in [heavy] + leaf_uids]
-    dependencies = [_dependency(hub, uid) for uid in [heavy] + leaf_uids]
+    tail, tail_us = "tail.bst", 1_000_000
+    elements = [_element(hub), _element(heavy)]
+    elements += [_element(uid, requested_target=True) for uid in leaf_uids + [tail]]
+    dependencies = [_dependency(hub, uid) for uid in [heavy] + leaf_uids] + [_dependency(heavy, tail)]
     spans = [_span(hub, 0, hub_us)]
     spans += [_span(heavy, hub_us, heavy_us)]
     spans += [_span(uid, hub_us, leaf_us) for uid in leaf_uids]
-    return _build(elements, dependencies, spans, wall_end_us=hub_us + heavy_us, max_jobs=8)
+    spans += [_span(tail, hub_us + heavy_us, tail_us)]
+    return _build(elements, dependencies, spans, wall_end_us=hub_us + heavy_us + tail_us, max_jobs=8)
 
 
 def build_analyzer(tmp_path: Path, topology: Topology, name: str = "run", **kwargs) -> BuildEfficiencyAnalyzer:

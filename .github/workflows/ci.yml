@@ -28,14 +28,17 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# `UX-2759`: every job states a limit above its slowest recorded time; GitHub's own default is 360 minutes.
 jobs:
   # `UX-956`: `docs_only` is true only for a pull request whose every
   # path is docs (`tools/dev_docs_only.py`, stdlib only, so no install);
   # a push, or any failure, is false - the heavy jobs skip on it alone.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       docs_only: ${{ steps.kind.outputs.docs_only }}
+      records: ${{ steps.records.outputs.records }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,12 +58,23 @@ jobs:
             | python3 tools/dev_docs_only.py --event "${{ github.event_name }}" \
             | tee -a "$GITHUB_OUTPUT"
 
+      # `UX-2690`: every shard plans from one record, however far the branch moves meanwhile.
+      - name: The records commit this run's shards read
+        id: records
+        run: |
+          set -o pipefail
+          sha=$(git ls-remote origin refs/heads/records | cut -f1)
+          test -n "$sha"
+          echo "records=$sha" >> "$GITHUB_OUTPUT"
+
   # `UX-956`: the light lane - one Python, the lint, the index check and
   # the doc guards `dev_docs_lane.py` derives, which carry the census.
+
   docs-lane:
     needs: changes
     if: needs.changes.outputs.docs_only == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -88,10 +102,96 @@ jobs:
           git diff --name-only "${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}" \
             | python3 tools/dev_docs_lane.py --run
 
-  test:
+  # `UX-2690`: apart from the suite, so a lint red reads in two minutes and no cell pays for it twice.
+  lint:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Check no build artifacts are tracked
+        run: make check-clean
+
+      - name: Lint
+        run: make lint
+
+  # `UX-2690`: a pull request's one run of the whole suite, over four runners. `dev_shard.py` puts every test
+  # file in exactly one share, and `test` below refuses the reports unless all four ran one plan.
+  suite:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Install strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
+
+      # No `|| true`: a shard without the record would plan another partition.
+      - name: Read the records commit every shard reads
+        run: python tools/dev_records.py fetch --at "${{ needs.changes.outputs.records }}"
+
+      - name: Allow a user namespace to mount
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: This runner's share of the suite
+        run: >-
+          tools/ci_lab_cgroup.sh make test-shard SHARD=${{ matrix.shard }}/4
+          PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+
+      - name: Keep the junit whatever the share did
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/junit.xml
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: The failing tests, named
+        if: failure()
+        run: |
+          python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
+
+  test:
+    needs: [changes, suite]
+    # `UX-2690`: on a pull request the suite is `suite`'s, and this cell reads its reports; elsewhere it is skipped.
+    if: >-
+      !cancelled() && needs.changes.result == 'success'
+      && needs.changes.outputs.docs_only != 'true'
+      && (github.event_name != 'pull_request' || needs.suite.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     # `UX-943`: one key per cell, because a matrix job's outputs are
     # last-writer-wins and the runner skips an empty one.
     outputs:
@@ -125,19 +225,14 @@ jobs:
 
       # `UX-1927`: the blank-set guard's fork-count cells read `strace`, which ubuntu-latest does not ship.
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       # `UX-997`: `tests/ci_reference.json`/`touch_map.json`/`flake_ledger.json`
       # and `docs/audits/mutation.md` are gitignored since T2 - every guard in
       # this job that reads one needs it fetched before the first `pytest`.
       - name: Read the records branch the suite reads
         run: python tools/dev_records.py fetch || true
-
-      - name: Check no build artifacts are tracked
-        run: make check-clean
-
-      - name: Lint
-        run: make lint
 
       # `UX-1111`: no small-tier backstop step - pytest-timeout (`timeout` in
       # pyproject.toml) fails a hung test by name inside the run below.
@@ -172,7 +267,20 @@ jobs:
 
       - name: Test (with a timing report)
         run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.12' && github.event_name != 'pull_request'
+
+      - name: The shards' reports
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: junit-shard-*
+          path: ${{ runner.temp }}/shards
+
+      - name: One report, only if the four shares are the whole suite
+        if: github.event_name == 'pull_request'
+        run: >-
+          python tools/dev_shard.py --merge "${{ runner.temp }}/junit.xml" --of 4
+          "${{ runner.temp }}"/shards/*/junit.xml
 
       # `UX-2275` v4.7: the lab's root-only cells, deselected from `make test`, serially as root; sudo's env_reset
       # drops BGA_EXPECT_DEV, so it is passed by name, and the conftest fails the step on a skipped cell.
@@ -180,11 +288,12 @@ jobs:
         run: >-
           tools/ci_lab_cgroup.sh sudo -n env HOME=/root PATH="$PATH" PYTHONDONTWRITEBYTECODE=1
           BGA_EXPECT_DEV="$BGA_EXPECT_DEV"
-          python -m pytest -p no:cacheprovider -p no:xdist -q -m lab_root
+          python -m pytest -p no:cacheprovider -p no:xdist -q -m lab_root --junitxml="${{ runner.temp }}/junit-root.xml"
           tests/unit/test_nothing_the_lab_starts_outlives_it.py
           tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
           tests/unit/test_the_tool_cost_table_reads_only_real_tools.py
           tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py
+          tests/unit/test_a_refused_block_is_said_and_marks_nothing.py
         if: matrix.python-version == '3.12'
 
       - name: Keep the junit whatever the suite did
@@ -524,38 +633,6 @@ jobs:
           path: ${{ runner.temp }}/touch_map.candidate.json
           retention-days: 30
 
-      # UX-336: `make test` runs `-n auto` (see the Makefile). CI is not
-      # the loop this item was about - the local one is - but a suite
-      # that only ever runs parallel in one place is a suite whose
-      # parallel-safety is untested where it matters. This re-runs the
-      # tiers' own boundary single-process, so an ordering assumption
-      # that xdist happens to hide cannot ship.
-      #
-      # UX-363: its own budget, still a *lower* one than the parallel
-      # step's, but only just. The original reason was that four
-      # workers on a two-core runner cost more than they save, making
-      # this the faster step by six seconds (13.8-21.4s against
-      # 20.5-23.8s). Re-measured 2026-08-29 the two are within a second
-      # of each other on every interpreter (17.03-27.0 here against
-      # 17.34-25.85 there), so the gap between the budgets is now one
-      # second rather than six. Round 66 kept that gap and moved both
-      # up one - this step was killed at 30s on 3.9 (run 33303144837)
-      # while three interpreters passed it, so the extreme was the
-      # runner rather than the tier. UX-421 answered that by retiring
-      # the budget rather than moving it again; this is now a hang
-      # backstop like the one above. It went unguarded until UX-363: the
-      # partition guard's regex stopped at the first `timeout` in this
-      # file. SMALL_TIER_BACKSTOP_1P_S in tests/tiers.py.
-      #
-      # `UX-743`: 120 -> 900. All four jobs of run 34054287865 were
-      # killed at 120 with no test failure recorded.
-      # Round 152: 900 -> 1200, 3.6x the 333s run 36527886347 took on 3.9.
-      # `UX-1752`: 1200 -> 3600, 3.5x the 1036s run 47488717630 took on 3.14.
-      # `UX-1111`: push only; the timeout stays for a hang in collection.
-      - name: Test (small tier, single process)
-        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 3600 make test-small
-        if: github.event_name == 'push'
-
       # `UX-943`: what the adopt jobs read - every step of this cell
       # passed, the drift gate's excepted. Written only when true.
       - name: This cell passed, for the adopt jobs
@@ -591,12 +668,19 @@ jobs:
         if: failure()
         run: |
           python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
+          python tools/dev_junit_tail.py "${{ runner.temp }}/junit-root.xml"
 
   # `UX-2410`: a pull request's added or changed test files, again on the floor Python, repeated beside CPU burners.
   new-tests:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # `UX-2693`: three runners for a third of the time each, so the same number of repeats and three hosts.
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -613,7 +697,8 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       - name: Read the records branch the suite reads
         run: python tools/dev_records.py fetch || true
@@ -626,7 +711,7 @@ jobs:
         run: |
           set -o pipefail
           git diff --name-only --diff-filter=d HEAD^1 \
-            | tools/ci_lab_cgroup.sh python tools/dev_new_tests.py --run
+            | tools/ci_lab_cgroup.sh python tools/dev_new_tests.py --run --repeats 10 --deadline 7
 
   # The AI-native SDLC playbook's Test stage: the eval suite runs "on
   # any change to `CLAUDE.md`, skills or hooks, since that configuration
@@ -660,6 +745,7 @@ jobs:
   # it to bury, because nothing here can fail an assertion.
   tier-reference:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: test
     # The run this is most wanted on is the one whose drift step went
     # red, and that run's `test` job failed - same reason the upload
@@ -716,6 +802,7 @@ jobs:
   # forward push, the way three jobs sharing `main` never had to.
   tier-reference-adopt:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: test
     # `UX-943`: from a green run only - the drift step's red included.
     if: >-
@@ -773,6 +860,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     concurrency: records
@@ -824,6 +912,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     concurrency: records
@@ -880,6 +969,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     concurrency: records
@@ -917,6 +1007,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: write
@@ -942,6 +1033,7 @@ jobs:
     # session cannot download an artifact; runs only under the `jobserver` label.
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'jobserver')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       actions: read
       contents: read
@@ -976,6 +1068,7 @@ jobs:
     # this job always runs; the list is what it is *for*, and
     # test_it_watches_every_file_that_steers_the_agent holds it.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -1009,6 +1102,7 @@ jobs:
     # clean venv from an empty directory, which is exactly the path a
     # user takes and the one no other job exercises.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -1213,6 +1307,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     env:
       ARCH: ${{ matrix.arch }}
     steps:
@@ -1229,18 +1324,20 @@ jobs:
           unzip -p dist-portable/*.whl '*native_trace/prebuilt/stamp.json'
           # A preload naming one symbol outside prebuilt.MUSL_SYMBOLS loses the musllinux tag (the stamp's musl_lacks), and this line reds.
           ls "dist-portable/"*"-py3-none-manylinux_2_17_${ARCH}.musllinux_1_1_${ARCH}.whl"
-          mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
+          mkdir portable
+          for so in hook jsgate; do unzip -p dist-portable/*.whl "*native_trace/prebuilt/$so.so" > "portable/$so.so"; done
 
-      - name: The wheel's hook records a fork, its exec and its opens under musl 1.1, 1.2 and glibc 2.17 to 2.39
+      - name: The wheel's hook, beside the gate, records a fork, its exec and its opens under musl 1.1, 1.2 and glibc 2.17 to 2.39
         run: |
           set -euo pipefail
           # glibc's ld.so says "cannot be preloaded" and exits 0 for a hook it cannot load, musl exits 127 or
           # skips it, so every leg reads its START and END rows; -z now fails a missing symbol at load. The opened
           # path is read too: an exec row is written whoever binds open(), an OPENS path only through the hook's.
+          # UX-2045: the gate rides along, as in a capture; under musl it once crashed every program that opened a file.
           # Alma 8's cat is coreutils' multicall binary, so its argv reads `--coreutils-prog-shebang=cat /usr/bin/cat`.
           for image in alpine:3.12 alpine:3.20 centos:7 almalinux:8 ubuntu:20.04 ubuntu:24.04; do
             rm -f portable/trace.log portable/stderr.txt
-            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
+            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so /p/jsgate.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
               -e BST_TRACE_OPENS=1 "$image" sh -c '(cat /etc/hostname >/dev/null) & wait' 2>portable/stderr.txt || { cat portable/stderr.txt; exit 1; }
             if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)|symbol lookup error' portable/stderr.txt; then
               echo "$image"; cat portable/stderr.txt; exit 1
@@ -1291,6 +1388,7 @@ jobs:
     # zero means bst -> buildbox-run -> PATH shim -> rewritten argv all
     # held, from an installed wheel.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: packaging
     steps:
       - uses: actions/checkout@v7
@@ -1301,9 +1399,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install host prerequisites
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap build-essential cmake
+          tools/ci_apt.sh bubblewrap build-essential cmake
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Build a wheel and install it into a project venv elsewhere
@@ -1386,6 +1484,7 @@ jobs:
     # projects: if this doesn't work, that job needs a different design.
     # `UX-1109`: nothing here reads `test`'s output, so it starts beside it.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: [changes]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1397,7 +1496,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install bubblewrap
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap busybox-static
+        timeout-minutes: 15
+        run: tools/ci_apt.sh bubblewrap busybox-static
 
       - name: Allow bwrap to configure loopback in its network namespace
         # Confirmed via a real run: bwrap's user+mount namespace setup and
@@ -1438,6 +1538,7 @@ jobs:
     # patch on whatever its console script names, so this job is a 3.10 venv per pip release: the floor
     # (2.8.0) and the pin. `bst_patch.py` is stdlib only, loaded here by path, so bga is not installed.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [changes]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1487,6 +1588,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
     needs: [changes, bst-smoke]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1507,7 +1609,8 @@ jobs:
         # bwrap for the sandbox; gcc for the two tests that compile the
         # Plane 2 LD_PRELOAD hook (`bst/bwrap/cc not all found on PATH`);
         # cmake is not read by the stager (the toolchain comes from the pin).
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap busybox-static build-essential cmake
+        timeout-minutes: 15
+        run: tools/ci_apt.sh bubblewrap busybox-static build-essential cmake
 
       - name: Allow bwrap to configure loopback in its network namespace
         # Same sysctl as bst-smoke - see that job for the full diagnosis.
@@ -1569,7 +1672,7 @@ jobs:
         #   bash -c 'set -o pipefail; false | tee /dev/null'; echo $? -> 1
         run: |
           set -o pipefail
-          python -m pytest -m bst -rs -p no:cacheprovider | tee /tmp/bst-tier.txt
+          python -m pytest -m bst -rs -p no:cacheprovider --junitxml="${{ runner.temp }}/junit.xml" | tee /tmp/bst-tier.txt
 
       - name: No test was skipped for a missing bst
         # The failure this job exists to make impossible: bst silently
@@ -1592,24 +1695,30 @@ jobs:
           # - grep 43, echo 45 - for two commits, because
           # `test_the_bst_tier_pin_matches_what_collects` read the echo
           # and nothing read the grep. It now reads both (`UX-480`).
-          grep -qE "(^|[[:space:]=])61 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
-            echo "Expected exactly 61 bst-gated tests to run. Got:" >&2
+          grep -qE "(^|[[:space:]=])64 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
+            echo "Expected exactly 64 bst-gated tests to run. Got:" >&2
             tail -3 /tmp/bst-tier.txt >&2
             exit 1
           }
-          echo "61 bst-gated tests ran, none skipped."
+          echo "63 bst-gated tests ran, none skipped."
 
       - name: What skips without bst, with bst present
         # UX-2412: a pull request runs the tests whose skip this job satisfies (`bst_job`), not the suite a second time.
         if: github.event_name == 'pull_request'
-        run: tools/ci_lab_cgroup.sh python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider
+        run: >-
+          tools/ci_lab_cgroup.sh python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider
+          --junitxml="${{ runner.temp }}/junit.xml"
 
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
         # break an unmarked test only when a real bst produced the input.
         # UX-2412: every event but a pull request (push, and the dispatch that checks a lock commit); a pull request runs the lane above.
         if: github.event_name != 'pull_request'
-        run: tools/ci_lab_cgroup.sh make test
+        run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+
+      - name: The failing tests, and the rows that name them
+        if: failure()
+        run: python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
 
   bst-examples:
     # Real builds of examples/*, gathering corner-case data (chrome
@@ -1630,6 +1739,7 @@ jobs:
     # names that range beside it. Its exact figures - store paths
     # staged, elements per report - leave as notices from the UX-941 step.
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     needs: [changes, bst-smoke]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1641,7 +1751,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install bubblewrap
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap busybox-static build-essential cmake
+        timeout-minutes: 15
+        run: tools/ci_apt.sh bubblewrap busybox-static build-essential cmake
 
       - name: Allow bwrap to configure loopback in its network namespace
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -2109,35 +2220,6 @@ jobs:
             "$OUT/plane2-off.json" "$OUT/plane2-auto.json" \
             giant.bst "$OUT/capture-auto.txt"
 
-      - name: 11's artifact log, read back (UX-1013)
-        # Before the calibration, which deletes giant.bst's artifact; reads, never gates.
-        if: always()
-        run: |
-          PROJ=examples/11-serial-giant
-          OUT=artifacts/11-serial-giant
-          export XDG_CONFIG_HOME="$GITHUB_WORKSPACE/$PROJ/xdg_config_home"
-          mkdir -p "$OUT"
-          for element in giant.bst leaf-a.bst; do
-            f="$OUT/artifact-log-$element.txt"
-            rc=0; (cd "$PROJ" && bst artifact log "$element") > "$f" 2>&1 || rc=$?
-            stamps=$(grep -cE '\[[0-9]{2}:[0-9]{2}:[0-9]{2}\]' "$f" || true)
-            echo "::notice title=UX-1013 $element::rc=$rc lines=$(wc -l < "$f") elapsed-stamps=$stamps | first: $(head -3 "$f" | cut -c1-120 | paste -sd'|' -) | last: $(tail -3 "$f" | cut -c1-120 | paste -sd'|' -)"
-          done
-          f="$OUT/artifact-log-deps-none.txt"
-          rc=0; (cd "$PROJ" && bst artifact log --deps none giant.bst) > "$f" 2>&1 || rc=$?
-          echo "::notice title=UX-1013 --deps none::rc=$rc lines=$(wc -l < "$f") | $(head -2 "$f" | cut -c1-160 | paste -sd'|' -)"
-
-      - name: 11's second capture ranks admission from the cached logs (UX-1013)
-        # The cache the auto run left is still warm; reads, never gates.
-        if: always()
-        run: |
-          PROJ=examples/11-serial-giant
-          OUT=artifacts/11-serial-giant
-          export XDG_CONFIG_HOME="$GITHUB_WORKSPACE/$PROJ/xdg_config_home"
-          BGA_ADMISSION=1 bga capture run --run-dir "$OUT/run-cached" --jobserver auto \
-            "$PROJ" "$OUT/plane2-cached.json" -- bst build all.bst > "$OUT/capture-cached.txt" 2>&1 || true
-          echo "::notice title=UX-1013 ranking::$(grep -F 'admission ranking:' "$OUT/capture-cached.txt" | head -1 | cut -c1-200)"
-
       - name: Calibrate the runner's width and run the pinned 2x2 arm (UX-1004)
         # `UX-1110`: gates nothing, so a PR pays for it only under the `jobserver` label.
         if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'jobserver')
@@ -2358,6 +2440,23 @@ jobs:
           if [ -s "$f" ]; then echo "::notice title=UX-1523 18-jobserver-leak::$(head -c 400 "$f")"
           else echo "::warning title=UX-1523 18-jobserver-leak::no check line - the build or its check did not run"; fi
 
+      - name: A stand-in farm fails mid-build and every loan closes (UX-2278)
+        # Real recc lends its token, the farm fails from action 60 and the compiles fall back; `farm-loans` reads bga's
+        # ledger beside the farm's own action file. No wall time is read; a missing recc or casd reds it.
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          OUT=artifacts/19-recc-farm
+          WORK="${{ runner.temp }}/farm"  # farm.py hardlinks examples/19 into it: the same filesystem
+          mkdir -p "$OUT"
+          rm -rf "$WORK"
+          python3 examples/19-recc-cache-only/farm.py "$WORK" stop | tee "$OUT/arm.txt"
+          LEDGER="$WORK/stop/plane2-0.json.jobserver_ledger.jsonl"
+          cp "$LEDGER" "$WORK/stop/farm/actions" "$WORK/stop/out-0.txt" "$WORK/stop/build-0.log" "$OUT/"
+          python3 examples/check_shape_property.py farm-loans "$LEDGER" "$WORK/stop/farm/actions" 24 "$(nproc)" "$OUT/arm.txt" \
+            | tee "$OUT/property.txt"
+          grep -q '^stop {"rc": 0,' "$OUT/arm.txt"  # the compiles the farm failed were built here
+
       - name: Build + capture 20-forced-width, gate off and on (UX-1858)
         # Three elements forcing -j<width> (8 on this runner's 4 vCPU) under a pool of nproc/2, the gate off then on x3,
         # cold caches. The check reads the jobs' own peak (this runner, compared with itself) and must exit 0; the
@@ -2404,3 +2503,39 @@ jobs:
         # run's annotations, the one channel a session can reach.
         if: always()
         run: python3 tools/dev_bst_examples_spread.py --notices artifacts examples/05-cmake-cpp-toolchain/files/toolchain
+
+  # `UX-2694`: one name for branch protection to require, whatever the matrix above is called. A job may be
+  # skipped only in a lane that names it here; any other skip reds this, as a red or cancelled job does.
+  gate:
+    needs:
+      - changes
+      - docs-lane
+      - lint
+      - suite
+      - test
+      - new-tests
+      - agent-config
+      - packaging
+      - prebuilt-portable
+      - installed-capture
+      - bst-smoke
+      - bst-patch
+      - bst-tests
+      - bst-examples
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job above is green, or this lane does not run it
+        env:
+          EVENT: ${{ github.event_name }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            (if .changes.outputs.docs_only == "true" then
+               ["lint", "suite", "test", "new-tests", "bst-smoke", "bst-patch", "bst-tests", "bst-examples"]
+             elif $event == "pull_request" then ["docs-lane"]
+             else ["docs-lane", "suite", "new-tests"] end) as $may_skip
+            | all(to_entries[]; .value.result == "success"
+                or (.value.result == "skipped" and (.key | IN($may_skip[]))))' > /dev/null

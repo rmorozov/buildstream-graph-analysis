@@ -1,8 +1,8 @@
 # UX-1941: `UX-1662` is closed in no round document, and round 207's history row says the priced ledger starts at round 209 where the rule and its guard say 208
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 48, 2026-12-07 | **Serves:** a reader of the round history looking for where a row closed, or from which round a ledger row is priced | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 48, 2026-12-07 | **Serves:** a reader of the round history looking for where a row closed, or from which round a ledger row is priced | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; same gap as `UX-1902` and `UX-1756`: no guard reads a round's `closed` line against the rows whose Outcome names the round
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -41,3 +41,14 @@ names twelve, the history row two).
 ## Acceptance Test
 
 `grep -l "UX-1662" docs/audits/round-*.md` names a file, and `grep -rn "from round 20[0-9] every" docs/audits/directions-history.md docs/contributing/rules.md .claude/agents/closer.md` names one number.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): the row's two greps.
+
+```text
+grep -l UX-1662 docs/audits/round-*.md directions-history.md README.md -> empty
+directions-history.md:401 'from round 208', :403 'from round 209'; rules.md:27 and closer.md:25 'from round 208'; FIRST = 208
+```

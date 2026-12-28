@@ -1,7 +1,7 @@
 """UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
-never left open. A walk of the real `run_traced_build`, one fault per case, 23 distinct: EMFILE at the
+never left open. A walk of the real `run_traced_build`, one fault per case, 20 distinct: EMFILE at the
 k-th proxy, a worker's step held past its join, ENOSPC on each status dump, the FIFO unlink raising, an
-interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
+interrupt in the build, UX-3779: the k-th pool thread refused, one in a report step after `copy_out`, one from `PoolController.start` inside
 `Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's); UX-1526: one from
 each worker's stop, one in a shutdown step before its stop, and an interrupted build whose unlink
 raises; UX-1526 review: an interrupt at the k-th close of `PoolShutdown.close`, raised before or after
@@ -21,21 +21,21 @@ import pytest
 
 from tests import jobserver_harness
 from tools import bst_native_build_tracer as tracer
+from tools import capture_owner
 from tools.jobserver import _io, broker, controller
-from tools.jobserver import admission as admission_mod
 from tools.jobserver import shutdown as shutdown_mod
 
 ELEMENTS = {"leaf-a.bst": "cmake", "giant.bst": "cmake"}
-PROXIES = 2 * len(ELEMENTS)  # a build proxy and an admission proxy each
-STATUS = ("jobserver_status_path", "broker_status_path", "admission_status_path")
+PROXIES = len(ELEMENTS)
+STATUS = ("jobserver_status_path", "broker_status_path")
 HELD = {
     "controller": (controller.PoolController, "tick"),
     "broker": (broker.Broker, "poll"),
-    "admission": (admission_mod.AdmissionBroker, "tick"),
 }
-STEPS = {"admission": admission_mod.AdmissionBroker, "pool": controller.PoolController, "broker": broker.Broker}
+STEPS = {"pool": controller.PoolController, "broker": broker.Broker}
 FAULTS = {
     "emfile": range(1, PROXIES + 1),
+    "refused_thread": (1, 2),
     "held": sorted(HELD),
     "enospc": STATUS,
     "unlink": [None],
@@ -45,12 +45,13 @@ FAULTS = {
     "stop_interrupt": sorted(STEPS),
     "begin_interrupt": [None],
     "interrupt_unlink": [None],
-    "close_interrupt": [("before", 1), ("before", 3), ("after", 2), ("after", 4)],
+    "close_interrupt": [("before", 1), ("before", 3), ("after", 2), ("after", 3)],
 }
+REFUSED = ("emfile", "refused_thread")
 INTERRUPTED = ("report_interrupt", "start_interrupt", "stop_interrupt", "begin_interrupt", "close_interrupt")
 
 
-CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 19, each once
+CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # each once
 
 
 def fault(seed: int) -> tuple:
@@ -91,9 +92,9 @@ def _fifo_fds() -> set:
 class Books:
     """Every pool FIFO fd's open and close, the pool threads, and each close a pool thread could still race."""
 
-    def __init__(self, monkeypatch, root: str, emfile_at=None):
+    def __init__(self, monkeypatch, root: str, emfile_at=None, refuse_at=None):
         self.open, self.closed, self.opens, self.problems, self.by_worker = {}, {}, 0, [], 0
-        self.threads, self.exited, self.started, self.stops = [], set(), set(), {}
+        self.threads, self.exited, self.started, self.stops, self.asked = [], set(), set(), {}, 0
         real_open, real_close, real_start, real_exits = os.open, os.close, threading.Thread.start, _io._thread_exits
         proxies = [0]
 
@@ -122,6 +123,9 @@ class Books:
         def start(thread):
             worker = getattr(getattr(thread, "_target", None), "__self__", None)
             if isinstance(worker, tuple(c for c, _ in HELD.values())):
+                self.asked += 1
+                if self.asked == refuse_at:
+                    raise RuntimeError("can't start new thread")  # what pids.max and RLIMIT_NPROC raise
                 self.threads.append(thread)
                 self.started.add(worker)
             return real_start(thread)
@@ -147,13 +151,13 @@ class Books:
 
 
 def _capture(tmp_path, monkeypatch, popen, **kwargs):
-    monkeypatch.setenv("BGA_ADMISSION", "1")
     for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
-    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
     monkeypatch.setattr(tracer.subprocess, "Popen", popen)
     (tmp_path / "proj").mkdir(exist_ok=True)
+    (tmp_path / "plan.json").write_text("{}", encoding="utf-8")
+    kwargs["plan_path"] = str(tmp_path / "plan.json")  # a plan starts the Broker
     deps = dict.fromkeys(ELEMENTS, [])
     trace = str(tmp_path / "trace.log")
     project = str(tmp_path / "proj")
@@ -167,8 +171,9 @@ class _Build:
         self.entered, self.raises, self.ran = entered, raises, False
 
     def __call__(self, cmd, cwd=None, env=None, **_kw):
-        self.ran = True
+        self.ran, self.env = True, env
         if self.raises is not None:
+            capture_owner.current().began = True  # its wait is what raises
             raise self.raises
         if self.entered is not None:
             assert self.entered.wait(5), "the held worker never reached its step"
@@ -199,7 +204,12 @@ def _interrupt_close(monkeypatch, when: str, k: int) -> None:
 def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(tmp_path, monkeypatch, seed):
     kind, arg = fault(seed)
     before = _fifo_fds()
-    books = Books(monkeypatch, str(tmp_path), emfile_at=arg if kind == "emfile" else None)
+    books = Books(
+        monkeypatch,
+        str(tmp_path),
+        emfile_at=arg if kind == "emfile" else None,
+        refuse_at=arg if kind == "refused_thread" else None,
+    )
     entered, release = threading.Event(), threading.Event()
     build, kwargs, expected = _Build(), {}, None
     if kind == "held":
@@ -218,8 +228,8 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
     elif kind == "enospc":
         kwargs, expected = {arg: str(tmp_path / arg)}, errno.ENOSPC
         refuse_a_dump(monkeypatch, kwargs[arg])
-    elif kind == "emfile":
-        expected = errno.EMFILE
+    elif kind in REFUSED:  # UX-3779: the pool goes, the build does not
+        kwargs["pool_refused"] = []
     elif kind == "stop_interrupt":
         cls, told = STEPS[arg], []
         real_stop = cls.stop
@@ -288,9 +298,12 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         release.set()
         for thread in books.threads:
             thread.join(5)
-    assert books.opens >= 1 and build.ran is (kind not in ("emfile", "start_interrupt")), (kind, arg, books.opens)
+    assert books.opens >= 1 and build.ran is (kind != "start_interrupt"), (kind, arg, books.opens)
     assert books.problems == [], (kind, arg)
+    assert len(kwargs.get("pool_refused", [])) == (kind in REFUSED), (kind, arg)
     assert not [thread for thread in books.threads if thread.is_alive()], (kind, arg)
+    if kind in REFUSED:
+        assert not (tmp_path / "jobserver").exists() and "BST_TRACE_JOBSERVER" not in build.env, build.env
     assert all(books.stops.get(worker) == 1 for worker in books.started), (kind, arg, books.stops)
     assert set(books.stops.values()) <= {1}, f"a worker told to stop twice ({kind}, {arg})"
     if kind != "stop_interrupt":  # an interrupted worker may still be exiting when `close` runs
@@ -315,7 +328,7 @@ def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path
     monkeypatch.setattr(shutdown_mod.PoolShutdown, "_step", step)
     ledger = tmp_path / "ledger.jsonl"
     assert _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger)) == 0
-    assert steps == ["admission", "pool", "broker"], "each step once, in PoolShutdown's one order"
+    assert steps == ["pool", "broker"], "each step once, in PoolShutdown's one order"
     finals = [
         row["source"]
         for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))

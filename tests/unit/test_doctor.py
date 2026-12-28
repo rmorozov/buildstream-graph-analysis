@@ -354,7 +354,7 @@ class TestTheLoadProbeUsesTheProjectsOwnElements:
 
         root = tmp_path / "p" / "elements"
         (root / "components" / "deep").mkdir(parents=True)
-        (tmp_path / "p" / "project.conf").write_text("name: p\n")
+        (tmp_path / "p" / "project.conf").write_text("name: p\nelement-path: elements\n")
         for relative in ("z.bst", "components/b.bst", "components/deep/c.bst"):
             (root / relative).write_text("kind: manual\n")
 
@@ -380,7 +380,7 @@ class TestTheLoadProbeUsesTheProjectsOwnElements:
 
         (tmp_path / "project.conf").write_text("name: p\n")
 
-        assert element_path(str(tmp_path)) == "elements"
+        assert element_path(str(tmp_path)) == "."
 
     def test_a_project_with_no_elements_warns_rather_than_failing(self, tmp_path):
         """ "Nothing to probe" is not "does not load" - the second sends a

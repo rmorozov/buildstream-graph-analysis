@@ -26,11 +26,12 @@ import json
 import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from bga import schemas
-from bga.compare import compare_runs
+from bga.compare import compare_runs, different_work_line, verdict_provenance
 from bga.report.text import ELEMENT_DELTAS_SHOWN, format_compare_text
 
 node = shutil.which("node")
@@ -106,11 +107,64 @@ def three_regressions(tmp_path):
     return compare_runs(baseline, candidate)
 
 
+@pytest.fixture
+def cached_and_removed(tmp_path):
+    """UX-3777: `cached.bst` is in both graphs and one run built it; `gone.bst` is in that run's graph alone."""
+    names = ["kept.bst", "cached.bst", "gone.bst"]
+    spans = [_span(uid, at * 1_000_000, 1_000_000) for at, uid in enumerate(names)]
+    return _run(tmp_path / "cold", names, spans, []), _run(tmp_path / "warm", names[:2], spans[:1], [])
+
+
 def _row(comparison, uid):
     for row in comparison.element_deltas["rows"]:
         if row["element_uid"] == uid:
             return row
     raise AssertionError(f"{uid} is not in element_deltas")
+
+
+class TestAnElementFromTheCacheDidNotLeave:
+    """UX-3777."""
+
+    @pytest.mark.parametrize(
+        ("order", "cached", "gone", "said"),
+        [
+            (1, "not_built_in_candidate", "disappeared", "not built in the candidate"),
+            (-1, "not_built_in_baseline", "appeared", "not built in the baseline"),
+        ],
+    )
+    def test_one_of_each_is_read_as_one_of_each(self, cached_and_removed, order, cached, gone, said):
+        comparison = compare_runs(*cached_and_removed[::order])
+        assert _row(comparison, "cached.bst")["presence"] == cached
+        assert _row(comparison, "gone.bst")["presence"] == gone
+        counts = comparison.element_deltas["counts"]
+        assert (counts[cached], counts[gone]) == (1, 1)
+        text = format_compare_text(comparison)
+        assert f"  1 {gone}, 1 {said} (per-element" in text
+        assert f"  cached.bst: {said} (1.00s, no delta to compare)" in text
+        assert f"  gone.bst: {gone} (1.00s, no delta to compare)" in text
+
+    @pytest.mark.parametrize("order", [1, -1])
+    def test_the_line_of_different_work_and_its_evidence_name_both(self, cached_and_removed, order):
+        comparison = compare_runs(*cached_and_removed[::order])
+        assert comparison.verdict_kind == "different_work"
+        built = "only the baseline built" if order == 1 else "only the candidate built"
+        assert f"{built} cached.bst, gone.bst" in different_work_line(comparison.element_deltas)
+        cited = {row["path"]: row["value"] for row in verdict_provenance(comparison)["evidence"]}
+        name = "not_built_in_candidate" if order == 1 else "not_built_in_baseline"
+        assert cited[f"element_deltas.counts.{name}"] == 1
+
+    @pytest.mark.parametrize("order", [1, -1])
+    def test_a_run_whose_graph_is_empty_shows_nothing_gone(self, tmp_path, cached_and_removed, order):
+        bare = _run(tmp_path / "bare", [], [_span("kept.bst", 0, 1_000_000)], [])
+        comparison = compare_runs(*(cached_and_removed[0], bare)[::order])
+        counts = comparison.element_deltas["counts"]
+        assert (counts["appeared"], counts["disappeared"]) == (0, 0)
+
+    def test_every_presence_has_a_label_on_the_page(self):
+        labels = Path("bga/viewer/format.js").read_text(encoding="utf-8")
+        rows = schemas.schema(schemas.COMPARE)["properties"]["element_deltas"]["properties"]["rows"]
+        for presence in rows["items"]["properties"]["presence"]["enum"]:
+            assert presence == "reused" or f"\n  {presence}: " in labels, presence
 
 
 class TestAllFourCasesAreInThePayload:
@@ -367,6 +421,11 @@ class TestTheStripReadsThePayload:
     def test_the_counts_are_the_payloads_own(self, four_cases):
         out = self._render(four_cases)
         assert out["counts"] == "1 grew, 1 shrank, 1 appeared, 1 disappeared of 4 elements.", out["counts"]
+
+    @needs_node
+    def test_the_counts_read_as_words(self, cached_and_removed):
+        out = self._render(compare_runs(*cached_and_removed))
+        assert out["counts"] == "1 unchanged, 1 disappeared, 1 not built in candidate of 3 elements."
 
     def test_the_shown_figures_are_the_payloads_own(self, four_cases):
         """Nothing in the page subtracts anything."""

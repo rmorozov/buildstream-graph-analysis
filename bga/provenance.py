@@ -44,6 +44,7 @@ from . import edge_whatif as _edge_whatif
 from . import element_scaling as _element_scaling
 from . import exposure as _exposure
 from . import findings as _findings
+from . import host_loss as _host
 from . import junction_rollup as _junction_rollup
 from . import schemas as _schemas
 from . import shown as qty
@@ -229,6 +230,7 @@ TRACE_QUERIES = {
     # Dependencies: the finding is about shape, not speed.
     "criticality": ("dependency-wait",),
     "blast-radius-ranking": ("dependency-wait",),
+    "slot-saving-ranking": ("element-commands",),
     "blast-radius-reach": ("dependency-wait",),
     "blast-radius-structural": ("dependency-wait",),
     "fan-in-ranking": ("dependency-wait",),
@@ -238,6 +240,7 @@ TRACE_QUERIES = {
     "pruning-edge": ("dependency-wait",),
     # Resources: what the processes inside the sandbox cost.
     "memory-envelope": ("peak-rss",),
+    "slot-memory": ("peak-rss",),
     "cache-transfer-cost": ("sandbox-tax",),
     # `UX-312`. The vocabulary `UX-308`..`UX-311` put on the trace made
     # seven more questions answerable, and a question no finding points
@@ -559,6 +562,11 @@ def _blast_paths(claim: dict, document: dict) -> tuple[str, ...]:
     return tuple(f"elements.blast_radius[{uid}].downstream_count" for uid in (claim.get("elements") or ()))
 
 
+def _rebuild_paths(claim: dict, document: dict) -> tuple[str, ...]:
+    """`UX-3414`: the same, for the claim that quotes what a change rebuilds."""
+    return tuple(f"elements.blast_radius[{uid}].rebuild_count" for uid in (claim.get("elements") or ()))
+
+
 def _fan_in_paths(claim: dict, document: dict) -> tuple[str, ...]:
     """`UX-681`: the mirror, on the same rule and for the same reason.
 
@@ -765,12 +773,44 @@ _CLAIMS = {
     # span and page count are read from `overcommitted_intervals`' rows
     # and summed into the finding's own `evidence`, and no document
     # field names that sum directly.
+    # UX-3041: the job sizes are Plane 2's own rows, so the evidence carries every figure.
+    "slot-memory": (
+        (),
+        _unconditional(
+            "Published whenever the host cannot hold any jobs of this build in every slot, at the default slot size."
+        ),
+        (),
+    ),
     "swap-observed": (
         (),
         _unconditional(
             "Published whenever an overcommitted window's own `swapped_out` "
             "count is over zero — the span and the pages are the finding's "
             "own `evidence`."
+        ),
+        (),
+    ),
+    "cpu-stolen": (
+        ("utilization_envelope.stolen_share", "utilization_envelope.stolen_cores"),
+        _rule(
+            "LOSS_SHARE_FLOOR",
+            _host.LOSS_SHARE_FLOOR,
+            ">=",
+            "utilization_envelope.stolen_share",
+            "Published at 5% of the core time asked for and more, when it is also 0.05 of a core on average.",
+            module="bga/host_loss.py",
+        ),
+        (),
+    ),
+    "disk-wait": (
+        ("utilization_envelope.disk_wait_share", "utilization_envelope.disk_wait_cores"),
+        _rule(
+            "LOSS_SHARE_FLOOR",
+            _host.LOSS_SHARE_FLOOR,
+            ">=",
+            "utilization_envelope.disk_wait_share",
+            "Published at 5% of the core time asked for and more, when it is also 0.05 of a core on average.",
+            module="bga/host_loss.py",
         ),
         (),
     ),
@@ -814,6 +854,32 @@ _CLAIMS = {
         ),
         (),
     ),
+    "jobs-starved": (
+        (),
+        _rule(
+            "_COMPUTE_BOUND_CORES",
+            _correlate._COMPUTE_BOUND_CORES,
+            "<",
+            None,
+            "An element that asked for more than one job ran under this many cores busy, and its processes "
+            "waited for a free core at least as long as they ran.",
+            module="bga/correlate.py",
+        ),
+        (),
+    ),
+    "jobs-on-files": (
+        (),
+        _rule(
+            "_FILE_VIEW_FLOOR_CORES",
+            _correlate._FILE_VIEW_FLOOR_CORES,
+            ">=",
+            None,
+            "An element that asked for more than one job ran at few cores busy, and buildbox-fuse kept at least this "
+            "many busy for it, and at least half of what its own processes left of one core.",
+            module="bga/correlate.py",
+        ),
+        (),
+    ),
     "serial-stretch": (
         (),
         _rule(
@@ -853,7 +919,16 @@ _CLAIMS = {
         (),
         _unconditional(
             "Published when a recc block's metrics read `execute_remote` above zero (a count), or its metrics are "
-            "absent and `m_only` is above zero (an info-level bound, never a count)."
+            "absent and `m_only` is above zero (an info-level bound, never a count). Elements that `jobserver_pool.farm` "
+            "says lent their compiles are told where those ran, with no advice."
+        ),
+        (),
+    ),
+    "recc-cache-worth": (
+        (),
+        _unconditional(
+            "Published when a recc block's `network.lookups` is above zero, or `recc_server.stall_ms` is; medium when a "
+            "lookup failed or nothing compiled while recc waited, else info."
         ),
         (),
     ),
@@ -950,17 +1025,29 @@ _CLAIMS = {
         ),
         (),
     ),
+    "slot-saving-ranking": (
+        ("floors.lb",),
+        _rule(
+            "CAPACITY_BOUND_SHARE",
+            _findings.CAPACITY_BOUND_SHARE,
+            ">=",
+            None,
+            "Where the resource floor is the wall, each of the longest builds is made instant in turn and the run "
+            "replayed at its own builders; the three that shorten it most are ranked.",
+        ),
+        (),
+    ),
     "blast-radius-reach": (
-        _blast_paths,
+        _rebuild_paths,
         _unconditional(
-            "Published for every non-structural element something "
-            "actually depends on. Not a ranking — the "
+            "Published for every non-structural element whose change "
+            "rebuilds another. Not a ranking — the "
             "who-depends-on-me ordering is a different claim and stays "
             "on the scheduler-bound arm — but the answer to the "
             "recipe-author's own question, which is true whichever way "
-            "the build is bound. Elements with no dependents "
+            "the build is bound. Elements whose change rebuilds nothing "
             "are left out rather than listed at zero: a row reading "
-            "\"0 downstream\" answers the question with a number "
+            "\"rebuilds 0\" answers the question with a number "
             "meaning nobody."
         ),
         (),

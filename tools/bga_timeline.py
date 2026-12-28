@@ -37,10 +37,10 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from typing import Optional
 
 from bga import hostinfo
+from bga import scratch as scratch_dirs
 
 HELP = """Render one Chrome-trace timeline for a snapshot, both planes in it.
 
@@ -56,7 +56,7 @@ RUN_SUBDIR = "run"
 # `UX-380`: the analysis the capture wrote beside the run, which is
 # where the graph-structural facts a slice now carries come from.
 # Named in `run_store` so the layout has one authority.
-from bga.run_store import ANALYSIS_NAME, PLANE2_NAME
+from bga.run_store import ANALYSIS_NAME, PLANE2_NAME, as_typed
 
 # `UX-298`: the two shapes this command can write. TrackEvent is
 # Perfetto's own - a stream of packets, written as the records arrive
@@ -232,7 +232,7 @@ PLANE1_ANNOTATIONS = (
         "build's finish time. The set every finding in the "
         "report is ranked against",
     ),
-    ("downstream_count", "how many elements rebuild when this one changes - its blast radius in elements"),
+    ("downstream_count", "how many elements sit downstream of this one and wait on it"),
     # `UX-469`: **which queue** the task occupied. `attribution`'s
     # `resource_wait_us` is "time work was ready and the capacity to run
     # it was not free" over the whole build, and the report cannot say
@@ -588,6 +588,11 @@ HOST_COUNTERS = (
     ("pswpout", "host pages swapped out", "pages", 1),
     ("cpu_busy_cores", "host cores busy", "millicores", MILLI),
     ("cores", "host cores", "millicores", MILLI),
+    ("cpu_stolen_cores", "host cores stolen", "millicores", MILLI),
+    ("cpu_iowait_cores", "host cores idle on a disk", "millicores", MILLI),
+    ("disk_busy_share", "host busiest disk", "permille", MILLI),
+    ("disk_read_bytes", "host disk read", "bytes", 1),
+    ("disk_write_bytes", "host disk written", "bytes", 1),
     ("load1", "host load average", "milliprocesses", MILLI),
 )
 
@@ -1019,14 +1024,19 @@ def dependency_edges(snapshot: str):
     return edges
 
 
+def _builds(spans):
+    """The build slices, or every slice of an element that has none: a dependency orders builds, not fetches."""
+    return [pair for pair in spans or () if (pair[0].get("args") or {}).get("action") == "build"] or spans
+
+
 def _last_to_end(spans):
-    """The begin event of the slice that ended last, or `None`."""
-    return max(spans, key=lambda pair: pair[1])[0] if spans else None
+    """The begin event of the build slice that ended last, or `None`."""
+    return max(_builds(spans), key=lambda pair: pair[1])[0] if spans else None
 
 
 def _first_to_begin(spans):
-    """The begin event of the slice that started first, or `None`."""
-    return min(spans, key=lambda pair: pair[0]["ts"])[0] if spans else None
+    """The begin event of the build slice that started first, or `None`."""
+    return min(_builds(spans), key=lambda pair: pair[0]["ts"])[0] if spans else None
 
 
 def flow_accounting(snapshot: str):
@@ -1061,7 +1071,7 @@ def flow_accounting(snapshot: str):
     wrapped = os.path.join(snapshot, WRAPPED_LOG_NAME)
     if not os.path.exists(wrapped):
         return None
-    scratch = tempfile.mkdtemp(prefix="bga-flows-")
+    scratch = scratch_dirs.make("bga-flows-")
     try:
         from .bst_log_to_chrome_trace import main as plane1_main
 
@@ -1076,7 +1086,7 @@ def flow_accounting(snapshot: str):
     except (OSError, ValueError):
         return None
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
 
 
 def _plane1_flows(plane1_events, edges, first_flow_id):
@@ -1094,13 +1104,10 @@ def _plane1_flows(plane1_events, edges, first_flow_id):
     hold is the whole point of naming them: **emitted plus every reason
     equals the edge count.**
 
-    An element's **last-ending** slice
-    is the source of its outgoing edges and its **first-beginning**
-    slice is the sink of its incoming ones - the dependency is satisfied
-    when the predecessor has finished, and it constrains when the
-    dependent may start. On a `bst build` these are the same slice,
-    because an element gets one builder task; the rule is written for
-    the capture that also has a fetch or a pull in the lane.
+    An element's **last-ending** build slice is the source of its
+    outgoing edges and its **first-beginning** one the sink of its
+    incoming ones; an element with no build gives any slice (`UX-2847`:
+    a cold build's fetch begins before the dependency does).
     """
     # B paired to E per track, as `_plane1_outcomes` does - keeping the
     # begin *object*, because that is what carries the flow ids.
@@ -1862,7 +1869,7 @@ def render(
     if not os.path.exists(wrapped):
         raise FileNotFoundError(_no_wrapped_log(snapshot))
 
-    scratch = tempfile.mkdtemp(prefix="bga-timeline-")
+    scratch = scratch_dirs.make("bga-timeline-")
     try:
         plane1 = os.path.join(scratch, "plane1.json")
         # `UX-1081`'s review: trackevent reads the events, never the
@@ -1908,7 +1915,7 @@ def render(
             result = {
                 "planes": ["1", "2"] if (raw and anchor) else ["1"],
                 "anchor": anchor,
-                "raw_log": raw,
+                "raw_log": raw and as_typed(raw),
                 "format": fmt,
             }
             result.update(written)
@@ -1940,7 +1947,7 @@ def render(
             return {
                 "planes": ["1"],
                 "anchor": None,
-                "raw_log": raw,
+                "raw_log": raw and as_typed(raw),
                 "format": fmt,
                 **_chrome_counts(output),
                 "omitted": "the Plane 2 capture attributes no span to an "
@@ -1958,9 +1965,15 @@ def render(
         code = merge_main(["combined", plane1, source, output, "--anchor-element", anchor], quiet=quiet)
         if code:
             raise RuntimeError(f"merging Plane 2 failed (exit {code})")
-        return {"planes": ["1", "2"], "anchor": anchor, "raw_log": raw, "format": fmt, **_chrome_counts(output)}
+        return {
+            "planes": ["1", "2"],
+            "anchor": anchor,
+            "raw_log": raw and as_typed(raw),
+            "format": fmt,
+            **_chrome_counts(output),
+        }
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
 
 
 #: `UX-395`: what the chrome JSON carries, and what it does not.
@@ -2041,7 +2054,7 @@ def describe(result: dict, output: str) -> str:
                 result.get("omitted")
                 or "this snapshot kept no raw trace log. `bga snapshot` keeps "
                 "one by default; a capture taken with --no-keep-raw, or "
-                "before UX-188, has only the processed report."
+                "before bga kept it, has only the processed report."
             )
         )
     if result.get("format") == FORMAT_CHROME:
@@ -2081,7 +2094,7 @@ def describe(result: dict, output: str) -> str:
             lines.append(
                 f"  No host series: this snapshot has no "
                 f"{HOST_SAMPLES_NAME}. `bga snapshot` writes one; "
-                f"a capture taken before `UX-378` has none."
+                f"a capture taken before bga wrote it has none."
             )
         # `UX-430`: the track count is what the viewer spends, and the
         # byte budget cannot see it - measured on the seeded scale run,
@@ -2128,7 +2141,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--output",
         default=None,
         metavar="PATH",
-        help="Where to write the trace. Defaults to `timeline.json` inside the snapshot.",
+        help=f"Where to write the trace. Default: `{DEFAULT_OUTPUT[FORMAT_TRACKEVENT]}` in the snapshot "
+        f"(`{DEFAULT_OUTPUT[FORMAT_CHROME]}` with `--format chrome`); for a bundle, in the current directory.",
     )
     parser.add_argument(
         "--anchor-element",
@@ -2144,7 +2158,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "Plane 2's process lanes. `1` leaves the process lanes out - "
         "Perfetto draws a row per track and the process lanes are "
         "where the count grows, so this is what to reach for when a "
-        "big capture will not open (UX-430).",
+        "big capture will not open.",
     )
     parser.add_argument(
         "--only-element",
@@ -2165,25 +2179,22 @@ def main(argv: Optional[list[str]] = None) -> int:
         "legacy Chrome JSON - slices only, no flows and no counters, so "
         "the queries that read them return nothing - "
         "for `chrome://tracing` and for a pipeline "
-        "that already parses it (UX-298).",
+        "that already parses it.",
     )
     args = parser.parse_args(argv)
 
     from bga import run_store
 
-    # The same gate every other command uses: an alias is resolved
-    # against the project, and anything else is a path meaning exactly
-    # what it says. Reaching for `resolve_snapshot` directly made an
-    # explicit path an error, which is not the store's grammar.
     try:
-        snapshot = (
-            run_store.resolve_snapshot(args.run, run_store.project_root()) if run_store.is_alias(args.run) else args.run
-        )
+        snapshot = run_store.snapshot_at(args.run, run_store.project_root())
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
     output = args.output or os.path.join(snapshot, DEFAULT_OUTPUT[args.format])
+    if not args.output and run_store.is_unpacked(snapshot):
+        # The unpacked copy is deleted at exit, so the drawing goes where the reader is.
+        output = f"{os.path.basename(snapshot)}-{DEFAULT_OUTPUT[args.format]}"
     try:
         result = render(
             snapshot,
@@ -2194,7 +2205,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             only_element=args.only_element,
         )
     except (FileNotFoundError, RuntimeError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {as_typed(str(error))}", file=sys.stderr)
         return 2
 
     print(describe(result, output), file=sys.stderr)

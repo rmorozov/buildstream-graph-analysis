@@ -175,6 +175,7 @@ def test_classify_matches_ux_703s_captured_census_run():
         "killed": 4,
         "no tests": 37,
         "caught": 4,
+        "unread": 0,
         "survivors": 46,
     }
 
@@ -200,4 +201,5 @@ def test_classify_names_every_verdict_mutmut_3_7_can_print():
         "the colon-less line is dropped, not crashed on"
     )
     assert counts["caught"] == 1, "only killed is in _CAUGHT by default"
-    assert counts["survivors"] == len(ALL_VERDICT_NAMES) - 1
+    assert counts["unread"] == 2, "`not checked` and an interrupted check never ran to an end (UX-3380)"
+    assert counts["survivors"] == len(ALL_VERDICT_NAMES) - 3

@@ -149,6 +149,7 @@ def _project(tmp_path):
     build-depends on it - which is `examples/01`'s exact shape."""
     project = tmp_path / "project"
     (project / "elements").mkdir(parents=True)
+    (project / "project.conf").write_text("name: p\nelement-path: elements\n")
     (project / "files" / "runtime" / "bin").mkdir(parents=True)
     _elf(project / "files" / "runtime" / "bin" / "busybox", e_type=2, interp=False)
     (project / "elements" / "runtime.bst").write_text("kind: import\nsources:\n- kind: local\n  path: files/runtime\n")

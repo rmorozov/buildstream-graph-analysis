@@ -12,6 +12,10 @@ stdout a pipe whose reader closed, gated 4.3 ends rc -13 and plain rc 0. Only th
 `make: warning: -j8 forced in submake: resetting jobserver mode.` (3 times); plain prints nothing. Tokens hold
 (vault 3/3, peak 4). J3': no build fails that plain make completes.
 
+2026-12-23, since `UX-2758`: 54 cells (three makes; no `-O`, `-Orecurse`, `-Otarget`; both ends `/dev/full` or open; wrapped or not)
+end with plain make's status and print its count of this line, vault 3 of 3. Plain make itself does not end 0 there, so the
+Acceptance Test needs a new wording before this closes.
+
 ## Decomposition
 
 surfaces: what the gate or wrapper hands a sub-make with its own `-jN` (MAKEFLAGS, argv), make's warning path

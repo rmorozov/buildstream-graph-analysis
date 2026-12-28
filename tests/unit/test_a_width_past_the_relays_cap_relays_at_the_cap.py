@@ -1,9 +1,10 @@
 """UX-1850: a width past the relay's 999999 is relayed at 999999, not left to a make that resets and hangs on it.
 
-Real make 4.4.1 and the host's under a fifo pool of 4, 8 jobs: `-j1000000`, `--jobs=4294967295` and a command-line
-`MAKEFLAGS=-j1000000` peak at most 4, exit 0, run every job, inside 60 s, and no sub-make is handed the width. The
-wrapper's read (`bga_mw`) and `pool_escapes.width` agree over the spellings that wrap mod 2^32. `widen` and a missing
-helper drop the width and finish; `off` leaves make untouched, as for any width (not run: make's own hang).
+Real make 4.4.1 and the host's under a fifo pool of 4, 8 jobs: `-j1000000` and `--jobs=4294967295` peak at most 4, exit
+0, run every job, inside 60 s, and no sub-make is handed the width. A command-line `MAKEFLAGS=-j1000000` is make's to
+read (`UX-2042`): the gate holds it to the pool, and with no gate, or in a sub-make it reaches, it hangs, as in plain
+make. The wrapper's read (`bga_mw`) and `pool_escapes.width` agree over the spellings that wrap mod 2^32. `widen` and a
+missing helper drop the width and finish; `off` leaves make untouched, as for any width (not run: make's own hang).
 """
 
 import os
@@ -15,6 +16,7 @@ import pytest
 
 from tests import jobserver_peak
 from tests.unit import test_a_makes_own_width_is_a_ceiling_inside_the_pool as ceiling
+from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate  # noqa: F401
 from tests.unit.test_a_makes_own_width_is_a_ceiling_inside_the_pool import helper  # noqa: F401
 from tools.native_trace import pool_escapes
 
@@ -38,11 +40,10 @@ def a_make(request, tmp_path_factory):
 WIDE = {
     "-j1000000": ["-j1000000"],
     "--jobs=4294967295": ["--jobs=4294967295"],
-    "MAKEFLAGS=-j1000000": ["MAKEFLAGS=-j1000000"],
 }
 
 
-def _run(tmp_path, helper, make_dir, args, mode, inner=False, no_helper=False):  # noqa: F811
+def _run(tmp_path, helper, make_dir, args, mode, inner=False, no_helper=False, **extra):  # noqa: F811
     work = tmp_path / "work"
     work.mkdir()
     ceiling._makefile(work, jobs=JOBS, recipe="+ld.lld")
@@ -51,7 +52,7 @@ def _run(tmp_path, helper, make_dir, args, mode, inner=False, no_helper=False): 
         (work / "Makefile").write_text("all:\n\t+$(MAKE) -f Inner.mk\n.PHONY: all\n")
     fd, auth, _ = ceiling._pool(tmp_path, "fifo")
     env = ceiling._env(tmp_path, helper, make_dir, auth, mode)
-    env["BGA_WRAPPER_ACQUIRE_MS"] = "50"
+    env.update(BGA_WRAPPER_ACQUIRE_MS="50", **extra)
     if no_helper:
         env["BGA_TOKEN"] = str(tmp_path / "absent")
     start = time.monotonic()
@@ -73,8 +74,14 @@ def test_a_width_past_the_cap_is_relayed_inside_the_pool(tmp_path, helper, a_mak
     assert sorted(vault) == sorted(ceiling.SEED), vault
     rows = ceiling._rows(tmp_path / "ledger.jsonl")
     assert {r["width"] for r in ceiling._relayed(rows)} == {999999} and ceiling._open(rows) == 0, rows
-    if "MAKEFLAGS" not in name:
-        assert "relayed at 999999" in proc.stderr, proc.stderr
+    assert "relayed at 999999" in proc.stderr, proc.stderr
+
+
+def test_a_makeflags_words_width_is_the_gates_to_hold(tmp_path, helper, gate, a_make):  # noqa: F811
+    proc, vault, _ = _run(tmp_path, helper, a_make, ["MAKEFLAGS=-j1000000"], None, LD_PRELOAD=gate)
+    assert (proc.returncode, sorted(vault)) == (0, sorted(ceiling.SEED)), proc.stderr
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == JOBS and peak <= POOL, (peak, proc.stderr)
 
 
 @pytest.mark.parametrize("name", sorted(WIDE))

@@ -13,13 +13,14 @@
  * file for exactly this inlining shipping a report that threw
  * `ReferenceError` in `boot()` and rendered empty for several rounds.
  */
-import { identify, labelFor } from "./controls.js";
+import { identify, labelFor, shellLine } from "./controls.js";
 import { plural } from "./tables.js";
-import { COLUMNS, READER_LABELS, TERMS, childNode, duration, el, findingLink, hintsOf, title } from "./format.js";
+import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
+         title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
 import { joinHash } from "./viewstate.js";
 import {
-  SVG, svg, seconds, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue,
+  SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue,
 } from "./primitives.js";
 import {
   SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
@@ -58,6 +59,8 @@ import { sectionLabel } from "./nav.js";
 // 4,000-element report can still produce a long path, and UX-187's rule
 // is that an elision names its own count.
 export const ELEMENTS_SHOWN = 24;
+/** `UX-2933`: how many of those cards paper takes. */
+export const ELEMENTS_PRINTED = 5;
 
 
 /**
@@ -177,7 +180,7 @@ function joinDetail(record, entry) {
     record.advice.push({
       id: advice.id ?? "",
       severity: String(advice.severity ?? "info").toLowerCase(),
-      text: advice.text,
+      text: advice.note ?? advice.text[0].toUpperCase() + advice.text.slice(1),
       path: `element_join[element=${entry.element}].recommendations`,
     });
   }
@@ -236,7 +239,7 @@ export function elementFacts(payload) {
       const record = facts.has(entry[idKey]) || array !== "element_join"
         ? touch(entry[idKey]) : null;      // the join follows, never leads
       if (!record) continue;
-      for (const [field, label, kind] of fields) {
+      for (const [field, label, kind, help] of fields) {
         const value = entry[field];
         if (value !== null && value !== undefined) {
           // UX-227: and *where it came from*, as a path a reader (or a
@@ -244,7 +247,7 @@ export function elementFacts(payload) {
           // source declaration rather than written per field, so a new
           // entry in SOURCES is still one line.
           record.rows.push({
-            label: label ?? title(field, kind), value, kind, field,
+            label: label ?? title(field, kind), value, kind, field, help,
             path: `${array}[${idKey}=${entry[idKey]}].${field}`,
           });
         }
@@ -286,6 +289,7 @@ const ELEMENT_MAPS = [
   ["elements.element_durations", null, null, "duration_us"],
   ["elements.slack", null, null, "duration_us"],
   ["elements.downstream_count", null, null, "count"],
+  ["elements.rebuild_count", null, null, "count"],
   ["elements.unweighted_depth", null, null, "count"],
   ["elements.blast_radius", "weighted_duration_us", null, "duration_us"],
   ["elements.blast_radius", "risk_score", null, "count"],
@@ -382,7 +386,7 @@ export function elementUids(payload) {
  * own framing of a value and win where both name one. `blast_radius`
  * is the single name in both shapes and is dropped from the join's
  * `SOURCES` line rather than deduplicated here: it is an int where the
- * map's is a record, and the same number `elements.downstream_count`
+ * map's is a record, and the same number `elements.rebuild_count`
  * already carries.
  */
 export function elementFactsFor(payload, uid) {
@@ -489,8 +493,8 @@ const SOURCES = [
     ["peak_rss_bytes", null, "bytes"],
     // `UX-382`: `blast_radius` was here and is gone. The join's field
     // is an int where `elements.blast_radius[uid]` is a record - it is
-    // that record's own `downstream_count`, denormalised so the join
-    // table can sort on it, and `elements.downstream_count` publishes
+    // that record's own `rebuild_count`, denormalised so the join
+    // table can sort on it, and `elements.rebuild_count` publishes
     // the same number. Two rows
     // labelled "Blast radius" in one record, one a count and one a
     // duration, is what merging the shapes made visible.
@@ -512,6 +516,9 @@ const SOURCES = [
     // which it is, because that is the door a reader opens before
     // adding two of them.
     ["cpu_us", "CPU burned", "duration_us"],
+    ["fuse_cpu_us", null, "duration_us",
+      "Not part of CPU burned. Grows with the files the sandbox opens and writes."],
+    ["runq_us", "Waited for a free core", "duration_us"],
     ["read_bytes", "Read from disk", "bytes"],
     ["major_faults", "Major faults", "count"],
     ["involuntary_switches", "Preempted", "count"],
@@ -601,6 +608,13 @@ export function renderElementSections(payload, root, options = {}) {
                                  places.get(record.element),
                                  investigate, format, bounded));
   }
+  // `UX-2933`: paper takes the first cards and says how many the page holds besides.
+  const held = sections.slice(ELEMENTS_PRINTED);
+  for (const section of held) section.setAttribute("data-print", "held");
+  if (held.length) {
+    sections[ELEMENTS_PRINTED - 1].append(el("p", { class: "muted print-only", "data-print-held": String(held.length) },
+      `${plural(held.length, "more element card")} on the page, not printed.`));
+  }
   if (all.length > ELEMENTS_SHOWN) {
     // UX-187: an elision names its count and never pretends to be the
     // whole list.
@@ -617,11 +631,20 @@ export function renderElementSections(payload, root, options = {}) {
 }
 
 const shown = (row, format) => (typeof row.value === "number" ? format(row.value, row.kind) : plainValue(row.value));
-// An element's rows as one `dl.pairs`; a Plane 2 row carries its `data-path`.
-const pairList = (rows, format) => el("dl", { class: "pairs" }, rows.flatMap((row) => [
-  el("dt", {}, row.label),
-  el("dd", { "data-field": row.field, "data-raw": String(row.value), "data-path": row.path,
-             class: typeof row.value === "number" ? "num" : "" }, shown(row, format))]));
+// An element's rows as one `dl.pairs`; a Plane 2 row carries its `data-path`. A row with `help` is
+// described as any pair is, the block owning the `?` door (`UX-1021`).
+function pairList(rows, format) {
+  const doors = [];
+  const list = el("dl", { class: "pairs" }, rows.flatMap((row) => {
+    const said = row.help ? describedTerm(row.field, row.help) : null;
+    if (said) doors.push(said.describe);
+    return [said?.term ?? el("dt", {}, row.label),
+      el("dd", { "data-field": row.field, "data-raw": String(row.value), "data-path": row.path,
+                 class: typeof row.value === "number" ? "num" : "" }, shown(row, format), said?.describe)];
+  }));
+  const door = attachBlockDoor(list, doors);
+  return door ? [door, list] : [list];
+}
 
 // `bounded(key, items)` (UX-1037): §1's folded list or table past the
 // table bound, else null - injected, so this chapter imports no `structured.js`.
@@ -665,7 +688,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
   }
   section.append(controls);
 
-  if (record.rows.length) section.append(pairList(record.rows, format));
+  if (record.rows.length) section.append(...pairList(record.rows, format));
   if (record.maps?.length) {
     section.append(el("details", { "data-fold": "element-maps", "data-levels": "1", "data-rows": record.maps.length },
       el("summary", {}, `Across the run · 1 level, ${plural(record.maps.length, "row")}`),
@@ -722,7 +745,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
       if (!block.key.split(" ").every((key) => claims.has(CLAIMED_BY[key]))) {
         fold.append(el("p", { class: "muted", "data-evidence": block.key }, block.label));
       }
-      fold.append(pairList(block.rows, format));
+      fold.append(...pairList(block.rows, format));
     }
     section.append(fold);
   }
@@ -848,7 +871,7 @@ export function renderCulprits(compare, schema = null) {
   // `UX-1188`: how many moved, from `counts`; the lists are this table, opened in the payload's ranking.
   const counts = deltas.counts ?? {};
   section.append(el("p", { "data-role": "delta-counts" },
-    `${Object.keys(counts).filter((k) => counts[k]).map((k) => `${counts[k].toLocaleString("en-US")} ${k}`)
+    `${Object.keys(counts).filter((k) => counts[k]).map((k) => `${counts[k].toLocaleString("en-US")} ${k.replaceAll("_", " ")}`)
       .join(", ")} of ${plural(rows.length, "element")}.`));
   const node = childNode(childNode(schema, "element_deltas"), "rows");
   const { table, tools } = buildTable("element_deltas", rows, hintsOf(node), node);
@@ -904,7 +927,11 @@ export function renderCulprits(compare, schema = null) {
  */
 export function renderWhatIf(payload, ask = null, options = {}) {
   const steps = payload?.optimization_horizon ?? [];
-  if (!steps.length) return null;
+  // `UX-2931`: the ranked fixes first, then the chain's plan; the plan's own order is what a prefix is read by.
+  const ranked = (payload?.headline?.top_actions ?? []).map((action) => action?.element_uid).filter(Boolean);
+  const plan = steps.map((step) => step.element_uid);
+  const choices = [...new Set([...ranked, ...plan])];
+  if (!choices.length) return null;
   const run = options.run ?? "RUN";
 
   const section = document.createElement("section");
@@ -924,22 +951,22 @@ export function renderWhatIf(payload, ask = null, options = {}) {
   list.className = "whatif-choices";
   const chosen = new Set();
   const boxes = [];
-  for (const step of steps) {
+  for (const uid of choices) {
     const row = document.createElement("li");
     row.className = "whatif-choice";
-    row.setAttribute("data-element", step.element_uid);
+    row.setAttribute("data-element", uid);
     const box = document.createElement("input");
     box.setAttribute("type", "checkbox");
-    box.setAttribute("data-whatif-element", step.element_uid);
+    box.setAttribute("data-whatif-element", uid);
     const label = document.createElement("label");
-    label.textContent = step.element_uid;
+    label.textContent = uid;
     // UX-334: the label points at its box. It sat *beside* it with no
     // `for`, which is a label that names nothing - the element name is
     // not clickable and the checkbox has no accessible name at all.
-    labelFor(label, box, `whatif-${step.element_uid}`);
+    labelFor(label, box, `whatif-${uid}`);
     row.append(box, label);
     list.append(row);
-    boxes.push([box, step.element_uid]);
+    boxes.push([box, uid]);
   }
   section.append(list);
 
@@ -949,8 +976,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
   section.append(answer);
 
   const show = () => {
-    const selected = steps.map((step) => step.element_uid)
-                          .filter((uid) => chosen.has(uid));
+    const selected = [...new Set([...plan, ...choices])].filter((uid) => chosen.has(uid));
     if (!selected.length) {
       answer.setAttribute("data-source", "none");
       answer.removeAttribute("data-makespan-us");
@@ -964,7 +990,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `The build drops to ${seconds(published)} — published, the first `
+        `The build drops to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
         + `${plural(selected.length, "step")} of the plan.`;
       return;
     }
@@ -989,11 +1015,12 @@ export function renderWhatIf(payload, ask = null, options = {}) {
           return;
         }
         answer.setAttribute("data-source", "server");
-        answer.setAttribute("data-makespan-us",
-                            String(projected.makespan_after_us));
-        answer.textContent =
-          `The build drops to ${seconds(projected.makespan_after_us)} — `
-          + `computed by bga for this selection.`;
+        // `UX-2841`: where the builders set the wall, the replay at them is the answer.
+        const priced = projected.at_builders ?? projected;
+        const { baseline_makespan_us: before, makespan_after_us: after } = priced;
+        answer.setAttribute("data-makespan-us", String(after));
+        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+          + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
         answer.setAttribute("data-source", "error");
@@ -1012,6 +1039,12 @@ export function renderWhatIf(payload, ask = null, options = {}) {
   return section;
 }
 
+/** `UX-2931`: the published saving beside the total it leaves; a replay that ends later says so. */
+function saved(us) {
+  if (typeof us !== "number") return "";
+  return us < 0 ? `, ${duration(-us)} longer` : `, saving ${duration(us)}`;
+}
+
 /**
  * The published makespan for this selection, or null when the payload
  * does not already answer it.
@@ -1024,6 +1057,8 @@ export function renderWhatIf(payload, ask = null, options = {}) {
 export function publishedPrefix(payload, selected) {
   const steps = payload?.optimization_horizon ?? [];
   if (!selected.length || selected.length > steps.length) return null;
+  // `UX-2841`: the horizon prices the chain, and a capacity-bound wall is not the chain.
+  if (payload.headline?.diagnosis === "capacity_bound") return null;
   for (let i = 0; i < selected.length; i += 1) {
     if (steps[i].element_uid !== selected[i]) return null;
   }
@@ -1033,8 +1068,7 @@ export function publishedPrefix(payload, selected) {
 
 /** The command that answers a selection the page cannot. */
 export function whatIfCommand(run, selected) {
-  return `bga whatif ${run} `
-    + selected.map((uid) => `--element ${uid}`).join(" ");
+  return shellLine(["bga", "whatif", run, ...selected.flatMap((uid) => ["--element", uid])]);
 }
 
 // UX-1357: price dropping a chain edge; served, bga replays it; offline, the command.
@@ -1054,15 +1088,21 @@ export function renderEdgeWhatIf(payload, ask = null, options = {}) {
     pruned.textContent = names;
   };
   const show = () => {
-    if (!ask) return settle("command", `bga whatif ${options.run ?? "RUN"} --drop-edge ${chain[select.value]} ${chain[+select.value + 1]}`);
+    if (!ask) return settle("command", shellLine(["bga", "whatif", options.run ?? "RUN", "--drop-edge", chain[select.value], chain[+select.value + 1]]));
     settle("asking", "Asking bga…");
     Promise.resolve(ask([chain[select.value], chain[+select.value + 1]])).then(({ edges } = {}) => {
       const p = edges?.projected;
       if (!p) return settle("refused", (edges?.refusals ?? []).map((r) => r.sentence).join(" "));
       const at = +select.value;
-      settle("server", `Without ${chain[at]} → ${chain[at + 1]} the replay reads ${duration(p.baseline_makespan_us)} → `
-        + `${duration(p.makespan_after_us)} (observed ${duration(payload.total_duration_us)}), `
-        + `${p.elements_before} → ${p.elements_after} elements. A priced question for the recipe `
+      const reads = (to) => `the replay reads ${duration(p.baseline_makespan_us)} → ${duration(to)} `
+        + `(observed ${duration(payload.total_duration_us)})`;
+      const counts = `${p.elements_before} → ${p.elements_after} elements`;
+      // UX-3422: where the drop prunes and the edge can move to runtime, that figure first.
+      const priced = typeof p.kept_elements_us !== "number"
+        ? `${reads(p.makespan_after_us)}, ${counts}.`
+        : `${reads(p.kept_elements_us)} with it as a runtime edge, all ${p.elements_before} elements still built. `
+          + `Deleted outright: ${duration(p.baseline_makespan_us)} → ${duration(p.makespan_after_us)}, ${counts}.`;
+      settle("server", `Without ${chain[at]} → ${chain[at + 1]} ${priced} A priced question for the recipe `
         + "author, not a removal verdict: bga cannot know why the edge exists.",
       p.pruned.length ? `Pruned ${plural(p.pruned.length, "element")}: ${p.pruned.join(", ")}.` : "");
     }, (error) => settle("error", String(error?.message ?? error)));
@@ -1127,7 +1167,7 @@ export function renderHorizon(payload, bounded = null) {
     const share = (cumulative / total) * 100;
     summary.textContent =
       `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → ${share.toFixed(0)}% faster (${seconds(cumulative)} off ${seconds(total)})`;
+      + ` → ${share.toFixed(0)}% faster (${duration(cumulative)} off ${duration(total)})`;
     section.append(summary);
   }
   return section;
@@ -1169,7 +1209,7 @@ function horizonRow({ label, makespanUs, total, element, saving, entering },
 
   const value = document.createElement("span");
   value.className = "horizon-value";
-  value.textContent = seconds(makespanUs);
+  value.textContent = duration(makespanUs);
 
   row.append(name, bar, value);
 
@@ -1319,7 +1359,7 @@ export function renderElementHistory(store, uid, schema = null) {
         "data-stamp": point.stamp,
         "data-value": String(point.duration_us),
         "data-on-path": String(point.on_critical_path),
-      }), `${point.stamp} ${seconds(point.duration_us)}`));
+      }), `${point.stamp} ${duration(point.duration_us)}`));
     });
     block.append(line);
   }
@@ -1332,10 +1372,10 @@ export function renderElementHistory(store, uid, schema = null) {
   const first = series[0];
   const last = series[series.length - 1];
   if (series.length === 1) {
-    sentence.textContent = `${seconds(last.duration_us)} in one recorded run.`;
+    sentence.textContent = `${duration(last.duration_us)} in one recorded run.`;
   } else {
     sentence.textContent =
-      `${seconds(first.duration_us)} → ${seconds(last.duration_us)}`
+      `${duration(first.duration_us)} → ${duration(last.duration_us)}`
       + ` over ${series.length} runs.`;
   }
   // The run it left the chain, when it did: that is usually the answer
@@ -1354,7 +1394,7 @@ export function renderElementHistory(store, uid, schema = null) {
   if (line) {
     const route = valueRoute(document,
       series.filter((point) => typeof point.duration_us === "number")
-        .map((point) => [point.stamp, point.duration_us]), { format: seconds });
+        .map((point) => [point.stamp, point.duration_us]), { format: duration });
     block.append(route);
     nameDrawing(line, sentence.textContent, route);
   }

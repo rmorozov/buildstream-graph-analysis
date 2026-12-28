@@ -1,8 +1,8 @@
 # UX-2056: `make MAKEFLAGS=-j2` on a 4.2.1's argv makes its sub-make a -j2 master whose plain lines hold 900
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2054 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 pass 2, P2-3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2054 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 pass 2, P2-3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is a sub-make cell this row adds to tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py
+**Guard:** none — joined into UX-3766; the guard is that row's
 
 ## Motivation
 
@@ -32,3 +32,14 @@ No plain line of a sub-make that a 4.2.1 argv assignment made its own master hol
 `python3 -m pytest tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py -q` is green with a
 4.2.1 `make MAKEFLAGS=-j2` cell whose sub-make's plain lines hold no fd at 900 or above, and with rc 0. Dropping the
 fix reddens it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3766`](UX-3766-a-make-that-passes-alone-fails-or-keeps-our-descriptor-at-the-edges-of-the-gate.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): make 4.2.1 MAKEFLAGS=-j2 with a + sub-make; plain line's fds; control without the word.
+
+```text
+4.2.1 MAKEFLAGS=-j2: sub plain [(900, './vault')] MF s -j2 --jobserver-auth=3,4
+4.2.1 no word:       sub plain []
+```

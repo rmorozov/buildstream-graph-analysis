@@ -95,7 +95,7 @@ def _gone_at_read(monkeypatch, nth, pool):
 @pytest.mark.parametrize("where", ["PoolController._write_final", "PoolController.audit_leaks"])
 def test_the_verifiers_holder_at_every_park_never_reads_balanced(tmp_path, monkeypatch, where):
     """Round 202's schedule: a holder takes, acquires and is killed at a park of the stop audit or the final row."""
-    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10, admission=False)
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
     late, done = harness.spawn(), []
 
     def fault(actor):

@@ -1,0 +1,19 @@
+"""The waits of round 322's project: `python3 plant.py.txt STORE`, after `bga gen-synthetic --store STORE --runs 6`."""
+
+import json
+import pathlib
+import sys
+from datetime import datetime, timezone
+
+for day, path in enumerate(sorted(pathlib.Path(sys.argv[1]).glob(".bga/runs/*/run/run-context.json"))):
+    began = datetime.strptime(path.parts[-3], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    started, waited = int(began.timestamp()) * 1_000_000, (180 + 97 * day) * 1_000_000
+    context = json.loads(path.read_text())
+    context["queue_seam"] = {
+        "requested_at_us": started - waited,
+        "requested_at_source": "env:CI_PIPELINE_CREATED_AT",
+        "started_at_us": started,
+        "started_at_source": "wrapped_log",
+        "queue_wait_us": waited,
+    }
+    path.write_text(json.dumps(context))

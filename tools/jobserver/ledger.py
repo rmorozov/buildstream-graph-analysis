@@ -7,6 +7,7 @@ log's pid map) rather than re-read here - this module imports stdlib
 only, never the tracer or `bga`.
 """
 
+import contextlib
 import errno
 import heapq
 import itertools
@@ -21,9 +22,10 @@ from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
-from ._jsonl import iter_jsonl_rows, jsonl_rows, line_rows, regular_file
+from ._jsonl import decision_row, iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .bst_scheduler import TOOL as SCHEDULER_TOOL
-from .controller import REVERSAL_TICKS
+from .controller import JOBSERVER_POOL_MEMORY_PSI_BOUND, MEMORY_CAUSES, REVERSAL_TICKS
+from .slots import summarize_jobserver_slots
 
 #: `UX-892`: how many points one element's width series may publish.
 #: `UX-297`'s rule - the report carries reductions and the raw rows stay
@@ -31,13 +33,20 @@ from .controller import REVERSAL_TICKS
 JOBSERVER_SERIES_CAP = 200
 
 
+def read_decision_rows(path: Optional[str]) -> tuple[list, int]:
+    """UX-3087: the decision log's rows, and how many it holds that are none (`decision_row`): a sandbox can write
+    to it. `([], 0)` when the path is absent or unreadable."""
+    rows: list = []
+    if path:
+        with contextlib.suppress(OSError), open(path, "rb", opener=regular_file) as handle:
+            rows.extend(decision_row(row) for line in handle for row in line_rows(line))
+    whole = [row for row in rows if row is not None]
+    return whole, len(rows) - len(whole)
+
+
 def read_jobserver_decisions(path: Optional[str]) -> list:
-    """UX-842: the shim's `jobserver_decisions.jsonl` folded into a list
-    of `{element, max_jobs, decision}` for the report. `[]` when the
-    path is absent or unreadable, or a line is malformed - the same
-    tolerant posture `read_host_samples` takes for an interrupted
-    capture's truncated last line."""
-    return jsonl_rows(path)
+    """UX-842: `read_decision_rows` for a reader that only wants the rows."""
+    return read_decision_rows(path)[0]
 
 
 def read_jobserver_ledger(path: Optional[str]) -> list:
@@ -141,20 +150,6 @@ def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
     return per_element, unmapped
 
 
-def admission_wait_by_element(ledger_rows: list) -> dict:
-    """UX-1005: `{element: wait_us}` summed over every `admission_wait` row (`bwrap_shim.run_admitted`'s time blocked
-    on a real token), keyed by the row's own `element`, so no pid map. A malformed row is skipped."""
-    totals: dict = {}
-    for row in ledger_rows or []:
-        if not isinstance(row, dict) or row.get("event") != "admission_wait":
-            continue
-        element, wait_us = row.get("element"), row.get("wait_us")
-        if not isinstance(element, str) or not _count(wait_us):
-            continue
-        totals[element] = totals.get(element, 0) + wait_us
-    return totals
-
-
 #: The largest finite float: `bga.plane2._tick` holds `busy_cores` to the same bound.
 _FLOAT_MAX = sys.float_info.max
 
@@ -249,14 +244,14 @@ def _unread_waits(why: str) -> dict:
     return {"by_element": {}, "unmeasured": None, "unmapped": None, "malformed": None, "unreadable": why}
 
 
-def _blank_unread(block: dict) -> None:
+def _blank_unread(block: dict, why: str = "another pass") -> None:
     """Every ledger figure in `block` withheld, each keeping the reason its own pass gave (UX-1641 breaker)."""
     if "unreadable" not in block["jobserver_shares"]:
-        block.update(_unread_reductions("another pass"))
-    block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = None
+        block.update(_unread_reductions(why))
+    block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = block["jobserver_slots"] = None
     for key, unread in (("jobserver_holds", _unread_holds), ("jobserver_waits", _unread_waits)):
         if "unreadable" not in block[key]:
-            block[key] = unread("another pass")
+            block[key] = unread(why)
 
 
 def _width_series(events: list, end_us: Optional[int] = None, relays: Optional["_RelayPeaks"] = None) -> tuple:
@@ -1067,6 +1062,92 @@ def count_rss_withheld(path: str) -> int:
     )
 
 
+#: UX-3040: a control row stands for the time to the next one, never more than this: a stopped host adds no memory time.
+_ROW_STANDS_US = 1_000_000
+
+
+def _whole(row: dict, key: str) -> int:
+    """The row's count, or -1. A sandbox can write the ledger: a count is one a float holds, so no row ends the report."""
+    value = row.get(key)
+    return value if isinstance(value, int) and _count(value) and 0 <= value < 2**62 else -1
+
+
+def _memorys(row: dict) -> bool:
+    """Memory decided the row. At pool 0 its pressure has no token left to take, and the row says `pool_floor`."""
+    psi = row.get("psi_mem10")
+    pressed = isinstance(psi, (int, float)) and psi > JOBSERVER_POOL_MEMORY_PSI_BOUND
+    return row["cause"] in MEMORY_CAUSES or (row["cause"] == "pool_floor" and pressed)
+
+
+def _narrowing_rows(path: Optional[str]):
+    """(action, pool, t_us, whether memory caused it, the element beside it or "", its job's bytes) per usable row."""
+    for row in iter_jsonl_rows(path):
+        if not (isinstance(row, dict) and isinstance(row.get("action"), str) and isinstance(row.get("cause"), str)):
+            continue
+        pool, t_us, size, element = (
+            _whole(row, "pool"),
+            _whole(row, "t_us"),
+            _whole(row, "job_bytes"),
+            row.get("beside"),
+        )
+        if pool >= 0 and t_us >= 0:
+            named = element if isinstance(element, str) and size >= 0 else ""
+            yield row["action"], pool, t_us, _memorys(row), named, size
+
+
+def summarize_narrowed(path: Optional[str]) -> Optional[dict]:
+    """UX-3040: how long memory kept the pool under the width it had before memory took a token, and beside which element.
+
+    A spell opens at a `withdraw` with a memory cause and ends when the pool is that wide again; in it a row counts
+    only when its own cause is memory's, so a build that wants no more counts nothing. The widths are the longest
+    spell's: before it, and the lowest on a row that counts. `None` with no such withdraw."""
+    spells: list = []  # [us, before, narrowest]
+    beside: dict = {}  # element: [us, bytes]
+    standing: list = []  # the spell and the element the last row's time goes to
+    since, is_open = 0, False
+    for action, pool, t_us, memory, element, size in _narrowing_rows(path):
+        for held in standing:
+            held[0] += max(0, min(t_us - since, _ROW_STANDS_US))
+        standing, since = [], t_us
+        if not is_open and memory and action == "withdraw":
+            spells.append([0, pool + 1, pool])
+            is_open = True
+        is_open = is_open and pool < spells[-1][1]
+        if is_open and memory:
+            spells[-1][2] = min(spells[-1][2], pool)
+            standing = [spells[-1]]
+            if element:
+                job = beside.setdefault(element, [0, 0])
+                job[1] = max(job[1], size)
+                standing.append(job)
+    if not spells:
+        return None
+    _, before, narrowest = max(spells, key=lambda one: one[0])
+    longest = sorted(beside.items(), key=lambda item: (-item[1][0], item[0]))[:5]
+    return {
+        "seconds": round(sum(one[0] for one in spells) / 1e6, 3),
+        "before": before,
+        "narrowest": narrowest,
+        "beside": [{"element": e, "job_bytes": size, "seconds": round(us / 1e6, 3)} for e, (us, size) in longest],
+    }
+
+
+def narrowed_line(pool: Optional[dict]) -> Optional[str]:
+    """The capture's one line on it; `None` where memory took no token, or held none for a second."""
+    narrowed = ((pool or {}).get("memory") or {}).get("narrowed")
+    if not narrowed or narrowed["seconds"] < 1:
+        return None
+    line = (
+        f"bga: memory kept the pool narrow for {narrowed['seconds']:.0f} s: {narrowed['before']} tokens wide before the longest stretch, "
+        f"{narrowed['narrowest']} at the lowest in it"
+    )
+    for most in narrowed["beside"][:1]:
+        line += f"; the longest beside {most['element']} ({most['seconds']:.0f} s), whose largest job held "
+        size = most["job_bytes"]
+        line += f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
+    return line
+
+
 #: UX-1462: the `final` row's fields `jobserver_pool.conservation` publishes.
 CONSERVATION_KEYS = (
     "balanced",
@@ -1090,9 +1171,12 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
         if isinstance(row, dict) and row.get("event") == "final":
             final = row
             booked = row.get("tickets_booked") if row.get("source") == "controller" else booked  # UX-2356
+    farm = summarize_farm(path)
+    more = {"farm": farm} if farm else {}  # UX-3182: no key without a farm
     if final is None:
-        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None, "tickets_booked": None}
+        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None, "tickets_booked": None, **more}
     return {
+        **more,
         "tickets_booked": booked if isinstance(booked, int) and not isinstance(booked, bool) else None,
         "conservation": {key: final.get(key) for key in CONSERVATION_KEYS},
         "leaks_by_cause": final.get("refills"),
@@ -1105,20 +1189,74 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
     }
 
 
-def _admission_pool_block(admission_status_path: Optional[str]) -> Optional[dict]:
-    """UX-1005 track C: the admission pool's own size and the total wait
-    it produced - `None` when the pool was never created (`--jobserver
-    off`, `admission_status_path` unwritten). Split out of `report_block`
-    (`PLR0913`'s statement-count sibling, `PLR0915`) rather than inlined."""
-    if not admission_status_path or not os.path.exists(admission_status_path):
+def summarize_farm(path: Optional[str]) -> Optional[dict]:
+    """UX-3182: the lender's and the farm hooks' rows; `None` where `--jobserver-farm` was off or bst had no farm."""
+    counts = dict.fromkeys(("lent", "returned", "forgiven", "owed", "farm_fault", "seat"), 0)
+    most, waited, bad, final, whole = 0, 0.0, 0, None, {}
+    here: dict = {}
+    away: dict = {"lent": set(), "seat": set()}
+    for row in iter_jsonl_rows(path):
+        event = row.get("event") if isinstance(row, dict) else None
+        element = row.get("element") if isinstance(event, str) else None
+        if event == "final" and _count(row.get("loans")):
+            final = row
+        elif event == "farm_here" and isinstance(element, str):
+            here.setdefault(element, set()).add(row.get("root"))
+        elif event == "farm_whole" and isinstance(element, str):
+            whole[element] = str(row.get("why"))
+        elif event == "seat_end":
+            bad += row.get("bad") is True
+        elif isinstance(event, str) and event in counts:
+            counts[event] += 1
+            waited += _number(row.get("waited_s")) or 0.0
+            most = max(most, row["out"]) if _count(row.get("out")) else most
+            if event in away and isinstance(element, str):
+                away[event].add(element)
+    if final is None and not here and not whole and not any(counts.values()):
         return None
-    with open(admission_status_path, encoding="utf-8") as handle:
-        return json.load(handle)
+    nothing = {element for element, roots in here.items() if not roots & away["lent"]}
+    sent = {element for element in nothing if here[element] & away["seat"]}
+    return {
+        **{key: counts[key] for key in ("lent", "returned", "forgiven", "owed")},
+        "faults": counts["farm_fault"],
+        # UX-3180: no key without one. `seats_alone`: a link sent a backend, and no compile lent
+        **({"seats": counts["seat"], "seats_bad": bad, "seats_alone": sorted(sent)} if counts["seat"] else {}),
+        "most_out": most,
+        "waited_s": round(waited, 3),
+        "loans_left": final and final["loans"],
+        "extra_left": final and final.get("extra"),
+        "gone_left": final and final.get("gone"),
+        "whole": [{"element": element, "why": why} for element, why in sorted(whole.items())],
+        "lent_nothing": sorted(nothing - sent),
+    }
+
+
+def farm_line(pool: Optional[dict]) -> Optional[str]:
+    """The capture's one line on its farm, naming what went whole and what lent nothing; `None` without one."""
+    farm = (pool or {}).get("farm")
+    if not farm:
+        return None
+    line = f"bga: farm: {farm['lent']} compiles lent their token, {farm['most_out']} at most at once; {farm['forgiven']} loan(s) forgiven"
+    if farm.get("seats"):
+        line += f"; {farm['seats']} link backends were sent there and their elements' CPU here lacks them, {farm['seats_bad']} ran again here"
+    if farm["owed"]:
+        line += f", {farm['owed']} owed by clients that were ended"
+    if farm["faults"]:
+        line += f", {farm['faults']} failed by the farm"
+    if farm["whole"]:
+        line += "; built whole on the farm: " + ", ".join(f"{one['element']} ({one['why']})" for one in farm["whole"])
+    return line + ("; built here and lent nothing: " + ", ".join(farm["lent_nothing"]) if farm["lent_nothing"] else "")
+
+
+def say_pool(pool: Optional[dict]) -> None:
+    for said in filter(None, (farm_line(pool), narrowed_line(pool))):
+        # an element's name comes from a file a sandbox can write: nothing a terminal would act on
+        print("".join(c if c.isprintable() else repr(c)[1:-1] for c in said), file=sys.stderr)
 
 
 def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     """`report_block`'s own `jobserver_pool` value, split out for the
-    same `PLR0915` reason `_admission_pool_block` is - `None` when the
+    `PLR0915`'s statement count - `None` when the
     mode itself is off."""
     jobserver = capture["jobserver"]
     if not jobserver:
@@ -1132,13 +1270,14 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     controller_stopped = True
     leaks, tokens_refilled = 0, 0
     psi_memory_withdraws, memory_withheld, rss_withheld = 0, 0, 0
-    decisions = None
+    decisions = narrowed = None
     if capture["jobserver_pool_mode"] == "dynamic" and jobserver_ledger_path:
         moves, pool_min, pool_max = summarize_jobserver_ledger(jobserver_ledger_path, jobserver)
         if os.path.exists(jobserver_ledger_path):
             leaks, tokens_refilled = summarize_jobserver_leaks(jobserver_ledger_path)
             rss_withheld = count_rss_withheld(jobserver_ledger_path)
             decisions = summarize_jobserver_decisions(jobserver_ledger_path)
+            narrowed = summarize_narrowed(jobserver_ledger_path)
         if psi_withdraw_counter:
             psi_memory_withdraws = psi_withdraw_counter(jobserver_ledger_path)
         if jobserver_status_path and os.path.exists(jobserver_status_path):
@@ -1163,6 +1302,14 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
         "decisions": decisions,
         **summarize_jobserver_books(jobserver_ledger_path if capture["jobserver_pool_mode"] == "dynamic" else None),
     }
+    lost = capture.get("lost") or frozenset()
+    if jobserver_ledger_path in lost:
+        pool.update(dict.fromkeys(("moves", "pool_min", "pool_max", "leaks", "tokens_refilled")))
+        rss_withheld = psi_memory_withdraws = narrowed = None
+    if jobserver_status_path in lost:
+        pool["controller_stopped"] = None
+    if broker_status_path in lost:
+        memory_withheld = None
     if plan_path and broker_status_path and os.path.exists(broker_status_path):
         with open(broker_status_path, encoding="utf-8") as handle:
             broker_status = json.load(handle)
@@ -1173,26 +1320,61 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
         "psi_memory_present": os.path.exists(_PSI_MEMORY_PATH),
         "psi_memory_withdraws": psi_memory_withdraws,
         "rss_withheld": rss_withheld,
+        "narrowed": narrowed,
     }
     return pool
 
 
-def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[dict, int]:
-    """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
-    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element."""
-    keyed: dict = {}
+def _rows_by_sandbox(decisions: list, sandboxes_of: dict, traced: set) -> dict:
+    """`{sandbox: its decision row's element, or None}`. UX-3088: the n-th row of a pid that `sandboxes_of` counts is
+    sandbox `PID.n`'s, when it has a row each: a shim writes its row before the pid can come round again. One that left
+    no record, so is not in `traced`, may have held any name's tokens: then none of its pid is credited."""
+    rows: dict = {}
     for row in decisions:
         if isinstance(row, dict):
-            pid = str(row.get("pid"))
-            keyed[pid] = None if pid in keyed else row.get("element")  # a reused pid names no one
+            rows.setdefault(str(row.get("pid")), []).append(row.get("element"))
+    keyed: dict = {}
+    for pid, elements in rows.items():
+        if pid in sandboxes_of:
+            ids = {f"{pid}.{at}" for at in range(1, sandboxes_of[pid] + 1)}
+            each = elements if len(elements) == sandboxes_of[pid] and ids <= traced else []
+            keyed.update({f"{pid}.{at}": element for at, element in enumerate(each, 1)})
+        else:
+            keyed[pid] = elements[0] if len(elements) == 1 else None  # a reused pid names no one
+    return keyed
+
+
+def _credit_held(
+    by_element: dict, invocations: dict, decisions: list, sandboxes_of: Optional[dict] = None
+) -> tuple[dict, int]:
+    """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
+    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element.
+    UX-3431: the shims' rows count a name's sandboxes too, by the `dir_tag` the records take: one of them may have left none."""
+    keyed = _rows_by_sandbox(decisions, sandboxes_of or {}, set().union(*invocations.values()))
+    # with no `bst show` a row keeps the shim's own spelling in `element`
+    tagged = Counter(row.get("dir_tag") or row.get("element") for row in decisions if isinstance(row, dict))
     targets = {}
     for name in by_element:
         ids = invocations.get(name) or []
-        target = name if not ids else keyed.get(str(ids[0]))
-        targets[name] = target if len(ids) < 2 and isinstance(target, str) else None
+        target = keyed.get(str(ids[0])) if ids else None if tagged[name] else name
+        targets[name] = target if len(ids) < 2 and tagged[name] < 2 and isinstance(target, str) else None
     claims = Counter(target for target in targets.values() if target)
     kept = {targets[name]: held for name, held in by_element.items() if targets[name] and claims[targets[name]] == 1}
     return kept, len(by_element) - len(kept)  # two names on one element: neither, in either order
+
+
+def _acquires_withheld(rows: Iterable, pid_to_element: Optional[dict], by_element: dict, kept: dict) -> int:
+    """UX-3088: the acquires of the names `_credit_held` kept back: credited to no element, so unmapped."""
+    credited = {id(held) for held in kept.values()}
+    left = {name for name, held in by_element.items() if id(held) not in credited}
+    return sum(event == "acquire" and name in left for name, event, *_ in _token_rows(rows, pid_to_element))
+
+
+def _names_of(decisions: list) -> dict:
+    """`{sandbox: its element}` by the shim's rows; a pid that two of them carry is no one sandbox's."""
+    named = [(str(row.get("pid")), row.get("element")) for row in decisions]
+    count = Counter(pid for pid, _element in named)
+    return {pid: element for pid, element in named if element and count[pid] == 1}
 
 
 def report_block(capture: dict) -> dict:
@@ -1205,24 +1387,33 @@ def report_block(capture: dict) -> dict:
     `jobserver_ledger_path`, `jobserver_status_path`, `plan_path`,
     `broker_status_path`, `element_kinds_present`,
     `jobserver_decisions_path`, `jobserver_wrappers`, `pid_to_element`,
-    `tool_pids`, `element_ends`, `psi_withdraw_counter`,
-    `admission_status_path` - the last five optional; UX-2187: `held_invocations`, also optional. Everything this
+    `tool_pids`, `element_ends`, `psi_withdraw_counter` - the last four optional; UX-2187: `held_invocations`,
+    UX-3088's `sandboxes_of` (a reused shim pid -> how many sandboxes had it), and
+    UX-1827's `lost` (the paths whose copy failed) and UX-3940's `name_decisions` (the rows, each named by its
+    sandbox), also optional. Everything this
     module cannot read itself (the wrapper probe, the raw log's pid/tool
     maps, the memory-PSI withdraw count) is passed in already read,
     since this module never reaches the tracer or `bga` for them."""
     jobserver = capture["jobserver"]
     jobserver_ledger_path = capture["jobserver_ledger_path"]
+    lost = capture.get("lost") or frozenset()  # UX-1827: a book whose copy failed is no empty one
+    shims = decisions = read_jobserver_decisions(capture["jobserver_decisions_path"])
+    if name := capture.get("name_decisions"):
+        decisions = name(shims)
     block = {
         "jobserver": jobserver,
         "jobserver_seed": capture["jobserver_seed"],
         "jobserver_auth": capture["jobserver_auth"],
         "jobserver_pool": _jobserver_pool_block(capture),
-        "jobserver_admission_pool": _admission_pool_block(capture.get("admission_status_path")),
+        "jobserver_admission_pool": None,  # UX-2611: the mode is gone; the key's "never ran" value
         "jobserver_kinds_read": (capture["element_kinds_present"] if jobserver else None),
-        "jobserver_decisions": read_jobserver_decisions(capture["jobserver_decisions_path"]),
+        "jobserver_decisions": None if capture["jobserver_decisions_path"] in lost else decisions,
         "jobserver_wrappers": capture["jobserver_wrappers"],
     }
-    if jobserver and jobserver_ledger_path:
+    if jobserver and jobserver_ledger_path in lost:
+        block.update(jobserver_shares={}, jobserver_holds={}, jobserver_waits={})
+        _blank_unread(block, "lost")
+    elif jobserver and jobserver_ledger_path:
         # UX-1524: each reduction streams the file; the raw rows stay in the ledger, never in plane2.json.
         with LedgerRows(jobserver_ledger_path) as rows:
             block.update(ledger_reductions(rows, capture["capacity"]))
@@ -1233,14 +1424,17 @@ def report_block(capture: dict) -> dict:
                 capture.get("element_ends"),
             )
             if by_element is not None and capture.get("held_invocations") is not None:
-                by_element, withheld = _credit_held(
-                    by_element, capture["held_invocations"], block["jobserver_decisions"]
+                kept, withheld = _credit_held(
+                    by_element, capture["held_invocations"], shims, capture.get("sandboxes_of")
                 )
+                unmapped += _acquires_withheld(rows, capture.get("pid_to_element"), by_element, kept) if withheld else 0
+                by_element = kept
                 block["jobserver_tokens_withheld"] = withheld
             block["jobserver_tokens_by_element"] = by_element
             block["jobserver_tokens_unmapped"] = unmapped
             block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
             block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
+            block["jobserver_slots"] = summarize_jobserver_slots(rows, _names_of(decisions))
         if rows.failures:  # a later pass's failure says an earlier one may have read a file changing under it
             _blank_unread(block)
     return block

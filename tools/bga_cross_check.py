@@ -51,11 +51,7 @@ HELP = """Recompute, from a run directory alone, quantities `bga` also computes
 internally, and report where the two disagree.
 
 An independent second implementation of the same arithmetic: agreement is
-evidence, disagreement is a defect in one of them. Every audit round from
-the third onward opened with some version of this, and it found something
-every time it was pointed somewhere new.
-
-The findings it produced are listed in this module's own docstring.
+evidence, disagreement is a defect in one of them.
 """
 import argparse
 import json

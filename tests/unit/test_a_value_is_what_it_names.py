@@ -121,7 +121,7 @@ class TestTheGateMessageIsSpaced:
 
 
 _NODE_DURATION = r"""
-const { duration } = await import(process.env.BGA_REPO + "/bga/viewer/format.js");
+const { duration } = await import(process.env.BGA_REPO + "/bga/viewer/primitives.js");
 process.stdout.write(JSON.stringify([-5_060_000, -50_000, 5_060_000, -8_460_000, -400, -499, -500].map(duration)) + "\n");
 """
 

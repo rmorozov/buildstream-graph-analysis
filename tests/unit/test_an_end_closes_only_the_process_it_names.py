@@ -38,6 +38,7 @@ from tools.bst_native_build_tracer import (
     parse_trace_log,
     stream_records,
 )
+from tools.native_trace import slot_memory
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PIDS = 6  # a pid space this small reuses a pid, and a reaper's, every few jobs
@@ -481,3 +482,48 @@ def test_r7_live_a_reused_reaper_pid_closes_only_its_own_child(built, tmp_path):
     records = sorted((r for r in stream_records(iter(events)) if r["pid"] == 201), key=lambda r: r["start_ts"])
     shape = [(r["cmd"].split()[0], r["open"], r["exec_chain"], r.get("end_source")) for r in records]
     assert shape == [("sh", True, 1, None), (sys.executable, False, 1, "reap")], shape
+
+
+#: Holds 200 MiB; leaves by `_exit` after a thread, as lld does, or alone.
+_HOLDER = """
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static void *none(void *arg) { return arg; }
+int main(int argc, char **argv) {
+    size_t size = (size_t)200 << 20;
+    char *held = malloc(size);
+    memset(held, 1, size);
+    if (argc > 1) { pthread_t t; pthread_create(&t, NULL, none, NULL); pthread_join(t, NULL); }
+    _exit(held[size / 2] - 1);
+}
+"""
+
+
+def test_a_threaded_child_that_leaves_by_exit_has_its_peak_from_the_reaper(built, tmp_path):
+    """UX-3044: ld.lld's way out. A child that wrote its own END keeps it."""
+    source, holder = tmp_path / "holder.c", str(tmp_path / "holder")
+    source.write_text(_HOLDER)
+    subprocess.run([shutil.which("cc") or shutil.which("gcc"), "-pthread", "-o", holder, source], check=True)
+    for words, closer in (([holder, "threaded"], "reap"), ([holder], None)):
+        _, events = _run(built, tmp_path, [*_RUN, *words])
+        (record,) = [r for r in stream_records(iter(events)) if r["cmd"].startswith(holder)]
+        assert record.get("end_source") == closer and 200 << 10 <= record["max_rss_kb"] < 260 << 10, record
+        (tmp_path / "plane2.log").unlink()
+
+
+def test_a_threaded_child_no_reaper_sees_is_taken_at_its_parents_count(built, tmp_path, monkeypatch):
+    """UX-3041: lld under clang, or with no jobserver. The hook's own count of its waited children."""
+    monkeypatch.setattr(slot_memory, "FLOOR_KB", 100 << 10)
+    source, holder = tmp_path / "holder.c", str(tmp_path / "holder")
+    source.write_text(_HOLDER)
+    subprocess.run([shutil.which("cc") or shutil.which("gcc"), "-pthread", "-o", holder, source], check=True)
+    _, events = _run(built, tmp_path, ["sh", "-c", f"{holder} threaded; true"])
+    fold = slot_memory.SlotMemory()
+    for record in stream_records(iter(events)):
+        fold.add(record, record["cmd"].split()[0])
+    keys = fold.report_keys()
+    # The shell's own row can carry pytest's peak across the exec (UX-3043).
+    ((size, bound),) = [(row["size_kb"], row["at_most"]) for row in keys["job_sizes"] if row["binary"] == "holder"]
+    assert bound and 200 << 10 <= size < 260 << 10 and keys["unsized_binaries"] == [], keys

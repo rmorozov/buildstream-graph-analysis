@@ -82,8 +82,6 @@ PUSH_ONLY_STEPS = (
     "Test (with a coverage-derived touching map)",
     "This run's touching map, for adopting",
     "Upload it, so the adopt job can merge it",
-    # `UX-1111`: a PR's hang is pytest-timeout's, inside its one suite run.
-    "Test (small tier, single process)",
 )
 
 
@@ -108,16 +106,16 @@ def test_the_push_matrix_starts_at_the_floor():
     assert min(push, key=_version_key) == _floor(), f"the floor is {_floor()} and push runs {push}"
 
 
-def test_exactly_one_make_test_step_holds_per_event_and_cell():
-    """Neither event may leave a cell with no suite run, nor two -
-    two would be two references for `UX-420`'s one-reference rule."""
+def test_one_make_test_step_holds_per_push_cell_and_none_on_a_pull_request():
+    """A push cell with no suite run, or two, breaks `UX-420`'s one-reference rule; a pull request's
+    suite is the `suite` job's shards (`UX-2690`), and a run here would be a second."""
     jobs = _jobs()
     variants = [s for s in jobs["test"]["steps"] if _is_make_test_variant(s)]
     for event in ("push", "pull_request"):
         for version in _matrix_cells(jobs, {"event_name": event}):
             context = {"matrix": {"python-version": version}, "github": {"event_name": event}}
             holding = [s["name"] for s in variants if _holds(s.get("if"), context, _status(["success"]))]
-            assert len(holding) == 1, (event, version, holding)
+            assert len(holding) == (1 if event == "push" else 0), (event, version, holding)
 
 
 def test_every_pull_request_step_moves_to_the_cell_it_keeps():
@@ -151,13 +149,3 @@ def test_every_pull_request_step_moves_to_the_cell_it_keeps():
             f"{step.get('name')!r} holds on some push cell but not on "
             f"(pull_request, {kept!r}), and it is not in PUSH_ONLY_STEPS"
         )
-
-
-def test_the_single_process_small_tier_runs_on_push_only():
-    """`UX-1111`: named in `PUSH_ONLY_STEPS`, which exempts it above - so
-    its own `if:` is read here, per event."""
-    (step,) = [s for s in _jobs()["test"]["steps"] if s.get("name") == "Test (small tier, single process)"]
-    (kept,) = _matrix_cells(_jobs(), {"event_name": "pull_request"})
-    ok = _status(["success"])
-    assert not _holds(step.get("if"), _pr_context(kept), ok), step.get("if")
-    assert _holds(step.get("if"), _push_context(kept), ok), step.get("if")

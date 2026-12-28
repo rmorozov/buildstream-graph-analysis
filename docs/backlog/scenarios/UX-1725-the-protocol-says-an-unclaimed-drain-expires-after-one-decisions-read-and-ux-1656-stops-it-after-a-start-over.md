@@ -1,8 +1,8 @@
 # UX-1725: `jobserver-protocol.md`'s `claimed` row says unclaimed tokens become a gone holder's `leaked` after one more decisions read with none live, and `UX-1656` expires nothing once the decisions file started over
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader of a build whose decisions file was truncated, wondering why a drain never refunds | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader of a build whose decisions file was truncated, wondering why a drain never refunds | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard reads the `claimed` row's expiry clause
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -46,4 +46,14 @@ The `claimed` row's expiry clause says it holds only while the decisions file ha
 
 A guard reads `_expire_unclaimed`'s early return and requires the `claimed` row to name the start-over condition.
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): read the claimed row and Broker._expire_unclaimed.
+
+```text
+protocol:205 ... unclaimed after one more decisions read with none live, they are a gone holder's `leaked`, less ... (UX-2083)
+broker.py:778  if self._decisions_at.restarts:
+broker.py:779      return
+```

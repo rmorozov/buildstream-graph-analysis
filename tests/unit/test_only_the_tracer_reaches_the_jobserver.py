@@ -235,4 +235,4 @@ def test_the_tracer_names_no_pool_fd():
 
 def test_the_name_scan_sees_a_pool_name_and_spares_the_fit():
     assert _pool_names("close_jobserver(fd)\nproxy_fds = 1") == ["close_jobserver", "proxy_fds"]
-    assert _pool_names("_fit_proxy_fds(1, False)") == []
+    assert _pool_names("_fit_proxy_fds(1)") == []

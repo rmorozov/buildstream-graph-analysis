@@ -10,6 +10,7 @@ including map keys that are data and array items:
     {A}         a map key that is data, of that class
     {B:vocab}   a map key checked against a vocabulary
     []          an array item
+    [0]         an array item by its place: the array has exactly the places named
 
 A class B path names a vocabulary: the values it may carry verbatim, and
 the fallback for one it may not (a `b-` pseudonym, or `None`: refuse).
@@ -22,6 +23,7 @@ import re
 from collections.abc import Iterator
 from typing import Any, NamedTuple, Optional
 
+from .plane2 import GRAPH_DENOMINATOR, WIDTH_FINDINGS
 from .sources import KEYING_BY_KIND
 
 KEEP, TRANSFORM, DROP = "keep", "transform", "drop"
@@ -41,10 +43,11 @@ CLASSES = {
 class Vocabulary(NamedTuple):
     allowed: Any  # a frozenset of values, or a compiled pattern
     fallback: Optional[str]  # "b-" pseudonym prefix, or None: refuse
+    numbers: bool = False  # a number is admitted beside the words
 
     def admits(self, value: Any) -> bool:
         if not isinstance(value, str):
-            return False
+            return self.numbers and isinstance(value, (int, float)) and not isinstance(value, bool)
         if isinstance(self.allowed, re.Pattern):
             return self.allowed.fullmatch(value) is not None
         return value in self.allowed
@@ -60,6 +63,7 @@ _BINARIES = frozenset(
         "gmake",
         "cmake",
         "ctest",
+        "jobserver_pool.py",
         "cpack",
         "ninja",
         "meson",
@@ -204,12 +208,49 @@ _ELEMENT_KINDS = frozenset(
     ]
 )
 
+#: UX-2230: the words `tools/jobserver`, the shim and the escape reader write; one off the list is pseudonymized.
+_JOBSERVER_WORDS = frozenset(
+    [
+        # the pool: its mode, a control row's action and cause, what gave a token back, who ranked admission
+        *("dynamic", "static", "add", "withdraw", "hold", "withdraw_held"),
+        *("no_sample", "in_band", "pool_floor", "streak", "tokens_idle", "rss_unsettled", "rss_over", "vault_full"),
+        *("vault_refused", "underload", "memory_psi", "cpu_psi", "busy_over", "rss_over_width", "outside_load"),
+        *("own_demand", "sandbox_exit", "wrapper_audit", "drain_back", "plan", "structural", "cached-logs"),
+        # a ledger pass not read whole
+        *("another pass", "reductions", "durations", "peaks", "waits"),
+        # a sandbox's decision, and a wrapper's policy
+        *("pinned", "joined", "capped_pending", "show_lost", "max_jobs_mismatch", "command_line", "annotation"),
+        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env", "pyproject"),
+        *("ninja_client", "ninja_wrapper", "ninja_static"),
+        *("fd", "fifo", "off", "flto", "absent", "held", "pass-through", "staged", "unrecorded"),
+        "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)",
+        "jsgate.so is not staged in the bind (BST_TRACE_JSGATE=off)",
+        # an escape: why, how its argv was read, where its width came from
+        *("own pool", "no jobserver client", "sandbox over the ceiling", "observed peak", "argv"),
+        *("whole", "cut", "unread", "unframed", "sandbox"),
+    ]
+)
+_JOBSERVER_TOOLS = frozenset(
+    [
+        *("make", "gmake", "make-relay", "ninja", "ctest", "flto", "dtlto", "bst-scheduler", "jobserver_pool.py"),
+        *("ld.lld", "lld", "lld-link", "ld.gold", "mold", "cc", "c++", "gcc", "g++"),
+    ]
+)
+#: `--version`'s first line as the public builds print it: a private build's suffix or commit is off the list.
+_JOBSERVER_VERSION = re.compile(
+    r"\d+(?:\.\d+)*|GNU Make \d+(?:\.\d+)*|GNU gold \(GNU Binutils(?: for (?:Ubuntu|Debian))?\) \d+(?:\.\d+)*"
+    r"|GNU gold \(GNU Binutils(?: for (?:Ubuntu|Debian))? \d+(?:\.\d+)*\) \d+(?:\.\d+)*"
+    r"|(?:(?:Ubuntu|Debian) )?LLD \d+(?:\.\d+)*(?: \(compatible with GNU linkers\))?"
+    r"|mold \d+(?:\.\d+)* \(compatible with GNU ld(?: and GNU gold)?\)"
+)
+
 VOCABULARIES = {
     "binary": Vocabulary(_BINARIES, "b-"),
     "tool": Vocabulary(_TOOLS, "b-"),
     "toolchain": Vocabulary(re.compile(rf"(?:(?:{_TOOL})(?: {_DISTRO})? |bubblewrap )?\d[\w.~+-]*"), "b-"),
-    "element_kind": Vocabulary(_ELEMENT_KINDS, None),
-    "source_kind": Vocabulary(frozenset(KEYING_BY_KIND), None),
+    # UX-2712: a private plugin kind is a pseudonym, never a refusal
+    "element_kind": Vocabulary(_ELEMENT_KINDS, "b-"),
+    "source_kind": Vocabulary(frozenset(KEYING_BY_KIND), "b-"),
     # "url" is written by no producer; the `one_source_many_elements` fixture holds it.
     "keying": Vocabulary(frozenset(KEYING_BY_KIND.values()) | {"unknown", "url"}, None),
     "dependency_type": Vocabulary(frozenset({"build", "runtime", "all"}), None),
@@ -234,12 +275,26 @@ VOCABULARIES = {
         None,
     ),
     "tail_part": Vocabulary(
-        frozenset({"records", "correlation", "fold", "opens wait", "declared-vs-used", "jobserver readers"}), None
+        frozenset(
+            {"records", "correlation", "fold", "opens wait", "declared-vs-used", "jobserver readers", "pool escapes"}
+        ),
+        None,
     ),
     "tail_stage": Vocabulary(frozenset({"before", "after"}), None),
     "phase": Vocabulary(
         frozenset(
-            {"cache_cleanup", "Loading elements", "Resolving elements", "Initializing remote caches", "Query cache"}
+            {
+                "cache_cleanup",
+                "Loading elements",
+                "Resolving elements",
+                "Initializing remote caches",
+                "Query cache",
+                # the last only when casd takes over 0.5 s to end
+                "Checking sources",
+                "Loading artifacts",
+                "Querying remotes for cached status",
+                "Terminating buildbox-casd",
+            }
         ),
         None,
     ),
@@ -267,14 +322,20 @@ VOCABULARIES = {
     ),
     "schema": Vocabulary(re.compile(r"[a-z0-9-]+/v\d+"), None),
     "producer": Vocabulary(frozenset({"bga"}), None),
+    "command_peaks": Vocabulary(frozenset({"own"}), None),
     "version": Vocabulary(re.compile(r"\d+(?:\.\d+)*(?:[.+-][\w.]+)?"), None),
+    # `str` of a sandbox's number (UX-3200: `PID.2` is the second one of its pid), or of a row without one
+    "invocation": Vocabulary(re.compile(r"-?\d+(?:\.\d+)?|None"), None),
+    # as buildstream.conf spells one
+    "cache_size": Vocabulary(
+        re.compile(r"infinity|\d+(?:\.\d+)?\s*[KMGTkmgt]?i?[Bb]?|\d+(?:\.\d+)?\s*%"), "b-", numbers=True
+    ),
     "clock": Vocabulary(frozenset({"CLOCK_MONOTONIC"}), None),
     "mem_bound_by": Vocabulary(frozenset({"meminfo", "cgroup"}), None),
     "coverage": Vocabulary(frozenset({"spine+hook", "spine-only", "hook-only"}), None),
     "spine_policy": Vocabulary(frozenset({"off", "auto", "on", "always"}), None),
-    "parallelism_finding": Vocabulary(
-        frozenset({"pinned_to_one_job", "underachieved_requested_jobs", "granted_width_unknown"}), None
-    ),
+    "parallelism_finding": Vocabulary(frozenset({*WIDTH_FINDINGS, "underachieved_requested_jobs"}), None),
+    "jobs_denominator": Vocabulary(frozenset({GRAPH_DENOMINATOR}), None),
     "starved_reference": Vocabulary(frozenset({"sibling_free"}), None),
     "jobserver_auth": Vocabulary(frozenset({"fd", "fifo"}), None),
     "jobserver_mode": Vocabulary(frozenset({"off", "auto", "n"}), None),
@@ -282,10 +343,164 @@ VOCABULARIES = {
     # a release number or "unknown"; a dev build's `2.8.2.dev0+gabc` names a commit, so it is pseudonymized
     "bst_version": Vocabulary(re.compile(r"\d+(?:\.\d+)*|unknown"), "b-"),
     "jobserver_seed_bound": Vocabulary(frozenset({"max_jobs", "cores", "typed", "cgroup"}), None),
+    "jobserver_word": Vocabulary(_JOBSERVER_WORDS, "b-"),
+    "jobserver_tool": Vocabulary(_JOBSERVER_TOOLS, "b-"),
+    "jobserver_version": Vocabulary(_JOBSERVER_VERSION, "b-"),
+    # a fifo's word is a path of the build host
+    "jobserver_word_auth": Vocabulary(re.compile(r"-?\d+,-?\d+"), "b-"),
+    "jobserver_width": Vocabulary(frozenset({"unlimited"}), "b-", numbers=True),
     "artifact_weight_source": Vocabulary(frozenset({"cas_walk", "ref_absent", "incomplete", "budget_exceeded"}), None),
+    "artifact_output_source": Vocabulary(frozenset({"ref", "ref_absent", "failed", "workspaced", "incomplete"}), None),
 }
 
 _PER_ELEMENT = "{A}"
+
+_HOLD_STATS = ("holds", "p50_s", "p95_s", "max_s", "peak_holders", "untimed", "audited", "audited_lower_bound_s",
+               "open", "open_lower_bound_s")  # fmt: skip
+_WAIT_STATS = ("acquires", "p50_s", "p95_s", "max_s", "short", "short_share")
+_CONSERVATION = ("balanced", "ceiling", "pool", "vault", "lent", "debt", "holders", "outstanding", "surplus")
+_POOL = ("ceiling", "seed", "capacity", "moves", "pool_min", "pool_max", "psi_present", "controller_stopped", "leaks",
+         "tokens_refilled", "tickets_booked")  # fmt: skip
+_BROKER = ("grants", "drains", "elements_in_plan", "elements_median_slack", "memory_withheld", "leaks",
+           "tokens_refilled")  # fmt: skip
+_ESCAPE = ("pid", "descendants", "descendant_cpu_us", "descendant_cpu_measured", "wall_us", "longest_job_us",
+           "useful_width", "idle_tokens", "saving_bound_us", "slots", "total_slots", "ceiling")  # fmt: skip
+
+
+def _counts(prefix: str, names: tuple) -> dict:
+    return {f"{prefix}.{name}": "C" for name in names}
+
+
+#: UX-2230: what a capture with a jobserver adds to `plane2.json` (`ledger.report_block`, the tracer, the escape reader).
+_JOBSERVER = {
+    "jobserver": "C",
+    "jobserver_seed": "C",
+    "jobserver_seed_bound": "B:jobserver_seed_bound",
+    "jobserver_auth": "B:jobserver_auth",
+    "jobserver_kinds_read": "C",
+    "project_max_jobs": "C",
+    "bst_patch": "B:bst_patch",
+    "bst_patch_version": "B:bst_version",
+    "jobserver_pool.mode": "B:jobserver_word",
+    **_counts("jobserver_pool", _POOL),
+    "jobserver_pool.decisions.by_cause[].action": "B:jobserver_word",
+    "jobserver_pool.decisions.by_cause[].cause": "B:jobserver_word",
+    "jobserver_pool.decisions.by_cause[].count": "C",
+    "jobserver_pool.decisions.reversals": "C",
+    "jobserver_pool.decisions.rule": "F",
+    **_counts("jobserver_pool.conservation", _CONSERVATION),
+    "jobserver_pool.conservation.unknown": "F",
+    "jobserver_pool.leaks_by_cause.{B:jobserver_word}": "C",
+    **_counts("jobserver_pool.token_seconds", ("idle_token_s", "vault_empty_s", "sampled_s")),
+    "jobserver_pool.token_seconds.proxy_empty_s.{A}": "C",
+    **_counts("jobserver_pool.memory", ("withheld", "psi_memory_present", "psi_memory_withdraws", "rss_withheld")),
+    **_counts("jobserver_pool.memory.narrowed", ("seconds", "before", "narrowest")),
+    "jobserver_pool.memory.narrowed.beside[].element": "A",
+    **_counts("jobserver_pool.memory.narrowed.beside[]", ("job_bytes", "seconds")),
+    "jobserver_pool.broker.plan": "F",
+    **_counts("jobserver_pool.broker", _BROKER),
+    **_counts(
+        "jobserver_pool.farm",
+        (
+            "lent",
+            "returned",
+            "forgiven",
+            "owed",
+            "faults",
+            "seats",
+            "seats_bad",
+            "most_out",
+            "waited_s",
+            "loans_left",
+            "extra_left",
+            "gone_left",
+        ),
+    ),
+    "jobserver_pool.farm.whole[].element": "A",
+    "jobserver_pool.farm.whole[].why": "F",
+    "jobserver_pool.farm.lent_nothing[]": "A",
+    "jobserver_pool.farm.seats_alone[]": "A",
+    "jobserver_pool.max_jobs.predicted": "C",
+    "jobserver_pool.max_jobs.bst[]": "C",
+    **_counts("jobserver_admission_pool", ("pool_size", "wait_total_us", "ranked_grants")),
+    "jobserver_admission_pool.ranking_source": "B:jobserver_word",
+    "jobserver_admission_wait_by_element.{A}": "C",
+    **_counts("jobserver_shares", ("tokens_idle_share", "tokens_starved_share", "ticks")),
+    "jobserver_shares.unreadable": "B:jobserver_word",
+    "jobserver_pool_series[][0]": "H",
+    "jobserver_pool_series[][1]": "C",
+    **_counts("jobserver_rows_rejected", ("admission_wait", "tick")),
+    "jobserver_tokens_withheld": "C",
+    "jobserver_tokens_unmapped": "C",
+    **_counts(
+        "jobserver_tokens_by_element.{A}",
+        (
+            "tokens_held_p50",
+            "tokens_held_max",
+            "tokens_series_coverage",
+            "tokens_series_truncated",
+            "tokens_series_open",
+        ),
+    ),
+    "jobserver_tokens_by_element.{A}.tokens_held_series[][0]": "H",
+    "jobserver_tokens_by_element.{A}.tokens_held_series[][1]": "C",
+    **_counts("jobserver_holds.by_tool.{B:jobserver_tool}", _HOLD_STATS),
+    **_counts("jobserver_holds.by_element.{A}", _HOLD_STATS),
+    **_counts("jobserver_holds", ("unpaired", "malformed", "out_of_order")),
+    "jobserver_holds.unreadable": "B:jobserver_word",
+    **_counts("jobserver_waits.by_element.{A}.waits", _WAIT_STATS),
+    **_counts("jobserver_waits.by_element.{A}.refill", _WAIT_STATS),
+    **_counts("jobserver_waits", ("unmeasured", "unmapped", "malformed")),
+    "jobserver_waits.unreadable": "B:jobserver_word",
+    **{f"jobserver_decisions[].{name}": "A" for name in ("element", "candidates[]", "dir_tag", "build_root")},
+    **_counts(
+        "jobserver_decisions[]",
+        ("max_jobs", "pid", "element_unresolved", "qualified", "kind_mismatch", "wheel_scrubbed", "unplaced"),
+    ),
+    **{
+        f"jobserver_decisions[].{name}": "B:jobserver_word"
+        for name in ("decision", "policy", "auth_style", "forced_style", "forced_by", "refused")
+    },
+    "jobserver_decisions[].kind": "B:element_kind",
+    "jobserver_decisions[].sandbox_make": "B:jobserver_version",
+    # a random word nothing exported joins on, and clock ticks since the host booted
+    "jobserver_decisions[].nonce": "F",
+    "jobserver_decisions[].start": "F",
+    "jobserver_wrappers[].tool": "B:jobserver_tool",
+    "jobserver_wrappers[].version": "B:jobserver_version",
+    "jobserver_wrappers[].policy": "B:jobserver_word",
+    **_counts("jobserver_escapes.{A}[]", _ESCAPE),
+    **{f"jobserver_escapes.{{A}}[].{name}": "B:jobserver_word" for name in ("reason", "argv", "width_used_source")},
+    "jobserver_escapes.{A}[].width": "B:jobserver_width",
+    "jobserver_escapes.{A}[].width_used": "B:jobserver_width",
+    "jobserver_escapes.{A}[].pool_auth": "B:jobserver_word_auth",
+    "jobserver_escapes.{A}[].foreign_auths[]": "B:jobserver_word_auth",
+    "jobserver_escapes.{A}[].cmd": "F",
+    "jobserver_escapes.{A}[].parent.pid": "C",
+    "jobserver_escapes.{A}[].parent.cmd": "F",
+    "jobserver_escapes.{A}[].descendants_top[].pid": "C",
+    "jobserver_escapes.{A}[].descendants_top[].cpu_us": "C",
+    "jobserver_escapes.{A}[].descendants_top[].cmd": "F",
+    "jobserver_escapes.{A}[].candidates[].pid": "C",
+    "jobserver_escapes.{A}[].candidates[].cmd": "F",
+    "jobserver_gate.ceiling": "C",
+    "jobserver_gate.gate": "B:jobserver_word",
+    "jobserver_gate.bare_j_assigned[].element": "A",
+    "jobserver_gate.bare_j_assigned[].pid": "C",
+    "jobserver_gate.bare_j_assigned[].cmd": "F",
+    "jobserver_gate.bare_j_count": "C",
+    **_counts(
+        "jobserver_slots.by_element.{A}",
+        ("clients", "slots_peak", "slot_time_us", "wait_us", "unread", "wait_unread", "lone_makes"),
+    ),
+    "jobserver_slots.unnamed": "C",
+    **_counts(
+        "jobserver_slots.idle", ("beside_client_us", "no_client_us", "unused_us", "held_us", "counted_us", "gap_us")
+    ),
+}
+
+_RECC_NETWORK = ("lookups", "lookup_failed", "lookup_ms", "fetch_ms", "upload_ms", "uploads")
+_RECC_COUNTERS = ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")
 
 POLICIES = {
     "graph/v9": {
@@ -299,7 +514,15 @@ POLICIES = {
         "dependencies[].predecessor": "A",
         "dependencies[].successor": "A",
         "dependencies[].dependency_type": "B:dependency_type",
+        "dependencies[].also_runtime": "C",
         "foundation[]": "A",
+        # UX-1083's whole-graph equivalence test
+        "cache_fingerprint.cache_key_set.sha256": "E",
+        "cache_fingerprint.cache_key_set.elements": "C",
+        "cache_fingerprint.targets[]": "A",
+        "cache_fingerprint.bst_global_options[]": "F",
+        "cache_fingerprint.resolved_max_jobs": "C",
+        "cache_fingerprint.bga_foundation[]": "A",
     },
     "trace/v9": {
         "run_identity_hash": "E",
@@ -345,6 +568,7 @@ POLICIES = {
         "jobserver.project_max_jobs": "C",
         "jobserver.bst_patch": "B:bst_patch",
         "jobserver.bst_patch_version": "B:bst_version",
+        "release": "A",
         "build_class.type": "A",
         "build_class.variant.{A}": "A",
         "artifact_weights.cachedir": "A",
@@ -354,6 +578,16 @@ POLICIES = {
         "artifact_weights.elements.{A}.files_bytes": "C",
         "artifact_weights.elements.{A}.buildtree_bytes": "C",
         "artifact_weights.elements.{A}.source": "B:artifact_weight_source",
+        "artifact_outputs.elements.{A}.weak_key": "E",
+        "artifact_outputs.elements.{A}.files": "E",
+        "artifact_outputs.elements.{A}.public_data": "E",
+        "artifact_outputs.elements.{A}.source": "B:artifact_output_source",
+        "reused_commands.elements.{A}.answered": "C",
+        "reused_commands.elements.{A}.ran": "C",
+        "reused_commands.elements.{A}.answered_at[]": "C",
+        "reused_commands.asked": "C",
+        "reused_commands.logs_read": "C",
+        "reused_commands.logs_unread": "C",
         "project_refs_provenance.path": "A",
         "project_refs_provenance.sha256": "E",
         "build_outcome.failed_count": "C",
@@ -365,11 +599,11 @@ POLICIES = {
         "cache_capacity.cache_used_source": "B:provenance",
         "cache_capacity.cachedir": "A",
         "cache_capacity.config_path": "A",
-        "cache_capacity.low_watermark_declared": "C",
+        "cache_capacity.low_watermark_declared": "B:cache_size",
         "cache_capacity.quota_bytes": "C",
-        "cache_capacity.quota_declared": "C",
+        "cache_capacity.quota_declared": "B:cache_size",
         "cache_capacity.reserved_bytes": "C",
-        "cache_capacity.reserved_declared": "C",
+        "cache_capacity.reserved_declared": "B:cache_size",
         "cache_capacity.volume_free_bytes": "C",
         "cache_capacity.volume_total_bytes": "C",
         "pipeline_overhead[].phase": "B:phase",
@@ -377,6 +611,7 @@ POLICIES = {
         "producer.tool": "B:producer",
         "producer.version": "B:version",
         "producer.contracts[]": "B:schema",
+        "producer.command_peaks": "B:command_peaks",
         "queue_seam.absent_reason": "B:provenance",
         "queue_seam.queue_wait_us": "C",
         "queue_seam.requested_at_source": "B:provenance",
@@ -431,12 +666,21 @@ POLICIES = {
         "t": "H",
         **dict.fromkeys(
             (
+                "affine_busy_jiffies",
+                "affine_cores",
+                "affine_total_jiffies",
                 "cached_kb",
                 "cores",
                 "cpu_busy_cores",
+                "cpu_iowait_cores",
+                "cpu_stolen_cores",
+                "disk_busy_share",
+                "disk_read_bytes",
+                "disk_write_bytes",
                 "load1",
                 "mem_available_kb",
                 "mem_free_kb",
+                "mem_headroom_kb",
                 "mem_limit_kb",
                 "mem_total_kb",
                 "net_rx_bytes",
@@ -446,6 +690,7 @@ POLICIES = {
                 "pswpout",
                 "swap_free_kb",
                 "swap_total_kb",
+                "usable_cpus",
             ),
             "C",
         ),
@@ -463,6 +708,9 @@ POLICIES = {
             ),
             "C",
         ),
+        **_JOBSERVER,
+        "cache_key_set.sha256": "E",
+        "cache_key_set.elements": "C",
         "open_records_note": "F",
         "static_binary_disclaimer": "F",
         "by_binary.{B:binary}": "C",
@@ -470,6 +718,7 @@ POLICIES = {
         "commands_not_observed.available": "C",
         "commands_not_observed.note": "F",
         "commands_not_observed.elements_with_gap[]": "A",
+        "commands_not_observed.reused_elements[]": "A",
         "commands_not_observed.per_element.{A}.named[]": "B:binary",
         "commands_not_observed.per_element.{A}.observed[]": "B:binary",
         "commands_not_observed.per_element.{A}.named_not_observed[]": "B:binary",
@@ -511,27 +760,36 @@ POLICIES = {
                 "deps_cpu_us",
                 "compile_cpu_us",
                 "avoided_cpu_us",
+                "saved_cpu_us",
+                "network",
+                *("network." + name for name in _RECC_NETWORK),
                 "recc_cpu_us",
                 "passthrough",
                 "passthrough_cpu_us",
-                *(
-                    f"metrics.{name}"
-                    for name in (
-                        "hits",
-                        "misses",
-                        "execute_local",
-                        "execute_remote",
-                        "compiler_deps_ms",
-                        "unparsed_lines",
-                    )
-                ),
+                *(f"metrics.{name}" for name in _RECC_COUNTERS),
+                *(f"metrics_partial.{name}" for name in (*_RECC_COUNTERS, "blocks", "invocations")),
             )
         },  # fmt: skip
         f"recc.{_PER_ELEMENT}.metrics_reason": "F",
+        f"recc.{_PER_ELEMENT}.priced_by": "F",
+        **{f"bazel.{_PER_ELEMENT}.{name}": "C" for name in ("clients", "hook_only", "without_jobs")},
+        **{f"recc_metrics_unattributed.{name}": "C" for name in _RECC_COUNTERS},
         **{
-            f"recc_metrics_unattributed.{name}": "C"
-            for name in ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")
+            f"recc_server.{name}": "C"
+            for name in (
+                "new_results",
+                "gone_results",
+                "other_builds",
+                "shared_hits",
+                "host_rx_bytes",
+                "host_tx_bytes",
+                "stall_ms",
+                "stalled_compiles",
+            )
         },
+        "recc_server.addresses[]": "A",
+        "recc_server.unread": "F",
+        **{f"recc_server.{name}": "C" for name in ("at_least", "elsewhere")},
         f"compile_cost_by_subtree.{_PER_ELEMENT}.root": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_1[].subtree": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_2[].subtree": "A",
@@ -558,12 +816,37 @@ POLICIES = {
             for key in (
                 "available",
                 "measured_processes",
+                "runq_measured_processes",
+                "runq_unmeasured_processes",
                 "spine_sourced_processes",
                 "total_cpu_us",
+                "total_runq_cpu_us",
+                "total_runq_us",
                 "unmeasured_processes",
             )
         },
         "cpu_time.note": "F",
+        "cpu_time.runq_note": "F",
+        **{
+            f"cpu_time.sandbox_daemons.{key}": "C"
+            for key in (
+                "available",
+                "casd_cpu_us",
+                "cpu_us",
+                "daemon_reads",
+                "fuse_cpu_us",
+                "fuse_views",
+                "longest_find_gap_us",
+                "longest_gap_us",
+                "mean_gap_us",
+                "read_faults",
+                "sandboxes",
+                "unattributed_fuse_cpu_us",
+                "unread_us",
+            )
+        },
+        "cpu_time.sandbox_daemons.reason": "F",
+        **{f"cpu_time.sandbox_daemons.per_element.{_PER_ELEMENT}.{key}": "C" for key in ("fuse_cpu_us", "views")},
         **{
             f"cpu_time.per_element.{_PER_ELEMENT}.{key}": "C"
             for key in (
@@ -572,10 +855,16 @@ POLICIES = {
                 "cpu_per_wall_second",
                 "cpu_us",
                 "measured",
+                "runq_cpu_us",
+                "runq_measured",
+                "runq_unmeasured",
+                "runq_us",
                 "unmeasured",
                 "wall_span_s",
             )
         },
+        f"cpu_time.per_element_series.{_PER_ELEMENT}[][0]": "H",
+        f"cpu_time.per_element_series.{_PER_ELEMENT}[][1]": "C",
         "declared_vs_used.available": "C",
         "declared_vs_used.note": "F",
         **{
@@ -592,6 +881,20 @@ POLICIES = {
             for block in ("unused_candidates", "used", "aggregating_dependencies")
             for key in ("opened_files", "staged_files")
         },
+        **{
+            f"declared_vs_used.used[].opened_by_class.{key}": "C"
+            for key in (
+                "header",
+                "pkg_config",
+                "shared_library_linked",
+                "static_library_linked",
+                "executable_run",
+                "directory",
+                "other",
+            )
+        },
+        "declared_vs_used.used[].interface_only": "C",
+        "declared_vs_used.used[].interface_doubt": "F",
         "declared_vs_used.unused_candidates[].evidence": "F",
         "declared_vs_used.aggregating_dependencies[].reason": "F",
         "declared_vs_used.uncovered_elements[].element": "A",
@@ -614,8 +917,8 @@ POLICIES = {
         "element_attribution.unresolved_bucket": "A",
         "element_attribution.recognized_elements[]": "A",
         "element_attribution.note": "F",
-        "invocation_correlation.ambiguous[]": "C",
-        "invocation_correlation.unmatched[]": "C",
+        "invocation_correlation.ambiguous[]": "B:invocation",
+        "invocation_correlation.unmatched[]": "B:invocation",
         "invocation_correlation.certain": "C",
         "invocation_correlation.ruled_out_by_logs": "C",
         "invocation_correlation.by_commands": "C",
@@ -628,19 +931,29 @@ POLICIES = {
         "invocation_correlation.elements_in_plane1": "C",
         "invocation_correlation.intervals_used": "C",
         "invocation_correlation.relabelled_processes": "C",
-        "invocation_correlation.resolved.{C}": "A",
+        "invocation_correlation.resolved.{B:invocation}": "A",
         "junction_names.projects": "C",
+        "lost_records[]": "F",
+        "jobserver_refused": "F",
+        **{f"unreadable.{key}": "C" for key in ("trace_lines", "opens_blocks", "invocation_rows", "decision_rows")},
         "junction_names.relabelled_sandboxes": "C",
         "junction_names.ambiguous_projects[]": "A",
         **{
             f"opens_captured.{_PER_ELEMENT}.{key}": "C"
-            for key in ("dropped", "paths", "processes", "windows", "relative", "dirfd")
+            for key in ("dropped", "paths", "processes", "windows", "relative", "dirfd", "cut")
         },
         "peak_memory.available": "C",
         "peak_memory.note": "F",
+        "peak_memory.job_sizes[].size_kb": "C",
+        "peak_memory.job_sizes[].jobs": "C",
+        "peak_memory.job_sizes[].at_most": "C",
+        "peak_memory.job_sizes[].binary": "B:binary",
+        "peak_memory.unsized_binaries[]": "B:binary",
+        f"peak_memory.element_job_sizes.{_PER_ELEMENT}[][]": "C",
         **{f"peak_memory.per_element.{_PER_ELEMENT}.{key}": "C" for key in ("measured", "peak_rss_kb", "unmeasured")},
         "per_element_parallelism[].element": "A",
         "per_element_parallelism[].findings[]": "B:parallelism_finding",
+        "per_element_parallelism[].jobs_denominator": "B:jobs_denominator",
         "per_element_parallelism[].unclassified_binaries.{B:binary}": "C",
         **{
             f"per_element_parallelism[].{key}": "C"
@@ -650,7 +963,6 @@ POLICIES = {
                 "peak_work_concurrency",
                 "requested_jobs",
                 "resolved_jobs",
-                "jobs_denominator",
                 "work_process_count",
                 "work_process_lifetime_s",
                 "work_span_s",
@@ -685,7 +997,7 @@ POLICIES = {
         "redundant_operations[].signature": "F",
         **{
             f"redundant_operations[].{key}": "C"
-            for key in ("max_element_duration_s", "occurrence_count", "total_duration_s")
+            for key in ("element_count", "max_element_duration_s", "occurrence_count", "total_duration_s")
         },
         "redundant_operations_coverage.excluded_element_command_blocks": "C",
         "redundant_operations_coverage.excluded_unresolved_only": "C",
@@ -764,12 +1076,16 @@ POLICIES = {
     "plane2-resource.json": {
         "cores_busy": "C",
         "peak_rss_bytes": "C",
+        f"element_job_sizes.{_PER_ELEMENT}[][]": "C",
+        "unsized_binaries[]": "B:binary",
+        "job_sizes_whole": "C",
     },
     "tail/v1": {
         "schema": "B:schema",
         "producer.tool": "B:producer",
         "producer.version": "B:version",
         "producer.contracts[]": "B:schema",
+        "producer.command_peaks": "B:command_peaks",
         "build_wall_us": "C",
         "complete": "C",
         "phases[].name": "B:tail_phase",
@@ -846,16 +1162,32 @@ def policy_key(member: str, contract: Optional[str]) -> str:
     return contract or member
 
 
+_ARRAY_STEP = re.compile(r"\[\d*\]")
+_ARRAY_STEPS = re.compile(r"(?:\[\d*\])+$")
+
+
+def items(node: dict, value: list) -> Optional[list]:
+    """`[(step, item)]` of an array at `node`; `None` where the policy names no array, or one of another length."""
+    if "[]" in node:
+        return [("[]", item) for item in value]
+    places = [f"[{n}]" for n in range(len(value))]
+    named = [k for k in node if k.startswith("[")]
+    return list(zip(places, value)) if named and len(named) == len(value) and set(named) == set(places) else None
+
+
 def _parse(pattern: str) -> list[str]:
     steps = []
     for part in pattern.split("."):
-        # A `{...}` placeholder may itself be followed by `[]`.
-        name, arrays = part, 0
-        while name.endswith("[]"):
-            name, arrays = name[:-2], arrays + 1
+        # A `{...}` placeholder may itself be followed by `[]` or `[0]`.
+        name = _ARRAY_STEPS.sub("", part)
         steps.append(name)
-        steps.extend(["[]"] * arrays)
+        steps.extend(_ARRAY_STEP.findall(part[len(name) :]))
     return steps
+
+
+def names(pattern: str) -> list[str]:
+    """The map steps of `pattern`, its array steps left out."""
+    return [step for step in _parse(pattern) if not step.startswith("[")]
 
 
 def compile_policy(policy: dict) -> dict:
@@ -873,7 +1205,14 @@ def _vocabulary(klass: str) -> Optional[Vocabulary]:
     return VOCABULARIES[klass[2:]] if klass.startswith("B:") else None
 
 
+def measures(value: Any) -> bool:
+    """UX-2715: a class C value is a number or a boolean; words there are not a measurement, whatever the path is called."""
+    return isinstance(value, (int, float))
+
+
 def _refused(klass: str, value: Any) -> bool:
+    if klass == "C":
+        return not measures(value)
     vocab = _vocabulary(klass)
     return vocab is not None and value is not None and vocab.fallback is None and not vocab.admits(value)
 
@@ -932,15 +1271,20 @@ def walk(node: dict, value: Any, path: str) -> Iterator[Gap]:
     if isinstance(value, dict):
         yield from _walk_map(node, value, path)
     elif isinstance(value, list):
-        if "[]" not in node:
-            yield Gap(path, "an array where the policy names none")
+        found = items(node, value)
+        if found is None:
+            named = any(k.startswith("[") for k in node)
+            yield Gap(
+                path, f"an array of {len(value)}, not the policy's" if named else "an array where the policy names none"
+            )
             return
-        for item in value:
-            yield from walk(node["[]"], item, path + "[]")
+        for place, item in found:
+            yield from walk(node[place], item, path + place)
     elif "." not in node:
         yield Gap(path, "a value where the policy names none")
     elif _refused(node["."], value):
-        yield Gap(path, f"value {value!r} is not on its allowlist")
+        why = "is words where the policy says a measurement" if node["."] == "C" else "is not on its allowlist"
+        yield Gap(path, f"value {value!r} {why}")
 
 
 def gaps(member: str, contract: Optional[str], documents: list) -> list[Gap]:

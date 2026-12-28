@@ -16,7 +16,6 @@ import yaml
 from bga import cli
 from bga.correlate import compute_jobserver_per_element
 from tests.unit.test_bwrap_shim import REAL_BWRAP_ARGV
-from tests.unit.test_the_tracer_creates_the_admission_pool import _stub_shim
 from tools import bst_native_build_tracer as tracer
 from tools.bst_native_build_tracer import (
     FIELD_SEP,
@@ -120,7 +119,7 @@ def test_the_show_parse_keys_each_work_directory():
         _record("rooted.bst", "/buildstream/p/rooted.bst", cwd="/"),
         _record("twin1.bst", "/buildstream/p/twin.bst"),
         _record("twin2.bst", "/buildstream/p/twin.bst"),
-    )[5]
+    )[4]
     assert roots["buildstream/p/a.bst"] == ["a.bst", "script.bst"]  # a script's cwd is its own claim
     assert roots["buildstream/q/a.bst"] == ["j.bst:a.bst"]
     assert roots["buildstream/a b/quoted.bst"] == ["quoted.bst"]
@@ -185,6 +184,13 @@ def test_the_flat_map_stands_with_no_by_root_table(tmp_path):
     shim = _Shim(tmp_path)
     shim.run(_argv("buildstream/b/zlib.bst"), BST_TRACE_ELEMENT_AUTH_MAP=_table(tmp_path, {"zlib.bst": "fd"}, "f.json"))
     assert shim.rows()[0]["forced_by"] == "annotation"
+
+
+def _stub_shim(monkeypatch):
+    for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _path: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
 
 
 def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=False, deps=None, **extra):
@@ -292,17 +298,12 @@ def test_the_warnings_print_each_count():
     assert "shared-root" not in " ".join(qualify_warnings({})) and qualify_warnings(None) == []
 
 
-def test_the_probe_is_read_by_the_shims_spelling_and_the_live_file_keeps_it(tmp_path):
+def test_the_rows_make_goes_with_it_and_the_live_file_keeps_the_shims_spelling(tmp_path):
     live = tmp_path / "live.jsonl"
-    live.write_text(json.dumps(_row(pid=1)) + "\n")
+    live.write_text(json.dumps(_row(pid=1, sandbox_make="GNU Make 4.4.1", auth_style="fifo")) + "\n")
     before = live.read_bytes()
-    fifo = tmp_path / "pool" / "jobserver"
-    fifo.parent.mkdir()
-    (fifo.parent / "make_probe-pkgs_zlib.bst.json").write_text(
-        json.dumps({"available": True, "version": "GNU Make 4.4.1\n"})
-    )
     out = tmp_path / "copy.jsonl"
-    counts = write_decisions_with_sandbox_make(str(live), str(out), str(fifo), {"buildstream/b/pkgs/zlib.bst": ["j:z"]})
+    counts = write_decisions_with_sandbox_make(str(live), str(out), {"buildstream/b/pkgs/zlib.bst": ["j:z"]})
     copied = json.loads(out.read_text())
     assert (copied["element"], copied["sandbox_make"], copied["auth_style"]) == ("j:z", "GNU Make 4.4.1", "fifo")
     assert live.read_bytes() == before and counts["shared"] == 0
@@ -314,7 +315,7 @@ def test_the_copy_prints_each_count_it_could_not_key(tmp_path, capsys):
     live.write_text(
         "".join(json.dumps(_row(build_root=root)) + "\n" for root in ("buildstream/s", "buildstream/s", "x"))
     )
-    write_decisions_with_sandbox_make(str(live), str(tmp_path / "copy.jsonl"), None, {"buildstream/s": ["a", "b"]})
+    write_decisions_with_sandbox_make(str(live), str(tmp_path / "copy.jsonl"), {"buildstream/s": ["a", "b"]})
     err = capsys.readouterr().err
     assert "Warning: 2 sandbox(es) share a build root" in err and "Warning: 1 sandbox(es) ran in a build root" in err
 
@@ -460,7 +461,7 @@ def _walk(tmp_path, seed):
     show = _show(
         *(_record(e["full"], e["root"], e["subdir"], public=public[e["style"]]) for e in elements if not e["omitted"])
     )
-    roots, flat = show[5], show[2]
+    roots, flat = show[4], show[2]
     shim = _Shim(tmp_path)
     by_root = _table(tmp_path, auth_by_root(roots, flat))
     kinds = _table(tmp_path, {e["rel"] + ("/sub/d" if e["subdir"] else ""): "cmake" for e in elements}, "k.json")
@@ -487,11 +488,10 @@ def _spelling(element):
 @pytest.mark.parametrize("seed", range(8))
 def test_a_seeded_walk_keys_every_row_to_the_uid_that_alone_owns_its_root(tmp_path, seed):
     elements, runs, show, shim = _walk(tmp_path, seed)
-    roots, flat, owners = show[5], show[2], _owners(elements)
+    roots, flat, owners = show[4], show[2], _owners(elements)
     live = shim.log.read_bytes() if shim.log.exists() else b""
     out = tmp_path / "copy.jsonl"
-    fifo = str(tmp_path / "jobserver.fifo")
-    counts = write_decisions_with_sandbox_make(str(shim.log), str(out), fifo, roots, tracer._parse_element_kinds(""))
+    counts = write_decisions_with_sandbox_make(str(shim.log), str(out), roots, tracer._parse_element_kinds(""))
     assert shim.log.read_bytes() == live, "the live decisions file is the shim's, byte for byte"
     copied = iter(read_rows(out))
     pairs = [(index, element, next(copied)) for index, (element, wrote) in enumerate(runs) if wrote]
@@ -583,7 +583,7 @@ def test_an_annotation_read_through_the_show_warns_for_neither_spelling():
 
 
 def _warnings(show, rows, glob=None):
-    _, _, auth, deps, _, roots = show
+    _, _, auth, deps, roots = show
     lines = forced_auth_summary(rows, glob, tracer.annotations_by_name(auth, deps), roots, False)
     return [line for line in lines if line.startswith("Warning")]
 
@@ -617,7 +617,7 @@ def test_the_capture_hands_the_summary_every_element_the_show_named(tmp_path, mo
     dest = str(tmp_path / "decisions.jsonl")
     _composed_env(tmp_path, monkeypatch, roots, auth, deps=deps, no_inject=True, jobserver_decisions_path=dest)
     assert calls[0][2] == {"j.bst:z.bst": "off", "y.bst": "fd"} and calls[0][3:] == (roots, True)  # no shim alias
-    assert copies[0][1] == dest and copies[0][3:] == (roots, {"x.bst": "cmake"})
+    assert copies[0][1] == dest and copies[0][2:] == (roots, {"x.bst": "cmake"})
 
 
 def test_two_names_keyed_to_one_element_are_both_withheld_in_either_order():

@@ -100,6 +100,9 @@ import re
 LARGE_FLOOR_S = 15.0
 MEDIUM_FLOOR_S = 1.0
 
+#: `UX-3820`: the junit properties `conftest.py` puts on a case, and the seconds under which it puts none.
+PAGE, WIDE, PLACED_FLOOR_S = "shared_page_s", "wide_fixture_s", 0.1
+
 # `UX-522`: the census set - guards whose subject is the **tree**, so
 # no diff can point at them. `dev_touching.py` unions these into every
 # selection, because a grep from the diff can never reach them and
@@ -181,6 +184,9 @@ CENSUS = (
     # `UX-1497`, `UX-1592`: walk `.claude/agents/` and the leak example's wrappers.
     "tests/unit/test_an_agent_rule_has_a_card_row.py",
     "tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py",
+    # `UX-2500`: greps `examples/`, `tools/` and the guides for a remove under the caller's home, and (`UX-2550`) lists
+    # what they ship against the strace guard's tables.
+    "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",
 )
 
 
@@ -478,8 +484,10 @@ def recorded():
 # 3.11 262s, 3.12 317s; run 36555941231 (`b8072cd7`, 488) sat inside them.
 # `UX-1752` re-read them off run 47488717630 (`3ca511e71`, 691 small files; 3.9 and 3.10 left the matrix):
 # 3.11 919s, 3.12 897s, 3.13 1017s, 3.14 1036s - 86% of the 1200s backstop.
-SMALL_TIER_CI_SLOW_1P_S = 1036.0  # single process, slowest seen (3.14)
-SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
+# `UX-2757` re-read them off run 51424837608 (`44d1f1808`, 826 small files, the slow ones moved out):
+# 3.11 612s, 3.12 764s, 3.13 783s, 3.14 565s.
+SMALL_TIER_CI_SLOW_1P_S = 783.0  # single process, slowest seen (3.13)
+SMALL_TIER_CI_FAST_1P_S = 565.0  # single process, fastest seen (3.14)
 
 # `UX-743`: the population the four figures above were measured on,
 # counted in files rather than tests. Files are free to count from the
@@ -492,7 +500,7 @@ SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
 # grown past 1.5x this. It is a staleness tripwire, not a budget: what
 # it asks for is two numbers re-read off a CI run, which is the work
 # nothing did for thirty-five rounds while the suite doubled.
-SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
+SMALL_TIER_POPULATION_FILES = 826  # small-tier files at `44d1f1808`
 
 # `UX-421`. **These are backstops, not budgets.** The distinction is
 # the whole item: a budget claims to bound the tier, and a wall-clock
@@ -520,7 +528,8 @@ SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
 # shift divided out, so a slow runner is not read as a slow file - and
 # it names the file, which a timeout never could.
 # Round 152: 900 -> 1200, 3.6x the 333s slowest seen. `UX-1752`: 1200 -> 3600, 3.5x the 1036s.
-SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
+# `UX-2757`: 3600 -> 2400, 3.1x the 783s; `tools/dev_small_tier.py` reds daily past half of it.
+SMALL_TIER_BACKSTOP_1P_S = 2400.0  # the single-process step's timeout
 
 # The sizing this replaced, kept because it is the argument `UX-421`
 # had to answer rather than a number to restore. The old budget was
@@ -541,6 +550,53 @@ SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
 # divides the runner out before it looks at any file.
 
 LARGE = (
+    # `UX-3710`: nine more, each over the floor alone too. Seconds are CI's own record.
+    "tests/unit/test_a_capture_reports_its_own_build.py",  # 197.5s
+    "tests/unit/test_a_bst_a_script_runs_by_its_path_stops_cleanly.py",  # 173.7s
+    "tests/unit/test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py",  # 103.8s
+    "tests/unit/test_a_stalled_reader_costs_a_stop_a_bound.py",  # 68.3s
+    "tests/unit/test_a_make_read_as_j1_runs_one_job.py",  # 50.1s
+    "tests/unit/test_the_changed_elements_are_judged_by_themselves.py",  # 44.9s
+    "tests/unit/test_a_wrapped_make_ends_as_it_does_with_no_pool.py",  # 29.8s
+    "tests/unit/test_a_python_builds_tools_join_the_pool.py",  # 26.9s
+    "tests/unit/test_blast_reads_the_files_where_bst_is_missing.py",  # 22.7s
+    "tests/unit/test_every_printed_next_step_runs.py",  # 22.2s
+    # `UX-2757`: 33 files the small tier had taken by default. Seconds are CI's own record, `-n auto`.
+    "tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py",  # 717.5s
+    "tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py",  # 533.6s
+    "tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py",  # 458.7s
+    "tests/unit/test_a_minted_pools_books_hold_under_every_fault.py",  # 378.8s
+    "tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py",  # 359.0s
+    "tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py",  # 147.0s
+    "tests/unit/test_the_escape_reader_folds_finished_subtrees.py",  # 109.1s
+    "tests/unit/test_the_selector_carries_the_census.py",  # 76.4s
+    "tests/unit/test_a_relay_offers_its_tokens_to_who_waits.py",  # 61.8s
+    "tests/unit/test_a_relayed_make_is_no_escape_whatever_its_argv_holds.py",  # 52.7s
+    "tests/unit/test_a_killed_trees_unseen_loss_reads_null.py",  # 49.7s
+    "tests/unit/test_a_slow_file_says_which_file.py",  # 47.1s
+    "tests/unit/test_reading_the_books_streams_the_ledger.py",  # 44.3s
+    "tests/unit/test_a_prebuilt_preload_links_no_libc.py",  # 42.6s
+    "tests/unit/test_the_sleep_lock_stands_beside_the_build.py",  # 42.3s
+    "tests/unit/test_a_waiting_build_gets_the_relays_offers.py",  # 38.8s
+    "tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py",  # 37.7s
+    "tests/unit/test_the_make_scan_is_linear_in_a_words_length_and_the_argument_count.py",  # 37.5s
+    "tests/unit/test_nothing_the_lab_starts_outlives_it.py",  # 37.4s
+    "tests/unit/test_a_dtlto_backend_runs_on_the_farm.py",  # 32.9s
+    "tests/unit/test_the_loop_stays_fast.py",  # 32.0s
+    "tests/unit/test_a_refused_samples_file_is_named.py",  # 31.9s
+    "tests/unit/test_a_width_past_the_relays_cap_relays_at_the_cap.py",  # 30.6s
+    "tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py",  # 29.5s
+    "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",  # 28.3s
+    "tests/unit/test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool.py",  # 28.0s
+    "tests/unit/test_a_compile_on_the_farm_lends_its_token.py",  # 27.9s
+    "tests/unit/test_a_long_ledger_reports_in_bounded_memory.py",  # 25.7s
+    "tests/unit/test_a_shift_is_the_machines_where_same_key_elements_prove_it.py",  # 25.5s
+    "tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py",  # 23.9s
+    "tests/unit/test_the_accountant_never_runs_more_than_n_virtual_cores.py",  # 22.7s
+    "tests/unit/test_the_giants_time_is_its_compile.py",  # 21.8s
+    "tests/unit/test_a_wrappers_json_and_response_file_reads_are_linear.py",  # 16.9s
+    "tests/unit/test_the_lld_wrapper_opts_a_thinlto_link_into_dtlto_when_it_can.py",  # 15.3s
+    "tests/unit/test_a_linkers_width_is_its_last_word.py",  # 15.3s
     # `UX-670`, tiered on landing. **61 fresh page loads**, one per
     # folded rail link: the first click renders a chapter and a
     # rendered chapter has a real height, so a second link driven on
@@ -699,9 +755,56 @@ LARGE = (
     "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
     # `UX-1510`, then round 202's merged sites (`UX-1663`, `UX-1665`): alone, -n 0: 18.75 / 16.72 / 18.04s.
     "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  #   18.8s
+    # `UX-1931`: whole captures of a fake bst under one to three signals, sums of setup+call+teardown at -n 4.
+    "tests/unit/test_one_owner_takes_every_signal_of_a_capture.py",  # 41.3s
+    "tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py",  # 48.2s
+    "tests/unit/test_the_kill_step_leaves_no_process_of_the_build.py",  # 47.6s
+    # `UX-2550`: 60-odd shipped programs under strace, each arms mode among them. Alone, -n 0: 181.03s.
+    "tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py",  #  181.0s
+    # `UX-2500`, then `UX-2551`'s check before each of its cold arms. Alone, -n 0: 17.60s.
+    "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",  #   17.6s
+    # `UX-2440`: real renamed processes burn known CPU under the daemons' thread; one process, no `bst` cell. `UX-2752`: 75 cells, alone.
+    "tests/unit/test_the_sandbox_daemons_cpu_is_named.py",  #   38.7s
+    # `UX-3821`: CI's record at 81932fdbf.
+    "tests/unit/test_a_refusal_says_what_to_do.py",  #   28.5s
+    "tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py",  #   23.3s
+    "tests/unit/test_an_old_run_directory_is_not_this_builds.py",  #   18.3s
+    "tests/unit/test_a_split_moves_only_the_consumers_that_read_the_interface.py",  #   18.2s
+    "tests/unit/test_a_dtlto_backend_holds_one_token.py",  #   18.0s
+    "tests/unit/test_a_dead_cache_server_is_named_before_the_build.py",  #   17.6s
+    "tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py",  #   15.0s
 )
 
 MEDIUM = (
+    # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.
+    "tests/unit/test_the_compare_step_says_how_it_judges.py",  # 2.2s
+    "tests/unit/test_a_blast_is_what_the_cache_keys_say.py",  # 2.7s
+    # `UX-3415`: real `bga compare` runs over written run directories. Alone, -n 0: 5.3s.
+    "tests/unit/test_a_verdict_is_beyond_its_control_groups_noise.py",  # 5.3s
+    # `UX-2757`: past the large floor on CI's record, under it alone, -n 0.
+    "tests/unit/test_every_payload_sequence_is_declared.py",  # 11.0s
+    "tests/unit/test_the_baseline_only_shrinks.py",  # 13.5s
+    "tests/unit/test_a_wrapped_ninja_runs_where_bare_ninja_runs_at_the_exec_limit.py",  # 13.4s
+    "tests/unit/test_a_docs_only_diff_runs_its_guards.py",  # 13.7s
+    # `UX-2759`: four stalled tries of a stand-in apt-get, 1 s each. Alone, -n 0: 4.0s.
+    "tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py",  # 4.0s
+    # `UX-3005`..`UX-3007`: real renamed processes, and 2,400 seeds of a process table. Alone, -n 0: 12.6s.
+    "tests/unit/test_a_daemons_bound_follows_who_reaped_whom.py",  # 12.6s
+    # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.
+    "tests/unit/test_a_page_names_the_run_where_its_reader_is.py",  # 1.7s
+    "tests/unit/test_the_hero_leads_with_the_largest_saving.py",  # 1.1s
+    # `UX-3003`: four hook builds, then programs whose threads open files at once. Alone, -n 0: 7.96s.
+    "tests/unit/test_threads_that_open_at_once_lose_no_path.py",  #    8.0s
+    # `UX-3002`: the hook compiled twice, then short programs under a size limit. Alone, -n 0: 1.85s.
+    "tests/unit/test_a_size_limit_on_the_log_ends_no_step.py",  #    1.9s
+    # `UX-2680`: the hook compiled once, then a few `cat`s per cell. Alone, -n 0: 1.26s.
+    "tests/unit/test_a_refused_block_is_said_and_marks_nothing.py",  #    1.3s
+    # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.
+    "tests/unit/test_one_tests_no_progress_silences_no_other.py",  # 2.3s
+    # `UX-1953`: three nested pytest runs, one with `-n 2`. Alone, -n 0: 8.43s.
+    "tests/unit/test_a_refused_namespace_skip_is_a_census_complaint.py",  # 8.4s
+    # `UX-2551`: three noexec tmpfs mounts, three arms scripts stopped at the check. Alone, -n 0: 4.48s.
+    "tests/unit/test_a_host_that_cannot_run_it_is_told_before_the_run.py",  # 4.5s
     # `UX-1788`: 5 hook builds and 29 cases, 20 runs of two inside one. 13.25 / 13.09s single-process.
     "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 13.2s
     # `UX-1788`: the seeded walk, 2 hook builds of 20 seeds each. 4.58 / 4.57s single-process.
@@ -818,8 +921,14 @@ MEDIUM = (
     "tests/unit/test_the_readers_are_drawn_once.py",  #  2.3s
     "tests/unit/test_a_distribution_twin_draws_every_mark.py",  #  3.5s
     "tests/unit/test_the_header_keeps_its_budget.py",  #  2.9s
+    "tests/unit/test_the_layout_yields_to_what_it_holds.py",  #  9.4s
+    "tests/unit/test_the_page_says_it_in_the_readers_words.py",  #  8.4s
+    "tests/unit/test_the_page_names_who_held_a_job_slot.py",  #  2.3s
+    "tests/unit/test_size_decides_what_is_shown_first.py",  #  4.2s
     "tests/unit/test_a_reader_never_sees_the_register.py",  #  3.6s
     "tests/unit/test_the_max_jobs_advice_is_one_level.py",  #  1.3s
+    "tests/unit/test_a_fold_label_reads_as_its_cell.py",  #  3s
+    "tests/unit/test_a_controls_words_fit_and_stand_apart.py",  #  2s
     "tests/unit/test_the_serial_chains_are_ranked.py",  #  5.4s
     # `UX-433`, tiered on landing. One `gen-synthetic` run and one
     # render of a 1,202-element two-plane snapshot, then the pivot
@@ -1322,4 +1431,64 @@ MEDIUM = (
     "tests/unit/test_the_bst_patch_refuses_moved_code.py",  #    2.3s
     # `UX-2213`: the scheduler walk under the jobserver harness. 4.91 / 5.09s single-process.
     "tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py",  #    5.0s
+    # `UX-2234`: a real keeper and a paused child per signal, at -n 4.
+    "tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py",  # 2.5s
+    # `UX-3821`: every small file CI records at 5 s or more, 2026-12-26; the tier was 57 s from its bound.
+    "tests/unit/test_a_cargo_pinned_at_one_stays_serial.py",  #   14.7s
+    "tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py",  #   14.6s
+    "tests/unit/test_the_fast_check_holds_what_the_suite_holds.py",  #   14.6s
+    "tests/unit/test_a_record_cites_reachable_commits.py",  #   14.5s
+    "tests/unit/test_the_doctor_names_each_refusal.py",  #   14.1s
+    "tests/unit/test_a_modelled_capture_reads_only_the_accountants_sensors.py",  #   13.9s
+    "tests/unit/test_a_repeat_unwind_signal_never_kills_the_lab.py",  #   13.6s
+    "tests/unit/test_a_row_names_a_token_of_the_injected_pool.py",  #   13.2s
+    "tests/unit/test_the_closed_index_reads_as_one.py",  #   13.2s
+    "tests/unit/test_a_held_off_client_reads_back_its_wait.py",  #   13.2s
+    "tests/unit/test_a_dead_holders_token_comes_home_at_quiet.py",  #   13.1s
+    "tests/unit/test_a_run_is_priced.py",  #   12.9s
+    "tests/unit/test_a_relay_row_costs_the_holds_it_closes.py",  #   12.8s
+    "tests/unit/test_a_width_the_pool_cannot_honour_is_refused.py",  #   12.7s
+    "tests/unit/test_the_walk_draws_a_host_client_on_a_proxy.py",  #   12.6s
+    "tests/unit/test_replace_mode_hands_no_make_an_auth_it_cannot_read.py",  #   11.8s
+    "tests/unit/test_reused_elements_are_not_a_speedup.py",  #   11.4s
+    "tests/unit/test_each_sandbox_answers_for_its_own_make.py",  #   11.4s
+    "tests/unit/test_the_records_parse_in_pid_shards.py",  #   11.0s
+    "tests/unit/test_the_ninja_pool_script_joins_our_pool.py",  #   10.4s
+    "tests/unit/test_a_scenario_is_named_by_its_seed.py",  #   10.3s
+    "tests/unit/test_the_size_ledger_only_shrinks.py",  #    9.6s
+    "tests/unit/test_a_ledger_that_refuses_rows_is_named_once.py",  #    9.5s
+    "tests/unit/test_a_clause_names_where_its_reading_is_taken.py",  #    9.5s
+    "tests/unit/test_a_scripts_log_path_that_is_no_file_is_left_alone.py",  #    9.1s
+    "tests/unit/test_a_run_names_the_records_it_read.py",  #    8.9s
+    "tests/unit/test_a_fork_childs_own_opens_count_beside_its_parents.py",  #    8.6s
+    "tests/unit/test_the_payload_charges_then_runs_the_real_compiler.py",  #    8.2s
+    "tests/unit/test_a_refused_pair_names_the_run_that_pairs.py",  #    8.1s
+    "tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py",  #    8.1s
+    "tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py",  #    8.1s
+    "tests/unit/test_the_patched_pool_fits_the_memory.py",  #    8.1s
+    "tests/unit/test_doctor_says_what_can_be_done_here.py",  #    7.7s
+    "tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py",  #   12.9s
+    "tests/unit/test_a_traced_sandbox_keeps_the_signals_it_was_started_with.py",  #    7.3s
+    "tests/unit/test_every_core_count_reader_is_named_by_the_model.py",  #    7.2s
+    "tests/unit/test_a_ready_build_waits_for_the_running_makes.py",  #    7.1s
+    "tests/unit/test_while_memory_binds_a_token_starts_a_build.py",  #    7.0s
+    "tests/unit/test_a_cross_host_verdict_reads_against_the_median_ratio.py",  #    6.9s
+    "tests/unit/test_a_capture_opens_by_folder_or_bundle.py",  #    6.7s
+    "tests/unit/test_a_commits_rekeyed_set_is_read_from_the_project.py",  #    6.7s
+    "tests/unit/test_the_fold_merges_from_sandbox_shards.py",  #    6.6s
+    "tests/unit/test_a_live_worker_keeps_its_fds.py",  #    6.6s
+    "tests/unit/test_the_python_floor_is_a_guard.py",  #    6.3s
+    "tests/unit/test_the_jobserver_reads_come_from_the_shards.py",  #    6.2s
+    "tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py",  #    6.2s
+    "tests/unit/test_a_held_tool_returns_its_tokens.py",  #    6.1s
+    "tests/unit/test_a_wrapper_returns_the_bytes_it_read.py",  #    6.0s
+    "tests/unit/test_width_used_reads_drivers_by_name_and_work_beside_them.py",  #    5.8s
+    "tests/unit/test_the_builders_replay_says_its_durations_were_contended.py",  #    5.8s
+    "tests/unit/test_an_open_is_recorded_whoever_is_in_the_hook.py",  #    5.8s
+    "tests/unit/test_the_release_body_is_generated.py",  #    5.7s
+    "tests/unit/test_only_the_tracer_reaches_the_jobserver.py",  #    5.5s
+    "tests/unit/test_every_drawing_has_a_name_and_a_data_route.py",  #    5.4s
+    "tests/unit/test_a_token_costs_a_bounded_number_of_operations.py",  #    5.3s
+    "tests/unit/test_a_proc_less_middle_makes_inner_pools_are_named.py",  #    5.3s
+    "tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py",  #    5.1s
 )

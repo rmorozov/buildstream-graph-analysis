@@ -26,11 +26,17 @@ def banner(stamp: dict) -> str:
     return f"MODELLED at {stamp.get('cores')} virtual cores: no number below is a measurement of a host (UX-2270)"
 
 
-def write(path: str, capture, stamp: dict) -> None:
+def document(path: str, capture, stamp: dict) -> dict:
+    """What `path` holds: `capture` under its stamp."""
     if not named(path):
         raise ValueError(f"{path}: a modelled file's name carries {MARK!r}")
+    return {"schema": SCHEMA, "modelled": stamp, "capture": capture}
+
+
+def write(path: str, capture, stamp: dict) -> None:
+    whole = document(path, capture, stamp)
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"schema": SCHEMA, "modelled": stamp, "capture": capture}, handle, indent=2)
+        json.dump(whole, handle, indent=2)
 
 
 def unwrap(path: str) -> tuple:

@@ -102,7 +102,7 @@ def test_a_second_controller_built_on_the_ledger_before_the_first_unlinks_its_co
 
 def test_the_walk_excuses_only_an_erased_acquire_whose_own_byte_no_tail_read(tmp_path, monkeypatch):
     """One byte read by a refresh whose ledger open failed, one never read; both rows truncated, the count unlinked."""
-    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10, admission=False)
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
     read = harness.spawn()
     harness.take(read, 1)
     harness.acquire(read)

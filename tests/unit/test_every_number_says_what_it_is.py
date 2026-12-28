@@ -56,6 +56,8 @@ import tempfile
 
 import pytest
 
+from tests import churn_project
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = {
     "golden": REPO / "tests/fixtures/golden/mixed_task_kinds",
@@ -68,8 +70,14 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 # (a capture pointed at itself) - a byte-identical copy at a distinct
 # path keeps this census's compare/v2 sample (the verdict content is
 # not what this file reads).
+_CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
 _GOLDEN_TWIN = pathlib.Path(tempfile.mkdtemp(prefix="bga-golden-twin-")) / "run"
 shutil.copytree(FIXTURES["golden"], _GOLDEN_TWIN)
+# UX-1800: `churn` reads a project's git log, so its sample is a repository built for it.
+_CHURN = churn_project.build(pathlib.Path(tempfile.mkdtemp(prefix="bga-churn-")) / "repo")
+_CHURN.git("tag", "v1")  # one release for `interface-churn` to compare
+_CHURN_RANGE = "HEAD~2.."  # its three commits, less the first
+_CHURN_RUN = churn_project.write_run(_CHURN.root.parent / "run", {"extra.bst": 3, "shared-a.bst": 1})
 
 # The numbers that genuinely cannot resolve a unit, and why. An
 # allowlist with reasons rather than a count: a count says how many are
@@ -231,8 +239,11 @@ CONTRACT_RUNS = {
         "--format",
         "json",
     ],
-    "blast/v2": ["blast", "toolchain.bst", str(FIXTURES["golden"]), "--format", "json"],
-    "whatif/v1": ["whatif", str(FIXTURES["macro_micro"]), "--format", "json"],
+    "blast/v2": ["blast", "base.bst", str(FIXTURES["golden"]), "--format", "json"],
+    "whatif/v1": ["whatif", str(FIXTURES["macro_micro"]), "--element", "core.bst", "--format", "json"],
+    "churn/v1": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
+    "moves/v1": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
+    "interface-churn/v1": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],
     "junction-cost/v1": [
         "junction-cost",
         str(FIXTURES["macro_micro"]),
@@ -240,6 +251,7 @@ CONTRACT_RUNS = {
         "--format",
         "json",
     ],
+    "cutoff/v1": ["cutoff", str(_CUTOFF_PAIR / "before"), str(_CUTOFF_PAIR / "comment"), "--format", "json"],
     "sweep/v1": ["sweep", str(FIXTURES["macro_micro"]), "--format", "json"],
     "store/v1": None,
     "store-aggregate/v1": None,
@@ -250,6 +262,9 @@ CONTRACT_RUNS = {
     # `UX-1078`: written beside each snapshot of that store.
     "tail/v1": None,
 }
+
+#: `UX-3703`: a contract whose only number is a code, which no unit describes and no page draws.
+CODES_ONLY = {"refusal/v1": ["exit_code"]}
 
 #: What the `neither` bag is allowed to hold outside `analyze/v6`, and
 #: why. Both entries are `UNDECLARABLE`'s own case reached by a path a
@@ -392,9 +407,17 @@ class TestTheCensusReachesEveryContract:
         """
         from bga import schemas
 
-        assert sorted(CONTRACT_RUNS) == sorted(schemas.names()), (
+        assert sorted([*CONTRACT_RUNS, *CODES_ONLY]) == sorted(schemas.names()), (
             f"censused: {sorted(CONTRACT_RUNS)}; emitted: {sorted(schemas.names())}"
         )
+
+    @pytest.mark.parametrize("contract", CODES_ONLY)
+    def test_a_contract_left_out_holds_only_codes(self, contract):
+        from bga import schemas
+
+        properties = schemas.schema(contract)["properties"]
+        not_text = [key for key, declared in properties.items() if "string" not in declared.get("type", "string")]
+        assert not_text == CODES_ONLY[contract]
 
     @pytest.mark.parametrize("contract", sorted(CONTRACT_RUNS))
     def test_nothing_renders_from_a_guess(self, contract):

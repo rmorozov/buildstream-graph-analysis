@@ -33,8 +33,11 @@ forecast, and the payload says so.
 """
 
 from collections.abc import Sequence
+from difflib import SequenceMatcher, get_close_matches
+from typing import Optional
 
 from . import schemas
+from .plural import plural
 from .report import rate
 
 # What `fixed` means here, published with every answer so a figure that
@@ -44,6 +47,15 @@ CONVENTION = (
     "\"fixed\" means the element becomes instant and nothing else about "
     "the build changes. An upper bound on what the selection can be "
     "worth, not a forecast - a re-capture is still the ground truth."
+)
+
+
+#: UX-2841: the capacity-bound run's, where the chain alone is no bound: a full slot is worth more than it says.
+CONVENTION_AT_BUILDERS = (
+    "This build is short of slots, so the first figure replays the run at its own builder, download and upload slots "
+    "with the selected builds instant. Every other build keeps its recorded length; with fewer neighbours they would "
+    "run faster. The second is the critical path alone, as if every ready element had a slot. A re-capture is still "
+    "the ground truth."
 )
 
 
@@ -121,10 +133,34 @@ def namesakes(name: str, known) -> list[str]:
     return [] if ":" in name else [uid for uid in did_you_mean(name, known) if ":" in uid]
 
 
+def nearest(name: str, known) -> list[str]:
+    """The three uids spelled most like `name`, nearest first; `.bst`, which every uid has, and the directory do not count."""
+
+    def spellings(uid: str) -> tuple[str, str]:
+        whole = uid.removesuffix(".bst")
+        return whole, whole.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+
+    by_spelling: dict[str, set] = {}
+    for uid in known:
+        for spelling in spellings(uid):
+            by_spelling.setdefault(spelling, set()).add(uid)
+    found = [
+        (-SequenceMatcher(None, asked, match).ratio(), uid)
+        for asked in set(spellings(name))
+        for match in get_close_matches(asked, sorted(by_spelling), n=6, cutoff=0.5)
+        for uid in by_spelling[match]
+    ]
+    return list(dict.fromkeys(uid for _, uid in sorted(found)))[:3]
+
+
+def _suggestion(name: str, known) -> str:
+    if matches := did_you_mean(name, known):
+        return f" Did you mean {', '.join(matches)}?"
+    return f" Nearest to {name}: {', '.join(nearest(name, known)) or 'none'}."
+
+
 def _suggestions(unknown, known) -> str:
-    return "".join(
-        f" Did you mean {', '.join(matches)}?" for matches in (did_you_mean(name, known) for name in unknown) if matches
-    )
+    return "".join(_suggestion(name, known) for name in unknown)
 
 
 def _refusals(graph, durations, selected) -> list[dict]:
@@ -165,7 +201,14 @@ def _refusals(graph, durations, selected) -> list[dict]:
     return []
 
 
-def render(document: dict) -> list[str]:
+def _saved(saving_us: int) -> str:
+    """A replay's signed saving; list scheduling can end later with a shorter build in it."""
+    if saving_us >= 0:
+        return f"saves {saving_us / 1e6:.3f}s"
+    return f"{-saving_us / 1e6:.3f}s longer: the builders then start the other builds in a worse order"
+
+
+def render(document: dict, builds: Optional[dict] = None, cores: Optional[dict] = None) -> list[str]:
     """The answer as text. One renderer, so `bga whatif` and
     `bga whatif --format json` cannot describe one selection two ways."""
     chosen = ", ".join(document["selected"]) or "(nothing selected)"
@@ -176,8 +219,14 @@ def render(document: dict) -> list[str]:
         lines.append(f"  Refused: {refusal['sentence']}")
     projected = document.get("projected")
     if projected:
+        slots = projected.get("at_builders")
+        if slots:
+            lines.append(
+                f"  At this run's {plural(slots['builders'], 'builder')}: {slots['baseline_makespan_us'] / 1e6:.3f}s -> "
+                f"{slots['makespan_after_us'] / 1e6:.3f}s ({_saved(slots['saving_us'])})"
+            )
         lines.append(
-            f"  Makespan {projected['baseline_makespan_us'] / 1e6:.3f}s -> "
+            f"  {'On the chain alone: ' if slots else 'Makespan '}{projected['baseline_makespan_us'] / 1e6:.3f}s -> "
             f"{projected['makespan_after_us'] / 1e6:.3f}s "
             f"(saves {projected['joint_saving_us'] / 1e6:.3f}s)"
         )
@@ -194,26 +243,33 @@ def render(document: dict) -> list[str]:
                 f"({projected['joint_saving_us'] / 1e6:.3f}s) - what one "
                 f"fix is worth depends on the others."
             )
-        lines.extend(_in_your_units(projected))
+        lines.extend(_compute_cost(projected, builds, cores))
         lines.append(f"  {document['convention']}")
     return lines
 
 
-def _in_your_units(projected: dict) -> list[str]:
-    """`UX-611`: the projected saving in the unit the reader decides in.
+def _compute_cost(projected: dict, builds: Optional[dict], cores: Optional[dict]) -> list[str]:
+    """`UX-611`: the projected saving in core-hours, and in the unit the reader supplied.
 
     Through `report.rate` - the converter the headline and the plan
     already call - so a saving is priced by one rule and not two.
     """
     supplied = rate.supplied()
-    if supplied is None:
+    if supplied is None and builds is None and cores is None:
         return []
-    if supplied.get("error"):
+    refused = []
+    if supplied and supplied.get("error"):
         # Named rather than swallowed: silence here is indistinguishable
         # from having supplied no rate at all.
-        return [f"  In your units: not applied: {supplied['error']}"]
-    saving_us = projected["joint_saving_us"]
+        refused = [f"  Compute cost: not applied: {supplied['error']}"]
+        supplied = None
+        if builds is None and cores is None:
+            return refused
+    saving_us = (projected.get("at_builders") or {}).get("saving_us", projected["joint_saving_us"])
+    if saving_us < 0:
+        return [*refused, "  Compute cost: nothing, this selection saves no time."]
     return [
-        f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.phrase(saving_us, supplied)}",
-        f"    {rate.preamble(supplied)}",
+        *refused,
+        f"  Compute cost: saves {saving_us / 1e6:.3f}s = {rate.priced(saving_us, supplied, builds, cores)}",
+        *(f"    {said}" for said in rate.preambles(supplied, builds, cores)),
     ]

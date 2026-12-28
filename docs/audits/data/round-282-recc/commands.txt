@@ -1,0 +1,49 @@
+Round 282: the commands behind its tables. BuildStream 2.8.2, a container of 4 vCPUs, from the repository's root.
+$W is an empty directory. Each build starts with an empty cache of its own (examples/own_cache.sh).
+
+1. The phases of a miss (UX-2007)
+
+  cd examples/19-recc-cache-only; export OUT=$W; . ../own_cache.sh; wipe_own_cache
+  bga capture run --jobserver auto --recc-metrics redirect --raw-log $W/x.raw --run-dir $W/run . $W/x.json -- \
+    bst --option recc on build all.bst
+  python3 docs/audits/data/round-282-recc/phases.py $W/x.raw giant.bst
+  python3 -c "import json; print(json.load(open('$W/x.json'))['recc']['giant.bst'])"      # recc_cpu_us 13022638
+
+  giant.bst 257 misses                 sum s  share  median ms
+  recc before the -M                 2.49     5%      9
+  -M                                 3.69     7%     14
+  between -M and the compile         3.40     7%     13
+  compile                           36.80    75%    139
+  after the compile (upload, AC)     2.97     6%     10
+
+2. Compilers at once with casd running them (UX-3181, UX-2218)
+
+  a copy of examples/19-recc-cache-only with giant.patch applied to elements/giant.bst; without its RECC_USE_JOBSERVER
+  line for the rows where the variable is unset; the capture of 1, with watch.py beside it:
+  python3 watch.py $W/watch.txt &          # columns: compilers, those in casd, reccs; a table's figure is a column's largest
+  the pool's books: x.json, jobserver_pool.conservation
+  the other rows: --jobserver off; --jobserver auto --bst-patch jobserver
+
+3. The stand-in farm (UX-3182)
+
+  B=<venv>/lib/python3*/site-packages/buildstream/subprojects/buildbox; PATH=$B:$PATH
+  mkdir $W/farm; cp -al <the cache of a build of 2>/cas $W/farm/                        # the toolchain tree, by hand
+  farmrun, a two-line script:
+    case "$*" in *--capabilities*|*--validate*) ;; *) sleep 1 ;; esac
+    exec $B/buildbox-run "$@"
+  buildbox-casd --bind=127.0.0.1:50999 --buildbox-run=$W/farmrun --jobs=64 $W/farm &
+  buildstream2.conf: remote-execution with execution-service, storage-service and action-cache-service (push: true),
+    each url http://127.0.0.1:50999
+  the capture of 2 with bst_local_elements.py on PATH as `bst`; "returned" has giant.patch's RECC_USE_JOBSERVER, "held" not
+  the seconds: x.json, per_element_parallelism, giant.bst's element_span_s; idle: tokens_idle_share of
+    bga.plane2.jobserver_reductions(x.json)["jobserver_shares"]
+
+4. CodSpeed x64 (UX-1812, UX-2007, UX-3183), once with giant_lines 9800 and once with 1800; the job logs' lines are codspeed.txt
+
+  gh api -X POST repos/bst-perf-tools/bga-bench/actions/workflows/codspeed-probe.yml/dispatches -f ref=<branch at 2595b00fd> \
+    -f 'inputs[legs]=["recc"]' -f 'inputs[runner]=x64' -f 'inputs[serial]=true' -f 'inputs[giant_lines]=9800' \
+    -f 'inputs[safe_min]=2'
+
+5. The auth `replace` hands an old make (UX-3184)
+
+  python3 docs/audits/data/round-282-recc/replace_mode.py                               # GNU Make 4.3

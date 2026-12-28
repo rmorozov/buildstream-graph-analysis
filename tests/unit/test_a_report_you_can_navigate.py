@@ -81,6 +81,11 @@ def _boot(page, tmp_path, protocol="file:"):
 class TestTheExportedPageActuallyRuns:
     """The regression that was live for a whole round."""
 
+    def test_a_page_the_probe_cannot_read_is_refused(self, exported, tmp_path):
+        compacted = exported.replace('type="application/json" id="bga-', 'type="application/octet-stream" id="bga-')
+        with pytest.raises(AssertionError, match="a compacted export"):
+            _boot(compacted, tmp_path)
+
     def test_it_defines_every_function_it_calls(self, exported):
         body = _inline(exported)
         called = set(re.findall(r"\b(render[A-Z]\w+)\(", body))
@@ -312,6 +317,9 @@ function make(tag) {
 }
 
 const page = fs.readFileSync(process.env.PAGE, "utf8");
+if (/type="application\/octet-stream" id="bga-/.test(page)) {
+  throw new Error("a compacted export: this probe reads JSON blocks alone and would boot an empty page");
+}
 const blocks = {};
 for (const m of page.matchAll(
     /<script type="application\/json" id="bga-([^"]+)">([\s\S]*?)<\/script>/g)) {

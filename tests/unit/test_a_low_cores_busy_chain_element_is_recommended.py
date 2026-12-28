@@ -131,4 +131,4 @@ def test_the_decision_panel_and_the_element_card_carry_the_line(analysed, tmp_pa
         read = browser.measure(page.as_uri() + "#element-slow-bst", _READ)
     assert read["panel"] and "slow.bst: holds 10.0% of the critical path" in read["panel"] and LINE in read["panel"]
     assert "bga correlate" in read["panel"]
-    assert read["card"] and LINE in read["card"]
+    assert read["card"] and LINE.removeprefix("but k") in read["card"]

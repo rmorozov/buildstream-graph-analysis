@@ -370,8 +370,9 @@ class TestTheFinding:
 
         finding = _capacity_recommendation_finding(self._result(recommendation))[0]
 
-        assert finding['severity'] == 'high'
-        assert "contend rather than overlap" in finding['detail'][1]
+        # UX-2923: 0.5 of 16 cores busy, so the extra builders wait on the graph and cost nothing.
+        assert finding['severity'] == 'info'
+        assert "the graph keeps no more busy" in finding['detail'][1]
 
 
 class TestRoomToGrowIsAHypothesis:

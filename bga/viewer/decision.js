@@ -10,9 +10,9 @@
  *
  * A move, asserted as one: see `element.js`'s header.
  */
-import { commandLine, identify, labelFor } from "./controls.js";
+import { commandLine, identify, labelFor, shellLine } from "./controls.js";
 import {
-  SVG, svg, seconds, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
+  SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
 } from "./primitives.js";
 import {
   SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
@@ -503,12 +503,12 @@ function investigationRelations(payload, uid) {
     rows.push({ label: "Blocks", path: `elements.fan_in[${uid}].dependent_count`,
                 raw: blocks, text: plural(blocks, "element") });
   }
-  const downstream = resolvePath(
-    payload, `elements.blast_radius[${uid}].downstream_count`);
-  if (typeof downstream === "number") {
+  const rebuilds = resolvePath(
+    payload, `elements.blast_radius[${uid}].rebuild_count`);
+  if (rebuilds) {  // UX-3414: an element that rebuilds nothing gets no row
     rows.push({ label: "Rebuilds if changed",
-                path: `elements.blast_radius[${uid}].downstream_count`,
-                raw: downstream, text: plural(downstream, "element") });
+                path: `elements.blast_radius[${uid}].rebuild_count`,
+                raw: rebuilds, text: plural(rebuilds, "other element") });
   }
   return rows;
 }
@@ -522,13 +522,13 @@ function investigationActions(payload, uid, options) {
   const step = (payload.next_steps ?? []).find(
     (entry) => (entry.argv ?? []).includes(uid));
   if (step) {
-    rows.push({ label: "Published next step", text: step.argv.join(" ") });
+    rows.push({ label: "Published next step", text: shellLine(step.argv) });
   } else {
     // The command a reader would type anyway, and the one the blast box
     // runs when there is a server. Shown as text rather than as a dead
     // control, which is `UX-194`'s rule.
     rows.push({ label: "What rebuilds if you touch it",
-                text: `bga blast ${uid}` });
+                text: shellLine(["bga", "blast", uid]) });
   }
   return rows;
 }
@@ -614,11 +614,14 @@ function wireReaderControl(payload, slot) {
   // dash hides with it rather than standing alone before an empty span.
   const sep = document.createElement("span");
   sep.textContent = " — ";
+  sep.setAttribute("data-role", "reader-sep");
   const questionFor = (value) => readers.find((e) => e.id === value)
     ?.question ?? "";
   const setQuestion = (value) => {
     const text = questionFor(value);
     question.textContent = text;
+    // `UX-2927`: the compact header has no room for the question, so the control carries it.
+    select.title = text;
     sep.hidden = !text;
   };
   select.addEventListener?.("change", () => {
@@ -720,7 +723,7 @@ export function renderDecision(payload, investigate = null, copy = null,
     detail.className = "num";
     detail.setAttribute("data-field", `headline.${key}`);
     detail.setAttribute("data-raw", String(value));
-    detail.textContent = kind === "duration_us" ? seconds(value) : String(value);
+    detail.textContent = kind === "duration_us" ? duration(value) : String(value);
     split.append(term, detail);
   }
   if (split.children?.length) section.append(split);
@@ -758,16 +761,32 @@ export function renderDecision(payload, investigate = null, copy = null,
     const common = [...namedBy.values()].filter((entry) => entry.ranks.length > 1);
     const list = document.createElement("ol");
     list.className = "actions";
+    const cpus = payload.run_instance?.priced_cpus;
+    const cores = cpus?.count;
     for (const [index, action] of actions.entries()) {
       // UX-227: the row names the element; the fold under it answers
       // *why this one*, from the same published fields the rest of the
       // document draws.
-      list.append(actionRow(action, investigate, renderWhyRanked(
+      const why = renderWhyRanked(
         payload, action,
         { ...options, rank: index + 1, ranking: shared && claim,
-          said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate));
+          said: new Set(common.map((entry) => entry.finding.id)) });
+      // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
+      if (index === 0 && cores > 0) {
+        why?.append(el("p", { class: "muted" },
+          "Core-hours: an estimate, the time saved x " + (cpus.source === "declared"
+            ? `the ${tally(cores)} CPUs declared for this build.`
+            : `this host's ${tally(cores)} logical CPUs, as if the build had them to itself.`)));
+      }
+      list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, cores));
     }
     section.append(list);
+    const question = headline.top_question;
+    if (question) {
+      // UX-2848: an edge worth more than every row is asked beside them, never ranked as a fix.
+      section.append(el("p", { "data-role": "top-question", "data-raw": String(question.removed_us) }, "Worth asking: ",
+                        el("a", { href: `#${findingAnchor(question.finding_id)}` }, question.text)));
+    }
     if (common.length) section.append(renderSaidOnce(common));
     // Below the list it explains, not above it: the reader came for
     // the actions. `UX-1156`: the rule is drawn once, in `#provenance`.
@@ -796,6 +815,12 @@ export function renderDecision(payload, investigate = null, copy = null,
                                index === 0));
     });
     section.append(list);
+    // UX-2854: a page that travels names the run by this word, and says what it stands for.
+    if (steps.some((step) => step.argv?.includes("RUN"))) {
+      section.append(el("p", { class: "muted", "data-role": "run-word" },
+                        "RUN in a command stands for this capture's run directory on your machine: ",
+                        "the one that holds graph.json and trace.json."));
+    }
   }
   return section;
 }
@@ -875,7 +900,20 @@ function agentHours(field, savingUs, rate) {
     + `(${tally(rate.per_day)} builds/day, ${rate.source})`);
 }
 
-function actionRow(action, investigate, whyBlock = null, rate = null) {
+/** One build's saving in core-hours, the CPUs it reserves for that long, and a day's at the declared rate. */
+function coreHours(field, savingUs, cores, rate) {
+  if (typeof savingUs !== "number" || !(cores > 0)) return null;
+  const said = (us) => {
+    const value = us / 3.6e9 * cores;
+    if (value > 0 && value < 0.00005) return "under 0.0001";
+    return value >= 100 ? tally(Math.round(value)) : String(Number(Number(value.toPrecision(3)).toFixed(4)));
+  };
+  const day = typeof rate?.per_day === "number" ? `, ${said(savingUs * rate.per_day)} a day` : "";
+  return el("span", { class: "worth num core-hours", "data-field": `${field}.core_hours`, "data-raw": String(savingUs / 3.6e9 * cores) },
+    `≈ ${said(savingUs)} core-hours${day}`);
+}
+
+function actionRow(action, investigate, whyBlock = null, rate = null, cores = null) {
   const row = document.createElement("li");
   row.className = "action";
   row.setAttribute("data-element", action.element_uid ?? "");
@@ -891,15 +929,20 @@ function actionRow(action, investigate, whyBlock = null, rate = null) {
   }
 
   // UX-1274: a replayed gain is said as a replay and priced a day as a saving is; a reach is not priced.
-  const [field, text] = typeof action.saving_us === "number" ? ["saving_us", `saves ${seconds(action.saving_us)}`]
+  const [field, text] = typeof action.saving_us === "number" ? ["saving_us", `saves ${duration(action.saving_us)}`]
     : typeof action.replayed_delta_us === "number"
-      ? ["replayed_delta_us", `replays ${seconds(action.replayed_delta_us)} shorter`]
+      ? ["replayed_delta_us", `replays ${duration(action.replayed_delta_us)} shorter`]
       : typeof action.downstream_count === "number"
         ? ["downstream_count", `${tally(action.downstream_count)} downstream`] : [];
   if (field) {
     row.append(el("span", { class: "worth num", "data-field": field, "data-raw": String(action[field]) }, text));
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
+    const cost = field !== "downstream_count" && coreHours(field, action[field], cores, rate);
+    if (cost) {
+      row.append(cost);
+      whyBlock?.append(el("p", { class: "worth num core-hours-narrow" }, cost.textContent));
+    }
   }
 
   // `UX-1019`: **one "why" control.** `whyBlock` (`renderWhyRanked`)

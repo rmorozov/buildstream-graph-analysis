@@ -39,8 +39,8 @@ def test_frequent_narrow_element_outranks_rare_wide_one():
     analysis = {
         'elements': {
             'blast_radius': {
-                'lib-a.bst': {'downstream_count': 4, 'weighted_duration_us': 40_000_000},
-                'codegen.bst': {'downstream_count': 20, 'weighted_duration_us': 400_000_000},
+                'lib-a.bst': {'rebuild_count': 4, 'weighted_duration_us': 40_000_000},
+                'codegen.bst': {'rebuild_count': 20, 'weighted_duration_us': 400_000_000},
             }
         }
     }
@@ -69,7 +69,7 @@ def test_key_absent_without_change_frequency():
 def test_key_present_and_a_list_with_change_frequency():
     analysis = _analysis(
         blast={
-            'lib-a.bst': {'downstream_count': 4, 'weighted_duration_us': 40_000_000},
+            'lib-a.bst': {'rebuild_count': 4, 'weighted_duration_us': 40_000_000},
         }
     )
     cache_logs = {

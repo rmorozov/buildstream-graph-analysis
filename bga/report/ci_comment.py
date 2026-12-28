@@ -21,11 +21,16 @@ time. If this file and the exit code ever disagree, that is a bug in this file.
 
 from typing import Optional
 
+from .. import reused
 from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
+    gate_passed_by_shift,
+    gate_rule_line,
+    gate_stop,
     regression_gate_failed,
+    reuse_hides_line,
 )
 from ..plural import plural
 from ._shared import low_confidence_sentence
@@ -60,7 +65,48 @@ def _pct_points(delta: Optional[float]) -> str:
     return f"{'+' if delta >= 0 else '-'}{abs(delta) * 100:.1f}pp"
 
 
+#: `UX-3560`: what a gate's row says where `gate_stop` lets no gate read the pair, by its reason.
+_STOPPED = {
+    'failed-build': ('refused', "a run did not complete, so there is nothing to compare — exit 6"),
+    'cross-host': ('refused', "the two runs are from different hosts and `--allow-cross-host` was not passed — exit 6"),
+    'build-class': ('refused', "the two runs declare different build classes and `--blend` was not passed — exit 6"),
+}
+
+
+def _stop(comparison, args) -> Optional[str]:
+    return gate_stop(
+        comparison,
+        allow_cross_host=getattr(args, 'allow_cross_host', False),
+        blend=getattr(args, 'blend', False),
+    )
+
+
 def _gate_rows(comparison, args) -> list[dict]:
+    """Each gate's row; one that was asked for and that the exit code does not reach says so instead of a verdict."""
+    rows = _judged_rows(comparison, args)
+    stop = _stop(comparison, args)
+    if stop == 'low-confidence':
+        failing = getattr(args, 'fail_on_low_confidence', False)
+        why = f"low confidence: {low_confidence_sentence(comparison)}"
+        why += " and `--fail-on-low-confidence` was passed" if failing else " — not a pass, the gate fails open"
+        said = ('FAIL' if failing else 'not applied', why)
+    elif stop:
+        said = _STOPPED[stop]
+    else:
+        return rows
+    return [row if row['status'] == 'not requested' else {**row, 'status': said[0], 'why': said[1]} for row in rows]
+
+
+def _judged_rows(comparison, args) -> list[dict]:
+    """`_rows_read`, and beside each pass what the gate could not judge (`UX-3622`)."""
+    unjudged = reused.alone_unjudged(getattr(comparison, 'reused_alone', None))
+    return [
+        {**row, 'why': f"{row['why']}; {unjudged}"} if unjudged and row['status'] == 'pass' else row
+        for row in _rows_read(comparison, args)
+    ]
+
+
+def _rows_read(comparison, args) -> list[dict]:
     """One row per gate, in the order `_compare_exit_code` evaluates them.
 
     A gate the invocation did not ask for is reported as **not
@@ -124,13 +170,18 @@ def _gate_rows(comparison, args) -> list[dict]:
                 'why': 'neither `--fail-on-efficiency-regression` nor `--min-efficiency` passed',
             }
         )
-    elif signal.get('gates_not_applied'):
+    elif signal.get('gates_not_applied') and not efficiency_below_floor(
+        comparison, getattr(args, 'min_efficiency', None)
+    ):
         runs = ' and '.join(signal.get('missing_occupancy_in') or [])
         rows.append(
             {
                 'gate': 'Whole-build efficiency',
                 'status': 'not applied',
-                'why': f"the {runs} run has no `occupancy_share` signal, so there is "
+                'why': "one run took stored output for elements that the other built, so their occupancy is not of the "
+                "same work — an unevaluated check, not a pass"
+                if signal.get('reused') and not runs
+                else f"the {runs} run has no `occupancy_share` signal, so there is "
                 f"nothing to gate on — an unevaluated check, not a pass",
             }
         )
@@ -172,11 +223,12 @@ def _gate_rows(comparison, args) -> list[dict]:
         )
     else:
         threshold = getattr(args, 'regression_threshold', None)
-        failed = regression_gate_failed(
-            comparison, threshold, against_band=bool(getattr(args, 'band_from_class', None))
-        )
-        baseline_total = (comparison.baseline_metrics or {}).get('total_duration_us')
-        delta = (comparison.deltas or {}).get('total_duration_us')
+        against_band = bool(getattr(args, 'band_from_class', None))
+        failed = regression_gate_failed(comparison, threshold, against_band=against_band)
+        # `UX-3424`: a total over the limit that passes is not within it.
+        excused = gate_passed_by_shift(comparison, threshold, against_band=against_band)
+        hidden = "" if failed else reuse_hides_line(comparison, threshold, against_band)
+        baseline_total, _, delta = reused.of(comparison)
         pct = (delta / baseline_total * 100) if (baseline_total and delta is not None) else None
         # The band itself is stated once, above the table. Repeating it
         # here would cost a row and say nothing new; what belongs in the
@@ -186,8 +238,10 @@ def _gate_rows(comparison, args) -> list[dict]:
                 'gate': 'Wall-clock regression',
                 'status': 'FAIL' if failed else 'pass',
                 'why': (f"{_signed_s(delta)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
-                + (" — outside " if failed else " — within ")
-                + _band_name(comparison),
+                + (" — outside " if failed else " — the total alone is outside " if excused else " — within ")
+                + _band_name(comparison)
+                + (f"; {hidden}" if hidden else "")
+                + (f"; {rule}" if (rule := gate_rule_line(comparison, failed)) else ""),
             }
         )
     return rows
@@ -205,9 +259,10 @@ def _band_reason(comparison) -> str:
     if not band:
         shortfall = getattr(comparison, 'baseline_band_shortfall', None)
         if shortfall:
+            had = 'usable' if getattr(comparison, 'baseline_band_skipped_for_reuse', 0) else 'supplied'
             return (
                 f"judged against the fixed 1% rule — "
-                f"baseline {plural(shortfall['supplied'], 'run')} supplied, "
+                f"baseline {plural(shortfall['supplied'], 'run')} {had}, "
                 f"{shortfall['required']} required for a measured band"
             )
         return "judged against the fixed 1% rule (no baseline set supplied)"
@@ -248,6 +303,8 @@ def _band_selection(comparison) -> str:
     skipped = (getattr(comparison, 'baseline_band_skipped_for_host', None) or {}).get('count') or 0
     if skipped:
         text += f" — {plural(skipped, 'run')} of this class skipped, measured on another host"
+    if left_out := getattr(comparison, 'baseline_band_skipped_for_reuse', 0):
+        text += f" — {plural(left_out, 'baseline run')} left out: they, the baseline and the candidate did not all take the same stored output"
     return text
 
 
@@ -408,18 +465,19 @@ def _cache_line(comparison) -> list[str]:
         return [f"**Cache** — churn not measured: {explanation}."]
     churned = churn.get('churned_count') or 0
     rebuilt = churn.get('rebuilt_in_both_count') or 0
+    changed = churn.get('changed_keys') or 0
+    said = [f"{plural(changed, 'element') if changed else 'no element'} changed cache key between the two runs"]
     if churned:
         wasted = churn.get('wasted_rebuild_us')
-        return [
-            f"**Cache** — {plural(churned, 'element')} changed cache key between the two "
-            f"runs"
-            + (f", {_s(wasted)} of rebuild attributable to the change" if wasted else "")
-            + f"; {rebuilt} rebuilt in both runs regardless.",
-        ]
-    return [
-        f"**Cache** — no element changed its cache key; {rebuilt} rebuilt in both "
-        f"runs, so the rebuild is the cache's retention, not this change.",
-    ]
+        said.append(
+            f"{plural(churned, 'element')} rebuilt with an unchanged key that the baseline had cached"
+            + (f", {_s(wasted)} that bought nothing" if wasted else "")
+        )
+    if rebuilt:
+        said.append(
+            f"{rebuilt} with an unchanged key rebuilt in both runs, which is the cache's retention, not this change"
+        )
+    return [f"**Cache** — {'; '.join(said)}."]
 
 
 def _instance_stamp(comparison) -> str:
@@ -439,11 +497,7 @@ def _instance_stamp(comparison) -> str:
 
 def render_ci_comment(comparison, args, native_report: Optional[dict] = None) -> str:
     """The markdown a CI job posts. Deterministic given its inputs."""
-    baseline = comparison.baseline_metrics or {}
-    candidate = comparison.candidate_metrics or {}
-    deltas = comparison.deltas or {}
-    baseline_total = baseline.get('total_duration_us')
-    delta_total = deltas.get('total_duration_us')
+    baseline_total, candidate_total, delta_total = reused.of(comparison)
     pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
 
     # The blank line after the marker is load-bearing, not cosmetic:
@@ -451,26 +505,28 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
     # pastes this comment into a document should not import a lint error.
     lines = [MARKER, "", "### Build efficiency", ""]
 
-    headline = (
-        f"**{comparison.verdict.upper()}** — wall-clock {_s(baseline_total)} → {_s(candidate.get('total_duration_us'))}"
-    )
+    headline = f"**{comparison.verdict.upper()}** — wall-clock {_s(baseline_total)} → {_s(candidate_total)}"
     if delta_total is not None:
         headline += f" ({_signed_s(delta_total)}"
         headline += f", {pct:+.1f}%)" if pct is not None else ")"
     lines += [headline, "", _band_reason(comparison) + _band_selection(comparison), ""]
     if comparison.verdict_kind == 'different_work':
-        from ..compare import different_work_line
+        from ..compare import different_work_reason
 
-        lines += [f"The two runs built different elements: {different_work_line(comparison.element_deltas)}.", ""]
+        lines += [f"{different_work_reason(comparison)}.", ""]
 
     if comparison.verdict_kind == 'host_speed':
         from ..compare import host_speed_line
 
         lines += [f"{host_speed_line(comparison)}.", ""]
-    from ..compare import host_adjusted_line
+    from ..compare import host_adjusted_line, rekeyed_line, reused_line, shift_share_line
 
-    if host_adjusted_line(comparison):
-        lines += [f"{host_adjusted_line(comparison)}.", ""]
+    for said in (
+        reused_line(comparison),
+        host_adjusted_line(comparison) or shift_share_line(comparison),
+        rekeyed_line(comparison),
+    ):
+        lines += [f"{said}.", ""] if said else []
 
     if comparison.failed_runs:
         lines += [
@@ -481,8 +537,11 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
         ]
     if comparison.low_confidence:
         lines += [
-            f"> Low confidence: {low_confidence_sentence(comparison)}, so the gates "
-            "fail open unless `--fail-on-low-confidence` was passed.",
+            f"> Low confidence: {low_confidence_sentence(comparison)}, "
+            + {
+                None: "which the flags passed accept, so the gates apply.",
+                'low-confidence': "so the gates fail open unless `--fail-on-low-confidence` was passed.",
+            }.get(_stop(comparison, args), "so no gate reads this pair."),
             "",
         ]
 

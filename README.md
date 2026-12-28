@@ -7,7 +7,7 @@
 - **What should I fix first, and what is it actually worth?** — ranked by how much the build would really lose if that element were free, which on a dense graph is a very different number from how big it is.
 - **And then what?** — the next few fixes, what the build drops to after each, and whether their savings add — projected from the capture you already have (`bga whatif`), instead of costing you another full build per finding.
 
-It works in three planes — one build's element schedule, the processes inside a single element's sandbox, and the per-element logs BuildStream already wrote for every build on your machine. What each one sees and costs is the table in [`docs/README.md`](docs/README.md#three-planes). **New here?** Install, then run the two commands under [Use it on your real project](#use-it-on-your-real-project); [`docs/guides/real-project.md`](docs/guides/real-project.md) is the same path at length, with real output at every step.
+It works in three planes — one build's element schedule, the processes inside a single element's sandbox, and the per-element logs BuildStream already wrote for every build on your machine. What each one sees and costs is the table in [`docs/README.md`](docs/README.md#three-planes). **New here?** Install, then run the two commands under [Use it on your real project](#use-it-on-your-real-project); [`docs/guides/real-project.md`](docs/guides/real-project.md) is the same path at length, with real output at every step. A coding agent on your project finds its way with the block in [`AGENTS.md`](AGENTS.md#using-bga).
 
 ## Install
 
@@ -31,7 +31,7 @@ Tab completion — subcommands, flags, and `@last`/`@prev`/stamps wherever a run
 bga analyze tests/fixtures/golden/mixed_task_kinds --diagnostics   # or: make dev-run
 ```
 
-A three-element fixture that runs instantly. The report is **110 lines**;
+A three-element fixture that runs instantly. The report is **106 lines**;
 its two headline sections are below, verbatim, with every cut marked —
 `UX-192` is on file for a block that claimed to be full output and was
 not:
@@ -39,11 +39,14 @@ not:
 ```text
 Key Findings:
   This build is chain-bound, not scheduler-bound: the critical path is 100.0% of the time tasks were running, at or above the 90.0% chain-bound line, so the way to a shorter build is a shorter chain.
-  12.5% of wall-clock time is untracked tail (2 ms) — the biggest wait category
-    -> real time after the last tracked task finished — outside per-task tracking, not a scheduling issue
   100.0% of the 14 ms critical path is 3 elements — chain-bound, not scheduler-bound
 
-[... elided: the step, the three ranked elements, the chain note, the joint saving and its order, the latent heavies, the fan-in ranking, the pruning edges and the graph width ...]
+[... elided: the step, the three ranked elements, the chain note, the joint saving and its order ...]
+
+  12.5% of wall-clock time is untracked tail (2 ms) — the biggest wait category
+    -> real time after the last tracked task finished — outside per-task tracking, not a scheduling issue
+
+[... elided: the latent heavies, the fan-in ranking, the pruning edges and the graph width ...]
 
   87.5% confidence (high)
 
@@ -59,7 +62,7 @@ Critical Path Length: 3 elements
 [... elided: CPU Utilisation, Advanced Diagnostics ...]
 ```
 
-The first two lines repay a second read, because they name **two
+The first line and the wait line repay a second read, because they name **two
 different denominators on purpose**. The critical path is 100% of *the
 time tasks were running*; 12.5% of wall-clock is untracked tail, which
 is time no task was running and no scheduler could have compressed.
@@ -71,11 +74,24 @@ from the same place (`UX-331`).
 
 Bigger fixtures need no BuildStream either: `make dev-run ARGS=--large` runs a 14-element sample, and `bga gen-synthetic /tmp/scale --seed 1` a byte-reproducible 1202-element one — which is how [round 2](docs/audits/round-2.md) found four defects invisible at eleven elements.
 
-### Without BuildStream: one command for the whole tool (`UX-330`)
+### What you can do with what you have
 
-`analyze` reads a run directory, but most of `bga` reads a **store** —
-two runs to compare, a Plane 2 report, a wrapped log to draw a timeline
-from. One command plants one:
+Only the last row runs a build. `CAPTURE` is `@last` or another stored
+snapshot, a snapshot or run folder, or a bundle file; a folder or a file
+needs no project beside it.
+
+| you have | you can run |
+|---|---|
+| `bga` alone | `bga gen-synthetic --store /tmp/bga-demo` plants two made-up captures; the block below walks them |
+| one capture | `bga analyze CAPTURE`, and `view`, `timeline`, `blast`, `whatif`, `sweep`; `correlate` where it holds a Plane 2 report |
+| two or more captures | `bga compare BEFORE AFTER`, `cutoff`, `cache-trend`, `variant-cost` |
+| a project in git, no `bst` | `bga churn`: how often each element's key changes; `bga moves`: which change to the graph would spare most rebuilds |
+| a project built here before | `bga cache-logs`: what BuildStream's own logs say of past builds |
+| a project, `bst` and `bubblewrap` | `bga doctor .`, then `bga snapshot -- bst build TARGET`; `bga reuse --store -- bst build TARGET` skips commands whose inputs came out identical |
+
+`bga --help` lists every command in these groups, each command's `--help`
+opens with what it needs, and
+[`cli.md`](docs/guides/cli.md#what-each-command-needs) has the whole table.
 
 ```bash
 bga gen-synthetic --store /tmp/bga-demo
@@ -83,15 +99,13 @@ cd /tmp/bga-demo
 bga snapshot --list          # the two runs it planted, newest first
 bga analyze @last            # the report
 bga compare @prev @last      # what moved between them
+bga correlate @last          # what ran inside the elements that cost the most
 bga view @last               # the same report, in a browser
 bga timeline @last -o t.gz   # both planes in one trace, for Perfetto
 ```
 
-Nothing there needs `bst` or `bubblewrap`. The seed is synthetic and says
-so — it is a shape to learn the commands on, not a measurement of
-anything — but it is the same shape a real capture has, read by the same
-code, so every answer above is the answer you will get from your own
-build.
+The seed is a shape to learn the commands on, not a measurement; it is read
+by the same code as a real capture.
 
 ## Use it on your real project
 
@@ -100,10 +114,10 @@ The short version is two commands, run from inside the project:
 ```bash
 pip install "./buildstream-graph-analysis[bst]"   # from beside your project, after the clone above; needs a real bst binary + bubblewrap - see docs/spec/ingestion-pipeline.md
 cd /path/to/your/project
-bga doctor .                          # is this machine able to capture at all?
+bga doctor .                          # what can be done here, and can this machine capture?
 bga snapshot -- bst build <targets>   # capture + extract + analyze
 bga view @last                        # the same report, in a browser (UX-193)
-bga snapshot -- bst build <targets>   # after your change: compares against the previous run
+bga snapshot -- bst build <targets>   # after your change: compares against the last run that built something
 ```
 
 Run `bga doctor` first — it takes a second or two. Every capture environment this project has stood
@@ -140,7 +154,7 @@ Either way, comparing two runs is one command — `bga snapshot` calls it for yo
 bga compare /tmp/my-run-before /tmp/my-run-after
 ```
 
-It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the hosts differ and the total moved only as far as the median element, or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
+It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements or one took stored output for elements that the other built, `no change beyond host speed` when the total is not clear of what the machine alone did (`--discount-shift` says how that is told), or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
 
 > **One capture is not a baseline.** Five captures of the *same* freedesktop-sdk commit,
 > nothing changed, span **33%** (3614.2s → 2712.4s) against a default significance rule of 1%.
@@ -189,7 +203,7 @@ Key Findings:
 [... elided: the Efficiency Score line, and every section below Key Findings ...]
 ```
 
-Five rows have changed the report since that run. [`UX-207`](docs/backlog/scenarios/UX-0207-the-first-screen-is-a-decision.md) put the headline diagnosis on the line under `Key Findings:`; [`UX-365`](docs/backlog/scenarios/UX-0365-the-finding-that-claims-the-superlative-is-the-small-one.md) scoped `Biggest Opportunity` to `Biggest wait category` — refreshed in place above — and moved `Confidence` below the actions it frames, which the block still shows in this run's own order; [`UX-475`](docs/backlog/scenarios/UX-0475-mesh-graph-calls-a-linear-chain-a-mesh.md) split the `Note:` line in two, so the mesh wording now also counts the zero-slack elements *off* the critical path and a graph with none of them gets the opposite sentence. [`UX-478`](docs/backlog/scenarios/UX-0478-the-graph-owner-vanishes-on-a-graph-problem.md) and [`UX-479`](docs/backlog/scenarios/UX-0479-a-chain-bound-build-publishes-no-blast-radius.md) then added two findings this block predates entirely. The numbers are this run's; the wording is that round's. The block under [Quick start](#quick-start-30-seconds-no-buildstream-needed) is the one checked line by line against a live run.
+The numbers are this run's and the wording is that round's; [`real-project.md`](docs/guides/real-project.md#step-3--read-the-headline) names the rows that changed it since (`UX-207` to `UX-479`). The block under [Quick start](#quick-start-30-seconds-no-buildstream-needed) is the one checked line by line against a live run.
 
 One command, every number measured rather than estimated. Three things worth taking from it:
 it **names the constraint** ("chain-bound, not scheduler-bound" is a different problem from a
@@ -208,7 +222,7 @@ Two independent gates, because "slower" and "less efficient" are different verdi
 growing project the first fails legitimately while the second is the one that catches real harm:
 
 ```bash
-bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression  # exit 5: less efficient
 bga compare runs/baseline runs/candidate --fail-on-inefficient-additions  # exit 5: judged on the diff alone
 ```
@@ -326,7 +340,9 @@ rather than a reading dated to one afternoon.
      elision marker sits where the two used to touch, three lines to declare the cut rather
      than silently reordering the paste, plus this note. `UX-902` takes it to 343 lines: one
      entry-point row to the first case with both captures, and this sentence. `UX-1289`'s one link
-     to the index and `UX-1288`'s pilot link after the CI page take it to 339 lines. The budget is a
+     to the index and `UX-1288`'s pilot link after the CI page take it to 339 lines. `UX-2923` takes it to 343 lines: the wait line stands below the
+     chain, so one elision became two. `UX-3313` takes it to 354 lines: the table of what a
+     reader can run with what they have stands where the synthetic store's own section was. `UX-3452` takes it to 355 lines: `bga correlate` on the demo. The budget is a
      measured target, not a law - but exceeding it silently is what turned 420 into "430" once
      before, so the number is here rather than in a commit message. -->
 

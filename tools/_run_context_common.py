@@ -279,6 +279,46 @@ def add_artifact_weights(run_context: dict, project_name: Optional[str], graph: 
         run_context["artifact_weights"] = artifact_weight.weigh_elements(cachedir, project_name, elements)
 
 
+def add_artifact_outputs(run_context: dict, project_name: Optional[str], graph: Optional[dict]) -> None:
+    """UX-1807: what each element produced, as digests, so a later capture can say which rebuilds changed nothing.
+
+    Always on: one ref of under a kilobyte per element, and no walk.
+    """
+    from bga import artifact_weight
+
+    cachedir = (run_context.get("cache_capacity") or {}).get("cachedir")
+    elements = [(e.get("uid"), e.get("cache_key")) for e in (graph or {}).get("elements") or [] if e.get("uid")]
+    if not cachedir or not elements:
+        return
+    with contextlib.suppress(Exception):
+        run_context["artifact_outputs"] = {
+            "elements": artifact_weight.read_outputs(cachedir, project_name, elements),
+        }
+
+
+def add_reused_commands(run_context: dict, trace_events: list, log_path: Optional[str] = None) -> None:
+    """UX-3621: which elements an action cache answered, from the build log each BUILD START line names."""
+    from bga import cache_capacity
+
+    try:
+        from .reuse.log import asked, heading, reused
+    except ImportError:  # invoked as a script rather than as a package module
+        from reuse.log import asked, heading, reused
+
+    builds = []
+    for event in trace_events:
+        args = event.get("args") or {}
+        log = event.get("name", "")[len(args.get("element") or "") + 2 : -1]  # `ELEMENT [LOG]`
+        if event.get("ph") == "B" and args.get("action") == "build" and log.endswith(".log"):
+            builds.append((args["element"], log))
+    if builds:
+        with contextlib.suppress(Exception):
+            root, remote = heading(log_path)
+            found = reused(builds, root or cache_capacity.log_root(), remote or asked())
+            if found["asked"]:
+                run_context["reused_commands"] = found
+
+
 #: `UX-898`/`UX-903`: the declaration flags, written once. Both
 #: producers take them and must not drift - which is what this module
 #: is for (`UX-18`) - and pylint counted the second copy as a
@@ -286,20 +326,25 @@ def add_artifact_weights(run_context: dict, project_name: Optional[str], graph: 
 _BUILD_TYPE_HELP = (
     "What kind of build this was - night, review, guard, or whatever else "
     "the pipeline declares. Free text; two runs declaring different types "
-    "are not one population (UX-898). Defaults to $BGA_BUILD_TYPE."
+    "are not one population. Defaults to $BGA_BUILD_TYPE."
 )
 _VARIANT_HELP = (
     "A named dimension of what this build did - arch=aarch64, "
     "sanitizer=address, coverage=on. Repeatable, because several are true "
-    "at once (UX-903). Defaults to $BGA_BUILD_VARIANT, which takes the "
+    "at once. Defaults to $BGA_BUILD_VARIANT, which takes the "
     "same pairs comma-separated."
+)
+_RELEASE_HELP = (
+    "The release this build belongs to, such as 27.1.0. Free text, kept with the run; "
+    "it does not divide builds into populations. Defaults to $BGA_RELEASE."
 )
 
 
 def add_build_class_arguments(parser) -> None:
-    """`--build-type` and `--variant` on a run-context producer."""
+    """`--build-type`, `--variant` and `--release` on a run-context producer."""
     parser.add_argument("--build-type", default=None, help=_BUILD_TYPE_HELP)
     parser.add_argument("--variant", action="append", default=None, metavar="NAME=VALUE", help=_VARIANT_HELP)
+    parser.add_argument("--release", default=None, metavar="NAME", help=_RELEASE_HELP)
 
 
 def build_class_from_args(args) -> Optional[tuple]:
@@ -343,6 +388,16 @@ def add_build_class(run_context: dict, build_type: Optional[str] = None, variant
         declared = buildclass.declare(kind, dimensions)
         if declared:
             run_context["build_class"] = declared
+
+
+def add_release(run_context: dict, release: Optional[str] = None) -> None:
+    """`UX-4007`: the release the pipeline says this build belongs to; no key where it says none.
+
+    Beside `build_class`, not in it: two releases of one class are what a trend compares.
+    """
+    declared = (release or os.environ.get("BGA_RELEASE") or "").strip()
+    if declared:
+        run_context["release"] = declared
 
 
 def add_producer(run_context: dict) -> None:

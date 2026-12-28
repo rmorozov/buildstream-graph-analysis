@@ -40,6 +40,7 @@ schema edit fails a test rather than a consumer.
 # set this round adds. No cycle: `findings` reaches only
 # `ingest.models` and `cache_effectiveness`, neither of which
 # imports this module.
+import re
 from typing import Optional
 
 from .findings import DIAGNOSES, READERS
@@ -71,6 +72,7 @@ from .schema_hints import (
     RUNBOOK,
     SERIES,
     SEVERITY,
+    UNDRAWN,
     VERDICT_KINDS,
     VERDICT_MARKERS,
     _check_hint,
@@ -197,6 +199,15 @@ CAPACITY_MODEL = "capacity-model/v1"
 TAIL = "tail/v1"
 # UX-904: N separate variant builds priced against one junctioned invocation.
 JUNCTION_COST = "junction-cost/v1"
+# UX-1807: which rebuilds came out identical under a new key, and the build time above them.
+CUTOFF = "cutoff/v1"
+# UX-1800: how often each element's cache key changes, replayed from the project's git log.
+CHURN = "churn/v1"
+# UX-1804: how often a source repository's interface files change, and which are version stamps.
+INTERFACE_CHURN = "interface-churn/v1"
+# UX-1815: the changes to a project's graph, ranked by gain over cost.
+MOVES = "moves/v1"
+REFUSAL = "refusal/v1"
 
 #: `UX-408`: **what `serialized_pairs` is**, written once.
 #:
@@ -881,7 +892,638 @@ _SWEEP_HINTS = {
 }
 
 
+_CHURN_COUNT = {QUANTITY: "count"}
+_CHURN_TIME = {QUANTITY: "duration_us"}
+
+_CHURN_REQUIRED = {
+    "head": "string",
+    "graph": "object",
+    "upper_bound": "string",
+    "unreadable": "array",
+}
+
+#: A history document carries all but `diff`; `--diff` carries `diff` alone.
+_CHURN_OPTIONAL = {
+    "window": "object",
+    "commits": "object",
+    "elements": "array",
+    "landings": "array",
+    "couplings": "array",
+    "rebuild_cost": "object",
+    "diff": "object",
+}
+
+_CHURN_HINTS = {
+    "head": {"description": "The commit checked out, whose `.bst` files the graph is read from."},
+    "graph": {
+        "description": "Today's graph, applied to the whole window.",
+        "properties": {
+            "convention": {"description": "Where the graph replayed over the window comes from."},
+            "path": {"description": "The project's directory inside its git checkout."},
+            "options": {"description": "Each project option as resolved: `--option`, else its default."},
+            "targets": {"description": "The elements the population is closed under; empty means every element."},
+            "element_count": {
+                **_CHURN_COUNT,
+                "description": "Elements in the population. Junctions and links are not in it.",
+            },
+        },
+    },
+    "upper_bound": {"description": "What the figures count too much of, and why."},
+    "unreadable": {
+        "description": "Every include, condition, element, source or dependency that could not be read, by name. "
+        "A condition that cannot be evaluated is taken as true.",
+        "items": {
+            "properties": {
+                "kind": {"description": "`element`, `include`, `condition`, `source` or `dependency`."},
+                "name": {"description": "The file, the condition's text, the element or the reference."},
+                "reason": {"description": "Why the reader could not read it."},
+            }
+        },
+    },
+    "window": {
+        QUESTION: "Which history was replayed?",
+        "description": "History only: from `since` to HEAD.",
+        "properties": {
+            "since": {"description": "The instant the window opens, resolved."},
+            "from": {"description": "`default` (365 days before HEAD), `date` or `revision`."},
+            "since_commit": {"description": "The revision `--since` named, when it named one."},
+            "until": {"description": "When HEAD was committed, where the window ends."},
+            "days": {**_CHURN_COUNT, "description": "The window's length in whole days."},
+            "truncated": {"description": "A shallow clone's boundary commit was dropped."},
+        },
+    },
+    "commits": {
+        "description": "History only: every non-merge commit read, and where it went.",
+        "properties": {
+            "read": {**_CHURN_COUNT, "description": "Non-merge commits in the window."},
+            "merges_skipped": {**_CHURN_COUNT, "description": "Merge commits in the window, not read."},
+            "not_judged": {
+                **_CHURN_COUNT,
+                "description": "Commits set apart: they change keys the changed files do not name.",
+            },
+            "not_judged_reasons": {
+                "description": "The commits set apart, counted by reason.",
+                "items": {
+                    "properties": {
+                        "reason": {"description": "What the commits changed that set them apart."},
+                        "commits": {**_CHURN_COUNT, "description": "How many commits, for this reason."},
+                    }
+                },
+            },
+            "replayed": {**_CHURN_COUNT, "description": "The commits read, less those set apart."},
+            "outside_project": {
+                **_CHURN_COUNT,
+                "description": "Replayed commits with no file inside the project.",
+            },
+            "keying_nothing": {**_CHURN_COUNT, "description": "Replayed commits whose files key no element."},
+            "keying": {**_CHURN_COUNT, "description": "Replayed commits that re-keyed at least one element."},
+            "touching_gone_paths": {
+                **_CHURN_COUNT,
+                "description": "Replayed commits naming a path today's checkout no longer has.",
+            },
+            "half": {**_CHURN_COUNT, "description": "Half the population, rounded up."},
+            "rekeying_half": {**_CHURN_COUNT, "description": "Commits that re-keyed at least `half` elements."},
+            "rekeyed_builds": {**_CHURN_COUNT, "description": "Re-keyed elements summed over the commits."},
+        },
+    },
+    "elements": {
+        QUESTION: "How often does each element's key change?",
+        "description": "History only: one row per element, by name.",
+        "items": {
+            "properties": {
+                "name": {"description": "The element, as BuildStream names it."},
+                "kind": {"description": "The element's BuildStream plugin kind."},
+                "direct_commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that changed a file feeding its own key.",
+                },
+                "rekeyed_commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that re-keyed it, directly or through a dependency.",
+                },
+                "reach": {
+                    **_CHURN_COUNT,
+                    "description": "Other elements a change of its own re-keys.",
+                },
+                "edited_through": {
+                    "description": "The other file most of those commits changed, an include it reads or a source it "
+                    "stages, with how many of them did. Null where its own file has at least half.",
+                    "properties": {
+                        "path": {"description": "The file, from the project's root."},
+                        "commits": {**_CHURN_COUNT, "description": "How many commits of the range changed it."},
+                    },
+                },
+            }
+        },
+    },
+    "landings": {
+        "description": "History only: the commits that re-keyed something, newest first. One commit's full set "
+        "is `--diff COMMIT^!`.",
+        "items": {
+            "properties": {
+                "commit": {"description": "The commit that was replayed."},
+                "committed": {"description": "When that commit was committed."},
+                "keyed": {
+                    "description": "The elements whose keys its files feed. A junction or link is named only "
+                    "when they feed no element of the population."
+                },
+                "rekeyed": {**_CHURN_COUNT, "description": "Elements the commit re-keyed in all."},
+                "widest": {"description": "The `keyed` entry that reaches most, then the first name."},
+            }
+        },
+    },
+    "couplings": {
+        QUESTION: "Where does a narrow element's change re-key far more than it needs to?",
+        "description": "History only: ties that carry a change further than the element it was made for, most "
+        "builds saved first. Each is cut alone and its wide side then never moves, so a saving is an upper bound "
+        "and two savings do not add.",
+        "items": {
+            "properties": {
+                "shape": {
+                    "description": "A shared file: elements read one file. A build tool: an element build-depends on "
+                    "one edited more often than itself. The same source: an element needs, at run time, another "
+                    "whose first source is its own repository."
+                },
+                "paths": {"description": "Shared file: the file, or several with exactly the same readers."},
+                "sharers": {"description": "Shared file: the elements that read it."},
+                "widest": {"description": "Shared file: the readers given a copy of their own by the cut."},
+                "dependency": {"description": "Build tool or same source: the element depended on."},
+                "element": {"description": "Build tool or same source: the element whose dependency is cut."},
+                "element_commits": {**_CHURN_COUNT, "description": "Commits that keyed the element directly."},
+                "commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that changed the shared file, or keyed the dependency directly.",
+                },
+                "saved_builds": {
+                    **_CHURN_COUNT,
+                    "description": "Re-keyed builds of the whole window that the cut would have spared: for an edge, "
+                    "of every commit that reached the dependency too.",
+                },
+                "reach": {
+                    **_CHURN_COUNT,
+                    "description": "Elements one change re-keys: of the file, its readers included; of "
+                    "the dependency, itself excluded.",
+                },
+                "reach_cut": {**_CHURN_COUNT, "description": "The same, with the tie cut."},
+            }
+        },
+    },
+    "rebuild_cost": {
+        QUESTION: "Whose changes cost the most build time?",
+        "description": "History only: per commit the union of what it re-keyed, counted under its widest keyed "
+        "element. Time is `--run`'s measured build time and is absent, never 0, where nothing is measured.",
+        "properties": {
+            "classes_from": {"description": "`default` name rules, or `project.conf`'s `bga-cause-classes`."},
+            "not_priced": {"description": "Why there is no time: no run, or nothing re-keyed was built in it."},
+            "classes": {
+                "description": "The window's cost by cause class of the widest keyed element.",
+                "items": {
+                    "properties": {
+                        "name": {"description": "The class."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits counted under the class."},
+                        "rekeyed_builds": {**_CHURN_COUNT, "description": "Elements those commits re-keyed."},
+                        "priced_builds": {**_CHURN_COUNT, "description": "Of those, the ones the run measured."},
+                        "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced ones."},
+                    }
+                },
+            },
+            "run": {"description": "The run directory whose build times are replayed."},
+            "priced_elements": {**_CHURN_COUNT, "description": "Elements of the population the run built."},
+            "priced_builds": {**_CHURN_COUNT, "description": "Re-keyed builds the run measured."},
+            "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced builds."},
+            "causes": {
+                "description": "With `--run`: one row per widest keyed element, most measured time first.",
+                "items": {
+                    "properties": {
+                        "name": {"description": "The element the commits are counted under."},
+                        "class": {"description": "Its cause class."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits counted under it."},
+                        "rekeyed_builds": {**_CHURN_COUNT, "description": "Elements those commits re-keyed."},
+                        "priced_builds": {**_CHURN_COUNT, "description": "Of those, the ones the run measured."},
+                        "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced ones."},
+                    }
+                },
+            },
+            "unpriced": {"description": "Elements the run did not build, re-keyed in most commits first."},
+            "absent": {"description": "Elements the run has tasks for that the checkout does not."},
+        },
+    },
+    "diff": {
+        QUESTION: "What does this change re-key?",
+        "description": "One change set's answer, with `--diff` only.",
+        "properties": {
+            "range": {"description": "The range asked for, or `-` for paths read from stdin."},
+            "judged": {"description": "False when the change cannot be mapped, so every element is listed."},
+            "not_judged_reason": {"description": "What the change touched that made it so."},
+            "files": {**_CHURN_COUNT, "description": "Changed files read from the range or stdin."},
+            "elements": {"description": "The elements the change re-keys, sorted."},
+            "ends_at": {"description": "The commit the range ends at when it is not HEAD."},
+            "against": {"description": "What a `REV^!` of a merge or of a first commit was compared with."},
+            "unmatched": {**_CHURN_COUNT, "description": "Listed paths that match nothing in the project."},
+        },
+    },
+}
+
+
 _JUNCTION_US = {QUANTITY: "duration_us"}
+
+_CUTOFF_REQUIRED = {
+    "runs": "array",
+    "convention": "string",
+    "assumptions": "array",
+    "refusals": "array",
+    "cutoff": "object",
+}
+
+_CUTOFF_COUNT = {QUANTITY: "count"}
+
+_CUTOFF_HINTS = {
+    "runs": {
+        "description": "The two builds, baseline first, and how many artifacts of each could be read.",
+        "items": {
+            "properties": {
+                "role": {"description": "`baseline` or `candidate`."},
+                "run": {"description": "The run directory read."},
+                "run_id": {
+                    "description": "Its identity hash. Two builds of one uncommitted tree share it, so it does "
+                    "not tell the pair apart."
+                },
+                "elements": {**_CUTOFF_COUNT, "description": "Elements in its graph."},
+                "artifacts_read": {**_CUTOFF_COUNT, "description": "Of those, how many artifacts were read."},
+                "artifacts_from": {
+                    "description": "`capture`: digests recorded at capture time. `cache`: an older capture's, "
+                    "read now from the cache directory it names."
+                },
+            }
+        },
+    },
+    "convention": {"description": "What `identical` compares, and that this is a replay over two real builds."},
+    "assumptions": {
+        "description": "Every assumption a figure uses, by id; the text renderer tags each figure with its id.",
+        "items": {
+            "properties": {
+                "id": {"description": "The name a figure cites."},
+                "text": {"description": "The assumption in words."},
+            }
+        },
+    },
+    "refusals": {
+        "description": "Why nothing is priced, when nothing is: one run named twice, no cache keys, no shared "
+        "element, or no artifact read on one side.",
+        "items": {
+            "properties": {
+                "check": {"description": "The name a caller matches on, rather than the prose."},
+                "sentence": {"description": "The refusal in words."},
+            }
+        },
+    },
+    "cutoff": {
+        "description": "The priced pair, or null on a refusal.",
+        "properties": {
+            "rekeyed": {
+                **_CUTOFF_COUNT,
+                "description": "Candidate elements whose key is not the baseline's, or was not resolved.",
+            },
+            "identical": {**_CUTOFF_COUNT, "description": "Re-keyed, with the same files tree and public data."},
+            "public_data_differs": {
+                **_CUTOFF_COUNT,
+                "description": "Same files, different public data, which a consumer reads: counted as changed.",
+            },
+            "different": {**_CUTOFF_COUNT, "description": "Re-keyed, with a different files tree."},
+            "unknown": {**_CUTOFF_COUNT, "description": "Re-keyed, and not comparable: counted as changed."},
+            "irreproducible": {
+                **_CUTOFF_COUNT,
+                "description": "Different, although its own inputs and everything in its build scope were the same.",
+            },
+            "skipped": {**_CUTOFF_COUNT, "description": "Re-keyed elements an ideal cutoff would not have rebuilt."},
+            "skipped_not_built": {
+                **_CUTOFF_COUNT,
+                "description": "Of those, how many have no build in the candidate (pulled, or already cached): they save no time.",
+            },
+            "build_scopes": {
+                "description": "`recorded`: the graph says which build edges are runtime ones too. `widened`: it "
+                "predates that, every build edge is taken to be both, and the saving is a lower bound."
+            },
+            "same_key_different": {
+                "description": "Elements whose key did not move and whose recorded output did: not re-keyed, "
+                "and counted as changed for whatever stages them."
+            },
+            "same_key_unread": {
+                "description": "Elements whose key did not move and whose output was not read in one build or the other: "
+                "counted as changed for whatever stages them."
+            },
+            "rekeyed_build_us": {**_JUNCTION_US, "description": "Build time the candidate spent on re-keyed elements."},
+            "saved_us": {
+                **_JUNCTION_US,
+                "description": "Of that, the skipped elements' build time, each counted once.",
+            },
+            "elements": {
+                "description": "One row per re-keyed element, the largest saving first.",
+                "items": {
+                    "properties": {
+                        "element": {"description": "The element."},
+                        "verdict": {
+                            "enum": ["identical", "public_data_differs", "different", "unknown"],
+                            "description": "Whether its files tree and its public data came out as before.",
+                        },
+                        "unknown_reason": {
+                            "description": "Which side could not be read and why, that the element is new, "
+                            "or that its key was not resolved; null otherwise."
+                        },
+                        "cause": {
+                            "enum": ["own", "dependency", "own_or_dependency", "unknown"],
+                            "description": "What re-keyed it: its own inputs, a dependency, or one of the two where "
+                            "its key cannot tell them apart (compose, filter, script, a strict edge).",
+                        },
+                        "skipped": {"description": "Whether an ideal cutoff would have kept the baseline's artifact."},
+                        "irreproducible": {"description": "Whether the same inputs gave a different output."},
+                        "build_us": {
+                            **_JUNCTION_US,
+                            "description": "Its build time in the candidate; null when it was not built there.",
+                        },
+                        "above_us": {
+                            **_JUNCTION_US,
+                            "description": "Build time of every re-keyed element its key reaches: the most an "
+                            "identical output here could save.",
+                        },
+                        "saved_us": {
+                            **_JUNCTION_US,
+                            "description": "Build time of the skipped elements its key reaches, for one that was "
+                            "rebuilt and came out identical; null otherwise. Rows overlap.",
+                        },
+                    }
+                },
+            },
+        },
+    },
+}
+
+_INTERFACE_CHURN_REQUIRED = {
+    "range": "object",
+    "globs": "array",
+    "upper_bound": "string",
+    "truncated": "boolean",
+    "commits": "object",
+    "releases": "object",
+    "files": "array",
+}
+
+_INTERFACE_CHURN_HINTS = {
+    "range": {
+        "description": "The history read: every commit END reaches and START does not.",
+        "properties": {
+            "start": {"description": "The start of the range, as given."},
+            "start_commit": {"description": "The commit the start resolved to."},
+            "end": {"description": "END as given; HEAD when left out."},
+            "end_commit": {"description": "The commit the end resolved to."},
+        },
+    },
+    "globs": {
+        "description": "The interface asked about, one row per glob.",
+        "items": {
+            "properties": {
+                "glob": {"description": "The glob as given, from the top of the repository."},
+                "files": {
+                    **_CHURN_COUNT,
+                    "description": "Files it matches at END; 0 may be a header the build generates.",
+                },
+            }
+        },
+    },
+    "upper_bound": {"description": "What the figures count too much of, and why."},
+    "truncated": {"description": "A shallow clone cut the range, and its boundary commit was dropped."},
+    "commits": {
+        QUESTION: "How often does a commit change the interface?",
+        "description": "Non-merge commits of the range.",
+        "properties": {
+            "read": {**_CHURN_COUNT, "description": "Non-merge commits in the range, a clone's cut edge left out."},
+            "touching": {**_CHURN_COUNT, "description": "Of those, the ones that changed an interface file."},
+            "touching_besides_stamps": {
+                **_CHURN_COUNT,
+                "description": "Of those, the ones that changed one that is no version stamp.",
+            },
+        },
+    },
+    "releases": {
+        QUESTION: "How often does a release change the interface?",
+        "description": "Tagged commits of the range, each compared with the nearest tagged commit before it, or START.",
+        "properties": {
+            "tags": {"description": "The glob the tags were chosen with, or null for all."},
+            "compared": {**_CHURN_COUNT, "description": "Releases with one before them. Tags of one commit are one."},
+            "touching": {**_CHURN_COUNT, "description": "Of those, the ones that changed an interface file."},
+            "touching_besides_stamps": {
+                **_CHURN_COUNT,
+                "description": "Of those, the ones that changed one that is no version stamp.",
+            },
+            "without_a_release_before": {"description": "Tags on a line that left before START: not compared."},
+            "rows": {
+                "description": "One row per release compared, oldest first.",
+                "items": {
+                    "properties": {
+                        "tags": {"description": "The tags on the commit."},
+                        "commit": {"description": "The commit released."},
+                        "since": {"description": "The release it is compared with."},
+                        "files": {
+                            **_CHURN_COUNT,
+                            "description": "Interface files that differ from the release before.",
+                        },
+                        "files_besides_stamps": {**_CHURN_COUNT, "description": "Of those, no version stamps."},
+                    }
+                },
+            },
+        },
+    },
+    "files": {
+        QUESTION: "Which interface files move, and which only carry the version?",
+        "description": "One row per interface file the range changed, the most releases first.",
+        "items": {
+            "properties": {
+                "path": {"description": "The file, from the top of the repository."},
+                "commits": {**_CHURN_COUNT, "description": "How many commits of the range changed it."},
+                "releases": {**_CHURN_COUNT, "description": "Releases it differs in from the one before."},
+                "release_share": {QUANTITY: "share", "description": "Of the releases compared; null with none."},
+                "stamp": {
+                    "description": "It changed at every release compared. With one release that is every file it changed."
+                },
+                "present": {"description": "Whether it is still there at END."},
+            }
+        },
+    },
+}
+
+
+def _moves_hints() -> dict:
+    count, time_us = {QUANTITY: "count"}, {QUANTITY: "duration_us"}
+    saving = {
+        "builds": {**count, "description": "Re-keyed builds of the window it spares. A fraction only under a rate."},
+        "build_us": {**time_us, "description": "Their measured build time; 0 where the run measured none."},
+        "critical_path_us": {**time_us, "description": "What it takes off a full build's critical path."},
+    }
+    reading = {
+        "builds": {**count, "description": "Builds the window's commits re-key."},
+        "build_us": {**time_us, "description": "The measured build time of those the run built."},
+        "critical_path_us": {
+            **time_us,
+            "description": "The longest chain of measured build times in a full build; 0 with no run.",
+        },
+    }
+    row = {
+        "move": {
+            "enum": ["decouple", "prune", "split", "cutoff", "recc"],
+            "description": "What is done: a tie cut, an unread build dependency dropped, an interface split off, an "
+            "output kept when only dependencies changed, or compiles reused.",
+        },
+        "name": {"description": "The file, the element, or `dependency -> element`."},
+        "does": {"description": "The change in words."},
+        "evidence": {"description": "The reading that proposed it."},
+        "paths": {"description": "Decouple, a shared file: every file cut, those with the same readers together."},
+        "elements": {"description": "The readers given a copy, or the consumers that move to the interface."},
+        "dependency": {"description": "An edge: the element depended on."},
+        "element": {"description": "The element changed; for an edge, the one that depends."},
+        "cost": {QUANTITY: "ratio", "description": "The weight the gain is divided by, 1 unless `--cost` said."},
+        **saving,
+        "share": {
+            QUANTITY: "share",
+            "description": "Its gain, of what the window costs in the unit gains are compared in, over the graph the moves "
+            "above it leave: the rebuilds, and by time the critical path once for each full build asked for.",
+        },
+        "score": {QUANTITY: "ratio", "description": "The share over the cost, which orders the moves."},
+        "alone": {
+            "description": "The same on today's graph, before any other move.",
+            "properties": {
+                "builds": {**count, "description": "Re-keyed builds it spares."},
+                "build_us": {**time_us, "description": "Their measured build time."},
+                "critical_path_us": {**time_us, "description": "What it takes off a full build's critical path."},
+                "share": {QUANTITY: "share", "description": "The gain as a share of what the window costs."},
+            },
+        },
+    }
+    rows = {"items": {"properties": row}}
+    saved = {
+        "saved_builds": {**count, "description": "Re-keyed builds it would spare."},
+        "saved_build_us": {**time_us, "description": "Their measured build time."},
+    }
+    return {
+        **{name: _CHURN_HINTS[name] for name in ("head", "graph", "window", "unreadable")},
+        "commits": {
+            "description": "The window's non-merge commits, as `churn/v1` counts them.",
+            "properties": {
+                name: _CHURN_HINTS["commits"]["properties"][name]
+                for name in ("read", "not_judged", "replayed", "keying")
+            },
+        },
+        "run": {"description": "The run whose build times and reads were used, or null."},
+        "ranked_by": {"enum": ["build_us", "builds"], "description": "The unit gains are compared in."},
+        "priced": {
+            "description": "How much of the window the run measured.",
+            "properties": {
+                "builds": {**count, "description": "Re-keyed builds of elements the run built."},
+                "elements": {**count, "description": "Elements of the checkout that the run built."},
+            },
+        },
+        "assumed": {
+            "description": "The figures no reading gave: the command line's, or a default.",
+            "properties": {
+                "interface_rate": {
+                    QUANTITY: "share",
+                    "description": "The share of an element's own changes that touch its interface too.",
+                },
+                "interface_us": {**time_us, "description": "How long a split's new element builds."},
+                "full_builds": {QUANTITY: "ratio", "description": "Full builds the critical path is counted for."},
+                "floor": {QUANTITY: "share", "description": "The score, of the window's cost, no move is taken under."},
+                "costs": {
+                    "additionalProperties": {QUANTITY: "ratio"},
+                    "description": "What each kind of move costs beside the others; 1 by default.",
+                },
+            },
+        },
+        "assumptions": _CUTOFF_HINTS["assumptions"],
+        "evidence": {
+            "description": "One row per kind of move: the reading its candidates came from, or why there is none.",
+            "items": {
+                "properties": {
+                    "move": {"description": "The kind of move; weak edges and detached tests have no reading yet."},
+                    "from": {"description": "The reading, or null."},
+                    "candidates": {**count, "description": "How many moves it proposed."},
+                    "elsewhere": {**count, "description": "How many more name something this checkout does not have."},
+                    "missing": {"description": "Why there is no reading, or null."},
+                }
+            },
+        },
+        "before": {"description": "What the window costs on today's graph.", "properties": reading},
+        "after": {"description": "The same, with every move in `moves` made.", "properties": reading},
+        "moves": {
+            QUESTION: "Which change to the graph would save most rebuilds?",
+            "description": "The moves taken, best first, each gain over the graph the ones before it leave.",
+            "items": {
+                "properties": {
+                    **row,
+                    "commit": {
+                        "description": "For the first ones, to try: the window's newest commit of the change it "
+                        "shortens most; null for the rest."
+                    },
+                }
+            },
+        },
+        "overtaken": {"description": "Over the floor alone, and under it once `moves` are made.", **rows},
+        "below_floor": {"description": "Worth something, and under the floor alone.", **rows},
+        "untimed": {"description": "By time: moves that spare builds the run did not measure, not ranked.", **rows},
+        "not_repriced": {**count, "description": "Smaller moves priced alone and not again after each pick."},
+        "saves_nothing": {**count, "description": "Candidates that would spare no build."},
+        "cutoff_ceiling": {
+            QUESTION: "Where would stopping at an unchanged output pay, were it unchanged?",
+            "description": "Not measured: every rebuild that only a dependency caused is taken to come out identical.",
+            "properties": {
+                "everywhere": {"description": "What stopping at every element would spare.", "properties": saved},
+                "together": {"description": "What stopping at all of `elements` would spare.", "properties": saved},
+                "elements": {
+                    "description": "The elements where it saves most, each alone.",
+                    "items": {
+                        "properties": {
+                            "element": {"description": "The element."},
+                            **saved,
+                            "seen": {
+                                "description": "How the pair saw its output after such a rebuild: a `cutoff/v1` verdict, or null."
+                            },
+                        }
+                    },
+                },
+            },
+        },
+        "pair": {
+            "description": "With `--pair`: the change between the two builds, or null.",
+            "properties": {
+                "changed": {"description": "The elements whose own inputs changed."},
+                "rekeyed": {**count, "description": "How many elements the second build re-keyed."},
+                "skipped": {**count, "description": "Of those, the ones an ideal cutoff would not have rebuilt."},
+            },
+        },
+    }
+
+
+_MOVES_REQUIRED = {
+    "head": "string",
+    "graph": "object",
+    "window": "object",
+    "unreadable": "array",
+    "commits": "object",
+    "run": "string",
+    "ranked_by": "string",
+    "priced": "object",
+    "assumed": "object",
+    "assumptions": "array",
+    "evidence": "array",
+    "before": "object",
+    "after": "object",
+    "moves": "array",
+    "overtaken": "array",
+    "below_floor": "array",
+    "untimed": "array",
+    "not_repriced": "integer",
+    "saves_nothing": "integer",
+    "cutoff_ceiling": "object",
+    "pair": "object",
+}
 
 _JUNCTION_COST_REQUIRED = {
     "runs": "array",
@@ -1043,6 +1685,92 @@ _EDGE_BOUND = {
         "bucket's rate, its CPU over their wall."
     },
 }
+_REBUILT = {
+    "today_us": "What one change to the element builds again today: its own build and every one it re-keys.",
+    "implementation_only_us": "After the split, a change that leaves the interface alone.",
+    "interface_too_us": "After the split, a change that touches the interface too.",
+    "expected_us": "After the split, per change, at the assumed share of changes that touch the interface.",
+}
+_SPLIT_PATHS = {
+    "critical_path_before_us": "The critical path of what this run built, as its graph gates it.",
+    "critical_path_after_us": "The same over the split graph.",
+    "makespan_before_us": "What this run built, replayed at its own capacities.",
+    "makespan_after_us": "The same over the split graph.",
+}
+_SPLIT_HINTS = {
+    "description": "With `--split`: one element as two, the consumers that read only its headers and .pc files "
+    "depending on the new one.",
+    "properties": {
+        "element": {"description": "The element the question splits in two."},
+        "interface": {"description": "The name given here to the new element."},
+        "convention": {"description": "What the question takes for granted, published with every answer."},
+        "assumed": {
+            "description": "What the capture does not say, as given or by default.",
+            "properties": {
+                "interface_duration_us": {
+                    QUANTITY: "duration_us",
+                    "description": "How long the interface element builds. It is taken to wait for its run-time "
+                    "dependencies alone.",
+                },
+                "interface_rate": {
+                    QUANTITY: "share",
+                    "description": "The share of the element's changes that touch its interface too.",
+                },
+                "interface_runtime_deps": {"description": "What the interface needs at run time."},
+                "defaults": {"description": "Which of the two figures above nobody gave."},
+                "element_runtime_deps": {
+                    "description": "What the element itself needs at run time and the interface is taken not to."
+                },
+            },
+        },
+        "refusals": {"description": "Why there is no price, when there is none: as the document's own `refusals`."},
+        "moved": {"description": "The consumers that move: their whole build read only headers and .pc files."},
+        "kept": {
+            "description": "The consumers that stay, each with why.",
+            "items": {
+                "properties": {
+                    "element": {"description": "The consumer."},
+                    "why": {"description": "What it read, or what the capture could not say."},
+                }
+            },
+        },
+        "projected": {
+            QUESTION: "What would a split of this element save?",
+            "description": "The prices. `null` when anything was refused or nothing moves.",
+            "properties": {
+                "rebuild": {
+                    "description": "Build time one change to the element costs, summed over what it builds again.",
+                    "properties": {
+                        **{k: {QUANTITY: "duration_us", "description": d} for k, d in _REBUILT.items()},
+                        "break_even_rate": {
+                            QUANTITY: "share",
+                            "description": "The interface rate under which the split saves. Absent where both kinds "
+                            "of change cost the same.",
+                        },
+                        "rebuilt_today": {QUANTITY: "count", "description": "Elements one change builds again."},
+                        "rebuilt_implementation_only": {
+                            QUANTITY: "count",
+                            "description": "The same after the split, for a change that leaves the interface alone.",
+                        },
+                        "unpriced": {
+                            "description": "Of today's, those this run did not build: in no figure, never 0 s."
+                        },
+                    },
+                },
+                "still_rekeyed": {
+                    "description": "Moved consumers any change to the element still builds again, through another "
+                    "build dependency."
+                },
+                "runtime_half_assumed": {
+                    "description": "Moved consumers whose edge does not record whether it is a run-time one too; it "
+                    "is taken to be."
+                },
+                **{k: {QUANTITY: "duration_us", "description": d} for k, d in _SPLIT_PATHS.items()},
+            },
+        },
+    },
+}
+
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -1085,6 +1813,26 @@ _WHATIF_HINTS = {
                 "description": "What the chain drops to. Published rather than left as a subtraction, for the "
                 "reason the headline's scheduling gap is.",
             },
+            "at_builders": {
+                "description": "On a capacity-bound run, the same selection replayed at the run's own builders. "
+                "Absent on any other: there the critical path is the wall.",
+                "properties": {
+                    "builders": {"description": "The builders the replay had, the run's own."},
+                    "baseline_makespan_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The run replayed at them, nothing changed.",
+                    },
+                    "makespan_after_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The same replay with the selected builds instant.",
+                    },
+                    "saving_us": {
+                        QUANTITY: "duration_us",
+                        "description": "What the selection saves at the run's own builders. Negative where the replay "
+                        "ends later: it starts the longest ready build first, and a shorter one can worsen that order.",
+                    },
+                },
+            },
             "sum_of_individual_us": {
                 QUANTITY: "duration_us",
                 "description": "What each element is worth *alone*, added up — published as the wrong answer, "
@@ -1093,11 +1841,52 @@ _WHATIF_HINTS = {
             },
         },
     },
+    "split": _SPLIT_HINTS,
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
             "projected": {
-                "properties": {**{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}, **_EDGE_BOUND}
+                "properties": {
+                    **{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU},
+                    **_EDGE_BOUND,
+                    "unfixed_makespan_us": {
+                        QUANTITY: "duration_us",
+                        "description": "With `--element` only: the same replay with nothing fixed and no edge "
+                        "dropped. Set against the replay with both, it is what the fixes and the drop save together.",
+                    },
+                    "kept_elements_us": {
+                        QUANTITY: "duration_us",
+                        "description": "When something is pruned: the replay with the edges gone and every element "
+                        "still built, `correlate`'s restructuring figure for the same edges. Absent for a runtime "
+                        "edge, and where moving each edge to runtime-depends would replay to another baseline or "
+                        "figure than that one.",
+                    },
+                    "unlocked_by": {
+                        "description": "Only where the drop leaves the makespan unchanged: one probe, the same drop "
+                        "with the longest critical-path element not already selected made instant as well.",
+                        "properties": {
+                            "element": {"description": "The element the probe made instant."},
+                            "element_us": {QUANTITY: "duration_us", "description": "How long it took in this run."},
+                            "standing": {
+                                "description": "How that duration stands on the critical path: `longest`, "
+                                "`longest-not-selected`, `tied` or `on-path`."
+                            },
+                            "kept_us": {
+                                QUANTITY: "duration_us",
+                                "description": "Where the drop prunes: the same with the pruned elements still built. "
+                                "Absent on the terms of the kept figure above.",
+                            },
+                            "before_us": {
+                                QUANTITY: "duration_us",
+                                "description": "The replay with it and the selection fixed, the edges kept.",
+                            },
+                            "after_us": {
+                                QUANTITY: "duration_us",
+                                "description": "The same without the edges; no shorter than with them when it unlocks nothing.",
+                            },
+                        },
+                    },
+                }
             }
         },
     },
@@ -1275,7 +2064,9 @@ _COMPARE_ALWAYS_WRITTEN = (
     "total_duration_delta_share",
     "findings_diff",
     "edge_diff",
+    "shift_discount",
     "low_confidence_reasons",
+    "next_steps",
 )
 
 # UX-221: `element_diff` has been emitted since UX-79 and declared by
@@ -1321,8 +2112,15 @@ _COMPARE_OPTIONAL = {
     "findings_diff": "object",
     # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
     "edge_diff": "object",
+    "shift_discount": "object",
+    # `UX-3621`: the elements one run took stored output for; absent where neither did.
+    "reused": "object",
+    # `UX-3622`: the elements only one run timed, and took stored output for; absent where there are none.
+    "reused_alone": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
+    # `UX-3621`: baseline runs left out of the band, elements of which took stored output; absent where none was.
+    "baseline_band_skipped_for_reuse": "number",
 }
 
 _BLAST_REQUIRED = {
@@ -1352,15 +2150,19 @@ _BLAST_REQUIRED = {
 _BLAST_OPTIONAL = {
     # The junction the target is, or whose checkout a path is inside; `null` otherwise.
     "junction": "object",
-    # `run`, or `project` when `--no-cost` read `bst show` because no snapshot exists.
+    # `run`; or, where `--no-cost` found no snapshot, `project` (`bst show`) or `files` (the `.bst` files, no `bst`: `UX-3451`).
     "read_from": "string",
-    # The targets `bst show` read (`[]`: every element, BuildStream's default); `null` from a run.
+    # The targets the graph was read from (`[]`: every element, BuildStream's default); `null` from a run.
     "project_targets": "array",
     "did_you_mean": "array",
     # `UX-2188`: a top-level element's junction-qualified namesakes; `[]` otherwise.
     "namesakes": "array",
     # `UX-1578`: the upstream building elements, beside the downstream split.
     "upstream_building_count": "integer",
+    # `UX-2845`: why nothing matched, as one sentence; `null` when something did.
+    "miss": "string",
+    # `UX-2845`: the options and the gaps an include's readers were found under; `null` where there are none.
+    "read_under": "string",
 }
 
 
@@ -1379,7 +2181,7 @@ _JOIN_COLUMNS = [
     {"key": "element", "title": "Element", "role": "element", "sortable": True},
     {"key": "critical_path_share", "title": "Share of path", "quantity": "share", "sortable": True},
     {"key": "potential_saving_us", "title": "Worth fixing", "quantity": "duration_us", "sortable": True},
-    {"key": "blast_radius", "title": "Blast radius", "quantity": "count", "sortable": True},
+    {"key": "blast_radius", "title": "Rebuilds", "quantity": "count", "sortable": True},
     {"key": "cores_busy", "title": "Cores busy", "quantity": "ratio", "sortable": True},
     {"key": "requested_jobs", "title": "Jobs asked for", "quantity": "count", "sortable": True},
     {"key": "peak_rss_bytes", "title": "Peak RSS", "quantity": "bytes", "sortable": True},
@@ -1626,7 +2428,7 @@ _JOIN_ITEM_PROPERTIES = {
         "the one attribute in both of the entity's shapes, "
         "and a count here where the element's blast radius "
         "is a record — this is that record's own "
-        "downstream count, denormalised so the join table "
+        "rebuild count, denormalised so the join table "
         "can sort on it. The map is the authority; the "
         "resolved element record takes it from there.",
     },
@@ -1688,12 +2490,35 @@ _JOIN_ITEM_PROPERTIES = {
         "cheap, or idle and enormous, and a reader "
         "chasing one is not chasing the other.",
     },
+    "fuse_cpu_us": {
+        QUANTITY: "duration_us",
+        "description": "CPU of the buildbox-fuse serving this element's sandbox files. It is not part of CPU burned "
+        "or cores busy, and grows with the files the sandbox opens and writes. Absent where none was read.",
+    },
     "read_bytes": {
         QUANTITY: "bytes",
         "description": "Block-layer reads summed over this element's "
         "processes — what reached the device. Zero is a "
         "measurement rather than a gap: a read served "
         "from the page cache never got there.",
+    },
+    "runq_us": {
+        QUANTITY: "duration_us",
+        "description": "Time the element's processes were ready to run with no core free, summed over them. "
+        "Beside the CPU of the same processes it tells an element starved by a full host from one that waits on "
+        "something else. Null when no process was measured, never 0.",
+    },
+    "runq_cpu_us": {
+        QUANTITY: "duration_us",
+        "description": "CPU time of the processes whose wait for a core was measured.",
+    },
+    "runq_measured": {
+        QUANTITY: "count",
+        "description": "How many of the element's processes had their wait for a core measured.",
+    },
+    "runq_unmeasured": {
+        QUANTITY: "count",
+        "description": "How many of the element's processes have no measured wait for a core.",
     },
     "written_bytes": {
         QUANTITY: "bytes",
@@ -1809,11 +2634,11 @@ _INTERVAL_COLUMNS = [
     # row for the Perfetto bounds and is not a column.
     {"key": "start_offset_us", "title": "From (after the run's start)", "quantity": "duration_us"},
     {"key": "duration_us", "title": "For", "quantity": "duration_us"},
-    {"key": "busy_cores", "title": "Cores busy", "quantity": "ratio", "sortable": True},
+    {"key": "busy_cores", "title": "Cores busy", "quantity": "count", "sortable": True},
     {"key": "capacity_cores", "title": "Of", "quantity": "count"},
     {"key": "busy_share", "title": "Share", "quantity": "share"},
-    {"key": "lost_core_seconds", "title": "Lost core-seconds", "quantity": "ratio", "sortable": True},
-    {"key": "load1", "title": "Load", "quantity": "ratio"},
+    {"key": "lost_core_seconds", "title": "Lost core-seconds", "quantity": "count", "sortable": True},
+    {"key": "load1", "title": "Load", "quantity": "count"},
     # `UX-860`: additive - `overcommitted`'s own test reads this,
     # `_row` only started publishing it.
     {"key": "swapped_out", "title": "Pages swapped out", "quantity": "count", "sortable": True},
@@ -2209,6 +3034,7 @@ _ELEMENT_PRESETS = [
             "element_durations",
             "unweighted_depth",
             "downstream_count",
+            "rebuild_count",
             "is_leaf",
             "observed_critical",
             "element_kind",
@@ -2521,8 +3347,8 @@ _STRUCTURAL_TABLES = {
             "serial_chains": {
                 GROWS: False,
                 "maxItems": 40,  # `SERIAL_CHAINS_MAX`
-                "description": "Every maximal non-branching run of elements, ranked by how much of the "
-                "build's duration it accounts for — capped the same as any other table.",
+                "description": "One row per element to split, with the heaviest non-branching run of elements it "
+                "is the longest member of, ranked by how much of the build's duration that run accounts for.",
                 QUESTION: "Which chain should I split first?",
                 COLUMNS: [
                     {"key": "rank", "title": "Rank", "sortable": True},
@@ -2735,7 +3561,7 @@ _STRUCTURAL_TABLES = {
                     QUANTITY: "count",
                     "description": "The `-j` the pinned elements' own builds used.",
                 },
-                "downstream_count": {QUANTITY: "count", "description": "Elements downstream of this one."},
+                "downstream_count": {QUANTITY: "count", "description": "Elements waiting behind it, over every edge."},
                 "pinned_elements": {
                     GROWS: "elements pinned at -j1 for that risk (subset of elements, no cap)",
                     "description": "The elements pinned at this serialization point, and what each one was pinned to.",
@@ -2964,7 +3790,13 @@ _SIGNALS_TABLES = {
         QUANTITY: "count",
         GROWS: "elements",
         "additionalProperties": {QUANTITY: "count", "description": "Elements downstream of this one."},
-        "description": "How many elements sit downstream of each — what a change to it rebuilds.",
+        "description": "How many elements sit downstream of each: what waits on it, over every dependency.",
+    },
+    "rebuild_count": {
+        QUANTITY: "count",
+        GROWS: "elements",
+        "additionalProperties": {QUANTITY: "count", "description": "Elements a change to this one rebuilds."},
+        "description": "What a change to each element rebuilds: the cache keys it moves. No runtime-only consumer.",
     },
     "unweighted_depth": {
         QUANTITY: "count",
@@ -3053,7 +3885,8 @@ _SIGNALS_TABLES = {
         GROWS: "elements",
         "additionalProperties": {
             "properties": {
-                "downstream_count": {QUANTITY: "count", "description": "Elements this one's change rebuilds."},
+                "downstream_count": {QUANTITY: "count", "description": "Elements downstream of this one."},
+                "rebuild_count": {QUANTITY: "count", "description": "Elements this one's change rebuilds."},
                 "weighted_duration_us": {
                     QUANTITY: "duration_us",
                     "description": "What that rebuild costs, summed over the elements it touches.",
@@ -3438,10 +4271,10 @@ _SIGNALS_TABLES = {
                             "a `stack` or an `import`."
                         },
                         "is_potentially_deferrable": {
-                            "description": "Whether nothing in this run waited on it, so building it later "
-                            "would have cost the makespan nothing."
+                            "description": "Whether no requested target needs it: a leaf outside their "
+                            "dependencies, so this build did not have to include it."
                         },
-                        "deferral_risk": {"description": "How safe deferring it looks: `low`, `medium` or `high`."},
+                        "deferral_risk": {"description": "How risky deferring it looks: `low`, `medium` or `high`."},
                     }
                 },
             },
@@ -3508,7 +4341,7 @@ _RESTRUCTURING_ITEM_PROPERTIES = {
             },
             "projected_us": {
                 QUANTITY: "duration_us",
-                "description": "The same replay with those edges removed — same durations, same capacity.",
+                "description": "The same replay with those edges moved to runtime-depends — same durations, same capacity.",
             },
             "saving_us": {
                 QUANTITY: "duration_us",
@@ -3580,6 +4413,19 @@ _RUN_INSTANCE_HINT = {
             "than a span — the unit is the same and "
             "the reading is not.",
         },
+        "queue_wait_us": {
+            QUANTITY: "duration_us",
+            "description": "From the instant this build was asked for to the instant it started; no part of its "
+            "duration. Absent when the capture was not told when it was asked for.",
+        },
+        "priced_cpus": {
+            "description": "The CPUs a build is taken to reserve, which core-hours are time multiplied by: the declared "
+            "budget, else every logical CPU the host showed. Absent when neither was recorded.",
+            "properties": {
+                "count": {QUANTITY: "count", "description": "How many CPUs the core-hours count."},
+                "source": {"description": "Whether the count was declared for the capture or detected on its host."},
+            },
+        },
         "host_manifest": {
             "properties": {
                 "cpu_count": {
@@ -3617,6 +4463,26 @@ _RUN_INSTANCE_HINT = {
                     "several of which are true at once."
                 },
             }
+        },
+        "release": {
+            "description": "The release the pipeline declared this build to belong to; absent where it declared none."
+        },
+        # `UX-3621`: absent where no command was answered, or by an older capture.
+        "reused_commands": {
+            "description": "Elements whose commands an action cache answered, so their time is a lookup's.",
+            "additionalProperties": {
+                "properties": {
+                    "answered": {QUANTITY: "count", "description": "Commands that took stored output."},
+                    "ran": {QUANTITY: "count", "description": "Commands that ran."},
+                    "answered_at": {
+                        "description": "Which of its commands were answered, counted from 0 in the order they came."
+                    },
+                }
+            },
+        },
+        "reused_logs_unread": {
+            QUANTITY: "count",
+            "description": "Build logs that could not be read in a run that asked an action cache; absent where all were read.",
         },
         # UX-851: additive, no version bump - absent for a capture older
         # than `bga capture --jobserver`.
@@ -3719,7 +4585,8 @@ _RESOURCE_COUNTS = {
     k: {QUANTITY: _BLAST_COUNTS.get(k, {QUANTITY: "count"})[QUANTITY], "description": v}
     for k, v in {
         "direct_count": "Elements that source this resource themselves.",
-        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach.",
+        "blast_count": "Everything a change to this resource rebuilds: its elements and every key they move. Null, as every "
+        "count of the row but the first, where the keying is unknown and the reach is not estimated.",
         "building_count": "Of those, the ones that do real build work.",
         "assembling_count": "Of those, the ones that only gather what is below them.",
         "measured_us": "Recorded build time across that set, measured elements only, so a lower bound.",
@@ -3764,7 +4631,22 @@ _ANALYZE_HINTS = {
             },
             "shorter_than_bst": {
                 GROWS: "tasks Plane 2 measured shorter than BuildStream's own span (subset of tasks, no cap)",
-                "items": {"type": "object"},
+                # UX-2935: the unit is the cell's, and the two names say whose clock it is.
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "span_s": {"title": "Plane 2 measured"},
+                        "bst_elapsed_s": {"title": "BuildStream logged"},
+                        "shortfall_s": {"title": "Shorter by"},
+                    },
+                },
+                COLUMNS: [
+                    {"key": "element", "title": "Element", "role": "element"},
+                    {"key": "action", "title": "Task"},
+                    {"key": "span_s", "title": "Plane 2 measured"},
+                    {"key": "bst_elapsed_s", "title": "BuildStream logged"},
+                    {"key": "shortfall_s", "title": "Shorter by"},
+                ],
                 "description": "Those tasks themselves, worst first.",
             },
             "tasks_where_material": {
@@ -3816,6 +4698,23 @@ _ANALYZE_HINTS = {
                 "named rather than folded silently into an unestimated blast.",
             },
             "rows": {
+                # UX-2925: the answer first, the lists that explain it last.
+                COLUMNS: [
+                    "identity",
+                    "blast_count",
+                    "measured_us",
+                    "direct_count",
+                    "building_count",
+                    "assembling_count",
+                    "measured_elements",
+                    "by_element_kind",
+                    "kind",
+                    "keying",
+                    "build_only_reach",
+                    "direct_elements",
+                    "blast_elements",
+                    "staged_at",
+                ],
                 GROWS: "resources shared by two or more elements (real grower, no cap in the payload; "
                 "structured.js's table bound applies on the page)",
                 "items": {
@@ -3896,7 +4795,7 @@ _ANALYZE_HINTS = {
                         "bump_blast_elements": {
                             QUANTITY: "count",
                             "description": "What bumping this junction rebuilds: every element behind the "
-                            "prefix, nested ones too, and their downstream closure. Null for the top project.",
+                            "prefix, nested ones too, and every element whose key those move. Null for the top project.",
                         },
                     },
                 },
@@ -3965,6 +4864,44 @@ _ANALYZE_HINTS = {
             "overcommitted_share": {
                 QUANTITY: "share",
                 "description": "Share of it with load above the core count or a page written to swap.",
+            },
+            "stolen_cores": {
+                QUANTITY: "ratio",
+                "description": "Cores the hypervisor withheld, on average, while the host had work for them. They are inside "
+                "the busy figures above. Null when not measured; a hypervisor that does not report it reads as 0.",
+            },
+            "stolen_share": {
+                QUANTITY: "share",
+                "description": "The same as a share of the core time the host's work asked for. Stated as a finding "
+                "from 5% and 0.05 of a core.",
+            },
+            "disk_wait_cores": {
+                QUANTITY: "ratio",
+                "description": "Cores idle while a read or write they began was not done, on average, where a disk was active. "
+                "A core with other work to run is not in it, so it is the least the disk cost. Null when not measured.",
+            },
+            "disk_wait_share": {
+                QUANTITY: "share",
+                "description": "The same as a share of the core time the host's work asked for. Stated as a finding "
+                "from 5% and 0.05 of a core.",
+            },
+            "disk_busy_share_p95": {
+                QUANTITY: "share",
+                "description": "How much of a window the busiest disk had a request open, at the peak worth acting on. "
+                "A fast disk can be busy all the time far below what it can do. Null when not measured.",
+            },
+            "disk_read_bytes": {
+                QUANTITY: "bytes",
+                "description": "What the host's disks read while the build ran, any program's. Null when not measured.",
+            },
+            "disk_write_bytes": {
+                QUANTITY: "bytes",
+                "description": "What reached the host's disks while the build ran, any program's; what was still in memory "
+                "is not in it. Null when not measured.",
+            },
+            "swapped_bytes": {
+                QUANTITY: "bytes",
+                "description": "What the host moved to and from swap while the build ran, at 4 KiB a page. Null when not measured.",
             },
             "verdict": {
                 "description": "Not binding, binding or overcommitted. "
@@ -4106,7 +5043,7 @@ _ANALYZE_HINTS = {
                 GROWS: "elements pinned to -j1 (subset of elements, no cap)",
                 "items": {"type": "object"},
                 "description": "Elements whose own build pinned itself to "
-                "one core, from Plane 2. Free capacity these "
+                "one core, from Plane 2, and that did not wait for one. Free capacity these "
                 "leave is capacity no builder count can "
                 "use.",
             },
@@ -4339,6 +5276,8 @@ _ANALYZE_HINTS = {
         GROWS: "ordering/clamp violations, one per offending dependency edge or resource check (no cap observed), "
         "and at most one verdict_disagreement per bga.consistency.PAIRS row",
         "items": {"type": "object"},
+        # UX-2922: `detail` says a disagreement in the sections' names; its keys stay in the JSON.
+        UNDRAWN: ["pair", "left", "right", "decides"],
     },
     # `UX-344`: every claim's chain, once, beside the claims.
     "provenance": {
@@ -5114,8 +6053,7 @@ _ANALYZE_HINTS = {
                 "argv": {
                     "type": "array",
                     COMMAND: "shell",
-                    GROWS: False,
-                    "maxItems": 8,
+                    GROWS: "the edges or project options the command repeats (no cap)",
                     "items": {"type": "string"},
                     "description": "The command, with the run and "
                     "the element already "
@@ -5184,12 +6122,25 @@ _ANALYZE_HINTS = {
                 "Published rather than left as a "
                 "subtraction for a consumer to perform.",
             },
+            "top_question": {
+                "description": "A build edge worth more than every listed action, asked of the recipe's author.",
+                "properties": {
+                    "removed_us": {QUANTITY: "duration_us", "description": "The replayed build it removes."}
+                },
+            },
             "top_actions": {
                 GROWS: False,
                 "maxItems": 3,
                 COLUMNS: [
-                    {"key": "element_uid", "title": "Element", "role": "element", "sortable": True},
-                    {"key": "saving_us", "title": "Worth", "quantity": "duration_us", "sortable": True},
+                    # UX-2934: `or` is the key a row carries where it has no first one.
+                    {"key": "element_uid", "or": "step", "title": "Fix", "role": "element", "sortable": True},
+                    {
+                        "key": "saving_us",
+                        "or": "replayed_delta_us",
+                        "title": "Worth",
+                        "quantity": "duration_us",
+                        "sortable": True,
+                    },
                     {"key": "finding_id", "title": "Reasoning in", "sortable": False},
                 ],
                 "items": {
@@ -5202,18 +6153,17 @@ _ANALYZE_HINTS = {
                         },
                         "downstream_count": {
                             QUANTITY: "count",
-                            "description": "Elements a change here "
-                            "rebuilds — the cost of "
-                            "touching it, beside the gain.",
+                            "description": "Elements downstream of this one, waiting on it — beside the gain.",
                         },
                         "step": {
-                            "description": "A capacity-bound run's builders "
-                            "step, leading the list in place of an element.",
+                            "description": "A capacity-bound run's fix that is not one element: "
+                            "the builders step, or the elements pinned to one job.",
                         },
                         "replayed_delta_us": {
                             QUANTITY: "duration_us",
                             "description": "The builders step's replayed wall at this run's builders minus at "
-                            "the count it quotes: a replay with no contention, not a measured saving.",
+                            "the count it quotes, capped at the CPU floor; on the pinned elements or an element, the run's replayed wall minus the "
+                            "same replay with those builds instant. A replay with no contention, not a measured saving.",
                         },
                     },
                 },
@@ -5223,10 +6173,10 @@ _ANALYZE_HINTS = {
     "plane2_absence": {
         QUESTION: 'Why is Plane 2 not in this report?',
         RAIL: 'prove',
-        "description": "One of four sentences (bga/plane2.py): the plane "
+        "description": "One sentence (bga/plane2.py): the plane "
         "was never captured, or a native report sits beside the run unattached, or it was captured and its raw "
         "log was not kept, or this analysis was told to "
-        "ignore it. Absent when Plane 2 is here.",
+        "ignore it, or the report shares no element with the run. Absent when Plane 2 is here.",
     },
     # `UX-370`: what the build spent its time **running**.
     #
@@ -5348,6 +6298,9 @@ _ANALYZE_HINTS = {
         "and the sentence that says what a CPU figure "
         "here is and is not.",
         "properties": {
+            "available": {
+                "description": "Published only when false: no process's CPU was measured, so there are no totals."
+            },
             "total_cpu_us": {QUANTITY: "duration_us", "description": "CPU across every measured process in the build."},
             "measured_processes": {QUANTITY: "count", "description": "How many processes that CPU was read from."},
             "unmeasured_processes": {
@@ -5379,6 +6332,59 @@ _ANALYZE_HINTS = {
                 "so every traced capture samples it."
             },
             "note": {"description": "What a CPU figure here means, in a sentence."},
+            # `UX-2440`: its own map - an element with only static processes has no `per_element` entry.
+            "sandbox_daemons": {
+                "description": "CPU of buildbox-casd and buildbox-fuse, which serve the sandboxes from outside "
+                "every element's process tree. In none of the CPU totals beside it, nor in cores busy.",
+                "properties": {
+                    "available": {"description": "False where neither daemon was measured; `reason` says why."},
+                    "reason": {
+                        "description": "What was not measured or not joined, and why; null where nothing was. Both "
+                        "daemons can be read and no fuse join an element, as on a capture with no invocation record."
+                    },
+                    "cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "casd's and fuse's own CPU together, a lower bound. Null, never zero, "
+                        "where none was read.",
+                    },
+                    "casd_cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "buildbox-casd's own CPU. One casd serves the session, so no element has it.",
+                    },
+                    "fuse_cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "CPU the buildbox-fuse processes were last read at, summed.",
+                    },
+                    "unattributed_fuse_cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Of the fuse CPU, what no one element's sandbox view accounts for.",
+                    },
+                    "unread_us": {
+                        QUANTITY: "duration_us",
+                        "description": "What casd or a fuse reaped from its children beyond the fuse readings, and what "
+                        "runs under either by neither daemon's name: bounds what they reaped up to their last read; "
+                        "what they reaped later is in no figure. Null where casd was not "
+                        "read, or a read failed since.",
+                    },
+                    "fuse_views": {QUANTITY: "count", "description": "Sandbox views a fuse was seen serving."},
+                    "sandboxes": {
+                        QUANTITY: "count",
+                        "description": "Sandbox views the shim recorded; any beyond the fuse views had no fuse seen.",
+                    },
+                    "daemon_reads": {QUANTITY: "count", "description": "Reads of the daemons with no fault."},
+                    "mean_gap_us": {QUANTITY: "duration_us", "description": "Mean wall-clock between two such reads."},
+                    "longest_gap_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Longest wall-clock with no such read; CPU a daemon spent at its end is unseen.",
+                    },
+                    "longest_find_gap_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Longest wall-clock between two searches for new daemons; a casd that lived "
+                        "inside one is unseen.",
+                    },
+                    "read_faults": {QUANTITY: "count", "description": "Reads of /proc that failed."},
+                },
+            },
         },
     },
     "peak_memory": {
@@ -5558,6 +6564,25 @@ _ANALYZE_HINTS = {
                     },
                 },
             },
+            "lost_records": {
+                GROWS: False,
+                "maxItems": 12,
+                "items": {"type": "string", "description": "A file of the capture."},
+                "description": "The capture's own files that a refused write lost or cut short.",
+            },
+            "jobserver_refused": {
+                "type": "string",
+                "description": "Why the job pool that was asked for could not start; the build ran without it.",
+            },
+            "unreadable": {
+                "description": "Rows of the capture's files left out because they were cut short or malformed.",
+                "properties": {
+                    "trace_lines": {QUANTITY: "count", "description": "Process records left out."},
+                    "opens_blocks": {QUANTITY: "count", "description": "Blocks of opened paths cut short."},
+                    "invocation_rows": {QUANTITY: "count", "description": "Sandbox rows left out."},
+                    "decision_rows": {QUANTITY: "count", "description": "Jobserver decision rows left out."},
+                },
+            },
             "open_records_note": {
                 "description": "Why a process may be missing from "
                 "the peak — the caveat that "
@@ -5624,6 +6649,7 @@ _ANALYZE_HINTS = {
             "effective_cpus": {
                 INLINE: "name",
                 QUANTITY: "count",
+                "title": "Capacity, one slot a core",
                 "description": "The capacity this accounting divides by, in CPUs: measured, a declared CPU budget "
                 "or detected host cores, as the source line says.",
             },
@@ -5636,6 +6662,7 @@ _ANALYZE_HINTS = {
             "wall_clock_us": {QUANTITY: "duration_us", "description": "The span this accounting covers."},
             "capacity_cpu_us": {
                 QUANTITY: "duration_us",
+                "title": "Slot time available",
                 "description": "Slot-time available across that span — "
                 "wall-clock times the capacity. The "
                 "denominator of the percentages below.",
@@ -5648,7 +6675,7 @@ _ANALYZE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "Slot-time split by what it was doing: "
                 "useful work, idleness with nothing ready, "
-                "idleness with too little parallelism, and "
+                "idleness with work ready, and "
                 "work thrown away by retry or rebuild.",
                 "properties": {
                     "useful": {
@@ -5661,9 +6688,9 @@ _ANALYZE_HINTS = {
                     },
                     "idle_underparallel": {
                         QUANTITY: "duration_us",
-                        "description": "Slot-time with work ready and too "
-                        "few slots to take it. The "
-                        "capacity, not the graph.",
+                        "description": "Slot-time with work ready, a slot free and nothing "
+                        "dispatched. Not the graph's shape; whether more builders "
+                        "would take it is the builders recommendation's answer.",
                     },
                     "wasted_rebuild": {
                         QUANTITY: "duration_us",
@@ -5708,21 +6735,29 @@ _ANALYZE_HINTS = {
             "max_observed_concurrency": {
                 QUANTITY: "count",
                 "title": "Peak tasks at once",
-                "description": "The most task intervals that overlap at one instant.",
+                "description": "The most tasks holding a builder slot at one instant; fetches, pulls and pushes are not counted.",
+            },
+            "cores_busy_share": {
+                QUANTITY: "share",
+                "title": "Cores busy",
+                "description": "Measured CPU over the host's cores.",
             },
             "useful_share": {
                 INLINE: "name",
                 QUANTITY: "share",
+                "title": "Slot time used",
                 "description": "Slot-time that did work kept, as a share of capacity. Not a share of wall-clock.",
             },
             "idle_share": {
                 QUANTITY: "share",
+                "title": "Slot time idle",
                 "description": "Slot-time with nothing to run. Bounded "
                 "below by the graph's shape, so it is never "
                 "entirely recoverable.",
             },
             "wasted_share": {
                 QUANTITY: "share",
+                "title": "Slot time wasted",
                 "description": "Slot-time spent on work that was then "
                 "thrown away — retries and rebuilds. This "
                 "is the recoverable share.",
@@ -5786,6 +6821,7 @@ ELEMENT_KEYED = (
     "element_durations",
     "slack",
     "downstream_count",
+    "rebuild_count",
     "unweighted_depth",
     "blast_radius",
     # `UX-681`: the blast radius's mirror, keyed the same
@@ -5819,7 +6855,7 @@ ELEMENT_PLACEMENT_RULE = (
     "declared as one, held equal to the map it came from, and the "
     "resolved element record takes the map's. There are two: "
     "`blast_radius`, which is `elements.blast_radius[<uid>]"
-    ".downstream_count`, and `on_critical_path`, which is "
+    ".rebuild_count`, and `on_critical_path`, which is "
     "`elements.criticality_probability[<uid>].observed_critical`."
 )
 # `UX-565`: element-keyed like the six above, and conditional unlike
@@ -5868,7 +6904,7 @@ _ELEMENTS = {
             "maxItems": 5,
             "items": {"type": "string", "description": "element uid"},
             "description": "The elements whose change rebuilds the most, "
-            "in that order. A ranking over the population "
+            "in that order; one that rebuilds nothing is not ranked. A ranking over the population "
             "below, so the order is the information — the "
             "records themselves are in the blast radius map. "
             "Not the order to fix things in: that is "
@@ -5882,8 +6918,8 @@ _ELEMENTS = {
         "blast_radius_ranked_by": {
             "description": "What the ranking above was computed from: "
             "`measured-rebuild-time` weights each "
-            "dependent by how long it took in this run, "
-            "`downstream-count` counts them."
+            "rebuilt element by how long it took in this run, "
+            "`element-count` counts them."
         },
         "top_fan_in": {
             GROWS: False,
@@ -5936,6 +6972,78 @@ _ANALYZE_HINTS["jobserver"] = {
             "and the pool empty — the graph, not the "
             "pool, bound the wall at that tick.",
         },
+        "slot_time_unused_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Slot time unused",
+            "description": "Time the pool's slots lay unused, added over the slots. Read from the tokens left at "
+            "each controller tick, over the time that was counted; at least that where some was not. Null when the capture "
+            "did not count them.",
+        },
+        "unused_beside_tool_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Unused beside a tool that uses the pool",
+            "description": "The part of it while a make, a ninja or a wrapped linker that uses the pool ran, with no "
+            "job ready for the slot. Null when the capture did not count the tokens, or a tool that was killed did "
+            "not say when it ended.",
+        },
+        "unused_with_no_tool_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Unused with no such tool",
+            "description": "The part of it while no such tool ran: configure scripts, installs, serial builds and the "
+            "time between elements. Null where the one above is.",
+        },
+        "pool_uncounted_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Time the pool was not counted",
+            "description": "Time between the controller's first and last tick with no count of the tokens left: a "
+            "stopped or starved controller. The unused slot time is at least what is given; null when none was counted.",
+        },
+        "slot_time_unnamed_us": {
+            QUANTITY: "duration_us",
+            DIRECTION: "lower_is_better",
+            "title": "Slot time no element accounts for",
+            "description": "Slot time that left the pool and that no element's row counts: cargo and rustc keep no "
+            "count, a tool that was killed or had no room to write it wrote none, and some sandboxes have no element's name. Read from the "
+            "tokens left at each controller tick, so a few tenths of a second are the ticks' own error, and it is at "
+            "least that where the ticks left a gap; null when the capture did not count them or a gap hides it.",
+        },
+        "longest_holders": {
+            "description": "The elements that held the pool's slots longest, at most three; empty when none did or the "
+            "capture does not say.",
+            "items": {
+                "properties": {
+                    "element": {},
+                    "slot_time_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Time it held slots, added over the slots.",
+                    },
+                    "at_least": {
+                        "description": "True where one of its tools wrote no figure, so this is the least it can be.",
+                    },
+                }
+            },
+        },
+        "longest_waits": {
+            "description": "The elements that waited longest for a slot, at most three; empty when "
+            "none did or the capture does not say.",
+            "items": {
+                "properties": {
+                    "element": {},
+                    "wait_us": {
+                        QUANTITY: "duration_us",
+                        DIRECTION: "lower_is_better",
+                        "description": "Time its makes, ninjas and wrapped tools waited, added over them.",
+                    },
+                    "at_least": {
+                        "description": "True where one of its tools wrote no figure, so this is the least it can be.",
+                    },
+                }
+            },
+        },
         "per_element": {
             "description": "Every element Plane 1 saw, and how it met the pool.",
             "additionalProperties": {
@@ -5947,7 +7055,10 @@ _ANALYZE_HINTS["jobserver"] = {
                         "tool that kept its tokens "
                         "instead of reading the pipe, unknown kind is "
                         "neither the shim nor a wrapper "
-                        "named this element."
+                        "named this element; null where the file that "
+                        "says so was lost or unreadable, or where the "
+                        "record of a sandbox of the build names no "
+                        "element and may be this one's."
                     },
                     "peak_work_concurrency": {
                         QUANTITY: "count",
@@ -5963,28 +7074,62 @@ _ANALYZE_HINTS["jobserver"] = {
                         "when the shim wrote none.",
                     },
                     "verdict": {
-                        "description": "drew when joined and the peak "
-                        "width exceeded `max-jobs` — the "
-                        "pool's tokens were used; offered, "
-                        "not drawn when joined at a peak "
-                        "no wider than `max-jobs`; pinned, "
-                        "held and unknown kind repeat "
-                        "`joined` and never read drew; "
-                        "outside the pool when pinned or "
-                        "unknown kind and the peak "
-                        "exceeded `max-jobs` + 1; "
-                        "null when joined with no peak or "
-                        "no `max-jobs` to compare."
+                        "description": "drew when joined and one of its makes, ninjas or wrapped tools held a slot of "
+                        "the pool, or its peak width exceeded `max-jobs`; offered, not drawn when joined and neither; "
+                        "pinned, held and unknown kind repeat `joined` and never read drew; outside the pool when "
+                        "pinned or unknown kind at a peak more than one over `max-jobs`; null when joined and nothing "
+                        "tells: a tool that never wrote what it held, or no peak or no `max-jobs`.",
+                    },
+                    "slots_peak": {
+                        QUANTITY: "count",
+                        "title": "Most slots at once",
+                        "description": "The most slots of the pool that one make, ninja or wrapped tool of the element "
+                        "held at once, beside its own free one; at least that where a tool was not counted. Null when none asked "
+                        "for a slot or the capture does not say.",
+                    },
+                    "slot_time_us": {
+                        QUANTITY: "duration_us",
+                        "title": "Slot time",
+                        "description": "Time the element held slots of the pool, added over the slots: two slots for a "
+                        "second are two seconds. At least that where a tool was not counted.",
+                    },
+                    "wait_us": {
+                        QUANTITY: "duration_us",
+                        DIRECTION: "lower_is_better",
+                        "title": "Slot wait",
+                        "description": "Time the element's makes and ninjas waited for a slot of the pool with a job "
+                        "ready, and its wrapped tools for theirs, added over them; at least that where "
+                        "a tool was not counted or its wait is not known. Null when none asked for one or the capture does not say.",
+                    },
+                    "waits_unread": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Tools whose wait is not known",
+                        "description": "Tools that wrote what they held and not how long they waited: a make with a "
+                        "`-jN` of its own, which its relay speaks for, is one.",
+                    },
+                    "clients_unread": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Tools not counted",
+                        "description": "Makes, ninjas and wrapped tools that used the pool and never wrote what they "
+                        "held (killed, or no room on the disk): their time is in none of these figures.",
+                    },
+                    "lone_makes": {
+                        QUANTITY: "count",
+                        DIRECTION: "lower_is_better",
+                        "title": "Makes that lost the pool",
+                        "description": "Makes that found their pool gone and ran one job at a time; null or 0 when "
+                        "none did.",
                     },
                     "admission_wait_us": {
                         QUANTITY: "duration_us",
                         DIRECTION: "lower_is_better",
-                        "description": "Time the shim blocked this "
-                        "element on an admission token "
-                        "before its sandbox started; the admission token "
-                        "is the element's own slot, not a "
-                        "draw. Null when no wait was "
-                        "recorded.",
+                        "description": "Time the shim blocked this element on an admission "
+                        "token before its sandbox started; the admission "
+                        "token is the element's own slot, not a draw. Null "
+                        "when no wait was recorded; only a capture from "
+                        "before the mode was removed has one.",
                     },
                     "tokens_held_p50": {
                         QUANTITY: "count",
@@ -6099,6 +7244,7 @@ _SECTION_READERS = {
     "latent_heavies": ("R2",),
     "optimization_horizon": ("R1",),
     "resource_blast": ("R2",),
+    "utilization_envelope": ("R5",),
     # `UX-1327`: `junction-cache-gap` cites `by_junction.rows`.
     "by_junction": ("R3",),
     "violations": ("R1",),
@@ -6157,6 +7303,138 @@ _COMPARE_HINTS = {
         "not comparable states its own reason and no "
         "band arithmetic ran behind it.",
     ),
+    "reused": {
+        "description": "Elements that an action cache answered in one run and not in the other: set aside, and "
+        "what that can have saved each run. Absent where there are none.",
+        "properties": {
+            "elements": {
+                "description": "Each such element, and which run took more stored output: `candidate` or `baseline`."
+            },
+            "partly": {
+                "description": "Elements that ran a part of their commands in both runs, and which run took the more stored output. "
+                "They stay among the compared elements. Absent where there are none."
+            },
+            "baseline_us": {QUANTITY: "duration_us", "description": "The summed time of `elements` in the baseline."},
+            "candidate_us": {QUANTITY: "duration_us", "description": "The summed time of `elements` in the candidate."},
+            "baseline_saved_us": {
+                QUANTITY: "duration_us",
+                "description": "The most that stored output can have saved the baseline: the time of those elements in the other run.",
+            },
+            "candidate_saved_us": {
+                QUANTITY: "duration_us",
+                "description": "The most that stored output can have saved the candidate, read the same way.",
+            },
+            "read_baseline_us": {
+                QUANTITY: "duration_us",
+                "description": "The baseline's total that the verdict cites: with all that stored output can have saved it for `regressed`, as measured otherwise.",
+            },
+            "read_total_us": {
+                QUANTITY: "duration_us",
+                "description": "The candidate's total that the verdict cites: with all that stored output can have saved it for `improved`, as measured "
+                "otherwise. A gate fails only what is a slowdown with that saving added to the baseline's.",
+            },
+            "read_delta_us": {
+                QUANTITY: "duration_us",
+                "description": "How much longer the candidate took, between the two totals that the verdict cites.",
+            },
+            "read_delta_share": {
+                QUANTITY: "share",
+                "description": "That difference over the baseline's total that the verdict cites.",
+            },
+        },
+    },
+    "reused_alone": {
+        "description": "Elements that only one run timed and that it took stored output for, whole or in part. What building them "
+        "takes was not measured, so it is in no total and no gate judges it. One that the "
+        "candidate's graph still has and that it did not need to build is left out. Absent where there are none.",
+        "properties": {
+            "elements": {
+                "description": "Each such element none of whose commands ran, and the run that has it: `candidate` or `baseline`."
+            },
+            "partly": {
+                "description": "Those that ran a part of their commands, and the run that has them. Absent where there are none."
+            },
+            "baseline_us": {QUANTITY: "duration_us", "description": "The summed time of those that the baseline has."},
+            "candidate_us": {
+                QUANTITY: "duration_us",
+                "description": "The summed time of those that the candidate has.",
+            },
+        },
+    },
+    "shift_discount": {
+        "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
+        "properties": {
+            "mode": {"description": "`proven`, `always` or `never`: the switch, `proven` when it was not passed."},
+            "judges_gate": {
+                "description": "True when the regression gate reads the total as the verdict does: the switch was "
+                "passed, or `same-key` elements measured the machine."
+            },
+            "basis": {
+                "description": "What the ratio is over: `same-key` elements, `all-elements`, or `other-host` where the "
+                "machines differ. `null` when nothing was taken out."
+            },
+            "ratio": {
+                QUANTITY: "ratio",
+                "description": "Candidate over baseline that the total was read against; over `same-key` elements, their summed "
+                "time over their summed baseline. `null` when nothing was taken out.",
+            },
+            "ratio_low": {
+                QUANTITY: "ratio",
+                "description": "The low end of what a `same-key` `ratio` can be: it less three standard errors, from the "
+                "scatter of the elements and the rounding of whole-second times. `null` for any other basis.",
+            },
+            "ratio_high": {
+                QUANTITY: "ratio",
+                "description": "The high end of the same range. A direction is claimed only where both ends give it.",
+            },
+            "withheld": {
+                "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "
+                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift` (under `always`); `null` when "
+                "something was."
+            },
+            "rekeyed": {
+                "description": "The timed elements whose cache key moved, judged by themselves against `same-key` elements. "
+                "`null` where those cannot measure the machine, or none was re-keyed.",
+                "properties": {
+                    "n": {QUANTITY: "count", "description": "How many timed elements have a new cache key."},
+                    "ratio": {
+                        QUANTITY: "ratio",
+                        "description": "Their summed candidate time over what the same-key elements predict for it.",
+                    },
+                    "ratio_low": {QUANTITY: "ratio", "description": "The low end of what noise leaves that ratio."},
+                    "ratio_high": {QUANTITY: "ratio", "description": "The high end of the same range."},
+                    "beyond_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Their summed time beyond that prediction, negative where they ran faster.",
+                    },
+                    "wall_us": {
+                        QUANTITY: "duration_us",
+                        "description": "How much longer those elements made the build: the recorded schedule, its order and its delays kept, with them at the other run's time; "
+                        "0 where they held nothing up, `null` where `moved` is.",
+                    },
+                    "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},
+                    "settles": {
+                        "description": "True on one host class where `moved` is named. The verdict and the gate then take its direction "
+                        "where the same-key elements' range leaves theirs open and what they did to the build is half of what the total moved or more."
+                    },
+                },
+            },
+            "same_key_ratio": {
+                QUANTITY: "ratio",
+                "description": "The median over timed elements with the same cache key in both runs; `null` under five.",
+            },
+            "same_key_min": {
+                QUANTITY: "ratio",
+                "description": "The smallest candidate over baseline among the same-key elements; `null` under five.",
+            },
+            "same_key_max": {
+                QUANTITY: "ratio",
+                "description": "The largest candidate over baseline among the same-key elements.",
+            },
+            "same_key_n": {QUANTITY: "count", "description": "How many timed elements kept their cache key."},
+            "timed_n": {QUANTITY: "count", "description": "Elements in both runs with a baseline of 1 s or more."},
+        },
+    },
     # UX-221: which elements the run's verdict is actually about.
     "element_deltas": {
         QUESTION: 'Which elements caused this?',
@@ -6185,11 +7463,19 @@ _COMPARE_HINTS = {
                 "element. `null` under 5 such elements, where a median is one element or a mean.",
             },
             "median_ratio_n": {QUANTITY: "count", "description": "How many elements the median ratio is over."},
+            "even_shift_ratio": {
+                QUANTITY: "ratio",
+                "description": "The same median over the slowest elements that together hold nine tenths of the time, "
+                "where nearly all of them moved one way. `null` where they did not, or where fewer than ten "
+                "elements of 1 s or more are in both runs.",
+            },
+            "even_shift_n": {QUANTITY: "count", "description": "How many elements hold those nine tenths."},
             "counts": {
                 # `UX-404`: five counts, none of them declared.
                 "additionalProperties": {QUANTITY: "count"},
                 "description": "How many elements grew, shrank, stayed "
-                "put, appeared and disappeared — the shape "
+                "put, appeared and disappeared, and where there are any, how many one run did not "
+                "build or reused — the shape "
                 "of the change before any single row.",
             },
             "rows": {
@@ -6216,12 +7502,12 @@ _COMPARE_HINTS = {
                         "baseline_us": {
                             QUANTITY: "duration_us",
                             "description": "What this element cost in the "
-                            "baseline run. Absent if it did "
-                            "not exist there.",
+                            "baseline run. Absent if it was "
+                            "not built there.",
                         },
                         "candidate_us": {
                             QUANTITY: "duration_us",
-                            "description": "What it cost in the candidate run. Absent if it is gone.",
+                            "description": "What it cost in the candidate run. Absent if it was not built there.",
                         },
                         "delta_us": {
                             QUANTITY: "duration_us",
@@ -6237,9 +7523,18 @@ _COMPARE_HINTS = {
                             "where the element is in one run only or no median ratio was taken.",
                         },
                         "presence": {
-                            "enum": ["both", "appeared", "disappeared"],
-                            "description": "Whether both runs had this "
-                            "element. An element in one run "
+                            "enum": [
+                                "both",
+                                "appeared",
+                                "disappeared",
+                                "not_built_in_candidate",
+                                "not_built_in_baseline",
+                                "reused",
+                            ],
+                            "description": "Whether both runs built this "
+                            "element. `appeared` and `disappeared` where only one run's graph has it; "
+                            "`not_built_in_*` where both have it and that run did not build it, in most runs because "
+                            "its cache had it; `reused` where one took stored output for it. An element in one run "
                             "only has no delta at all — "
                             "reading it as a change from "
                             "zero would make a removed "
@@ -6455,6 +7750,7 @@ _COMPARE_HINTS = {
 
 _BLAST_HINTS = {
     **_BLAST_COUNTS,
+    "by_element_kind": {"additionalProperties": {QUANTITY: "count"}},
     "measured_elements": {
         QUANTITY: "count",
         "description": "How many of the affected elements have a recorded "
@@ -6480,7 +7776,10 @@ _BLAST_HINTS = {
         ],
         "items": {
             "properties": {
-                "depth": {QUANTITY: "count", "description": "Hops from the direct consumers, breadth-first."},
+                "depth": {
+                    QUANTITY: "count",
+                    "description": "Rebuilt elements from a direct one to this row, fewest first.",
+                },
                 "measured_us": {
                     QUANTITY: "duration_us",
                     "description": "This element's own recorded duration, not its subtree's.",
@@ -7022,6 +8321,7 @@ _CORRELATE_OPTIONAL = {
     "memory_envelope": "object",
     "attribution_unreliable": "",
     "attribution_partial": "",
+    "reads_unmeasured": "string",
     # `UX-598`: `UX-260`'s other two distributions. Published by
     # `_scale_of` since `UX-260` and declared by nothing, so every
     # percentile inside them reached the reader as a bare number -
@@ -7051,6 +8351,10 @@ _ENVELOPE_POINT = {
 
 
 _CORRELATE_HINTS = {
+    "reads_unmeasured": {
+        "description": "Why no element here names a dependency it never reads: which files were opened was "
+        "not recorded, or not compared. `null` when it was, and then an empty list means none was found."
+    },
     "elements": {
         QUESTION: 'What does each element look like from both planes?',
         RAIL: "investigate",
@@ -7103,6 +8407,9 @@ _CORRELATE_HINTS = {
                 "description": "The saving every tied element shares. When "
                 "the ranking degenerates this is the one "
                 "number it has left.",
+            },
+            "slots_set_the_wall": {
+                "description": "True where every slot was busy, so a saving here shortens the path and not the build.",
             },
         },
         "description": "The metric the ranking used, and whether it "
@@ -7220,6 +8527,20 @@ _TAIL_HINTS = {
     },
 }
 
+# `UX-2906`: the steps each command's text ends in, in `analyze`'s own shape; optional, so no contract bumps.
+_NEXT_STEPS_TOO = {"next_steps": "array"}
+for _optional in (_COMPARE_OPTIONAL, _BLAST_OPTIONAL, _CORRELATE_OPTIONAL):
+    _optional.update(_NEXT_STEPS_TOO)
+for _hints in (_COMPARE_HINTS, _BLAST_HINTS, _CORRELATE_HINTS, _SWEEP_HINTS, _WHATIF_HINTS):
+    _hints["next_steps"] = _ANALYZE_HINTS["next_steps"]
+
+_REFUSAL_REQUIRED = {"refused": "string", "reason": "string", "exit_code": "integer"}
+_REFUSAL_HINTS = {
+    "refused": {"description": "Why, as a code to branch on: the exit code's name, or a sharper one a command gives."},
+    "reason": {"description": "What stderr says, without the usage lines."},
+    "exit_code": {"description": "The exit code the command leaves with; `cli.md`'s table says what each means."},
+}
+
 _SCHEMAS = {
     ANALYZE: lambda: _document(
         ANALYZE,
@@ -7324,7 +8645,18 @@ _SCHEMAS = {
         "the model contradicted itself. A replay over already-observed "
         "durations, so the caveat travels with the numbers rather than "
         "beside them.",
+        optional=_NEXT_STEPS_TOO,
         hints=_SWEEP_HINTS,
+    ),
+    CHURN: lambda: _document(
+        CHURN,
+        "bga churn [PROJECT] --format json",
+        _CHURN_REQUIRED,
+        "How often each element's cache key changes: the project's git log replayed over today's graph, "
+        "read from the `.bst` files. With `--diff`, one change set's re-keyed elements. An upper bound per "
+        "file.",
+        optional=_CHURN_OPTIONAL,
+        hints=_CHURN_HINTS,
     ),
     JUNCTION_COST: lambda: _document(
         JUNCTION_COST,
@@ -7338,6 +8670,42 @@ _SCHEMAS = {
         "mixed build types, or runs with no cache keys.",
         hints=_JUNCTION_COST_HINTS,
     ),
+    CUTOFF: lambda: _document(
+        CUTOFF,
+        "bga cutoff BASELINE CANDIDATE --format json",
+        _CUTOFF_REQUIRED,
+        "Which re-keyed elements came out byte-identical between two "
+        "builds, and the build time an ideal early cutoff would have "
+        "saved above them. A replay over two builds that both ran; an "
+        "artifact that could not be read counts as changed, so the "
+        "saving is a lower bound.",
+        hints=_CUTOFF_HINTS,
+    ),
+    INTERFACE_CHURN: lambda: _document(
+        INTERFACE_CHURN,
+        "bga interface-churn REPOSITORY START..END GLOB [GLOB...] --format json",
+        _INTERFACE_CHURN_REQUIRED,
+        "How often a source repository's interface files change, by commit and by release, and which of them "
+        "change at every release: version stamps. An upper bound per file.",
+        hints=_INTERFACE_CHURN_HINTS,
+    ),
+    MOVES: lambda: _document(
+        MOVES,
+        "bga moves [PROJECT] --format json",
+        _MOVES_REQUIRED,
+        "The changes to a project's graph that readings propose, ranked by the rebuilds they would spare over "
+        "what they cost, each priced again after every pick. At most what they save, never a forecast.",
+        hints=_moves_hints(),
+    ),
+    REFUSAL: lambda: _document(
+        REFUSAL,
+        "any bga command --format json that has no answer",
+        _REFUSAL_REQUIRED,
+        "Why a command asked for JSON printed no document of its own: a wrong path, a name that is not there, a usage "
+        "error. It leaves with a non-zero exit code; a refusal that is itself an answer stays inside that command's "
+        "own document.",
+        hints=_REFUSAL_HINTS,
+    ),
     WHATIF: lambda: _document(
         WHATIF,
         "bga whatif RUN --element A --element B",
@@ -7345,7 +8713,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object", "namesakes": "object"},
+        optional={"edges": "object", "namesakes": "object", "split": "object", **_NEXT_STEPS_TOO},
         hints=_WHATIF_HINTS,
     ),
 }
@@ -7437,6 +8805,58 @@ def _descend(node: dict, segment):
     if isinstance(items, dict):
         return _descend(items, segment)
     return None
+
+
+#: UX-2929: evidence keys whose reader name is not the key's own words; the viewer's `TERMS` holds the same.
+EVIDENCE_LABELS = {
+    "t_infinity_us": "Chain floor T∞",
+    "lb_us": "Resource floor LB",
+    "category_us": "Time waiting",
+    "primary": "Confidence",
+    "certified_headroom_us": "Certified headroom",
+    "blocked_share": "Blocked share",
+    "rebuild_count": "Rebuilds",
+    "blast_radius_distribution": "Downstream distribution",
+}
+_UNIT_SUFFIXES = {
+    "duration_us": "_us",
+    "instant_us": "_us",
+    "seconds": "_seconds",
+    "bytes": "_bytes",
+    "megabytes": "_mb",
+    "kilobytes": "_kb",
+    "share": "_share",
+    "percent": "_pct",
+    "rate_per_day": "_per_day",
+}
+#: The published values a finding's evidence holds that are keys, as the page's `READER_LABELS` spells them.
+READER_VALUES = {
+    "untracked_head_us": "Before the first task",
+    "execution_on_chain_us": "Execution on the chain",
+    "dependency_wait_us": "Waiting on dependencies",
+    "resource_wait_us": "Waiting on resources",
+    "scheduler_wait_us": "Waiting on the scheduler",
+    "retry_wait_us": "Retries",
+    "idle_us": "Idle",
+    "untracked_tail_us": "After the last task",
+    "host_cores": "Host cores",
+}
+
+
+def evidence_label(key: str, quantity: Optional[str] = None) -> str:
+    """An evidence key as the card names it: the viewer's `title()`, in Python."""
+    if key in EVIDENCE_LABELS:
+        return EVIDENCE_LABELS[key]
+    words = (key.removesuffix(_UNIT_SUFFIXES.get(quantity or "", "")) or key).replace("_", " ").replace("-", " ")
+    words = words[:1].upper() + words[1:]
+    words = re.sub(r"^Lb ", "LB ", words)
+    words = re.sub(r"\bplane ?([12])\b", r"Plane \1", words, flags=re.IGNORECASE)
+    return re.sub(r"\b(cpu|rss)(?=s?\b)", lambda found: found.group().upper(), words, flags=re.IGNORECASE)
+
+
+def reader_value(value: str) -> str:
+    """A published key as a phrase; any other string as it is."""
+    return READER_VALUES.get(value, value)
 
 
 def names() -> list[str]:

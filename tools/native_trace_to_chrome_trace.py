@@ -72,8 +72,7 @@ HELP = """Chrome Trace Event JSON for Plane 2, standalone or combined with Plane
 the process lanes sit under the element that produced them.
 
 Open the result with Perfetto (https://ui.perfetto.dev) or
-chrome://tracing. Design record: this module's own docstring, and
-docs/spec/ingestion-pipeline.md.
+chrome://tracing.
 """
 import argparse
 import json
@@ -81,7 +80,7 @@ import os
 import sys
 from typing import Optional
 
-from bga.run_store import CHROME_TRACE_MEMBER, RAW_LOG_NAME, refuse_unresolved
+from bga.run_store import CHROME_TRACE_MEMBER, RAW_LOG_NAME, as_typed, refuse_unresolved
 
 # UX-1385: the positionals `@last`/`@prev` name, and which file of that snapshot each takes.
 SNAPSHOT_ARGUMENTS = {"raw_log": RAW_LOG_NAME, "plane1_json": CHROME_TRACE_MEMBER}
@@ -264,7 +263,7 @@ def main(argv=None, quiet=False) -> int:
     combined_parser.add_argument(
         "plane1_json", help="Path to Plane 1's own Chrome Trace JSON (bst_log_to_chrome_trace.py)"
     )
-    combined_parser.add_argument("raw_log", help="Path to a Plane 2 raw trace log (element-tagged, UX-23)")
+    combined_parser.add_argument("raw_log", help="Path to a Plane 2 raw trace log (element-tagged)")
     combined_parser.add_argument("output", help="Path to write the combined Chrome Trace JSON to")
     combined_parser.add_argument(
         "--anchor-element",
@@ -302,7 +301,7 @@ def main(argv=None, quiet=False) -> int:
     # capture that traced nothing really did produce no events.
     if not records and os.path.getsize(args.raw_log) > 0:
         print(
-            f"Error: {args.raw_log}: no trace events could be parsed from this "
+            f"Error: {as_typed(args.raw_log)}: no trace events could be parsed from this "
             f"file, which is not empty. This expects a *raw* Plane 2 log - the "
             f"START/END lines written by `bga capture run --raw-log`, or the "
             f"`plane2.log.gz` a snapshot keeps. A `plane2.json` report is the "

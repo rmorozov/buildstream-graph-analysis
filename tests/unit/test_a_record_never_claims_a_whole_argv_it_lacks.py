@@ -98,5 +98,5 @@ def test_the_analysis_drops_a_cut_final_record_in_every_shard(hook, tmp_path):
     assert tracer.load_and_summarize(str(log))["process_count"] == 1
     (tmp_path / "alone").mkdir()
     alone = _cut_start(hook, tmp_path / "alone")
-    with pytest.raises(tracer.EmptyTraceError):
-        tracer.load_and_summarize(str(alone))
+    report = tracer.load_and_summarize(str(alone))  # UX-2632: a report of none, saying what was cut
+    assert report["process_count"] == 0 and report["unreadable"]["trace_lines"] == 1

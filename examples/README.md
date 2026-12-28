@@ -251,9 +251,9 @@ bst --builders 4 --max-jobs 4 build all.bst              # the mis-optimized bas
 ```
 
 Same wrapped-log capture note as `04`/`05` (`--format wrapped`, see
-`UX-06`), and the same full-rebuild caveat: clear
-`~/.cache/buildstream ~/.local/share/buildstream` between the two builds
-or the second one is a near-total cache hit with nothing to time.
+`UX-06`), and the same full-rebuild caveat: give each build a cache of its own
+(`XDG_CACHE_HOME=$(mktemp -d) XDG_DATA_HOME=$(mktemp -d) bst ...`) or the
+second one is a near-total cache hit with nothing to time.
 
 ## 07-declared-vs-used-dependencies
 
@@ -380,9 +380,9 @@ True`, forcing `make -j1` - the same mechanism `06-macro-micro-
 optimization`'s `core.bst` uses). All 25 are ready at once (none
 depends on the giant), so `bst --builders` decides how many of the
 narrow elements run alongside the giant instead of queuing behind it -
-the shape `11`'s build-order leaves cannot show. Related, open: `UX-1005`
-(bga recommends builders from ready-set width) names this as the case
-it lacks a fixture for; not implemented here. Same staged sysroot as
+the shape `11`'s build-order leaves cannot show. Related: `UX-1005`,
+closed (bga recommends builders from ready-set width), named this as the
+case it lacked a fixture for. Same staged sysroot as
 `05`-`12`; the generator is `10`'s own script, hardlink-cloned in. Full
 detail in that project's own [`README.md`](13-mixed-graph/README.md).
 
@@ -454,7 +454,7 @@ socket casd serves under `sandbox: remote-apis-socket` (`UX-1970`), beside a
 `buildbox-1.4.7` closure (`tools/nix_buildbox.py`'s `RECC_PINS`), staged by
 `../stage_cpp_toolchain.sh`; `giant.bst` ends by printing recc's statsd file, so
 the counters land in its artifact log. `-o recc on` builds through recc (off
-leaves no recc in the tree); `-o giant_lines 1800` keeps it short. Not run in CI.
+leaves no recc in the tree); `-o giant_lines 1800` keeps it short. That build is not run in CI; `farm.py` is.
 
 ```
 cd 19-recc-cache-only; export XDG_CONFIG_HOME=$PWD/xdg_config_home
@@ -470,6 +470,14 @@ Cold reads 0 hits and one miss per unit; warm reads those misses as hits.
 `RECC_CACHE_UPLOAD_LOCAL_BUILD` is read by presence (`'0'` still uploads);
 dropping it, or `action-cache-enable-update`, makes the warm hits 0.
 
+`python3 shared_cache.py OUT` (about 2 minutes, not run in CI) builds it as several machines, each with a cache of its own under `OUT`:
+one with no server, one that fills a shared bazel-remote (`tools/bazel_remote.py`'s pin), one that only reads it, and one whose
+server is killed while it compiles (`UX-3270`). [`shared-recc-cache.md`](../docs/guides/shared-recc-cache.md) explains the setup.
+
+`python3 farm.py OUT ARM...` (about 40 s an arm) sends the compiles to a stand-in farm on this host under `--jobserver-farm` (`UX-3182`);
+its docstring lists the arms. CI runs `stop`, where the farm fails in the middle of the build, and reads it with
+`check_shape_property.py farm-loans` (`UX-2278`).
+
 ## 20-forced-width
 
 Three elements that each force `-j8` by a spelling of their own (a Makefile's `MAKEFLAGS +=`, `--eval=MAKEFLAGS+=-j8`,
@@ -480,8 +488,8 @@ a field capture minted. Needs the sysroot `../stage_cpp_toolchain.sh` stages; `R
 ## 21-grant-order
 
 A giant on the critical path (`giant -> tail`) beside a wide sibling off it (`wide`), both `make` joiners, both ready at
-once: the shape where grant order can cost (`UX-2141`). `../11-serial-giant/graviton_arms.sh grant` reads `off`, `auto`,
-`auto-adm` (`BGA_ADMISSION=1`) and `patched` (`--bst-patch jobserver`) at 32 builders, 3 interleaved repeats, the giant's
+once: the shape where grant order can cost (`UX-2141`). `../11-serial-giant/graviton_arms.sh grant` reads `off`, `auto`
+and `patched` (`--bst-patch jobserver`) at 32 builders, 3 interleaved repeats, the giant's
 span, peak and mean width per arm. Same staged sysroot and generator as `11`/`13`.
 
 ## Shared setup

@@ -1,0 +1,99 @@
+Round 287: the commands behind docs/design/recc-cache-and-farm.md. BuildStream 2.8.2 (buildbox 1.4.25 in its wheel), recc 1.4.7 from
+RECC_PINS, a container of 4 vCPUs, 2026-12-24, one run a row unless it says otherwise. From the repository's root, once:
+
+  bash examples/stage_cpp_toolchain.sh
+  export T=$PWD V=<a venv: buildstream==2.8.2 buildstream-plugins setuptools<78 zstandard> W=<an empty directory>
+  GOBIN=$W go install github.com/buchgr/bazel-remote/v2@v2.6.4
+  cp docs/audits/data/round-287-recc/* docs/audits/data/round-282-recc/watch.py $W; cd $W
+
+1. A shared cache
+
+  ./bazel-remote --dir br --max_size 5 --grpc_address 127.0.0.1:9092 --http_address 127.0.0.1:9080 &
+  buildbox-casd --bind=127.0.0.1:9192 --quota-high=5G casdsrv &            # the other server; the wheel's own binary
+  python3 delay.py 9093 9092 5 &                                           # 5 ms each way; 9094 with 20
+  br.conf (casd.conf 9192, br5.conf 9093, br20.conf 9094; br-ro.conf with push: false):
+    cache: {quota: 5G, reserved-disk-space: 1G}
+    remote-execution:
+      storage-service: {url: http://127.0.0.1:9092}
+      action-cache-service: {url: http://127.0.0.1:9092, push: true}
+  local.conf: the `cache:` line alone
+  ./build.sh NAME CONF        # each build wipes its own BuildStream cache first, so it stands for another machine
+
+  run                          wall s            hits  misses  lookup ms  fetch ms   loopback MB
+  no server                    10.6 10.5 10.6       0     257          3         -       0
+  bazel-remote, first          11.4                 0     257          4         -      18.9
+  bazel-remote, second         5.7 5.8 5.7        257       0      5 4 4     3 3 3      17.3
+  push: false, second          5.6                257       0          5         3      17.2
+  10 ms round trip, second     7.8 7.8            257       0      25 26     14 13      34.3
+  40 ms round trip, second     13.9 13.7          257       0      86 85     44 44      34.3
+  casd as server, first        10.9                 0     257          4         -      18.7
+  casd as server, second       5.6                257       0          4         3       9.0
+  the median -M of a unit is 9-10 ms and its compile 75-76 ms; lookup and fetch are medians of recc.query_action_cache and
+  recc.download_blobs. The loopback figure has the proxy's copy in it too.
+  Files under cache/buildstream/actioncache/objects: 257 after a first build, 257 after a second one with 257 shared hits, and
+  still 257 after a third in the same cache with 257 local hits.
+
+2. A cache that dies: X='--option giant_lines 9800' (no server: 27.6 s), the proxy killed 6 to 7 s into giant.bst
+
+  run                                                          units compiled   ends
+  dead before the build, any element                                        0   FAILURE after 9 s: "Failed to contact remote cache
+                                                                                endpoint", toolchain.bst too, which runs no command
+  killed, BuildStream's defaults, push                             97 in 200 s   cut by the 200 s limit
+  stopped (SIGSTOP), defaults, push                                89 in 200 s   cut by the 200 s limit
+  killed, retry-limit 1, retry-delay 100, push                           257   FAILURE at 27 s: "Error capturing" the element's output
+  the same with request-timeout 2, push: false                           257   FAILURE at 17 s, the same
+  stopped, the same config                                         217 in 50 s   cut by the 50 s limit
+  killed behind a bazel-remote on this host (below)                      257   SUCCESS, 18.4 s: 121 hits, 36 misses, 100 lookups that failed
+  stopped behind it, from the start, 1800 lines                      4 in 60 s   cut by the 60 s limit
+  retry-limit 0 is read as unset (casd/buildboxcasd_server.cpp:161), which is 4 tries from 1 s.
+
+  the one on this host: ./bazel-remote --dir edge --max_size 5 --grpc_address 127.0.0.1:9200 --http_address 127.0.0.1:9280 \
+    --grpc_proxy.url grpc://127.0.0.1:9101; it does not start while its backend is down.
+  At a 40 ms round trip it is slower than none: 19.4 s, lookup 170 ms (it asks the backend for each output).
+
+3. A farm: round 282's stand-in (its commands.txt, 3) with an empty CAS
+
+  PROJ: a copy of examples/19 with round 282's giant.patch and RECC_FALLBACK_TO_LOCAL: '1'; lend: lend.patch on it, slot.c built
+  static into an import element slot.bst as /usr/bin/slot, and /usr/bin/slot-mkfifo, which is mkfifo(argv[1], 0600)
+  farm.conf: execution-, storage- and action-cache-service (push: true), each http://127.0.0.1:50999
+  BST=$W/bst_route.py, its first line the venv's python; without its last line but one (`R._execute_action = execute`) no tree is sent
+
+  run                                            wall s   compiled where      reccs   compilers outside casd   lent / returned
+  no tree sent                                        -   none: "The tree is not available in the local CAS or incomplete"
+  tree sent, recc returns the slot (no pool)       23.9   257 farm              109                        -   -
+  tree sent, slot.c lends it, 24 farm tokens       21.6   257 farm               28                        1   257 / 257
+  the same, the committed scripts                  22.4   257 farm               29                        2   257 / 257
+  the farm loses its runner 7 s in                 14.7   53 farm, 204 here      28                        4   252 / 252
+  Sending the tree: 0.9-1.0 s to an empty farm, whose CAS then holds 477 MB; 0.1 s when it is there.
+  reccs and compilers: the most in a 20 Hz read of /proc (watch.py), the first farm row by pgrep every 5 s.
+
+4. The lender (UX-3182's third design)
+--------------------------------------
+lender.py here: the capture's side, a stand-in recc client, and a make 4.3 -j on a FIFO of 3 tokens it did not mint.
+`run` three times an arm, sorted; the wall varies with how soon a returned farm token is lent again, which waits for the next event.
+
+    for a in "24 60" "8 60" "24 60 bwrap" "24 60 kill" "24 60 term"; do python3 lender.py run $(mktemp -d)/w $a; done
+    python3 lender.py pair $(mktemp -d)/w 24 60 old     # the second design: a debt goes first, nothing counts the living
+    for i in 1 2 3; do python3 lender.py pair $(mktemp -d)/w 24 60; done
+
+bwrap  rc 0 2.5 s waiting 28 local 4 pool 3 of 3 {'lent': 56, 'owed': 0, 'returned': 56}
+bwrap  rc 0 5.0 s waiting 28 local 4 pool 3 of 3 {'lent': 36, 'owed': 0, 'returned': 36}
+bwrap  rc 0 5.0 s waiting 28 local 4 pool 3 of 3 {'lent': 36, 'owed': 0, 'returned': 36}
+kill   rc 2 3.2 s waiting - local 4 pool 3 of 3 {'lent': 52, 'owed': 3, 'returned': 52}
+kill   rc 2 3.7 s waiting - local 4 pool 3 of 3 {'lent': 48, 'owed': 3, 'returned': 48}
+kill   rc 2 6.2 s waiting - local 4 pool 3 of 3 {'lent': 28, 'owed': 3, 'returned': 28}
+plain  rc 0 2.5 s waiting 28 local 4 pool 3 of 3 {'lent': 56, 'owed': 0, 'returned': 56}
+plain  rc 0 3.6 s waiting 28 local 4 pool 3 of 3 {'lent': 48, 'owed': 0, 'returned': 48}
+plain  rc 0 4.8 s waiting 12 local 4 pool 3 of 3 {'lent': 40, 'owed': 0, 'returned': 40}
+plain  rc 0 4.8 s waiting 12 local 4 pool 3 of 3 {'lent': 40, 'owed': 0, 'returned': 40}
+plain  rc 0 5.3 s waiting 12 local 4 pool 3 of 3 {'lent': 36, 'owed': 0, 'returned': 36}
+plain  rc 0 5.6 s waiting 28 local 4 pool 3 of 3 {'lent': 32, 'owed': 0, 'returned': 32}
+term   rc 2 6.2 s waiting - local 4 pool 3 of 3 {'lent': 28, 'owed': 3, 'returned': 28}
+term   rc 2 6.2 s waiting - local 4 pool 3 of 3 {'lent': 28, 'owed': 3, 'returned': 28}
+term   rc 2 6.2 s waiting - local 4 pool 3 of 3 {'lent': 28, 'owed': 3, 'returned': 28}
+pair old  the other make still running 20 s after the kill, pool 0 of 3 {'lent': 33, 'returned': 10, 'owed': 26}
+pair      the other make ended 4.8 s after the kill, pool 3 of 3 {'lent': 64, 'returned': 54, 'owed': 12, 'written-off': 10, 'lost': 1, 'refilled': 1}
+pair      the other make ended 4.4 s after the kill, pool 3 of 3 {'lent': 73, 'returned': 63, 'owed': 12, 'written-off': 10, 'lost': 1, 'refilled': 1}
+pair      the other make ended 4.4 s after the kill, pool 3 of 3 {'lent': 64, 'returned': 54, 'owed': 13, 'written-off': 10, 'lost': 1, 'refilled': 1}
+
+`lent` is under 60 where a compile ended before a farm token came free: it kept its own slot.

@@ -18,10 +18,11 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
+# The step marks itself: dash drops a SIGINT that comes as it starts one (UX-2804).
 _FAKE_BST = """#!/bin/sh
 case "$1" in
   show) printf 'core.bst\037make\037\037\037\037\036' ;;
-  build) echo "$$" > "$FAKE_BST_STARTED"; sleep "${FAKE_BST_SLEEP:-60}" ;;
+  build) sh -c 'echo "$$" > "$FAKE_BST_STARTED"; exec sleep "${FAKE_BST_SLEEP:-60}"' ;;
 esac
 """
 

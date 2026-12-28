@@ -19,14 +19,18 @@ everywhere it worked before, and a directory that happens to be a run
 directory is still one.
 """
 
+import contextlib
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
+import time
 from datetime import datetime, timezone
 from typing import Optional
 
-from . import progress
+from . import progress, scratch
 from .plural import plural
 
 # `UX-896`: `human_bytes` lives in `units` now; re-exported here so
@@ -42,6 +46,9 @@ CONFIG_NAME = "config"
 # still reaches the filesystem and fails with its own error rather than
 # a store one.
 _ALIAS = re.compile(r"^@(last|prev|[0-9TZ-]{4,})$")
+
+# UX-3224: a full stamp as `--list` prints it, written without its `@`.
+_BARE_STAMP = re.compile(r"^\d{8}T\d{6}Z(-\d\d)?$")
 
 # The stamp is the sort key, so it has to sort lexicographically in time
 # order and carry no separator that a shell would need quoting for.
@@ -141,6 +148,9 @@ def ensure_store_ignored(project: str) -> None:
     _write_gitignore(project)
 
 
+LOADING, LOADING_S = ".loading-", 3600  # no bundle takes an hour to unpack
+
+
 def list_snapshots(project: str) -> list[str]:
     """Every snapshot directory, oldest first.
 
@@ -151,7 +161,18 @@ def list_snapshots(project: str) -> list[str]:
     root = runs_dir(project)
     if not os.path.isdir(root):
         return []
-    return [os.path.join(root, name) for name in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, name))]
+    names = [name for name in sorted(os.listdir(root)) if not name.startswith(LOADING)]
+    return [os.path.join(root, name) for name in names if os.path.isdir(os.path.join(root, name))]
+
+
+def sweep_loads(project: str) -> None:
+    """Remove what a bundle's load left when it was killed."""
+    root = runs_dir(project)
+    for name in os.listdir(root) if os.path.isdir(root) else ():
+        path = os.path.join(root, name)
+        with contextlib.suppress(OSError):  # another load's end
+            if name.startswith(LOADING) and time.time() - os.stat(path).st_mtime > LOADING_S:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def has_run(snapshot: str) -> bool:
@@ -178,16 +199,105 @@ def is_alias(token: str) -> bool:
     return bool(_ALIAS.match(token or ""))
 
 
-def resolve(token: str, start: Optional[str] = None) -> str:
-    """Turn `@last` / `@prev` / `@<stamp-prefix>` into a run directory.
-
-    Anything that is not an alias is returned untouched, so every command
-    can route its positional through this without changing what an
-    explicit path means.
-    """
-    if not is_alias(token):
+def as_alias(token: str, start: Optional[str] = None) -> str:
+    """`@token` where it is a stored run's full stamp and no path of that name exists; else `token`."""
+    if not _BARE_STAMP.match(token or "") or os.path.exists(token):
         return token
-    return os.path.join(resolve_snapshot(token, start), RUN_SUBDIR)
+    project = project_root(start)
+    stored = [os.path.basename(s) for s in list_runs(project)] if project else []
+    return "@" + token if token in stored else token
+
+
+#: `UX-3310`: each bundle opened by this process, and what the user typed for each unpacked snapshot.
+_OPENED: dict[str, str] = {}
+_TYPED: dict[str, str] = {}
+
+#: Any of these beside a `run/` means the directory is a run itself, whatever else it holds.
+_RUN_FILES = ("graph.json", "trace.json", "run-context.json", "run_context.json")
+
+
+def _is_snapshot_dir(path: str) -> bool:
+    return has_run(path) and not any(os.path.isfile(os.path.join(path, name)) for name in _RUN_FILES)
+
+
+def _open_bundle(path: str) -> str:
+    """The bundle unpacked in a directory deleted at exit; one directory per file, however often it is named."""
+    from . import bundle
+
+    real = os.path.realpath(path)
+    if real not in _OPENED:
+        copy = os.path.realpath(scratch.make("bga-bundle-"))
+        try:
+            snapshot = bundle.unpack(path, copy)
+        except bundle.BundleError as error:
+            raise StoreError(str(error)) from error
+        except OSError as error:
+            raise StoreError(f"{path} could not be unpacked under {tempfile.gettempdir()}: {error}") from error
+        if not has_run(snapshot):
+            raise StoreError(f"{path} holds no {RUN_SUBDIR}/: its build produced no run directory to read.")
+        _OPENED[real] = snapshot
+        _TYPED[snapshot] = path
+    return _OPENED[real]
+
+
+def captured_at(token: str) -> Optional[str]:
+    """`UX-3310`: the snapshot directory a path names - the directory itself, or a bundle file unpacked - else `None`."""
+    from . import bundle
+
+    if not token:
+        return None
+    if os.path.isdir(token):
+        return token if _is_snapshot_dir(token) else None
+    return _open_bundle(token) if bundle.is_bundle(token) else None
+
+
+def _capture_of(token: str, start: Optional[str] = None) -> Optional[str]:
+    """The snapshot an alias, a snapshot directory, its `run/` or a bundle names; `None` for any other path."""
+    token = as_alias(token, start)
+    if is_alias(token):
+        return resolve_snapshot(token, start)
+    if found := captured_at(token):
+        return found
+    here = os.path.abspath(token)
+    inside = os.path.basename(here) == RUN_SUBDIR and os.path.isdir(here) and _is_snapshot_dir(os.path.dirname(here))
+    return os.path.dirname(here) if inside else None
+
+
+def snapshot_at(token: str, start: Optional[str] = None) -> str:
+    """The snapshot directory, for a command that reads the whole capture; a path that names none is returned untouched."""
+    return _capture_of(token, start) or token
+
+
+def is_unpacked(snapshot: str) -> bool:
+    """Is this the copy of a bundle that this process deletes at exit?"""
+    return snapshot in _TYPED
+
+
+def _name_bundle(text: str, snapshot: str, typed: str) -> str:
+    run = re.escape(os.path.join(snapshot, RUN_SUBDIR))
+    text = re.sub(run + r"(?![/\w])", lambda _: typed, text)
+    text = re.sub(re.escape(snapshot) + r"/([\w./-]*\w)", lambda member: f"{typed} ({member[1]})", text)
+    return text.replace(snapshot, typed)
+
+
+def as_typed(text: str) -> str:
+    """`text` with each path in an unpacked copy named by its bundle, since the copy is gone when a reader looks."""
+    for snapshot, typed in _TYPED.items():
+        text = _name_bundle(text, snapshot, typed)
+    return text
+
+
+def resolve(token: str, start: Optional[str] = None) -> str:
+    """Turn an alias, a snapshot directory or a bundle file into a run directory.
+
+    Anything else is returned untouched, so every command can route its
+    positional through this without changing what an explicit path means.
+    """
+    token = as_alias(token, start)
+    if is_alias(token):
+        return os.path.join(resolve_snapshot(token, start), RUN_SUBDIR)
+    snapshot = captured_at(token)
+    return os.path.join(snapshot, RUN_SUBDIR) if snapshot else token
 
 
 def resolve_plane2(token: str, start: Optional[str] = None) -> str:
@@ -198,9 +308,9 @@ def resolve_plane2(token: str, start: Optional[str] = None) -> str:
     directory with another's report. The two functions differ only in
     which file inside the answer they name.
     """
-    if not is_alias(token):
+    snapshot = _capture_of(token, start)
+    if snapshot is None:
         return token
-    snapshot = resolve_snapshot(token, start)
     plane2 = os.path.join(snapshot, PLANE2_NAME)
     if not os.path.isfile(plane2):
         raise StoreError(
@@ -218,13 +328,13 @@ def resolve_member(token: str, member: str, start: Optional[str] = None) -> str:
     sentences; any other member is checked for, so a capture that never
     kept it fails by name rather than as a missing path.
     """
-    if not is_alias(token):
-        return token
     if member == RUN_SUBDIR:
         return resolve(token, start)
     if member == PLANE2_NAME:
         return resolve_plane2(token, start)
-    snapshot = resolve_snapshot(token, start)
+    snapshot = _capture_of(token, start)
+    if snapshot is None:
+        return token
     path = os.path.join(snapshot, member)
     if not os.path.exists(path):
         raise StoreError(
@@ -235,7 +345,7 @@ def resolve_member(token: str, member: str, start: Optional[str] = None) -> str:
 
 
 def resolve_arguments(args, members: dict, start: Optional[str] = None) -> Optional[str]:
-    """Resolve every alias in `args` named by `members` (attribute -> member), in place.
+    """Resolve every alias, snapshot directory and bundle in `args` named by `members` (attribute -> member), in place.
 
     Returns the refusal's sentence, or `None`; a list attribute resolves each entry.
     """
@@ -267,15 +377,15 @@ def declared_class(run_dir: str) -> Optional[dict]:
     analyzer, for `_band_sample`'s reason (`UX-296`): selecting a band
     out of a store must not parse one trace per candidate row.
     """
-    return _run_context(run_dir).get("build_class")
+    return run_context(run_dir).get("build_class")
 
 
 def declared_host(run_dir: str) -> Optional[dict]:
     """`UX-1285`: the host manifest this run recorded, or `None` before UX-186."""
-    return _run_context(run_dir).get("host_manifest")
+    return run_context(run_dir).get("host_manifest")
 
 
-def _run_context(run_dir: str) -> dict:
+def run_context(run_dir: str) -> dict:
     for name in ("run-context.json", "run_context.json"):
         path = os.path.join(run_dir, name)
         if os.path.isfile(path):
@@ -353,7 +463,33 @@ def read_resource_profile(snapshot: str) -> dict:
             profile = json.load(handle)
     except (OSError, ValueError):
         return {}
-    return profile if isinstance(profile, dict) else {}
+    if not isinstance(profile, dict):
+        return {}
+    return {key: value for key, value in profile.items() if key not in JOB_SIZE_KEYS}
+
+
+#: UX-3042: what `read_job_sizes` alone reads: a row is listed on every view, and these grow with the project.
+JOB_SIZE_KEYS = ("element_job_sizes", "unsized_binaries", "job_sizes_whole")
+
+
+def read_job_sizes(snapshot: str) -> Optional[tuple[dict, list, bool]]:
+    """UX-3042: each element's `[size_kb, jobs]` rows, the binaries of unknown size, and whether the trace was read whole
+    with its elements told apart. None: this capture never looked, or its file is not one bga wrote."""
+    profile = _json_dict(os.path.join(snapshot, RESOURCE_NAME))
+    sizes, unsized, whole = (profile.get(key) for key in JOB_SIZE_KEYS)
+    if not isinstance(unsized, list) or not all(isinstance(name, str) for name in unsized):
+        return None
+    if not isinstance(sizes, dict) or not all(map(_sizes_and_counts, sizes.values())):
+        return None
+    return sizes, unsized, whole is True
+
+
+def _sizes_and_counts(rows) -> bool:
+    """Largest first, as the fold writes them."""
+    pairs = isinstance(rows, list) and all(
+        isinstance(row, list) and len(row) == 2 and all(type(n) is int and 0 < n < 1 << 53 for n in row) for row in rows
+    )
+    return pairs and rows == sorted(rows, reverse=True)
 
 
 def read_tail(snapshot: str) -> Optional[dict]:
@@ -387,6 +523,16 @@ def write_resource_profile(destination: str, native_report: dict) -> dict:
         # succeeded, the same rule `write_element_slice` follows.
         return {}
     return profile
+
+
+def built_nothing(run_dir: str) -> bool:
+    """`UX-2851`: the run's trace reads and holds no BUILD task - everything was cached. An unreadable one is no claim."""
+    try:
+        with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+            spans = json.load(handle)["spans"]
+        return not any("|BUILD|" in span["task_key"] for span in spans)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def sibling_plane2(run_dir: str) -> Optional[str]:
@@ -853,8 +999,9 @@ CAPTURE_LAYOUT = (
         CONDITIONAL,
         None,
         "the two capacity scalars, beside the report so the aggregator "
-        "never opens the big file for them. Absent where the "
-        "report is.",
+        "never opens the big file for them, and the memory sizes of each "
+        "element's large jobs for `bga snapshot --jobserver-fit`. Absent "
+        "where the report is.",
     ),
     (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/{HOST_SAMPLES_NAME}",
@@ -898,7 +1045,7 @@ CAPTURE_LAYOUT = (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/capture-context.txt",
         CONDITIONAL,
         None,
-        "what the capture did and why, in prose - the diagnostics `UX-146` writes; only its `command=` line is read, for the closing hint (`UX-1322`).",
+        "what the capture did and why, in prose - the capture diagnostics; its `command=` and `argv=` lines are read, for the next steps.",
     ),
     (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/{SIZE_CACHE_NAME}",

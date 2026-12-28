@@ -1,0 +1,22 @@
+--- a/giant.bst
++++ b/giant.bst
+@@ -6,6 +6,8 @@
+ depends:
+ - filename: toolchain.bst
+   type: build
++  config:
++    digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest
+ sources:
+ - kind: local
+   path: files/gen/cmake
+@@ -28,9 +30,8 @@
+         action-cache-enable-update: true
+     environment:
+       RECC_SERVER: unix:/tmp/reapi.sock
+-      RECC_CACHE_ONLY: '1'
+       # recc reads this by presence: '0' still uploads, dropping the line is what turns it off.
+-      RECC_CACHE_UPLOAD_LOCAL_BUILD: '1'
++      RECC_USE_JOBSERVER: '1'
+       RECC_ENABLE_METRICS: '1'
+       RECC_METRICS_FILE: '%{build-root}/recc.statsd'
+       RECC_PROJECT_ROOT: '%{build-root}'

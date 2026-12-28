@@ -63,6 +63,9 @@ from bga import run_store
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
+# The five pages are built and opened in fixtures: 98 s of CI alone, over the suite's 300 s beside `new-tests`' six burners.
+pytestmark = pytest.mark.timeout(900)
+
 #: Measured on the finished page at 1440x900, round 59, exported with
 #: `pages.export_uri` (`UX-359`), chapters opened and `details` left as
 #: they are found:
@@ -404,7 +407,10 @@ BUDGETS = (
     # copy controls: nodes 8,070 -> 8,080, controls 1,192 -> 1,195 (xl_both 8,079, 1,195). The walk's sweep
     # knee and configured-builders dots: nodes 8,080 -> 8,085 (xl_both 8,082).
     # Round 175 (owner card, ~2% over the reading): nodes 8,085 -> 8,450; review rework, same rule: words 14,100 -> 14,550, controls 1,195 -> 1,220 (xl_both 14,265, 1,197).
-    (4_100, 46_822, 14_550, 1_220, 8_450),
+    # `UX-2841` (owner-call default, ~1% over the reading): words 14,550 -> 14,850 - the slot-saving card and its provenance claim on a capacity-bound run (xl_both 14,692).
+    # Round 268 (owner-call default, ~1% over the reading): words 14,850 -> 15,050 - the disagreement link, the cores' share and
+    # the chain's second fold (xl_both 14,899); controls 1,220 -> 1,235, that link and the chain's folds (1,222).
+    (4_100, 46_822, 15_050, 1_235, 8_450),
 )
 
 

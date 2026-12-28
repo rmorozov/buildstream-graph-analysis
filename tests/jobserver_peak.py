@@ -57,6 +57,14 @@ def peak(log):
     return top, widths, running
 
 
+def left(fd):
+    """The bytes a non-blocking vault still holds, taken out."""
+    try:
+        return len(os.read(fd, 4096))
+    except BlockingIOError:
+        return 0
+
+
 def client(tool):
     """The pinned client's shim, staged under a lock so xdist workers stage it once."""
     dest = compat_clients.default_dir()
@@ -83,6 +91,13 @@ def pinned_make(store_path):
         return client("make")
     finally:
         compat_clients.PINS["make"] = saved
+
+
+def ninja_jobs(cwd, log, count=8, sleep=0.3):
+    """A `build.ninja` of `count` independent jobs, each logged to `log` as `fake_tool` logs."""
+    job = f"echo $$(date +%s.%N) +1 >> {log}; sleep {sleep}; echo $$(date +%s.%N) -1 >> {log}"
+    builds = "".join(f"build o{n}: r\n" for n in range(count))
+    (pathlib.Path(cwd) / "build.ninja").write_text(f"rule r\n  command = {job}\n{builds}")
 
 
 def clean_env(path_dirs):

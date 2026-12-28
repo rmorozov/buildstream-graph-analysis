@@ -34,7 +34,7 @@ GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 
 def _project(tmp_path, snapshots=("20260101T000000Z", "20260102T000000Z")):
     """A project with a `.bga` store holding `snapshots`."""
-    (tmp_path / "project.conf").write_text("name: completions\nmin-version: 2.0\n")
+    (tmp_path / "project.conf").write_text("name: completions\nmin-version: 2.0\nelement-path: elements\n")
     for stamp in snapshots:
         run = tmp_path / ".bga" / "runs" / stamp / "run"
         run.parent.mkdir(parents=True)
@@ -190,7 +190,9 @@ class TestTheIntegrationIsInert:
             text=True,
             cwd=os.getcwd(),
         )
-        assert len(result.stdout.splitlines()) <= 45
+        assert (
+            len(result.stdout.splitlines()) <= 52
+        )  # +2 for `--reader`, +3 for the settings no switch names (UX-3732, UX-3734)
 
     def test_the_command_still_runs_without_the_shell_hook(self):
         result = subprocess.run(

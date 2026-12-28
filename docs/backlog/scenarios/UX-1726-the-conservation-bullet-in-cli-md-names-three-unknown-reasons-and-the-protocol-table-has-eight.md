@@ -1,8 +1,8 @@
 # UX-1726: `cli.md`'s `jobserver_pool.conservation` entry says a `null` verdict always names its `unknown` reason and lists three; the protocol's table has eight, and `UX-1642`'s and `UX-1643`'s are not among them
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** an operator reading a `balanced: null` in the report against the guide | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** an operator reading a `balanced: null` in the report against the guide | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard compares the guide's reasons with `_io.py`'s strings
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -44,4 +44,14 @@ The protocol table itself, which is current; `UX-1723`'s controller-side change,
 
 A guard reads the `_io.py`, `shutdown.py`, `broker.py` and `controller.py` `unknown` strings and requires the guide to name each or cite the table.
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): grep of cli.md: the three-reason list is replaced by a link to the protocol's table (eb2dba72e, review 59).
+
+```text
+a `null` verdict in a row always names its `unknown` reason, one of the [protocol's table](../../design/jobserver-protocol.md#what-unknown-means)
+```
+
+Control: eb2dba72e^ prints '... names its `unknown` reason - no controller row ..., a broker's row owed but never written, or a pool thread that outlived its join'

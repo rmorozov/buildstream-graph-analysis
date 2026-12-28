@@ -1,8 +1,8 @@
 # UX-2080: a tagged twin's vault hold is closed unpaid by its element's exit
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1834` | **Found by:** lane C architect, residual 1; breaker brk213 (`misc.py twin`, `straddle_tagged.py nodec x tagged`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1834` | **Found by:** lane C architect, residual 1; breaker brk213 (`misc.py twin`, `straddle_tagged.py nodec x tagged`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -26,3 +26,15 @@ Untagged holds (UX-1834).
 ## Acceptance Test
 
 `misc.py twin` reads vault 4 of 4 and the three readers keep one set open. Mutation: close by tag again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): laneC misc.py twin on main.
+
+```text
+RESULT twin vault 4 proxy 0 pool 4 surplus 0 debt {}
+```
+
+Control: same script on 7f9703678 (filing commit): vault 3 of 4

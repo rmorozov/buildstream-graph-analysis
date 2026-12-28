@@ -1,8 +1,8 @@
 # UX-1918: an assignment the classifier cannot read leaves the width it replaced
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk392h on #392 (c4005670, B2; /mnt/project-files/steward-breaker-2026-12-04/brk392h/REPORT.md) and Codex r4817053732 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk392h on #392 (c4005670, B2; /mnt/project-files/steward-breaker-2026-12-04/brk392h/REPORT.md) and Codex r4817053732 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — read again on `e9256cf33` and gone; no code changed here
 
 ## Motivation
 
@@ -28,3 +28,15 @@ A width that needs make's version (`UX-1913`, `UX-1915`).
 ## Acceptance Test
 
 brk392h's B2 cells and Codex's argv read UNREAD (no row). Mutation: the fold kept (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+No longer happens on main. No code changed in this round, so no mutation.
+
+Read again on `e9256cf33` (gone): jobs_word on GNUMAKEFLAGS=-j8 GNUMAKEFLAGS:::=-k reads '' (was 8 on the unmerged branch).
+
+```text
+1918 jobs_word='' preflight='' width=None
+```
+
+Control: none (GNUMAKEFLAGS was never read on main)

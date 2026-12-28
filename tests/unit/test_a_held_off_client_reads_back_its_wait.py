@@ -27,8 +27,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 TOKEN_C = REPO / "tools/jobserver/client/token.c"
 DEADLINE_MS, REFILL_S, CAP = 300, 0.2, 3
 POLL_S = 0.05  # one wrapper poll budget: the slack a loaded host adds to a wake-up
-#: The syscall a held-off helper sleeps in (`run`: poll; a relay between steps: rt_sigtimedwait), by arch.
-SLEEPS = {"x86_64": {"run": {"7", "271"}, "relay": {"128"}}, "aarch64": {"run": {"73"}, "relay": {"137"}}}
+#: The syscall a held-off helper sleeps in (`run`: poll; a relay between steps: poll since UX-2672), by arch.
+SLEEPS = {"x86_64": {"run": {"7", "271"}, "relay": {"7", "271"}}, "aarch64": {"run": {"73"}, "relay": {"73"}}}
 #: Each wall-clock read an hour past the last: a clock stepped between any two reads.
 STEPPED = """#define _GNU_SOURCE
 #include <time.h>
@@ -71,8 +71,11 @@ HEADERS = """#define _GNU_SOURCE
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -173,7 +176,7 @@ static inline int bga_printf32(const char *f, ...)
 HOOK_C = REPO / "tools/native_trace/hook.c"
 #: Every header `hook.c` reads, then `long` as 32 bits and `HIGH_INO`: the hook under the LONG32 model.
 HOOK_LONG32 = (
-    "#define _GNU_SOURCE\n"
+    "#define _GNU_SOURCE\n#include <stdio.h>\n"
     + "".join(line + "\n" for line in HOOK_C.read_text(encoding="utf-8").splitlines() if line.startswith("#include <"))
     + "#define long int\n"
     + PRINTF32
@@ -442,7 +445,8 @@ os.write(wr, token)
 
 
 def test_a_relays_refill_starts_when_its_pipe_last_ran_dry(tmp_path, helper):
-    """A token handed back into the pipe meets the demand: the next refill is timed from the second dry pipe."""
+    """A token handed back into the pipe meets the demand: the next refill is timed from the second dry pipe, and so
+    is the relay's own retake of that token, had it offered it to the vault meanwhile (UX-2672)."""
     vault, ledger, child, marks = tmp_path / "vault", tmp_path / "ledger.jsonl", tmp_path / "child.py", tmp_path / "m"
     child.write_text(_CHILD, encoding="utf-8")
     os.mkfifo(vault)
@@ -458,19 +462,21 @@ def test_a_relays_refill_starts_when_its_pipe_last_ran_dry(tmp_path, helper):
         while not os.path.exists(f"{marks}.dry"):
             assert proc.poll() is None and time.monotonic() < give_up, "the child never drained the pipe twice"
             time.sleep(0.001)
-        seen = time.monotonic()
+        seen, before = time.monotonic(), ledger.read_bytes().count(b'"acquire"')
         while time.monotonic() < seen + REFILL_S:
             time.sleep(0.002)
         os.write(fd, b"+")
         held = time.monotonic() - seen
-        while ledger.read_bytes().count(b'"acquire"') < 2:
+        while ledger.read_bytes().count(b'"acquire"') <= before:
             assert proc.poll() is None and time.monotonic() < give_up, "the relay never refilled its pipe"
             time.sleep(0.002)
         pathlib.Path(f"{marks}.go").touch()
         assert proc.wait(timeout=10) == 0
     finally:
         os.close(fd)
-    refill = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "acquire"][-1]
+    rows = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "acquire"]
+    assert all(row["wait_s"] < REFILL_S for row in rows[:before]), rows
+    refill = rows[before]
     assert REFILL_S - POLL_S <= refill["wait_s"] <= held + POLL_S, (held, refill)
 
 

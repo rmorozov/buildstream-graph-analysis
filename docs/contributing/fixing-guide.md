@@ -5,7 +5,7 @@ This is the mandatory entry point for any agent (human or LLM) picking up a task
 **Start at [`rules.md`](rules.md)** — every rule below as one line with
 its guard, an order of magnitude smaller than this file (`UX-505`). Come
 here for the paragraph behind the rule you are about to break: this file
-is ~70 KB because each one carries the incident that produced it, and
+is ~80 KB because each one carries the incident that produced it, and
 that is why it is trusted, not padding.
 
 **If you have limited context budget: read the card, then only the one task file you selected. Do not read `docs/spec/specification.md` end-to-end. Do not read the whole codebase. Every task file tells you exactly which line ranges to open.**
@@ -140,7 +140,7 @@ Round 80's 8m52s is **not reproducible on the tree that produced it**: the same 
 10. **Does this change what `docs/design/architecture.md` or the spec says is true? Then they change in the same commit.** The user's observation, and it is measurable: when `UX-233` was filed, `architecture.md` still described three analysis planes and stopped at round 20 — before the entire viewer axis (the server, the schema-driven page, the export) and before the contract wave that followed it — and five of the eight published schemas were named in no document at all. Documentation that has fallen a whole axis behind is what makes a big refactor expensive to price, which is exactly the cost the observation names. The mechanical half is guarded: `tests/unit/test_the_documents_keep_up_with_the_contracts.py` asserts every schema id the code emits appears in the spec's Part 32.5 and in the architecture inventory, and that neither names one nothing emits. The judgment half — a *mechanism* the document describes and your change moved — is a checklist item for the same reason item 6 is.
 
 11. **Does this change need documentation you are not writing now? File it before the commit lands.** There were two escape valves for work a session cannot do — a bug you notice becomes a tracker row (`§2.5`), and a doc your change made *wrong* is fixed in the same commit (item 10) — and no door at all for the third and commonest shape: *this needs a proper explanation, and writing it well is half a session's work.* That thought had nowhere to go, so it became a comment, or nothing. Round 28 produced three instances and all three survived only because someone happened to say so out loud: `capacity_recommendation` and `memory_envelope` reach no consumer, and `bga/whatif.py`'s convention was documented only in its own docstring. The rule is the same shape as `§2.5` and costs the same: a task file under `docs/backlog/scenarios/` — id, one line, 🔴, topic `docs`; its header is its row (`UX-2413`) — in the commit that creates the debt. Its sections can come later; naming the gap is the minimum. If you decide the gap is not worth documenting, say that in the Outcome instead — a stated decline is a decision, and silence is not. `tests/unit/test_documentation_debt_has_a_door.py` holds the mechanical half: a filing that defers documentation must name where it went (`UX-237`).
-12. **`docs/spec/specification.md` is ground truth, and Part 32 is the one Part a round may edit.** `UX-556` is what settled the boundary, because a round hit it and read it two ways. The spec's contract registry said "The last four are **written but not printable**" of a set that is six (`unprintable()` less `superseded()`) and that four rows follow; `UX-549` fixed the architecture's copy of the same sentence and filed the spec's, reading the rule as forbidding the edit. It does not: the sentence is at line 1694 and Part 32 spans 1515-1963, so it was inside the permitted region the whole time (the range is derived by `test_the_spec_outside_part_32_is_read_only.py`, which also digests everything outside it). **The Part, not the table** — a rule that lets you correct a registry row but not the sentence counting the rows is not a boundary, it is an accident of where someone drew the line. Everything outside Part 32 stays read-only for a round; a factual error there is filed, not fixed. And the second half, which is what stops this recurring: **a counted figure in Part 32 is derived by a guard, never restated in prose.** Both copies of this error were prose nothing checked. `tests/unit/test_a_counted_figure_is_derived.py::TestTheSpecCountsItsOwnTable` reads the count and the position off the table's own rows.
+12. **`docs/spec/specification.md` is ground truth, and Part 32 is the one Part a round may edit.** `UX-556` is what settled the boundary, because a round hit it and read it two ways. The spec's contract registry said "The last four are **written but not printable**" of a set that is six (`unprintable()` less `superseded()`) and that four rows follow; `UX-549` fixed the architecture's copy of the same sentence and filed the spec's, reading the rule as forbidding the edit. It does not: the sentence is at line 1710 and Part 32 spans 1515-1989, so it was inside the permitted region the whole time (the range is derived by `test_the_spec_outside_part_32_is_read_only.py`, which also digests everything outside it). **The Part, not the table** — a rule that lets you correct a registry row but not the sentence counting the rows is not a boundary, it is an accident of where someone drew the line. Everything outside Part 32 stays read-only for a round; a factual error there is filed, not fixed. And the second half, which is what stops this recurring: **a counted figure in Part 32 is derived by a guard, never restated in prose.** Both copies of this error were prose nothing checked. `tests/unit/test_a_counted_figure_is_derived.py::TestTheSpecCountsItsOwnTable` reads the count and the position off the table's own rows.
 
 13. If the acceptance test does **not** pass after your change, leave status at 🟡 (In Progress) with a note on what's blocking, and stop — do not mark it 🟢 "mostly working."
 14. **The push gate covers the commit you push, not the branch you ran it on** (`UX-762`). Round 104 ran the gate at `67cc0d1` and then pushed `4879bcc`, a round-document commit that followed it and that CI reddened on — the gate had covered a commit that was never the one that shipped. `make test`'s own recipe now writes `.gate-covered` (gitignored) with `HEAD`'s sha, only when pytest exits 0, and `.claude/hooks/gate-covers-push.sh` reads it on `git push`, refusing a `HEAD` the marker does not name and printing both shas. `UX-885`: `lint` is a prerequisite of `test`, so a lint-red tree (ruff, or the markdown/baseline checks) never reaches the write either — round 125 pushed a blob a local `make test` passed and CI's pinned PyMarkdown reddened, skipping the whole matrix, because the gate ran `make test` without lint. `UX-948` (Ruslan, round 138): `make push-check` — `lint`, the touching selector against the merge-base, `dev_sizes.py --check` and `dev_close_task.py --check` — writes the same marker, last and only on green, and is the push gate; CI on the pull request is the gate before merge - the primary Python alone; push to main still runs all four (`UX-995`) - and nothing merges red. One local `make test` measured 17.5 min alone and 22-26 min beside other tracks on 4 cores. An amend or a further commit after the gate correctly reds — that is the point, not a bug. `BGA_SKIP_PUSH_GATE=UX-NNN` is the named escape for a push that legitimately precedes the gate (a WIP branch, a fix you want CI to see) — a bare flag is refused, the bypass is printed loudly to stderr naming the reason and the sha, and **exporting it, rather than setting it for one command, disables the gate for every push in that shell until it is unset.** It does not fire on `--dry-run`, a branch or tag delete, or anything that is not `git commit`/`git push`, and it scans a whole compound command the way `no_bulk_add.is_bulk_add` does — `git status && git push` is still seen — sharing that guard's own gap that `git -C x push`, `VAR=1 git push` and `command git push` bypass both. It also only ever fires on a `git push` inside a Bash tool call in *this* session, so it is not total — the channel mix behind the 41 pushes that reached this branch across rounds 103-105 is not recoverable from committed material, but at least one used this covered channel, which is why CI on the pushed commit, not this hook, is the real backstop regardless (`UX-767`).
@@ -225,6 +225,7 @@ bga/analyzer.py        orchestrator - wires every stage together, BuildEfficienc
 
 ```text
 bga/findings.py        every conclusion the report draws, as data with stable ids
+bga/recc_findings.py   what the `recc` blocks say: compiles that left the sandbox, what the cache was worth (UX-3272)
 bga/replayed_failure.py the sentence a failure bst replayed from its cache leads with (UX-2226)
 bga/provenance.py      why each claim is made: evidence refs, rule, trace query (UX-229)
 bga/consistency.py     whether the published verdicts agree, pairwise; names a disagreement, picks no winner
@@ -233,32 +234,53 @@ bga/schema_hints.py    the `bga:*` view-hint vocabulary and its checker; re-expo
 bga/contracts.py       the derived inventory of every contract, printable or not (UX-248)
 bga/producer.py        which build wrote an artifact, and the contract set it had (UX-249)
 bga/fingerprint.py     what one analysis was computed from; compare reuses it on equal
-bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py the section names they share · rate.py converts build seconds into the reader's unit (UX-596)
---format               text, json, csv, ci-comment - what a run can be asked for
+bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py the section names they share · rate.py converts build seconds into the reader's unit (UX-596) · ready_work.py whether more builders would take the ready work (UX-3725)
+--format               text, json, json-brief, csv, ci-comment - what a run can be asked for
 ```
 
 **The commands that are not `analyze`:**
 
 ```text
 bga/compare.py         two runs, the noise band, the verdict, the culprits
+bga/refusal.py         what a command asked for JSON prints when it cannot answer (UX-3703)
+bga/next_steps.py      the `Next:` block the analysis commands end in, by command (UX-2900)
+bga/shift.py           what of a changed total the machine did: same-key elements as the control group
 bga/blast.py           what rebuilds if one resource changes
+bga/blast_files.py     the same from the .bst files alone, with no run and no bst
+bga/churn.py           each element's key-change rate, replayed from the git log
+bga/coupling.py        the ties that carry a change too far, each priced by cutting it (`bga churn`)
+bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
+bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
+bga/moves.py           the ranked list of graph changes: candidates by reading, the greedy pick, the cutoff ceiling
+bga/move_replay.py     the churn window replayed over a graph with some of those changes made
+bga/interface_churn.py how often a source repository's interface files change, and its version stamps
 bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
+bga/slot_memory.py     how many jobs fit in the host's memory, from a capture's job sizes (UX-3041)
+bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/split_whatif.py    the --split question: one element as interface and implementation, priced both ways
 bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation
+bga/cutoff.py          rebuilds that came out identical under a new key, priced
+bga/reused.py          elements one run took from an action cache: set aside, the total read without that
 bga/junction_rollup.py one run rolled up by junction prefix
 bga/cache_trend.py     a series of runs, not a pair
 bga/cache_effectiveness.py  the cache's own numbers
 bga/cache_capacity.py  what the cache was configured to hold (UX-896)
 bga/artifact_weight.py what one element's artifact weighs, walked from the CAS (UX-907)
 bga/store_aggregate.py the store as a distribution, per host class (UX-234)
+bga/host_loss.py       the cores a host lost to its hypervisor or its disks (UX-3744)
 bga/build_rate.py      the builds a day `.bga/config` declares, for agent-hours
 bga/capacity_model.py  Allen-Cunneen M/G/c over that distribution, each
                        assumption recorded where the arithmetic uses it (UX-595)
+bga/scratch.py         the directories a command deletes at its end, a signal's too
 bga/run_store.py       .bga/runs, the @last/@prev aliases, prune
+bga/here.py            what the newest capture cannot answer (`bga doctor`)
+bga/needs.py           what each command needs: the one table the
+                       help and cli.md print (UX-3311)
 bga/bundle.py          a capture packed to carry, and what the far
                        side refuses to half-read (UX-520)
 bga/disclosure.py      what each bundle member's value paths disclose,
@@ -266,6 +288,9 @@ bga/disclosure.py      what each bundle member's value paths disclose,
 bga/jsonstream.py      a JSON member read record by record under its
                        disclosure trie, in bounded memory
 bga/anonymize.py       keyed, shape-keeping pseudonyms and the local map
+bga/cmake_names.py     the `CMAKE_*` variables CMake documents, the only
+                       ones an export names (UX-2717)
+bga/log_dates.py       a raw log's dates, shifted with the export (UX-2714)
 bga/public_names.py    a declared public junction's name list, from
                        `git ls-tree` at its tag, never the working tree
 bga/sources.py         the source inventory and resource identity
@@ -291,14 +316,19 @@ one's work is done:
 analyze         bga/analyzer.py
 blast           bga/blast.py
 bundle          bga/bundle.py
+churn           bga/churn.py
 cache-trend     bga/cache_trend.py
 compare         bga/compare.py
 correlate       bga/correlate.py
+cutoff          bga/cutoff.py
 diagnostics     bga/diagnostics/
 floors          bga/floors/
 graph           bga/graph/
+interface-churn bga/interface_churn.py
+reuse           tools/reuse/cli.py
 jobserver       bga/cli.py         doctor: execs tools/jobserver/client/token.c's check
 junction-cost   bga/junction_cost.py   the old name of variant-cost
+moves           bga/moves.py
 replay          bga/replay/
 sweep           bga/replay/        the capacity sweep, not a slice of one analysis
 utilisation     bga/utilisation/
@@ -374,15 +404,24 @@ tools/bst_extract_run.py     wrapped log -> run-context/graph/trace
 tools/bst_untraced_cause.py   the no-plane-2 diagnosis: did the shim run (UX-1538)
 tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace spine
 tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max-jobs is predictable - UX-2354 (open)
+tools/capture_owner.py       one owner of SIGHUP, SIGINT and SIGTERM per process, entry to exit
+tools/stop_looks.py          what a stop sees: a lost Ctrl-C, a terminal that is gone, a `bst` that does nothing
+tools/stdio_sink.py          stdout and stderr that go quiet instead of raising
+tools/capture_folder.py      the names a capture writes: its lock, and what an earlier one left there
+tools/process_tree.py        which processes are the capture's, and their end
+tools/sandbox_daemons.py     the CPU of buildbox-casd and buildbox-fuse, outside every element (UX-2440)
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
+tools/cache_servers.py       does each configured cache or farm server answer
+tools/cache_watch.py         beside a build with one: results it sent, and a wait on it with nothing compiling
 tools/jobserver_preflight.py  `bga doctor --jobserver`: the project's command text and the host (UX-1930)
 tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
-tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812
+tools/host_preflight.py      what an experiment needs of the host, asked before it builds or wipes (UX-2551)
 tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/patched_arms.py        off / auto / patched arms by width, and slot seconds outside the sandbox (UX-2216)
 tools/patched_cpu.py         host CPU by arm split into element and process, and its /proc sampler (UX-2370)
@@ -394,7 +433,8 @@ tools/jobserver/_io.py       the FIFO, token reads and writes, ledger rows,
                          the plan/PSI readers the actors share
 tools/jobserver/controller.py  `PoolController`, the pool size and its gate
 tools/jobserver/broker.py    `Broker`, tokens to the least-slack proxy
-tools/jobserver/admission.py  `AdmissionBroker`, one start token per sandbox
+tools/jobserver/slots.py     who held the pool's slots, who waited, what rested
+                         (UX-3742)
 tools/jobserver/audit.py     the wrapper-holder audit: the ledger tail, `/proc`
 tools/jobserver/shutdown.py  `PoolShutdown`, the one stop order and fd close
 tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python: 29
@@ -402,6 +442,10 @@ tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python:
                          that moved, then installs bst_scheduler
 tools/jobserver/bst_scheduler.py  inside bst: a builder past the first holds a
                          vault token, `TokenResources`
+tools/jobserver/bst_farm.py  inside bst, with `--jobserver-farm` alone: elements
+                         stay here, their trees go to the farm
+tools/jobserver/lender.py    the loans of compiles on a farm: one token each,
+                         owned by bga, paid back or forgiven
 tools/jobserver/keeper.py  bst's child subreaper: `D` once bst's tree has left
 tools/jobserver/client/      the jobserver client: `token.c` (`bga-token`) and
                          the token-holding wrappers it serves
@@ -412,12 +456,15 @@ tools/jobserver/_jsonl.py    the one tolerant JSON-lines read they share
 tools/jobserver/shim_policy.py  the bwrap shim's jobserver policy, spliced
                          into the written shim whole
 tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
-                         FIFOs need, or a refusal naming it
-tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
-                         `bst artifact log`
+                         FIFOs or the lender need, or a refusal naming it
 tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
                          under a live manifest only
+tools/ci_apt.sh              CI's package install, each try bounded (UX-2759)
 tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
+tools/reuse/__init__.py      `bga reuse`: an action cache asked before a sandbox command runs
+tools/reuse/cli.py           puts the wrapper on PATH, runs the build, counts the answers
+tools/reuse/log.py           what an element's build log says was answered, and what ran
+tools/reuse/runner.py        that `buildbox-run`: the lookup, or the stock runner
 tools/vcpu/__init__.py       the modelled virtual cores
 tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its
                          control socket and manifest
@@ -451,6 +498,7 @@ tools/compat_clients.py      the modern jobserver clients pinned as
 tools/nix_toolchain.py       the toolchain axis's own pins - gcc, binutils
                          and cmake as whole closures, and the prefixes
                          and loader derived from what is staged (UX-925)
+tools/bazel_remote.py        example 19's cache server, pinned by sha256
 tools/nix_buildbox.py        buildbox-casd/-run for aarch64, where the
                          BuildStream wheel bundles none (UX-1009)
 tools/sysroot_manifest.py    what the examples' sysroot is - one row per
@@ -472,6 +520,8 @@ tools/dev_touching.py        the tests that name what your diff touched, plus th
 tools/dev_docs_only.py, dev_docs_lane.py  whether a PR is docs only, and the doc
                              guards its one-Python CI lane runs (UX-956)
 tools/dev_new_tests.py       a PR's added or changed test files, again on the floor Python beside CPU burners
+tools/dev_push_tests.py      the tests push-check waits for, inside a budget of CI seconds - UX-2692
+tools/dev_shard.py           which test files one of N CI runners runs, and their reports as one - UX-2690
 tools/dev_lint_docs.py       the markdown list `lint-docs` scans, or only what a
                              diff changed, for push-check
 tools/dev_touch_map.py       which test files executed which module, off CI's own
@@ -481,6 +531,8 @@ tools/dev_impact.py          what a change reaches - contracts, findings, guides
 tools/dev_close_task.py, dev_shape_budget.py  closing a row and its shape budget (UX-336, UX-690) · _close_task_checks.py  its newer `--check` properties
 tools/dev_bookkeeping.py     a bookkeeping finding's ledger: --add,
                              --sweep, --mark - one line each (UX-998)
+tools/dev_lows.py            what waits, grouped by part and effect: breakers' Lows, ledger, ideas;
+                             --group, --end KEY (UX-3751)
 tools/dev_area_pages.py      an area page's Guard column and covered N/M count, printed
                              by `--areas` or written by `--out DIR --link-base URL` for
                              CI to publish (UX-1000)
@@ -492,12 +544,17 @@ tools/dev_rendered_strings.py  every label the page renders, and whether it is
 tools/dev_process_bands.py  what the process did to itself, from the committed Outcomes
 tools/dev_round_register.py  which rounds happened, derived from the
                              committed union, never git log (UX-744, UX-782)
+tools/dev_small_tier.py      whether the small tier still fits its daily run's bound - UX-2757
 tools/dev_tier_drift.py      which files outgrew their tier, from the
                              suite's own junit report (UX-418)
 tools/dev_bst_examples_spread.py  bst-examples' wall clock as a spread from the
                              jobs API, and its exact figures as notices (UX-941)
 tools/dev_mutation.py        mutmut over the modules a diff touched, weekly -
-                             survivors into a ledger under docs/audits/ (UX-703)
+                             survivors into a ledger under docs/audits/ (UX-703);
+                             a mutant past its share of memory is ended (UX-4100)
+tools/dev_mutation_baseline.py  the pytest plugin that leaves out the guards red
+                             in its unmutated copy (UX-3380)
+tools/dev_mutation_run.py    `mutmut` over a part of a large module's lines (UX-3381)
 tools/dev_perf_ratchet.py    whether `bga analyze` and `bga view --export`
                              got slower or heavier on the largest fixture,
                              from CI's own two consecutive readings against
@@ -518,7 +575,8 @@ tools/dev_records.py         fetch/publish against refs/heads/records - CI's
 tools/dev_red_ledger.py      which test files went red on a merged pull request,
                              appended to the red ledger dev_guard_prices reads
 tools/dev_junit_tail.py      which tests failed, from a red job's junit, when
-                             the log tail lands on the wrong slice (UX-554)
+                             the log tail lands on the wrong slice (UX-554), and
+                             the rows that name each red file (UX-3750)
 tools/dev_commit_bodies.py   which of a branch's commits spend more than
                              eight body lines, footer excluded; a GitHub
                              App's skipped and counted (UX-696, UX-811)
@@ -545,7 +603,7 @@ tools/dev_baseline.py       every current ruff and pyright finding
                              by identity in tests/quality_baseline.json;
                              a new one is red, the list only shrinks (UX-694/697)
 tools/dev_env_check.py       the pre-gate env check: `import bga` resolves
-                             under the main checkout, and PATH's node is the
+                             under the main checkout, a worktree's too, and PATH's node is the
                              pinned major (UX-887/889)
 tools/dev_trace_coverage.py  which captured field reaches the emitted
                              trace, and which Perfetto carriers it uses (UX-466)
@@ -588,10 +646,21 @@ tools/native_trace/source_subtree.py  an element's compiler CPU keyed by the
                              source directory the compiler read (UX-1573)
 tools/native_trace/recc_cost.py  what recc did per element: its process tree
                              and its statsd file, read per sandbox
+tools/native_trace/recc_statsd.py  recc's own metric lines, summed
+tools/native_trace/recc_worth.py  the network and CPU price of recc's cache,
+                             and the hits its server sent (UX-3272)
+tools/native_trace/bazel_clients.py  the bazel clients that build, whose
+                             actions the hook cannot see
+tools/native_trace/slot_memory.py  how many jobs ran at each memory size, for
+                             how many fit together (UX-3041)
+tools/jobserver/client/farm/recc  a compile through `bga-token lend`, on
+                             PATH while a farm is in use
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it
                              (UX-846)
+tools/jobserver/client/wrappers/jobserver_pool.py  runs the command of ninja's
+                             pool script on our pool
 ```
 
 A citation is closed or marked (open).
@@ -600,13 +669,16 @@ A citation is closed or marked (open).
 
 ```text
 .github/workflows/ci.yml                    push/PR - the gate: suite
-                                             (parallel + single-process),
-                                             lint, tier-drift parse, the
+                                             (four shares on a PR, UX-2690),
+                                             lint, one `gate` status, tier-drift parse, the
                                              ci-reference-candidate artefact
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,
                                              pip-audit, sizes (UX-698/699/787)
-.github/workflows/mutation.yml              weekly - mutmut over the
-                                             touched modules (UX-703)
+.github/workflows/mutation.yml              weekly + dispatch - mutmut over
+                                             the touched modules and those the
+                                             last run left (UX-703), over
+                                             several runners, each inside its
+                                             own budget (UX-3140)
 .github/workflows/real-project-capture.yml  weekly + monthly + dispatch -
                                              the real freedesktop-sdk
                                              capture: Sun 03:00 UTC
@@ -615,7 +687,7 @@ A citation is closed or marked (open).
                                              trigger (UX-90);
                                              docs/design/capture-workflow.md
 .github/workflows/dependabot-lock.yml       dependabot pip PR - commits
-                                             the bump's lock, UX-1383 (open)
+                                             the bump's lock (UX-1383)
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width
@@ -664,12 +736,15 @@ tests/browser.py           what drives it from a test; every geometric claim goe
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
+tests/shim_stand_in.py     the bwrap shim over a stand-in bwrap: a real tool under its auth where the host has no bwrap (UX-3064)
 tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burners; a reading, not a test
 tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink; a reading, not a test
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
+tests/capture_cells.py     whole captures over a fake bst that ignores signals, and the seeded signal storm
+tests/linear.py            the size ratio on thread CPU, the least of twelve interleaved rounds - UX-2695
 tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
@@ -677,18 +752,25 @@ tests/pool_escapes_frozen.py  the in-memory escape classifier at `6ff6dabb3`, fr
 tests/jobserver_split_measure.py  the jobserver split's readings rerunnable: import vs socket boundary, walk traces, the written shim (UX-1519)
 tests/wrapper_argv_shapes.py  each wrapped tool's argv grammar and a seeded generator of shapes over it (UX-1513)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
+tests/host_watch.py        a program under strace: what it wrote, ran or asked outside its own directory (UX-2550)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)
+tests/churn_project.py     a three-commit BuildStream project in its own git repository, for `bga churn`
 tests/test_e2e.py          the whole pipeline on a committed run · test_golden.py  byte-for-byte
 tests/test_cli.py          argument parsing and exit codes, at the CLI boundary
 tests/test_synthetic_multi_subproject.py  the multi-project ingestion path
 tests/support/             shared helpers · tests/fixtures/  committed run dirs
 docs/spec/specification.md v9 spec, ground truth - use line ranges, never read whole file
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
-docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
+docs/design/directions.md    where the tool is going, decided · roles.md  who it answers to
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
+docs/design/early-cutoff.md  what stops a rebuild whose inputs came out identical: routes tried, order, cost
+docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
+docs/design/release-cost.md  what a release costs to build and what moved: the mark, the builds compared, a sample
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
-docs/backlog/scenarios/closed/     every closed row, verbatim, in chunks; `closed_rows()`
+docs/backlog/parked.md             ideas judged and not filed, each with when to look again
+docs/backlog/low-ends/             how a breaker's Low line ended, a file for each round that ended any
+docs/backlog/scenarios/closed/     every closed row, verbatim: chunks, then a file each; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only
 CLAUDE.md                  the day-one page, loaded every session; this guide is the rule
 ```
@@ -701,7 +783,7 @@ wrong for the rest — an audit has no row until it has been done.
 
 | stream | starts from | produces | done when |
 |---|---|---|---|
-| **design** | a question about where the tool should go | an argued section in `docs/design/directions.md` + filings | the argument names who it serves (`UX-231`) and what it declines |
+| **design** | a question about where the tool should go | a short section in `docs/design/directions.md`, its argument in a page of its own (`UX-3340`) + filings | the argument names who it serves (`UX-231`) and what it declines |
 | **audit** | a landed range, or external feedback | a round document in `docs/audits/` + filings | every claim it makes is a pasted measurement |
 | **feature** | a 🔴 row whose Depends on is clear | code + guards + an Outcome section | §3, in full |
 | **fix** | a defect, from CI or a report | the failing case first, then the fix | the case that reproduced it is a committed guard |

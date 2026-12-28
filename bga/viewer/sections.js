@@ -30,10 +30,10 @@ import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED
 import { matches } from "./nav.js";
 import { handOff } from "./perfetto.js";
 import { findingAnchor, plainValue, served } from "./primitives.js";
-import { byId, copyButton } from "./questions.js";
+import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
-import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, TABLE_OPENS_BOUNDED_ABOVE, filterSection, foldedList, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
+import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, TABLE_OPENS_BOUNDED_ABOVE, drawnRecord, filterSection, foldedList, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
 import { renderPairs, taskSignalTable } from "./pairs.js";
 import { boundCards, columnCells, copy, plural } from "./tables.js";
 import { investigationsFor } from "./trace_context.js";
@@ -170,6 +170,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
     el("h2", {}, `Findings (${findings.length})`));
   const evidenceNode = childNode(node?.items, "evidence");
   const bound = TABLE_OPENS_BOUNDED_ABOVE;
+  const said = new Set();
   let ranked = null;
   // `UX-1156`: a detail line `attribution` draws as its bucket's advice is said there.
   const advised = Object.values(payload?.attribution_hints ?? {});
@@ -238,7 +239,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
         // record. `views.js` draws it, so the decision panel and every
         // finding show one shape.
         renderProvenance(finding.provenance),
-        investigate ? investigateButton(finding, investigate) : null,
+        investigate ? investigateButton(finding, investigate, said) : null,
         // UX-224: the finding as something you can paste. The text is
         // `findings[].copy_text`, rendered in the pipeline - this button
         // copies a published string and does not word anything, which
@@ -275,7 +276,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
  * button reveals it whether the handoff succeeds or not, because a
  * blocked pop-up is exactly when the reader needs the SQL most.
  */
-export function investigateButton(finding, investigate) {
+export function investigateButton(finding, investigate, said = new Set()) {
   const contexts = investigationsFor(finding);
   const context = contexts[0];
   if (!context) return null;
@@ -322,7 +323,16 @@ export function investigateButton(finding, investigate) {
       },
       (error) => { status.textContent = String(error.message ?? error); });
   });
-  wrapper.append(button, status, ...pastes);
+  // `UX-2936`: said before the click, which leaves the page.
+  const planes = document.body?.getAttribute?.("data-trace-planes")?.split(" ");
+  const empty = contexts.filter((entry) => lacksProcesses(byId(entry.queryId), planes));
+  if (empty.length) button.setAttribute("title", NO_PROCESSES);
+  // One list says it once (`said`); every button keeps the whole sentence as its title.
+  const needs = (empty.length && contexts.length > empty.length ? `${byId(empty[0].queryId)?.title}: ` : "") + NO_PROCESS_ROWS;
+  const warning = empty.length && !said.has(needs)
+    ? el("span", { class: "muted query-needs", "data-needs": "processes", title: NO_PROCESSES }, needs) : null;
+  if (warning) said.add(needs);
+  wrapper.append(button, ...(warning ? [warning] : []), status, ...pastes);
   return wrapper;
 }
 
@@ -437,6 +447,9 @@ export const FIELDS_DRAWN_ELSEWHERE = {
   headline: {
     sentence: "the decision panel's lead sentence (`decision.js`'s "
       + "`renderDecision`), word for word",
+    // `UX-2934`: one ratio, its limit and its base are one row, not three.
+    chain_bound_share: "the diagnosis's own rule (`provenance`), beside the chain share it limits",
+    chain_share_of: "the diagnosis's own rule (`provenance`), which names the span",
   },
   duration_resolution: {
     note: "the section's lead (`SECTION_ANSWERS`), the same claim in the page's units",
@@ -701,7 +714,7 @@ export function renderSection(key, value, hint = {}, node = undefined,
     if (control === CONTROLS.TABLE
         && value.every((item) => item && typeof item === "object"
                                  && !Array.isArray(item))) {
-      if (oneRecord(value, hint, node)) return renderPairs(key, value[0], hint, node);
+      if (oneRecord(value, hint, node)) return renderPairs(key, drawnRecord(value[0], hint), hint, node);
       const drawn = renderTable(key, value, hint, node);
       // `UX-1247`: by_binary's rows link to binary_cost, as its map keys did.
       const table = hint[KEYED_BY] === KEYED_BY_BINARY ? drawn.querySelector?.("table") : null;
@@ -847,6 +860,22 @@ export function renderSummary(payload, hints) {
 const many = (n, noun, plural = `${noun}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? noun : plural}`;
 
+// `UX-2440`: casd and fuse burn CPU outside every element's tree; unread is said as a bound, unmeasured as such.
+function sandboxDaemonsSentence(daemons, more = " more") {
+  const who = "BuildStream's sandbox daemons (buildbox-fuse serves each sandbox's files, buildbox-casd the cache)";
+  const spent = daemons?.cpu_us, unread = daemons?.unread_us;
+  const left = typeof unread === "number" && unread > 0 ? quantity(unread, "duration_us") : null;
+  if (typeof spent !== "number") {
+    return ` ${who}: CPU not measured, ${daemons?.reason ?? "this report holds no reading of them"}`
+      + (left ? `; up to ${left} of it went unread.` : ".");
+  }
+  const fuse = (typeof daemons.fuse_cpu_us === "number" ? "" : "; no buildbox-fuse CPU was read")
+    + (daemons.read_faults > 0 ? "; some reads failed, so it may be more" : "");
+  return ` ${who} spent ${quantity(spent, "duration_us")}${more}, in no element's figure${fuse}`
+    + (typeof unread !== "number" ? "; what else they spent is not known."
+      : left ? `, and up to ${left} more was not read.` : ".");
+}
+
 /**
  * `UX-1151`: each Plane 2 section's answer, one sentence read off
  * published fields - a sum or a max over a published column at most.
@@ -865,7 +894,7 @@ export const SECTION_ANSWERS = {
       + (typeof span === "number" ? ` over ${quantity(span, "duration_us")}` : "")
       + (opened === 0 ? "; the files they opened were not recorded."
         : typeof opened === "number"
-          ? `; the files they opened were recorded for ${opened} of them.` : ".")
+          ? `; the files they opened were recorded for ${opened === seen ? "all" : tally(opened)} of them.` : ".")
       + (typeof traced === "number" && traced !== seen
         ? ` The capture traced ${many(traced, "process", "processes")} in all.` : "");
   },
@@ -877,15 +906,20 @@ export const SECTION_ANSWERS = {
     return `${many(count, "element")} ran for less than half${grid}, `
       + "so their durations publish as zero: unmeasurable, not instantaneous.";
   },
-  cpu_time(value) {
+  cpu_time(value, payload) {
     const total = value?.total_cpu_us;
     const measured = value?.measured_processes;
-    if (typeof total !== "number" || typeof measured !== "number") return null;
+    const daemons = payload?.cpu_time?.sandbox_daemons;
+    if (typeof total !== "number" || typeof measured !== "number") {
+      return value?.available === false ? `No process's CPU was measured.${sandboxDaemonsSentence(daemons, "")}` : null;
+    }
     const lost = value.unmeasured_processes;
     return `The build cost ${quantity(total, "duration_us")} of CPU, read from `
       + `${many(measured, "process", "processes")}`
       + (typeof lost === "number"
-        ? (lost === 0 ? "; none went unmeasured." : `; ${lost} could not be read.`) : ".");
+        ? (lost === 0 ? "; none went unmeasured." : `; ${tally(lost)} could not be read.`) : ".")
+      // Off the payload, not `value`: a member the lead reads is a pair it drops, and the block's details stay drawn.
+      + sandboxDaemonsSentence(daemons);
   },
   binary_cost(rows, payload) {
     // UX-1247: the answer is by_binary's first row, the analyzer's own ranking.
@@ -1035,12 +1069,12 @@ export function investigate(context) {
  * finding it references rather than invented here - the same linkage
  * `UX-204` asserts in both directions.
  */
-export function decisionInvestigation(action, payload) {
+export function decisionInvestigation(action, payload, said) {
   const finding = (payload?.findings ?? []).find(
     (f) => f.id === action.finding_id);
   if (!finding) return null;
   return investigateButton(
-    { ...finding, elements: [action.element_uid] }, investigate);
+    { ...finding, elements: [action.element_uid] }, investigate, said);
 }
 
 export function traceUrl() {

@@ -278,7 +278,7 @@ def test_the_builders_step_opens_its_own_why():
 
 @needs_node
 def test_a_step_attributed_to_another_finding_borrows_no_constraints():
-    """`_builders_actions` names `wait-category` when no capacity finding exists: no fold of capacity rows under it."""
+    """`_fix_actions` names `wait-category` when no capacity finding exists: no fold of capacity rows under it."""
     import copy
 
     page = copy.deepcopy(_CAPACITY_PAGE)

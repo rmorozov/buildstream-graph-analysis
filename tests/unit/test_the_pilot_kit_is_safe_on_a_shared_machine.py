@@ -196,6 +196,23 @@ def test_two_builds_that_start_in_one_second_are_both_built_and_kept(machine, at
     assert not list((machine.kept / "review/default").glob(".building-*"))
 
 
+@pytest.mark.parametrize("between", ["another claims it", "another is done with it"])
+def test_a_name_that_goes_as_it_is_taken_is_not_shared(machine, between):
+    """Between the look for a free name and the claim: `mkdir` waits for the other build there, or finds its bundle."""
+    machine.tool("date", "#!/bin/bash\necho 20260901T000000Z\n")
+    wait = """touch "$FAKE_RAN.claim.$PPID"; while [ "$(ls "$FAKE_RAN".claim.* | wc -l)" -lt 2 ]; do sleep 0.02; done"""
+    done = """kept="${1%/.building-*}"; [ -e "$FAKE_RAN.once" ] || : >"$kept/20260901T000000Z.bga-bundle.tar.gz"; : >"$FAKE_RAN.once\""""
+    act = wait if between == "another claims it" else done
+    machine.tool("mkdir", f'#!/bin/bash\ncase "$*" in *.building-*) {act} ;; esac\nexec {shutil.which("mkdir")} "$@"\n')
+    jobs = "ab" if act == wait else "a"
+    for job in jobs:
+        machine.work(job)
+    builds = [machine.start(job, "capture", seconds=100) for job in jobs]
+    said = [build.communicate(timeout=60)[1] for build in builds]
+    assert [build.returncode for build in builds] == [0] * len(jobs), said
+    assert machine.bundles() == ["20260901T000000Z", "20260901T000000Z-01"], said
+
+
 def test_nothing_of_a_build_is_left_after_its_report(machine):
     work = machine.work("a")
     for _ in range(3):

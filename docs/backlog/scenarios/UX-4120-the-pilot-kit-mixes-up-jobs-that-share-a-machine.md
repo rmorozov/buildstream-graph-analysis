@@ -95,7 +95,7 @@ a build that fails                not run                                       
 
 A plain `bst` ends on SIGTERM in 10 ms and leaves its cache daemon; on SIGINT in 100 ms and takes it along. So the kit sends it SIGINT.
 
-**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (53 pass unmutated), 44 of 46 red:
+**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (55 pass unmutated), 44 of 46 red:
 
 ```text
 red    one folder for every job; two builds may claim one name; a kept name is free again; an old claim stays; a young one goes; report leaves the snapshot;

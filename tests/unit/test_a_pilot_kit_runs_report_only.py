@@ -11,6 +11,7 @@ reaches a step that keeps it, pull requests included (`UX-1297`).
 """
 
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -119,7 +120,7 @@ def _named_invocations():
 class TestEveryCommandExists:
     def test_the_script_calls_only_real_subcommands(self):
         top = _bga_help()
-        called = set(re.findall(r"(?:^\s*|\bif |\bthen )bga ([a-z][a-z-]*)", SCRIPT.read_text(encoding="utf-8"), re.M))
+        called = set(re.findall(r'(?:bin/bga"|"\$bga"|/ready"\)") ([a-z][a-z-]*)', SCRIPT.read_text(encoding="utf-8")))
         assert called >= {"doctor", "capture", "bundle", "compare"}
         assert [s for s in sorted(called) if not re.search(rf"^\s+{s}\s", top, re.M)] == []
 
@@ -188,9 +189,9 @@ class Pilot:
             f'exec {sys.executable} -m bga.cli "$@"\n'
         )
         shim.chmod(0o755)
-        (tmp / "tmpdir").mkdir()
-        (tmp / "tmpdir/bga-pilot").mkdir()
-        (tmp / "tmpdir/bga-pilot/ready").touch()
+        self.work = tmp / f"tmpdir/bga-pilot-{os.getuid()}" / hashlib.sha256(b"one job").hexdigest()[:16]
+        self.work.mkdir(parents=True)
+        (self.work / "ready").write_text(f"{shim}\n")
         self.path = f"{bin_dir}:{os.environ['PATH']}"
 
     def keep(self, stamp: str, seconds: float, host=None, failed=False) -> None:
@@ -221,6 +222,7 @@ class Pilot:
             "TMPDIR": str(self.tmp / "tmpdir"),
             "PILOT_KEEP_DIR": str(self.kept),
             "PILOT_TARGET": "all.bst",
+            "PILOT_JOB": "one job",
             "PILOT_REVIEW_SAMPLE": "100",
             "FAKE_CAPTURE_SOURCE": str(source),
             "FAKE_ARGV_LOG": str(self.argv_log),
@@ -461,7 +463,7 @@ class TestEveryReadingIsKept:
     )
     def test_every_build_writes_its_wall(self, pilot, arm, switches):
         if arm == "unready":
-            (pilot.tmp / "tmpdir/bga-pilot/ready").unlink()
+            (pilot.work / "ready").unlink()
 
         assert pilot.run("capture", **switches).returncode == 0
 

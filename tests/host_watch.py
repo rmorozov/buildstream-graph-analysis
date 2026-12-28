@@ -201,8 +201,8 @@ def read(text, start):
             if fd == "AT_FDCWD" and base:
                 here[0] = base
             path = _text(path) if path else base
-            if path is None:
-                continue  # a call on an open fd: its open was read
+            if path is None or path == base and not base.startswith("/"):
+                continue  # a call on an open fd: its open was read, and a pipe has none
             path = os.path.join(base or here[0], path)
             itself = call in _LINK_LOOKS or _NOFOLLOW.search(args)
             at = _resolved(path, links, last=call in _FOLLOWS if kind == "write" else not itself)

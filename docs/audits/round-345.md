@@ -1,0 +1,27 @@
+# Round 345 - the 0.10.0 release: the walk, and the gate it found open
+
+Run on 2026-12-28 on `claude/project-thread-fdl2z6`, base main `acd1462e9`. Ruslan asked for the batch that ends the wait for the pilot; this lane is its release.
+
+```text
+closed        UX-4160 (filed here, High)
+filed, open   UX-4161 (Medium), UX-4162 (Low); UX-4163 to UX-4179 unused
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## The walk
+
+Seed 13 on `acd1462e9`, in [`walk-seed-13.md`](walk-seed-13.md): eleven real builds in one store, which is what showed the gate's fault. The walks before it held two or three.
+
+## The gate
+
+A class's band took the words of `UX-170`, whose runs are all of one commit: a time that the baselines reached is noise. A class's runs are of many commits, so one slow change excused the next one, and as
+`@class` it was the next one's baseline ([`UX-4160`](../backlog/scenarios/UX-4160-a-slow-change-built-twice-passes-the-class-gate.md)). The rule was judged on simulated builds and on published freedesktop-sdk captures.
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| walker | sonnet-5-6 | high | UX-4160 | walk seed 13, driving half: report, three new filings | 197k | 65 | 15.6 m | $1.68 |
+| session | opus-5-6 | - | UX-4160 | the class gate repaired; the walk judged; the 0.10.0 cut still to come | 343k | 118 | 73.4 m | $8.36 |
+
+No verifier ran: Codex read PR 588 and found one gap, a damaged old capture that ended the comparison, fixed and held by two cells.

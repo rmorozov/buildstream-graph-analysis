@@ -3,15 +3,16 @@
 Run on 2026-12-28 on `claude/project-thread-s1ayql`, base main `acd1462e9`. Ruslan chose the four threads of the pilot batch; this is the bookkeeping one. One change reaches a user: a Ctrl-C is never a quarter of a second late.
 
 ```text
-closed        UX-2412, UX-4040, UX-4101; UX-4180 and UX-4181 (filed here, Medium)
-filed, open   UX-4182 (Medium); UX-4183 to UX-4199 unused
+closed        UX-2412, UX-4040, UX-4101; UX-4180, UX-4181 and UX-4183 (filed here, Medium)
+filed, open   UX-4182 (Medium); UX-4184 to UX-4199 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
-## Two reds explained
+## Three reds explained
 
 - **Make aborts by itself** when a signal comes as it starts a job: 88 of 9,000 with none of our code. The test now signals a make that waits, and none of 9,000 aborts (`UX-4180`).
 - **A signal just before a capture's wait** was heard at the wait's end. It now ends the wait, in 0.3 ms (`UX-4040`).
+- **A token waited for the disk** on main's run after the merge. The test's FIFOs are now in memory: a FIFO's write waited 136 ms for a stalled ext4's journal, and the test allows 10 ms (`UX-4183`).
 
 ## What is written down without a person
 
@@ -32,14 +33,15 @@ A dispatched CI run, which checks dependabot's lock commits, runs no test on Pyt
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-2412, UX-4040, UX-4101, UX-4180, UX-4181 | five rows closed, two of them filed here | 505k | 171 | 146.7 m | $10.97 |
+| session | opus-5-6 | - | UX-2412, UX-4040, UX-4101, UX-4180, UX-4181, UX-4183 | six rows closed, three of them filed here | 753k | 310 | 305.4 m | $18.65 |
 
 No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Thirty-five mutations red over five test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).
+Forty-two mutations red over seven test files; two guards passed a mutation at first and were repaired (`UX-4101`, L1; `UX-4183`, the held vault).
 The outside review of `b72d657d8` found two faults, both in `dev_red_ledger.py` and both fixed: a fork's branch of the same name (`UX-4101`), and a green run of another tree (`UX-4181`).
 The review of `9e9dceb2b` found a third there, fixed: runs of the same branch after the merge (`UX-4101`).
 The review of `bd3b8afee` found a fourth in `ci.yml`, fixed: the pinned bst tier's report was written over (`UX-4181`).
 The review of `4faa25dd7` found the fifth, of the same kind, fixed: the root cells' report was not kept (`UX-4181`).
+On the pull request after it, the review of `d9f10891f` found one, in the record: how the stalled disk is made (`UX-4183`).

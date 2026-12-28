@@ -561,8 +561,10 @@ too, until its `bga snapshot` ends (`UX-4003`). That run is the last one of its
 class, kind and host that finished before the capture started or beside it.
 What a capture will turn out to be is not known while it runs, so the last one
 of each is kept. If its run is deleted by other means, the comparison takes the
-next one. With no capture in progress, a run of another build class or kind that
-a later build would be judged by is not kept (`UX-4021`). `--older-than`
+next one. With no capture in progress, the last run of each class, kind and host is kept as well,
+since the next build of its sort is judged by it, unless it is over 30 days old
+(or `--older-than`'s days, where given): a class that nobody builds any more goes.
+`--max-store` takes those too, after everything else (`UX-4021`). `--older-than`
 goes by the time in the snapshot's name, not the directory's date (`UX-4002`).
 
 ```bash

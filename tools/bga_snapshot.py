@@ -2516,6 +2516,41 @@ def _just_made(snapshot: str) -> bool:
         return False
 
 
+#: UX-4021: how long a class that nobody builds any more keeps its last run, where `--older-than` does not say.
+JUDGE_DAYS = 30
+
+
+def _judged_by(project: str, older_than) -> set:
+    """UX-4021: the last run of each class, host and kind that is young enough: what its next build is judged by."""
+    from bga import counted
+
+    since = time.time() - (JUDGE_DAYS if older_than is None else older_than) * 86400
+    newest = {
+        counted.population(os.path.join(run, RUN_SUBDIR)): run
+        for run in run_store.list_runs(project)
+        if _captured_at(run) >= since
+    }
+    newest.pop(None, None)
+    return set(newest.values())
+
+
+def _for_the_budget(snapshots: list, budget: int, kept: set, judges: set, in_flight: set) -> tuple[set, list]:
+    """`judges` by age among what the budget would take, and what it takes: those only after everything else."""
+    size_of = {s: run_store.snapshot_size_bytes(s) for s in snapshots}.__getitem__
+    asked = judges & set(over_budget(snapshots, budget, kept, size_of, in_flight))
+    taken: list = []
+    for untouched in (kept | judges, kept):
+        left = [s for s in snapshots if s not in taken]
+        taken += over_budget(left, budget, untouched, size_of, in_flight)
+    # One that had to go may have made room for what went before it: judges first, and the newest of each.
+    room = budget - sum(size_of(s) for s in snapshots if s not in taken)
+    for path in taken[::-1]:
+        if size_of(path) <= room:
+            taken.remove(path)
+            room -= size_of(path)
+    return asked, taken
+
+
 def _baselines_in_use(project: str, in_flight: set) -> set:
     """UX-4003: the run each capture in progress will be compared with, whatever build it turns out to be."""
     from bga import counted
@@ -2534,11 +2569,13 @@ def _baselines_in_use(project: str, in_flight: set) -> set:
     return keep - {None}
 
 
-def _say_baselines(baselines: set) -> None:
-    if baselines:
-        print(
-            f"kept {', '.join(sorted(map(os.path.basename, baselines)))} - what a capture in progress may be compared with"
-        )
+def _say_baselines(baselines: set, judges: set) -> None:
+    for kept, why in (
+        (baselines, "what a capture in progress may be compared with"),
+        (judges, "what the next build of its class, kind and host would be judged by"),
+    ):
+        if kept:
+            print(f"kept {', '.join(sorted(map(os.path.basename, kept)))} - {why}")
 
 
 def _captured_at(snapshot: str) -> float:
@@ -2587,14 +2624,17 @@ def _prune(
         doomed.extend(s for s in live if _captured_at(s) < cutoff)
     # Before the budget, which counts what stays on the disk.
     doomed = [s for s in dict.fromkeys(doomed) if s not in protected | baselines | in_flight]
+    # UX-4021: spared from age and count; a budget takes these too, but last.
+    judges = _judged_by(project, older_than) - protected - baselines - in_flight
+    spared, doomed = judges & set(doomed), [s for s in doomed if s not in judges]
     if max_store is not None:
         # Applied to what the other rules leave, so `--keep 5
         # --max-store 20G` means "the newest five, and under 20 GiB" -
         # the stricter of the two, not the second overruling the first.
         surviving = [s for s in snapshots if s not in set(doomed)]
-        doomed.extend(
-            over_budget(surviving, max_store, protected | baselines, run_store.snapshot_size_bytes, in_flight)
-        )
+        asked, taken = _for_the_budget(surviving, max_store, protected | baselines, judges, in_flight)
+        doomed.extend(taken)
+        spared = (spared | asked) - set(taken)
 
     skipped = [s for s in snapshots if s in protected]
     if not doomed:
@@ -2602,7 +2642,7 @@ def _prune(
             f"Nothing to prune: {plural(len(snapshots), 'snapshot')}, "
             f"{len(skipped)} of them still referred to by @last/@prev."
         )
-        _say_baselines(baselines)
+        _say_baselines(baselines, spared)
         if max_store is not None:
             held = run_store.store_size_bytes(project)
             print(
@@ -2649,7 +2689,7 @@ def _prune(
     if skipped:
         names = ", ".join(os.path.basename(s) for s in skipped)
         print(f"kept {names} - @last/@prev, which the next comparison needs")
-    _say_baselines(baselines)
+    _say_baselines(baselines, spared)
     return 0
 
 

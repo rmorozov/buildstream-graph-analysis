@@ -23,8 +23,8 @@ A test that is red on main and green on the same code is recorded with its run, 
 
 ## Decision
 
-Route:     the ledger of `UX-1125`, one entry `{file, sha, round, run, unstable}`; written by its own job, which now runs on a red main too
-Rejected:  the retro's tree comparison alone: 9 of its 15 failed only in a job the pull request does not run, and a fault of one Python looks the same (main's 3.9 cell was red for weeks) | the flake ledger, whose third entry reds main by itself | a commit to the task file from CI: a lane writes only its own round's files (`UX-2413`)
+Route:     the ledger of `UX-1125`, one entry `{file, sha, round, run, unstable}`; written by its own job, on a green main as before, which looks back at main's last reds
+Rejected:  the job on a red main, at once: no job that writes records runs after a red suite (`UX-1115`), and a red job run again to green starts it anyway | the retro's tree comparison alone: 9 of its 15 failed only in a job the pull request does not run, and a fault of one Python looks the same (main's 3.9 cell was red for weeks) | the flake ledger, whose third entry reds main by itself | a commit to the task file from CI: a lane writes only its own round's files (`UX-2413`)
 Invariant: none
 
 ## Out of Scope
@@ -40,7 +40,7 @@ job the pull request did not run, it is not. Mutations: any tree, any job.
 
 **Premise:** held in part: an equal tree is not enough. The pull request runs Python 3.12 and part of the bst jobs, so for the others the evidence is the job run again, which the steward does anyway.
 
-`dev_red_ledger.py --from-run` compares each red test of main's run with the same job, run again or on the pull request. It writes the entry, says so in the run, and names each red that nothing explains.
+`dev_red_ledger.py --from-main` takes main's last twelve runs that were red, cut short or run again, and compares each red test with the same job, run again or on the pull request. It writes the entry, says so in the run, and names each red that nothing explains.
 `--unstable` lists what is recorded, with the open rows of each file or `NO OPEN ROW`; the next red of that file names the earlier runs beside its rows. An unstable red is no catch for `dev_guard_prices`.
 `bst-tests` kept no report that another job could read, and keeps one now.
 
@@ -53,19 +53,24 @@ tests/unit/test_a_wrapped_make_ends_as_it_does_with_no_pool.py - 1 time(s), open
     run 52271133577 at acd1462e9: green in 3.11, run again
 ```
 
-That run's two reports are both listed by GitHub under `junit-3.11`, 10:59 and 12:05. The first entry that CI writes itself comes with the first such red after the merge.
+That run's two reports are both listed by GitHub under `junit-3.11`, 10:59 and 12:05. It is among the twelve, so CI writes this entry itself on the first green push after the merge.
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (11)
 
 | # | mutation | reddened |
 |---|---|---|
-| U1 | any tree is the same code | 1 failed, 15 passed |
-| U2 | any job compares | 3 failed, 13 passed |
-| U3 | a skipped test is a green one | 1 failed, 15 passed |
-| U4 | the job run again is not read | 1 failed, 15 passed |
-| U5 | the newest report first | 1 failed, 15 passed |
-| U6 | an unstable red is a catch | 1 failed, 15 passed |
-| U7 | an entry each time the job runs | 1 failed, 15 passed |
-| U8 | the job needs a green suite | 1 failed, 15 passed |
-| U9 | the bst jobs share one report name | 1 failed, 15 passed |
-| U10 | the next red's log does not name the runs | 1 failed, 15 passed |
+| U1 | any tree is the same code | 1 failed, 17 passed |
+| U2 | any job compares | 4 failed, 14 passed |
+| U3 | a skipped test is a green one | 1 failed, 17 passed |
+| U4 | the job run again is not read | 1 failed, 17 passed |
+| U5 | the newest report first | 1 failed, 17 passed |
+| U6 | an unstable red is a catch | 1 failed, 17 passed |
+| U7 | an entry each time the job runs | 2 failed, 16 passed |
+| U8 | a job run again is not looked at | 1 failed, 17 passed |
+| U9 | the bst jobs share one report name | 1 failed, 17 passed |
+| U10 | the next red's log does not name the runs | 1 failed, 17 passed |
+| U11 | CI does not read main | 1 failed, 17 passed |
+
+### Deviation
+
+The first form ran the job on a red main, and `test_no_records_writer_runs_on_a_red_suite.py` was red for it on the pull request (5 failed). The guard stands as it was.

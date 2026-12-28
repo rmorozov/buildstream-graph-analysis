@@ -24,10 +24,17 @@ class Api:
             {"sha": sha, "commit": {"committer": {"date": at or "2026-01-02T00:00:00Z"}}} for sha, at in commits
         ]
 
-    def run(self, number, head, conclusion, artifacts, branch="lane", at="2026-01-03T00:00:00Z"):
+    def run(self, number, head, conclusion, artifacts, branch="lane", at="2026-01-03T00:00:00Z", attempt=1):
         """`artifacts`: `(name, outcomes[, expired])`, the oldest first."""
         self.runs.append(
-            {"id": number, "head_sha": head, "head_branch": branch, "conclusion": conclusion, "created_at": at}
+            {
+                "id": number,
+                "head_sha": head,
+                "head_branch": branch,
+                "conclusion": conclusion,
+                "created_at": at,
+                "run_attempt": attempt,
+            }
         )
         rows = []
         for turn, (name, outcomes, *expired) in enumerate(artifacts):
@@ -51,7 +58,8 @@ class Api:
         if path.endswith("/artifacts"):
             return json.dumps({"artifacts": self.arts[int(path.split("/")[2])][page]}).encode()
         if path == "actions/workflows/ci.yml/runs":
-            rows = [run for run in self.runs if run["conclusion"] == query["status"]]
+            rows = [run for run in self.runs if run["conclusion"] == query.get("status", run["conclusion"])]
+            rows = [run for run in rows if run["head_branch"] == query.get("branch", run["head_branch"])]
             rows = [run for run in rows if run["head_sha"] == query.get("head_sha", run["head_sha"])]
             rows = [run for run in rows if run["created_at"] >= query.get("created", ">=").removeprefix(">=")]
             return json.dumps({"workflow_runs": rows[page]}).encode()

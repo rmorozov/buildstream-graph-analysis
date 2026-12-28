@@ -1017,12 +1017,13 @@ jobs:
   # `UX-1125`: appends `{file, sha, round}` to `tests/red_ledger.json` for
   # each test file the merged PR's red runs failed, read from their
   # `junit-*` artifacts. After `area-pages-publish`, so the writers
-  # stay one chain; every refusal exits 0. `UX-4181`: on a red run too,
-  # whose own reds it files as unstable where the same code was green.
+  # stay one chain; every refusal exits 0. `UX-4181`: a green run also
+  # files main's recent reds that the same code did not have.
   red-ledger-adopt:
-    needs: [test, bst-tests, area-pages-publish]
+    needs: [test, area-pages-publish]
     if: >-
-      !cancelled()
+      !cancelled() && needs.test.result == 'success'
+      && needs.area-pages-publish.result == 'success'
       && github.event_name == 'push'
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
@@ -1045,8 +1046,8 @@ jobs:
         run: python tools/dev_red_ledger.py --from-pr ${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Append this run's own reds that the same code did not have
-        run: python tools/dev_red_ledger.py --from-pr ${{ github.sha }} --from-run ${{ github.run_id }}
+      - name: Append main's reds that the same code did not have
+        run: python tools/dev_red_ledger.py --from-main
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Publish the ledger when it grew

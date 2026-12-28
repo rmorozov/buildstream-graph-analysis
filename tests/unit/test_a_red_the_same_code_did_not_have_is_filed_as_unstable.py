@@ -81,6 +81,31 @@ def test_a_green_run_asks_nothing_about_the_pull_request(api):
     assert _judged(api) == ([], {})
 
 
+def test_mains_reds_and_what_was_run_again_are_looked_back_at(api):
+    api.run(1, "M", "failure", [], branch="main")
+    api.run(2, "N", "success", [], branch="main")
+    api.run(3, "O", None, [], branch="main", attempt=2)  # the reader's own run, still going
+    api.run(4, "P", "cancelled", [], branch="main")
+    api.run(5, "H", "failure", [])
+    assert dev_red_ledger.Runs("o/r", "t", api.get).suspects() == [("M", 1), ("O", 3), ("P", 4)]
+
+
+def test_the_command_writes_the_entry_of_each_run(api, tmp_path, monkeypatch, capsys):
+    api.run(1, "M", "failure", [("junit-3.12", RED)], branch="main")
+    api.run(2, "H", "success", [("junit-3.12", GREEN)])
+    api.run(3, "M", "failure", [("junit-3.13", RED)], branch="main")
+    whole = dev_red_ledger.Runs
+    monkeypatch.setattr(dev_red_ledger, "Runs", lambda _repo, token: whole("o/r", token, api.get, api.download))
+    monkeypatch.setattr(dev_red_ledger, "LEDGER", tmp_path / "ledger.json")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    for _turn in range(2):
+        assert dev_red_ledger.main(["--from-main", "--repo", "o/r"]) == 0
+    (entry,) = json.loads((tmp_path / "ledger.json").read_text())
+    assert (entry["file"], entry["sha"], entry["run"]) == (MY_FILE, "M", 1)
+    said = capsys.readouterr().out
+    assert f"::warning::{MY_FILE} is unstable" in said and f"{MY_FILE}: red in run 3, and nothing" in said
+
+
 def _entry(run="1"):
     return dev_red_ledger.append_unstable([], {MY_FILE: "3.12, run again"}, "M" * 40, 9, run)
 
@@ -120,12 +145,12 @@ def test_the_next_reds_log_names_the_runs_it_was_unstable_in(tmp_path):
 class TestTheWorkflow:
     JOBS = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
 
-    def test_the_ledgers_job_runs_on_a_red_main_after_each_job_it_reads(self):
-        job = self.JOBS["red-ledger-adopt"]
-        assert ".result" not in job["if"] and "!cancelled()" in job["if"], "a red run is what it is for"
-        assert {"test", "bst-tests"} <= set(job["needs"])
-        runs = [str(step.get("run", "")) for step in job["steps"]]
-        assert any("--from-run ${{ github.run_id }}" in run for run in runs)
+    def test_the_ledgers_job_reads_main_before_it_publishes(self):
+        """It runs on a green main alone (`UX-1115`), so it looks back; a red job run again to green starts it as well."""
+        runs = [str(step.get("run", "")) for step in self.JOBS["red-ledger-adopt"]["steps"]]
+        assert runs.index("python tools/dev_red_ledger.py --from-main") < runs.index(
+            "python tools/dev_records.py publish"
+        )
 
     @pytest.mark.parametrize("name", ["test", "bst-tests"])
     def test_each_cell_keeps_a_report_of_its_own_name(self, name):

@@ -5,7 +5,7 @@ Run on 2026-12-28 on `claude/project-thread-s1ayql`, base main `acd1462e9`. Rusl
 ```text
 closed        UX-4040, UX-4101; UX-4180 and UX-4181 (filed here, Medium)
 read          UX-2412
-filed, open   none; UX-4182 to UX-4199 unused
+filed, open   UX-4182 (Medium); UX-4183 to UX-4199 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -18,7 +18,11 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **The red ledger recorded nothing**, since it read the pull request's last head, which is always green. It reads every head (`UX-4101`).
 - **A red on main that the same code did not have is filed as unstable**, with its run. An equal tree is not enough for that: the pull request runs one Python of four, so the same job must have been green,
-  on the pull request or run again (`UX-4181`). `python3 tools/dev_red_ledger.py --unstable` lists them, and which have no open row.
+  on the pull request or run again (`UX-4181`). The job that writes it still runs on a green main alone, and looks back. `python3 tools/dev_red_ledger.py --unstable` lists them, and which have no open row.
+
+## Found on the way
+
+A dispatched CI run, which checks dependabot's lock commits, runs no test on Python 3.13 and says it passed ([`UX-4182`](../backlog/scenarios/UX-4182-a-dispatched-run-tests-nothing-on-3-13.md)).
 
 ## Agents
 
@@ -30,4 +34,4 @@ No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Twenty-five mutations red over four test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).
+Twenty-six mutations red over four test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).

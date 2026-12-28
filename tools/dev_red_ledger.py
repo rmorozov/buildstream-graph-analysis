@@ -2,7 +2,7 @@
 """UX-1125: which test files went red, on a merged pull request and on main.
 
     python tools/dev_red_ledger.py --from-pr SHA [--repo OWNER/NAME]
-    python tools/dev_red_ledger.py --from-run RUN --from-pr SHA   # UX-4181
+    python tools/dev_red_ledger.py --from-main   # UX-4181
     python tools/dev_red_ledger.py --unstable
 
 `--from-pr` reads the `junit-*` artifacts of the red `ci.yml` runs of
@@ -11,10 +11,10 @@ REST API (`GITHUB_TOKEN`; no `gh`), and appends `{file, sha, round}` to
 `tests/red_ledger.json` per failing file. `dev_guard_prices` reads that
 ledger as each file's last catch.
 
-`--from-run` reads main's own run of `SHA`. A test that was red there and
-green on the same code in the same job - run again, or on the pull
-request, whose tree is main's - is appended with `run` and `unstable`,
-which says where it was green, and is no catch. `--unstable` lists them.
+`--from-main` reads main's last runs that were red or run again. A test
+red there and green on the same code in the same job - run again, or on
+the pull request, whose tree is main's - is appended with `run` and
+`unstable`, which says where it was green, and is no catch. `--unstable` lists them.
 Publishing is `dev_records.py publish`. Every refusal exits 0.
 """
 
@@ -40,6 +40,7 @@ import dev_tier_drift
 LEDGER_PATH = "tests/red_ledger.json"
 LEDGER = REPO / LEDGER_PATH
 API = "https://api.github.com"
+SUSPECTS = 12  # runs of main read each time, about 3 MB each: two days of pushes at the busiest
 
 
 def outcomes(junit):
@@ -215,6 +216,12 @@ class Runs:
         runs = self.of_pulls("success", f"head_sha={pull['head']['sha']}")
         return [each for run in runs for each in self.junits(run["id"])]
 
+    def suspects(self):
+        """`(sha, run)` of main's last hundred pushes that were red, cut short or run again; the reader's own among them."""
+        runs = self.get("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=100")["workflow_runs"]
+        red = [run for run in runs if run["conclusion"] in ("failure", "cancelled") or run["run_attempt"] > 1]
+        return [(run["head_sha"], run["id"]) for run in red[:SUSPECTS]]
+
     def of_main(self, sha, run):
         """`(catches, unstable)` of main's own run of `sha`."""
         ours = self.junits(run)
@@ -234,7 +241,7 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--from-pr", metavar="SHA", help="the merge commit on main")
-    parser.add_argument("--from-run", metavar="RUN", help="main's own run of that commit")
+    parser.add_argument("--from-main", action="store_true", help="main's last reds that the same code did not have")
     parser.add_argument("--unstable", action="store_true", help="list the unstable reds recorded")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
     args = parser.parse_args(argv)
@@ -242,19 +249,21 @@ def main(argv=None):
     if args.unstable:
         print("\n".join(said_unstable(ledger)) or "no unstable red is recorded")
         return 0
-    if not args.from_pr:
-        parser.error("--from-pr SHA or --unstable")
+    if bool(args.from_pr) == args.from_main:
+        parser.error("one of --from-pr SHA, --from-main and --unstable")
     token = os.environ.get("GITHUB_TOKEN")
     if not token or not args.repo:
         print("no GITHUB_TOKEN or repository - nothing recorded")
         return 0
     round_, runs = dev_guard_prices.current_round(), Runs(args.repo, token)
     try:
-        if args.from_run:
-            left, unstable = runs.of_main(args.from_pr, args.from_run)
-            for name in files_of(left):
-                print(f"{name}: red, and nothing shows it green on this code in that job")
-            grown = append_unstable(ledger, _by_file(unstable), args.from_pr, round_, args.from_run)
+        if args.from_main:
+            grown = ledger
+            for sha, run in runs.suspects():
+                left, unstable = runs.of_main(sha, run)
+                for name in files_of(left):
+                    print(f"{name}: red in run {run}, and nothing shows it green on that code in that job")
+                grown = append_unstable(grown, _by_file(unstable), sha, round_, run)
             for entry in grown[len(ledger) :]:
                 print(f"::warning::{entry['file']} is unstable: the same code was green in {entry['unstable']}")
         else:
@@ -264,7 +273,7 @@ def main(argv=None):
         return 0
     if grown != ledger:
         LEDGER.write_text(json.dumps(grown, indent=1) + "\n", encoding="utf-8")
-    print(f"{len(grown) - len(ledger)} red file(s) recorded for {args.from_pr[:8]}")
+    print(f"{len(grown) - len(ledger)} red file(s) recorded for {(args.from_pr or 'main')[:8]}")
     return 0
 
 

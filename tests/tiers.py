@@ -550,6 +550,8 @@ SMALL_TIER_BACKSTOP_1P_S = 2400.0  # the single-process step's timeout
 # divides the runner out before it looks at any file.
 
 LARGE = (
+    # `UX-4120`, measured single-process on landing.
+    "tests/unit/test_the_pilot_kit_is_safe_on_a_shared_machine.py",  # 22.4s
     # `UX-3710`: nine more, each over the floor alone too. Seconds are CI's own record.
     "tests/unit/test_a_capture_reports_its_own_build.py",  # 197.5s
     "tests/unit/test_a_bst_a_script_runs_by_its_path_stops_cleanly.py",  # 173.7s
@@ -1398,6 +1400,8 @@ MEDIUM = (
     "tests/unit/test_the_rail_mark_is_drawn_where_it_is_seen.py",  #    2.0s
     # `UX-1288`, measured single-process on landing.
     "tests/unit/test_a_pilot_kit_runs_report_only.py",  #    8.4s
+    # `UX-4021`, measured single-process on landing.
+    "tests/unit/test_prune_keeps_what_the_next_build_is_judged_by.py",  #    1.3s
     # Round 169's merged tree, alone in one process: 2.26 / 2.13s.
     "tests/unit/test_escape_folds_the_narrow_sections_list.py",  #    2.2s
     # Round 170, measured single-process on landing.

@@ -26,6 +26,7 @@ env:
   PILOT_CROSS_HOST: "off"
   PILOT_KEEP_DIR: "bga-pilot-kept"
   PILOT_KEEP_LAST: "30"
+  PILOT_JOB: ""
   PILOT_ENFORCE: "off"
 
 jobs:
@@ -58,8 +59,9 @@ jobs:
         continue-on-error: true
         run: ci/bga-pilot.sh setup
 
+      # `exec`: a cancelled job signals the step's own process, which is the kit then, and the kit ends its build.
       - name: Build
-        run: ci/bga-pilot.sh capture
+        run: exec ci/bga-pilot.sh capture
 
       - name: Report
         if: always()

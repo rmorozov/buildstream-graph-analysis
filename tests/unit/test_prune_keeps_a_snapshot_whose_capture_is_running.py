@@ -68,7 +68,7 @@ class TestTheWriterMarksItsSnapshot:
         def fake_capture(argv):
             snapshot = os.path.dirname(argv[argv.index("--run-dir") + 1])
             with open(os.path.join(snapshot, CAPTURE_PID_NAME)) as handle:
-                seen["pid"] = handle.read()
+                seen["pid"] = handle.read().strip()
             seen["snapshot"] = snapshot
             return 0
 

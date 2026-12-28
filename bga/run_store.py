@@ -671,6 +671,16 @@ def resolve_snapshot(token: str, start: Optional[str] = None) -> str:
     return matches[0]
 
 
+def stamp_time(name: str) -> Optional[float]:
+    """The instant a snapshot's name gives, `<stamp>-01` included; `None` for a name that is no stamp."""
+    if not _BARE_STAMP.match(name):
+        return None
+    try:
+        return datetime.strptime(name[:16], _STAMP).replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
 def new_snapshot_dir(project: str, now: Optional[datetime] = None) -> str:
     """Create and return the next snapshot directory.
 
@@ -685,8 +695,8 @@ def new_snapshot_dir(project: str, now: Optional[datetime] = None) -> str:
     for suffix in range(100):
         name = stamp if suffix == 0 else f"{stamp}-{suffix:02d}"
         path = os.path.join(root, name)
-        if not os.path.exists(path):
-            os.makedirs(path)
+        with contextlib.suppress(FileExistsError):  # made without asking: another capture may start in this instant
+            os.mkdir(path)
             return path
     raise StoreError(f"could not find an unused snapshot name under {root}")
 

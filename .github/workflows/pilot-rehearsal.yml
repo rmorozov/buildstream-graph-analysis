@@ -68,7 +68,7 @@ jobs:
           tools/ci_apt.sh bubblewrap lzip
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
-          pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml
+          pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
           mkdir -p ci
           git show "$PILOT_BGA_COMMIT:examples/ci/bga-pilot.sh" > ci/bga-pilot.sh
           chmod +x ci/bga-pilot.sh

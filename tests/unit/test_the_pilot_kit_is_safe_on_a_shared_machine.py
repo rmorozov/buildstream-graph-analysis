@@ -506,6 +506,10 @@ def test_the_newer_of_two_builds_of_one_second_is_kept(machine, keep):
         machine.tool("date", f"#!/bin/bash\necho {stamp}\n")
         assert machine.run("a", "capture", seconds=100, PILOT_KEEP_LAST=keep).returncode == 0
     assert machine.bundles() == ["20260902T000000Z", "20260902T000000Z-01"][-int(keep) :]
+    assert machine.run("a", "capture", seconds=100, PILOT_KEEP_LAST=keep).returncode == 0
+    assert machine.bundles() == ["20260902T000000Z-01", "20260902T000000Z-02"][-int(keep) :], (
+        "a deleted name is not used again"
+    )
 
 
 def test_a_comparison_that_waited_a_minute_judges_nothing(machine):

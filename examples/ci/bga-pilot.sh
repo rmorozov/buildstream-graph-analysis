@@ -263,12 +263,22 @@ CLAIM="" # this build's name in the kept directory
 # The build's name: its second, and a number where another build of the class has that one, on any machine that
 # shares the kept directory. The claim is a directory there, so two builds cannot both make it.
 claim_name() {
-    local kept="$1" base number
+    local kept="$1" base number=0 taken
     base="$(date -u +%Y%m%dT%H%M%SZ)"
     NAME="$base"
     if mkdir -p "$kept" && [ -w "$kept" ]; then
         find "$kept" -maxdepth 1 -name '.building-*' -mmin +10080 -exec rm -rf {} + 2>/dev/null
-        for ((number = 0; number < 100; number++)); do
+        # After the last one of this second: the name of a bundle that was deleted would sort before it.
+        for taken in "$kept/.building-$base"* "$kept/$base"*.bga-bundle.tar.gz; do
+            taken="${taken##*/}" taken="${taken#.building-}" taken="${taken%.bga-bundle.tar.gz}"
+            case "$taken" in
+                "$base") taken=0 ;;
+                "$base"-[0-9][0-9]) taken="$((10#${taken##*-}))" ;;
+                *) continue ;;
+            esac
+            if [ "$taken" -ge "$number" ]; then number=$((taken + 1)); fi
+        done
+        for (( ; number < 100; number++)); do
             if [ "$number" -gt 0 ]; then NAME="$(printf '%s-%02d' "$base" "$number")"; fi
             if mkdir "$kept/.building-$NAME" 2>/dev/null; then
                 CLAIM="$kept/.building-$NAME"

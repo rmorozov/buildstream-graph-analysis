@@ -6,13 +6,14 @@ import urllib.parse
 import zipfile
 
 
-def junit(outcomes: dict) -> bytes:
-    """A report of `{classname: None, "failure", "error" or "skipped"}`, one test each."""
+def junit(outcomes: dict, tree="") -> bytes:
+    """A report of `{classname: None, "failure", "error" or "skipped"}`, one test each, run on `tree`."""
     cases = "".join(
         f'<testcase classname="{name}" name="test_one">{f"<{kind}/>" if kind else ""}</testcase>'
         for name, kind in outcomes.items()
     )
-    return f"<testsuites><testsuite>{cases}</testsuite></testsuites>".encode()
+    said = f'<properties><property name="bga-tree" value="{tree}"/></properties>' if tree else ""
+    return f"<testsuites><testsuite>{said}{cases}</testsuite></testsuites>".encode()
 
 
 class Api:
@@ -24,22 +25,23 @@ class Api:
             {"sha": sha, "commit": {"committer": {"date": at or "2026-01-02T00:00:00Z"}}} for sha, at in commits
         ]
 
-    def run(self, number, head, conclusion, artifacts, branch="lane", at="2026-01-03T00:00:00Z", attempt=1):
-        """`artifacts`: `(name, outcomes[, expired])`, the oldest first."""
+    def run(self, number, head, conclusion, artifacts, **more):
+        """`artifacts`: `(name, outcomes[, expired])`, the oldest first. `more`: `branch`, `at`, `attempt`, `fork`, `tree`."""
         self.runs.append(
             {
                 "id": number,
                 "head_sha": head,
-                "head_branch": branch,
+                "head_branch": more.get("branch", "lane"),
+                "head_repository": {"id": more.get("fork", 1)},
                 "conclusion": conclusion,
-                "created_at": at,
-                "run_attempt": attempt,
+                "created_at": more.get("at", "2026-01-03T00:00:00Z"),
+                "run_attempt": more.get("attempt", 1),
             }
         )
         rows = []
         for turn, (name, outcomes, *expired) in enumerate(artifacts):
             url = f"zip/{number}/{turn}"
-            self.arts[url] = junit(outcomes)
+            self.arts[url] = junit(outcomes, more.get("tree", ""))
             rows.append(
                 {
                     "name": name,

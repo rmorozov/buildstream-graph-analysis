@@ -13,7 +13,7 @@ ledger as each file's last catch.
 
 `--from-main` reads main's last runs that were red or run again. A test
 red there and green on the same code in the same job - run again, or on
-the pull request, whose tree is main's - is appended with `run` and
+the pull request, in a report that names main's tree - is appended with `run` and
 `unstable`, which says where it was green, and is no catch. `--unstable` lists them.
 Publishing is `dev_records.py publish`. Every refusal exits 0.
 """
@@ -35,6 +35,7 @@ import defusedxml.ElementTree as ET
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import dev_junit_tail
+import dev_shard
 import dev_tier_drift
 
 LEDGER_PATH = "tests/red_ledger.json"
@@ -54,6 +55,13 @@ def outcomes(junit):
     return found
 
 
+def tested(junit, tree):
+    """Whether every part of a junit says that it ran on the git tree `tree`."""
+    parts = ET.parse(junit).iter("testsuite")
+    said = [{(p.get("name"), p.get("value")) for p in part.iter("property")} for part in parts]
+    return bool(said) and all((dev_shard.TREE, tree) in each for each in said)
+
+
 def files_of(tests, file_of=dev_tier_drift.file_of):
     """The sorted test files of `tests`, those that have one."""
     return sorted({name for classname, _name in tests if (name := file_of(classname))})
@@ -66,7 +74,7 @@ def failing_files(junit, file_of=dev_tier_drift.file_of):
 
 def sort_reds(run, green=None):
     """`(catches, {test: where it was green})` over a run's `[(job, outcomes)]`, the oldest first. `green`: the same of a
-    pull request with the same tree, or None. Only the same job compares: another Python or image is another test."""
+    pull request on the same tree, or None. Only the same job compares: another Python or image is another test."""
     seen = collections.defaultdict(list)
     for job, found in run:
         for test, red in found.items():
@@ -174,15 +182,17 @@ class Runs:
         query = f"event=pull_request&status={conclusion}&{more}"
         return self.listed(f"actions/workflows/ci.yml/runs?{query}", "workflow_runs")
 
-    def junits(self, run):
-        """`[(job, outcomes)]` of a run's `junit-*` artifacts, the oldest first: a job run again leaves one more of its name."""
+    def junits(self, run, tree=None):
+        """`[(job, outcomes)]` of a run's `junit-*` artifacts, those of `tree` if given, the oldest first: a job run again
+        leaves one more of its name."""
         out = []
         for art in sorted(self.listed(f"actions/runs/{run}/artifacts", "artifacts"), key=lambda art: art["created_at"]):
             if art["name"].startswith("junit-") and not art.get("expired"):
                 with zipfile.ZipFile(io.BytesIO(self._download(art["archive_download_url"], self.token))) as archive:
                     for name in archive.namelist():
-                        if name.endswith(".xml"):
-                            out.append((art["name"].removeprefix("junit-"), outcomes(io.BytesIO(archive.read(name)))))
+                        text = archive.read(name) if name.endswith(".xml") else b""
+                        if text and (tree is None or tested(io.BytesIO(text), tree)):
+                            out.append((art["name"].removeprefix("junit-"), outcomes(io.BytesIO(text))))
         return out
 
     def merged_pull(self, sha):
@@ -195,10 +205,11 @@ class Runs:
         commits = self.listed(f"pulls/{pull['number']}/commits")
         heads = {commit["sha"] for commit in commits} | {pull["head"]["sha"]}
         since = min([commit["commit"]["committer"]["date"] for commit in commits] + [pull["created_at"]])
-        out = []
+        out, home = [], (pull["head"]["repo"] or {}).get("id")
         for conclusion in ("failure", "cancelled"):
             for run in self.of_pulls(conclusion, f"created={urllib.parse.quote('>=' + since)}"):
-                own = run["head_branch"] == pull["head"]["ref"] and run["created_at"] >= pull["created_at"]
+                of = (run["head_repository"] or {}).get("id"), run["head_branch"]  # two forks may share a branch's name
+                own = home and of == (home, pull["head"]["ref"]) and run["created_at"] >= pull["created_at"]
                 if own or run["head_sha"] in heads:
                     out.append(run["id"])
         return out
@@ -209,12 +220,10 @@ class Runs:
         return {test for run in (self.red(pull) if pull else ()) for test in sort_reds(self.junits(run))[0]}
 
     def green_on(self, pull, sha):
-        """`junits` of `pull`'s green run when its tree is `sha`'s own, else None."""
-        ours, theirs = (self.get(f"git/commits/{commit}")["tree"]["sha"] for commit in (sha, pull["head"]["sha"]))
-        if ours != theirs:
-            return None
+        """`junits` of `pull`'s green runs on `sha`'s own tree: a run tests its head merged with the base of that moment."""
+        tree = self.get(f"git/commits/{sha}")["tree"]["sha"]
         runs = self.of_pulls("success", f"head_sha={pull['head']['sha']}")
-        return [each for run in runs for each in self.junits(run["id"])]
+        return [each for run in runs for each in self.junits(run["id"], tree)]
 
     def suspects(self):
         """`(sha, run)` of main's last hundred pushes that were red, cut short or run again; the reader's own among them."""

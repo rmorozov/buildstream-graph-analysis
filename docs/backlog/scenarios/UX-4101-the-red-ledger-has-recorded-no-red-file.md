@@ -41,7 +41,7 @@ Given a pull request whose first head is red in one file and whose last is green
 
 **Premise:** held.
 
-The red and the cancelled runs of every head are read: the pull request's commits, which hold those of one it was stacked on, and what its branch ran since it was opened, which a forced push may have taken away.
+The red and the cancelled runs of every head are read: the pull request's commits, which hold those of one it was stacked on, and what its branch, in its own repository, ran since it was opened, which a forced push may have taken away.
 A test that was red and then green when the same run was run again is no catch (`UX-4181`).
 
 ### After
@@ -56,7 +56,7 @@ acd1462e9  PR 585  none: documents alone
 
 A session cannot download an artifact, so which files they name is read by CI, from the first push on.
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (7)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -66,7 +66,8 @@ A session cannot download an artifact, so which files they name is read by CI, f
 | L4 | the first page of a listing alone | 1 failed, 14 passed |
 | L5 | the branch's runs before the pull request | 1 failed, 14 passed |
 | L6 | an expired artifact | 1 failed, 14 passed |
+| L7 | a fork's branch of the same name | 1 failed, 14 passed |
 
-L1 passed at first: the cell's runs were all of the pull request's own branch. They are of another now.
+L7 is the outside review's finding on PR 587: a branch's name is not one across forks. L1 passed at first: the cell's runs were all of the pull request's own branch. They are of another now.
 
 The merges before this one are not read again: their entries stay missing.

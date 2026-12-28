@@ -1,10 +1,12 @@
 """UX-4181: a test that is red on main and green on the same code, in the same job, is recorded as unstable at once.
 
-The same code is the run again, or the pull request when its tree is main's. Anything else stays a red that nothing
+The same code is the run again, or the pull request's run whose report names main's tree. Anything else stays a red that nothing
 explains: another tree, another Python, another image."""
 
+import io
 import json
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -16,16 +18,17 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 import dev_junit_tail
 import dev_red_ledger
+import dev_shard
 
 ME = f"tests.unit.{pathlib.Path(__file__).stem}"
 MY_FILE = ME.replace(".", "/") + ".py"
 RED, GREEN, SKIPPED = {ME: "failure"}, {ME: None}, {ME: "skipped"}
-PULL = {"number": 7, "created_at": "2026-01-02T00:00:00Z", "head": {"sha": "H", "ref": "lane"}}
+PULL = {"number": 7, "created_at": "2026-01-02T00:00:00Z", "head": {"sha": "H", "ref": "lane", "repo": {"id": 1}}}
 
 
 @pytest.fixture
 def api():
-    return actions_api.Api(pull=PULL, trees={"M": "one tree", "H": "one tree"})
+    return actions_api.Api(pull=PULL, trees={"M": "one tree"})
 
 
 def _judged(api):
@@ -35,12 +38,11 @@ def _judged(api):
 
 def test_red_on_main_and_green_on_the_pull_request_is_unstable(api):
     api.run(1, "M", "failure", [("junit-3.12", RED)])
-    api.run(2, "H", "success", [("junit-3.12", GREEN)])
+    api.run(2, "H", "success", [("junit-3.12", GREEN)], tree="one tree")
     assert _judged(api) == ([], {MY_FILE: "3.12, on the pull request"})
 
 
 def test_green_when_run_again_is_unstable_whatever_the_pull_request_ran(api):
-    api.trees["H"] = "another tree"
     api.run(1, "M", "failure", [("junit-3.11", RED), ("junit-3.11", GREEN)])
     assert _judged(api) == ([], {MY_FILE: "3.11, run again"})
 
@@ -49,17 +51,17 @@ def test_green_when_run_again_is_unstable_whatever_the_pull_request_ran(api):
     "tree, job, theirs",
     [
         ("another tree", "junit-3.12", GREEN),
+        ("", "junit-3.12", GREEN),
         ("one tree", "junit-3.12", SKIPPED),
         ("one tree", "junit-3.12", {"tests.unit.test_other": None}),
         ("one tree", "junit-3.13", GREEN),
         ("one tree", "junit-bst-ubuntu-24.04", GREEN),
     ],
-    ids=["another tree", "skipped there", "not run there", "another Python", "another image"],
+    ids=["another tree", "no tree said", "skipped there", "not run there", "another Python", "another image"],
 )
 def test_a_red_that_nothing_shows_green_is_no_flake(api, tree, job, theirs):
-    api.trees["H"] = tree
     api.run(1, "M", "failure", [(job, RED)])
-    api.run(2, "H", "success", [("junit-3.12", theirs)])
+    api.run(2, "H", "success", [("junit-3.12", theirs)], tree=tree)
     assert _judged(api) == ([MY_FILE], {})
 
 
@@ -71,7 +73,7 @@ def test_red_again_is_no_flake_and_no_pull_request_is_no_evidence(api):
 
 def test_a_red_of_one_python_is_named_beside_the_flake_of_another(api):
     api.run(1, "M", "failure", [("junit-3.12", RED), ("junit-3.13", RED)])
-    api.run(2, "H", "success", [("junit-3.12", GREEN)])
+    api.run(2, "H", "success", [("junit-3.12", GREEN)], tree="one tree")
     assert _judged(api) == ([MY_FILE], {MY_FILE: "3.12, on the pull request"})
 
 
@@ -92,7 +94,7 @@ def test_mains_reds_and_what_was_run_again_are_looked_back_at(api):
 
 def test_the_command_writes_the_entry_of_each_run(api, tmp_path, monkeypatch, capsys):
     api.run(1, "M", "failure", [("junit-3.12", RED)], branch="main")
-    api.run(2, "H", "success", [("junit-3.12", GREEN)])
+    api.run(2, "H", "success", [("junit-3.12", GREEN)], tree="one tree")
     api.run(3, "M", "failure", [("junit-3.13", RED)], branch="main")
     whole = dev_red_ledger.Runs
     monkeypatch.setattr(dev_red_ledger, "Runs", lambda _repo, token: whole("o/r", token, api.get, api.download))
@@ -104,6 +106,30 @@ def test_the_command_writes_the_entry_of_each_run(api, tmp_path, monkeypatch, ca
     assert (entry["file"], entry["sha"], entry["run"]) == (MY_FILE, "M", 1)
     said = capsys.readouterr().out
     assert f"::warning::{MY_FILE} is unstable" in said and f"{MY_FILE}: red in run 3, and nothing" in said
+
+
+def test_a_report_names_the_tree_its_tests_ran_on(tmp_path):
+    """A pull request's run tests its head merged with the base of that moment, which nothing else on GitHub says."""
+    out = tmp_path / "junit.xml"
+    asked = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "--collect-only",
+        f"--junitxml={out}",
+        MY_FILE,
+    ]
+    subprocess.run(asked, cwd=REPO, check=True, capture_output=True)
+    git = ["git", "-C", str(REPO), "rev-parse", "HEAD^{tree}"]
+    tree = subprocess.run(git, check=True, capture_output=True, text=True).stdout.strip()
+    assert dev_red_ledger.tested(out, tree) and not dev_red_ledger.tested(out, "another")
+    whole, _cases, _skips, _wrong = dev_shard.merge([out, out], 2, [])
+    assert dev_red_ledger.tested(io.BytesIO(whole), tree)
+    mixed = whole.replace(tree.encode(), b"another", 1)
+    assert not dev_red_ledger.tested(io.BytesIO(mixed), tree)
 
 
 def _entry(run="1"):

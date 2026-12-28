@@ -17,7 +17,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## What is written down without a person
 
 - **The red ledger recorded nothing**, since it read the pull request's last head, which is always green. It reads every head (`UX-4101`).
-- **A red on main that the same code did not have is filed as unstable**, with its run. An equal tree is not enough for that: the pull request runs one Python of four, so the same job must have been green,
+- **A red on main that the same code did not have is filed as unstable**, with its run. Each report now names the tree it tested. An equal tree is not enough for that: the pull request runs one Python of four, so the same job must have been green,
   on the pull request or run again (`UX-4181`). The job that writes it still runs on a green main alone, and looks back. `python3 tools/dev_red_ledger.py --unstable` lists them, and which have no open row.
 
 ## Found on the way
@@ -34,4 +34,5 @@ No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Twenty-six mutations red over four test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).
+Twenty-nine mutations red over four test files; one guard passed its mutation at first and was repaired (`UX-4101`, L1).
+The outside review of `b72d657d8` found two faults, both in `dev_red_ledger.py` and both fixed: a fork's branch of the same name (`UX-4101`), and a green run of another tree (`UX-4181`).

@@ -203,8 +203,11 @@ def pytest_ignore_collect(collection_path, config):
 
 
 def pytest_sessionstart(session):
-    """The shard and its plan's digest, in the junit `dev_shard.py --merge` reads."""
+    """The tree tested, and the shard and its plan's digest, in the junit `dev_red_ledger.py` and `dev_shard.py --merge` read."""
     share, xml = session.config.getoption("--shard", default=None), session.config.stash.get(xml_key, None)
+    if xml is not None:
+        asked = ["git", "-C", str(dev_shard.REPO), "rev-parse", "HEAD^{tree}"]
+        xml.add_global_property(dev_shard.TREE, subprocess.run(asked, capture_output=True, text=True).stdout.strip())
     if share and xml is not None:
         xml.add_global_property(dev_shard.SHARD, share)
         xml.add_global_property(dev_shard.PLAN, dev_shard.digest(_shard_plan(dev_shard.parse(share)[1])))

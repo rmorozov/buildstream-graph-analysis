@@ -195,7 +195,8 @@ class TestEveryPrintedCommandParsesIntoWhatItMeans:
         either way; this is about how many are also *run*."""
         offered = set(_steps(store_run))
         exempt = offered & set(UNRUNNABLE)
-        assert len(exempt) <= len(offered) // 2, (
+        # UX-2921 merges steps that share a command, so the bound is the exempt count, not a share of the steps.
+        assert len(exempt) <= 2 and offered - exempt, (
             f"{len(exempt)} of {len(offered)} steps are exempt from "
             f"execution ({sorted(exempt)}); UX-326 replaced a guard that ran "
             "two of four and this is how that starts again"

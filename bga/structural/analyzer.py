@@ -819,7 +819,8 @@ class StructuralAnalyzer:
         branching start's each out-edge begins its own walk via
         `_extend_chain`, which stops at the next join or leaf - so
         chains overlap only at their ends (a join is the tail of every
-        chain that reaches it and the head of its own).
+        chain that reaches it and the head of its own). UX-2926: the
+        ranking keeps one chain per `best_split`.
         """
         G = self._graph
         if G is None:
@@ -845,6 +846,12 @@ class StructuralAnalyzer:
         # Duration descending; length, then the start's and the first
         # step's graph order, break a tie so it is not iteration luck.
         rows.sort(key=lambda row: (-row[0], -row[1], order[row[2][0]], order[row[2][1]]))
+        # UX-2926: one row per element to split, its heaviest chain; a chain that took no time has nothing to split.
+        heaviest: dict = {}
+        for row in rows:
+            if row[0] > 0 or not rows[0][0]:
+                heaviest.setdefault(row[3], row)
+        rows = list(heaviest.values())
         return [
             SerialChain(
                 rank=i + 1,

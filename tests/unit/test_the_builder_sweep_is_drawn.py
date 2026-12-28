@@ -26,6 +26,8 @@ chrome = find_chrome()
 PAGE_SHAPE = ("--layers", "40", "--width", "60", "--workload", "binaries")
 VIEWPORTS = [(1440, 900), (390, 844)]
 REPLAYED = re.compile(r"the replay puts (\d+) builders at [\d.]+ (?:s|min|h) \(replayed, no contention\)")
+#: `UX-2842`: this page's replayed wall is under its CPU floor, so its step quotes the floor.
+FLOORED = re.compile(r"(\d+) builders cannot take it below [\d.]+ (?:s|min|h), the CPU this build used")
 
 _READ = r"""
 (async () => {
@@ -86,9 +88,9 @@ def test_the_sweep_reaches_past_the_host_to_sixteen(page):
     assert page[0]["agent_sizing"]["builders"]["swept_to"] == len(rec["sweep"])
 
 
-def test_the_decision_names_a_replayed_wall_above_four_builders(page):
+def test_the_decision_names_the_floor_above_four_builders(page):
     step = page[0]["headline"]["top_actions"][0]["step"]
-    said = REPLAYED.search(step)
+    said = FLOORED.search(step)
     assert said and int(said.group(1)) > 4, step
 
 
@@ -104,7 +106,7 @@ def test_the_curve_is_drawn_one_mark_a_point(page, read, width):
     got = read[width]
     count = len(page[0]["capacity_recommendation"]["sweep"])
     assert (got["points"], got["marks"], got["unit"]) == (count, count, "builder"), got
-    assert REPLAYED.search(got["step"] or ""), got["step"]
+    assert FLOORED.search(got["step"] or ""), got["step"]
     assert not re.search(rf"knee is at {count} builders", got["text"]), got["text"]
 
 

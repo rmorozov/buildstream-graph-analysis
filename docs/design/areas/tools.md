@@ -237,7 +237,8 @@ process-dense fixture the spine is *cheaper* alongside opens, because
 opens raises the baseline.
 
 `UX-113`'s `--trace-spine=auto` follows directly: pay that cost only
-where the census says the hook is blind, which is also why the exact
+where the census says the hook is blind, or the command runs bazel
+(`UX-3062`), which is also why the exact
 size of it matters less than it looks. It is what `bga snapshot` uses by
 default.
 

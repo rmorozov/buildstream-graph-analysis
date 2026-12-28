@@ -1,6 +1,6 @@
 # UX-1438: the tail cannot say where the Plane 2 report's time goes
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_the_tail_names_the_reports_parts.py
 
@@ -100,3 +100,22 @@ refused, shard 1 started and lost in phase A; both rows say 1.
 |---|---|
 | the mixed branch notes no `workers` (as at `b6ed2a27`) | the partial clause, `assert 4 == 1` |
 | `ran` counts started jobs, not parsed ones | the partial clause, `assert 2 == 1` |
+
+## Close (round 326, 2026-12-26)
+
+A real `bga snapshot` over the audit's 248,545-process log (rebuilt with `genlog2.py`; a stub `bst` that hands over the log, and a stub `bwrap`), four cores:
+
+```text
+run                                 parts   named share of the row
+without --jobserver, twice          five    95.6%, 95.2%
+--jobserver auto, e9256cf33         six     64.9%  (row 25.13 s)
+--jobserver auto, this round        seven   96.7%  (row 22.27 s, pool escapes 5.82 s)
+```
+
+**Gap found by the reading.** With `--jobserver`, `report_escapes` reads the whole raw log a second time inside the row, outside any part. It has its own part now,
+`pool escapes`, in the `tail_part` vocabulary; the extra pass itself is `UX-3781`. So the Acceptance's six names are seven.
+`bga snapshot --list` over one store from `46463db6` and from main: the same bytes, tail and build figures (121,053,477 bytes).
+
+| mutation | reddened |
+|---|---|
+| the escape read left outside its part | the placement clause and `test_the_escape_read_runs_under_its_part`, 2 failed |

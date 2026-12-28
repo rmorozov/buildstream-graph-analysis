@@ -33,7 +33,7 @@ _REL_LINK = re.compile(r"\]\((?![a-z]+:|/|#|docs/)")
 
 
 def _rows():
-    """Every closed row, in file order — which is the order they closed."""
+    """Every closed row, in file order: a cut's `--fold` fixes the order its marker counts (`UX-2471`)."""
     rows = []
     for line in dev_close_task.closed_rows():
         cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]

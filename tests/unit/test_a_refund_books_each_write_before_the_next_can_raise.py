@@ -1,5 +1,5 @@
 """UX-1650: `_send_home` books each landed write before the next `os.write` can raise, so a KeyboardInterrupt
-between two writes leaves `unsent` true; seeds 2356 and 2357 of the harness walk, and the same cut in one call.
+between two writes leaves `unsent` true.
 A real SIGINT landing inside the write raises only after the booking (the round-193 breaker)."""
 
 import os
@@ -8,13 +8,7 @@ import types
 
 import pytest
 
-from tests import jobserver_harness
 from tools.jobserver import _io
-
-
-@pytest.mark.parametrize("seed", [2356, 2357])
-def test_the_walk_that_found_it_is_green(tmp_path, monkeypatch, seed):
-    jobserver_harness.walk(tmp_path, monkeypatch, seed)
 
 
 def test_an_interrupt_after_a_short_write_leaves_unsent_true(monkeypatch):

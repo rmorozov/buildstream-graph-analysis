@@ -2,24 +2,22 @@
 probed on, so the two branches of `style_for_make_version` are told
 apart in the report rather than in the workflow that produced it.
 
-The probe cache is written by the shim and dies with the FIFO, so the
-enrichment happens where the decisions file is copied out. These drive
-that function directly against a cache written the way a real sandbox
-writes one.
+The shim writes both keys on the sandbox's own row (UX-3360) and the
+tracer copies the row out; these drive the two together.
 """
 
 import json
 import os
 
 from tools.bst_native_build_tracer import write_decisions_with_sandbox_make
-from tools.native_trace.bwrap_shim import _make_probe_cache_path
+from tools.native_trace.bwrap_shim import _make_words
 
 
 def _decision(element, policy="cmake_meson", kind="cmake"):
     return {"element": element, "max_jobs": 4, "decision": "joined", "kind": kind, "policy": policy}
 
 
-#: What `probe_make` really caches - `make --version`'s whole stdout,
+#: What `probe_make` really keeps - `make --version`'s whole stdout,
 #: copied from `bst-examples`' own run on `33884772`.
 REAL_PROBE = (
     "GNU Make 4.4.1\n"
@@ -32,16 +30,12 @@ REAL_PROBE = (
 
 
 def _capture(tmp_path, rows, probes):
-    fifo = str(tmp_path / "jobserver")
     captured = str(tmp_path / "captured.jsonl")
     with open(captured, "w", encoding="utf-8") as handle:
         for row in rows:
-            handle.write(json.dumps(row) + "\n")
-    for element, version in probes.items():
-        with open(_make_probe_cache_path(fifo, element), "w", encoding="utf-8") as handle:
-            json.dump({"available": version is not None, "version": version}, handle)
+            handle.write(json.dumps(row | _make_words({"version": probes.get(row["element"])})) + "\n")
     out = str(tmp_path / "out.jsonl")
-    write_decisions_with_sandbox_make(captured, out, fifo)
+    write_decisions_with_sandbox_make(captured, out)
     return [json.loads(line) for line in open(out, encoding="utf-8") if line.strip()]
 
 
@@ -59,10 +53,10 @@ class TestTheStyleIsReadableFromTheReport:
         assert rows[0]["auth_style"] == "fd"
 
     def test_only_the_first_line_of_make_s_own_output_lands(self, tmp_path):
-        """`probe_make` caches `make --version`'s whole stdout, so the
+        """`probe_make` keeps `make --version`'s whole stdout, so the
         first CI run to read this key published six lines of GPL notice
         inside one JSON field (`bst-examples` on `33884772`). The style
-        still comes off the text the probe stored."""
+        still comes off the whole text."""
         rows = _capture(tmp_path, [_decision("a.bst")], {"a.bst": REAL_PROBE})
 
         assert rows[0]["sandbox_make"] == "GNU Make 4.4.1"

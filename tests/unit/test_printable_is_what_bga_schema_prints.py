@@ -19,7 +19,8 @@ def _asked():
         asked.append([command])
         asked += [[command, opt] for a in sub._actions for opt in a.option_strings if opt.startswith("--")]
     # `snapshot` is an alias attached outside the parser (`UX-67`), so it is named here.
-    return asked + [["snapshot"], *[["snapshot", f] for f in ("--aggregate", "--capacity", "--list")]]
+    # `refusal` is no command: any of them may print it (`UX-3703`).
+    return asked + [["refusal"], ["snapshot"], *[["snapshot", f] for f in ("--aggregate", "--capacity", "--list")]]
 
 
 def _printed(capsys):

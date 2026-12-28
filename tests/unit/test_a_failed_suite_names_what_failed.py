@@ -17,6 +17,7 @@ could be matched against the suite's own summary.
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +27,8 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
+
+from tools import dev_junit_tail as tail
 
 WORKFLOW = REPO / ".github/workflows/ci.yml"
 TAIL = REPO / "tools/dev_junit_tail.py"
@@ -115,6 +118,71 @@ class TestTheTailNamesThem:
         code, out = _tail(tmp_path / "absent.xml")
         assert code == 0, "the tail masked the failure it was reporting on"
         assert "could not be read" in out, out
+
+
+class TestARedFileNamesTheRowsItGuards:
+    """`UX-3750`: a guard that reds on main is connected to its closed row by the job, not by hand."""
+
+    ROWS = (
+        ("UX-101-done.md", "🟢 Done", "**Guard:** `tests/unit/test_b.py::test_red`", ""),
+        ("UX-0102-closed-too.md", "🟢 Done", "**Guard:** test_other.py, test_b.py", ""),
+        ("UX-103-open.md", "🔴 Not Started", "**Flake:** `tests/unit/test_b.py`\n\n**Guard:** none — open", ""),
+        (
+            "UX-104-prose.md",
+            "🟢 Done",
+            "**Guard:** none — a reading",
+            "`test_c.py` was red once.\n\n**Guard:** test_c.py\n",
+        ),
+        ("UX-105-longer.md", "🟢 Done", "**Guard:** test_b_and_more.py", ""),
+    )
+
+    @pytest.fixture
+    def scenarios(self, tmp_path):
+        for name, status, fields, body in self.ROWS:
+            text = f"# x\n\n**Priority:** Low | **Status:** {status} | **Area:** tools\n\n{fields}\n\n## Motivation\n\n{body}"
+            (tmp_path / name).write_text(text, encoding="utf-8")
+        return tmp_path
+
+    def test_open_and_closed_rows_are_told_apart_and_a_file_no_row_names_is_said(self, scenarios):
+        found = [
+            ("tests.unit.test_b::test_red", "failure", ""),
+            ("tests.unit.test_b.TestX::test_two", "error", ""),
+            ("tests.unit.test_c::test_broken", "error", ""),
+        ]
+        rows = tail.rows_naming(tail.red_files(found), scenarios)
+        assert list(tail.said_of(rows)) == [
+            "test_b.py - open: UX-103; closed: UX-102, UX-101",
+            "test_c.py - no row names it",
+        ]
+
+    def test_the_log_and_the_jobs_page_both_carry_it(self, tmp_path, monkeypatch):
+        """On the real task files: `UX-618` is closed and names this file."""
+        path, page = tmp_path / "junit.xml", tmp_path / "summary.md"
+        path.write_text(
+            JUNIT.replace("tests.unit.test_b", f"tests.unit.{pathlib.Path(__file__).stem}"), encoding="utf-8"
+        )
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
+        code, out = _tail(path)
+        assert code == 0, out
+        for said in (out, page.read_text(encoding="utf-8")):
+            line = next(x for x in said.splitlines() if f"{pathlib.Path(__file__).name} - " in x)
+            assert "UX-618" in line.split("closed: ")[1]
+            assert "test_c.py - no row names it" in said
+
+    def test_a_job_that_runs_the_suite_reads_the_junit_of_each_run_in_it(self):
+        """The bst job kept no junit, so its reds named nothing; a run before the suite's is one more way to be red."""
+        jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+        named = {}
+        for name, job in jobs.items():
+            steps = [(str(step.get("run", "")), step.get("if")) for step in job["steps"]]
+            runs = [run for run, _ in steps if re.search(r"make test\b|-m pytest\b", run)]
+            if not any("make test" in run for run in runs):
+                continue
+            read = " ".join(run for run, when in steps if "dev_junit_tail" in run and when == "failure()")
+            kept = [re.search(r"--junitxml=.*?/(junit[\w-]*\.xml)", run) for run in runs]
+            named[name] = [bool(k) and f"/{k.group(1)}" in read for k in kept]
+        assert {"suite", "test", "bst-tests"} <= named.keys()
+        assert all(all(each) for each in named.values()), named
 
 
 class TestTheTailSaysWhoseJunitItRead:

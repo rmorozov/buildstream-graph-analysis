@@ -37,7 +37,7 @@ bga snapshot -- bst build <your-target>
 The first prints the analysis. The second prints the analysis **and**
 the comparison against the first — `IMPROVED`, `REGRESSED`,
 `NO SIGNIFICANT CHANGE`, or `DIFFERENT WORK` when the two rebuilt
-different elements, with the deltas under it.
+different elements or one took stored output for some, with the deltas under it.
 
 `bga snapshot` is `bga capture run` + `bga extract` + `bga analyze` +
 `bga compare`, run for you, into `.bga/runs/<UTC-stamp>/` under the
@@ -88,8 +88,9 @@ expect the churn; `bga doctor` warns when it finds one.
 A multi-hour capture is interrupted more often than it fails, so Ctrl-C
 is a supported way to end one rather than an accident.
 
-`bga snapshot` exits **130**, or **143** when SIGTERM stopped it (a CI
-job's cancel, `timeout`; `UX-1496`). Whatever the build completed is kept and,
+`bga snapshot` exits **130**, **143** when SIGTERM stopped it (a CI
+job's cancel, `timeout`; `UX-1496`), or **129** when the terminal closed
+(`UX-1931`; under `nohup` the capture runs on). Whatever the build completed is kept and,
 but for the copy-out case below, analyzed, and the report says the build did not finish — so no figure
 in it is presented as a measurement of a whole build, and a later
 comparison against that snapshot refuses for the same reason any
@@ -102,13 +103,13 @@ extraction: `build.log` is complete, and the printed notice names the
 `bga extract` line that re-runs just the step that was cut off.
 
 An interrupt while the raw Plane 2 log is moved out of the capture's
-scratch (or a write that fails there) analyzes **nothing** (`UX-1434`): a
+scratch analyzes **nothing** (`UX-1434`): a
 partial copy must not be read as the whole trace, so the copy is removed,
-the complete trace stays in the capture's private scratch, owner-only
+the trace stays in the capture's private scratch, owner-only
 (`0600`), and `bga` prints
 
 ```text
-Interrupted (SIGINT), and no Plane 2 trace can be analyzed: the raw Plane 2 log's copy to <path> was interrupted; the complete trace is kept at <kept>
+Interrupted (SIGINT), and no Plane 2 trace can be analyzed: the raw Plane 2 log's copy to <path> was interrupted; the trace is kept at <kept>
 ```
 
 before exiting 130 on a Ctrl-C. Read the kept trace with `bga capture report <kept>`,
@@ -116,11 +117,21 @@ or `bga capture report --json <kept> > plane2.json` for `bga analyze
 --plane2` (checked on a hand-written owner-only trace: both exit 0, the
 second writing a `plane2/v4` report).
 
+A disk that fills during the build does not cost the report (`UX-2682`):
+`bga` stops the build when the disk refuses its log, reads the trace from the
+scratch when there is no room for a second copy, names what was lost in
+`lost_records`, marks the run unfinished and exits non-zero. A `kill -9` of
+`bga` itself leaves no report; its trace is
+`<project>/.bga/tmp/trace-*/bind/trace.log`, and `bga capture report` reads it.
+
 The build gets a grace period to stop on its own before `bga`
 escalates, because a big build's `queue_summary` — which the whole
 comparison is built from — is written during that shutdown. Five
 minutes by default; raise it with `BGA_INTERRUPT_GRACE_SECONDS` if your
-build's own teardown is slower than that.
+build's own teardown is slower than that. A `bst` that does nothing at all for
+20 s, and cannot be asking you what to do, is stuck: `bga` says so and ends the wait. A second Ctrl-C ends that wait
+and costs the summary; a third kills the build ([the exit-code table](cli.md#exit-codes)
+says what is ended and what is left).
 
 A snapshot scales with process count, so a big project's store grows
 quickly — `--list` shows a size per snapshot and a total, and
@@ -159,19 +170,13 @@ laptop-shaped answer is replaced by published refs (`UX-96`).
 
 ## What you get, and what it costs
 
-| step | what it answers | needs a live `bst`? |
-|---|---|---|
-| 0. `bga doctor` | Can this machine capture this project at all | yes, and that is the point |
-| 0a. `bga cache-logs` | What has this project been spending time on already | no — **and no capture either** |
-| 1–2. Capture and extract | — | **yes** |
-| 3. `bga analyze` | Where is the time, what is worth fixing, and what after that | no |
-| 4. Floors and the two efficiency signals | Is this a scheduler problem, a graph problem, or a work problem | no |
-| 5. `bga capture report` | Inside one element, what was it actually doing | no (the capture needed one) |
-| 6. `bga correlate` | Which of those inside-facts matter, ranked by whole-build impact | no |
-| 7. `bga compare` | Did my change actually help | no |
-
-Steps 3–7 read finished artifacts. You can capture on a build machine
-and analyse anywhere, including from a tarball someone hands you.
+The capture (steps 1 and 2) needs a live `bst`. Everything after it reads
+finished artifacts, so you can capture on a build machine and analyse
+anywhere: a snapshot folder, or a
+[bundle](sharing-a-capture.md#6-open-it-anywhere-no-project) someone hands
+you, opens with no project beside it. The README says
+[what you can do with what you have](../../README.md#what-you-can-do-with-what-you-have);
+[`cli.md`](cli.md#what-each-command-needs) has it command by command.
 
 Step 0a is different from all of them: it reads logs BuildStream already
 wrote, for builds that already happened. If you have ever built this
@@ -303,7 +308,7 @@ x86_64 and aarch64) the wheel is tagged `manylinux_2_17` and `musllinux_1_1`
 and its hook loads in either sandbox. Built on a newer glibc, its headers
 set the floor, and the musl tag is dropped when the hook names a symbol musl
 lacks (`__isoc23_strtol` from glibc 2.38's headers). A capture preloads it as
-`LD_PRELOAD="hook.so libdl.so.2"`: glibc before 2.34 keeps `dlsym` there, and
+`LD_PRELOAD="hook.so libdl.so.2"`, with the jobserver's gate after the hook where there is one (`UX-2045`): glibc before 2.34 keeps `dlsym` there, and
 musl reads the name as its own libc, so it must come after the hook.
 
 `--single-branch` because this repository doubles as the capture archive
@@ -338,7 +343,8 @@ is static):
          which the LD_PRELOAD hook structurally cannot see
            all.bst / runtime.bst / work-a.bst / …
          -> capture with `--trace-spine=auto` - it pays the ptrace cost only for
-            the elements the census says the hook is blind for (UX-105/UX-113)
+            the elements the census says the hook is blind for and for a
+            sandbox that runs bazel
 
   Everything a capture needs is here. 2 warning(s) worth reading first.
 ```
@@ -419,9 +425,9 @@ can conclude:
   [in the design doc](../design/architecture.md#plane-2-knows-the-size-of-its-own-blind-spot).
   Invisible on a compile-bound build, dominant on a process-dense one.
 - **So prefer `--trace-spine=auto`** (`UX-113`): it pays that cost only
-  for the elements the pre-build census says the hook is blind for, plus
-  any it could not assess. On an all-dynamic project that is no elements
-  at all; on a busybox one it is all of them. It is what `bga snapshot`
+  for the elements the pre-build census says the hook is blind for, those
+  whose command runs bazel (`UX-3062`), and any it could not assess. On an
+  all-dynamic project without bazel that is no elements at all; on a busybox one it is all of them. It is what `bga snapshot`
   uses by default.
 - **Plane 2 costs real overhead.** `--trace-opens` in particular runs on
   a hot path. Capture it deliberately, not by default. Measured on
@@ -469,7 +475,8 @@ section reads what that prints.
 - `cannot be executed (<strerror>)` is the filesystem the shim sits on,
   typically a `noexec` mount or an AppArmor rule. The shim lives under the
   project's `.bga/tmp`, so mount the project (or `--run-dir`) with exec
-  permitted. Setting `TMPDIR` does not help.
+  permitted. Setting `TMPDIR` does not help: `bga doctor`'s `tmpdir-executable`
+  warning is about `bga jobserver doctor` and `bga wrap` over a script (`UX-2551`).
 - `could not be run: <strerror>` is a missing shim or interpreter, a bga
   bug: report it.
 - `ran but did not answer its own probe (exit N)` carries the shim's
@@ -487,7 +494,7 @@ fix. Both are described under
 **`--diagnose`** (`bga snapshot --diagnose`, `bga capture run --diagnose`)
 records one JSON line per sandbox the shim received, in
 `<plane2 output>.diagnostics.jsonl`, and prints a block headed
-`Capture diagnostics (UX-146)`. Its first line is the invocation count:
+`Capture diagnostics`. Its first line is the invocation count:
 
 | first line | reading |
 |---|---|
@@ -514,7 +521,7 @@ bga: set BST_TRACE_REAL_BWRAP if it lives somewhere else.
 ```
 
 Under `bga snapshot` and `bga capture run` the tracer sets this variable
-itself, to `shutil.which("bwrap")` at capture start (`install_bwrap_shim`,
+itself, to the first `bwrap` on `PATH` that is no shim of its own (`install_bwrap_shim`,
 `tools/bst_native_build_tracer.py`), and refuses to start with `no real
 bwrap found on PATH` when there is none. So there the lever is `PATH`, not
 the variable: put the directory of the `bwrap` you want ahead of the others
@@ -558,7 +565,7 @@ There are two CI scenarios and they answer different questions:
 
 | scenario | what it measures | how to capture |
 |---|---|---|
-| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building |
+| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building (`bga snapshot --fresh-cache` does it for one capture) |
 | **pre-commit, caches on** | the handful of elements your change rebuilt | build normally on a warm cache |
 
 The capture below is the second kind, and `bga` says so before any
@@ -642,6 +649,10 @@ then added two findings this block predates entirely.
 every number under it describes a trace with known gaps. A failed build
 is called out even louder, before any efficiency figure, because
 otherwise a build where four elements failed reports a perfect score.
+Where BuildStream replayed a failure from its cache, the report says so
+first: `X's failure was replayed from BuildStream's cache` is an earlier
+build's error, nothing ran for it in this one, and
+`bst build --retry-failed` builds it again (`UX-2226`).
 
 **`Biggest wait category` tells you which *kind* of problem you have.**
 It names the largest non-execution category — dependency wait, resource
@@ -763,8 +774,8 @@ bga sweep   /tmp/run --resource PROCESS --plane2 /tmp/plane2.json
 ```
 
 With the Plane 2 report in hand, a saturated host is told not to raise
-capacity, and an element pinned to `-j1` is named first — that is
-capacity you already have, and it costs nothing to reclaim.
+capacity, and an element pinned to `-j1` is named first. With cores to
+spare that is capacity you already have; on a full host it is not.
 
 **Remote execution is two different questions, priced two different
 ways** (`UX-680`, the `remote-execution-whatif` finding). BuildStream's
@@ -809,6 +820,22 @@ setting, not a rewrite.
 Coverage is always stated. A process killed by a signal or replaced by
 `exec` runs no destructor, so it is counted as **unmeasured**, never as
 zero.
+
+**The wait for a CPU** separates "blocked" from "ready to run, no core
+free". One process spinning for 2 s on two cores that four others also
+want:
+
+```text
+  spin.bst                          0.66s CPU over   2.00s wall =  0.33 cores busy
+                                    1.34s waiting for a CPU beside 0.66s CPU, 1 of 1 processes
+```
+
+0.33 cores busy looks like an idle element; the wait says it was
+starved, so fewer builders or jobs help and a code change does not. The
+wait is the kernel's own run-queue count, summed over processes, and the
+CPU beside it is that of the same processes. A process that ran a second
+thread is unmeasured. A capture from an older hook, or a kernel without
+`/proc/self/schedstat`, prints one line, `Wait for a CPU: unmeasured`.
 
 **Where that CPU went**, ranked by time rather than by invocation count:
 
@@ -943,8 +970,8 @@ and the explicitly hedged one last. That ordering is a field in the JSON
 **A restructuring finding, when the edges form a chain.** Individually
 hedged "never read this dependency" rows are hard to act on; when a
 *group* of them chains elements along the critical path, the join says so
-as one finding and replays the run without those edges to attach a
-number. That is the difference between reporting five bricks and naming
+as one finding and replays the run with those edges moved to
+runtime-depends to attach a number. That is the difference between reporting five bricks and naming
 the wall.
 
 **Negative results are load-bearing.** "Already compute-bound at 3.41
@@ -1009,18 +1036,19 @@ it is computed rather than left to arithmetic.
 over this run's measured durations, with nothing else assumed to change
 — an **upper bound**, not a forecast. A real fix that makes the element
 merely faster lands under it; a fix that changes the graph (splitting an
-element, moving a dependency) is not modelled at all. Quote it as a
+element, moving a dependency) is not modelled by `--element`: `--split`
+and `--drop-edge` ask those (`UX-1803`, `UX-1357`). Quote it as a
 ceiling on what the work can be worth, and then do what the rest of this
 step says: re-capture, and let `bga compare` say what actually happened.
 
 A selection naming an element this run does not know is **refused by
-name** rather than projected, and the refusal still exits 0 — it is the
-answer, not a failure:
+name** rather than projected, and the command exits `2`, so a script
+does not read a typo as an answer (`UX-2193`):
 
 ```text
 $ bga whatif tests/fixtures/macro_micro/run --element nope.bst
 What if these were fixed: nope.bst
-  Refused: Not in this run's graph: nope.bst. A subset quietly missing a member projects a different question from the one asked.
+  Refused: Not in this run's graph: nope.bst. A subset quietly missing a member projects a different question from the one asked. Nearest to nope.bst: core.bst.
 ```
 
 (Against the committed fixture rather than `@last`, so this block is a
@@ -1131,10 +1159,11 @@ graph:
 bga analyze @last                  # the table, and the headline
 bga blast https://…/monorepo.git   # what a commit to it rebuilds
 bga blast components/lib-a         # what a commit to one directory does
-bga blast lib-a.bst                # and the element's own closure
+bga blast lib-a.bst                # and what a change to one element re-keys
 ```
 
-`bga blast` is a question, not a gate: it always exits 0, and it says
+`bga blast` is a question, not a gate: it exits 0 however much rebuilds, and `2`
+only on a name it cannot find (`UX-2193`). It says
 which reading of the target it used (url, then path, then element).
 
 ### The four patterns, and what each costs
@@ -1178,7 +1207,8 @@ rules:
   takes an element reads the full name. A short name is the top
   project's, and when a junction ships the same name `blast` and
   `whatif` say so (`UX-2188`); a short name only a junction ships is
-  refused with its full name offered (`UX-1330`).
+  refused with its full name offered (`UX-1330`), and exits `2`
+  (`UX-2193`).
 - **A jobserver glob or annotation names the element inside its own
   project**, without the junction prefix. An annotation applies to its
   own project's element only (`UX-2187`); a `--jobserver-auth-override`
@@ -1207,7 +1237,7 @@ Two independent gates, because "slower" and "less efficient" are
 different verdicts:
 
 ```bash
-bga compare runs/baseline runs/candidate --fail-on-regression            # exit 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression            # exit 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression # exit 5: less efficient
 ```
 
@@ -1217,7 +1247,7 @@ wall-clock gate cannot tell that apart from a regression — so the only
 remedy is raising the threshold, which blinds it to everything else.
 Measured on a real project:
 
-The same three configurations, gated: a duration gate fires on all of them including pure noise, and the efficiency gate fires on the two that are real. The measured table is in [`cli.md`](cli.md#ci-efficiency-gate---fail-on-efficiency-regression---min-efficiency).
+The same three configurations, gated: a duration gate fired on all of them, pure noise included (a repeat with every cache key kept passes since `UX-3424`), and the efficiency gate fires on the two that are real. The measured table is in [`cli.md`](cli.md#ci-efficiency-gate---fail-on-efficiency-regression---min-efficiency).
 
 A third gate exists for the case those two cannot express, and it is the
 one a growing project wants. Occupancy is a whole-build average, so the
@@ -1367,7 +1397,8 @@ See [`docs/audits/round-9.md`](../audits/round-9.md) and
 
 ## The owner's 16-core reading
 
-Four rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`). The same run also reads the
+One row still waits on a 16-core x86 host: `UX-1280`, for its `memgiant` leg. `UX-1520`, `UX-1548` and `UX-1858`'s 16-core
+arm were read on 2026-12-22. The same run also reads the
 patched pool's three arms (`UX-2250`; `UX-2216`'s CodSpeed reading is closed), which needs `--bst-patch`'s
 BuildStream 2.8.0-2.8.2. On that host, from a fresh clone:
 
@@ -1381,7 +1412,9 @@ python3 tools/owner_reading.py --out reading.json
 It checks the host first and, on a missing prerequisite or a failed `bga doctor --jobserver` check, prints the
 command that fixes it and measures nothing. Close other work before it starts: a busy desktop is noise. An
 interrupted run resumes when the same command is run again on the same head: finished legs stay, a failed or
-interrupted leg runs again. Send back `reading.json` and `reading.logs.tar.gz`.
+interrupted leg runs again. Every leg builds in a cache of its own under `reading.json.d/`, up to 20 GiB, and removes
+it when it ends; your own BuildStream cache is neither read nor wiped (`UX-2500`). Temporary files go to `.tmp/reading/` in the clone
+unless you set `TMPDIR`, and only an ARM host needs a writable `/nix`. Send back `reading.json` and `reading.logs.tar.gz`.
 
 ## Where to go next
 

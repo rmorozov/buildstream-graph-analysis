@@ -1,10 +1,15 @@
 # UX-1860: a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes
 
-**Priority:** Medium | **Status:** 🟢 Done — declined on a measurement | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — closed won't-fix on a measurement (Ruslan, 2026-12-07); the fix was reverted in `ec7fd04c8`
+**Guard:** test_a_process_that_leaves_by_exit_writes_its_end.py
 
 ## Motivation
+
+> **Reopened by Ruslan (2026-12-21, round 238), on UX-2371's reading.** The 2026-12-07 close judged owner, peak and
+> work; the gap moves CPU. dash leaves by `_exit`, so no dash process carries rusage: on `13-mixed-graph` each narrow
+> element has 83 of 238 processes unmeasured (`cpu_time.coverage` 0.65), its `sh generate.sh` 1.1-1.2 s each, and on
+> CodSpeed x64 (run 50503098503) `sh` was 13.2 s at 2 builders and 33.2 s at 8, none of it in `binary_cost`.
 
 The hook's END is a destructor. lld leaves by `_exit` (`lld::exitLld`), so a link with no `bga-token` above it
 (no wrapper, a jobserver off, a build that already runs DTLTO) has a START and no END: on
@@ -21,18 +26,46 @@ track: judgement — one interposer with `UX-1740`; after `PR 380`, which rewrit
 
 ## Required Fix
 
-A process that leaves by `_exit` or `_Exit` writes its END first, with its rusage, as the destructor does.
+A process alone at `_exit` or `_Exit` (one live thread in its group) writes its END first, with its rusage, as the
+destructor does, so a dash shell's CPU reaches `binary_cost`.
 
 ## Out of Scope
 
-A process killed by a signal: only its reaper can see that (`UX-1658`).
+A process killed by a signal: only its reaper can see that (`UX-1658`). A multi-threaded `_exit`er (ld.lld after
+parallel work): it stays to its reaper; its CPU wants a reaper-side row.
 
 ## Acceptance Test
 
-`direct.trace` re-recorded by `tests/fixtures/dtlto_link/capture.py`: the link is closed by its own END, the serial
-owner, and peak 4. Mutation: the interposer's END removed (the link open, red).
+A hooked `dash -c` CPU-bound loop under `BST_TRACE_ELEMENT`: its record closes with `cpu_us`, and `binary_cost`
+counts it (`UX-2371`'s Acceptance Test). Mutation: `write_end` removed from `_exit` (binary_cost unavailable, red).
 
 ## Decision
+
+Revision 4a (2026-12-21, after the design pass, 0 Highs): the track takes the four fixes in `## Attacks` - a
+`__thread` re-entry flag, the END line in a static buffer, `alone()` skipped once a `pthread_create` was seen, and
+`alone()` comparing stat's start time with the constructor's - plus the joined fixture's poll. Size ~40.
+
+Revision 4 (2026-12-21, round 238, reopened on UX-2371): a process alone at `_exit` writes its END with its rusage; any other is left to its reaper. Revisions 1-3 follow for the record.
+
+```text
+Route:     `_exit` (and `_Exit`, through it) tests g_trace_log, then is_mine(MARK_PROCESS, g_pid), then alone(): read_proc("/proc/self/stat"), its pid field == g_pid and field 20 (num_threads) == 1. Only past all three does it call write_end(), then leave_window and exit_group. The destructor calls write_end() too. write_end is one __atomic_exchange of g_end_taken; a loser returns at once. The END is the destructor's line: rusage, no exit=. The tracer is unchanged.
+Rejected:  revision 3 (every `_exit`er, end_superseded): Mediums 1, 3 and 4 were measured against it. An interposed pthread_create flag ("never had a second thread"): glibc creates threads past the PLT (SIGEV_THREAD timers, mq_notify, aio, getaddrinfo_a), and raw clone3 bypasses it too; it would also refuse a process whose threads were all joined. A signal mask, or a bound or timeout on the write: a new syscall plus forced-fatal synchronous signals (pass 1), and any wait is a fitted threshold.
+           prctl(PR_GET_SECCOMP) or /proc/self/status's Seccomp line: a new syscall, or mode 2 in every Docker process, which would drop every END in a container. The reaper carrying rusage for multi-threaded `_exit`ers (waitid's rusage under WNOWAIT): the right home for lld's CPU, but token.c, so a row of its own.
+Files:     tools/native_trace/hook.c tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py tests/unit/test_an_end_closes_only_the_process_it_names.py tests/unit/test_a_wrapper_that_execs_bga_token_is_closed_by_it.py tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py
+Size:      ~28 (hook: alone ~12, write_end ~6, the gate ~3, the destructor through it 1, docstring lines changed, never grown; plus ~190 of test)
+Guard:     A hooked `dash -c` 1.5M-iteration loop with BST_TRACE_ELEMENT=e.bst, ending `exit 3`: rc 3, the record closed, cpu_us 1182650 (utime+stime), and binary_cost[e.bst] available with dash at that cpu_us (base: open, "no CPU time was measured"). Python's os._exit(3) and `_Exit` each write one END.
+           A live SIGEV_THREAD timer, then `_exit`: no END. A thread joined, then `_exit`: one END. A thread's `_exit(3)` racing main's exit(0), 2000 trials: never a hook END from the thread. A thread's execv (6000-byte argv) racing main's `_exit`, 800 trials: never an END followed by a START with the same start. A vfork child's `_exit`: no END.
+           A CLONE_VM|CLONE_NEWPID child of a hooked pid 1: the END comes at the parent's exit, not the child's. A SIGUSR1 storm on a handler that `_exit(4)`s, 1500 trials: no hang under 10 s, at most one END per pid. The log unset, a filter with KILL on getpid or openat, then `_exit`: rc 3. TRAP or ERRNO on openat with the log set: rc 3. `unshare -mpf --mount-proc sh -c 'exit 3'`: rc 3, closed.
+           Three tests flip: the relay's wrapper reads (False, 2, None); "token run with no hook" reads [None], the child's own END; the dtlto `run _exit` param reads (False, None, None).
+Mutation:  alone() returns 1 (exec race: END-then-START in 18 of 800; timer: an END; red). The stat pid check removed (CLONE_NEWPID: END 0.0002 s after START, at the child's exit; red). The once flag removed (storm: 52 of 1500 pids with two ENDs; red). g_trace_log tested after is_mine (log unset, KILL on getpid: rc 159; red). write_end removed from `_exit` (the dash binary_cost: unavailable; red).
+Class:     product
+Invariant: At most one hook END per image, by the owner, and an `_exit` END only when no other thread of its group lives. The exit path holds no wait, no mask and no syscall number the constructor or destructor does not already make. Live seeded walk in the new test (0-3 threads spawned, joined or left; a timer; a handler that `_exit`s, execs or neither; a storm; `_exit`/`_Exit`/exit): at most one END per image, an END only where the harness had no live thread, rc in the program's legal set, no hang.
+           The tracer walk gains end_then_exec, a handler's exec after the END, as base's destructor already allows: it lands in its own record. 300 seeds pass once its oracle reads "the first END after the first surviving START" (80 of 300 fail the old oracle, which a dropped START misleads). Residual, named: a filter the program installs after START that kills getpid, openat or read turns `_exit`'s rc into 159, as base's destructor already does on exit().
+Proof:     "Is another thread alive at my `_exit`": the kernel's num_threads in /proc/self/stat, read by the calling thread. With the count at 1 the only thread that could raise it is the caller itself, which is inside `_exit` (only its own handler could). So no thread exists to exec (de_thread's SIGKILL needs one), to exit_group with another status, or to race the END: Mediums 1 and 3 are gone. glibc-internal threads are tasks in the group, so they are counted (timer probe). The pid field == g_pid refuses a foreign /proc and a CLONE_VM|CLONE_NEWPID child. openat, read and close on this path with these flags are what the constructor's read_start already made; getpid is is_mine's.
+           "Is my END the only one": g_end_taken, exchanged only by the owner past these checks, never waited on, reset by exec. "Has the process left": not claimed. A later same-start START can only come from the process's own handler (the window base's destructor already has), and the tracer lands it as its own record; there is no end_superseded and no reader is needed (Medium 4). "Does a stalled log block an exit base made at once" (Medium 2): parity, no bound needed. The END is the same open+write this process's START made to the same log, and the same one bash's destructor makes; a FIFO with no reader holds base's dash and bash alike at START (rc 124).
+Split:     One track: hook.c plus the tests, `opus` at `medium` (hook.c is in CONCURRENT, Size > 20). The breaker's design pass on this block comes first. UX-2371 closes on its Acceptance Test; its buildbox-fuse half (CPU outside every element, no `_exit` involved) stays open. The Outcome re-reads 13-mixed-graph's cpu_time.coverage (0.65).
+Question:  Revision 2's question, still open. A single-threaded `_exit`er under bga-token now closes on its own END, so the reap's exit= is dropped and bga_timeline marks no failed slice when it exited nonzero. Accept (the outcomes block reads only the spine), or file a row that attaches a matching reap status?
+```
 
 Architect, round 210 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
 
@@ -103,6 +136,29 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Low, r** — with `BST_TRACE_LOG` unset the `_exit` path tests `g_trace_log` before `is_mine`'s getpid (hook.c 1192's rule).
 - **Low** — `quick_exit`, glibc `daemon()`'s parent and internal `_exit` bypass the interposer: Out of Scope.
 
+Breaker design pass on Revision 4, 2026-12-21 (probes in /tmp/claude-0/.../scratchpad/breaker/, uid 65534; R = reproduced, r = reasoned). 0 new Highs; December's Mediums 1 and 4 gone, 3 smaller, 2 kept as bash parity.
+
+- **Medium, R** — a seccomp TRAP on `openat` or `read` whose SIGSYS handler calls `_exit(4)` dies by SIGSYS: `_exit` re-runs `alone()` inside the handler with SIGSYS blocked (`sc2`: base rc 3/4, Rev 4 rc 159 x4; `exit()` too, via the destructor's open). Fix: a `__thread` re-entry flag set after `is_mine`, before `alone()`, and in the destructor before `write_end`. Guard: all four rc 4; mutation: the flag removed (159). Residual beside KILL: `_exit(3)` reads 4 where base read 3.
+- **Medium, R** — on an `SA_ONSTACK` alternate stack the 8 KiB line and the 1 KiB stat buffer overflow it (`altm`: base rc 5 at 4-32 KiB; Rev 4 rc 139 at 4-14 KiB, 8192 is legacy SIGSTKSZ). Fix: the END line in a static buffer only the once-flag winner uses. Guard: `altm 8192` rc 5, one END; mutation: the line back on the stack (139). Residual: 4-6 KiB stacks still 139.
+- **Medium, R** — December's Medium 3 is smaller, not gone: a thread's `_exit(3)` racing main's `exit(0)` keeps rc 3 in 17-41 of 1000 against base's 105-170 (the /proc read on a path that writes no END). Fix: once a `pthread_create` was seen through the PLT, skip `alone()` (only refuses more; lld never pays the read). Named residual for glibc-internal threads.
+- **Medium, R** — "a thread joined, then `_exit`: one END" is flaky: `pthread_join` returns at tid clear, before num_threads drops (1957-1988 of 2000). Guard: the fixture polls `/proc/self/stat` to num_threads 1 before `_exit`.
+- **Low, R** — a `CLONE_VM|CLONE_NEWPID|CLONE_NEWNS` child with its own /proc reads pid 1 == g_pid, writes the parent's END and takes the once flag (`vmns2`). Fix: `alone()` also compares stat field 22 with the constructor's raw start. Mutation: the comparison dropped (END at the child's exit).
+
+Breaker code pass and verifier pair on `409ea1bf7`, 2026-12-21 (probes under scratchpad/breaker2/ and p/, uid 65534). 0 new Highs.
+
+- **Medium, R** — a `CLONE_VM|CLONE_NEWPID|CLONE_NEWNS` child of a hooked pid 1, cloned in the parent's start tick, passes `alone()` (pid 1, start equal at 100 Hz), writes the parent's END early and spends `t_exiting` and the once flag: 153/200 early (base 0/200), on `exit()` too (88/100). The guard slept 30 ms before `clone`, so it left the failing input out. Fix: `alone()` also tests `my_pidns() == g_first.pidns`; the same fix closes a `HOOK_PID_ONLY` fork child's second END for pid 1 (77/100).
+- **Low, R** — the once flag had no guard (its removal left 62/62 green): `t_exiting` covers same-thread re-entry; a thread that `exit()`s and is then `pthread_exit()`ed by a later destructor reaches a second writer (2 ENDs 10/10 without the flag).
+- **Low, R** — residuals the Decision understated: SA_ONSTACK stacks of 4-7 KiB die SIGSEGV (base rc 5); a post-START KILL filter on any of getpid, openat, read, close, getppid, getrusage or write, or a TRAP on openat with no handler, gives rc 159 (base 3), as `exit()` already does; `ulimit -f 0` gives SIGXFSZ (153), as bash already does; a FIFO log whose reader leaves after START holds dash in `open`, as bash already is; a handler that exits during `_exit`'s gate, or `siglongjmp`s out of it, loses the END (8/200, 11/200), never doubles it.
+- **Low, r** — the `pthread_create` wrapper failed thread creation when `dlsym(RTLD_NEXT)` found none (glibc < 2.34, libpthread dlopen'd `RTLD_LOCAL`).
+- **Low, R** — guard strength: the exec race at 60 trials catches `alone()` returning 1 in ~3% of runs, and the thread race cannot tell which thread wrote its END.
+
+Breaker pass on the review fix `c79cef166`, 2026-12-21 (probes under scratchpad/breaker3/). 0 new Highs.
+
+- **Medium, R** — a post-START KILL filter on `newfstatat` killed `_exit(3)` (rc 159; base and `exit()` rc 3): `alone()`'s `my_pidns()` is a syscall neither destructor makes with opens off. Fix: `my_pidns()` only for a hooked pid 1, the one pid a fresh namespace's child can share; this also stops a pidns unread at START from refusing every END.
+- **Medium, R, accepted** — an async handler that leaves `_exit` while its gate or `write_end` runs (`exit(4)`, `siglongjmp`) holds `t_exiting` and the once flag, so its own exit writes no END (rc 4 without an END in 535 of 3000; base 0) and rc 4 rises 407 -> 1022 of 3000. Lost, never doubled or false: the record is left to its reaper, as every dash END was on base.
+- **Low, R** — a `CLONE_VM|CLONE_NEWPID` child of pid 1 still inside `alone()` holds the shared `t_exiting`, so the parent's `exit()` skips its END (3/3 with the child's open delayed 300 ms).
+- **Low, r** — on glibc < 2.34 a weak `pthread_create` reference in a process with no libpthread binds to the hook's definition (a `&pthread_create != NULL` test takes the threaded path and gets EAGAIN); no user found.
+
 ## Round 210 attempt, taken out
 
 Landed and reverted in round 210 (ec7fd04c8): breaker pass 2 found four hangs at exit, so under `UX-1905` the row went back to the architect; the third Decision block is the route if Ruslan wants unwrapped links measured. The readings below are of the reverted code.
@@ -167,30 +223,50 @@ its own END with no status, no hook END carries `exit=`; peaks 4, 1, 4. The thre
 
 ## Outcome
 
-Closed won't-fix (Ruslan, 2026-12-07 05:37Z): the gap moves no reading, and every route that closes it puts a wait
-or a block on the exit path. The architect's third Decision is the route if unwrapped links ever need it.
+Reopened and fixed in round 238 (Ruslan, 2026-12-21, on `UX-2371`): a process alone at `_exit` writes its END with
+its rusage. December's close (won't-fix 2026-12-07: owner, peak and work unmoved) is in git history at `db1c3516c`.
 
-Gap measured — jobserver-off captures, zstd 1.5.6 `make -j4 zstd`, hook preloaded as
-`tests/fixtures/dtlto_link/capture.py` does, summary by `load_records` + `compute_per_element_parallelism`
-(`/mnt/project-files/ux-1860-2026-12-07/run.sh`, `summ.py`):
+**Gap measured** — `13-mixed-graph`, `bga capture run --jobserver off . cap.json -- bst --builders 2 build
+narrow-NN.bst ...` on this container, base hook (`94a61aaa9`) against this one (`BGA_HOOK=source`), with a /proc
+sampler beside it (cmdline, parent chain):
 
-| capture | records | open | open by binary | serial owner | work | peak |
-|---|---|---|---|---|---|---|
-| clang 22.1.8 -flto=thin, lld, dash sh | 223 | 52 | sh 42/42, ld.lld 10/10 | clang link driver | 62 | 4 |
-| same, `make SHELL=/bin/bash` | 214 | 10 | ld.lld 10/10 | same | 62 | 4 |
-| gcc 13 -flto=4, ld.bfd, make 4.3 | 527 | 66 | sh 66/66 | collect2 | 189 | 6 |
-| gcc 13 -O2, no LTO | 327 | 41 | sh 41/41 | cc1 | 129 | 4 |
+| hook | element | measured / unmeasured | coverage | `sh` in `binary_cost` | sampled `sh generate.sh` |
+|---|---|---|---|---|---|
+| base | narrow-01 | 155 / 83 | 0.65 | absent | 1.13 s |
+| base | narrow-02 | 155 / 83 | 0.65 | absent | 1.11 s |
+| this | narrow-11 | 238 / 0 | 1.0 | 83 runs, 1.13 s | 0.96 s |
+| this | narrow-12 | 238 / 0 | 1.0 | 83 runs, 1.38 s | 1.20 s |
 
-Only dash and ld.lld leave by `_exit`. Closing every open record moves owner and peak nowhere; work moves only on
-clang, 62 -> 72 (the 10 ld.lld, 9 of them configure probes). It bites only where ld.lld runs with no closed driver
-above it: the DTLTO `direct` arm.
+The sampler polls at 0.1 s, so it is a lower bound. Cause read: a preloaded destructor fires under bash, never
+under dash, which leaves by `_exit`.
 
-Design pass on revision 3 (breaker, 2026-12-07): 0 new Highs, 4 new Mediums, none of which a mutation can clear:
+**Close measured** — `python3 -m pytest -n 2 -q tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py`:
+69 passed. The four Decision files plus the hook neighbours: 3119 passed, 2 skipped; the wheel and prebuilt tests:
+69 passed. The opus verifier's real `bga capture run` of a dash 1.5M loop under bwrap: `binary_cost.e.bst`
+available, dash `cpu_us` 1098591, coverage 1.0.
 
-- an END can close a record the process keeps running in (exec's SIGKILL cuts the END; 84/800 at a 6000-byte argv);
-- a stalled log write (full FIFO, stalled NFS/FUSE) blocks an exit base made at once, and every dash exit takes it;
-- a thread's `_exit(3)` racing main's `exit(0)`: base rc 3 in 987/1000, design rc 0 with no END in 976/1000;
-- `end_superseded` reaches no reader.
+**Mutation table** (`mutate.py`, the four Decision files, each restored from its copy):
 
-Close measured: none — no code ships. The mutation tables of the reverted attempt are in the section above.
+| mutation | reddened | run |
+|---|---|---|
+| `alone()` returns 1 | timer, thread `_exit`, pid-namespace x4, foreign /proc, walk seeds | 14 failed, 414 passed |
+| stat pid check removed | foreign /proc | 1 failed |
+| pid-namespace comparison dropped | own-proc, own-proc vfork, fork own-proc `HOOK_PID_ONLY` | 3 failed |
+| its `g_pid == 1` gate removed | KILL on newfstatat after START (rc 159) | 1 failed |
+| once flag removed | the `exit()`-then-`pthread_exit` probe | 1 failed |
+| `g_trace_log` tested after `is_mine` | log unset, KILL on getpid (rc 159) | 1 failed |
+| `write_end` removed from `_exit` | dash `binary_cost`, lone `_exit`s, vfork, altm, pid-ns, newfstatat, the three flips | 19 failed |
+| `t_exiting` removed | SIGSYS handler x4 (rc 159) | 4 failed |
+| END line back on the stack | altm 8192 (rc 139) | 1 failed |
+| `pthread_create` flag removed | joined through the PLT, the fallback probe | 2 failed |
+| libpthread fallback removed | the fallback probe (creation refused) | 1 failed |
+| re-entry reset on refusal removed | pid-ns host-proc, own-proc, vfork | 3 failed |
+| walk oracle back to "first END" | tracer walk | 80 of 300 seeds |
 
+**Deviation** — `tools/native_trace/prebuilt.py` gained `dlopen` in `COMPAT_SAFE` and `MUSL_SYMBOLS`, outside the
+Files line, for the `pthread_create` fallback (thread creation must not fail where base succeeded). The design's
+start-time comparison was dropped: the pid-namespace check, made for a hooked pid 1 only, covers every case it did.
+The Question is answered by the default the session took: an `_exit`er under `bga-token` closes on its own END and
+its reap `exit=` is dropped (nothing counts it). Residuals named in `## Attacks`: 4-7 KiB alternate stacks, post-START
+KILL filters on the exit path's seven syscalls, SIGXFSZ, a FIFO whose reader leaves, lost ENDs under a handler.
+A multi-threaded `_exit`er (ld.lld) stays to its reaper.

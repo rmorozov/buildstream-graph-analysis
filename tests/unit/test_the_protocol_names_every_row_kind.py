@@ -17,7 +17,7 @@ WRITERS = (
     "tools/native_trace/bwrap_shim.py",
 )
 #: `UX-1512`: every C writer, read for `ledger_row("<kind>", ...)`.
-C_WRITERS = ("tools/jobserver/client/token.c",)
+C_WRITERS = ("tools/jobserver/client/token.c", "tools/jobserver/client/jsgate.c")
 #: Every file under these directories is a shell writer, whatever its name.
 SHELL_WRITER_DIRS = ("tools/jobserver/client/wrappers",)
 CONTROLLER = ("tools/jobserver/controller.py", "PoolController")
@@ -90,7 +90,7 @@ def _c_kinds_in(source, name):
     source = re.sub(r"/\*.*?\*/|//[^\n]*", lambda m: "\n" * m.group().count("\n"), source, flags=re.S)
     kinds = set()
     for number, line in enumerate(source.splitlines(), 1):
-        if re.match(r"\s*(?:static\s+)?int\s+ledger_row\s*\(", line):
+        if re.match(r"\s*(?:static\s+)?(?:int|void)\s+ledger_row\s*\(", line):
             continue  # the function definition itself
         for call in re.finditer(r"(?<!\w)ledger_row\s*\((?P<rest>.*)", line):
             arg = re.match(r'\s*"([a-z_]+)"\s*,', call["rest"])
@@ -182,7 +182,7 @@ def test_every_controller_action_is_in_the_protocol_and_the_reverse():
 
 def test_the_derivation_reads_each_kind_of_writer():
     kinds = written_kinds()
-    assert {"acquire", "admission_wait", "final"} <= kinds, kinds  # the helper, the shim, the pool
+    assert {"acquire", "grant", "final"} <= kinds, kinds  # the helper, the broker, the pool
     assert {"acquire", "release", "unavailable"} <= written_kinds([REPO / C_WRITERS[0]])
     assert "unavailable" in written_kinds([REPO / SHELL_WRITER_DIRS[0] / "_common.sh"])
     assert {"hold", "add", "withdraw", "withdraw_held"} <= written_actions()

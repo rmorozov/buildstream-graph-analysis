@@ -59,7 +59,9 @@ _MEASURE = (
       drawn.set(sentence, [...(drawn.get(sentence) ?? []), where]);
     }
   }
-  const twice = [...drawn].filter(([, at]) => at.length > 1).map(([s, at]) => [s.slice(0, 90), at]);
+  // `UX-2930`: two elements whose measurements agree read alike, each on its own card.
+  const cards = (at) => at.every((id) => id.startsWith("element-")) && new Set(at).size === at.length;
+  const twice = [...drawn].filter(([, at]) => at.length > 1 && !cards(at)).map(([s, at]) => [s.slice(0, 90), at]);
   const restated = [];
   let leads = 0, keys = 0;
   for (const lead of document.querySelectorAll("p.section-answer, p.section-lead")) {

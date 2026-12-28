@@ -39,7 +39,7 @@ shutdown._Interrupts.__init__, broker.Broker.stop, shutdown._append_row = init, 
 scratch = sys.argv[1]
 ledger = os.path.join(scratch, "ledger.jsonl")
 elements = {f"e{i}.bst": "cmake" for i in range(3)}
-pool = Pool(PoolSpec(4, scratch, ledger_path=ledger, elements=elements, plan={e: i for i, e in enumerate(elements)}, admission=True))
+pool = Pool(PoolSpec(4, scratch, ledger_path=ledger, elements=elements, plan={e: i for i, e in enumerate(elements)}))
 pool.__enter__()
 time.sleep(0.2)
 try:
@@ -96,7 +96,7 @@ def test_a_raise_at_the_error_rows_append_leaves_the_rows_to_the_next_stop(tmp_p
         return real(path, row)
 
     monkeypatch.setattr(shutdown, "_append_row", cut_at_the_error_row)
-    teardown = shutdown.PoolShutdown(None, _Worker(ledger), None)
+    teardown = shutdown.PoolShutdown(None, _Worker(ledger))
     for _ in range(2):  # the stop, then the one `Pool.__exit__` runs
         with contextlib.suppress(KeyboardInterrupt):
             teardown.stop()

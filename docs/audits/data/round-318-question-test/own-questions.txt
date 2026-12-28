@@ -1,0 +1,14 @@
+1|Between the last two builds of this project a lot of elements were rebuilt. Which of those rebuilds produced exactly the same output as before, and how much time did they waste?|cutoff
+2|Our builder machine is overloaded: several elements build at once and each one starts as many compile jobs as there are cores. Can the next build of all.bst be run so that all elements together stay within the machine's cores?|snapshot|capture run --jobserver
+3|Over our last five builds, is fetching finished results from the shared cache getting slower or less effective?|cache-trend
+4|We want fewer rebuilds after ordinary commits. Judging by how this repository really changes, which single change to the dependency structure would help most?|moves
+5|Our compilers run through recc. We want the next build of all.bst to tell us how many compiles were served from recc's cache.|snapshot|capture run --recc-metrics redirect
+6|Which declared build dependencies does no element actually read files from, in the last build?|correlate
+7|We expect 300 builds a day. If we run 4 build machines, how long will builds wait for a machine?|snapshot --capacity 4,300
+8|For the last build, I want to see when each individual process started and ended, on a time axis.|timeline
+9|We build this project three times, once per variant, and have one capture of each (use the three newest). Would one combined build cost less than the three separate ones?|variant-cost
+10|On another machine people have been building with BuildStream for months, but bga was never used there. What can we learn about which elements rebuild most often, without a new build?|cache-logs
+11|I want to send the last capture to an outside consultant, but element names and paths must not be readable.|bundle --export STAMP --anonymize
+12|Our CI should fail a merge request when the build got really slower, not when the machine was just noisy. We have several captures of the unchanged main branch. What do we run?|compare --baseline-run ... --fail-on-regression
+13|Some of our build tools are statically linked, so we worry that bga does not see their processes. How do we make sure the next build of all.bst records them too?|--trace-spine on
+14|What would the build time become if layer02/mod001.bst no longer depended on layer01/mod001.bst?|whatif --drop-edge

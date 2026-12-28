@@ -16,6 +16,13 @@ if [ "$bga_dir0" = "$0" ]; then bga_dir0=.; fi
 bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
 
+# A line on stderr. Refused, past RLIMIT_FSIZE or in a pipe nobody reads, it costs the line, never the tool (UX-2758).
+bga_say() {
+    trap '' XFSZ PIPE
+    printf 'bga: %s: %s\n' "$bga_tool" "$1" >&2 || :
+    trap - XFSZ PIPE
+}
+
 # UX-846 (post-merge incident): `$0`'s directory is the *invoked* path's
 # directory, not necessarily the wrapper directory on `PATH` - a symlink,
 # a relative path, or a copy elsewhere all break that assumption. Without
@@ -282,7 +289,7 @@ bga_trusted() {
                 # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
                 bga_noproc_check "$1"
             else
-                echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2 || :
+                bga_say "/dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed"
                 false
             fi
             ;;
@@ -312,16 +319,58 @@ bga_run_isolated() {
     exec "$real" "$@"
 }
 
+# UX-3061: ninja's jobserver_pool.py makes a pool and puts its auth over ours; its command, run in its place, joins
+# ours. Returns for the script itself to run: no command, -j0 and -j1 (its pool off, a serial pin), a count below the
+# element's JOBS (the recipe's own cap), a word unread here.
+bga_run_pool() {
+    bga_jobs=0
+    for bga_word in ${JOBS-}; do bga_jobs=$bga_word; done
+    # Set but empty is a `-jN` the shim emptied: the element's width is unknown, so any count is the recipe's cap.
+    [ -n "${JOBS-x}" ] || bga_jobs=999999999
+    case $bga_jobs in *[!0-9]* | ??????????*) bga_jobs=0 ;; esac
+    bga_count=$bga_jobs
+    while [ $# -gt 0 ]; do
+        bga_val=999999999
+        case $1 in
+            --jobs=*) bga_val=${1#*=} ;;
+            --fifo=*) ;;
+            -j | --jobs | --fifo)
+                [ $# -gt 1 ] || return 1
+                case $1 in --fifo) ;; *) bga_val=$2 ;; esac
+                shift ;;
+            -j*) bga_val=${1#-j} ;;
+            --pipe | --no-check) ;;
+            '' | -*) return 1 ;;
+            *)
+                # A make stopped by a signal keeps the tokens it holds: with a width its wrapper relays them.
+                if [ "$1" = make ] && [ "$bga_count" -gt 1 ] && [ "$bga_count" -lt 999999999 ]; then
+                    shift
+                    set -- make "-j$bga_count" "$@"
+                fi
+                unset BGA_WRAPPER_TOOL # the same pid may run this script again: `script a script b ninja`
+                exec "$@" ;;
+        esac
+        case $bga_val in '' | *[!0-9]* | 0* | 1 | ??????????*) return 1 ;; esac
+        [ "$bga_val" -ge "$bga_jobs" ] || return 1
+        [ "$bga_val" -eq 999999999 ] || bga_count=$bga_val
+        shift
+    done
+    return 1
+}
+
 # UX-1487: under make with no auth the build is serial (make -j1 sets none; 4.4 leaves MAKEFLAGS
-# empty with no -j), so a tool that would take every core is pinned to width 1; outside make, untouched.
+# empty with no -j), so a tool that would take every core is pinned to width 1; outside make, untouched. make's last
+# -j is its width, and below a -j1 make (BGA_PIN_AUTH, UX-1849) no -j it hands on names a pool.
 bga_is_serial() {
     [ -n "${MAKELEVEL:-}" ] || return 1
+    bga_n=1
     for flag in ${MAKEFLAGS:-}; do
         case $flag in
-            -j1 | --jobs=1) ;;
-            -j | -j[0-9]* | --jobs | --jobs=*) return 1 ;;
+            -j1 | --jobs=1) bga_n=1 ;;
+            -j | -j[0-9]* | --jobs | --jobs=*) bga_n= ;;
         esac
     done
+    [ -n "$bga_n" ] || [ -n "${BGA_PIN_AUTH:-}" ] || return 1
     # A probe runs no jobs. Only ninja is exempt: a linker's width goes last, where a probe ignores it.
     if [ "$flag_style" = dashj ]; then bga_ninja_scan "$@"; [ "$bga_probe" = 0 ] || return 1; fi
     return 0
@@ -690,14 +739,14 @@ bga_dtlto() {
     if [ "$bga_tool" = lld ]; then
         case ${1:-}:${2:-} in
             -flavor:gnu) bga_pf="-flavor gnu" ;;
-            *) echo "bga: $bga_tool: DTLTO not used: lld without -flavor gnu: the pin stays" >&2; return 1 ;;
+            *) bga_say "DTLTO not used: lld without -flavor gnu: the pin stays"; return 1 ;;
         esac
     fi
     bga_dtlto_scan "$@" || return 1
     bga_h=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --help 2>&1) || :
     case $bga_h in
         *--thinlto-distributor=*) ;;
-        *) echo "bga: $bga_tool: DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays" >&2; return 1 ;;
+        *) bga_say "DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays"; return 1 ;;
     esac
     [ "$bga_given" = 0 ] || return 0
     bga_v=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --version 2>/dev/null) || :
@@ -705,7 +754,7 @@ bga_dtlto() {
 "*}
     case $bga_v in *"LLD "[0-9]*) bga_v=${bga_v#*"LLD "} bga_v=${bga_v%%[!0-9.]*} ;; *) bga_v= ;; esac
     if [ -z "$bga_v" ]; then
-        echo "bga: $bga_tool: DTLTO not used: $real --version names no LLD X.Y.Z: the pin stays" >&2
+        bga_say "DTLTO not used: $real --version names no LLD X.Y.Z: the pin stays"
         return 1
     fi
     bga_rd=${real%/*}
@@ -719,7 +768,7 @@ bga_dtlto() {
         case $bga_cv in *"clang version "[0-9]*) bga_cv=${bga_cv#*"clang version "} bga_cv=${bga_cv%%[!0-9.]*} ;; *) continue ;; esac
         if [ "$bga_cv" = "$bga_v" ]; then bga_remote=$bga_c; return 0; fi
     done
-    echo "bga: $bga_tool: DTLTO not used: no clang $bga_v beside $real: the pin stays" >&2
+    bga_say "DTLTO not used: no clang $bga_v beside $real: the pin stays"
     return 1
 }
 
@@ -738,7 +787,7 @@ bga_dtlto_scan() {
 "}
         bga_files=$((bga_files + 1))
         if [ "$bga_files" -gt 64 ]; then
-            echo "bga: $bga_tool: DTLTO not used: more than 64 @files: the pin stays" >&2
+            bga_say "DTLTO not used: more than 64 @files: the pin stays"
             return 1
         fi
         bga_dir=${bga_cur%/*}
@@ -747,7 +796,7 @@ bga_dtlto_scan() {
             bga_dtlto_word "$bga_l" || return 1
             # A backslash decodes more than one way (Codex on #376): an @-reference beside one keeps the pin.
             case $bga_l in *\\*@* | *@*\\*)
-                echo "bga: $bga_tool: DTLTO not used: an @file line with a backslash names another @file: the pin stays" >&2
+                bga_say "DTLTO not used: an @file line with a backslash names another @file: the pin stays"
                 return 1 ;;
             esac
             bga_t=" $bga_s"
@@ -781,7 +830,7 @@ bga_dtlto_word() {
         bga_s=$bga_o$bga_s
     fi
     case $bga_s in
-        *thinlto-distributor*) echo "bga: $bga_tool: DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays" >&2; return 1 ;;
+        *thinlto-distributor*) bga_say "DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays"; return 1 ;;
     esac
     case $bga_s in *thinlto-remote-compiler*) ;; *) return 0 ;; esac
     # An option word, not a file name that holds the text (Codex on #376).
@@ -811,7 +860,7 @@ bga_dtlto_ref() {
         bga_r=${bga_r#?}
     done
     [ "$bga_hit" = 1 ] && return 0
-    echo "bga: $bga_tool: DTLTO not used: @${bga_t%%[[:space:]]*} cannot be opened: the pin stays" >&2
+    bga_say "DTLTO not used: @${bga_t%%[[:space:]]*} cannot be opened: the pin stays"
     return 1
 }
 
@@ -902,12 +951,12 @@ bga_ninja_auth() {
         [ -z "$bga_glob" ] || set +f
         bga_mf="${bga_mf# }${MAKEFLAGS#"$bga_head"} --jobserver-auth=$auth"
         if [ "$(bga_bytes "$bga_mf")" -gt 131061 ]; then
-            echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2 || :
+            bga_say "MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given"
             return 0
         fi
     fi
     if ! bga_fits "$bga_mf" "$@"; then
-        echo "bga: $bga_tool: MAKEFLAGS with our auth takes argv and the environment past execve's ARG_MAX: ninja reads MAKEFLAGS as given" >&2 || :
+        bga_say "MAKEFLAGS with our auth takes argv and the environment past execve's ARG_MAX: ninja reads MAKEFLAGS as given"
         return 0
     fi
     export MAKEFLAGS="$bga_mf"
@@ -938,7 +987,7 @@ bga_run_wrapped() {
     # PPID (the fork marker, set only on the forked command lines below). A
     # nested build is a descendant of the real tool, which matches neither.
     if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$" ] || [ "${BGA_WRAPPER_FORK:-}" = "$bga_tool:$PPID" ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself" >&2
+        bga_say "wrapper re-entered itself"
         exit 127
     fi
     export BGA_WRAPPER_TOOL="$bga_tool:$$"
@@ -951,7 +1000,7 @@ bga_run_wrapped() {
                 *[!0-9]*) ;;
                 *)
                     real=$(bga_find_real) || {
-                        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+                        bga_say "no real tool found on PATH past $bga_self_dir"
                         exit 127
                     }
                     bga_granted=1
@@ -962,13 +1011,14 @@ bga_run_wrapped() {
     # A recursion through an intermediate shell matches neither marker; a depth cap bounds it.
     case ${BGA_WRAPPER_DEPTH:-0} in '' | *[!0-9]*) BGA_WRAPPER_DEPTH=0 ;; esac
     if [ "${BGA_WRAPPER_DEPTH:-0}" -ge 16 ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself (nested 16 deep)" >&2
+        bga_say "wrapper re-entered itself (nested 16 deep)"
         exit 127
     fi
     export BGA_WRAPPER_DEPTH=$((${BGA_WRAPPER_DEPTH:-0} + 1))
 
-    real=$(bga_find_real) || {
-        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+    # A joined pool never needs the script, so a sandbox without one is no failure until it does.
+    real=$(bga_find_real) || [ "$flag_style" = "pool" ] || {
+        bga_say "no real tool found on PATH past $bga_self_dir"
         exit 127
     }
 
@@ -979,14 +1029,16 @@ bga_run_wrapped() {
         bga_run_isolated "$real" "$@"
     fi
 
-    auth=
-    for flag in ${MAKEFLAGS:-}; do
-        case "$flag" in
-            --) break ;; # make's command-line variables: a value is never an auth (UX-1543)
-            --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
-            --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
-        esac
-    done
+    bga_auth_read # what follows a `--` is make's variables: a value is never an auth (UX-1543)
+
+    if [ "$flag_style" = "pool" ]; then
+        if [ -n "$auth" ] && bga_trusted "$auth"; then bga_run_pool "$@" || :; fi
+        [ -n "$real" ] || {
+            bga_say "no real tool found on PATH past $bga_self_dir"
+            exit 127
+        }
+        exec "$real" "$@"
+    fi
 
     if [ -z "$auth" ]; then
         if bga_is_serial "$@"; then bga_launch exec 1 "$@"; fi
@@ -1029,7 +1081,7 @@ bga_run_wrapped() {
     fi
     # UX-1512: the helper takes, records and returns the tokens; without one the tool runs on its implicit token.
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): running on the implicit token" >&2
+        bga_say "no token helper (BGA_TOKEN=${BGA_TOKEN:-}): running on the implicit token"
         bga_ledger unavailable || :
         bga_launch exec 1 "$@"
     fi
@@ -1073,23 +1125,22 @@ bga_make_scan() {
 }
 
 # bga_make_refs args...: the same pass, printing the args less every -j as `"${i}"` (`-kj8` as `"${i%%j*}"`, `-k`)
-# for one `eval set --`; printed as decided, so no word's fate is looked up again. A MAKEFLAGS assignment prints as
-# the scan rewrote it, its -j dropped (UX-1632): run bga_make_scan on the same args first.
+# for one `eval set --`; printed as decided, so no word's fate is looked up again.
 bga_make_refs() {
     bga_make_walk 1 "$@"
 }
 
 bga_make_walk() {
     local LC_ALL=C
-    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=0 bga_rn=0
+    bga_emit=$1 bga_mw= bga_want= i=0 bga_as=
+    bga_buf_new
     shift
     for arg do
         i=$((i + 1))
         bga_was=$bga_want
         bga_make_word "$arg"
-        if [ "$bga_do" = k ] && [ "$bga_was" != eat ]; then bga_make_mf "$arg" "$i"; fi
+        if [ "$bga_do" = k ] && [ "$bga_was" != eat ]; then bga_mf_note "$arg"; fi
         case $bga_do in
-            a) [ -z "$bga_emit" ] || printf '"${bga_mfa_%d-${%d}}" ' "$i" "$i" ;;
             k) [ -z "$bga_emit" ] || printf '"${%d}" ' "$i" ;;
             r) [ -z "$bga_emit" ] || printf '"${%d%%%%j*}" ' "$i" ;;
             end | bad)
@@ -1098,22 +1149,17 @@ bga_make_walk() {
                     if [ -n "$bga_emit" ]; then bga_make_rest "$i" "$@"; fi
                     return 1
                 fi
-                # Past `--` a word is a target or a variable, and make still reads a MAKEFLAGS assignment there.
-                i=$((i - 1)) bga_end=$bga_mw
+                # Past `--` a word is a target or a variable.
+                i=$((i - 1)) bga_want=
                 if [ -n "$bga_emit" ]; then bga_make_rest "$i" "$@"; else bga_make_rest "$i" "$@" >/dev/null; fi
-                bga_mw=$bga_end bga_want=
                 break ;;
         esac
     done
     if [ "$bga_want" = j ]; then bga_mw=unlimited; fi
-    # An option's -j beats an assignment's, whichever comes first (make 4.4.1, measured).
-    if [ -z "$bga_mw" ] && [ -n "$bga_fset" ]; then
-        if [ "$bga_fwant" = j ]; then bga_mw=unlimited; else bga_mw=$bga_fw; fi
-    fi
     return 0
 }
 
-# bga_make_rest <i> args...: the args past the i-th printed as kept, a MAKEFLAGS assignment as rewritten (or not).
+# bga_make_rest <i> args...: the args past the i-th, printed as kept.
 bga_make_rest() {
     i=$1
     shift
@@ -1121,84 +1167,61 @@ bga_make_rest() {
     # `for` over what is left: an `eval` of `${i}` per word is quadratic in bash.
     for arg do
         i=$((i + 1))
-        bga_do=k
-        bga_make_mf "$arg" "$i"
-        case $bga_do in
-            a) printf '"${bga_mfa_%d-${%d}}" ' "$i" "$i" ;;
-            k) printf '"${%d}" ' "$i" ;;
-        esac
+        bga_mf_note "$arg"
+        printf '"${%d}" ' "$i"
     done
 }
 
-# bga_make_mf <word> <i>: a command-line `MAKEFLAGS=`, `+=`, `:=`, `::=` or `:::=` (UX-1632), bga_do `a` when it is
-# one. Its value is decoded as make 4.4.1 decodes MAKEFLAGS: split on blanks, a first word with no `-` and no `=`
-# read as `-word`, a refused -j skipped, `--` ending it; `+=` reads on from the words before it. The width read goes
-# to bga_fw (bga_fwant `j` for a bare -j last), and the word less its -j to bga_mfa_<i>.
-bga_make_mf() {
-    case $1 in MAKEFLAGS[=+:\ \	]* | [\ \	]*MAKEFLAGS*) ;; *) return 0 ;; esac
-    bga_r=${1#"${1%%[!\ \	]*}"}
-    case $bga_r in MAKEFLAGS*) ;; *) return 0 ;; esac
-    bga_r=${bga_r#MAKEFLAGS}
-    bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
-    case $bga_r in
-        =*) bga_op== ;;
-        +=*) bga_op=+= ;;
-        :=*) bga_op=:= ;;
-        ::=*) bga_op=::= ;;
-        :::=*) bga_op=:::= ;;
-        *) return 0 ;;
-    esac
-    bga_r=${bga_r#"$bga_op"}
-    bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
-    bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
-    if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
-    # `--` ends one assignment's words, not the next one's (make 4.4.1, measured).
-    bga_fset=1 bga_kept= bga_drop= bga_fend= bga_sep=
-    bga_buf_new
+# bga_mf_note <word>: bga_as is set by a word that may give (GNU)MAKEFLAGS a width (bga_mf_may), or whose name make
+# expands. One that names MAKEFLAGS itself, blanks and operator aside, adds its value to the buffer bga_mf_args reads.
+bga_mf_note() {
+    case $1 in *=*) ;; *) return 0 ;; esac
+    bga_nm=${1%%=*}
+    case $bga_nm in *\$*) bga_as=1; return 0 ;; *MAKEFLAGS*) ;; *) return 0 ;; esac
+    case $bga_nm in *[!GNUMAKEFLS+:!?[:space:]]* | *MAKEFLAGS[A-Z]* | *[A-Z]GNUMAKEFLAGS*) return 0 ;; esac
+    case $bga_nm in *!*) bga_as=1; return 0 ;; esac
+    case $bga_nm in *+*) bga_op=+ ;; *) bga_op= ;; esac
+    [ -n "$bga_as" ] || bga_mf_may "${1#*=}" "$bga_op"
+    case $bga_nm in *[A-Z]MAKEFLAGS* | *\?*) return 0 ;; esac
+    [ -n "$bga_op" ] || bga_buf_new
+    bga_buf_add " ${1#*=}"
+}
+
+# bga_mf_may <value> <+ or nothing>: bga_as is set by a word of it that may be a -j. Only what make surely reads otherwise is passed: a
+# jobserver word, a later word with no dash (the first gets one, as in make), a letter before the `j` that takes the
+# rest as its value, a variable past a `--` no word before takes, nor may in a `+=` value. Make ignores a letter it does not know: a miss widens it.
+bga_mf_may() {
+    case $1 in *j* | *[\$\\]*) ;; *) return 0 ;; esac
     bga_ifs_keep
     bga_glob=+f
     case $- in *f*) bga_glob=-f ;; esac
     set -f
     IFS=' 	'
-    set -- $bga_r
+    bga_pw= bga_end=
+    for bga_w in $1; do
+        case $bga_w in *\$* | *MAKEFLAGS* | *\\?*) bga_as=1; break ;; esac
+        [ -z "$bga_end" ] || continue
+        if [ -z "$bga_pw" ]; then
+            # Make skips any white space before the first word, a newline too.
+            case $bga_w in [[:space:]]*) bga_as=1; break ;; -* | *=*) ;; *) bga_w=-$bga_w ;; esac
+        fi
+        case $bga_w in
+            --jobserver*) ;;
+            *\\ | --j*) bga_as=1 ;;
+            --)
+                case $2$bga_pw in
+                    --*=* | --no-print-directory | --trace | --warn-undefined-variables) bga_end=1 ;;
+                    +* | --* | *[CfIoWE]) ;;
+                    *) bga_end=1 ;;
+                esac ;;
+            --* | [!-]*) ;;
+            *j*) case ${bga_w%%j*} in *[CfIoWlO]*) ;; *) bga_as=1 ;; esac ;;
+        esac
+        [ -z "$bga_as" ] || break
+        bga_pw=$bga_w
+    done
     bga_ifs_back
     set "$bga_glob"
-    # make reads the first word of the whole value so, whichever assignment brought it.
-    if [ "$#" -gt 0 ] && [ "${bga_fn:-0}" = 0 ]; then
-        case $1 in -* | *=*) ;; *) bga_first=-$1; shift; set -- "$bga_first" "$@" ;; esac
-    fi
-    bga_fn=$((${bga_fn:-0} + $#))
-    bga_mw=$bga_fw bga_want=$bga_fwant
-    for bga_v do
-        if [ -n "$bga_fend" ]; then bga_keep "$bga_v"; continue; fi
-        # A bare -j before a word that is not its value is unlimited, whatever that word then is.
-        case $bga_want:$bga_v in j:*[!0-9]*) bga_fw=unlimited ;; esac
-        bga_make_word "$bga_v"
-        case $bga_do in
-            end) bga_fend=1; bga_keep "$bga_v" ;;
-            bad) bga_mw=$bga_fw; bga_keep "$bga_v" ;;
-            k) bga_keep "$bga_v" ;;
-            r) bga_drop=1; bga_keep "${bga_v%%j*}" ;;
-            d) bga_drop=1 ;;
-        esac
-        bga_fw=$bga_mw
-    done
-    bga_buf_end
-    bga_kept=$bga_bo
-    bga_fwant=$bga_want
-    # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
-    case ${bga_rn:-0}:$bga_kept in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
-    if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
-    if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"MAKEFLAGS\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
-    bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
-    # make 4.4.1 segfaults on an empty `MAKEFLAGS+=` (rc 139, measured): an append left empty is not passed.
-    if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then bga_do=d; fi
-}
-
-# bga_keep <word>: a kept word, after a blank from the second on.
-bga_keep() {
-    bga_buf_add "$bga_sep$1"
-    bga_sep=' '
 }
 
 # bga_buf_new, bga_buf_add <s>, bga_buf_end: an append through two buffers of 128, so each piece is copied a
@@ -1310,6 +1333,7 @@ bga_make_jval() {
 bga_blanks() {
     if [ -z "${bga_ws:-}" ]; then bga_ws=$(printf ' \t\n\v\f\r.') && bga_ws=${bga_ws%.}; fi
     bga_bl=${bga_ws%???}
+    bga_mb=${bga_bl%?}
 }
 bga_make_ws() {
     bga_blanks
@@ -1348,12 +1372,10 @@ bga_rf() {
 # UX-1799: a make before 4.4 stops on any `fifo:` auth word. The last one becomes a pair on the same FIFO, opened
 # read-write (never blocks) on the highest free fd of 9..3; the rest go. Only the switches before ` -- ` are re-split.
 bga_fifo_pair() {
-    # -j1 reads no auth, and a pair there would reach every recipe line open.
-    [ "${bga_mw:-}" != 1 ] || return 0
     case $MAKEFLAGS in *--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
-    # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
     bga_mf_split
-    case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
+    bga_auth_sub "$bga_hd"
+    case $bga_al in *' fifo:'*) ;; *) return 0 ;; esac
     ! bga_rf || return 0
     bga_fd=
     case $auth in
@@ -1365,23 +1387,13 @@ bga_fifo_pair() {
             done
             [ -n "$bga_fd" ] || return 0 ;;
     esac
-    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_buf_new
-    for bga_w in $bga_hd; do
-        case $bga_w in
-            --jobserver-auth=fifo:*) ;;
-            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_buf_add " $bga_w" ;;
-            *) bga_buf_add " $bga_w" ;;
-        esac
-    done
-    bga_buf_end
-    bga_pf=$bga_bo
-    [ -z "$bga_nf" ] || set +f
     if [ -n "$bga_fd" ]; then
         eval "exec $bga_fd<>\"\${auth#fifo:}\""
-        bga_pf="$bga_pf --jobserver-auth=$bga_fd,$bga_fd"
+        bga_auth_sub "$bga_hd" "" "--jobserver-auth=$bga_fd,$bga_fd"
+    else
+        bga_auth_sub "$bga_hd" "" "" fifo
     fi
-    export MAKEFLAGS="${bga_pf# }$bga_tl"
+    export MAKEFLAGS="${bga_bo# }$bga_tl"
 }
 
 # brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
@@ -1391,44 +1403,215 @@ bga_noproc_pair() {
     bga_auth_word "${auth#fifo:/proc/self/fd/},${auth#fifo:/proc/self/fd/}"
 }
 
-# bga_mf_split: bga_m (" $MAKEFLAGS") into bga_hd, the switches before the first blank-delimited `--`, and bga_tl, the
-# rest from one blank before it. The tail is one prefix strip of the head: `#` costs head^2, `##` head*tail, the less
-# is taken.
+# bga_mf_split: " $MAKEFLAGS" into bga_hd, the switches before the first word that is `--`, and bga_tl, the rest from one
+# blank before it. As make splits: on a space or a tab that no backslash escapes, so a value's `\ --\ ` ends nothing.
 bga_mf_split() {
     local LC_ALL=C
     bga_blanks
-    bga_m=" $MAKEFLAGS" bga_tl=
-    case "$bga_m " in
-        *[$bga_bl]--[$bga_bl]*)
-            bga_tl="$bga_m "
-            bga_hd=${bga_tl%%[$bga_bl]--[$bga_bl]*}
-            if [ $((${#bga_tl} - ${#bga_hd})) -lt ${#bga_hd} ]; then
-                bga_tl=${bga_tl##"$bga_hd"}
-            else
-                bga_tl=${bga_tl#"$bga_hd"}
-            fi
-            bga_tl=${bga_tl#???}
-            bga_tl=" --${bga_tl%?}" ;;
-        *) bga_hd=$bga_m ;;
-    esac
+    bga_hd=" $MAKEFLAGS" bga_tl=
+    case "$bga_hd " in *[$bga_mb]--[$bga_mb]*) ;; *) return 0 ;; esac
+    # Split on `-`, the word `--` is an empty field: one pass, where a prefix strip per `\ -- ` is quadratic.
+    bga_ifs_keep
+    bga_glob=+f
+    case $- in *f*) bga_glob=-f ;; esac
+    set -f
+    IFS=-
+    set -- $bga_hd' 'x
+    bga_ifs_back
+    set "$bga_glob"
+    bga_n=0 bga_q=
+    bga_buf_new
+    for bga_w do
+        case $bga_n:$bga_q:$bga_w in
+            0:*) bga_p=$bga_w bga_q=. bga_n=1 ;;
+            1:*) bga_q=$bga_w bga_n=2 ;;
+            3:*) bga_buf_add "-$bga_w" ;;
+            *)
+                case $bga_q:$bga_w in
+                    :[$bga_mb]*) if [ -n "$bga_p" ] && bga_word_starts "$bga_p"; then # empty: the end of a `---`
+                        bga_buf_add "${bga_p%?}"
+                        bga_buf_end
+                        bga_hd=$bga_bo bga_n=3
+                        bga_buf_new
+                        bga_buf_add "$bga_w"
+                        continue
+                    fi ;;
+                esac
+                bga_buf_add "$bga_p-"
+                bga_p=$bga_q bga_q=$bga_w ;;
+        esac
+    done
+    [ "$bga_n" = 3 ] || return 0
+    bga_buf_end
+    bga_tl=" --${bga_bo%??}"
+}
+
+# bga_cut <head>: bga_m less that head: `#` costs head^2, `##` head*tail, so the less is taken.
+bga_cut() {
+    if [ $((${#bga_m} - ${#1})) -lt ${#1} ]; then bga_m=${bga_m##"$1"}; else bga_m=${bga_m#"$1"}; fi
+}
+
+# bga_auth_sub <switches> [each [last [fifo]]]: bga_bo becomes the switches with the last auth word replaced by `last`, each
+# one before it by `each`, and an empty one gone with the blank before it; every other byte stays. bga_al is their
+# values, each behind a blank. With `fifo`, a word that is no `fifo:` one stays.
+bga_auth_sub() {
+    local LC_ALL=C
+    bga_blanks
+    bga_m=$1 bga_al= bga_held= bga_seen= bga_late=
+    bga_buf_new
+    while :; do
+        case $bga_m in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) break ;; esac
+        bga_pre=${bga_m%%--jobserver-[af]*}
+        bga_cut "$bga_pre"
+        bga_w=
+        case $bga_m in --jobserver-auth=* | --jobserver-fds=*)
+            case $bga_seen$bga_pre in
+                '' | *[$bga_mb]) ! bga_word_starts "$bga_pre" || bga_auth_word_at ;;
+            esac ;;
+        esac
+        bga_seen=1
+        if [ -z "$bga_w" ] || { [ "${4:-}" = fifo ] && case $bga_w in *=fifo:*) false ;; esac; }; then
+            [ -n "$bga_w" ] || bga_w=--jobserver-
+            bga_late=$bga_late$bga_pre$bga_w
+        else
+            case $bga_pre in *?) bga_pre=${bga_pre%?} bga_sp=' ' ;; *) bga_sp= ;; esac
+            bga_buf_add "${bga_held:+${2:+$bga_hs$2}}$bga_late$bga_pre"
+            bga_held=1 bga_hs=$bga_sp bga_late=
+        fi
+        bga_m=${bga_m#"$bga_w"}
+    done
+    bga_buf_end
+    bga_bo=$bga_bo${bga_held:+${3:+$bga_hs$3}}$bga_late$bga_m
+}
+
+# bga_auth_word_at: bga_w becomes the auth word bga_m starts with, and bga_al gains its value.
+bga_auth_word_at() {
+    bga_w=${bga_m%%[$bga_mb]*}
+    bga_al="$bga_al ${bga_w#*=}" # a value with a blank in it is cut there: no pool has that name
+    while case $bga_w in *\\) ! bga_word_starts "$bga_w " ;; *) false ;; esac; do
+        bga_rest=${bga_m#"$bga_w"}
+        [ -n "$bga_rest" ] || break
+        bga_rest=${bga_rest#?}
+        bga_rest=${bga_rest%%[$bga_mb]*}
+        bga_w=${bga_m%"${bga_m#"$bga_w"?"$bga_rest"}"}
+    done
+}
+
+# bga_auth_read: `auth` becomes the value of MAKEFLAGS' last auth word, "" with none.
+bga_auth_read() {
+    auth=
+    case ${MAKEFLAGS:-} in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) bga_al=; return 0 ;; esac
+    bga_mf_split
+    bga_auth_sub "$bga_hd"
+    auth=${bga_al##* }
 }
 
 # bga_auth_word <pair>: every auth word before ` -- ` becomes one `--jobserver-auth=<pair>`; `auth` is that pair.
 bga_auth_word() {
     bga_mf_split
-    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_buf_new
-    for bga_w in $bga_hd; do
-        case $bga_w in
-            --jobserver-auth=* | --jobserver-fds=*) ;;
-            *) bga_buf_add " $bga_w" ;;
-        esac
-    done
-    bga_buf_end
-    bga_pf=$bga_bo
-    [ -z "$bga_nf" ] || set +f
     auth=$1
-    export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
+    bga_auth_sub "$bga_hd" "" "--jobserver-auth=$auth"
+    [ -n "$bga_al" ] || bga_bo="$bga_bo --jobserver-auth=$auth"
+    export MAKEFLAGS="${bga_bo# }$bga_tl"
+}
+
+# bga_word_starts <text up to a word>: true where a word of MAKEFLAGS starts there, at its front or past a blank that no
+# backslash escapes (make's own split), so a value's `\ -j3` is no switch.
+bga_word_starts() {
+    bga_wk=$1
+    case $bga_wk in '') return 0 ;; *[$bga_mb]) bga_wk=${bga_wk%?} ;; *) return 1 ;; esac
+    while :; do
+        case $bga_wk in *\\\\) bga_wk=${bga_wk%??} ;; *\\) return 1 ;; *) return 0 ;; esac
+    done
+}
+
+# UX-1849: a make read as -j1 starts with no auth: make resets on -j1, then its own `MAKEFLAGS+=` reads the word again
+# with no limit, and a make before 4.4 stops on the `fifo:` a `MAKEFLAGS=-j1` leaves. Each auth word becomes a
+# `-j1`, so a make or ninja below is as serial as its parent; every other byte is the caller's. BGA_PIN_AUTH names the
+# pool to a wrapped make below that sets a width of its own (bga_pin_join).
+bga_make_serial() {
+    unset BGA_PIN_AUTH
+    if [ "$bga_mode" != off ] && bga_trusted "$auth"; then export BGA_PIN_AUTH="$auth"; fi
+    bga_drop_auth
+    auth=
+    bga_make_exec "$@"
+}
+
+bga_drop_auth() {
+    bga_auth_sub "$MAKEFLAGS" -j1 -j1
+    export MAKEFLAGS="$bga_bo"
+}
+
+# bga_mf_width: bga_mw becomes the last width among MAKEFLAGS' switches that make takes, "" with none. As make reads
+# them: a first word with no dash is a bundle, an escaped blank joins two words, a newline ends none.
+bga_mf_width() {
+    bga_mw= bga_pw= bga_want= bga_do=
+    bga_blanks
+    bga_ifs_keep
+    bga_wglob=+f
+    case $- in *f*) bga_wglob=-f ;; esac
+    set -f
+    IFS=' 	'
+    for bga_w in $MAKEFLAGS; do
+        bga_ifs_back
+        case $bga_pw in
+            '') case $bga_w in -* | *=*) ;; *) bga_w=-$bga_w ;; esac ;;
+            *\\) bga_word_starts "$bga_pw " || { bga_pw=$bga_w; continue; } ;;
+        esac
+        bga_pw=$bga_w
+        bga_lw=$bga_mw
+        bga_make_word "$bga_w"
+        case $bga_do:$bga_mw in end:*) break ;; bad:* | *:??????????*) bga_mw=$bga_lw ;; esac
+    done
+    bga_ifs_back
+    set "$bga_wglob"
+    if [ "$bga_want" = j ]; then bga_mw=unlimited; fi
+}
+
+# bga_mf_args: bga_aw becomes the width the MAKEFLAGS assignments of the last scan leave, "" with none it can read. For a
+# pin (UX-1849) and never rewritten: any other width is the gate's to hold (UX-2042).
+bga_mf_args() {
+    bga_buf_end
+    bga_aw=
+    [ -n "$bga_bo" ] || return 0
+    bga_mf=$MAKEFLAGS MAKEFLAGS=$bga_bo bga_ow=$bga_mw
+    bga_mf_width
+    MAKEFLAGS=$bga_mf bga_aw=$bga_mw bga_mw=$bga_ow
+}
+
+# bga_pool_is AUTH DEV:INO: true when the helper opens AUTH and it is that pool (any, with no second word).
+bga_pool_is() {
+    [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ] || return 1
+    bga_ck=$(MAKEFLAGS=" --jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null) || return 1
+    [ -z "${2:-}" ] || case "$bga_ck " in *"fifo	$2"[!0-9]*) ;; *) return 1 ;; esac
+}
+
+# bga_pin_join args...: true when a make with no auth sets a width on argv, or, below a -j1 one, in the MAKEFLAGS its
+# parent wrote: the pool the capture or a relay named (BGA_POOL), else the pin's, is its pool, not one beside it.
+bga_pin_join() {
+    [ "$bga_mode" != off ] && [ -n "${BGA_PIN_AUTH:-}${BGA_POOL:-}" ] && bga_make_scan "$@" || return 1
+    if [ -n "${BGA_PIN_AUTH:-}" ]; then
+        if [ -z "$bga_mw" ]; then bga_mf_args; bga_mw=$bga_aw; fi
+        [ -n "$bga_mw" ] || bga_mf_width
+    elif [ -n "$bga_as" ]; then
+        return 1 # ungated it keeps its argv, and would read the joined auth a second time
+    fi
+    case $bga_mw in '' | 1) return 1 ;; esac
+    case $MAKEFLAGS in *--jobserver-auth=* | *--jobserver-fds=*) return 1 ;; esac
+    if [ -z "${BGA_POOL:-}" ]; then
+        bga_trusted "$BGA_PIN_AUTH" || return 1
+        auth=$BGA_PIN_AUTH
+    elif bga_pool=fifo:${BGA_POOL#*:*:} && bga_pool_is "$bga_pool" "${BGA_POOL%":${bga_pool#fifo:}"}"; then
+        auth=$bga_pool
+    else
+        return 1
+    fi
+    bga_blanks
+    # The first word, past any blank, may be make's bundle of letters: the auth goes behind it, else in front.
+    MAKEFLAGS=${MAKEFLAGS#"${MAKEFLAGS%%[!$bga_bl]*}"}
+    bga_pre=${MAKEFLAGS%%[$bga_bl]*}
+    case $bga_pre in '' | -* | *=*) bga_pre= ;; esac
+    export MAKEFLAGS="$bga_pre --jobserver-auth=$auth ${MAKEFLAGS#"$bga_pre"}"
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -1442,11 +1625,11 @@ bga_make_exec() {
 
 # UX-1543: `-jN` (N > 1) beside a trusted inherited auth is a ceiling inside the pool, per
 # BST_TRACE_JOBSERVER_SUBPOOL: `ceiling`/`adaptive` (the default) relay it, `widen` drops it, `off` leaves it.
-# `-j1` stays a pin; a bare `-j` is dropped, so make joins the parent uncapped. No auth: untouched.
+# `-j1` is a pin in every mode: no auth (UX-1849). A bare `-j` is dropped: make joins the parent uncapped. No auth: untouched.
 bga_run_make() {
     # UX-1912: make re-execs a remade makefile in its own pid, argv[0] back through here, MAKE_RESTARTS one higher.
     if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$:${MAKE_RESTARTS:-}" ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself" >&2
+        bga_say "wrapper re-entered itself"
         exit 127
     fi
     export BGA_WRAPPER_TOOL="$bga_tool:$$:${MAKE_RESTARTS:-}"
@@ -1454,58 +1637,87 @@ bga_run_make() {
     bga_level=${MAKELEVEL:-0} bga_n=1
     case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac
     if [ "$bga_n" -gt 16 ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself (16 deep with no make between)" >&2
+        bga_say "wrapper re-entered itself (16 deep with no make between)"
         exit 127
     fi
     export BGA_MAKE_DEPTH="$bga_level:$bga_n"
     : "${MAKEFLAGS:=}"
     real=$(bga_find_real) || {
-        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+        bga_say "no real tool found on PATH past $bga_self_dir"
         exit 127
     }
     bga_rfv=
-    auth=
-    for flag in ${MAKEFLAGS:-}; do
-        case $flag in
-            --) break ;;
-            --jobserver-auth=* | --jobserver-fds=*) auth=${flag#*=} ;;
-        esac
-    done
+    bga_auth_read
     bga_mode=${BST_TRACE_JOBSERVER_SUBPOOL:-adaptive}
     case $bga_mode in
         off | ceiling | widen | adaptive) ;;
         *)
-            echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
+            bga_say "BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive"
             bga_mode=adaptive ;;
     esac
     case $auth in
         fifo:/proc/self/fd/ | fifo:/proc/self/fd/*[!0-9]*) ;;
         fifo:/proc/self/fd/*) [ -e "${auth#fifo:}" ] || bga_noproc_pair ;;
     esac
-    if [ -z "$auth" ] || [ "$bga_mode" = off ]; then bga_make_exec "$@"; fi
+    if [ -z "$auth" ] && ! bga_pin_join "$@"; then bga_make_exec "$@"; fi
+    bga_read=
+    ! bga_make_scan "$@" || bga_read=1
+    bga_mf_args
+    if [ "$bga_read:${bga_mw:-$bga_aw}" = 1:1 ]; then bga_make_serial "$@"; fi
+    unset BGA_PIN_AUTH
+    if [ "$bga_mode" = off ]; then bga_make_exec "$@"; fi
     # A refused pool is never read: make gets -2,-2 and its own argv, as it would with that pool's fds closed.
-    if ! bga_trusted "$auth"; then bga_auth_word -2,-2; bga_make_exec "$@"; fi
-    bga_make_scan "$@" || bga_make_exec "$@"
+    # UX-2391: with a -jN make would run beside an earlier `fifo:` word's live pool: that word is its pool then. Never
+    # past -2,-2, a make's own refusal, nor an earlier pair, whose numbers may since be another pipe's.
+    if ! bga_trusted "$auth"; then
+        bga_live=
+        if [ -n "$bga_read" ]; then
+            case $bga_mw$bga_as in
+                '') ;;
+                *)
+                    bga_mf_split
+                    bga_auth_sub "$bga_hd"
+                    for flag in $bga_al; do
+                        case $flag in
+                            -2,-2) bga_live= ;;
+                            fifo:*) ! bga_trusted "$flag" || bga_live=$flag ;;
+                        esac
+                    done ;;
+            esac
+        fi
+        bga_auth_word "${bga_live:--2,-2}"
+        [ -n "$bga_live" ] || bga_make_exec "$@"
+    fi
+    [ -n "$bga_read" ] || bga_make_exec "$@"
     bga_big=
     case $bga_mw in
-        '' | 1) bga_make_exec "$@" ;;
+        '') bga_make_exec "$@" ;;
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
-            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: relayed at 999999" >&2
-            bga_mw=999999 bga_big=1 ;;
+            bga_big=$bga_mw bga_mw=999999 ;;
     esac
     # UX-1859: a make the probe proves the gate acts in gets the caller's argv, -jN kept; past 999999 it relays.
     if [ "$bga_mw" != unlimited ] && [ "$bga_mode" != widen ] && [ -z "$bga_big" ] && [ -n "${BGA_TOKEN:-}" ] &&
         [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ] && "$BGA_TOKEN" gate "$bga_tool" -- "$real"; then
         exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
     fi
+    # UX-2042: with the option's -jN dropped an ungated make may run at the assignment's: its own argv, a pool of its own.
+    if [ "$bga_mw" != unlimited ] && [ -n "$bga_as" ]; then bga_make_exec "$@"; fi
+    [ -z "$bga_big" ] || bga_say "-j$bga_big is past the relay's 999999: relayed at 999999"
+    # UX-1932: the relay's own judge, before -jN is dropped: a refused pool leaves make its argv.
+    case $auth in fifo:/proc/self/fd/*)
+        if ! bga_pool_is "$auth"; then
+            bga_auth_word -2,-2
+            bga_make_exec "$@"
+        fi ;;
+    esac
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
         bga_ledger unavailable || :
         # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
+        bga_say "no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped"
         # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
         export MAKE="${MAKE:-$bga_tool}"
         bga_fifo_pair

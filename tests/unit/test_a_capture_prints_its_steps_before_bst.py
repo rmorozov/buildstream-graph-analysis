@@ -90,7 +90,7 @@ def test_the_line_is_one_and_comes_before_bst_execs(stamped, tmp_path, monkeypat
 
 def test_the_show_is_a_step_with_its_seconds(tmp_path, monkeypatch):
     tracer._HEAD.clear()
-    monkeypatch.setattr(tracer, "read_jobserver_bst_show", lambda project_dir, cmd: (4, {}, {}, {}, {}, {}))
+    monkeypatch.setattr(tracer, "read_jobserver_bst_show", lambda project_dir, cmd: (4, {}, {}, {}, {}))
     assert tracer.read_jobserver_metadata_for_build(str(tmp_path), ["bst", "build", "x"], 8)[0] == 4
     assert [(name, how) for name, _, how in tracer._HEAD] == [("show", "before")]
     tracer._HEAD.clear()

@@ -43,7 +43,7 @@ class TestBlast:
             "also_matched": ["element"],
             "direct_count": 0,
             "element_exists": False,
-            "has_inventory": True,
+            "miss": "No element of that name is in this graph.",
             "did_you_mean": [QUALIFIED],
         }
 
@@ -56,7 +56,7 @@ class TestBlast:
             "also_matched": [],
             "direct_count": 0,
             "element_exists": False,
-            "has_inventory": True,
+            "miss": "No element of that name is in this graph.",
             "did_you_mean": [QUALIFIED],
         }
 

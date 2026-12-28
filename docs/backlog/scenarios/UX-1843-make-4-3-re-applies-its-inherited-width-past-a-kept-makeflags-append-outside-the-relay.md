@@ -1,8 +1,8 @@
 # UX-1843: make 4.3 re-applies its inherited width past a kept MAKEFLAGS append, outside the relay
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`pk2/inner6.sh`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`pk2/inner6.sh`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-1848; the guard is that row's
 
 ## Motivation
 
@@ -34,3 +34,16 @@ Make 4.2.1 and 4.4.1 (measured clean).
 
 The peak harness with make 4.3, outer `-j3`, three wrapped makes with `MAKEFLAGS+=-k -j2`: peak ≤ 3 in each mode.
 Mutation: the fix undone (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-1848`](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): Three wrapped 4.3 makes with MAKEFLAGS+='-k -j2' under inherited -j4, mode widen: 12 without gate, 4 with. ceiling and 4.4.1: 4.
+
+```text
+1843-j4inherit-widen 4.3 gate=1 peak=4 ran=36
+1843-j4inherit-widen 4.3 gate=0 peak=12 ran=36 '-j4 forced in makefile'
+1843-j4inherit-widen 4.4.1 gate=1/0 peak=4
+1843-j4inherit-ceiling 4.3 gate=1/0 peak=4
+```

@@ -34,13 +34,23 @@ declined: it is a dev tool and stays one. The claim gets honest instead.
 import collections
 import contextlib
 import fcntl
+import functools
+import json
 import os
 import pathlib
+import signal
+import stat
 import subprocess
+import sys
+import time
 
 import pytest
 import token_fault
-from tiers import LARGE, MEDIUM
+from _pytest.junitxml import xml_key
+from tiers import LARGE, MEDIUM, PAGE, PLACED_FLOOR_S, WIDE
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+import dev_shard
 
 # UX-2275 v4.6, v4.7: a run's cgroup. Under BGA_EXPECT_DEV a host with no delegation fails; `sudo -n` may join first.
 LAB_NO_CGROUP = "no delegated cgroup2 with cgroup.kill here"
@@ -94,6 +104,48 @@ def lab_cgroup():
     return runcg.own()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def make_tmpdir(tmp_path_factory):
+    """`UX-2060`: a killed make leaves `GMfifo<pid>` behind, so each module's makes get a `MAKE_TMPDIR` of their own."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MAKE_TMPDIR", str(tmp_path_factory.mktemp("make")))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def progress_switch():
+    """`UX-2753`: `--no-progress` writes `os.environ`, so an in-process `main` would silence every later test here."""
+    before = os.environ.get("BGA_NO_PROGRESS")
+    yield
+    if before is None:
+        os.environ.pop("BGA_NO_PROGRESS", None)
+    else:
+        os.environ["BGA_NO_PROGRESS"] = before
+
+
+@pytest.fixture(autouse=True)
+def scratch_handlers():
+    """`UX-3774`: an in-process command's handlers stand until its process ends; here that is the end of its test."""
+    yield
+    if made := sys.modules.get("bga.scratch"):
+        for sig in made._ENDS:
+            if signal.getsignal(sig) is made._end:
+                signal.signal(sig, signal.SIG_DFL)
+
+
+@pytest.fixture(autouse=True)
+def pool_fifos(request):
+    """`UX-3828`: a FIFO of the test's own that it leaves open is let go: a user's pipes share one quota, and past it
+    Linux gives each new one 8 KB. `/dev/null` takes the number, so a thread parked on it can harm no later test."""
+    yield
+    if own := request.node.funcargs.get("tmp_path"):
+        for fd in map(int, os.listdir("/proc/self/fd")):
+            with contextlib.suppress(OSError):
+                if os.readlink(f"/proc/self/fd/{fd}").startswith(f"{own}/") and stat.S_ISFIFO(os.fstat(fd).st_mode):
+                    with open(os.devnull, "r+b", buffering=0) as null:
+                        os.dup2(null.fileno(), fd, inheritable=False)
+
+
 # UX-264: where the one DOM shim lives, as an absolute file URL.
 #
 # The viewer harnesses run `node -e` in a subprocess, and several of
@@ -129,6 +181,94 @@ def pytest_configure(config):
     os.environ["PYTEST_XDIST_TESTRUNUID"] = config.option.testrunuid
     # a nested pytest inherits the outer owner's pid, so it never claims the cache
     config._bga_cache_owner = os.environ.setdefault("BGA_PAGE_CACHE_OWNER", str(os.getpid())) == str(os.getpid())
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", metavar="K/N", help="UX-2690: collect only this runner's share of the test files")
+
+
+@functools.lru_cache(maxsize=4)
+def _shard_plan(count):
+    return dev_shard.plan(count)
+
+
+def pytest_ignore_collect(collection_path, config):
+    """`UX-2690`: another shard's file is not even imported; an option, not a variable, so no nested pytest inherits it."""
+    share = config.getoption("--shard", default=None)
+    if not share or not (collection_path.name.startswith("test_") and collection_path.suffix == ".py"):
+        return None
+    mine, count = dev_shard.parse(share)
+    name = collection_path.relative_to(dev_shard.REPO).as_posix()
+    return True if _shard_plan(count)[name] != mine else None
+
+
+def pytest_sessionstart(session):
+    """The shard and its plan's digest, in the junit `dev_shard.py --merge` reads."""
+    share, xml = session.config.getoption("--shard", default=None), session.config.stash.get(xml_key, None)
+    if share and xml is not None:
+        xml.add_global_property(dev_shard.SHARD, share)
+        xml.add_global_property(dev_shard.PLAN, dev_shard.digest(_shard_plan(dev_shard.parse(share)[1])))
+        session.config.pluginmanager.register(_StampSkips(xml))
+
+
+class _StampSkips:
+    """This shard's skip census, in the junit: the cap is the suite's, so `dev_shard.py --merge` holds the sum to it."""
+
+    def __init__(self, xml):
+        self.xml = xml
+
+    @pytest.hookimpl(tryfirst=True)  # before the junit plugin writes its file
+    def pytest_sessionfinish(self):
+        self.xml.add_global_property(dev_shard.SKIPS, json.dumps(skip_census()))
+
+
+#: `UX-3820`: the (junit property, value) pairs of the test now running, for the tier gate.
+_WIDE: list = []
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef, request):
+    """A wider fixture's own seconds, a shared page's and an inner one's left out: xdist sets it up once a worker."""
+    if fixturedef.scope == "function":
+        return (yield)
+    _drain_pages()
+    began, inner = time.perf_counter(), len(_WIDE)
+    try:
+        return (yield)
+    finally:
+        _drain_pages()
+        spent = time.perf_counter() - began - sum(float(value.split()[0]) for _, value in _WIDE[inner:])
+        if spent >= PLACED_FLOOR_S:
+            whose = f"{request.node.nodeid}::{fixturedef.argname}[{_params(fixturedef, request)}]"
+            kind = PAGE if fixturedef.scope == "session" else WIDE
+            _WIDE.append((kind, f"{spent:.3f} {whose}"))
+
+
+def _params(fixturedef, request):
+    """The parameters a fixture is set up for, its own and those of the fixtures it asks for: `0` with none."""
+    names, asked = [], [fixturedef.argname]
+    while asked:
+        names.append(asked.pop())
+        for wider in request._arg2fixturedefs.get(names[-1], ())[-1:]:
+            asked += [name for name in wider.argnames if name not in names]
+    indices = getattr(getattr(request._pyfuncitem, "callspec", None), "indices", {})
+    return ",".join(str(indices[name]) for name in sorted(names) if name in indices) or "0"
+
+
+def _drain_pages():
+    for name in ("tests.pages", "pages"):  # a test imports it by either name, and each is a module of its own
+        pages = sys.modules.get(name)
+        if pages and getattr(pages, "BUILT", None):
+            _WIDE.append((PAGE, f"{sum(pages.BUILT):.3f}"))
+            pages.BUILT.clear()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown(item):
+    """What this test paid for others, on its last report: the junit plugin writes it as its case's properties."""
+    _drain_pages()
+    item.user_properties.extend(_WIDE)
+    _WIDE.clear()
 
 
 def pytest_collection_modifyitems(config, items):
@@ -167,6 +307,10 @@ def pytest_collection_modifyitems(config, items):
 # family passes; a whole file adopting the reason does not. `0` means
 # "never seen more than a handful", which is the original behaviour.
 KNOWN_SKIP_REASONS = {
+    # `UX-3744`: an overlay or tmpfs work directory has no row in `/proc/diskstats`.
+    "the temporary directory is on no disk of this host's own": ("the planted writer read back from a real disk", 1),
+    # `UX-3620`: the real arm of the reuse guard; `bst-tests` runs it (`bst_job`).
+    "needs bst, bubblewrap and busybox": ("one real build answered from its cache, against a full one", 1),
     # `UX-2212`: the table read against a real pip BuildStream; the `bst-patch` CI job runs the same check on 2.8.0 and the pin.
     "no pip BuildStream is installed here; the bst-patch CI job reads the table on 2.8.0 and the pin": (
         "the real-source arm of the bst-patch table guard",
@@ -213,6 +357,8 @@ KNOWN_SKIP_REASONS = {
     # there is nothing to read. 0 on this container and on
     # `ubuntu-latest`, both of which have one; the wording is a module
     # constant in that file so this census can read it without running.
+    # `UX-3010`: a program whose own `memcpy` is an indirect function; musl has none.
+    "this toolchain has no IFUNC": ("a libc without indirect functions cannot build a program that owns one", 0),
     # `UX-1116`: the sanitizer run needs libasan next to the C compiler.
     # 0 here and on `ubuntu-latest`, whose gcc ships it.
     "no sanitizer runtime (libasan) for the C compiler": (
@@ -308,18 +454,34 @@ KNOWN_SKIP_REASONS = {
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
     "this host refuses an unprivileged user namespace (unshare -Urm)": (
-        "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
-        2,
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) and UX-2551's four noexec-temp-dir cells mount in one",
+        6,
+    ),
+    "no strace: what a program did to the host cannot be read": (
+        "UX-2550's guard reads each shipped program's system calls; CI installs strace and fails without it",
+        0,
     ),
     "unshare --time is refused on this host (no time namespace)": (
         "UX-2140's review t1: a real shared time namespace; a runner may refuse unshare --time",
         1,
     ),
+    "a 16-page pipe: the user's pipe-user-pages-soft is spent": (
+        "UX-2435's three proxy-refund cells and UX-2653's six wide-pool ones, counted, not measured on CI: the user's soft pages are spent",
+        9,
+    ),
     "placing a pid needs a writable ns_last_pid (root)": (
         "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",
         1,
     ),
-    "needs root": ("UX-2220's two pid-namespace keeper cases unshare a pid namespace; CI's runner is not root", 2),
+    "needs root": (
+        "UX-2220's two pid-namespace keeper cases, UX-2233's setuid interpreter and UX-3774's pid 1; CI's runner is not root",
+        4,
+    ),
+    "no dash here": ("UX-3773's steps that lose a SIGINT need the shell that does; Ubuntu's /bin/sh is it", 0),
+    "no setid exec changes an id here: no second group, a nosuid tmp, or no_new_privs": (
+        "UX-2233's setuid and setgid interpreter cells; none on this container or where the user has a second group",
+        0,
+    ),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",
         3,
@@ -413,7 +575,10 @@ KNOWN_SKIP_REASONS = {
         7,
     ),
     "bwrap not on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 5),
-    "this host has no bwrap that runs": ("UX-1721's FIFO reading inside a sandbox; a host with bwrap runs it", 2),
+    "this host has no bwrap that runs": (
+        "UX-1721's FIFO reading inside a sandbox, and UX-3201's mount; a host with bwrap runs it",
+        3,
+    ),
     "bwrap/cc not both on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 8),
     # `UX-405`'s shim guard reaches `install_bwrap_shim`, which writes a
     # shim that *falls back* to the real `bwrap` and refuses when there
@@ -503,6 +668,8 @@ KNOWN_SKIP_REASONS = {
     ),
     "golden has no Plane 2 sibling to lose": ("a fixture-shape gate: the clause needs a run with both planes", 0),
     # `UX-1450`: the signal guard runs the wrapper under dash and bash; both are on every CI image.
+    "the pinned musl is x86_64's": ("UX-2045's programs linked against musl; CI is x86_64", 5),
+    "needs root, and a pipe that takes RWF_NOWAIT (Linux 6.5)": ("UX-1933's line under another uid; CI is no root", 2),
     "the ptrace fault walk reads x86_64 registers": ("UX-1512's walk of the token helper; CI is x86_64", 171),
     "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
     # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
@@ -523,6 +690,8 @@ KNOWN_SKIP_REASONS = {
     ),
     # `UX-2271`: the held-t_cap case needs a real_cpus below t_cap, so two usable CPUs.
     "one usable CPU: no real_cpus below the held t_cap": ("a one-CPU runner has no real_cpus below the held t_cap", 0),
+    # `UX-2283`: the run-queue cells pin a process beside four spinners to two CPUs.
+    "fewer than two usable CPUs: no spinner has a second CPU to leave": ("a one-CPU runner cannot contend for two", 0),
     # `UX-2274`: the generated project is compiled and built by the host's gcc and make.
     "needs host gcc and make": ("`UX-2274`: the generated project is built by the host gcc and make", 0),
     # `UX-2275`: the lab guard builds the payload and planted tools with the host gcc; clang and ld.lld for the DTLTO arm.
@@ -564,6 +733,8 @@ KNOWN_SKIP_REASONS = {
         0,
     ),
     "another process took the forced pid": ("the forced pid is a race with every other fork on the host", 0),
+    # `UX-3081`: a real FUSE mount, whose server is killed; the stand-in cells beside it run everywhere.
+    "no fusermount3, or no /dev/fuse this user may open": ("a killed server's mount is a real kernel state", 2),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),
@@ -615,7 +786,7 @@ KNOWN_SKIP_REASONS = {
     # `UX-1649`: the check-point walk reads `sys.monitoring`; counted as the 3.11 cell's cases.
     "sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk": (
         "the check-point walk on the 3.11 floor, which has no sys.monitoring",
-        21,
+        115,
     ),
     # `UX-588`: the PEP 604 clause retiring itself; taken since `UX-1348`'s
     # 3.12 floor, a body skip, so the census reads 0.
@@ -663,11 +834,26 @@ KNOWN_SKIP_REASONS = {
 # than it was measured at is a module-level marker that silenced one.
 MAX_PER_REASON = 8
 
+# `UX-1953`: a namespace the host refused. A body skip for one is read under BGA_EXPECT_DEV, where 0 are allowed
+# (a non-root uid that can make a user namespace skipped none in a body).
+NAMESPACE_SKIP_REASONS = frozenset(
+    {
+        "this host refuses an unprivileged user namespace (unshare -Urm)",
+        "this host cannot make a time namespace (CAP_SYS_ADMIN)",
+        "unshare --time is refused on this host (no time namespace)",
+        "unshare cannot make a pid namespace on this host",
+        "unshare cannot unmount /proc on this host",
+        "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)",
+        "no private mount namespace for the descriptor guard's no-/proc cells (unshare -m, a tmpfs over /proc)",
+    }
+)
+
 # `UX-2412`: the census reasons `bst-tests` satisfies; a pull request runs what carries one (`bst_job`), a push the suite.
 BST_JOB_REASONS = frozenset(
     {
         "buildstream is not installed",
         "no busybox on PATH to exercise a static binary with",
+        "needs bst, bubblewrap and busybox",
         "bst not found on PATH",
         "bst not found on PATH - see docs/spec/ingestion-pipeline.md",
         "bst and/or buildstream-plugins not available - see docs/spec/ingestion-pipeline.md",
@@ -811,6 +997,18 @@ def census_complaints(census, known=None, cap=MAX_PER_REASON):
     return complaints
 
 
+def namespace_complaints(body):
+    """`UX-1953`: the setup census never sees a body skip, so a refused namespace's guards ran nowhere unsaid."""
+    if not os.environ.get("BGA_EXPECT_DEV"):
+        return []
+    return [
+        f"{count} test(s) skipped in their body for {reason!r}: BGA_EXPECT_DEV says this runner makes that "
+        f"namespace, so what they guard ran nowhere (ci.yml's `test` job sets the sysctl)."
+        for reason, count in sorted(body.items())
+        if reason in NAMESPACE_SKIP_REASONS
+    ]
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Fail the session on a bad census, whatever the test order was.
 
@@ -848,7 +1046,7 @@ def pytest_sessionfinish(session, exitstatus):
         whole = [str(a).rstrip("/") for a in getattr(session.config, "args", [])] == ["tests"]
         if markexpr not in ("", "not lab_root") or not whole:  # UX-2275: make test's own filter
             return
-        complaints = census_complaints(skip_census()) + lane_complaints(_UNLANED)
+        complaints = census_complaints(skip_census()) + namespace_complaints(_BODY_SKIPS) + lane_complaints(_UNLANED)
     if not complaints:
         return
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")

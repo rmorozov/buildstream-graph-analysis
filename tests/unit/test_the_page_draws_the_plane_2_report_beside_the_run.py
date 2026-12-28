@@ -58,7 +58,7 @@ def test_a_stored_analysis_that_joined_an_explicit_report_is_kept(tmp_path):
     shutil.copytree(FIXTURE / "run", snap / "run")
     run = str(snap / "run")
     stored = view._capture(["analyze", run, "--format", "json", "--plane2", str(outside / "report.json")])
-    assert stored.get("plane2_coverage") and stored.get("plane2_absence") == plane2.NOT_CAPTURED
+    assert stored.get("plane2_coverage") and "plane2_absence" not in stored
     (snap / "analyze.json").write_text(json.dumps(stored), encoding="utf-8")
     (snap / "plane2.json").write_text(json.dumps({"schema": plane2.SCHEMA, "process_count": 0}), encoding="utf-8")
     assert plane2.attachable(run)[0]
@@ -90,7 +90,7 @@ def test_a_stored_analysis_that_joined_a_report_without_coverage_is_kept(tmp_pat
     run = str(snap / "run")
     stored = view._capture(["analyze", run, "--format", "json", "--plane2", str(tmp_path / "elsewhere/report.json")])
     assert stored.get("capacity_recommendation") and not stored.get("plane2_coverage")
-    assert stored.get("plane2_absence") == plane2.NOT_CAPTURED
+    assert "plane2_absence" not in stored
     (snap / "analyze.json").write_text(json.dumps(stored), encoding="utf-8")
     (snap / "plane2.json").write_text(json.dumps({"schema": plane2.SCHEMA, "process_count": 0}), encoding="utf-8")
     assert plane2.attachable(run)[0]
@@ -161,6 +161,17 @@ def test_the_status_line_says_a_declined_report_was_not_read_not_that_it_is_not_
     line = _status(view.payloads(_declined_run(tmp_path))["report.json"])
     assert line.endswith("Plane 2 not read (--no-plane2)"), line
     assert "not captured" not in line
+
+
+@needs_node
+def test_the_status_line_says_another_builds_report_was_not_used(tmp_path):
+    shutil.copytree(FIXTURE / "run", tmp_path / "run")
+    renamed = (FIXTURE / "plane2.json").read_text(encoding="utf-8").replace(".bst", "-x.bst")
+    (tmp_path / "plane2.json").write_text(renamed, encoding="utf-8")
+    report = view.payloads(str(tmp_path / "run"))["report.json"]
+    assert report["plane2_absence"].startswith(plane2.OTHER_BUILD) and "plane2_coverage" not in report
+    line = _status(report)
+    assert line.endswith("Plane 2 not used (not this run's report)"), line
 
 
 def test_the_exported_page_says_a_declined_report_was_not_read_in_the_sizing_sentence(tmp_path):

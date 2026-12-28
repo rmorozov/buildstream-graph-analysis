@@ -1,8 +1,8 @@
 # UX-1837: an abandoned teardown guard re-sends a stale signal from a collection on any thread
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1649` | **Found by:** round 202's diagnosis of CI's `admission-after-raise` red on PR 397 (`857488627` fixed the test's leak) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1649` | **Found by:** round 202's diagnosis of CI's `admission-after-raise` red on PR 397 (`857488627` fixed the test's leak) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3763; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +31,15 @@ The checkpoint walk's own leak (`857488627`).
 ## Acceptance Test
 
 `force.py` with the test fix reverted reads `[admission-stop]` only on 3.12. Mutation: restore from the finalizer again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): abandoned paused guard collected on a worker thread. Under capture_owner (the product path) nothing is swapped and nothing is re-sent.
+
+```text
+bare: Exception ignored in _teardown_signals ... ValueError: signal only works in main thread
+      outer handler got 2
+owned: after collect: no signal re-sent, seen [2]
+```

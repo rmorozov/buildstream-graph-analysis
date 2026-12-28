@@ -69,7 +69,7 @@ def test_the_diagnose_readings_are_the_sentences_it_prints(tmp_path, tasks):
             "This build ran N element task(s), so sandboxes were launched and the shim was not called by any of them"
         )
         shown = reading.replace("N element", f"{tasks} element")
-    for quote in ("Capture diagnostics (UX-146)", zero):
+    for quote in ("Capture diagnostics", zero):
         assert quote in printed and quote in section
     assert shown in printed and reading in section
 
@@ -112,6 +112,6 @@ def test_the_tracer_overwrites_the_real_bwrap_variable_as_the_section_says():
     source = TRACER.read_text(encoding="utf-8")
     assert 'env["BST_TRACE_REAL_BWRAP"] = real_bwrap' in source
     assert "real_bwrap = install_bwrap_shim(shim_dir)" in source
-    assert 'real_bwrap = shutil.which("bwrap")' in source
+    assert 'real_bwrap = _bwrap_past_the_shims()' in source
     section = _section(TROUBLE)
-    assert 'sets this variable itself, to `shutil.which("bwrap")`' in section
+    assert 'sets this variable itself, to the first `bwrap` on `PATH` that is no shim of its own' in section

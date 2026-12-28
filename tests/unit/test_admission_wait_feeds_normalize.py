@@ -1,5 +1,5 @@
-"""UX-1005 track C: `admission_wait_by_element` (`tools.jobserver.
-ledger`) has to reach `normalize_trace` for a real analysis to shrink
+"""UX-1005 track C: the ledger's admission waits (`ledger_
+reductions`) have to reach `normalize_trace` for a real analysis to shrink
 the BUILD span it names, not just `subtract_admission_wait` in
 isolation (`test_admission_wait_leaves_the_build_span.py`). This guards
 the wiring itself - remove the call `normalize_trace` makes and the

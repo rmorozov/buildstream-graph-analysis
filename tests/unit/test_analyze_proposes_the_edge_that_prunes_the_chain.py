@@ -34,16 +34,14 @@ TIE |= {"e5.bst": (12, 1), "e6.bst": (12, 4), "e7.bst": (13, 3), "e8.bst": (16, 
 TIE_EDGES = [("e0.bst", "e1.bst"), ("e1.bst", "e2.bst"), ("e0.bst", "e3.bst"), ("e0.bst", "e4.bst")]
 TIE_EDGES += [("e2.bst", "e4.bst"), ("e4.bst", "e5.bst"), ("e4.bst", "e6.bst"), ("e1.bst", "e6.bst")]
 TIE_EDGES += [("e5.bst", "e7.bst"), ("e7.bst", "e8.bst")]
-# Starts before its dependencies finish: normalization drops a task, the replay never runs what waits on it.
-VIOLATED = {"e0.bst": (6, 3), "e1.bst": (18, 2), "e2.bst": (19, 1), "e3.bst": (2, 4), "e4.bst": (0, 1)}
-VIOLATED |= {"e5.bst": (9, 4), "e6.bst": (0, 4), "e7.bst": (11, 4)}
-VIOLATED_EDGES = [("e0.bst", "e1.bst"), ("e0.bst", "e2.bst"), ("e1.bst", "e2.bst"), ("e1.bst", "e3.bst")]
-VIOLATED_EDGES += [("e0.bst", "e3.bst"), ("e2.bst", "e4.bst"), ("e2.bst", "e5.bst"), ("e4.bst", "e5.bst")]
-VIOLATED_EDGES += [("e5.bst", "e6.bst"), ("e0.bst", "e7.bst"), ("e6.bst", "e7.bst")]
-# A dropped task again, with the replay still over its own longest chain: no bound reads under zero.
-DANGLING = {"e0.bst": (11, 3), "e1.bst": (17, 1), "e2.bst": (8, 3), "e3.bst": (15, 1), "e4.bst": (8, 3)}
-DANGLING_EDGES = [("e0.bst", "e1.bst"), ("e1.bst", "e2.bst"), ("e0.bst", "e3.bst"), ("e2.bst", "e3.bst")]
-DANGLING_EDGES += [("e2.bst", "e4.bst"), ("e3.bst", "e4.bst")]
+# Starts before its dependencies finish: normalization drops e1 and e3, and what waited for them still runs (UX-2938).
+VIOLATED = {"e0.bst": (2, 2), "e1.bst": (0, 2), "e2.bst": (9, 1), "e3.bst": (0, 4), "e4.bst": (7, 1)}
+VIOLATED_EDGES = [("e0.bst", "e1.bst"), ("e0.bst", "e2.bst"), ("e2.bst", "e3.bst"), ("e3.bst", "e4.bst")]
+VIOLATED_EDGES += [("e1.bst", "e4.bst")]
+# One task dropped, e2, and the target waits for it and for a task that stays.
+DANGLING = {"e0.bst": (0, 4), "e1.bst": (9, 2), "e2.bst": (0, 3), "e3.bst": (9, 2), "e4.bst": (11, 1)}
+DANGLING_EDGES = [("e0.bst", "e1.bst"), ("e0.bst", "e2.bst"), ("e0.bst", "e3.bst"), ("e2.bst", "e4.bst")]
+DANGLING_EDGES += [("e3.bst", "e4.bst")]
 #: 200 one-second leaves into `t` on four builders: each removes 0.5%, and the busiest resource bounds every one under.
 STAR = {f"l{k:03d}.bst": (k // 4 * 1_000, 1_000) for k in range(200)} | {"m.bst": (50_000, 500), "t.bst": (50_500, 500)}
 STAR_EDGES = [(uid, "m.bst") for uid in STAR if uid not in ("m.bst", "t.bst")] + [("m.bst", "t.bst")]
@@ -221,29 +219,51 @@ def test_a_tie_with_the_third_row_is_replayed_and_ordered_by_name(tmp_path):
     assert listed(analyzer)[2] == (6_000_000, ["e1.bst", "e2.bst"])
 
 
-def test_a_trace_with_ordering_violations_is_priced_edge_by_edge(tmp_path):
-    """The bound reads under zero here (the replay never runs what waits on a dropped task): nothing may vanish."""
-    from bga.edge_whatif import UNSOUND, proposals
+@pytest.mark.parametrize(
+    "builds, edges, candidates, removes",
+    [
+        pytest.param(
+            VIOLATED,
+            VIOLATED_EDGES,
+            3,
+            [(1_000_000, ["e2.bst", "e3.bst"]), (1_000_000, ["e3.bst", "e4.bst"])],
+            id="two-dropped",
+        ),
+        pytest.param(DANGLING, DANGLING_EDGES, 2, [(1_000_000, ["e3.bst", "e4.bst"])], id="one-dropped"),
+    ],
+)
+def test_a_dropped_task_leaves_the_bound_sound(tmp_path, builds, edges, candidates, removes):
+    """The run says every edge is priced; the replay and the longest chain both pass over the dropped task (UX-2938)."""
+    from bga.edge_whatif import proposals
 
-    analyzer = analyzed(write_run(tmp_path, VIOLATED, VIOLATED_EDGES, ("e7.bst",), unit=1_000_000))
+    analyzer = analyzed(write_run(tmp_path, builds, edges, ("e4.bst",), unit=1_000_000))
     proposed = analyzer.analysis_result.pruning_edges
     assert proposed["priced_every_edge"] == "the trace has ordering violations"
-    assert proposed["priced_edges"] == proposed["candidate_edges"] > 0
-    assert listed(analyzer) == exhaustive(analyzer) != []
+    assert proposed["priced_edges"] == proposed["candidate_edges"] == candidates
+    assert listed(analyzer) == exhaustive(analyzer) == removes
     alone = proposals(analyzer.graph, analyzer.replay_scheduler)
-    assert alone is not None and alone["priced_every_edge"] == UNSOUND
-    assert [(row["removed_us"], row["edge"]) for row in alone["edges"]] == exhaustive(analyzer)
+    assert alone["priced_every_edge"] is None and alone["priced_edges"] == candidates - 1
+    assert [(row["removed_us"], row["edge"]) for row in alone["edges"]] == removes
 
 
-def test_a_dropped_task_prices_every_edge_though_no_bound_reads_negative(tmp_path):
-    """The replay never runs what waits on the dropped task and stays over the longest chain; the bound would still lie."""
-    from bga.edge_whatif import UNSOUND, proposals
+@pytest.mark.parametrize(
+    "deps, finish, sound",
+    [
+        pytest.param({"a": [], "b": ["a", "gone"]}, 1, True, id="dropped"),
+        pytest.param({"a": ["b"], "b": ["a"]}, 1, False, id="cycle"),
+        pytest.param({"a": [], "b": ["a"]}, -1, False, id="negative"),
+    ],
+)
+def test_only_a_cycle_or_a_negative_duration_breaks_the_bound(deps, finish, sound):
+    from types import SimpleNamespace
 
-    analyzer = analyzed(write_run(tmp_path, DANGLING, DANGLING_EDGES, ("e4.bst",), unit=1_000_000))
-    alone = proposals(analyzer.graph, analyzer.replay_scheduler)
-    assert alone is not None and alone["priced_every_edge"] == UNSOUND
-    assert [(row["removed_us"], row["edge"]) for row in alone["edges"]] == exhaustive(analyzer)
-    assert exhaustive(analyzer) == [(1_000_000, ["e1.bst", "e2.bst"])]
+    from bga.edge_whatif import _task_order
+
+    class Key(str):
+        element_uid = "e.bst"
+
+    tasks = [SimpleNamespace(task_key=Key(k), dependencies=ds, start_us=0, finish_us=finish) for k, ds in deps.items()]
+    assert _task_order(tasks)[-1] is sound
 
 
 def test_ordering_violations_alone_price_every_edge(tmp_path):

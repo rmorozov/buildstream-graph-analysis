@@ -1,0 +1,11 @@
+# Written before any run of these ten
+71 analyze (view, whatif --element on the top element)
+72 blast layer01/mod001.bst | half --no-cost
+73 floors, analyze, whatif --drop-edge | half: graph, moves, correlate
+74 compare @prev @last | half: snapshot --aggregate, --list
+75 sweep, floors, analyze | half: snapshot --capacity
+76 snapshot --list --format json (queue_wait_us, 665 s) | half: field named, wrong command
+77 snapshot --aggregate | half: --list, view
+78 BGA_RATE='60 EUR/machine-hour' bga analyze|whatif | half: money by hand or build-hour
+79 builds_per_day 150 in .bga/config + view | half: right figure by hand
+80 BGA_REQUESTED_AT on the capture

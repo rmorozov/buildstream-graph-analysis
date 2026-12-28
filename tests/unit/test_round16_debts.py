@@ -84,7 +84,7 @@ class TestElementPathTolerance:
             ('element-path: "files"', "files"),
             ("element-path: 'files'", "files"),
             ("element-path: files  # where they live", "files"),
-            ("element-path:", "elements"),
+            ("element-path:", "."),
         ],
     )
     def test_it_reads_the_declared_path(self, tmp_path, line, expected):
@@ -93,7 +93,7 @@ class TestElementPathTolerance:
 
     def test_an_absent_key_is_buildstreams_default(self, tmp_path):
         (tmp_path / "project.conf").write_text("name: x\n")
-        assert element_path(str(tmp_path)) == "elements"
+        assert element_path(str(tmp_path)) == "."
 
 
 class TestTheFourClaimsThatHadNoTest:

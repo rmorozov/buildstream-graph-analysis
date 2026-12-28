@@ -2,7 +2,7 @@
 
 holds: 4 builders over 2 measured elements with host memory set names the fewer elements and never "recorded no host
 memory"; no host memory keeps that sentence; the in-element line reads 9.3 GiB of 15.6 GiB at -j4 (L), then -j8/16/32
-as one process per job and not a bound; the peak reads in MiB; jobs are the resolved width, else the requested one.
+as one process per job and not a bound; the peak reads as the page writes it; jobs are the resolved width, else the requested one.
 """
 
 from types import SimpleNamespace
@@ -12,7 +12,7 @@ import pytest
 from bga import element_scaling
 from bga.correlate import ElementJoin, _plane2_view, _recommend, compute_memory_envelope
 from bga.findings import _host_saturated_finding
-from bga.units import MIB, US_PER_S, kb_to_bytes, mb_to_bytes
+from bga.units import US_PER_S, kb_to_bytes, mb_to_bytes
 
 ELEMENT = "components/llvm.bst"
 HOST_BYTES = mb_to_bytes(15983)
@@ -65,7 +65,7 @@ def _joined():
 
 def _peak_row(envelope):
     steps = {s["id"]: s["text"] for s in _recommend(_joined(), envelope)}
-    assert f"{kb_to_bytes(PEAK_KB) / MIB:.0f} MiB resident" in steps["peak-memory"]
+    assert "2.3 GiB resident" in steps["peak-memory"]
     return steps["peak-memory"]
 
 
@@ -102,7 +102,7 @@ def _scaling(row_extra=None, host_memory=HOST_BYTES):
 def test_the_in_element_line_reads_9_3_of_15_6_gib_at_j4_on_l():
     text = element_scaling.memory_sentence(_scaling()["memory"])
     assert (
-        "if each of 4 jobs held one process at its largest peak (2388 MiB): 9.3 GiB of 15.6 GiB host memory at -j4"
+        "if each of 4 jobs held one process at its largest peak (2.3 GiB): 9.3 GiB of 15.6 GiB host memory at -j4"
         in text
     )
     assert "-j8 18.7 GiB, -j16 37.3 GiB, -j32 74.6 GiB" in text and "not a bound" in text and "upper bound" not in text
@@ -142,7 +142,7 @@ def test_the_current_jobs_line_does_not_wait_for_a_projection(row_extra):
     scaling = _scaling(row_extra)
     assert scaling["projections"] == []
     text = element_scaling.memory_sentence(scaling["memory"])
-    assert text.startswith("if each of 4 jobs held one process at its largest peak (2388 MiB): 9.3 GiB of 15.6 GiB")
+    assert text.startswith("if each of 4 jobs held one process at its largest peak (2.3 GiB): 9.3 GiB of 15.6 GiB")
     assert "-j8" not in text, text
     steps = {s["id"]: s["text"] for s in _recommend(_joined(), {}, scaling)}
     assert steps["memory-in-element"] == text and "host-saturated" not in steps, steps

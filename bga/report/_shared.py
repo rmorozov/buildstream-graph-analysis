@@ -2,6 +2,7 @@
 
 from typing import Optional
 
+from .. import reused
 from ..ingest.models import AttributionCategory
 from ..plural import plural
 
@@ -20,6 +21,7 @@ GRAPH_SIGNAL_KEYS = frozenset(
         'critical_path',
         'critical_path_detail',
         'downstream_count',
+        'rebuild_count',
         'slack',
         'unweighted_depth',
     }
@@ -40,9 +42,9 @@ GRAPH_SIGNAL_KEYS = frozenset(
 # bga/cli.py's JSON sweep output both use this single copy).
 SWEEP_CAPACITY_MODEL_CAVEAT = (
     "This sweep replays each task's fixed, already-observed duration — it does not "
-    "model real CPU contention as concurrent PROCESS usage rises (see UX-09's real "
-    "evidence this can cause an actual slowdown, not just a plateau, past some "
-    "capacity). Treat this curve as a shape, not an exact runtime prediction (Part 19)."
+    "model real CPU contention as concurrent PROCESS usage rises (on a real host "
+    "that caused an actual slowdown, not just a plateau, past some "
+    "capacity). Treat this curve as a shape, not an exact runtime prediction."
 )
 
 # `UX-724`: `UX-388`'s rule for the page - a declared collection that
@@ -211,6 +213,7 @@ _LOW_CONFIDENCE_CLAUSES = {
     'candidate_confidence': "the candidate run's confidence is below the 'high' band",
     'cross_host': "the two runs were measured on different hosts",
     'build_class': "the two runs declare different build classes",
+    'reused_logs': reused.UNREAD_LOGS,
 }
 
 

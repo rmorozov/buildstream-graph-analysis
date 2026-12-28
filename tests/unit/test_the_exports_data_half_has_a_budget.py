@@ -71,8 +71,11 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 #: 196,138 -> 175,327 without both. 335,000 is the class's 1.25x.
 #: `UX-1578`: 105,000 -> 107,000 - the `upstream-exposure` finding and its provenance claim, macro_micro 106,271 measured.
 DATA_BUDGETS = (
-    (50, 107_000),
-    (4_100, 335_000),
+    # `UX-2841`: 107,000 -> 108,000 - round 263's keys and claims, macro_micro 107,500 measured.
+    # `UX-2920`: 108,000 -> 109,000 - a fix's saving, command and reader names, macro_micro 108,183 measured.
+    (50, 109_000),
+    # `UX-3414`: 335,000 -> 362,800 - `rebuild_count` on 4,002 elements, xl 355,678 measured (main 323,442) plus 2%.
+    (4_100, 362_800),
 )
 
 #: The four runs, and what builds each. The two generated members are
@@ -224,7 +227,9 @@ class TestTheCompactFormIsASwitch:
         path, _elements = exports[label]
         _page, _schemas, _data, blocks = _halves(path)
         run = path.parent / label
-        assert _document(blocks, "report") == view.payloads(str(run))["report.json"]
+        # `UX-2854`: but for the word the commands name the run by.
+        served = view.payloads(str(run))["report.json"]
+        assert _document(blocks, "report") == view.named_here(served, str(run), elsewhere=True)
 
 
 _PROBE = """

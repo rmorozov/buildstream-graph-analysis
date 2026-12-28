@@ -22,6 +22,11 @@ bst build all.bst
 `xdg_config_home/` for `max-jobs: 2` - project.conf's own comment has
 the why)
 
+`--option giant_work cxx` builds the same 256 units as C++ templates at
+`-O2` (`graviton_arms.sh heavy`, `UX-2501`): the size to use on a fast
+host, where the C units compile in seconds. The captures below predate
+`UX-2501`'s generator, which no longer writes a line at a time.
+
 ## Real captures, this box, 2026-09-14
 
 4-core host, cold artifact cache both times (fresh `XDG_CACHE_HOME`/

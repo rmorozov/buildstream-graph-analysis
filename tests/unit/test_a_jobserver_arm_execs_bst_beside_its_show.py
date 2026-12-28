@@ -305,14 +305,12 @@ class TestTheGateKeepsTheShowFirst:
         cmd = ["bst", "-C", "sub", "build", "x.bst"]
         assert beside_mod.serial_reason(str(tmp_path), cmd, ["x.bst"]) == "option"
 
-    @pytest.mark.parametrize("which", ["plan", "admission", "patch"])
-    def test_a_plan_admission_or_patch_keeps_the_show_first(self, project, monkeypatch, which):
+    @pytest.mark.parametrize("which", ["plan", "patch"])
+    def test_a_plan_or_patch_keeps_the_show_first(self, project, which):
         proj, bst = project
-        monkeypatch.setenv("BGA_ADMISSION", "1" if which == "admission" else "0")
         cmd = [str(bst), "build", "all.bst"]
         cmd = tracer.Launched(cmd, cmd) if which == "patch" else cmd
         assert tracer.show_beside_for(str(proj), cmd, 8, "plan.json" if which == "plan" else None) is None
-        monkeypatch.setenv("BGA_ADMISSION", "0")
         assert tracer.show_beside_for(str(proj), [str(bst), "build", "all.bst"], 8, None) is not None
 
     @pytest.mark.parametrize("conf", ["", OPTION], ids=["beside", "option"])
@@ -321,7 +319,7 @@ class TestTheGateKeepsTheShowFirst:
         (proj / "project.conf").write_text("name: p\n" + conf)
         calls, seen = [], {}
         monkeypatch.setattr(
-            tracer, "read_jobserver_metadata_for_build", lambda *a: calls.append(a) or (4, None, None, {}, {}, {})
+            tracer, "read_jobserver_metadata_for_build", lambda *a: calls.append(a) or (4, None, None, {}, {})
         )
         monkeypatch.setattr(tracer, "run_traced_build", lambda *a, **kw: seen.update(kw) or 0)
         raw_log = proj / "raw.log"
@@ -575,7 +573,7 @@ def test_the_exec_precedes_the_shows_exit(stamped, project, monkeypatch, tmp_pat
     assert seen["latch"], "bst's env carries no latch"
     assert seen["closes"] == 0 and not seen["ready"], "bst exec'd after the show had landed"
     assert beside.closes == 1 and beside.writes == 1 and beside.proc.returncode == 0
-    assert beside.read[1] and not beside._thread.is_alive()
+    assert beside.read[1] and _thread_ends(beside)
 
 
 def test_an_interrupt_while_the_products_are_read_still_copies_the_books(stamped, project, monkeypatch, tmp_path):  # noqa: F811
@@ -624,8 +622,29 @@ def test_a_show_that_exited_by_itself_is_never_signalled(project, monkeypatch):
     assert sent == [], f"a reaped show's pid was signalled: {sent}"
 
 
-def _ns_last_pid_writable() -> bool:
-    return os.access("/proc/sys/kernel/ns_last_pid", os.W_OK)
+def _ns_last_pid_writable(path: str = "/proc/sys/kernel/ns_last_pid") -> bool:
+    """The write itself: root without CAP_CHECKPOINT_RESTORE passes os.access and gets EPERM (main's cgroup step)."""
+    try:
+        with open(path) as handle:
+            last = handle.read().strip()
+        with open(path, "w") as handle:  # its own value back: only a hint for the next pid
+            handle.write(last)
+    except OSError:
+        return False
+    return True
+
+
+def test_the_pid_reuse_probe_tries_the_write(monkeypatch):
+    real = open
+
+    def refused(path, mode="r", *args, **kwargs):
+        if "w" in mode and str(path).endswith("ns_last_pid"):
+            raise PermissionError(1, "Operation not permitted")
+        return real(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "access", lambda *a, **k: True)
+    monkeypatch.setattr("builtins.open", refused)
+    assert not _ns_last_pid_writable(), "a refused write read as writable: the cell runs and reds unprivileged"
 
 
 @pytest.mark.lab_root  # make test deselects it; CI's root step runs it and fails on its skip
@@ -685,7 +704,27 @@ def test_a_seeded_walk_holds_the_invariant(project, monkeypatch, seed):
         signal.signal(signal.SIGINT, previous)
 
 
-def _walk_one(proj, bst, shim_at, outcome, fault):
+@pytest.mark.parametrize("shim_at", ("before", "after"))
+@pytest.mark.parametrize("outcome", OUTCOMES)
+def test_an_interrupt_before_the_spawn_begins_no_show(project, shim_at, outcome):
+    """UX-2761: the walk's checks on the order a loaded runner took: the stop first, then the thread's spawn."""
+    assert _walk_one(*project, shim_at, outcome, "spawn", late=True).proc is None
+
+
+@pytest.mark.parametrize("fault", ("spawn", "wait", "join"))
+def test_a_stop_waits_for_the_threads_work_not_its_last_bytecode(project, fault):
+    """UX-2762: `_done` is the thread's last statement, so a loaded host sees it alive after `stop`; 0.2 s here."""
+    _walk_one(*project, "before", "ok", fault, lingers=0.2)
+
+
+def _thread_ends(beside):
+    """After `stop`: the thread's work was over when it returned, and the thread itself ends."""
+    assert beside._done.is_set(), "stop returned before the thread had finished its work"
+    beside._thread.join(5)
+    return not beside._thread.is_alive()
+
+
+def _walk_one(proj, bst, shim_at, outcome, fault, late=False, lingers=0.0):
     case = (shim_at, outcome, fault)
     _mode(
         bst,
@@ -696,6 +735,12 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
     beside = _beside(proj, bst)
     if outcome == "timeout":
         beside.timeout = 0.3
+    if late:
+        spawn = beside._run
+        beside._run = lambda *args, **kw: (beside._stopping.wait(10), spawn(*args, **kw))[1]
+    if lingers:
+        done = beside._done.set
+        beside._done.set = lambda: (done(), time.sleep(lingers))
     if outcome == "raise":
         read = beside._read
         beside._read = lambda run: (read(run), (_ for _ in ()).throw(RuntimeError("thread raised")))
@@ -720,17 +765,26 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
     except KeyboardInterrupt:
         interrupted = True
     if fault == "join":
-        threading.Timer(0.1, _thread.interrupt_main).start()
+        wait = beside._wait_done
+
+        def pressed(*args):  # inside the join however slow the host: a timer's could land in pytest itself
+            beside._wait_done = wait
+            wait(0.1)
+            _thread.interrupt_main()
+            wait(*args)
+
+        beside._wait_done = pressed
     landed = beside.stop(interrupted)
+    assert _thread_ends(beside), case
     if shim_at == "after":
         shim.start()
     shim.join(5)
     assert not shim.is_alive(), case
     assert beside.closes == 1 and beside._fd is None, case
-    assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error), beside._thread.is_alive())
-    assert not beside._thread.is_alive() and beside.proc.returncode is not None, case
-    assert not beside_mod.session_pids(beside.proc.pid), case
-    assert landed == (fault == "join"), case  # every show outlives 0.1 s, so the timer lands inside the join
+    assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error))
+    if beside.proc is not None:  # None: the stop came before the spawn, and none begins after it
+        assert beside.proc.returncode is not None and not beside_mod.session_pids(beside.proc.pid), case
+    assert landed == (fault == "join"), case
     if shim_at == "before":
         assert out["at"] >= out["closing"], case
     refused = environ.get("BST_TRACE_JOBSERVER_REFUSED")
@@ -740,6 +794,7 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
         assert refused == "max_jobs_mismatch" and "BST_TRACE_JOBSERVER" not in environ, case
     else:
         assert refused is None and environ["BST_TRACE_JOBSERVER"] == "/fifo", case
+    return beside
 
 
 def test_the_arms_script_counts_joins_and_fails_an_auto_arm_with_none(tmp_path):

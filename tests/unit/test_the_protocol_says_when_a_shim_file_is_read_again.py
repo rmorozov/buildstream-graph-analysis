@@ -33,7 +33,7 @@ def _comparisons(function):
 
 def _paragraph():
     text = PROTOCOL.read_text()
-    start = text.index("Beside the ledger, a shim writes three things the brokers read")
+    start = text.index("Beside the ledger, a shim writes two things the `Broker` reads")
     return " ".join(text[start : text.index("\n\n", start)].split())
 
 

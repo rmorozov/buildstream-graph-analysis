@@ -106,9 +106,15 @@ def _run_level(block, keys):
     cost it" - and `UX-346`'s door is the block's own sentence, which
     only exists at this level.
     """
-    if not isinstance(block, dict) or not block.get("available"):
+    if not isinstance(block, dict) or not (block.get("available") or block.get("sandbox_daemons")):
         return None
+    # UX-2440: the daemons are read with no process measured; no total is published then, never a 0.
+    keys = keys if block.get("available") else ("sandbox_daemons",)
     out = {key: block[key] for key in keys if key in block}
+    if isinstance(out.get("sandbox_daemons"), dict):  # UX-2440: its per-element half is on the join rows
+        out["sandbox_daemons"] = {k: v for k, v in out["sandbox_daemons"].items() if k != "per_element"}
+        if not block.get("available"):
+            out["available"] = False
     if block.get("note"):
         out["note"] = block["note"]
     return out or None
@@ -204,6 +210,10 @@ def _binary_rows(binary_cost):
 # only the boundary between sections is now a function call.
 
 
+#: UX-3705: `section` of `--format json-brief`: the header, headline, readers, findings, floors, next steps, confidence and violations.
+BRIEF = 'brief'
+
+
 def _add_header(data, result, section, by_kind):
     data['run_id'] = result.run_id
     data['total_duration_us'] = result.total_duration_us
@@ -228,7 +238,7 @@ def _add_findings(data, result, section, by_kind):
     # `bga/report/text.py`. This is the same list the text report
     # renders, so the two cannot disagree. Additive: no existing key
     # changes meaning or moves.
-    if section is not None:
+    if section not in (None, BRIEF):
         return
     findings = compute_findings(result)
     if findings:
@@ -261,12 +271,15 @@ def _add_findings(data, result, section, by_kind):
     # JavaScript, so the only honest way to have *one* renderer
     # across that boundary is to publish the string and have the
     # page copy it rather than word it.
+    if section == BRIEF:
+        data['findings'] = findings or []
+        return
     for finding in findings or []:
         finding['copy_text'] = finding_copy_text(finding, result, data['next_steps'])
 
 
 def _add_floors(data, result, section, by_kind):
-    if section in (None, 'floors', 'replay'):
+    if section in (None, 'floors', 'replay', BRIEF):
         data['floors'] = result.floors
 
 
@@ -435,12 +448,12 @@ def _add_utilisation(data, result, section, by_kind):
 
 
 def _add_confidence(data, result, section, by_kind):
-    if section is None and hasattr(result, 'confidence') and result.confidence:
+    if section in (None, BRIEF) and hasattr(result, 'confidence') and result.confidence:
         data['confidence'] = result.confidence
 
 
 def _add_violations(data, result, section, by_kind):
-    if section is None and hasattr(result, 'violations'):
+    if section in (None, BRIEF) and hasattr(result, 'violations'):
         # Always include, even when empty - an empty list means "checked,
         # none found", which is different from the key being absent.
         # UX-1253: plus the verdicts that contradict each other, a copy so
@@ -503,6 +516,7 @@ def _add_plane2_join(data, result, section, by_kind):
             native_report,
             tasks=getattr(result, 'normalized_tasks', None),
             run_context=getattr(result, 'run_context', None),
+            dependencies=getattr(result, 'dependencies', None),
         )
     except Exception:  # pragma: no cover
         # A join that cannot be computed must not cost the reader
@@ -578,8 +592,9 @@ def _add_plane2_join(data, result, section, by_kind):
     # `resource_pressure` is sums that may be; both notes say so,
     # and `UX-346`'s door is what puts a sentence in front of a
     # reader about to add two numbers that cannot be added.
+    cpu_keys = ('total_cpu_us', 'measured_processes', 'unmeasured_processes', 'spine_sourced_processes')
     for key, keep in (
-        ('cpu_time', ('total_cpu_us', 'measured_processes', 'unmeasured_processes', 'spine_sourced_processes')),
+        ('cpu_time', (*cpu_keys, 'sandbox_daemons')),
         ('peak_memory', ()),
         ('resource_pressure', ('measured', 'unmeasured')),
     ):

@@ -1,8 +1,8 @@
 # UX-1713: dash reads a response file of tens of thousands of words in quadratic time
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 198's breaker re-run on UX-1630's answer (`lin.py`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 198's breaker re-run on UX-1630's answer (`lin.py`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3765; the guard is that row's
 
 ## Motivation
 
@@ -38,8 +38,6 @@ bash, whose variable table resizes; `bga_json`.
 `a b` a line, 20000 -> 80000 words under dash: under 8x the CPU, best of two. Mutation: the `bga_t_N` store
 restored (red).
 
-## Outcome
-
 ## Note (round 203, 2026-12-06) - reopened
 
 Closed on PR #392 by the wrapper rewrite and reopened with it: the steward's breaker pass 4 on `03327d6b` found two
@@ -47,3 +45,14 @@ High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; 
 first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
 This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1713-dash-reads-a-response-file-of-tens-of-thousands-of-words-in-quadratic-time.md`. The classifier half stayed
 (`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3765`](UX-3765-the-wrappers-read-text-in-shell-where-bytes-are-lost-and-time-grows-with-the-square.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): ld.gold wrapper under dash, 20000 then 80000 words. Row's own "a b" input is now linear (scan mode stores no words); only a `--` inside the @file still stores them.
+
+```text
+a b a line                 [(0.073 s), (0.255 s)]  x3.5
+-- in @file (words stored) [(0.511 s), (14.832 s)] x29.0
+```

@@ -1,8 +1,8 @@
 # UX-1951: a wrapper's zero-second --help probe now counts as a work process
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-210 fixture re-record (d523f2e75), 2026-12-06 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-210 fixture re-record (d523f2e75), 2026-12-06 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3767; the guard is that row's
 
 ## Motivation
 
@@ -27,3 +27,15 @@ Probes outside the bga wrappers.
 ## Acceptance Test
 
 `pin.trace`: `work_process_count` 1, peak 1. Mutation: the mark ignored (2, red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3767`](UX-3767-a-command-run-through-our-client-starts-ends-or-is-recorded-otherwise-than-without-it.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): real `ld.lld --help` under the hook writes START+END; pin.trace with that END added counts 2 (as committed: 1).
+
+```text
+ld.lld --help: 1 START 1 END
+/pin.trace 1 1
+pin2.trace 2 1
+```

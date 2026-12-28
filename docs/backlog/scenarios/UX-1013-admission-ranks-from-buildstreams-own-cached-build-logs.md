@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1005 | **Found by:** Ruslan on the Graviton thread (2026-09-25), on ranking admission with no previous capture | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** runner:bst-examples
 
-**Guard:** `tests/unit/test_admission_ranks_from_cached_logs.py`
+**Guard:** none — retired by UX-2611, which removed the admission mode
 
 ## Motivation
 

@@ -8,6 +8,8 @@ the verdict, the analysis banner and the baseline choice all ignored it.
 
 import json
 
+import pytest
+
 from bga.compare import (
     ComparisonResult,
     _build_failure_detail,
@@ -245,6 +247,15 @@ class TestTheBaselineChoiceSkipsWreckage:
         older.mkdir(parents=True)
         (older / "run-context.json").write_text("{}")
         assert not _snapshot_failed(str(tmp_path / "old"))
+
+    @pytest.mark.parametrize("context", [None, "", '{"build_out'])
+    def test_a_run_whose_extraction_never_finished_is_not_healthy(self, tmp_path, context):
+        """UX-2682: a full disk leaves `run/` with no `run-context.json`, or half of one."""
+        run = tmp_path / "cut" / "run"
+        run.mkdir(parents=True)
+        if context is not None:
+            (run / "run-context.json").write_text(context)
+        assert _snapshot_failed(str(tmp_path / "cut"))
 
     def test_it_walks_back_past_the_failed_run_and_reports_the_skip(self, tmp_path):
         healthy = self._snapshot(tmp_path, "01-healthy")

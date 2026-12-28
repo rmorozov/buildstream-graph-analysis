@@ -1,8 +1,8 @@
 # UX-2490: no guide or design page names the closed-stdio lift or `bga-token as --hold`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** an operator reading a make's pool on a build whose recipes run with stdout or stderr closed | **Topic:** docs | **Area:** tools/jobserver | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** an operator reading a make's pool on a build whose recipes run with stdout or stderr closed | **Topic:** docs | **Area:** tools/jobserver | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; no guard reads the jobserver guide's or the protocol page's account of jsgate
+**Guard:** none — joined into UX-3778; the guard is that row's
 
 ## Motivation
 
@@ -41,3 +41,7 @@ one closed stdio from `/dev/null` first. Cite `UX-2063`.
 
 `git grep -c "UX-2063" -- docs/guides/jobserver.md docs/design/jobserver-protocol.md` reads 1 in each, and
 `test_docs_links_and_commands.py` is green.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3778`](UX-3778-four-shipped-answers-and-switches-are-in-no-guide.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

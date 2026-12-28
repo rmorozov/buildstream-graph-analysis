@@ -45,9 +45,9 @@ def test_a_released_row_leaves_the_exclusion(capsys):
 
 
 def test_the_process_exit_status_is_mains():
-    """A shell or CI step reads the status, not `main`'s return: seed 757 reds with UX-1880 released."""
+    """A shell or CI step reads the status, not `main`'s return: seed 301 reds with UX-1881 released."""
     run = subprocess.run(
-        [sys.executable, "-m", "tests.jobserver_harness", "757", "758", "--release", "UX-1880"],
+        [sys.executable, "-m", "tests.jobserver_harness", "301", "302", "--release", "UX-1881"],
         capture_output=True,
         text=True,
         check=False,
@@ -55,5 +55,5 @@ def test_the_process_exit_status_is_mains():
         timeout=120,
     )
     red = int(run.stdout.split(" red of ")[0])
-    assert red, f"seed 757 no longer reds with UX-1880 released: pick a red seed for this guard\n{run.stdout}"
+    assert red, f"seed 301 no longer reds with UX-1881 released: pick a red seed for this guard\n{run.stdout}"
     assert run.returncode == 1, run.stdout + run.stderr

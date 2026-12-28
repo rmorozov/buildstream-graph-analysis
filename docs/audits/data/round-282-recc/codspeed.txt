@@ -1,0 +1,76 @@
+== bga-bench run 51428157906, giant_lines 9800
+js wall 24.83s head 0.3s tail 1.4s cpu 175s mem 833M giant-peak 8 pool dynamic idle 0.10 starved 0.00 psiw 0 rssw 0 cpu_psi 52 outside_load 3 own_demand 0 rss_unsettled 0 joined 2/2 tickets - bin cc1:68s,as:7s,cmake:2s span 21.9s neighbour:21.4/8/4.0,giant:19.9/8/4.3
+recc-cold wall 28.82s head 0.3s tail 1.4s cpu 207s mem 1202M giant-peak 8 jobserver - bin cc1:78s,recc:12s,as:8s span 25.9s giant:25.5/8/6.1,neighbour:21.7/8/7.2
+recc-warm wall 15.79s head 0.3s tail 1.3s cpu 106s mem 947M giant-peak 7 jobserver - bin cc1:68s,as:7s,cmake:2s span 13.4s neighbour:12.9/8/7.1,giant:6.0/7/0.7
+both-cold wall 28.82s head 0.3s tail 1.6s cpu 191s mem 1691M giant-peak 7 pool dynamic idle 0.16 starved 0.00 psiw 0 rssw 1 cpu_psi 7 outside_load 90 own_demand 5 rss_unsettled 1 joined 2/2 tickets - bin cc1:70s,recc:11s,as:7s span 25.6s neighbour:25.1/8/3.0,giant:23.7/7/3.6
+both-warm wall 16.79s head 0.3s tail 1.5s cpu 105s mem 197M giant-peak 4 pool dynamic idle 0.24 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 49 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:65s,as:7s,cmake:2s span 14.0s neighbour:13.5/8/5.6,giant:11.3/4/0.2
+js wall 24.60s head 0.3s tail 1.4s cpu 169s mem 191M giant-peak 7 pool dynamic idle 0.14 starved 0.00 psiw 0 rssw 0 cpu_psi 4 outside_load 19 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:67s,as:7s,cmake:2s span 21.9s neighbour:21.5/7/3.6,giant:20.6/7/3.7
+recc-cold wall 28.40s head 0.3s tail 1.4s cpu 205s mem 1866M giant-peak 8 jobserver - bin cc1:76s,recc:12s,as:8s span 25.8s giant:25.3/8/6.1,neighbour:21.4/8/7.2
+recc-warm wall 15.80s head 0.3s tail 1.3s cpu 107s mem 328M giant-peak 7 jobserver - bin cc1:69s,as:7s,cmake:2s span 13.4s neighbour:13.0/8/7.2,giant:6.1/7/0.7
+both-cold wall 28.54s head 0.3s tail 1.6s cpu 190s mem 939M giant-peak 7 pool dynamic idle 0.14 starved 0.00 psiw 0 rssw 0 cpu_psi 6 outside_load 92 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:69s,recc:11s,as:7s span 25.5s neighbour:25.0/7/3.1,giant:23.7/7/3.6
+both-warm wall 16.80s head 0.3s tail 1.5s cpu 106s mem 71M giant-peak 3 pool dynamic idle 0.21 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 49 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:65s,as:7s,cmake:2s span 14.0s neighbour:13.5/8/5.6,giant:10.9/3/0.2
+js wall 24.43s head 0.3s tail 1.4s cpu 169s mem 495M giant-peak 7 pool dynamic idle 0.13 starved 0.00 psiw 0 rssw 0 cpu_psi 4 outside_load 8 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:68s,as:7s,cmake:2s span 21.8s giant:21.3/7/3.6,neighbour:21.2/7/3.6
+recc-cold wall 28.42s head 0.3s tail 1.4s cpu 204s mem 1310M giant-peak 8 jobserver - bin cc1:76s,recc:12s,as:8s span 25.8s giant:25.3/8/6.1,neighbour:21.3/8/7.2
+recc-warm wall 15.70s head 0.3s tail 1.3s cpu 107s mem 175M giant-peak 7 jobserver - bin cc1:69s,as:7s,cmake:2s span 13.4s neighbour:12.9/8/7.1,giant:6.3/7/0.7
+both-cold wall 28.50s head 0.3s tail 1.6s cpu 190s mem 1356M giant-peak 7 pool dynamic idle 0.14 starved 0.00 psiw 0 rssw 1 cpu_psi 6 outside_load 90 own_demand 4 rss_unsettled 1 joined 2/2 tickets - bin cc1:69s,recc:11s,as:7s span 25.4s neighbour:25.0/7/3.0,giant:24.0/7/3.6
+both-warm wall 16.79s head 0.3s tail 1.5s cpu 105s mem 82M giant-peak 3 pool dynamic idle 0.21 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 49 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:64s,as:7s,cmake:2s span 13.9s neighbour:13.5/8/5.6,giant:10.7/3/0.2
+arm        rep giant pk/work neigh pk/work  hits  miss  rate  idle starved  wall s  cost s avoid s*
+js           1         8/528         8/528     -     -     -  0.10    0.00      22       -        -
+js           2         7/528         7/528     -     -     -  0.14    0.00      22       -        -
+js           3         7/528         7/528     -     -     -  0.13    0.00      22       -        -
+recc-cold    1         8/785         8/528     0   257  0.00     -       -      26    14.8        -
+recc-cold    2         8/785         8/528     0   257  0.00     -       -      26    14.8        -
+recc-cold    3         8/785         8/528     0   257  0.00     -       -      26    14.7        -
+recc-warm    1         7/271         8/528   257     0  1.00     -       -      13    12.2     83.8
+recc-warm    2         7/271         8/528   257     0  1.00     -       -      13    12.2     82.6
+recc-warm    3         7/271         8/528   257     0  1.00     -       -      13    12.3     82.8
+both-cold    1         7/785         8/528     0   257  0.00  0.16    0.00      26    14.1        -
+both-cold    2         7/785         7/528     0   257  0.00  0.14    0.00      25    14.1        -
+both-cold    3         7/785         7/528     0   257  0.00  0.14    0.00      25    14.0        -
+both-warm    1         4/271         8/528   257     0  1.00  0.24    0.00      14    12.3     75.8
+both-warm    2         3/271         8/528   257     0  1.00  0.21    0.00      14    12.5     75.2
+both-warm    3         3/271         8/528   257     0  1.00  0.21    0.00      14    12.3     75.5
+neighbour peak js: 7..8 over 3 repeats
+neighbour peak recc-cold: 8..8 over 3 repeats
+neighbour peak recc-warm: 8..8 over 3 repeats
+neighbour peak both-cold: 7..8 over 3 repeats
+neighbour peak both-warm: 8..8 over 3 repeats
+* priced from the arm's cold pass: cold compile CPU / compile runs x warm hits; cost = recc + deps CPU
+== bga-bench run 51430104467, giant_lines 1800
+js wall 8.30s head 0.3s tail 1.4s cpu 44s mem 94M giant-peak 8 pool dynamic idle 0.31 starved 0.00 psiw 0 rssw 0 cpu_psi 0 outside_load 0 own_demand 0 rss_unsettled 0 joined 2/2 tickets - bin cc1:12s,as:2s,cmake:2s span 5.5s neighbour:5.0/7/3.0,giant:5.0/8/3.1
+recc-cold wall 9.94s head 0.3s tail 1.4s cpu 58s mem 376M giant-peak 8 jobserver - bin cc1:14s,recc:9s,as:2s span 7.4s giant:7.0/8/3.4,neighbour:4.8/8/5.1
+recc-warm wall 7.08s head 0.3s tail 1.3s cpu 39s mem 59M giant-peak 7 jobserver - bin cc1:12s,as:2s,cmake:2s span 4.7s neighbour:4.4/8/5.0,giant:4.3/7/0.4
+both-cold wall 10.96s head 0.3s tail 1.6s cpu 58s mem 408M giant-peak 6 pool dynamic idle 0.94 starved 0.00 psiw 0 rssw 0 cpu_psi 6 outside_load 26 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:13s,recc:9s,as:2s span 8.0s neighbour:7.6/6/1.9,giant:7.4/6/2.2
+both-warm wall 7.95s head 0.3s tail 1.5s cpu 39s mem 58M giant-peak 4 pool dynamic idle 0.88 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 17 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:12s,as:2s,cmake:1s span 5.1s neighbour:4.7/7/2.9,giant:4.7/4/0.2
+js wall 8.15s head 0.3s tail 1.4s cpu 41s mem 339M giant-peak 7 pool dynamic idle 0.50 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 18 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:12s,as:2s,cmake:2s span 5.6s neighbour:5.2/7/2.6,giant:5.1/7/2.8
+recc-cold wall 9.83s head 0.3s tail 1.3s cpu 57s mem 340M giant-peak 8 jobserver - bin cc1:14s,recc:9s,as:2s span 7.3s giant:6.9/8/3.4,neighbour:4.8/8/5.0
+recc-warm wall 7.07s head 0.3s tail 1.4s cpu 39s mem 22M giant-peak 7 jobserver - bin cc1:12s,as:2s,cmake:2s span 4.7s neighbour:4.4/8/5.0,giant:4.3/7/0.4
+both-cold wall 10.96s head 0.3s tail 1.7s cpu 57s mem 478M giant-peak 6 pool dynamic idle 0.86 starved 0.00 psiw 0 rssw 0 cpu_psi 6 outside_load 26 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:13s,recc:9s,as:2s span 7.9s neighbour:7.5/7/1.9,giant:7.5/6/2.2
+both-warm wall 7.96s head 0.3s tail 1.5s cpu 39s mem 57M giant-peak 4 pool dynamic idle 0.88 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 17 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:12s,as:2s,cmake:1s span 5.2s neighbour:4.9/7/2.9,giant:4.7/4/0.2
+js wall 8.15s head 0.3s tail 1.5s cpu 42s mem 78M giant-peak 6 pool dynamic idle 0.42 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 18 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:12s,as:2s,cmake:2s span 5.6s neighbour:5.2/7/2.7,giant:5.1/6/2.7
+recc-cold wall 9.73s head 0.3s tail 1.4s cpu 57s mem 304M giant-peak 8 jobserver - bin cc1:14s,recc:9s,as:2s span 7.2s giant:6.8/8/3.5,neighbour:4.7/8/5.1
+recc-warm wall 7.06s head 0.3s tail 1.3s cpu 39s mem 84M giant-peak 5 jobserver - bin cc1:12s,as:2s,cmake:2s span 4.7s neighbour:4.4/8/5.0,giant:4.3/5/0.4
+both-cold wall 10.88s head 0.3s tail 1.6s cpu 57s mem 354M giant-peak 7 pool dynamic idle 0.94 starved 0.00 psiw 0 rssw 0 cpu_psi 6 outside_load 26 own_demand 4 rss_unsettled 0 joined 2/2 tickets - bin cc1:13s,recc:9s,as:2s span 7.9s giant:7.6/7/2.2,neighbour:7.2/6/2.0
+both-warm wall 7.87s head 0.3s tail 1.5s cpu 39s mem 25M giant-peak 4 pool dynamic idle 0.92 starved 0.00 psiw 0 rssw 0 cpu_psi 5 outside_load 17 own_demand 3 rss_unsettled 0 joined 2/2 tickets - bin cc1:12s,as:2s,cmake:1s span 5.2s neighbour:4.8/7/3.0,giant:4.7/4/0.2
+arm        rep giant pk/work neigh pk/work  hits  miss  rate  idle starved  wall s  cost s avoid s*
+js           1         8/528         7/528     -     -     -  0.31    0.00       5       -        -
+js           2         7/528         7/528     -     -     -  0.50    0.00       6       -        -
+js           3         6/528         7/528     -     -     -  0.42    0.00       6       -        -
+recc-cold    1         8/785         8/528     0   257  0.00     -       -       7    10.8        -
+recc-cold    2         8/785         8/528     0   257  0.00     -       -       7    10.7        -
+recc-cold    3         8/785         8/528     0   257  0.00     -       -       7    10.5        -
+recc-warm    1         7/271         8/528   257     0  1.00     -       -       5    10.1     15.4
+recc-warm    2         7/271         8/528   257     0  1.00     -       -       5    10.0     15.0
+recc-warm    3         5/271         8/528   257     0  1.00     -       -       5    10.1     15.2
+both-cold    1         6/785         6/528     0   257  0.00  0.94    0.00       8    10.5        -
+both-cold    2         6/785         7/528     0   257  0.00  0.86    0.00       8    10.5        -
+both-cold    3         7/785         6/528     0   257  0.00  0.94    0.00       8    10.5        -
+both-warm    1         4/271         7/528   257     0  1.00  0.88    0.00       5     9.6     14.3
+both-warm    2         4/271         7/528   257     0  1.00  0.88    0.00       5     9.7     14.3
+both-warm    3         4/271         7/528   257     0  1.00  0.92    0.00       5     9.6     14.3
+neighbour peak js: 7..7 over 3 repeats
+neighbour peak recc-cold: 8..8 over 3 repeats
+neighbour peak recc-warm: 8..8 over 3 repeats
+neighbour peak both-cold: 6..7 over 3 repeats
+neighbour peak both-warm: 7..7 over 3 repeats
+* priced from the arm's cold pass: cold compile CPU / compile runs x warm hits; cost = recc + deps CPU

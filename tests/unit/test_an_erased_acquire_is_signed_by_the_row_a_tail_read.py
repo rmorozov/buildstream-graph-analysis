@@ -8,7 +8,7 @@ from tests.jobserver_harness import Harness
 
 def _reused(tmp_path, monkeypatch, stamped, read):
     """A held and read by the tail, killed and reaped; B at A's host pid acquires; then the ledger is truncated."""
-    harness = Harness(tmp_path, monkeypatch, ceiling=4, admission=False, solo=True, stamped=stamped)
+    harness = Harness(tmp_path, monkeypatch, ceiling=4, solo=True, stamped=stamped)
     first = harness.spawn()
     harness.take(first, 2)
     harness.acquire(first)
@@ -44,7 +44,7 @@ def test_a_reused_pids_read_acquire_is_signed_ux_1642(tmp_path, monkeypatch):
 
 def test_a_tail_still_on_the_rotated_file_has_not_read_the_new_ones_row(tmp_path, monkeypatch):
     """The tail's offset is into the file it last read: past a new file's row by length alone, it read none of it."""
-    harness = Harness(tmp_path, monkeypatch, ceiling=4, admission=False, solo=True)
+    harness = Harness(tmp_path, monkeypatch, ceiling=4, solo=True)
     for _ in range(2):
         old = harness.spawn()
         harness.take(old, 1)
@@ -62,7 +62,7 @@ def test_a_tail_still_on_the_rotated_file_has_not_read_the_new_ones_row(tmp_path
 
 def test_a_tail_on_the_truncated_file_has_not_read_the_new_generations_row(tmp_path, monkeypatch):
     """Codex on #394: truncated, the same inode keeps the tail's old offset until it reads again."""
-    harness = Harness(tmp_path, monkeypatch, ceiling=4, admission=False, solo=True)
+    harness = Harness(tmp_path, monkeypatch, ceiling=4, solo=True)
     for _ in range(2):
         old = harness.spawn()
         harness.take(old, 1)

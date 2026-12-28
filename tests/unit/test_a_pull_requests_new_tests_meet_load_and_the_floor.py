@@ -75,7 +75,15 @@ class TestTheJobHolds:
         floor = re.search(r'requires-python\s*=\s*"[>=~^]*\s*(\d+\.\d+)', (REPO / "pyproject.toml").read_text())[1]
         setups = [s for s in _job()["steps"] if str(s.get("uses", "")).startswith("actions/setup-python")]
         assert [s["with"]["python-version"] for s in setups] == [floor]
-        assert "matrix" not in str(_job()) and "fromJSON" not in str(_job())
+        assert "matrix." not in str(_job()["steps"]) and "fromJSON" not in str(_job())
+
+    def test_three_hosts_repeat_as_often_as_one_did(self):
+        """`UX-2693`: the wall is a third, the repeats are not: 3 hosts x 10, 3 x 7 min, against 30 and 20 min."""
+        hosts = len(_job()["strategy"]["matrix"]["host"])
+        (call,) = [s["run"] for s in _job()["steps"] if "dev_new_tests.py" in s.get("run", "")]
+        repeats, deadline = (int(re.search(rf"--{name} (\d+)", call)[1]) for name in ("repeats", "deadline"))
+        assert _job()["strategy"]["fail-fast"] is False
+        assert hosts * repeats >= dev_new_tests.REPEATS and hosts * deadline >= dev_new_tests.DEADLINE_MIN
 
     def test_it_calls_the_tool_under_the_cgroup_wrapper_on_the_whole_history(self):
         steps = _job()["steps"]

@@ -68,10 +68,9 @@ class TestTheSuiteStillRunsInParallel:
         )
 
     def test_ci_still_runs_the_small_tier_single_process(self):
-        """The one thing parallelism can hide: an ordering assumption.
-        CI runs the tier both ways so a test that only passes because
-        xdist happened to separate it cannot ship."""
-        ci = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        """The one thing parallelism can hide: an ordering assumption. The daily run (`UX-2691`) takes the
+        tier single-process, so a test that passes only because xdist separated it reds within a day."""
+        ci = (REPO / ".github/workflows/timing.yml").read_text(encoding="utf-8")
         assert "PYTEST_XDIST= " in ci, (
             "no CI step runs a tier single-process; a suite that is only ever run parallel has untested parallel-safety"
         )
@@ -217,7 +216,48 @@ class TestTheSelectorStillSelects:
     # `UX-2223` adds one file naming `bga.cli` (max 243 over 1116).
     # `UX-2220` adds one file the widest module's selection takes (max 244 over 1117).
     # Round 226 merged onto #429 (UX-2273/2275 and UX-2223/2220 together): max 245 over 1130.
-    CEILING = {"median": 47, "p90": 78, "max": 246}
+    # `UX-1807`'s guard adds one file naming `bga.cli` (max 247 over 1157).
+    # `UX-1800`'s guard adds one file naming `bga.cli` (max 247 over 1156).
+    # `UX-1801`'s guard adds one more (max 248 over 1157).
+    # `UX-2500` grows the census to 41: median 48, p90 79, max 247 over 1156.
+    # `UX-1931` adds one file naming `bga.cli` (max 248 over 1161).
+    # `UX-2551` and `UX-2550` add one file each naming `bga.cli`: max 252 over 1166.
+    # Round 253's export guards: max 253 over 1182.
+    # Round 255's daemon guard runs `bga analyze`: max 254 over 1185.
+    # Round 251 adds two files naming `bga.cli`, then `UX-2681`'s one: p90 80, max 255 over 1188.
+    # Both on one tree: max 256 over 1189.
+    # Rounds 263 and 264 add five guards naming `bga.cli`: max 261 over 1195.
+    # Rounds 264, 267 and 268 on one tree: max 263 over 1209.
+    # Round 265 adds one guard naming `bga.cli`: max 264 over 1215.
+    # Round 289 adds two guards naming `bga.cli`: max 266 over 1235.
+    # Round 267's advice guard runs the CLI: max 257 over 1188; round 268's three guards: 258 over 1194.
+    # `UX-3041` adds one more: max 265 over 1234.
+    # `UX-3042` adds one more: max 266 over 1235.
+    # Round 291 adds two guards over the tracer: max 268 over 1238.
+    # Round 284 adds eight guards that run the CLI: max 274 over 1244.
+    # Rounds 284, 289 and 293 on one tree: max 276 over 1249.
+    # `UX-1803` adds one more: max 277 over 1253.
+    # `UX-1804` and `UX-1815` add one each: max 279 over 1261.
+    # Round 300 adds two guards that run the CLI: max 281 over 1265.
+    # Rounds 297, 299, 300 and 301 on one tree: p90 82 over 1271.
+    # Round 302 adds one that compares two runs: max 282 over 1275.
+    # `UX-3414`..`UX-3422` add seven naming `bga.cli`, two of them `bga.compare`: p90 83, max 289 over 1285.
+    # `UX-3424` adds one naming `bga.cli` and `bga.compare`: p90 84, max 290 over 1288.
+    # `UX-3410` and `UX-3411` add two naming `bga.cli`: max 292 over 1292.
+    # `UX-1999`, `UX-2193` and `UX-2907` add three naming `bga.cli`: max 295 over 1300.
+    # `UX-3425` and `UX-3560` add two that compare two runs: p90 86, max 297 over 1307.
+    # Round 313 adds two guards naming the token client: median 49 over 1310.
+    # `UX-3621` adds one that compares two runs: median 49, p90 87, max 298 over 1315.
+    # `UX-3703` adds one naming `bga.cli`: max 299.
+    # `UX-3751`'s guard names a line filed on `bga/cli.py`: max 300 over 1318.
+    # `UX-3725` adds one naming `bga.cli`: max 300 over 1319.
+    # Both on one tree: max 301 over 1319.
+    # Round 322 adds four naming `bga.cli`: max 305 over 1323.
+    # `UX-3774`'s guard names `bga.cli`: max 306 over 1332; with round 333, max 309 over 1338.
+    # Round 333 adds three naming `bga.cli`: max 308 over 1335.
+    # `UX-3744`'s guard names `bga.cli`: max 310 over 1344.
+    # `UX-4007`'s guard names `bga.cli`: max 311 over 1346.
+    CEILING = {"median": 49, "p90": 87, "max": 311}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -268,8 +308,9 @@ class TestTheSelectorStillSelects:
     #: `UX-1497` and `UX-1592` moved it 37 -> 39 (their guards glob
     #: `.claude/agents/` and the leak example's wrappers). Same arithmetic: 51 -> 53.
     #: `UX-2182` moved it 39 -> 40 (its guard globs `.github/workflows/`). Same arithmetic: 53 -> 54.
-    HANDFUL = 54
-    CENSUS_FLOOR = 40
+    #: `UX-2500` moved it 40 -> 41 (its guard greps `examples/`, `tools/` and the guides). Same arithmetic: 54 -> 55.
+    HANDFUL = 55
+    CENSUS_FLOOR = 41
 
     # Wide because the module's name is how a test invokes it, not
     # because the selector is wrong. `UX-606` argued each one.
@@ -362,6 +403,8 @@ class TestTheSelectorStillSelects:
         # imports the one tool that reads and derives the backlog, and
         # `UX-935`'s and `UX-932`'s own guards are the 45th and 46th.
         "tools/dev_close_task.py",
+        # `UX-3820`: one over `HANDFUL`, wide by **name**: its guard reads a junit through `measured`.
+        "tools/dev_tier_drift.py",
         # `UX-1036`: 48 = 33 census + 15 named, one over 47. Wide by
         # **name**: the export's `omitted` sentence is `plane2.py`'s, and
         # `test_the_export_message_is_punctuated.py` is the fifteenth.
@@ -374,6 +417,8 @@ class TestTheSelectorStillSelects:
         # `UX-2012`: 54, one over `HANDFUL` (53 without the guard). Wide by **name**: the descriptor guard stages the
         # pinned make-4.2 through `nix_store_fetch.PINS`, the only place that store path is pinned.
         "tools/nix_store_fetch.py",
+        # Round 242: 56, one over `HANDFUL`. Wide by **name**: UX-2550's guard runs it as a stranger, by its path.
+        "tools/bst_log_to_chrome_trace.py",
     }
 
     def test_a_one_module_change_selects_a_handful_not_the_suite(self):

@@ -3,13 +3,13 @@
 from typing import Optional
 
 from .. import findings as findings_mod
-from .. import provenance, schemas, sources
+from .. import provenance, reused, schemas, sources
 from .. import shown as qty
 from ..consistency import verdict_violations
-from ..findings import compute_findings, compute_headline, compute_next_steps, render_findings
+from ..findings import READERS, compute_findings, compute_headline, compute_next_steps, reader_index, render_findings
 from ..floors.cpu import ASSUMPTIONS as cpu_floor_assumptions
 from ..ingest.models import AnalysisResult
-from ..plural import plural
+from ..plural import named_some, plural
 from ..replayed_failure import replayed_failure_sentence
 from ..units import GIB, US_PER_S
 from . import rate
@@ -19,6 +19,7 @@ from ._shared import (
     SWEEP_CAPACITY_MODEL_CAVEAT,
     low_confidence_sentence,
 )
+from .ready_work import ready_work_lever
 
 # Confidence-band labels for the Key Findings headline (P4-02) - a
 # presentation-only heuristic, not a spec-defined threshold (Part 33
@@ -95,6 +96,14 @@ def _format_instance(instance: dict) -> str:
     return "  ".join(instance[key] for key in ('started_at', 'run_dir') if instance.get(key))
 
 
+def _format_queue_wait(instance: dict) -> list[str]:
+    """The wait before the build began, where the capture was told when it was asked for."""
+    waited = instance.get('queue_wait_us')
+    if waited is None:
+        return []
+    return [f"Queue Wait: {waited / 1e6:.1f}s from the request to the start, before the duration above"]
+
+
 def _format_build_class(instance: dict) -> Optional[str]:
     """UX-898/UX-903: `Build class: review · sanitizer=address`, or None.
 
@@ -165,7 +174,7 @@ def _format_violation_summary(violation: dict) -> str:
             f"oversubscription: builders={violation.get('builders')} x "
             f"native max-jobs={violation.get('native_max_jobs')}{_auto_note(violation)} = "
             f"{violation.get('actual_demand')} potential concurrent processes "
-            f"vs {_ceiling_desc(violation)}{ratio_text} - past the ratio UX-09 "
+            f"vs {_ceiling_desc(violation)}{ratio_text} - past the ratio "
             f"measured as genuinely slower on a real host; real CPU contention "
             f"may be slowing individual tasks down (BuildStream's own "
             f"unconfigured default here would be {violation.get('default_demand')})"
@@ -179,7 +188,7 @@ def _format_violation_summary(violation: dict) -> str:
             f"dispatch oversubscription: builders={violation.get('builders')} vs "
             f"{_ceiling_desc(violation)} - BuildStream dispatches that many "
             f"elements at once and each runs at least one process, so the host "
-            f"is oversubscribed even at --max-jobs 1, see UX-09/UX-28"
+            f"is oversubscribed even at --max-jobs 1"
         )
     if vtype == 'resource_undersubscription':
         return (
@@ -193,7 +202,7 @@ def _format_violation_summary(violation: dict) -> str:
         return (
             f"declared cpu_budget={violation.get('cpu_budget')} exceeds this "
             f"environment's detected host_cpu_count={violation.get('host_cpu_count')} "
-            f"- the declared budget itself may be unrealistic here, see UX-15"
+            f"- the declared budget itself may be unrealistic here"
         )
     if vtype == 'memory_oversubscription':
         return (
@@ -202,7 +211,7 @@ def _format_violation_summary(violation: dict) -> str:
             f"~{violation.get('estimated_job_memory_mb')}MB/job (config-driven estimate, "
             f"not a real measurement) = ~{violation.get('estimated_demand_mb')}MB vs a "
             f"declared memory budget of {violation.get('memory_budget_mb')}MB - risk of "
-            f"swap, a qualitatively worse failure mode than CPU contention, see UX-21"
+            f"swap, a qualitatively worse failure mode than CPU contention"
         )
     if vtype == 'verdict_disagreement':
         return f"verdicts disagree: {violation.get('detail')}"
@@ -271,6 +280,8 @@ def _format_key_findings(result: AnalysisResult, explain: bool = False) -> list[
     # describe one build differently.
     headline = compute_headline(result, findings)
     lines = ["Key Findings:", f"  {headline['sentence']}"]
+    if headline.get('top_question'):
+        lines.append(f"  Worth asking: {headline['top_question']['text']}")
     if not explain:
         return lines + render_findings(findings) + [""]
     # UX-229: the chain, on demand. Read out of the *published*
@@ -293,6 +304,22 @@ def _format_key_findings(result: AnalysisResult, explain: bool = False) -> list[
     return lines + [""]
 
 
+def _action_saving(action: dict) -> Optional[int]:
+    """What one fix saves: on the path, or replayed at the run's builders (`UX-2841`) or at another number (`UX-3735`)."""
+    saving = action.get("saving_us")
+    return action.get("replayed_delta_us") if saving is None else saving
+
+
+def _action_name(action: dict) -> str:
+    """The element, or the step of a fix that names none, said as the replay it is."""
+    return action.get("element_uid") or f"{action.get('step')}, replayed"
+
+
+def _unfinished(result: AnalysisResult) -> Optional[dict]:
+    """The violation that says this capture holds a part of a build."""
+    return next((v for v in result.violations or [] if v.get('type') == 'build_failed'), None)
+
+
 def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     """`(what, saving_us)` for every fix this report already prices.
 
@@ -302,43 +329,50 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     """
     headline = compute_headline(result, findings)
     rows = [
-        (action["element_uid"], action["saving_us"])
+        (_action_name(action), saving)
         for action in headline.get("top_actions") or []
-        if action.get("saving_us") is not None
+        if (saving := _action_saving(action)) is not None
     ]
-    joint = next((f for f in findings if f.get("id") == "joint-saving"), None)
+    joint = next((f for f in findings if f.get("id") in ("joint-saving", "slot-saving-ranking")), None)
     together = ((joint or {}).get("evidence") or {}).get("joint_saving_us")
-    if together:
-        rows.append((f"the top {len((joint or {}).get('elements') or [])} together", together))
+    if together and together > 0:
+        card = joint or {}
+        elements = card.get('elements') or []
+        # UX-3420: "the top N" only where each row above is one of them, and the card says so too.
+        top = {uid for uid, _ in rows} <= set(elements) and " these " not in card.get('title', '')
+        rows.append((f"{'the top' if top else 'these'} {len(elements)} together", together))
     return rows
 
 
-def _format_in_your_units(result: AnalysisResult, findings) -> list[str]:
-    """UX-596: the same savings, in the unit the reader argues in.
+def _format_compute_cost(result: AnalysisResult, findings) -> list[str]:
+    """The build and its fixes in core-hours, and in the unit a supplied rate names (`UX-596`).
 
-    Absent unless a rate was supplied, because a default rate presented
-    as a figure is the anecdote this block exists to replace.
+    No default rate: core-hours are measured, and any other unit is the reader's.
     """
-    supplied = rate.supplied()
-    if supplied is None:
+    supplied, builds = rate.supplied(), getattr(result, "build_rate", None)
+    cores = rate.cores_held(getattr(result, "run_instance", None))
+    if supplied is None and builds is None and cores is None:
         return []
-    if supplied.get("error"):
+    lines = ["Compute Cost:"]
+    if supplied and supplied.get("error"):
         # Named rather than swallowed: silence would be indistinguishable
         # from having supplied nothing.
-        return ["In Your Units:", f"  not applied: {supplied['error']}", ""]
+        lines.append(f"  not applied: {supplied['error']}")
+        supplied = None
+        if builds is None and cores is None:
+            return [*lines, ""]
+    lines += [f"  {said}" for said in rate.preambles(supplied, builds, cores)]
     rows = _priced_fixes(result, findings)
     if not rows:
-        return [
-            "In Your Units:",
-            f"  {rate.preamble(supplied)}",
-            "  this run prices no fix, so there is nothing to convert",
-            "",
-        ]
-    lines = ["In Your Units:", f"  {rate.preamble(supplied)}"]
+        lines.append("  this run prices no fix")
+    if result.total_duration_us and not _unfinished(result):  # what the rest would have cost is unknown
+        rows.insert(0, ("the whole build", result.total_duration_us))
+    if not rows:
+        return [*lines, ""]
     width = max(len(what) for what, _ in rows)
     shown = max(len(_fmt_us(us)) for _, us in rows)
-    for what, saving_us in rows:
-        lines.append(f"  {what:<{width}}  {_fmt_us(saving_us):>{shown}} = {rate.phrase(saving_us, supplied)}")
+    for what, us in rows:
+        lines.append(f"  {what:<{width}}  {_fmt_us(us):>{shown}} = {rate.priced(us, supplied, builds, cores)}")
     return lines + [""]
 
 
@@ -370,7 +404,7 @@ def _format_next_steps(result: AnalysisResult) -> list[str]:
     lines = ["Next:"]
     for step in steps:
         lines.append(f"  {step['reason']}")
-        lines.append(f"    {' '.join(step['argv'])}")
+        lines.append(f"    {qty.command_line(step['argv'])}")
     return lines + [""]
 
 
@@ -447,7 +481,7 @@ def _format_timestamp_resolution(result: AnalysisResult) -> list[str]:
                 else ""
             )
             + ", which is a duration that did not happen rather than one measured "
-            "imprecisely (UX-110)"
+            "imprecisely"
         )
     return lines + [""]
 
@@ -540,11 +574,19 @@ def _format_resource_blast(result, full_sections=frozenset()) -> list[str]:
     # eighty lines of table.
     shown = rows if 'sources' in full_sections else rows[:_SHARED_SOURCE_ROWS]
     hidden_rows = len(rows) - len(shown)
-    for row in shown:
-        cost = "unmeasured" if row['measured_us'] is None else f"{row['measured_us'] / US_PER_S:.0f}s"
-        identity = row['identity']
-        share = f"/{total}" if total else ""
-        numbers = f"{row['direct_count']:>7}{str(row['blast_count']) + share:>9}{cost:>11}"
+    for row, identity in zip(shown, sources.shared_labels(rows)):
+        estimated = row['blast_count'] is not None
+        cost = (
+            "-"
+            if not estimated
+            else "unmeasured"
+            if row['measured_us'] is None
+            else f"{row['measured_us'] / US_PER_S:.0f}s"
+        )
+        reach = (
+            f"{row['blast_count']}/{total}" if estimated and total else str(row['blast_count'] if estimated else "-")
+        )
+        numbers = f"{row['direct_count']:>7}{reach:>9}{cost:>11}"
         # UX-192: the identity is the join key - `bga blast <identity>`
         # is the next command a reader types - so it is never elided.
         # An identity too wide for the column takes its own line and the
@@ -567,7 +609,7 @@ def _format_resource_blast(result, full_sections=frozenset()) -> list[str]:
                 f"{sources.format_kind_split(row.get('building_count', row['blast_count']), row.get('assembling_count', 0))}"
                 f": {kinds}"
             )
-        if row['measured_elements'] < row['blast_count']:
+        if estimated and row['measured_elements'] < row['blast_count']:
             lines.append(
                 f"      measured for {row['measured_elements']} of "
                 f"{row['blast_count']} - the rest did not run in this build"
@@ -603,15 +645,19 @@ def _format_blast_ranking(signals: dict) -> list[str]:
     leaving it to be inferred from whether the numbers look plausible.
     """
     top = signals.get('top_blast_radius') or []
-    if not top:
-        return []
     br_data = signals.get('blast_radius') or {}
+    if not top:
+        # UX-3414: said once, where the ranking would be.
+        counted = isinstance(br_data, dict) and br_data
+        none = counted and not any(row.get('rebuild_count') for row in br_data.values())
+        return ["  No element's change rebuilds another."] if none else []
     ranked_by = signals.get('blast_radius_ranked_by') or 'element-count'
-    label = (
-        "measured rebuild time"
-        if ranked_by == 'measured-rebuild-time'
-        else "downstream element count (this run measured no durations)"
-    )
+    if ranked_by == 'measured-rebuild-time':
+        label = "measured rebuild time"
+    elif any((signals.get('element_durations') or {}).values()):
+        label = "elements rebuilt (none of those rebuilt has a measured duration)"
+    else:
+        label = "elements rebuilt (this run measured no durations)"
     lines = [f"  Widest blast radius, by {label}:"]
     for uid in top[:5]:
         entry = br_data.get(uid) if isinstance(br_data, dict) else None
@@ -622,7 +668,8 @@ def _format_blast_ranking(signals: dict) -> list[str]:
         kind = entry.get('element_kind') or 'unknown'
         suffix = f", {qty.duration(cost)} of rebuilding below it" if cost else ""
         assembles = "" if sources.is_building_kind(kind) else " - assembles, does not build"
-        lines.append(f"    {uid} ({kind}): {entry.get('downstream_count', 0)} downstream{suffix}{assembles}")
+        rebuilds = plural(entry.get('rebuild_count', 0), 'other element')
+        lines.append(f"    {uid} ({kind}): rebuilds {rebuilds}{suffix}{assembles}")
     return lines
 
 
@@ -646,15 +693,17 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
     declared = _format_build_class(instance)
     if declared:
         lines.append(declared)
+    if instance.get('release'):
+        lines.append(f"Release: {instance['release']}")
+    lines.extend(reused.said(instance))
     lines.append(f"Total Duration: {result.total_duration_us / 1e6:.1f}s")
+    lines.extend(_format_queue_wait(instance))
     # UX-156 item 2: before any efficiency number, because every one of
     # them describes a build that stopped early. `_format_key_findings`
     # already carries the same fact (UX-54), but it is a dozen lines
     # down a report a user scrolls past - and the figures above it are
     # the ones that get quoted.
-    for violation in result.violations or []:
-        if violation.get('type') != 'build_failed':
-            continue
+    if violation := _unfinished(result):
         # UX-164 item 3: cache hits are not casualties.
         built, cached = violation.get('built_count'), violation.get('cached_count')
         counts = ""
@@ -684,7 +733,6 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
             ):
                 lines.append(lead)
         lines.append(f"THIS BUILD DID NOT FINISH: {what}{counts}. Every figure below describes a partial build.")
-        break
     lines.append("")
     return lines
 
@@ -700,7 +748,7 @@ def _render_key_findings_section(result: AnalysisResult, section, by_kind, full_
         # UX-596: beside the savings it converts, and only when a rate
         # was supplied.
         findings = compute_findings(result)
-        lines.extend(_format_in_your_units(result, findings))
+        lines.extend(_format_compute_cost(result, findings))
         lines.extend(_format_confidence_and_violations(result, compute_headline(result, findings)))
     return lines
 
@@ -748,7 +796,7 @@ def _format_by_junction(result) -> list[str]:
             "",
             "  Each element counts under its deepest junction prefix. Built ran a BUILD task in this run;",
             "  cached did not. Build is those tasks' summed time - work, not wall clock. Bump is what",
-            "  bumping that junction rebuilds: every element behind it, nested ones too, and all downstream.",
+            "  bumping that junction rebuilds: every element behind it, nested ones too, and every key those move.",
             "",
         ]
     )
@@ -823,7 +871,7 @@ def _render_floors_section(result: AnalysisResult, section, by_kind, full_sectio
         resolution = getattr(result, 'duration_resolution', None) or {}
         if resolution.get('note'):
             lines.append("  " + resolution['note'])
-            lines.append(f"  Unmeasurable at this epsilon: {', '.join(resolution.get('elements', []))}")
+            lines.append(f"  Unmeasurable at this epsilon: {named_some(resolution.get('elements', []), 8)}")
         lines.append("")
     return lines
 
@@ -919,7 +967,7 @@ def _render_occupancy_stats_section(result: AnalysisResult, section, by_kind, fu
     return lines
 
 
-def _render_cpu_utilisation_buckets(util: dict) -> list[str]:
+def _render_cpu_utilisation_buckets(result: AnalysisResult, util: dict) -> list[str]:
     """The slot-time bucket table and its two idle-cause callouts."""
     lines = []
     buckets = util.get('buckets') or {}
@@ -953,9 +1001,7 @@ def _render_cpu_utilisation_buckets(util: dict) -> list[str]:
     no_tasks_us = buckets.get('idle_no_tasks', 0)
     if underparallel_us > 0:
         lines.append(
-            f"  -> {underparallel_us / 1e6:.2f} slot-s of that idle capacity had "
-            f"work ready and waiting for a builder: raising build concurrency is "
-            f"the lever here (`bga sweep` estimates the payoff)."
+            f"  -> {underparallel_us / 1e6:.2f} slot-s of that idle capacity had work ready, {ready_work_lever(result)}"
         )
     if no_tasks_us > underparallel_us and no_tasks_us > 0:
         lines.append(
@@ -993,7 +1039,7 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
         if measured_cpu:
             lines.append("CPU Utilisation:")
         else:
-            lines.append("Dispatch Occupancy (no real CPU accounting in this run):")
+            lines.append("Dispatch Occupancy (task slots, not CPU: this run recorded no measured CPU capacity):")
         if util.get('effective_cpus') is not None:
             source = util.get('effective_cpus_source')
             # UX-36: `4.0` measured and `4.0` inferred from a detected
@@ -1007,11 +1053,27 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
         elif not measured_cpu:
             # Previously rendered as `Reconciliation Error: 0.00%`, which
             # implies something was reconciled. Nothing was: I9
-            # reconciliation needs a real CPU measurement.
-            lines.append("  Reconciliation: not performed (I9 needs real CPU accounting, absent here)")
-        lines.extend(_render_cpu_utilisation_buckets(util))
+            # reconciliation needs a measured capacity, not Plane 2's CPU.
+            declared = util.get('effective_cpus_source') == 'declared_cpu_budget'
+            found = "this one is declared" if declared else "this one is inferred"
+            found = "none was recorded" if util.get('effective_cpus') is None else found
+            lines.append(f"  Reconciliation: not performed (it compares against a measured CPU capacity; {found})")
+        lines.extend(_render_cpu_utilisation_buckets(result, util))
         lines.append("")
     return lines
+
+
+def _max_rebuild_line(br_data) -> list[str]:
+    """The widest rebuild, from either shape; no line where no change rebuilds another (UX-3414)."""
+    widest = 0
+    if isinstance(br_data, dict) and br_data:
+        widest = max(
+            (v.get('rebuild_count', 0) if isinstance(v, dict) else getattr(v, 'blast_count', 0))
+            for v in br_data.values()
+        )
+    elif isinstance(br_data, list) and br_data:
+        widest = max((br.blast_count for br in br_data if hasattr(br, 'blast_count')), default=0)
+    return [f"  Max Blast Radius: rebuilds {plural(widest, 'other element')}"] if widest else []
 
 
 def _render_diagnostics_section(result: AnalysisResult, section, by_kind, full_sections, explain) -> list[str]:
@@ -1025,16 +1087,7 @@ def _render_diagnostics_section(result: AnalysisResult, section, by_kind, full_s
             if 'blast_radius' in diagnostics_signals:
                 has_ranked_population = True
                 br_data = diagnostics_signals['blast_radius']
-                # Handle both dict format and dataclass format
-                if isinstance(br_data, dict) and br_data:
-                    max_blast = max(
-                        (v.get('downstream_count', 0) if isinstance(v, dict) else getattr(v, 'blast_count', 0))
-                        for v in br_data.values()
-                    )
-                    lines.append(f"  Max Blast Radius: {max_blast} downstream elements")
-                elif isinstance(br_data, list) and br_data:
-                    max_blast = max((br.blast_count for br in br_data if hasattr(br, 'blast_count')), default=0)
-                    lines.append(f"  Max Blast Radius: {max_blast} downstream elements")
+                lines += _max_rebuild_line(br_data)
                 # UX-173: which order the ranking below is in, and what
                 # the elements in it actually are. A blast of 84 where 39
                 # are stacks is not a blast of 84 things that build.
@@ -1261,7 +1314,7 @@ def _render_structural_serialization_risks(serialization_point_risks: list) -> l
     # _check_process_oversubscription's single-aggregate check.
     if serialization_point_risks:
         lines.append(
-            "  Parallelism-Pinned Elements (UX-31 - running fewer native build "
+            "  Parallelism-Pinned Elements (running fewer native build "
             "jobs than the rest of this build, and expensive enough for it to matter):"
         )
         for risk in serialization_point_risks:
@@ -1332,28 +1385,106 @@ def _jobserver_rank(item) -> tuple:
     return rank, uid
 
 
-def _format_jobserver_table(block: dict) -> list[str]:
-    rows = sorted((block.get("per_element") or {}).items(), key=_jobserver_rank)
-    if not rows:
-        return []
-
+def _jobserver_columns(row: dict) -> tuple:
     def cell(value) -> str:
         return "-" if value is None else str(value)
 
-    lines = [
-        "Jobserver:",
-        f"  {'element':<32} {'joined':<12} {'peak/max-jobs':>13}  {'verdict':<18} {'tokens held':>11} {'admission wait':>14}",
+    def time(key) -> str:
+        return "-" if row.get(key) is None else _fmt_us(row[key])
+
+    slot_time = row.get("slot_time_us")
+    some = "≥" if row.get("clients_unread") else ""  # one of its tools wrote nothing: what the others did is the least
+    some_wait = "≥" if some or row.get("waits_unread") else ""
+    return (
+        cell(row.get("joined")),
+        f"{cell(row.get('peak_work_concurrency'))}/{cell(row.get('max_jobs'))}",
+        cell(row.get("verdict")),
+        cell(row.get("slots_peak")) if row.get("slots_peak") is None else f"{some}{row['slots_peak']}",
+        "-" if slot_time is None else f"{some}{slot_time / 1e6:.2f}",
+        "-" if row.get("wait_us") is None else some_wait + time("wait_us"),
+        cell(row.get("tokens_held_max")),
+        time("admission_wait_us"),
+    )
+
+
+#: Title, alignment, and whether a column that no row fills is left out.
+_JOBSERVER_COLUMNS = (
+    ("joined", "<", False),
+    ("peak/max-jobs", ">", False),
+    ("verdict", "<", False),
+    ("slots", ">", True),
+    ("slot-s", ">", True),
+    ("slot wait", ">", True),
+    ("tokens held", ">", True),
+    ("admission wait", ">", True),
+)
+
+
+def _format_jobserver_table(block: dict) -> list[str]:
+    per_element = block.get("per_element") or {}
+    rows = sorted(per_element.items(), key=_jobserver_rank)
+    if not rows:
+        return []
+    every = [_jobserver_columns(row) for _uid, row in rows]
+    shown = [
+        n
+        for n, (_t, _a, may_go) in enumerate(_JOBSERVER_COLUMNS)
+        if not may_go or any(cells[n] != "-" for cells in every)
     ]
-    for uid, row in rows[:_JOBSERVER_ROWS]:
-        width = f"{cell(row.get('peak_work_concurrency'))}/{cell(row.get('max_jobs'))}"
-        wait = row.get("admission_wait_us")
-        lines.append(
-            f"  {uid:<32} {cell(row.get('joined')):<12} {width:>13}  {cell(row.get('verdict')):<18} "
-            f"{cell(row.get('tokens_held_max')):>11} {(_fmt_us(wait) if wait is not None else '-'):>14}"
-        )
+    table = [("element", *(_JOBSERVER_COLUMNS[n][0] for n in shown))]
+    table += [(uid, *(cells[n] for n in shown)) for (uid, _row), cells in zip(rows[:_JOBSERVER_ROWS], every)]
+    align = ("<", *(_JOBSERVER_COLUMNS[n][1] for n in shown))
+    wide = [max(len(line[at]) for line in table) for at in range(len(align))]
+    lines = ["Jobserver:"]
+    lines += ["  " + "  ".join(f"{c:{a}{w}}" for c, a, w in zip(line, align, wide)).rstrip() for line in table]
     if len(rows) > _JOBSERVER_ROWS:
         lines.append(_elision(len(rows) - _JOBSERVER_ROWS, "--format json"))
-    lines.append("")
+    return [*lines, *_jobserver_slot_lines(block, per_element), ""]
+
+
+def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:
+    """UX-3742: who held the pool's slots longest, who waited longest, what rested; UX-3923: who lost the pool."""
+
+    def slot_s(us: int) -> str:
+        return f"{us / 1e6:.2f} slot-s"
+
+    def longest(table, told) -> str:
+        return ", ".join(
+            f"{row['element']} {'at least ' * row['at_least']}{told(row)}" for row in block.get(table) or []
+        )
+
+    lines = []
+    if held := longest("longest_holders", lambda row: slot_s(row["slot_time_us"])):
+        lines.append(f"  Held slots longest: {held}")
+    if waited := longest("longest_waits", lambda row: _fmt_us(row["wait_us"])):
+        lines.append(f"  Waited longest for one: {waited}")
+    gap = block.get("pool_uncounted_us") or 0
+    least = "at least " if gap >= 1_000_000 else ""
+    if block.get("slot_time_unused_us") is not None:
+        split = (
+            ""
+            if block.get("unused_beside_tool_us") is None
+            else (
+                f", {block['unused_beside_tool_us'] / 1e6:.2f} of it while a tool that uses the pool ran and "
+                f"{block['unused_with_no_tool_us'] / 1e6:.2f} while none did"
+            )
+        )
+        lines.append(f"  Slots unused: {least}{slot_s(block['slot_time_unused_us'])}{split}")
+        if least:
+            lines.append(f"  The pool was not counted for {_fmt_us(gap)} of the build")
+    held = sum(row.get("slot_time_us") or 0 for row in per_element.values())
+    if (lost := block.get("slot_time_unnamed_us") or 0) >= max(1_000_000, held // 10):
+        lines.append(
+            f"  Held by tools with no count or no element's name (cargo, rustc, a killed one): {least}{slot_s(lost)}"
+        )
+    for key, what, said in (
+        ("lone_makes", "make", "Lost the pool and ran one job at a time"),
+        ("clients_unread", "tool", "Not counted, as they wrote no end (killed, or no room to write it)"),
+    ):
+        some = [f"{uid} ({plural(row[key], what)})" for uid, row in sorted(per_element.items()) if row.get(key)]
+        if some:
+            more = f", and {len(some) - _JOBSERVER_ROWS} more" if len(some) > _JOBSERVER_ROWS else ""
+            lines.append(f"  {said}: {', '.join(some[:_JOBSERVER_ROWS])}{more}")
     return lines
 
 
@@ -1439,6 +1570,30 @@ _TEXT_REPORT_SECTIONS = [
     _render_next_steps_section,
     _render_footer_section,
 ]
+
+
+def format_for_reader(result: AnalysisResult, reader: str) -> str:
+    """`--reader`: the header, that reader's findings with their biggest lever first, whether to trust them, what is next."""
+    findings = compute_findings(result)
+    headline = compute_headline(result, findings)
+    index = {row["id"]: row for row in reader_index(findings, headline)}
+    [(label, question)] = [(label, question) for uid, _role, label, question in READERS if uid == reader]
+    lines = _render_header_section(result, None, False, frozenset(), False)
+    lines += [f"{question} ({label})", f"  {headline['sentence']}"]
+    mine = index.get(reader)
+    if mine:
+        kept = [f for f in findings if f.get("id") in mine["findings"]]
+        lines += render_findings(sorted(kept, key=lambda f: f.get("id") != mine["leads_with"]))
+    else:
+        kept = []
+        lines.append(f"  No finding of this run is for this reader. It has some for: {', '.join(index) or 'nobody'}.")
+    if left := len(findings) - len(kept):
+        lines.append(f"  Left out: {plural(left, 'finding')} for other readers; without --reader they are printed.")
+    lines.append("")
+    if reader == "local-optimizer":
+        lines += _format_compute_cost(result, findings)
+    lines += [*_format_confidence_and_violations(result, headline), *_format_next_steps(result), "=" * 60]
+    return "\n".join(lines)
 
 
 def format_text(
@@ -1548,7 +1703,7 @@ def _memory_knee_caveat(memory_envelope: Optional[dict], knee) -> list[str]:
         f"  MEMORY BINDS BEFORE THE KNEE: capacity {capacity} needs "
         f"~{at_knee['envelope_bytes'] / GIB:.1f} GB against {host_gb:.1f} GB of RAM. The "
         f"knee is a scheduling answer and the replay model does not know about "
-        f"memory (UX-09/UX-14) - building there would swap."
+        f"memory - building there would swap."
     ]
 
 
@@ -1583,16 +1738,41 @@ def _plane2_knee_caveat(plane2_capacity: Optional[dict], knee) -> list[str]:
     if plane2.get('saturated'):
         lines.append(
             "  The knee above is a replay-model answer and the replay model does "
-            "not know about CPU (UX-09/UX-14): raising capacity past what the host "
+            "not know about CPU: raising capacity past what the host "
             "can actually run adds contention, not throughput."
         )
     pinned = plane2.get('pinned_elements') or []
     if pinned:
         more = f" and {plural(len(pinned) - 3, 'more element')}" if len(pinned) > 3 else ""
+        names = ", ".join(pinned[:3]) + more
         lines.append(
-            "  Free capacity you already have: " + ", ".join(pinned[:3]) + more + " asked its native build for -j1."
+            f"  {names} asked its native build for -j1; the other elements already use the cores, so a wider build "
+            "shares them and gains less than on free ones."
+            if plane2.get('saturated')
+            else f"  Free capacity you already have: {names} asked its native build for -j1."
         )
     return lines
+
+
+#: `UX-2844`: the sweep's first rows are all printed; past them only a row that moved the wall by this share.
+_SWEEP_FIRST_ROWS, _SWEEP_ROW_MOVES = 16, 0.01
+
+
+def _sweep_rows_shown(sweeps: list) -> list:
+    """The first rows, each later one 1% from the last printed, and the last."""
+    shown = sweeps[:_SWEEP_FIRST_ROWS]
+    for entry in sweeps[_SWEEP_FIRST_ROWS:]:
+        last = shown[-1]['makespan_us']
+        if entry is sweeps[-1] or abs(last - entry['makespan_us']) >= last * _SWEEP_ROW_MOVES:
+            shown.append(entry)
+    return shown
+
+
+def _sweep_rows_left_out(sweeps: list) -> list[str]:
+    left = len(sweeps) - len(_sweep_rows_shown(sweeps))
+    return [f"{plural(left, 'capacity', 'capacities')} within 1% of the row above left out; --format json has all"] * (
+        left > 0
+    )
 
 
 def format_sweep_text(
@@ -1618,7 +1798,7 @@ def format_sweep_text(
         lines.append(f"{'Capacity':>10} {'T_C (s)':>12} {'Improvement':>14} {'Calibrated':>12}")
     else:
         lines.append(f"{'Capacity':>10} {'T_C (s)':>12} {'Improvement':>14}")
-    for entry in sweep_result.sweeps:
+    for entry in _sweep_rows_shown(sweep_result.sweeps):
         cap = entry['capacity'].get(resource, '?')
         makespan_s = entry['makespan_us'] / 1e6
         improvement_pct = entry['normalized_improvement'] * 100
@@ -1631,6 +1811,7 @@ def format_sweep_text(
             suffix = f" ({extrapolated} extrap.)" if extrapolated else ""
             row += f" {f'{calibrated}/{total}':>12}{suffix}"
         lines.append(row)
+    lines.extend(_sweep_rows_left_out(sweep_result.sweeps))
     if sweep_result.knee_points:
         lines.append("")
         for res, knee in sweep_result.knee_points.items():
@@ -1658,7 +1839,7 @@ def format_sweep_text(
     lines.append(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}")
     if calibration_capacities:
         lines.append(
-            f"Note: Contention-aware duration model active (UX-14 tier 2) - calibrated from real "
+            f"Note: Contention-aware duration model active - calibrated from real "
             f"captured runs at {resource} capacities {calibration_capacities}. The \"Calibrated\" "
             f"column above shows how many of the run's tasks actually got a real, interpolated "
             f"duration at each swept capacity vs. still using tier 1's fixed, uncalibrated one; "
@@ -1718,6 +1899,11 @@ def _format_invalidation_roots(churn: dict) -> list[str]:
 # is a *rendering* concern - UX-187's own rule - and the payload carries
 # every row, ranked, however many there are.
 ELEMENT_DELTAS_SHOWN = 8
+#: UX-3777: an element one run's graph holds and that run did not build, in most runs because the cache had it.
+_PRESENCE_SAID = {
+    'not_built_in_candidate': "not built in the candidate",
+    'not_built_in_baseline': "not built in the baseline",
+}
 EDGE_CHANGES_SHOWN = 8
 
 
@@ -1771,11 +1957,13 @@ def _format_element_deltas(comparison) -> list[str]:
     counts = deltas.get('counts') or {}
     lines = ["", "Which Elements Changed:", *edges]
     shape = ", ".join(
-        f"{counts[name]} {name}" for name in ("grew", "shrank", "appeared", "disappeared") if counts.get(name)
+        f"{counts[name]} {_PRESENCE_SAID.get(name, name)}"
+        for name in ("grew", "shrank", "appeared", "disappeared", *_PRESENCE_SAID, "reused")
+        if counts.get(name)
     )
     if shape:
         lines.append(f"  {shape} (per-element deltas are not noise-banded)")
-    from ..compare import MEDIAN_MIN_N
+    from ..shift import MIN_N
 
     ratio = deltas.get('median_ratio')
     if ratio is not None:
@@ -1788,13 +1976,18 @@ def _format_element_deltas(comparison) -> list[str]:
     elif 'median_ratio_n' in deltas:
         lines.append(
             f"  Ranked by raw change: {plural(deltas['median_ratio_n'], 'element')} of 1 s or more in both runs,"
-            f" under the {MEDIAN_MIN_N} a median ratio needs"
+            f" under the {MIN_N} a median ratio needs"
         )
     for row in rows[:ELEMENT_DELTAS_SHOWN]:
-        if row['delta_us'] is None:
+        if row['presence'] == 'reused':
             lines.append(
-                f"  {row['element_uid']}: {row['presence']} "
-                f"({_fmt_us(row['candidate_us'] if row['presence'] == 'appeared' else row['baseline_us'])}, "
+                f"  {row['element_uid']}: reused ({_fmt_us(row['baseline_us'])} -> {_fmt_us(row['candidate_us'])}, "
+                f"one side is a cache lookup)"
+            )
+        elif row['delta_us'] is None:
+            lines.append(
+                f"  {row['element_uid']}: {_PRESENCE_SAID.get(row['presence'], row['presence'])} "
+                f"({_fmt_us(row['baseline_us'] if row['candidate_us'] is None else row['candidate_us'])}, "
                 f"no delta to compare)"
             )
         else:
@@ -1857,8 +2050,10 @@ def format_compare_text(comparison) -> str:
     lines.append(f"           {_format_jobserver_mode(candidate_instance)}")
     lines.append("")
 
-    baseline_total = b.get('total_duration_us')
-    delta_total = d.get('total_duration_us')
+    from ..compare import different_work_reason, host_adjusted_line, rekeyed_line, reused_line, shift_share_line
+
+    # `UX-3621`: the total the verdict read, or a regression would stand beside a shorter build.
+    baseline_total, candidate_total, delta_total = reused.of(comparison)
     pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
     # UX-156: a refusal is `not comparable (<why>)`, and the `<why>` is a
     # whole sentence. Shouting it and then appending the very delta it
@@ -1869,23 +2064,16 @@ def format_compare_text(comparison) -> str:
     head, _, reason = comparison.verdict.partition(" (")
     reason = reason[:-1] if reason.endswith(")") else reason
     measurement = (
-        (
-            f"total duration {_fmt_signed_us(delta_total, pct)}, "
-            f"{_fmt_us(baseline_total)} -> {_fmt_us(c.get('total_duration_us'))}"
-        )
+        (f"total duration {_fmt_signed_us(delta_total, pct)}, {_fmt_us(baseline_total)} -> {_fmt_us(candidate_total)}")
         if pct is not None
         else None
     )
     if comparison.verdict_kind == 'different_work':
-        from ..compare import different_work_line
-
-        reason = f"The two runs built different elements: {different_work_line(comparison.element_deltas)}"
+        reason = different_work_reason(comparison)
     if comparison.verdict_kind == 'host_speed':
         from ..compare import host_speed_line
 
         reason = host_speed_line(comparison)
-    from ..compare import host_adjusted_line
-
     reason = host_adjusted_line(comparison) or reason
     if reason:
         lines.append(f"Verdict: {head.upper()}")
@@ -1897,6 +2085,11 @@ def format_compare_text(comparison) -> str:
         if measurement:
             verdict_line += f"  ({measurement})"
         lines.append(verdict_line)
+    lines.extend(
+        f"  {said}"
+        for said in (reused_line(comparison), rekeyed_line(comparison), shift_share_line(comparison))
+        if said
+    )
     # UX-59: a gate that fires must state the band it fired against, or
     # it cannot be argued with.
     band = comparison.baseline_band
@@ -1978,27 +2171,36 @@ def format_compare_text(comparison) -> str:
     memory_delta = getattr(comparison, 'memory_envelope_delta', None) or {}
     if memory_delta:
         share = memory_delta.get('delta_share')
-        direction = memory_envelope_direction(memory_delta['delta_bytes'])
         lines.append(
-            f"  Memory envelope {direction}: "
+            f"  Memory envelope {memory_envelope_direction(memory_delta['delta_bytes'])}: "
             f"{memory_delta['baseline_envelope_bytes'] / GIB:.1f} GB -> "
             f"{memory_delta['candidate_envelope_bytes'] / GIB:.1f} GB "
             f"({memory_delta['delta_bytes'] / GIB:+.1f} GB"
             + (f", {share * 100:+.0f}%" if share is not None else "")
             + f") against {memory_delta['host_memory_bytes'] / GIB:.1f} GB of RAM"
             + ("" if memory_delta['candidate_fits'] else " - the candidate does NOT fit")
+            + (f" - {memory_delta['recorded_differently']}" if memory_delta.get('recorded_differently') else "")
         )
 
     # UX-81: a band that could not be built used to be silent, so a
     # pipeline that asked for one got the fixed rule it was trying to
     # replace and no way to know. Name the shortfall and what closes it.
     shortfall = getattr(comparison, 'baseline_band_shortfall', None)
-    if shortfall:
+    left_out = getattr(comparison, 'baseline_band_skipped_for_reuse', 0)
+    if shortfall and left_out:
+        lines.append(
+            f"  No noise band: baseline {plural(shortfall['supplied'], 'run')} usable, {shortfall['required']} required"
+        )
+    elif shortfall:
         lines.append(
             f"  No noise band: baseline {plural(shortfall['supplied'], 'run')} supplied, "
             f"{shortfall['required']} required - "
             f"{shortfall['required'] - shortfall['supplied']} more of the same shape "
             f"would replace the fixed 1% significance rule used here"
+        )
+    if left_out:
+        lines.append(
+            f"  {plural(left_out, 'baseline run')} left out of the noise band: they, the baseline and the candidate did not all take the same stored output"
         )
     if comparison.low_confidence:
         lines.append(f"  Caveat: {low_confidence_sentence(comparison)} - treat this comparison with caution.")

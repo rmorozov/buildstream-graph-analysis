@@ -1,6 +1,6 @@
 # UX-1884: the harness regrows requests.jsonl with fillers only, never a real request row past the reader's offset
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1644` | **Found by:** the round-205 breaker on 108da316c (read, not reproduced) | **Serves:** R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1644` | **Found by:** the round-205 breaker on 108da316c (read, not reproduced) | **Serves:** R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -29,3 +29,10 @@ The admission broker's reader.
 ## Acceptance Test
 
 The reach test's `regrow requests (row)` count is above 0 over the tier's seeds; dropping the real row reds it.
+
+## Outcome (round 248, 2026-12-23)
+
+Closed by `UX-2611`: `requests.jsonl` had one writer, the admission shim, and one reader, the `AdmissionBroker`. Both are
+deleted and the harness has no such file, so there is no row a regrow could carry.
+
+No mutation of its own: the code is deleted, and `UX-2611` holds the refusal's table.

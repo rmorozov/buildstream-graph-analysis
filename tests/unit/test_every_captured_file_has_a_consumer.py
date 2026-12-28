@@ -95,6 +95,11 @@ def _samples():
             "pgmajfault": 39076 + 7 * index,
             "cpu_busy_cores": 1.375 + index * 0.5,
             "cores": 8,
+            "cpu_stolen_cores": 0.125 + index * 0.25,
+            "cpu_iowait_cores": 0.375 + index * 0.25,
+            "disk_busy_share": 0.125 * index,
+            "disk_read_bytes": 512 * index,
+            "disk_write_bytes": 1024 * index,
             "load1": 4.25 + index,
             "t": MONOTONIC_AT_START + INTERVAL_S * index,
         }

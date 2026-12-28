@@ -1,8 +1,8 @@
 # UX-1820: a sandbox that cuts the ledger and its acquires count before any tail reads them leaves no witness
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1665` | **Found by:** round 202's UX-1665 track (walk seed 974 under the new `_erase` count cut) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1665` | **Found by:** round 202's UX-1665 track (walk seed 974 under the new `_erase` count cut) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -35,3 +35,13 @@ A sandbox writing chosen bytes into the count.
 ## Acceptance Test
 
 Seed 974 green with `UX-1820` out of `kept_out`; `python3 -m tests.jobserver_harness 0 2000` 0 red. Mutation: the witness read from the sandbox-writable count again (974 red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): pytest -k 1820 on the breaker-replay file: the open-defect pin (seed 5099) still holds. The row's own seed 974 --release UX-1820 is now 0 red (seed drifted).
+
+```text
+2 passed, 20 deselected   (test_1820... expects 'a controller final row names 0 of a 5 shortfall')
+```

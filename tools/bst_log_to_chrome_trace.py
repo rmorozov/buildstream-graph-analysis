@@ -134,6 +134,27 @@ def parse_elapsed_to_seconds(elapsed_str):
     return float(total)
 
 
+#: The commands of `bst` that build nothing: a word `build` after one is a directory's or an option's.
+_BUILDS_NOTHING = ("artifact", "help", "init", "shell", "show", "source", "workspace")
+#: What parts the words of `sh -c "cd p;bst build a"`: a log keeps the script's own marks.
+_SHELL_JOINS = re.compile(r"[\s;&|()'\"`]+")
+
+
+def _may_build(command: str) -> bool:
+    """Whether a logged `bst` command can be a build (`UX-3771`); one whose subcommand is not known is, by the word."""
+    if __package__:
+        from .bst_run_wrapped import bst_subcommand, is_bst_command
+    else:  # run as a file
+        from bst_run_wrapped import bst_subcommand, is_bst_command
+
+    words = _SHELL_JOINS.split(command)
+    starts = [i for i, word in enumerate(words) if is_bst_command([word])] or [0]
+    calls = [
+        words[at:end] for at, end in zip(starts, [*starts[1:], None], strict=True)
+    ]  # `sh -c bst show a && bst build a`
+    return any("build" in call and bst_subcommand(call) not in _BUILDS_NOTHING for call in calls)
+
+
 class WrapperTraceConverter:
     def __init__(self, raw_start_time_us=None, raw_start_time_source=START_FILE_MTIME):
         """
@@ -163,6 +184,8 @@ class WrapperTraceConverter:
         self.current_cmd = None
         self.current_cmd_start_ts = None
         self.is_bst = False
+        self.cut_builds = 0  # UX-2682: each `bst build` of a wrapped log that no `Return code:` ends
+        self.building = False
 
         # BuildStream state. Defaults match BuildStream's own bundled
         # scheduler defaults (see DEFAULT_* above) - overwritten if the log
@@ -567,7 +590,7 @@ class WrapperTraceConverter:
                 "wrapper's read-lag, and it bounds the resolution of every "
                 "Plane 1 duration in this run. A task reported as shorter than "
                 "BuildStream's own figure is provably short, not merely "
-                "imprecise (UX-110)."
+                "imprecise."
             ),
         }
 
@@ -650,7 +673,14 @@ class WrapperTraceConverter:
             if native_max_jobs_match:
                 self.bst_native_max_jobs = int(native_max_jobs_match.group(1))
 
-            self.is_bst = " bst " in self.current_cmd or self.current_cmd.startswith("bst ")
+            # UX-2681: `$VENV/bin/bst build` is bst too
+            self.is_bst = (
+                " bst " in self.current_cmd
+                or self.current_cmd.split(None, 1)[0] == "bst"
+                or self.current_cmd.split(None, 1)[0].endswith("/bst")
+            )
+            self.building = self.is_bst and _may_build(self.current_cmd)
+            self.cut_builds += self.building
 
             self.trace_events.append(
                 {
@@ -671,6 +701,8 @@ class WrapperTraceConverter:
 
         ret_match = RETURN_CODE_RE.search(msg)
         if ret_match:
+            self.cut_builds -= self.building
+            self.building = False
             self.end_current_command(ts, ret_match.group(1))
             return
 

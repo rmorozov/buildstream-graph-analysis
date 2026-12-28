@@ -3,7 +3,7 @@
 What changed between the `bga` you installed and the one you have now.
 
 A release here records a **contract state**, not a date: the
-twenty-nine published contracts and the command surface as they stood, plus what
+thirty-four published contracts and the command surface as they stood, plus what
 moved since the last row. The procedure is
 [`docs/contributing/release-guide.md`](docs/contributing/release-guide.md)
 and the argument is
@@ -39,6 +39,8 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
+| [Unreleased](#unreleased) | — | — | extending |
+| [0.9.0](#090--what-a-change-rebuilds-and-which-rebuilds-were-for-nothing-2026-12-25) | 2026-12-25 | 2017 | extending |
 | [0.8.0](#080--buildstreams-own-builders-under-the-jobserver-2026-12-16) | 2026-12-16 | 1622 | extending |
 | [0.7.2](#072--junctioned-targets-keep-their-project-2026-12-15) | 2026-12-15 | 1615 | patch |
 | [0.7.1](#071--the-311-floor-green-again-and-the-jobserver-batch-2026-12-14) | 2026-12-14 | 1610 | patch |
@@ -69,6 +71,842 @@ Both are wrong: `pyproject.toml` enters this history at `4ace856`
 (2026-08-13) and `0.2.0` is an ordinary release. The wrong correction
 was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 
+## Unreleased
+
+What has landed since `0.9.0` and not been cut. The state below is this tree's, and the kind in the table is what the
+next cut would be (`UX-1078`).
+
+`bga --help` lists eight questions first, each with the commands that answer it (`UX-3730`), and the help of `analyze`, `whatif`, `view`,
+`snapshot` and `capture run` names the settings that no switch does (`UX-3732`). No help, report or message names a task number (`UX-3733`): a script that
+matched one, such as `UX-1004`, has to match the words.
+
+`bga snapshot --list` prints each build's time and its wait in the queue, and `bga analyze` prints `Queue Wait:` where the capture recorded one
+(`UX-3731`; `run_instance.queue_wait_us` in `analyze/v7`, an addition).
+
+`bga analyze --reader ID` prints one reader's findings, and `--format json-brief` holds `readers` (`UX-3734`). The terminal and the page price a
+saving in core-hours, time x the CPUs declared for the build or else its host's, with no setting, and per day with `builds_per_day` set; the terminal prices
+the whole build too (`UX-3735`; `run_instance.priced_cpus` in `analyze/v7`, an addition). The terminal's *In Your Units* block is now *Compute Cost*, `bga whatif`'s `In your units:` line `Compute cost:`, and
+both are there without `BGA_RATE`; a rate set there still adds its figure.
+
+With `--jobserver`, a make whose flags hide the pool (`make MAKEFLAGS=-j3`, `make -j3 MAKEFLAGS+=-k`, a recipe that strips `MAKEFLAGS`) stays inside it, where it
+ran up to twice the pool's jobs (`UX-1844`, `UX-3783`). One whose pool is gone runs one job and says so. `bga doctor --jobserver` no longer warns of such a make.
+A width that a Makefile sets below a `-j1` make is fed from the pool too (`UX-3662`).
+
+A build that succeeded no longer fails for bga's own sake. A make or link under the jobserver exits with its own code when bga's ledger is on a full disk, where it exited 1
+(`UX-3666`); a message of the helper that nobody reads holds the build for 1 s at most, not for ever (`UX-3668`); and a capture whose job pool the host refuses (no
+threads, no open files, a full disk) builds without it and says so, where it ended before the build (`UX-3779`; `plane2_coverage.jobserver_refused` in `analyze/v7`, an
+addition). A make in the pool reads every value of its flags as written, also one that holds `-j3` or a newline (`UX-3661`).
+
+`bga capture run` keeps what an earlier capture left at the names it writes as `<name>.bga-earlier` while its build runs, and puts it back if no build began. A
+second capture that names a file of one still running is refused with exit 1 before its build (`UX-3752`). An element is no longer named, or told that a
+dependency is never read, on a guess: where a sandbox's record is missing, no log describes it, or two elements share its short name, the report says so
+(`UX-3001`, `UX-3580`, `UX-3581`, `UX-3582`).
+
+`bga compare` calls an element that one run took from the cache *not built* there, no longer *disappeared* (`UX-3777`; two values of `presence` in `compare/v2`, an addition), and
+suggests `bga blast` for a grower only where it grew by more than the noise.
+
+A stopped capture waits less where waiting cannot help (`UX-3773`): a `bst` that does nothing at all for 20 s after a Ctrl-C, and cannot be asking what to do, gets its `SIGTERM` then, not after
+`BGA_INTERRUPT_GRACE_SECONDS`, and so does one whose terminal was closed. A `--cpu-samples` or `--host-samples` FIFO that nobody reads costs 2 s and is named as
+a lost record, exit 1; it held the capture for ever (`UX-3772`). `bga view` of a bundle, ended by `SIGTERM` or `SIGHUP`, removes its unpacked copy (`UX-3774`).
+What a run already knows, its commands now say. `bga compare` names an element that only one run has and that it took from a cache, since what building it takes is in no
+total: in the report, the CI comment, the page and beside every gate that passes, with the exit codes unchanged (`UX-3622`; `reused_alone` in
+`compare/v2`, an addition). `bga whatif` with nothing chosen exits `2`, where it exited `0`, and both it and `bga blast` give the names nearest to one they cannot
+find (`UX-3776`). `bga extract` quotes BuildStream's own error where the build ended before it began, and a capture says when its
+jobserver rows go by an element's name without its junction (`UX-3771`). The page's table of overcommitted windows prints a load, cores
+and core-seconds without a times sign.
+
+The job pool's table in `bga analyze --plane2` no longer says "outside the pool" of an element that joined it, where the project gives its elements one `build-root` (`UX-3940`). An
+older capture is read right too. An element that only ran `make` no longer reads `held`, and one whose sandbox nothing names reads `-`.
+
+`bga analyze --plane2` and the page say who held the pool's slots longest, who waited longest for one, how much slot time was unused, and which makes lost their pool and ran one job at a time (`UX-3742`, `UX-3923`).
+make and ninja 1.13 count it themselves in a new capture, so an older one shows none of it, and neither does one with `--jobserver-pool fixed`. `drew` now means that a make, ninja or wrapped tool of the element held a slot; the peak against `max-jobs` answers
+only where none did.
+
+`bga analyze` and `bga view` use the detailed report (`native-report.json`) that lies beside a published capture when its elements and their times are this run's, where they named it and
+left it out; otherwise the report says why (`UX-1680`). So the same command can print more findings than it did: `--no-plane2` leaves the report out.
+
+The host's samples hold the disks' traffic and busy time, and the CPU time that the hypervisor withheld. `bga analyze` says when either cost the build 5% or more (`UX-3744`; findings `cpu-stolen` and
+`disk-wait`, and eight fields of `utilization_envelope`, additions). A capture made before has none of them.
+
+With no gate loaded, a make with a `MAKEFLAGS=` word on its command line runs as plain `make` does, outside the pool, and the report names it (`UX-2042`, `UX-1848`). The report no longer names as a pool
+escape a make that restarted itself, ran on borrowed tokens or lost its pool and ran one job (`UX-2044`, `UX-3920`, `UX-3921`). A report of 2 million processes holds 340 MB in its
+main process, 1,844 before, and one of 237,059 is ready 14 to 21 s sooner (`UX-3782`, `UX-3293`, `UX-3781`).
+
+A capture keeps the release its pipeline names: `BGA_RELEASE`, or `--release` on `bga extract` and `bga run-context` (`UX-4007`; `release` in `run-context/v9` and `run_instance.release` in `analyze/v7`,
+additions). `bga analyze` prints it. It is not part of the build class and changes no comparison; a build that declares none is recorded as before.
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--reader analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode churn/--diff churn/--format churn/--option churn/--output churn/--run churn/--since churn/--target compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--discount-shift compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose cutoff/--format cutoff/--output diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose interface-churn/--format interface-churn/--output interface-churn/--release-tags jobserver/doctor/--helper junction-cost/--format junction-cost/--output moves/--by moves/--cost moves/--floor moves/--format moves/--full-builds moves/--interface-rate moves/--option moves/--output moves/--pair moves/--run moves/--since moves/--target replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--interface-duration whatif/--interface-rate whatif/--interface-runtime-dep whatif/--output whatif/--split
+```
+
+## 0.9.0 — what a change rebuilds, and which rebuilds were for nothing (2026-12-25)
+
+0.8.0 plus the 395 rows closed since. Each point below has its detail and its rows further down.
+
+- **Rebuilds that changed nothing.** `bga cutoff` compares two captures and names the elements that were built again and came out
+  identical, with the time above them. `bga reuse -- bst build ...` acts on it: a command whose inputs came out identical takes its earlier
+  output instead of running. It changes your build, so only calling it turns it on, and it stores nothing without `--store`
+  ([guide](docs/guides/reuse.md)).
+- **What a project's git log says.** `bga churn` shows how often each element's cache key changes and which files carry a change
+  furthest, `bga moves` ranks the changes to the graph by the rebuilds they would have spared, and `bga interface-churn` reads how often an
+  upstream's interface files change. `bga whatif --split` prices an element cut into interface and implementation.
+- **A comparison that knows the machine.** `bga compare` takes out of the total what elements with an unchanged cache key show the machine
+  did, judges the changed elements by themselves too, and says what size of change it could not have seen. `--fail-on-regression` uses the same rule.
+- **Easier to start, easier for scripts and agents.** `bga --help` lists the commands by what they need, every command that reads a capture takes
+  its folder or bundle with no project beside it, text output ends in a `Next:` block of commands that run as pasted, and a JSON call that
+  cannot answer says why (`refusal/v1`). `bga analyze --format json-brief` is the short document.
+- **Captures that survive.** A full disk, a killed recorder, a Ctrl-C or a script around `bst` no longer costs the report of a finished
+  build. What was lost is named, and no figure is read from it. An anonymized bundle can be written again.
+- **The jobserver, still off by default.** Python, cargo, meson, waf and bazel builds and musl sandboxes now work beside it, a wide make lends its tokens, and one
+  pool can cover builders and recipe jobs (`--bst-patch jobserver`). `--jobserver-farm N` sends compiles to a remote-execution service
+  through recc, and with `--jobserver-lto dtlto` the backends of a ThinLTO link too. **That sends the element's whole environment to the farm, secrets
+  included.** Sandbox admission (`BGA_ADMISSION=1`) is removed.
+
+**Contract delta:** no contract bumped, and no command or flag removed. Five contracts added (`churn/v1`, `cutoff/v1`,
+`interface-churn/v1`, `moves/v1`, `refusal/v1`), five commands (`churn`, `cutoff`, `interface-churn`, `moves`, `reuse`) and 29 flags, which makes the
+row `extending`. `run-context/v9` gains `artifact_outputs` and `reused_commands`, a comparison `reused`, and a `graph/v9` build edge `also_runtime`.
+
+**Upgrade note:** captures taken by 0.8.0 are read as before. If a script or a gate reads `bga`, check these:
+
+- **JSON refusals.** With `--format json`, a command that cannot answer now prints a `refusal/v1` document where stdout was empty. Read the
+  exit code, not an empty stdout.
+- **Exit codes.** `bga blast` and `bga whatif` exit `2` on a name they cannot find, where they exited `0`. A capture that lost one of its records, or whose
+  stdout a full disk refused, exits `1`, and one whose terminal closed exits `129`.
+- **Regression gates.** `--fail-on-regression` takes the machine's part out of the total; `--discount-shift=never` gates the total alone, as
+  before. With `--allow-cross-host` or `--blend` the gates now run, where they passed every such pair with a warning, so a build can start to exit `4` or `5`.
+- **Severity.** `wait-category` is `high` only from 15% of the wall and `medium` from 5%, where it was always `high`.
+- **Blast radius.** `blast_count` and `weighted_duration_us` are smaller on a graph with runtime dependencies: they count the elements a change rebuilds,
+  not all that wait for it. Where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
+- **Element names.** A `project.conf` without `element-path` is read from the project's own directory, as BuildStream does, so its elements are
+  `elements/x.bst` where they were `x.bst`.
+- **Admission.** With a jobserver, `BGA_ADMISSION=1` and the pilot kit's `PILOT_ADMISSION=on` exit `2`: unset them.
+- **Memory under the pool.** With `--bst-patch jobserver` a slot is taken at 4 GiB at most, so a build whose jobs are larger can be killed for memory where it was
+  not; raise it with `--jobserver-slot-memory`. A new capture can also read a lower peak memory than 0.8.0 did for the same build.
+
+**Carried findings.** Review 69 (closed-row marker 2006) filed nothing. Walk seed 12 built example 06 with this version and filed four, all Low: `bga whatif` with nothing
+selected refuses and exits `0` (`UX-3721`), a mistyped element is offered no nearest name by `whatif --element` and `blast` (`UX-3722`),
+`bga extract` blames the log of a build that `bst` refused to start (`UX-3723`), and `bga compare` says that an element served from the cache
+disappeared (`UX-3724`). Still open from earlier walks: `UX-1998`, `UX-2000`, `UX-2001`. **A known limit of `--trace-opens`:** with two
+processes on one storage, an open is in rare cases missing from the log (4 of 4,000 in one CI run), so a dependency that was used can read as never opened;
+the cause is not known (`UX-3667`). The jobserver's saving on an x86 host with 16 cores is still to be read (`UX-1280`).
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode churn/--diff churn/--format churn/--option churn/--output churn/--run churn/--since churn/--target compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--discount-shift compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose cutoff/--format cutoff/--output diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose interface-churn/--format interface-churn/--output interface-churn/--release-tags jobserver/doctor/--helper junction-cost/--format junction-cost/--output moves/--by moves/--cost moves/--floor moves/--format moves/--full-builds moves/--interface-rate moves/--option moves/--output moves/--pair moves/--run moves/--since moves/--target replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--interface-duration whatif/--interface-rate whatif/--interface-runtime-dep whatif/--output whatif/--split
+```
+
+### In detail
+
+`bga churn` (`UX-1800`) replays a project's git log over today's graph, read from its `.bst` files with no `bst`: how
+often each element's cache key changes, and with `--diff` the elements one change set re-keys, as a target list.
+With `--run` (`UX-1801`) each commit's re-keyed union is priced in that run's build times and ranked by the widest
+element and by cause class (`bga-cause-classes`); the first line says how many of the re-keyed builds were measured.
+`patch_queue` sources are now keyed by content, so `bga blast` on a patch directory names the elements that stage it.
+
+`bga doctor`, and a capture before its build, name a server of the `remote-execution` block or `cache: storage-service` that does not
+answer (`UX-3271`). With none configured nothing changes. [`shared-recc-cache.md`](docs/guides/shared-recc-cache.md) sets up a recc
+cache for several machines (`UX-3270`).
+
+`bga blast` and `bga whatif` exit `2` on a name they cannot find (`UX-2193`), where they exited `0`: a script that ran
+them on a typo read it as an answer. What they print is unchanged, and an answer of zero still exits `0`.
+A Plane 2 report that shares no element with the run is named on stderr and not used by `correlate`, `analyze` or
+`compare`, nor by `whatif --split` and `--drop-edge` (`UX-1999`); `correlate` counted its elements as joined. A `plane2.json` that holds no object costs a
+warning, not the whole command (`UX-2907`).
+
+An element whose `buildbox-fuse` was busy serving its files is no longer told it is waiting (`UX-2630`): `correlate`
+(`file-view-work`) and `analyze` (`jobs-on-files`) say to look for many small writes. The builders advice counts that
+CPU too, so on a capture that read it the recommended number can be lower.
+
+`bga doctor` opens with what can be done here (`UX-3450`): whether a finished capture can be read, whether one can be
+taken, and what the newest one cannot answer and why. `bga blast --no-cost` with no snapshot reads the project's `.bst`
+files where `bst` is not installed, as an upper bound (`UX-3451`; `read_from: files`). The store `bga gen-synthetic --store`
+plants holds the Plane 2 report too, so `bga correlate` answers on it (`UX-3452`).
+
+Sandbox admission (`BGA_ADMISSION=1`) is removed (`UX-2611`): it could hang and was slower than `--jobserver auto`
+alone. Without `--plan`, `--bst-patch jobserver` gives one pool over builders and recipe jobs. A capture taken before
+keeps its admission waits, and `bga analyze` still subtracts them; it no longer lists an `admission` approach.
+
+Under `--jobserver`, a wide `make -jN` no longer keeps the pool to itself (`UX-2672`): when the pool is empty it offers
+the tokens its jobs return, so ready builds under `--bst-patch jobserver` and other makes start beside it. Beside one
+make of 16 on 16 slots three waiting builds started within about 1 to 3 s, where they waited 9 s, 16 s and for ever;
+beside four such makes four waiting builds had all started within 0.3 to 3.6 s (`UX-2760`). A make that runs next to others is narrower for it.
+
+Under `--bst-patch jobserver`, a large job that has ended no longer keeps the pool narrow after a quiet spell (`UX-2667`):
+a slot is taken at 4 GiB at most, with room for one job of the largest size seen. A build whose next jobs are larger, or
+several at once, can be killed for memory where it was not before; `--jobserver-slot-memory GIB` raises the 4. `bga analyze --plane2`
+says how many of a full build's jobs fit in memory, where not all do, and the flags that hold the pool to it (`UX-3041`).
+`bga snapshot --jobserver-fit`, off by default, sets that number itself from the earlier snapshots of the same command (`UX-3042`).
+
+Under `--jobserver`, a recipe that writes `-j${JOBS}` gets its number back (`UX-3060`): an emptied `JOBS` failed GNOME's
+meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on bga's pool, not on one of its own
+(`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
+the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
+
+Under `--jobserver`, a Python build (`pyproject`) shares the pool too (`UX-3064`): the ninja or cargo under meson-python,
+maturin or setuptools-rust started one job per core and more, whatever else was building. With a ninja in the sandbox, a `make`
+that `setup.py` starts runs in parallel as well; `jobserver-auth: off` on the element keeps it out. `--diagnose` no longer fails a
+step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode replace` no longer stops a make older than 4.4 (`UX-3184`).
+A `cargo` element with `CARGO_BUILD_JOBS=1` runs one `rustc` at a time again (`UX-3362`). Where a project's own `build-root` gives every
+element one name, as in freedesktop-sdk, each sandbox's own make version decides its auth, not the first one's (`UX-3360`).
+
+Under `--jobserver`, `make -j1 'MAKEFLAGS+=-k'` runs one job again (`UX-1849`): it ran every ready job at once on make 4.3 and
+later, and `make MAKEFLAGS=-j1` stopped a make before 4.4. A `$(MAKE) -jN` below a `-j1` make now takes its jobs from the pool, not
+beside it. The prebuilt wheel's gate no longer crashes programs in a musl sandbox such as Alpine's (`UX-2045`). A build whose token
+ledger is on a full disk says why its makes run one job at a time (`UX-1933`).
+
+When memory took tokens from the pool and kept it narrow for a second or more, the capture ends with one line saying for how long,
+how low, and beside which element's job (`UX-3040`); the report has it as `jobserver_pool.memory.narrowed`.
+
+A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
+token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
+`recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names
+`RECC_CACHE_UPLOAD_LOCAL_BUILD` beside `RECC_CACHE_ONLY` (`UX-2218`).
+A capture says what recc's cache was worth (`recc-cache-worth`): lookups that failed, the time recc waited for it and the CPU saved,
+with `bga capture report --recc-price-from` for an element that compiled nothing (`UX-3272`). With a cache server configured it
+also counts the hits that server sent (`UX-3273`) and warns, naming it, when a build only waits for it (`UX-3274`).
+
+`bga capture run --bst-patch jobserver --jobserver-farm N` keeps each element on this host and sends its compiles, through recc, to the
+`execution-service` in BuildStream's configuration, up to N plus the pool's width at once (`UX-3182`), except for a while after compiles are
+killed or a finished one is let go. A compile lends its make's token while it is away and has it back before it ends, or ends without it
+where nobody pays it back for a time; when it or its make is killed the loan is closed all the same, but a killed make loses the tokens it
+held, as it does without a farm. An element that fails there is never kept in the cache as failed. `jobserver_pool.farm` counts the loans.
+Without the flag nothing changes.
+`recc-compiled-elsewhere` says that such compiles ran on the farm, with no advice to bring them back (`UX-3392`). A `cache_only` in
+`/etc/recc/recc.conf` is read, so a compile that runs here because of it lends nothing (`UX-3393`).
+
+With `--jobserver-farm N` and `--jobserver-lto dtlto` together the backends of a ThinLTO link run on the farm too (`UX-3180`), by the `trexe`
+beside the project's recc: a link of 326 files took 31 to 33 s on 2 cores and a farm of 2 where it took 44 s alone, with no network between them.
+**The element's whole environment goes with each backend, secrets too.** What the farm does not do well is compiled here.
+`jobserver_pool.farm` counts them in `seats` and `seats_bad`, and `seats_alone` names an element whose compiles lent none. With one of the two flags alone nothing changes.
+
+`bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
+`UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
+shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
+pseudonym that spells a real name by chance is drawn again instead of refusing the export (`UX-2003`). A
+`CMAKE_*` macro keeps its name only when CMake documents it (`UX-2717`), and a version such as `14.3.0` in a path no longer
+refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
+too (`UX-2840`).
+
+A capture keeps its report where bad input lost it. One odd row in the jobserver's log, or one nested a hundred thousand deep, is left out and
+counted, not a traceback with no report (`UX-3087`). A script's build whose wrapped log is refused keeps its CPU samples
+(`UX-3021`), and a script's `--wrapped-log` that is a FIFO, a socket or a device is refused before the build, not removed (`UX-3022`).
+A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`): they go once a build has
+begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
+thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
+One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`, `UX-3434`).
+Where a project sets its own `build-root`, a sandbox whose element's START line `bst` printed a second late keeps its element (`UX-3426`).
+
+A capture of a script that runs `bst` by its full path stops cleanly. With its output in a file or a pipe, under `timeout` or `set -m`
+that `bst` now hears it and prints its summary, where it was killed after the whole grace, 300 s by default (`UX-3231`). On a terminal a
+Ctrl-C is BuildStream's own question, as before. No job stays frozen after it, and a `SIGTERM` ends the build at once with its summary,
+that question answered by bga (`UX-3232`). A stderr that nobody reads holds a stop for seconds, not for ever (`UX-3230`). A build that had
+finished keeps exit 0 when its recorder is killed just after (`UX-2962`), and a Ctrl-C that Python drops, in a rare moment, is raised
+again (`UX-3432`).
+
+Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
+(`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
+
+A command that bga shows or copies runs as it is pasted: a path or name with a space, a quote or a `$` is quoted (`UX-3410`).
+`bga snapshot --fresh-cache` no longer puts the cache in memory where `/tmp` is a tmpfs, and prints the path before the build
+(`UX-3412`). A `run-context.json` with a member of the wrong type is refused by the file's and the member's name (`UX-3411`). On a
+run whose builders set its length, `bga whatif` and `bga analyze` replay the runtime edges too, so one page no longer starts
+the same build from two figures (`UX-3413`).
+
+A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
+no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
+what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its
+switches into those that record, those that change the build and those that run none (`UX-3312`). The README says what
+you can run with what you have (`UX-3313`).
+
+On a build whose slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
+worth most to shorten that way instead of by blast radius, and `bga whatif` and the page print that figure first
+(`UX-2841`). The first action no longer promises a wall below the CPU this build used over its cores (`UX-2842`).
+An element with few cores busy whose processes were waiting for a free core is called that, not "waiting, not
+computing" (`UX-2570`). The declared-against-used check reads `build-depends:` too (`UX-2843`). The `max-jobs` lines, the
+unmeasurable elements and `bga sweep`'s rows stop growing with the graph; the JSON holds every row (`UX-2844`).
+
+The first screen lists fixes by the saving they print, and a build edge worth more than all of them is asked beside the
+list (`UX-2848`). `bga compare` takes a slowdown out of the total where elements with an unchanged cache key show
+that the machine did it, says so where it cannot tell, and `--discount-shift` picks the rule for the verdict and the
+gate (`UX-2850`), and a run that built nothing is no baseline (`UX-2851`). `bga blast` on an included or project-level file
+names what it rebuilds, or says why it cannot (`UX-2845`), and `bga churn` names the include most of an element's
+commits changed (`UX-2852`). The page no longer says two of its own verdicts disagree when they answer different
+questions (`UX-2846`), a timeline arrow says why now on a run with a crowded start (`UX-2847`), and a shared
+repository's headline counts its own row (`UX-2849`). A page's commands name the run where its reader is, `RUN` in an
+exported file (`UX-2854`), its fold labels print times (`UX-2853`), and five messages end in a command that works
+(`UX-2855`).
+
+Under `--recc-metrics redirect`, the hits and misses of recc land on the element whose compiles wrote them, whatever its
+metric tags hold (`UX-1972`) and where two sandboxes had one pid (`UX-1973`), never on the capture before (`UX-1974`). A metrics
+file with fewer blocks than its compiles wrote reads `metrics: null` and `metrics_reason: "partial"`, with what it held in
+`metrics_partial`, where its short counts were printed as whole (`UX-1988`). In every capture, what a shell ran before it
+exec'd recc is no longer counted as recc's.
+
+A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
+(`UX-3294`). With `--trace-opens`, a file read through a directory's descriptor, as `tar -C`, `cp -r` and `grep -r` read, is named,
+where it was only counted (`UX-3291`). A small command that a large process started is recorded at its own peak memory, where it had the large one's, so the memory advice
+no longer counts it as a large job (`UX-3043`). A dependency is no longer listed as never read where a process of the element was killed
+before it said what it opened: the pair is skipped, with the count (`UX-3292`).
+
+`bga reuse --store -- bst build app.bst` runs a build in which a command whose inputs came out identical takes its earlier outputs instead of
+running (`UX-3620`). It stores nothing without `--store`, and no other command uses it ([guide](docs/guides/reuse.md)). A capture names the elements it answered, as it does those that BuildStream's own remote
+execution took from its action cache, and `bga compare` sets an element answered in one run only aside: the verdict and the gates read the total
+as a range, and say what slowdown they cannot rule out, where the missing time read as a speedup (`UX-3621`).
+
+`bga extract --artifact-weights` weighs a real capture, where it found no artifact (`UX-2590`).
+
+A capture without the new fields is read as before. A capture, `bga snapshot` or `bga doctor` whose
+stdout a full disk refuses exits `1` where it exited `0`, and one whose terminal closes exits `129` with its status
+files written (`UX-1931`). A capture made now can read a lower peak
+memory than one by 0.8.0 of the same build, and `bga compare` says so (`UX-3043`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
+own directory, so its elements are named `elements/x.bst` where they were `x.bst` (`UX-2510`). A capture whose build
+finished but which lost one of its records to a full disk now writes its report, names the record in `lost_records`,
+reads no figure from it and exits `1` (`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could
+make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`). `bga analyze` says both on stderr and in `plane2_coverage`; an
+element whose pool reading was in a lost file has a null `joined` and `verdict`.
+A disk that fills during the build leaves the report of what had run, its run marked unfinished (`UX-2682`). A build
+started as `/path/to/bst` has its Plane 1 figures, where `bga analyze` said `Total Duration: 0.0s` (`UX-2681`).
+Under a capture, a build step that writes past its `ulimit -f` ends by SIGXFSZ (`153` in a shell), as it does without one, where
+it ended with `1`. A make ended by a signal it catches gives its pool tokens back, and make's `-jN forced in submake` line over the
+capture's own pool is not printed (`UX-2758`).
+`BGA_ADMISSION=1` with `--jobserver` now exits `2`, and so does the pilot kit's `PILOT_ADMISSION=on` with
+`PILOT_JOBSERVER` not `off`; unset them.
+`--inhibit` holds the sleep locks beside the build, not around it: Ctrl-C reaches `bst` under GNOME, and a lock the desktop
+refuses is one line and a build without it, where the run ended `1` with no build (`UX-2530`). A `--cpu-samples` or
+`--host-samples` file that cannot be written is named in `lost_records` and the finished build exits `1`; an old one left
+there is not read as this build's (`UX-2633`, `UX-2684`). `bga wrap` exits `2` before the build when nothing runs from the
+temp dir (`UX-2554`), and a refused `bga snapshot` leaves no run directory (`UX-2552`).
+
+On a build whose builder slots or cores are the limit, the page, the runbook and `bga analyze` open on the same first action, with
+one saving and one command for it (`UX-2920`, `UX-2921`, `UX-2931`, `UX-2934`). `wait-category` is `high` from 15% of the wall and
+`medium` from 5%, where it was `high` at any size (`UX-2923`): a gate that keys on severity can change. Above 90 minutes a duration
+reads `2 h 17 min` (`UX-2928`). A printed report keeps its first five elements and prints 72 pages, where it was 106 (`UX-2933`).
+
+With `--trace-opens`, a full capture disk no longer ends a build step that would have passed (`UX-3000`, `UX-3004`), and a
+block of paths it refuses is counted as cut and its paths logged by the next process that opens them (`UX-2680`). The CPU of
+a `buildbox-casd` or `buildbox-fuse` behind a wrapper is read, and what was missed is said (`UX-2752`, `UX-2685`, `UX-3005`);
+`unread_us` no longer shrinks when a daemon dies before the ones it started, and is null after a failed read (`UX-3006`, `UX-3120`).
+
+A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
+small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
+
+A program that takes signals, jumps out of a handler or starts processes by a raw `clone` no longer loses its later reads, and a
+read that is still lost marks the element untrusted (`UX-3010`, `UX-3011`). `bga doctor` names the calls a step's own filter must
+allow (`UX-3013`), and a relative open needs far less of a small signal stack (`UX-3012`).
+Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
+
+A traced step no longer hangs when two processes made by a raw `clone` on one storage open their first files at once (`UX-3101`). A process whose wait for a CPU was not read says why in the raw log, `sched=` (`UX-3084`).
+
+On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
+reaches most of a project drew them all (`UX-2940`).
+
+`blast`, `whatif`, `correlate`, `sweep`, `floors` and `compare` end their text output in a `Next:` block of commands to
+run (`UX-2900`..`UX-2905`); JSON is unchanged.
+
+A capture whose own `bst` was killed under a wrapper script stops that build, and exits `1` where the script exited `0`
+(`UX-2683`). A Ctrl-C before the build no longer reads as a partial build (`UX-2800`), and a capture refused before its
+build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
+
+A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
+(`UX-3085`).
+
+`bga churn` names the ties that carry a change further than the element it was made for, and prices each by replaying the window
+with it cut: a file several elements read, a build tool edited more often than the element it feeds, a run-time edge back to the same
+repository (`UX-1806`, `couplings` in the JSON).
+
+The hook records files read through `fopen` and `freopen` and by programs built with `-D_FORTIFY_SOURCE` (`UX-3290`): GNU ld without its LTO plugin,
+C++ streams, cmake, ninja and `pkg-config` read that way, so a dependency they used could read as never opened. A new capture may list fewer
+candidates. Each `used` row now says what was opened of the dependency by class, and `interface_only` marks a consumer that read headers and
+`.pc` files alone (`UX-1802`); a static binary's reads stay unseen, and a log captured before
+this version gets no mark.
+
+`bga whatif --split ELEMENT` prices an element cut into its interface and its implementation: which consumers would move, what one
+change costs today and after, and the critical path (`UX-1803`).
+
+`bga moves` ranks the changes to a project's graph by the rebuilds they would have spared over its git log (`UX-1815`): ties to cut, and with
+captures the unread dependencies, the headers to split off, the unchanged outputs and the compiles to reuse. Each is priced after the ones
+above it. It also says, per element, the most an early cutoff there could save.
+
+`bga interface-churn` reads from an upstream's git history how often its interface files change, by commit and by release, and names the files
+that change at every release (`UX-1804`): the figure `--interface-rate` takes.
+
+`bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
+the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A
+`run_mode` refusal names the stored run that pairs, or says why none does, and a stamp written without its `@`
+resolves (`UX-3224`). `bga analyze` leads `Next:` with `correlate` where dropping never-read build edges would save
+more than any figure the block states (`UX-3220`). `bga snapshot --help` states the trace flags' defaults
+(`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
+
+`bga whatif` and `bga correlate` agree on what they print for the same change. With `--element` and `--drop-edge`
+together, no "0 ms wall" refusal and a `Together:` line (`UX-3229`); where a drop prunes elements, the figure with them
+all still built beside it, `correlate`'s own (`UX-3222`); where a drop saves nothing, the one further fix that makes it
+pay, or that the one probed does not (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
+restructuring (`UX-3221`), and labels the worth beside `remove notparallel` an upper bound, with the element's CPU over
+the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer reads `2 h 52 min`, not `2.87 h`.
+`correlate`'s restructuring replay, and the `analyze` step that leads with it, now move the edges to runtime-depends
+under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
+dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
+
+`bga blast ELEMENT` counts the elements whose cache key the change moves, not all that wait for it (`UX-3414`), and so do the
+reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_blast_radius` and `weighted_duration_us` follow it.
+Where a graph has runtime edges, a script that reads `blast_count` or `weighted_duration_us` sees smaller numbers than before, and
+where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
+`bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
+show (`UX-3415`): fewer verdicts on short builds. `--fail-on-regression` now takes the machine's part out too, where five or more
+unchanged elements measured it (`UX-3424`): a build whose change did nothing no longer exits 4 on a slower host, a regression that a
+faster host hid now does; `--discount-shift=never` gates the total alone. The elements with a new cache key are judged by themselves
+beside the total, in a line under the verdict and `shift_discount.rekeyed` (`UX-3425`), and settle the verdict and the gate where the unchanged
+elements leave the total's direction open and the recorded schedule shows that they made half of its movement (`UX-3601`): in simulation +25% on five elements of 35 fails the default gate in 71% of pairs, where that range
+left 32%, and a build whose change did nothing still does not. **For a pipeline that passes `--allow-cross-host` or
+`--blend`:** its gates now run, where they passed every such pair with a warning (`UX-3560`), so builds can start to exit 4 or 5. The CI comment's
+rows say `refused` or `not applied` where no gate read the pair, and two hosts are read against five or more unchanged elements before the median; its cache line counts the keys that moved, where it
+called rebuilds with an unchanged key changed ones (`UX-3600`). The worth of removing `notparallel` stops at
+the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
+--drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
+
+A sandbox is named after an element only when no other element could have run it (`UX-3427`, `UX-3428`): a capture that was killed, or an older one
+without command records, names fewer sandboxes and no longer a neighbour. An element that may own a nameless sandbox is listed as uncovered instead of
+having its dependencies called never read (`UX-3430`), and jobserver tokens of a name that two sandboxes had are counted as unmapped (`UX-3431`).
+
+A command asked for `--format json` that cannot answer prints a `refusal/v1` document, with a code, the reason and the exit code, where
+stdout was empty (`UX-3703`); exit codes and stderr are unchanged, and `bga correlate`'s refusal gains its `schema`. **A script that takes
+an empty stdout for a failure should read the exit code instead.** `blast`, `whatif`, `correlate`, `sweep`, `floors` and `compare`
+publish the steps of their `Next:` block as `next_steps` (`UX-2906`). A mistyped command is answered with the nearest name and every command,
+`snapshot` and `view` included (`UX-3702`). `bga --help` lists `snapshot --capacity` with the commands that need no build
+(`UX-3700`), `correlate` says when a capture did not record which files were opened (`UX-3701`), and the help names documents by an
+address that opens (`UX-3704`).
+
+`bga analyze --format json-brief` prints the headline, findings, floors, next steps, confidence and violations alone (`UX-3705`), and each command's help names
+`--schema`. `bga compare` leads to `bga cutoff` where the pair measured elements built again from unchanged inputs, on a refused pair
+too, and `bga analyze` to a capture under `--jobserver auto` where the run had cores to lend and an element that would use them
+(`UX-3706`). [`AGENTS.md`](AGENTS.md#using-bga) holds a block that tells a coding agent on your project how to use `bga` (`UX-3707`).
+
+### What landed
+
+<!-- generated: UX-252 1622→2017 -->
+395 scenarios closed (closed-row markers 1622 → 2017).
+
+**contracts**
+
+- [UX-1900](docs/backlog/scenarios/UX-1900-correlate-refuses-in-json-with-an-object-no-guide-or-contract-names.md) — [`bga correlate --format json` refuses a run with no Plane 2 report as `{"refused", "reason"}`, an object with no `schema` stamp that no guide or contract names](docs/backlog/scenarios/UX-1900-correlate-refuses-in-json-with-an-object-no-guide-or-contract-names.md)
+- [UX-3703](docs/backlog/scenarios/UX-3703-a-failed-json-call-leaves-stdout-empty.md) — [a command asked for `--format json` that cannot answer leaves stdout empty](docs/backlog/scenarios/UX-3703-a-failed-json-call-leaves-stdout-empty.md)
+- [UX-3705](docs/backlog/scenarios/UX-3705-the-whole-report-is-the-only-json.md) — [the whole report is the only JSON `analyze` prints, and no help names `--schema`](docs/backlog/scenarios/UX-3705-the-whole-report-is-the-only-json.md)
+- [UX-3720](docs/backlog/scenarios/UX-3720-cut-release-0-9-0-extending.md) — [cut release 0.9.0, extending](docs/backlog/scenarios/UX-3720-cut-release-0-9-0-extending.md)
+
+**cli**
+
+- [UX-3416](docs/backlog/scenarios/UX-3416-next-promises-a-noise-check-that-does-not-run.md) — [`Next:` promises a check against the store's noise that does not run](docs/backlog/scenarios/UX-3416-next-promises-a-noise-check-that-does-not-run.md)
+- [UX-3417](docs/backlog/scenarios/UX-3417-compare-says-no-baseline-set-when-two-were-given.md) — [`compare` says no baseline set was supplied when two runs were](docs/backlog/scenarios/UX-3417-compare-says-no-baseline-set-when-two-were-given.md)
+- [UX-3419](docs/backlog/scenarios/UX-3419-sweep-advises-builders-the-report-advises-against.md) — [`sweep` advises a builder count that the report advises against](docs/backlog/scenarios/UX-3419-sweep-advises-builders-the-report-advises-against.md)
+- [UX-3422](docs/backlog/scenarios/UX-3422-whatif-leads-with-deleting-what-the-advice-keeps.md) — [`whatif` leads with deleting edges that the advice moves to runtime](docs/backlog/scenarios/UX-3422-whatif-leads-with-deleting-what-the-advice-keeps.md)
+- [UX-3424](docs/backlog/scenarios/UX-3424-a-gate-fails-unchanged-builds-on-a-slower-host.md) — [a gate fails builds that changed nothing when the host was slower](docs/backlog/scenarios/UX-3424-a-gate-fails-unchanged-builds-on-a-slower-host.md)
+- [UX-3425](docs/backlog/scenarios/UX-3425-one-elements-regression-drowns-in-the-total.md) — [a regression in a few elements drowns in the build's total](docs/backlog/scenarios/UX-3425-one-elements-regression-drowns-in-the-total.md)
+- [UX-3560](docs/backlog/scenarios/UX-3560-allow-cross-host-lets-no-gate-run.md) — [`--allow-cross-host` opens the gates on two hosts, and then none of them runs](docs/backlog/scenarios/UX-3560-allow-cross-host-lets-no-gate-run.md)
+- [UX-3600](docs/backlog/scenarios/UX-3600-the-comments-cache-line-calls-unchanged-keys-changed.md) — [the CI comment says "changed cache key" of elements whose key did not change](docs/backlog/scenarios/UX-3600-the-comments-cache-line-calls-unchanged-keys-changed.md)
+- [UX-3601](docs/backlog/scenarios/UX-3601-a-change-off-the-critical-path-settles-a-total-it-did-not-lengthen.md) — [a change beside the critical path settles a total that it did not lengthen](docs/backlog/scenarios/UX-3601-a-change-off-the-critical-path-settles-a-total-it-did-not-lengthen.md)
+- [UX-3706](docs/backlog/scenarios/UX-3706-a-measured-next-step-is-left-out.md) — [`compare` and `analyze` hold a measured next step and do not print it](docs/backlog/scenarios/UX-3706-a-measured-next-step-is-left-out.md)
+- [UX-3709](docs/backlog/scenarios/UX-3709-reuse-help-names-a-file-the-package-lacks.md) — [`bga reuse --help` names a file the package lacks](docs/backlog/scenarios/UX-3709-reuse-help-names-a-file-the-package-lacks.md)
+
+**analysis**
+
+- [UX-1807](docs/backlog/scenarios/UX-1807-identical-artifacts-under-different-keys-are-not-counted.md) — [no reading counts rebuilds whose artifact came out identical under a new key, so early cutoff has no price](docs/backlog/scenarios/UX-1807-identical-artifacts-under-different-keys-are-not-counted.md)
+- [UX-1800](docs/backlog/scenarios/UX-1800-no-element-carries-how-often-its-key-changes.md) — [no element carries how often its key changes, so blast is priced as if every element changed equally often](docs/backlog/scenarios/UX-1800-no-element-carries-how-often-its-key-changes.md)
+- [UX-1801](docs/backlog/scenarios/UX-1801-the-rebuild-cost-ranking-has-no-rate.md) — [the rebuild-cost ranking multiplies reach by duration but not by how often the change lands](docs/backlog/scenarios/UX-1801-the-rebuild-cost-ranking-has-no-rate.md)
+- [UX-2570](docs/backlog/scenarios/UX-2570-the-page-and-analyze-carry-an-elements-wait-for-a-cpu.md) — [the page and analyze carry an element's wait for a CPU](docs/backlog/scenarios/UX-2570-the-page-and-analyze-carry-an-elements-wait-for-a-cpu.md)
+- [UX-2841](docs/backlog/scenarios/UX-2841-a-capacity-bound-run-prices-its-fixes-on-the-critical-path.md) — [a capacity-bound run prices and ranks its fixes on the critical path](docs/backlog/scenarios/UX-2841-a-capacity-bound-run-prices-its-fixes-on-the-critical-path.md)
+- [UX-2842](docs/backlog/scenarios/UX-2842-the-builders-advice-promises-more-than-the-cpu-floor-allows.md) — [the first action promises a saving below the run's own CPU floor](docs/backlog/scenarios/UX-2842-the-builders-advice-promises-more-than-the-cpu-floor-allows.md)
+- [UX-2844](docs/backlog/scenarios/UX-2844-the-capacity-section-and-the-sweep-print-a-row-per-element.md) — [the capacity section and `bga sweep` print a row per element](docs/backlog/scenarios/UX-2844-the-capacity-section-and-the-sweep-print-a-row-per-element.md)
+- [UX-1803](docs/backlog/scenarios/UX-1803-there-is-no-what-if-for-splitting-an-element.md) — [the what-if can drop an edge but cannot split an element into interface and implementation](docs/backlog/scenarios/UX-1803-there-is-no-what-if-for-splitting-an-element.md)
+- [UX-1804](docs/backlog/scenarios/UX-1804-interface-churn-in-a-source-repository-is-not-measured.md) — [no reading says how often a repository's interface files change, nor which change at every release](docs/backlog/scenarios/UX-1804-interface-churn-in-a-source-repository-is-not-measured.md)
+- [UX-1806](docs/backlog/scenarios/UX-1806-no-lint-names-where-a-key-quietly-re-couples.md) — [no lint names a shared include across layers, a cutter inside a waist, or an interface's runtime edge back to its implementation](docs/backlog/scenarios/UX-1806-no-lint-names-where-a-key-quietly-re-couples.md)
+- [UX-1815](docs/backlog/scenarios/UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) — [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](docs/backlog/scenarios/UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md)
+- [UX-1999](docs/backlog/scenarios/UX-1999-a-plane-2-report-that-shares-no-element-with-the-run-is-joined-without-a-word.md) — [a Plane 2 report that shares no element with the run is joined without a word](docs/backlog/scenarios/UX-1999-a-plane-2-report-that-shares-no-element-with-the-run-is-joined-without-a-word.md)
+- [UX-2193](docs/backlog/scenarios/UX-2193-blast-and-whatif-exit-0-on-an-element-they-refuse.md) — [blast and whatif exit 0 on an element they refuse](docs/backlog/scenarios/UX-2193-blast-and-whatif-exit-0-on-an-element-they-refuse.md)
+- [UX-2630](docs/backlog/scenarios/UX-2630-a-write-heavy-element-is-told-it-waits-when-its-file-view-is-computing.md) — [a write-heavy element is told it waits, when its `buildbox-fuse` is computing for it](docs/backlog/scenarios/UX-2630-a-write-heavy-element-is-told-it-waits-when-its-file-view-is-computing.md)
+- [UX-2713](docs/backlog/scenarios/UX-2713-the-builders-sweep-breaks-ties-by-element-name.md) — [the builders sweep breaks ties by element name, so a rename changes the recommended builders](docs/backlog/scenarios/UX-2713-the-builders-sweep-breaks-ties-by-element-name.md)
+- [UX-2845](docs/backlog/scenarios/UX-2845-blast-says-an-include-file-rebuilds-nothing.md) — [`bga blast` says an include file, `project.conf` or a misspelt path rebuilds nothing](docs/backlog/scenarios/UX-2845-blast-says-an-include-file-rebuilds-nothing.md)
+- [UX-2846](docs/backlog/scenarios/UX-2846-an-ordinary-full-cpu-build-reports-four-violations.md) — [an ordinary build that fills its CPUs reports four violations](docs/backlog/scenarios/UX-2846-an-ordinary-full-cpu-build-reports-four-violations.md)
+- [UX-2847](docs/backlog/scenarios/UX-2847-the-timeline-drops-the-arrows-of-a-build-that-fetches.md) — [the timeline drops most dependency arrows of a build that fetches](docs/backlog/scenarios/UX-2847-the-timeline-drops-the-arrows-of-a-build-that-fetches.md)
+- [UX-2848](docs/backlog/scenarios/UX-2848-the-largest-saving-on-the-page-is-an-info-row.md) — [the largest saving on the page is an info row below three smaller ones](docs/backlog/scenarios/UX-2848-the-largest-saving-on-the-page-is-an-info-row.md)
+- [UX-2849](docs/backlog/scenarios/UX-2849-the-shared-source-headline-counts-another-row-than-its-body.md) — [the shared-source headline counts a different row from its own body](docs/backlog/scenarios/UX-2849-the-shared-source-headline-counts-another-row-than-its-body.md)
+- [UX-2850](docs/backlog/scenarios/UX-2850-compare-calls-an-even-slowdown-on-one-cpu-model-a-regression.md) — [`bga compare` calls an even slowdown on one CPU model a regression](docs/backlog/scenarios/UX-2850-compare-calls-an-even-slowdown-on-one-cpu-model-a-regression.md)
+- [UX-2852](docs/backlog/scenarios/UX-2852-churn-names-the-element-where-the-edits-were-in-its-include.md) — [churn's "Edited often" names the element when the edits were in its include](docs/backlog/scenarios/UX-2852-churn-names-the-element-where-the-edits-were-in-its-include.md)
+- [UX-2853](docs/backlog/scenarios/UX-2853-a-page-fold-prints-raw-microseconds-and-one-table-is-forty-rows.md) — [a page fold prints raw microseconds, and one table is forty rows open](docs/backlog/scenarios/UX-2853-a-page-fold-prints-raw-microseconds-and-one-table-is-forty-rows.md)
+- [UX-2854](docs/backlog/scenarios/UX-2854-a-published-pages-commands-name-the-capture-hosts-paths.md) — [a published page's commands name the capture host's paths](docs/backlog/scenarios/UX-2854-a-published-pages-commands-name-the-capture-hosts-paths.md)
+- [UX-2855](docs/backlog/scenarios/UX-2855-five-dead-ends-where-a-message-does-not-name-the-next-command.md) — [five messages stop the reader without a command that works](docs/backlog/scenarios/UX-2855-five-dead-ends-where-a-message-does-not-name-the-next-command.md)
+- [UX-2900](docs/backlog/scenarios/UX-2900-every-analysis-command-ends-in-a-next-step-that-runs.md) — [every analysis command ends in a next step that runs](docs/backlog/scenarios/UX-2900-every-analysis-command-ends-in-a-next-step-that-runs.md)
+- [UX-2901](docs/backlog/scenarios/UX-2901-blast-names-what-fixing-and-how-often.md) — [`blast` ends by asking what the fix is worth](docs/backlog/scenarios/UX-2901-blast-names-what-fixing-and-how-often.md)
+- [UX-2902](docs/backlog/scenarios/UX-2902-whatif-ends-by-asking-what-the-fix-rebuilds.md) — [`whatif` with a selection ends by asking what the fix rebuilds](docs/backlog/scenarios/UX-2902-whatif-ends-by-asking-what-the-fix-rebuilds.md)
+- [UX-2903](docs/backlog/scenarios/UX-2903-correlate-ends-by-pricing-its-top-element.md) — [`correlate` ends by pricing the element it names first](docs/backlog/scenarios/UX-2903-correlate-ends-by-pricing-its-top-element.md)
+- [UX-2904](docs/backlog/scenarios/UX-2904-sweep-and-floors-end-in-the-builders-to-try.md) — [`sweep` and `floors` end in the builders value to try](docs/backlog/scenarios/UX-2904-sweep-and-floors-end-in-the-builders-to-try.md)
+- [UX-2905](docs/backlog/scenarios/UX-2905-compare-ends-in-a-step-chosen-by-its-verdict.md) — [`compare` ends in a step chosen by its verdict](docs/backlog/scenarios/UX-2905-compare-ends-in-a-step-chosen-by-its-verdict.md)
+- [UX-2906](docs/backlog/scenarios/UX-2906-the-command-json-outputs-publish-their-next-steps.md) — [the commands' JSON outputs publish their next steps](docs/backlog/scenarios/UX-2906-the-command-json-outputs-publish-their-next-steps.md)
+- [UX-2907](docs/backlog/scenarios/UX-2907-a-sibling-plane2-json-holding-a-list-crashes-analyze-and-compare.md) — [a sibling plane2.json holding a JSON list crashes `analyze` and `compare`](docs/backlog/scenarios/UX-2907-a-sibling-plane2-json-holding-a-list-crashes-analyze-and-compare.md)
+- [UX-2920](docs/backlog/scenarios/UX-2920-the-first-action-prints-the-builders-sweeps-saving-beside-a-notparallel-step.md) — [the first action prints the builders sweep's saving beside a `notparallel` step](docs/backlog/scenarios/UX-2920-the-first-action-prints-the-builders-sweeps-saving-beside-a-notparallel-step.md)
+- [UX-2921](docs/backlog/scenarios/UX-2921-the-runbook-of-a-capacity-bound-run-opens-on-the-chain-and-a-chain-bound-one-gives-one-command-twice.md) — [the runbook of a capacity-bound run opens on the chain, and a chain-bound one gives one command twice](docs/backlog/scenarios/UX-2921-the-runbook-of-a-capacity-bound-run-opens-on-the-chain-and-a-chain-bound-one-gives-one-command-twice.md)
+- [UX-2923](docs/backlog/scenarios/UX-2923-a-wait-finding-is-high-whatever-its-size-so-the-list-opens-on-0-0.md) — [a wait finding is High whatever its size, so the list opens on 0.0%](docs/backlog/scenarios/UX-2923-a-wait-finding-is-high-whatever-its-size-so-the-list-opens-on-0-0.md)
+- [UX-2926](docs/backlog/scenarios/UX-2926-the-ranked-serial-chains-are-forty-pairs-of-a-handful-of-elements.md) — [the ranked serial chains are forty pairs of a handful of elements](docs/backlog/scenarios/UX-2926-the-ranked-serial-chains-are-forty-pairs-of-a-handful-of-elements.md)
+- [UX-2929](docs/backlog/scenarios/UX-2929-a-copied-finding-leaves-out-its-next-step-and-prints-payload-keys.md) — [a copied finding leaves out its next step and prints payload keys](docs/backlog/scenarios/UX-2929-a-copied-finding-leaves-out-its-next-step-and-prints-payload-keys.md)
+- [UX-2930](docs/backlog/scenarios/UX-2930-an-elements-card-repeats-its-lead-and-marks-an-absent-measurement-high.md) — [an element's card repeats its lead and marks an absent measurement High](docs/backlog/scenarios/UX-2930-an-elements-card-repeats-its-lead-and-marks-an-absent-measurement-high.md)
+- [UX-2938](docs/backlog/scenarios/UX-2938-a-replay-leaves-out-what-waited-for-a-dropped-task.md) — [a replay leaves out the builds that waited for a dropped task](docs/backlog/scenarios/UX-2938-a-replay-leaves-out-what-waited-for-a-dropped-task.md)
+- [UX-3220](docs/backlog/scenarios/UX-3220-analyze-ranks-a-7-s-element-first-where-correlate-holds-an-18-s-restructuring.md) — [`analyze` ranks a 7 s element first where `correlate` holds an 18 s restructuring](docs/backlog/scenarios/UX-3220-analyze-ranks-a-7-s-element-first-where-correlate-holds-an-18-s-restructuring.md)
+- [UX-3221](docs/backlog/scenarios/UX-3221-correlate-prints-no-command-to-price-its-restructuring.md) — [`correlate` prints no command to price its restructuring](docs/backlog/scenarios/UX-3221-correlate-prints-no-command-to-price-its-restructuring.md)
+- [UX-3222](docs/backlog/scenarios/UX-3222-whatif-and-correlate-disagree-on-the-same-never-read-edges.md) — [`whatif` and `correlate` disagree on the same never-read edges](docs/backlog/scenarios/UX-3222-whatif-and-correlate-disagree-on-the-same-never-read-edges.md)
+- [UX-3223](docs/backlog/scenarios/UX-3223-the-measure-again-step-is-refused-on-the-same-cache.md) — [`analyze`'s printed measure-again step is refused on the same cache](docs/backlog/scenarios/UX-3223-the-measure-again-step-is-refused-on-the-same-cache.md)
+- [UX-3224](docs/backlog/scenarios/UX-3224-comparing-with-the-earlier-full-run-takes-guessing.md) — [comparing with the earlier full run takes guessing](docs/backlog/scenarios/UX-3224-comparing-with-the-earlier-full-run-takes-guessing.md)
+- [UX-3225](docs/backlog/scenarios/UX-3225-snapshot-help-does-not-say-the-trace-defaults.md) — [`snapshot --help` does not say which trace flags are on by default](docs/backlog/scenarios/UX-3225-snapshot-help-does-not-say-the-trace-defaults.md)
+- [UX-3226](docs/backlog/scenarios/UX-3226-a-notparallel-fix-is-priced-as-an-instant-element.md) — [a `notparallel` fix is priced as if the element became instant](docs/backlog/scenarios/UX-3226-a-notparallel-fix-is-priced-as-an-instant-element.md)
+- [UX-3227](docs/backlog/scenarios/UX-3227-a-codegen-edge-is-priced-at-zero-on-its-own.md) — [a codegen edge drop is priced at zero on its own](docs/backlog/scenarios/UX-3227-a-codegen-edge-is-priced-at-zero-on-its-own.md)
+- [UX-3228](docs/backlog/scenarios/UX-3228-the-report-denies-the-cpu-accounting-it-uses.md) — [the report denies the CPU accounting it uses](docs/backlog/scenarios/UX-3228-the-report-denies-the-cpu-accounting-it-uses.md)
+- [UX-3229](docs/backlog/scenarios/UX-3229-whatif-refuses-an-element-and-an-edge-on-a-wall-it-zeroed-itself.md) — [`whatif` refuses an element's CPU against a wall it zeroed itself](docs/backlog/scenarios/UX-3229-whatif-refuses-an-element-and-an-edge-on-a-wall-it-zeroed-itself.md)
+- [UX-3310](docs/backlog/scenarios/UX-3310-a-capture-opens-by-folder-or-bundle-with-no-project.md) — [a capture opens by its folder or its bundle, with no project](docs/backlog/scenarios/UX-3310-a-capture-opens-by-folder-or-bundle-with-no-project.md)
+- [UX-3311](docs/backlog/scenarios/UX-3311-help-groups-the-commands-by-what-they-need.md) — [`bga --help` groups the commands by what they need](docs/backlog/scenarios/UX-3311-help-groups-the-commands-by-what-they-need.md)
+- [UX-3312](docs/backlog/scenarios/UX-3312-each-commands-help-opens-with-what-it-needs.md) — [each command's help opens with what it needs](docs/backlog/scenarios/UX-3312-each-commands-help-opens-with-what-it-needs.md)
+- [UX-3314](docs/backlog/scenarios/UX-3314-timeline-help-names-the-file-it-writes.md) — [`bga timeline --help` names the file it writes](docs/backlog/scenarios/UX-3314-timeline-help-names-the-file-it-writes.md)
+- [UX-3392](docs/backlog/scenarios/UX-3392-the-recc-finding-tells-a-farm-user-to-turn-the-farm-off.md) — [the recc finding tells a farm user to turn the farm off](docs/backlog/scenarios/UX-3392-the-recc-finding-tells-a-farm-user-to-turn-the-farm-off.md)
+- [UX-3411](docs/backlog/scenarios/UX-3411-one-wrong-typed-member-of-a-run-context-stops-every-command.md) — [one wrong-typed member of a run context stops every command](docs/backlog/scenarios/UX-3411-one-wrong-typed-member-of-a-run-context-stops-every-command.md)
+- [UX-3413](docs/backlog/scenarios/UX-3413-whatif-prints-two-baselines-for-one-run.md) — [`whatif` prints two baselines for one capacity-bound run](docs/backlog/scenarios/UX-3413-whatif-prints-two-baselines-for-one-run.md)
+- [UX-3414](docs/backlog/scenarios/UX-3414-blast-counts-runtime-edges-as-rebuilds.md) — [`blast` and the reach figures count runtime edges as rebuilds](docs/backlog/scenarios/UX-3414-blast-counts-runtime-edges-as-rebuilds.md)
+- [UX-3415](docs/backlog/scenarios/UX-3415-compare-judges-inside-its-own-control-groups-noise.md) — [`compare` judges a total that its own unchanged elements contradict](docs/backlog/scenarios/UX-3415-compare-judges-inside-its-own-control-groups-noise.md)
+- [UX-3418](docs/backlog/scenarios/UX-3418-a-pinned-elements-worth-ignores-a-full-host.md) — [The worth of removing `notparallel` ignores a full host](docs/backlog/scenarios/UX-3418-a-pinned-elements-worth-ignores-a-full-host.md)
+- [UX-3420](docs/backlog/scenarios/UX-3420-the-joint-savings-sum-has-no-visible-terms.md) — [The joint saving's `alone` sum has no visible terms](docs/backlog/scenarios/UX-3420-the-joint-savings-sum-has-no-visible-terms.md)
+- [UX-3421](docs/backlog/scenarios/UX-3421-the-first-element-to-fix-is-not-the-first-fix.md) — [`the first element to fix` stands under a larger fix](docs/backlog/scenarios/UX-3421-the-first-element-to-fix-is-not-the-first-fix.md)
+- [UX-3451](docs/backlog/scenarios/UX-3451-blast-reads-the-files-where-bst-is-missing.md) — [`bga blast --no-cost` reads the `.bst` files where `bst` is missing](docs/backlog/scenarios/UX-3451-blast-reads-the-files-where-bst-is-missing.md)
+- [UX-3701](docs/backlog/scenarios/UX-3701-correlate-does-not-say-that-opened-files-were-not-recorded.md) — [`bga correlate` names no never-read dependency and does not say that the capture never looked](docs/backlog/scenarios/UX-3701-correlate-does-not-say-that-opened-files-were-not-recorded.md)
+
+**capture**
+
+- [UX-2225](docs/backlog/scenarios/UX-2225-a-hook-that-needs-a-newer-glibc-than-the-sandbox-fails-every-sandbox.md) — [a hook that needs a newer glibc than the sandbox fails every sandbox](docs/backlog/scenarios/UX-2225-a-hook-that-needs-a-newer-glibc-than-the-sandbox-fails-every-sandbox.md)
+- [UX-2271](docs/backlog/scenarios/UX-2271-the-vcpu-meter-runs-n-virtual-cores-by-processor-sharing-the-real-running-processes-counted.md) — [the vCPU meter runs N virtual cores by processor sharing, the real running processes counted](docs/backlog/scenarios/UX-2271-the-vcpu-meter-runs-n-virtual-cores-by-processor-sharing-the-real-running-processes-counted.md)
+- [UX-2272](docs/backlog/scenarios/UX-2272-a-payload-charges-each-compile-steps-declared-virtual-seconds-then-runs-the-real-tool.md) — [a payload charges each compile step's declared virtual seconds, then runs the real tool](docs/backlog/scenarios/UX-2272-a-payload-charges-each-compile-steps-declared-virtual-seconds-then-runs-the-real-tool.md)
+- [UX-2273](docs/backlog/scenarios/UX-2273-a-modelled-capture-reads-its-sensors-from-the-meter-only-under-a-live-manifest-and-every-file-it-leaves-says-modelled.md) — [a modelled capture reads its sensors from the meter, only under a live manifest, and every file it leaves says modelled](docs/backlog/scenarios/UX-2273-a-modelled-capture-reads-its-sensors-from-the-meter-only-under-a-live-manifest-and-every-file-it-leaves-says-modelled.md)
+- [UX-2274](docs/backlog/scenarios/UX-2274-a-seeded-generator-writes-a-buildstream-project-from-named-topology-parameters.md) — [a seeded generator writes a BuildStream project from named topology parameters](docs/backlog/scenarios/UX-2274-a-seeded-generator-writes-a-buildstream-project-from-named-topology-parameters.md)
+- [UX-2275](docs/backlog/scenarios/UX-2275-the-lab-builds-a-topology-at-each-n-and-arm-reaps-every-run-and-refuses-a-saturated-harness.md) — [the lab builds a topology at each N and arm, reaps every run, and refuses a saturated harness](docs/backlog/scenarios/UX-2275-the-lab-builds-a-topology-at-each-n-and-arm-reaps-every-run-and-refuses-a-saturated-harness.md)
+- [UX-2276](docs/backlog/scenarios/UX-2276-the-invariant-checkers-read-every-modelled-capture.md) — [the invariant checkers read every modelled capture](docs/backlog/scenarios/UX-2276-the-invariant-checkers-read-every-modelled-capture.md)
+- [UX-2277](docs/backlog/scenarios/UX-2277-the-labs-per-tool-cost-table-reads-process-accounting.md) — [the lab's per-tool cost table reads process accounting](docs/backlog/scenarios/UX-2277-the-labs-per-tool-cost-table-reads-process-accounting.md)
+- [UX-2270](docs/backlog/scenarios/UX-2270-the-jobserver-arms-are-modelled-at-n-virtual-cores-with-real-tools-and-fake-work.md) — [the jobserver arms are modelled at N virtual cores with real tools and fake work](docs/backlog/scenarios/UX-2270-the-jobserver-arms-are-modelled-at-n-virtual-cores-with-real-tools-and-fake-work.md)
+- [UX-2065](docs/backlog/scenarios/UX-2065-a-relay-whose-sub-pool-cannot-open-leaks-its-empty-pipe-into-the-command.md) — [a relay whose sub-pool cannot open leaks its empty pipe into the command](docs/backlog/scenarios/UX-2065-a-relay-whose-sub-pool-cannot-open-leaks-its-empty-pipe-into-the-command.md)
+- [UX-2062](docs/backlog/scenarios/UX-2062-a-recipe-that-strips-makeflags-below-a-pool-runs-its-make-at-its-own-width.md) — [a recipe that strips MAKEFLAGS below a pool runs its make at its own width](docs/backlog/scenarios/UX-2062-a-recipe-that-strips-makeflags-below-a-pool-runs-its-make-at-its-own-width.md)
+- [UX-2011](docs/backlog/scenarios/UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md) — [a /proc-less middle make on a plain line doubles main's overrun](docs/backlog/scenarios/UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md)
+- [UX-2311](docs/backlog/scenarios/UX-2311-a-vfork-child-beside-a-leader-still-exiting-rewrites-its-owners-window.md) — [a vfork child beside a leader still exiting rewrites its owner's window](docs/backlog/scenarios/UX-2311-a-vfork-child-beside-a-leader-still-exiting-rewrites-its-owners-window.md)
+- [UX-2201](docs/backlog/scenarios/UX-2201-snapshot-bst-patch-wants-bst-on-path-where-the-guide-names-it-after-the-separator.md) — [`snapshot --bst-patch` wants `bst` on PATH where the guide names it after the separator](docs/backlog/scenarios/UX-2201-snapshot-bst-patch-wants-bst-on-path-where-the-guide-names-it-after-the-separator.md)
+- [UX-2200](docs/backlog/scenarios/UX-2200-a-shell-wrapper-named-bst-is-refused-for-an-interpreter-that-is-executable.md) — [a shell wrapper named `bst` is refused for an interpreter that is executable](docs/backlog/scenarios/UX-2200-a-shell-wrapper-named-bst-is-refused-for-an-interpreter-that-is-executable.md)
+- [UX-2222](docs/backlog/scenarios/UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md) — [the ledger never joins a bst-scheduler row to an element by pid](docs/backlog/scenarios/UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md)
+- [UX-2252](docs/backlog/scenarios/UX-2252-the-patched-pool-opens-at-the-hosts-cpus-not-the-usable-ones.md) — [the patched pool opens at the host's CPUs, not the ones the build may use](docs/backlog/scenarios/UX-2252-the-patched-pool-opens-at-the-hosts-cpus-not-the-usable-ones.md)
+- [UX-2223](docs/backlog/scenarios/UX-2223-a-patched-capture-says-so-in-its-run-context.md) — [a patched capture says so in its run context](docs/backlog/scenarios/UX-2223-a-patched-capture-says-so-in-its-run-context.md)
+- [UX-2220](docs/backlog/scenarios/UX-2220-a-dead-bsts-refund-waits-for-its-own-session-sandboxes.md) — [a dead bst's refund waits for its own-session sandboxes](docs/backlog/scenarios/UX-2220-a-dead-bsts-refund-waits-for-its-own-session-sandboxes.md)
+- [UX-2217](docs/backlog/scenarios/UX-2217-the-patch-lane-has-a-guide-section-and-a-protocol-actor.md) — [the patch lane has a guide section and a protocol actor](docs/backlog/scenarios/UX-2217-the-patch-lane-has-a-guide-section-and-a-protocol-actor.md)
+- [UX-2235](docs/backlog/scenarios/UX-2235-the-make-relays-books-test-reds-intermittently-in-ci.md) — [the make relay's books test reds intermittently in CI](docs/backlog/scenarios/UX-2235-the-make-relays-books-test-reds-intermittently-in-ci.md)
+- [UX-2216](docs/backlog/scenarios/UX-2216-the-patched-single-pool-is-read-against-off-and-todays-auto.md) — [the patched single pool is read against off and today's auto](docs/backlog/scenarios/UX-2216-the-patched-single-pool-is-read-against-off-and-todays-auto.md)
+- [UX-2215](docs/backlog/scenarios/UX-2215-the-builder-token-is-held-around-the-sandbox-run-not-staging.md) — [the builder token is held around the sandbox run, not through staging and commit](docs/backlog/scenarios/UX-2215-the-builder-token-is-held-around-the-sandbox-run-not-staging.md)
+- [UX-2250](docs/backlog/scenarios/UX-2250-the-owner-reading-carries-the-patched-pool.md) — [the owner's reading carries the patched pool's three arms](docs/backlog/scenarios/UX-2250-the-owner-reading-carries-the-patched-pool.md)
+- [UX-2291](docs/backlog/scenarios/UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md) — [a relayed make 4.4 with stdout and stderr closed under recursive output sync mints](docs/backlog/scenarios/UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md)
+- [UX-2290](docs/backlog/scenarios/UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md) — [a relayed make before 4.4 with stdout and stderr closed, under output sync, segfaults](docs/backlog/scenarios/UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md)
+- [UX-2063](docs/backlog/scenarios/UX-2063-a-gated-make-with-stdout-or-stderr-closed-under-output-sync-lets-its-children-mint.md) — [a gated make with stdout or stderr closed, under output sync, lets its children mint](docs/backlog/scenarios/UX-2063-a-gated-make-with-stdout-or-stderr-closed-under-output-sync-lets-its-children-mint.md)
+- [UX-2293](docs/backlog/scenarios/UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) — [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](docs/backlog/scenarios/UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md)
+- [UX-2292](docs/backlog/scenarios/UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md) — [a dead auth word naming a filled stdio ahead of the live word puts the pool on that fd](docs/backlog/scenarios/UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md)
+- [UX-2294](docs/backlog/scenarios/UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) — [more than eight dead auth words leave a closed stdio unfilled](docs/backlog/scenarios/UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md)
+- [UX-2295](docs/backlog/scenarios/UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) — [a backslashed auth option hides a magic-link word from jsgate](docs/backlog/scenarios/UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md)
+- [UX-2296](docs/backlog/scenarios/UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) — [a live relative auth word that names a stdio after make's chdir is filled into](docs/backlog/scenarios/UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md)
+- [UX-2370](docs/backlog/scenarios/UX-2370-the-patched-arms-extra-cpu-is-split-by-element-and-process.md) — [the patched arm's extra CPU is split by element and process](docs/backlog/scenarios/UX-2370-the-patched-arms-extra-cpu-is-split-by-element-and-process.md)
+- [UX-2221](docs/backlog/scenarios/UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md) — [the PoolController can withdraw a token the patched scheduler holds](docs/backlog/scenarios/UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md)
+- [UX-2141](docs/backlog/scenarios/UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md) — [does grant order ever cost: a giant beside a wide non-critical sibling](docs/backlog/scenarios/UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md)
+- [UX-2313](docs/backlog/scenarios/UX-2313-a-meter-that-closes-without-its-closing-row-settles-its-runs-as-passed-costs-kept.md) — [a meter that closes without its closing row settles its runs as passed, costs kept](docs/backlog/scenarios/UX-2313-a-meter-that-closes-without-its-closing-row-settles-its-runs-as-passed-costs-kept.md)
+- [UX-2312](docs/backlog/scenarios/UX-2312-a-folded-assembler-never-reaches-the-topology-so-its-real-as-starts-read-as-free-runs.md) — [a folded assembler never reaches the topology, so its real as STARTs read as free runs](docs/backlog/scenarios/UX-2312-a-folded-assembler-never-reaches-the-topology-so-its-real-as-starts-read-as-free-runs.md)
+- [UX-2330](docs/backlog/scenarios/UX-2330-the-lab-s-stager-needs-a-ninja-that-no-pin-names-so-its-real-path-cannot-stage.md) — [the lab's stager needs a ninja that no pin names, so its real path cannot stage](docs/backlog/scenarios/UX-2330-the-lab-s-stager-needs-a-ninja-that-no-pin-names-so-its-real-path-cannot-stage.md)
+- [UX-2331](docs/backlog/scenarios/UX-2331-a-generated-recipe-installs-with-mkdir-and-cp-which-the-staged-toolchain-does-not-have.md) — [a generated recipe installs with mkdir and cp, which the staged toolchain does not have](docs/backlog/scenarios/UX-2331-a-generated-recipe-installs-with-mkdir-and-cp-which-the-staged-toolchain-does-not-have.md)
+- [UX-2332](docs/backlog/scenarios/UX-2332-the-lab-cannot-kill-bst-mid-build-so-it-cannot-see-the-books-a-killed-bst-leaves.md) — [the lab cannot kill bst mid-build, so it cannot see the books a killed bst leaves](docs/backlog/scenarios/UX-2332-the-lab-cannot-kill-bst-mid-build-so-it-cannot-see-the-books-a-killed-bst-leaves.md)
+- [UX-2334](docs/backlog/scenarios/UX-2334-a-generated-make-recipe-passes-jn-on-argv-so-bga-injects-no-pool-and-every-pool-arm-runs-as-off.md) — [a generated make recipe passes -jN on argv, so bga injects no pool and every pool arm runs as off](docs/backlog/scenarios/UX-2334-a-generated-make-recipe-passes-jn-on-argv-so-bga-injects-no-pool-and-every-pool-arm-runs-as-off.md)
+- [UX-2356](docs/backlog/scenarios/UX-2356-the-arms-ticket-count-reads-a-field-the-report-dropped.md) — [the arms' ticket count reads a field the report dropped](docs/backlog/scenarios/UX-2356-the-arms-ticket-count-reads-a-field-the-report-dropped.md)
+- [UX-2226](docs/backlog/scenarios/UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) — [a retried failed build loads a stale hook from its cached buildtree](docs/backlog/scenarios/UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md)
+- [UX-2236](docs/backlog/scenarios/UX-2236-a-late-bst-kill-reads-balanced-false-one-token-short.md) — [a late bst kill reads balanced false, one token short](docs/backlog/scenarios/UX-2236-a-late-bst-kill-reads-balanced-false-one-token-short.md)
+- [UX-2336](docs/backlog/scenarios/UX-2336-a-second-unwind-signal-after-the-lab-restores-its-handlers-kills-it-by-the-default-action.md) — [a second unwind signal after the lab restores its handlers kills it by the default action](docs/backlog/scenarios/UX-2336-a-second-unwind-signal-after-the-lab-restores-its-handlers-kills-it-by-the-default-action.md)
+- [UX-2335](docs/backlog/scenarios/UX-2335-c3-cannot-judge-a-pool-whose-clients-are-all-plain-make-because-make-writes-no-ledger-rows.md) — [C3 cannot judge a pool whose clients are all plain make, because make writes no ledger rows](docs/backlog/scenarios/UX-2335-c3-cannot-judge-a-pool-whose-clients-are-all-plain-make-because-make-writes-no-ledger-rows.md)
+- [UX-2450](docs/backlog/scenarios/UX-2450-one-tick-preempted-between-its-clock-reads-unjudges-c2-and-c4-on-every-n-4-run.md) — [one tick preempted between its clock reads unjudges C2 and C4 on every N 4 run](docs/backlog/scenarios/UX-2450-one-tick-preempted-between-its-clock-reads-unjudges-c2-and-c4-on-every-n-4-run.md)
+- [UX-2333](docs/backlog/scenarios/UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md) — [the lab's reference bounds are never applied, so every real run is judged on provisional ones](docs/backlog/scenarios/UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md)
+- [UX-2435](docs/backlog/scenarios/UX-2435-the-proxy-refund-cells-assume-a-16-page-pipe-and-red-on-3-14.md) — [the proxy refund cells assume a 16-page pipe and red on 3.14](docs/backlog/scenarios/UX-2435-the-proxy-refund-cells-assume-a-16-page-pipe-and-red-on-3-14.md)
+- [UX-2371](docs/backlog/scenarios/UX-2371-sh-and-buildbox-fuse-cpu-is-attributed-to-no-element.md) — [`sh` and `buildbox-fuse` CPU is attributed to no element](docs/backlog/scenarios/UX-2371-sh-and-buildbox-fuse-cpu-is-attributed-to-no-element.md)
+- [UX-1931](docs/backlog/scenarios/UX-1931-the-captures-signals-and-stdio-have-no-single-owner.md) — [the capture's signals and stdio have no single owner, so a hangup or a dead terminal loses the run](docs/backlog/scenarios/UX-1931-the-captures-signals-and-stdio-have-no-single-owner.md)
+- [UX-1825](docs/backlog/scenarios/UX-1825-a-sighup-during-the-captures-teardown-kills-the-run.md) — [a SIGHUP during the capture's teardown kills the run before its status files](docs/backlog/scenarios/UX-1825-a-sighup-during-the-captures-teardown-kills-the-run.md)
+- [UX-2232](docs/backlog/scenarios/UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) — [a SIGINT before bst's exec crashes the keeper without D](docs/backlog/scenarios/UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md)
+- [UX-2233](docs/backlog/scenarios/UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) — [a privileged launch binary clears the keeper's death signal](docs/backlog/scenarios/UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md)
+- [UX-2234](docs/backlog/scenarios/UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) — [a signal the keeper does not forward kills it without D](docs/backlog/scenarios/UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md)
+- [UX-2431](docs/backlog/scenarios/UX-2431-the-builds-buildbox-casd-outlives-the-capture-after-the-grace-escalation.md) — [the build's buildbox-casd outlives the capture after the grace escalation](docs/backlog/scenarios/UX-2431-the-builds-buildbox-casd-outlives-the-capture-after-the-grace-escalation.md)
+- [UX-2432](docs/backlog/scenarios/UX-2432-sighup-to-the-tracer-leaves-the-keeper-and-bsts-tree-running.md) — [SIGHUP to the tracer leaves the keeper and bst's tree running](docs/backlog/scenarios/UX-2432-sighup-to-the-tracer-leaves-the-keeper-and-bsts-tree-running.md)
+- [UX-2590](docs/backlog/scenarios/UX-2590-artifact-weights-finds-no-artifact-on-a-real-capture.md) — [`--artifact-weights` finds no artifact on a real capture, because the graph carries the abbreviated key](docs/backlog/scenarios/UX-2590-artifact-weights-finds-no-artifact-on-a-real-capture.md)
+- [UX-2283](docs/backlog/scenarios/UX-2283-the-hook-splits-each-processs-wall-into-cpu-run-queue-wait-and-blocked-time.md) — [the hook splits each process's wall into CPU, run-queue wait and blocked time](docs/backlog/scenarios/UX-2283-the-hook-splits-each-processs-wall-into-cpu-run-queue-wait-and-blocked-time.md)
+- [UX-2500](docs/backlog/scenarios/UX-2500-a-cold-arm-wipes-the-callers-buildstream-cache.md) — [a cold arm wipes the caller's BuildStream cache, and the owner's reading asks for `/nix` and runs from `/tmp`](docs/backlog/scenarios/UX-2500-a-cold-arm-wipes-the-callers-buildstream-cache.md)
+- [UX-2501](docs/backlog/scenarios/UX-2501-the-giant-spends-its-wall-writing-its-own-sources.md) — [the giant spends its wall writing its own sources, so the 16-core reading cannot show a saving](docs/backlog/scenarios/UX-2501-the-giant-spends-its-wall-writing-its-own-sources.md)
+- [UX-1548](docs/backlog/scenarios/UX-1548-the-16-core-three-arm-subpool-measurement-ceiling-widen-adaptive-is-pending.md) — [the 16-core three-arm subpool measurement (ceiling, widen, adaptive) is pending](docs/backlog/scenarios/UX-1548-the-16-core-three-arm-subpool-measurement-ceiling-widen-adaptive-is-pending.md)
+- [UX-1520](docs/backlog/scenarios/UX-1520-no-saving-is-measured-on-the-hardened-jobserver.md) — [no saving or overhead is measured on the hardened jobserver](docs/backlog/scenarios/UX-1520-no-saving-is-measured-on-the-hardened-jobserver.md)
+- [UX-2502](docs/backlog/scenarios/UX-2502-what-each-further-slot-buys-is-unmeasured.md) — [what each further jobserver slot buys on a 16-core, 32-thread host is unmeasured](docs/backlog/scenarios/UX-2502-what-each-further-slot-buys-is-unmeasured.md)
+- [UX-2504](docs/backlog/scenarios/UX-2504-the-arms-script-fails-obscurely-without-usr-bin-time.md) — [`graviton_arms.sh` fails obscurely on a host without `/usr/bin/time`](docs/backlog/scenarios/UX-2504-the-arms-script-fails-obscurely-without-usr-bin-time.md)
+- [UX-2503](docs/backlog/scenarios/UX-2503-several-wide-cxx-elements-at-once-are-unread-against-a-fixed-j.md) — [several wide C++ elements at once are unread against a hand-picked `--max-jobs`](docs/backlog/scenarios/UX-2503-several-wide-cxx-elements-at-once-are-unread-against-a-fixed-j.md)
+- [UX-2592](docs/backlog/scenarios/UX-2592-the-anonymized-export-refuses-a-current-capture.md) — [`bga bundle --anonymize` refuses a current capture, on value paths the policy never learned](docs/backlog/scenarios/UX-2592-the-anonymized-export-refuses-a-current-capture.md)
+- [UX-2230](docs/backlog/scenarios/UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md) — [a jobserver capture's plane2.json is refused by the export policy](docs/backlog/scenarios/UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md)
+- [UX-2710](docs/backlog/scenarios/UX-2710-the-residue-scan-refuses-a-real-capture-on-the-exports-own-words.md) — [the residue scan refuses a real capture on words the export wrote itself](docs/backlog/scenarios/UX-2710-the-residue-scan-refuses-a-real-capture-on-the-exports-own-words.md)
+- [UX-2711](docs/backlog/scenarios/UX-2711-a-shift-off-the-grid-changes-what-analyze-reads.md) — [the anonymized export's time shift moves spans off the analyzer's grid](docs/backlog/scenarios/UX-2711-a-shift-off-the-grid-changes-what-analyze-reads.md)
+- [UX-2712](docs/backlog/scenarios/UX-2712-a-private-plugin-kind-refuses-the-export.md) — [a private plugin kind refuses the whole anonymized export](docs/backlog/scenarios/UX-2712-a-private-plugin-kind-refuses-the-export.md)
+- [UX-2716](docs/backlog/scenarios/UX-2716-a-grep-patterns-capitals-travel-as-task-words.md) — [a grep pattern's capitals travel in an anonymized command line as task words](docs/backlog/scenarios/UX-2716-a-grep-patterns-capitals-travel-as-task-words.md)
+- [UX-2717](docs/backlog/scenarios/UX-2717-a-private-cmake-macro-name-travels.md) — [a project's own `CMAKE_*` macro name travels in an anonymized command line](docs/backlog/scenarios/UX-2717-a-private-cmake-macro-name-travels.md)
+- [UX-2718](docs/backlog/scenarios/UX-2718-a-version-in-a-path-reads-as-a-measurement.md) — [a version directory refuses the anonymized export when a measurement has the same digits](docs/backlog/scenarios/UX-2718-a-version-in-a-path-reads-as-a-measurement.md)
+- [UX-2714](docs/backlog/scenarios/UX-2714-the-raw-logs-keep-the-wall-clock-date.md) — [an anonymized bundle's raw logs keep the real date every other member shifts away](docs/backlog/scenarios/UX-2714-the-raw-logs-keep-the-wall-clock-date.md)
+- [UX-2610](docs/backlog/scenarios/UX-2610-the-patched-memory-gate-counts-each-build-twice.md) — [the patched memory gate counts each build twice](docs/backlog/scenarios/UX-2610-the-patched-memory-gate-counts-each-build-twice.md)
+- [UX-2660](docs/backlog/scenarios/UX-2660-an-over-memory-patched-pool-asks-the-scheduler-for-a-token.md) — [an over-memory patched pool never asks the scheduler for a token](docs/backlog/scenarios/UX-2660-an-over-memory-patched-pool-asks-the-scheduler-for-a-token.md)
+- [UX-2661](docs/backlog/scenarios/UX-2661-an-over-memory-pool-is-seen-while-its-big-process-still-runs.md) — [a pool over its memory is not seen while the big process still runs](docs/backlog/scenarios/UX-2661-an-over-memory-pool-is-seen-while-its-big-process-still-runs.md)
+- [UX-2662](docs/backlog/scenarios/UX-2662-one-large-process-does-not-size-every-running-element.md) — [one large process sizes every running element's job](docs/backlog/scenarios/UX-2662-one-large-process-does-not-size-every-running-element.md)
+- [UX-2663](docs/backlog/scenarios/UX-2663-a-reused-pid-does-not-bring-back-an-ended-element.md) — [a reused pid brings an ended element back into the memory sum](docs/backlog/scenarios/UX-2663-a-reused-pid-does-not-bring-back-an-ended-element.md)
+- [UX-2664](docs/backlog/scenarios/UX-2664-a-shrunk-patched-pool-grows-back-while-a-job-is-unsettled.md) — [a shrunk patched pool cannot grow back while any job is unsettled](docs/backlog/scenarios/UX-2664-a-shrunk-patched-pool-grows-back-while-a-job-is-unsettled.md)
+- [UX-2665](docs/backlog/scenarios/UX-2665-a-capped-cgroups-active-page-cache-is-free-memory.md) — [a capped cgroup's active page cache reads as memory in use](docs/backlog/scenarios/UX-2665-a-capped-cgroups-active-page-cache-is-free-memory.md)
+- [UX-2666](docs/backlog/scenarios/UX-2666-a-memory-withdraw-waits-for-a-makes-returned-token.md) — [a memory withdraw waits for a make's returned token](docs/backlog/scenarios/UX-2666-a-memory-withdraw-waits-for-a-makes-returned-token.md)
+- [UX-1831](docs/backlog/scenarios/UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) — [one failed ledger read books a real give-back as surplus](docs/backlog/scenarios/UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md)
+- [UX-2083](docs/backlog/scenarios/UX-2083-an-honest-release-into-an-exited-elements-proxy-reads-as-a-mint.md) — [an honest release into an exited element's proxy reads as a mint](docs/backlog/scenarios/UX-2083-an-honest-release-into-an-exited-elements-proxy-reads-as-a-mint.md)
+- [UX-2043](docs/backlog/scenarios/UX-2043-the-leak-audit-pays-a-dead-relays-rows-while-its-makes-sub-makes-still-run-on-copies.md) — [the leak audit pays a dead relay's rows while its make's `+` sub-makes still run on copies](docs/backlog/scenarios/UX-2043-the-leak-audit-pays-a-dead-relays-rows-while-its-makes-sub-makes-still-run-on-copies.md)
+- [UX-2551](docs/backlog/scenarios/UX-2551-a-run-meets-a-noexec-temp-dir-as-a-traceback-instead-of-a-finding.md) — [a run meets a noexec temp dir as a traceback instead of a finding](docs/backlog/scenarios/UX-2551-a-run-meets-a-noexec-temp-dir-as-a-traceback-instead-of-a-finding.md)
+- [UX-2231](docs/backlog/scenarios/UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md) — [a refused patched snapshot leaves a run directory naming the version it disproved](docs/backlog/scenarios/UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md)
+- [UX-1953](docs/backlog/scenarios/UX-1953-the-namespace-and-time-namespace-guards-skip-on-a-runner-that-refuses-unshare-with-nothing-said.md) — [the namespace and time-namespace guards skip on a runner that refuses unshare, with nothing said](docs/backlog/scenarios/UX-1953-the-namespace-and-time-namespace-guards-skip-on-a-runner-that-refuses-unshare-with-nothing-said.md)
+- [UX-2670](docs/backlog/scenarios/UX-2670-a-wide-element-builds-almost-serially-while-others-are-ready-under-the-patch.md) — [a wide element builds almost serially while others are ready, under the patch](docs/backlog/scenarios/UX-2670-a-wide-element-builds-almost-serially-while-others-are-ready-under-the-patch.md)
+- [UX-2657](docs/backlog/scenarios/UX-2657-a-second-writer-on-the-logs-fifo-makes-the-capture-deaf.md) — [a second writer on the wrapped log's FIFO makes the capture deaf to every signal](docs/backlog/scenarios/UX-2657-a-second-writer-on-the-logs-fifo-makes-the-capture-deaf.md)
+- [UX-2632](docs/backlog/scenarios/UX-2632-a-torn-invocation-row-kills-the-whole-report.md) — [a torn last row in the invocation log kills the whole report](docs/backlog/scenarios/UX-2632-a-torn-invocation-row-kills-the-whole-report.md)
+- [UX-1836](docs/backlog/scenarios/UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md) — [a raw-log reader that fails to start skips the copies after it](docs/backlog/scenarios/UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md)
+- [UX-1827](docs/backlog/scenarios/UX-1827-a-failed-small-copy-skips-the-copies-after-it.md) — [a failed small copy in the capture's copy-out skips every copy after it](docs/backlog/scenarios/UX-1827-a-failed-small-copy-skips-the-copies-after-it.md)
+- [UX-1682](docs/backlog/scenarios/UX-1682-a-non-finite-hook-timestamp-aborts-the-native-report.md) — [a non-finite hook timestamp aborts the native report](docs/backlog/scenarios/UX-1682-a-non-finite-hook-timestamp-aborts-the-native-report.md)
+- [UX-1611](docs/backlog/scenarios/UX-1611-the-opens-reader-keeps-a-cut-final-opens-block.md) — [the opens reader keeps a cut final OPENS block](docs/backlog/scenarios/UX-1611-the-opens-reader-keeps-a-cut-final-opens-block.md)
+- [UX-1610](docs/backlog/scenarios/UX-1610-a-short-written-record-is-spliced-onto-the-next-and-read-as-one.md) — [a short-written record is spliced onto the next process's record and read as one](docs/backlog/scenarios/UX-1610-a-short-written-record-is-spliced-onto-the-next-and-read-as-one.md)
+- [UX-1796](docs/backlog/scenarios/UX-1796-a-flush-cut-by-exit-group-leaves-a-truncated-block.md) — [a flush cut by exit_group leaves a truncated block](docs/backlog/scenarios/UX-1796-a-flush-cut-by-exit-group-leaves-a-truncated-block.md)
+- [UX-2650](docs/backlog/scenarios/UX-2650-a-refused-thread-stops-the-build-in-the-cpu-sampler.md) — [a refused sampler thread stops the build](docs/backlog/scenarios/UX-2650-a-refused-thread-stops-the-build-in-the-cpu-sampler.md)
+- [UX-2510](docs/backlog/scenarios/UX-2510-element-path-defaults-to-elements-where-buildstream-says-the-project-root.md) — [a project that declares no `element-path` is read as `elements/`, where BuildStream reads the project root](docs/backlog/scenarios/UX-2510-element-path-defaults-to-elements-where-buildstream-says-the-project-root.md)
+- [UX-2658](docs/backlog/scenarios/UX-2658-a-few-seconds-of-memory-pressure-keep-the-floor-off-for-the-whole-build.md) — [a few seconds of memory pressure can keep a patched bst's floor off for the rest of the build](docs/backlog/scenarios/UX-2658-a-few-seconds-of-memory-pressure-keep-the-floor-off-for-the-whole-build.md)
+- [UX-2681](docs/backlog/scenarios/UX-2681-a-bst-given-by-its-path-leaves-plane-1-empty.md) — [a `bst` given by its path leaves the capture's Plane 1 empty](docs/backlog/scenarios/UX-2681-a-bst-given-by-its-path-leaves-plane-1-empty.md)
+- [UX-2682](docs/backlog/scenarios/UX-2682-a-disk-full-of-the-trace-costs-the-report.md) — [a disk that fills during a real build still costs the whole report](docs/backlog/scenarios/UX-2682-a-disk-full-of-the-trace-costs-the-report.md)
+- [UX-2440](docs/backlog/scenarios/UX-2440-sandbox-layer-cpu-is-outside-every-element-and-the-page-is-silent.md) — [sandbox-layer CPU is outside every element, and the page is silent](docs/backlog/scenarios/UX-2440-sandbox-layer-cpu-is-outside-every-element-and-the-page-is-silent.md)
+- [UX-2843](docs/backlog/scenarios/UX-2843-declared-against-used-never-reads-build-depends.md) — [the declared-against-used check never reads `build-depends:`](docs/backlog/scenarios/UX-2843-declared-against-used-never-reads-build-depends.md)
+- [UX-2611](docs/backlog/scenarios/UX-2611-the-sandbox-admission-mode-is-removed.md) — [the sandbox admission mode is removed](docs/backlog/scenarios/UX-2611-the-sandbox-admission-mode-is-removed.md)
+- [UX-2211](docs/backlog/scenarios/UX-2211-admission-draws-the-element-s-implicit-slot-from-the-one-vault.md) — [admission draws the element's implicit slot from the one vault](docs/backlog/scenarios/UX-2211-admission-draws-the-element-s-implicit-slot-from-the-one-vault.md)
+- [UX-2355](docs/backlog/scenarios/UX-2355-an-admission-arm-hung-82-minutes-on-the-grant-fixture.md) — [an admission arm hung for 82 minutes on the grant fixture](docs/backlog/scenarios/UX-2355-an-admission-arm-hung-82-minutes-on-the-grant-fixture.md)
+- [UX-1880](docs/backlog/scenarios/UX-1880-a-sigint-after-admissions-stop-drain-read-returned-loses-the-tokens-it-read.md) — [a SIGINT after admission's stop drain read returned loses the tokens it read](docs/backlog/scenarios/UX-1880-a-sigint-after-admissions-stop-drain-read-returned-loses-the-tokens-it-read.md)
+- [UX-2530](docs/backlog/scenarios/UX-2530-under-gnome-session-inhibit-the-pool-stops-while-bst-still-builds.md) — [under gnome-session-inhibit the pool stops while bst still builds](docs/backlog/scenarios/UX-2530-under-gnome-session-inhibit-the-pool-stops-while-bst-still-builds.md)
+- [UX-2531](docs/backlog/scenarios/UX-2531-a-wrapped-capture-inside-a-wrapped-capture-never-builds.md) — [a wrapped capture inside a wrapped capture never builds](docs/backlog/scenarios/UX-2531-a-wrapped-capture-inside-a-wrapped-capture-never-builds.md)
+- [UX-2554](docs/backlog/scenarios/UX-2554-a-wrapped-script-on-a-noexec-tmp-builds-and-bga-says-it-did-not.md) — [a wrapped script on a noexec /tmp builds, and bga says it did not](docs/backlog/scenarios/UX-2554-a-wrapped-script-on-a-noexec-tmp-builds-and-bga-says-it-did-not.md)
+- [UX-2633](docs/backlog/scenarios/UX-2633-an-old-samples-file-is-reported-as-this-builds.md) — [an old samples file that cannot be replaced is reported as this build's](docs/backlog/scenarios/UX-2633-an-old-samples-file-is-reported-as-this-builds.md)
+- [UX-2684](docs/backlog/scenarios/UX-2684-a-refused-cpu-samples-file-is-never-named.md) — [a CPU or host samples file refused by a full disk is never named, and the capture exits 0](docs/backlog/scenarios/UX-2684-a-refused-cpu-samples-file-is-never-named.md)
+- [UX-2715](docs/backlog/scenarios/UX-2715-class-c-lets-any-string-travel.md) — [a string at a path the policy calls a measurement travels unread](docs/backlog/scenarios/UX-2715-class-c-lets-any-string-travel.md)
+- [UX-2552](docs/backlog/scenarios/UX-2552-a-capture-refused-before-its-build-still-leaves-two-files.md) — [a capture refused before its build still leaves two files](docs/backlog/scenarios/UX-2552-a-capture-refused-before-its-build-still-leaves-two-files.md)
+- [UX-2840](docs/backlog/scenarios/UX-2840-the-anonymized-export-refuses-a-capture-with-a-notparallel-element.md) — [the anonymized export refuses a capture that holds a `notparallel` element](docs/backlog/scenarios/UX-2840-the-anonymized-export-refuses-a-capture-with-a-notparallel-element.md)
+- [UX-2672](docs/backlog/scenarios/UX-2672-a-relayed-make-jn-keeps-a-patched-bsts-ready-builds-off-the-pool.md) — [a relayed `make -jN` keeps a patched bst's ready builds off the pool](docs/backlog/scenarios/UX-2672-a-relayed-make-jn-keeps-a-patched-bsts-ready-builds-off-the-pool.md)
+- [UX-2391](docs/backlog/scenarios/UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md) — [a dead pair as the last auth word lets a gated make run past its pool](docs/backlog/scenarios/UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md)
+- [UX-2393](docs/backlog/scenarios/UX-2393-a-held-make-fills-a-closed-stdio-fd-its-own-pair-names.md) — [a held make fills a closed stdio fd its own pair names](docs/backlog/scenarios/UX-2393-a-held-make-fills-a-closed-stdio-fd-its-own-pair-names.md)
+- [UX-2392](docs/backlog/scenarios/UX-2392-a-fortified-openat-in-make-is-never-lifted-off-a-closed-stdio-fd.md) — [a fortified openat in make is never lifted off a closed stdio fd](docs/backlog/scenarios/UX-2392-a-fortified-openat-in-make-is-never-lifted-off-a-closed-stdio-fd.md)
+- [UX-2390](docs/backlog/scenarios/UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md) — [a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr](docs/backlog/scenarios/UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md)
+- [UX-1786](docs/backlog/scenarios/UX-1786-a-clone-vm-child-killed-inside-the-hook-stops-its-creators-recording.md) — [a CLONE_VM child killed inside the hook stops its creator's recording](docs/backlog/scenarios/UX-1786-a-clone-vm-child-killed-inside-the-hook-stops-its-creators-recording.md)
+- [UX-1802](docs/backlog/scenarios/UX-1802-declared-vs-used-counts-files-but-not-their-class.md) — [declared_vs_used counts a dependency's opened files but not what kind of file, so an interface-only consumer is invisible](docs/backlog/scenarios/UX-1802-declared-vs-used-counts-files-but-not-their-class.md)
+- [UX-1812](docs/backlog/scenarios/UX-1812-recc-and-the-jobserver-are-not-read-together.md) — [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](docs/backlog/scenarios/UX-1812-recc-and-the-jobserver-are-not-read-together.md)
+- [UX-1849](docs/backlog/scenarios/UX-1849-a-j1-beside-a-makeflags-append-is-no-pin.md) — [a -j1 beside a MAKEFLAGS append is no pin](docs/backlog/scenarios/UX-1849-a-j1-beside-a-makeflags-append-is-no-pin.md)
+- [UX-1933](docs/backlog/scenarios/UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md) — [a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing](docs/backlog/scenarios/UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md)
+- [UX-1972](docs/backlog/scenarios/UX-1972-a-recc-tag-value-naming-a-metric-moves-its-counters.md) — [a tag value that names a recc metric moves its counters](docs/backlog/scenarios/UX-1972-a-recc-tag-value-naming-a-metric-moves-its-counters.md)
+- [UX-1973](docs/backlog/scenarios/UX-1973-a-build-root-override-collapses-the-recc-file-owner.md) — [a `build-root` override collapses every recc file onto one phantom element](docs/backlog/scenarios/UX-1973-a-build-root-override-collapses-the-recc-file-owner.md)
+- [UX-1974](docs/backlog/scenarios/UX-1974-a-failed-sidecar-write-inherits-the-last-captures-counts.md) — [a failed recc sidecar write publishes the previous capture's counters](docs/backlog/scenarios/UX-1974-a-failed-sidecar-write-inherits-the-last-captures-counts.md)
+- [UX-1975](docs/backlog/scenarios/UX-1975-hostile-statsd-lines-cost-minutes-at-copy-out.md) — [a hostile recc statsd file in the bind costs half a minute of copy-out per file](docs/backlog/scenarios/UX-1975-hostile-statsd-lines-cost-minutes-at-copy-out.md)
+- [UX-1976](docs/backlog/scenarios/UX-1976-a-foreign-sidecar-row-kills-the-whole-report.md) — [a foreign row in the recc sidecar loses the whole Plane 2 report](docs/backlog/scenarios/UX-1976-a-foreign-sidecar-row-kills-the-whole-report.md)
+- [UX-1980](docs/backlog/scenarios/UX-1980-a-failed-sidecar-write-leaves-a-torn-tmp.md) — [a failed recc sidecar write leaves a torn `.tmp` in the run dir](docs/backlog/scenarios/UX-1980-a-failed-sidecar-write-leaves-a-torn-tmp.md)
+- [UX-1981](docs/backlog/scenarios/UX-1981-recc-counters-accept-negative-and-non-ascii-digits.md) — [recc counters accept a negative value and non-ASCII digits](docs/backlog/scenarios/UX-1981-recc-counters-accept-negative-and-non-ascii-digits.md)
+- [UX-1982](docs/backlog/scenarios/UX-1982-an-odd-named-recc-child-depends-on-fold-order.md) — [an odd-named recc child is kept only when its recc was folded first](docs/backlog/scenarios/UX-1982-an-odd-named-recc-child-depends-on-fold-order.md)
+- [UX-1987](docs/backlog/scenarios/UX-1987-a-symlink-at-a-recc-nonce-path-moves-counters-across-elements.md) — [a symlink at one sandbox's recc nonce path moves its counters into another element's row](docs/backlog/scenarios/UX-1987-a-symlink-at-a-recc-nonce-path-moves-counters-across-elements.md)
+- [UX-1988](docs/backlog/scenarios/UX-1988-a-bind-that-fills-after-the-probe-publishes-partial-recc-counts.md) — [a bind that fills after the redirect probe publishes partial recc counts as counts](docs/backlog/scenarios/UX-1988-a-bind-that-fills-after-the-probe-publishes-partial-recc-counts.md)
+- [UX-1993](docs/backlog/scenarios/UX-1993-a-16-mib-statsd-file-of-glued-lines-costs-half-a-minute.md) — [one 16 MiB statsd file of glued counter lines costs about 30 s of teardown](docs/backlog/scenarios/UX-1993-a-16-mib-statsd-file-of-glued-lines-costs-half-a-minute.md)
+- [UX-2007](docs/backlog/scenarios/UX-2007-recc-beside-the-jobserver-starves-the-pool-on-a-cold-cache.md) — [recc beside the jobserver starves the pool on a cold cache, 44% slower than recc alone](docs/backlog/scenarios/UX-2007-recc-beside-the-jobserver-starves-the-pool-on-a-cold-cache.md)
+- [UX-2045](docs/backlog/scenarios/UX-2045-jsgateso-links-ldl-and-needs-glibc-234-so-a-musl-or-older-glibc-sandbox-may-not-load-the-gate.md) — [jsgate.so links -ldl and needs GLIBC_2.34, so a musl or older-glibc sandbox may not load the gate](docs/backlog/scenarios/UX-2045-jsgateso-links-ldl-and-needs-glibc-234-so-a-musl-or-older-glibc-sandbox-may-not-load-the-gate.md)
+- [UX-2195](docs/backlog/scenarios/UX-2195-a-seeded-relay-fault-picks-an-occurrence-the-faulted-walk-never-reaches.md) — [a seeded relay fault picks an occurrence the faulted walk never reaches](docs/backlog/scenarios/UX-2195-a-seeded-relay-fault-picks-an-occurrence-the-faulted-walk-never-reaches.md)
+- [UX-2218](docs/backlog/scenarios/UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md) — [casd's nested-execution pool sits outside the jobserver](docs/backlog/scenarios/UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md)
+- [UX-2278](docs/backlog/scenarios/UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md) — [nothing in CI runs a compile on a farm, so a recc, casd or BuildStream bump can stop the lending unseen](docs/backlog/scenarios/UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md)
+- [UX-2612](docs/backlog/scenarios/UX-2612-a-second-scheduler-run-in-one-bst-process-never-starts-a-build.md) — [a second scheduler run in one bst process never starts a build under the patch](docs/backlog/scenarios/UX-2612-a-second-scheduler-run-in-one-bst-process-never-starts-a-build.md)
+- [UX-2613](docs/backlog/scenarios/UX-2613-a-cut-ledger-pays-a-living-holders-tokens-twice.md) — [a cut ledger pays a living holder's tokens twice](docs/backlog/scenarios/UX-2613-a-cut-ledger-pays-a-living-holders-tokens-twice.md)
+- [UX-2654](docs/backlog/scenarios/UX-2654-an-interrupted-unpatched-pool-can-say-it-is-unbalanced.md) — [an interrupted unpatched pool can say it is unbalanced](docs/backlog/scenarios/UX-2654-an-interrupted-unpatched-pool-can-say-it-is-unbalanced.md)
+- [UX-2667](docs/backlog/scenarios/UX-2667-a-lull-beside-an-ended-large-job-narrows-the-pool.md) — [a lull beside an ended large job narrows the pool until its element ends](docs/backlog/scenarios/UX-2667-a-lull-beside-an-ended-large-job-narrows-the-pool.md)
+- [UX-2671](docs/backlog/scenarios/UX-2671-four-of-1600-patched-walk-seeds-red-on-a-dead-bsts-last-count.md) — [four of 1600 patched walk seeds red on a dead bst's last count](docs/backlog/scenarios/UX-2671-four-of-1600-patched-walk-seeds-red-on-a-dead-bsts-last-count.md)
+- [UX-2680](docs/backlog/scenarios/UX-2680-a-refused-block-write-marks-its-paths-seen.md) — [a refused block write marks its paths seen, so a later read of them is never logged](docs/backlog/scenarios/UX-2680-a-refused-block-write-marks-its-paths-seen.md)
+- [UX-2683](docs/backlog/scenarios/UX-2683-a-killed-shim-leaves-its-build-running.md) — [a `bst` shim killed outright leaves its build running after the capture](docs/backlog/scenarios/UX-2683-a-killed-shim-leaves-its-build-running.md)
+- [UX-2685](docs/backlog/scenarios/UX-2685-a-cut-sandbox-row-leaves-fuse-cpu-unattributed-without-a-reason.md) — [a cut sandbox row leaves its fuse CPU unattributed, and no reason is given](docs/backlog/scenarios/UX-2685-a-cut-sandbox-row-leaves-fuse-cpu-unattributed-without-a-reason.md)
+- [UX-2730](docs/backlog/scenarios/UX-2730-a-close-left-pending-by-an-outage-takes-the-next-sandboxs-live-hold.md) — [a close left pending by an outage takes the next sandbox's live hold](docs/backlog/scenarios/UX-2730-a-close-left-pending-by-an-outage-takes-the-next-sandboxs-live-hold.md)
+- [UX-2752](docs/backlog/scenarios/UX-2752-a-casd-behind-a-wrapper-is-read-only-under-its-exact-name.md) — [a buildbox-casd behind a wrapper is read only under its exact name](docs/backlog/scenarios/UX-2752-a-casd-behind-a-wrapper-is-read-only-under-its-exact-name.md)
+- [UX-2758](docs/backlog/scenarios/UX-2758-a-traced-sandbox-starts-with-two-signals-ignored.md) — [a traced sandbox starts with SIGPIPE and SIGXFSZ ignored](docs/backlog/scenarios/UX-2758-a-traced-sandbox-starts-with-two-signals-ignored.md)
+- [UX-2760](docs/backlog/scenarios/UX-2760-several-relays-offer-their-tokens-to-one-another-before-bst.md) — [several relays offer their tokens to one another before a ready build gets one](docs/backlog/scenarios/UX-2760-several-relays-offer-their-tokens-to-one-another-before-bst.md)
+- [UX-2800](docs/backlog/scenarios/UX-2800-a-ctrl-c-while-a-sleep-lock-is-awaited-is-told-as-a-partial-build.md) — [a Ctrl-C while a sleep lock is awaited is told as a partial build](docs/backlog/scenarios/UX-2800-a-ctrl-c-while-a-sleep-lock-is-awaited-is-told-as-a-partial-build.md)
+- [UX-2801](docs/backlog/scenarios/UX-2801-an-inner-capture-nobody-waits-for-gets-two-seconds-to-stop.md) — [an inner capture nobody waits for gets two seconds to stop](docs/backlog/scenarios/UX-2801-an-inner-capture-nobody-waits-for-gets-two-seconds-to-stop.md)
+- [UX-2802](docs/backlog/scenarios/UX-2802-a-capture-refused-before-its-build-empties-the-earlier-log.md) — [a capture refused before its build empties the earlier log](docs/backlog/scenarios/UX-2802-a-capture-refused-before-its-build-empties-the-earlier-log.md)
+- [UX-2803](docs/backlog/scenarios/UX-2803-an-old-invocation-log-is-reported-as-this-builds.md) — [an old invocation log is reported as this build's](docs/backlog/scenarios/UX-2803-an-old-invocation-log-is-reported-as-this-builds.md)
+- [UX-2851](docs/backlog/scenarios/UX-2851-a-build-that-built-nothing-is-the-next-builds-baseline.md) — [a build that built nothing is the next build's baseline and reads as a failed hook](docs/backlog/scenarios/UX-2851-a-build-that-built-nothing-is-the-next-builds-baseline.md)
+- [UX-2960](docs/backlog/scenarios/UX-2960-a-script-that-leaves-its-build-behind-is-a-finished-capture.md) — [a script that ends before its `bst build &` is a finished capture](docs/backlog/scenarios/UX-2960-a-script-that-leaves-its-build-behind-is-a-finished-capture.md)
+- [UX-2961](docs/backlog/scenarios/UX-2961-a-stopped-shim-holds-a-ctrl-c-for-the-whole-grace.md) — [a stopped shim holds a Ctrl-C for the whole grace](docs/backlog/scenarios/UX-2961-a-stopped-shim-holds-a-ctrl-c-for-the-whole-grace.md)
+- [UX-2962](docs/backlog/scenarios/UX-2962-a-shim-killed-as-its-build-ends-gives-a-finished-build-exit-1.md) — [a shim killed as its build ends gives a finished build exit 1](docs/backlog/scenarios/UX-2962-a-shim-killed-as-its-build-ends-gives-a-finished-build-exit-1.md)
+- [UX-2963](docs/backlog/scenarios/UX-2963-a-bst-by-its-path-hit-while-it-loads-waits-out-the-grace.md) — [a `bst` by its path, hit while it loads, waits out the grace](docs/backlog/scenarios/UX-2963-a-bst-by-its-path-hit-while-it-loads-waits-out-the-grace.md)
+- [UX-2964](docs/backlog/scenarios/UX-2964-a-signal-a-helper-thread-took-waits-for-the-poll.md) — [a signal that a helper thread took waits for the main thread's poll](docs/backlog/scenarios/UX-2964-a-signal-a-helper-thread-took-waits-for-the-poll.md)
+- [UX-2965](docs/backlog/scenarios/UX-2965-a-signal-after-the-status-is-decided-replaces-it.md) — [a signal after the status is decided replaces it](docs/backlog/scenarios/UX-2965-a-signal-after-the-status-is-decided-replaces-it.md)
+- [UX-3000](docs/backlog/scenarios/UX-3000-a-full-disk-behind-the-shared-path-table-kills-the-build-step.md) — [a full disk behind the shared path table kills the build step](docs/backlog/scenarios/UX-3000-a-full-disk-behind-the-shared-path-table-kills-the-build-step.md)
+- [UX-3002](docs/backlog/scenarios/UX-3002-a-file-size-limit-ends-a-traced-step.md) — [a file size limit ends a traced step](docs/backlog/scenarios/UX-3002-a-file-size-limit-ends-a-traced-step.md)
+- [UX-3003](docs/backlog/scenarios/UX-3003-threads-that-open-files-at-once-lose-paths-unsaid.md) — [threads that open files at once lose paths unsaid](docs/backlog/scenarios/UX-3003-threads-that-open-files-at-once-lose-paths-unsaid.md)
+- [UX-3004](docs/backlog/scenarios/UX-3004-a-full-btrfs-under-the-path-table-kills-the-build-step.md) — [a full btrfs under the path table kills the build step](docs/backlog/scenarios/UX-3004-a-full-btrfs-under-the-path-table-kills-the-build-step.md)
+- [UX-3005](docs/backlog/scenarios/UX-3005-a-fuse-behind-a-wrapper-of-its-name-is-neither-read-nor-said.md) — [a buildbox-fuse behind a wrapper of its name is neither read nor said](docs/backlog/scenarios/UX-3005-a-fuse-behind-a-wrapper-of-its-name-is-neither-read-nor-said.md)
+- [UX-3006](docs/backlog/scenarios/UX-3006-a-zombie-parent-takes-the-cpu-init-reaped-out-of-the-bound.md) — [a zombie parent takes CPU that init reaped out of the daemons' bound](docs/backlog/scenarios/UX-3006-a-zombie-parent-takes-the-cpu-init-reaped-out-of-the-bound.md)
+- [UX-3007](docs/backlog/scenarios/UX-3007-a-daemon-that-leaves-or-changes-name-in-the-last-gap-is-misread.md) — [a daemon that leaves or changes its name in the last gap is misread](docs/backlog/scenarios/UX-3007-a-daemon-that-leaves-or-changes-name-in-the-last-gap-is-misread.md)
+- [UX-3008](docs/backlog/scenarios/UX-3008-a-handler-that-opens-a-file-on-a-small-stack-dies-under-the-hook.md) — [a handler that opens a file on a small stack dies under the hook](docs/backlog/scenarios/UX-3008-a-handler-that-opens-a-file-on-a-small-stack-dies-under-the-hook.md)
+- [UX-3009](docs/backlog/scenarios/UX-3009-a-thread-cancelled-as-it-leaves-ends-in-the-hook-and-the-program-hangs.md) — [a thread cancelled as it leaves ends in the hook and the program hangs](docs/backlog/scenarios/UX-3009-a-thread-cancelled-as-it-leaves-ends-in-the-hook-and-the-program-hangs.md)
+- [UX-3010](docs/backlog/scenarios/UX-3010-a-handler-that-jumps-out-of-the-hook-stops-its-threads-recording.md) — [a handler that jumps out of the hook stops its thread's recording](docs/backlog/scenarios/UX-3010-a-handler-that-jumps-out-of-the-hook-stops-its-threads-recording.md)
+- [UX-3011](docs/backlog/scenarios/UX-3011-a-process-beside-its-creator-on-the-same-tls-silences-both.md) — [a process that runs beside its creator on the same TLS silences both](docs/backlog/scenarios/UX-3011-a-process-beside-its-creator-on-the-same-tls-silences-both.md)
+- [UX-3012](docs/backlog/scenarios/UX-3012-a-small-signal-stack-or-address-space-still-ends-a-traced-step.md) — [a small signal stack or address space still ends a traced step](docs/backlog/scenarios/UX-3012-a-small-signal-stack-or-address-space-still-ends-a-traced-step.md)
+- [UX-3013](docs/backlog/scenarios/UX-3013-a-filter-that-refuses-one-of-the-hooks-calls-ends-the-step.md) — [a filter that refuses one of the hook's calls ends the step](docs/backlog/scenarios/UX-3013-a-filter-that-refuses-one-of-the-hooks-calls-ends-the-step.md)
+- [UX-3020](docs/backlog/scenarios/UX-3020-an-old-run-directory-stays-beside-this-builds-report.md) — [an old run directory stays beside this build's report](docs/backlog/scenarios/UX-3020-an-old-run-directory-stays-beside-this-builds-report.md)
+- [UX-3021](docs/backlog/scenarios/UX-3021-an-all-cached-bst-run-by-its-path-leaves-no-report.md) — [an all-cached `bst` that a script runs by its path leaves no report](docs/backlog/scenarios/UX-3021-an-all-cached-bst-run-by-its-path-leaves-no-report.md)
+- [UX-3022](docs/backlog/scenarios/UX-3022-a-log-path-that-is-a-device-is-replaced-under-a-script.md) — [a `--wrapped-log` that is a FIFO or a device is replaced under a script](docs/backlog/scenarios/UX-3022-a-log-path-that-is-a-device-is-replaced-under-a-script.md)
+- [UX-3040](docs/backlog/scenarios/UX-3040-the-report-does-not-say-memory-kept-the-pool-narrow-or-beside-which-job.md) — [the report does not say memory kept the pool narrow, or beside which job](docs/backlog/scenarios/UX-3040-the-report-does-not-say-memory-kept-the-pool-narrow-or-beside-which-job.md)
+- [UX-3041](docs/backlog/scenarios/UX-3041-no-advice-says-what-memory-a-slot-needs.md) — [no advice says what memory a slot needs, or how many links fit at once](docs/backlog/scenarios/UX-3041-no-advice-says-what-memory-a-slot-needs.md)
+- [UX-3042](docs/backlog/scenarios/UX-3042-a-tuned-memory-size-is-typed-again-for-every-build.md) — [a tuned memory size has to be typed again for every build](docs/backlog/scenarios/UX-3042-a-tuned-memory-size-is-typed-again-for-every-build.md)
+- [UX-3043](docs/backlog/scenarios/UX-3043-a-small-command-is-recorded-at-its-parents-peak-memory.md) — [a small command is recorded at its parent's peak memory](docs/backlog/scenarios/UX-3043-a-small-command-is-recorded-at-its-parents-peak-memory.md)
+- [UX-3044](docs/backlog/scenarios/UX-3044-a-threaded-lld-link-leaves-no-memory-size.md) — [a threaded lld link leaves no memory size](docs/backlog/scenarios/UX-3044-a-threaded-lld-link-leaves-no-memory-size.md)
+- [UX-3060](docs/backlog/scenarios/UX-3060-the-jobserver-empties-a-bare-jobs-a-recipe-spends.md) — [the jobserver empties a bare `JOBS`, and a recipe that writes `-j${JOBS}` fails](docs/backlog/scenarios/UX-3060-the-jobserver-empties-a-bare-jobs-a-recipe-spends.md)
+- [UX-3061](docs/backlog/scenarios/UX-3061-gnomes-jobserver-pool-script-opens-a-pool-of-its-own.md) — [`jobserver_pool.py` opens a pool of its own inside every GNOME sandbox](docs/backlog/scenarios/UX-3061-gnomes-jobserver-pool-script-opens-a-pool-of-its-own.md)
+- [UX-3062](docs/backlog/scenarios/UX-3062-auto-tracing-is-blind-to-every-bazel-action.md) — [`--trace-spine=auto` leaves bazel's actions unseen](docs/backlog/scenarios/UX-3062-auto-tracing-is-blind-to-every-bazel-action.md)
+- [UX-3063](docs/backlog/scenarios/UX-3063-the-report-does-not-say-that-bazel-hid-its-actions.md) — [the report does not say that bazel hid its actions, nor that no job limit reached it](docs/backlog/scenarios/UX-3063-the-report-does-not-say-that-bazel-hid-its-actions.md)
+- [UX-3064](docs/backlog/scenarios/UX-3064-a-pyproject-elements-ninja-or-cargo-is-never-offered-the-pool.md) — [a `pyproject` element's ninja or cargo is never offered the pool](docs/backlog/scenarios/UX-3064-a-pyproject-elements-ninja-or-cargo-is-never-offered-the-pool.md)
+- [UX-3081](docs/backlog/scenarios/UX-3081-a-swept-build-leaves-its-fuse-mounts-behind.md) — [a build swept under a deaf script leaves its FUSE mounts behind](docs/backlog/scenarios/UX-3081-a-swept-build-leaves-its-fuse-mounts-behind.md)
+- [UX-3082](docs/backlog/scenarios/UX-3082-one-ctrl-c-waits-the-whole-grace-under-a-script-deaf-to-hup.md) — [one Ctrl-C waits the whole grace under a script that also ignores HUP](docs/backlog/scenarios/UX-3082-one-ctrl-c-waits-the-whole-grace-under-a-script-deaf-to-hup.md)
+- [UX-3083](docs/backlog/scenarios/UX-3083-the-oom-note-prints-for-a-build-bga-stopped.md) — [the note on an OOM kill prints for a build bga stopped itself](docs/backlog/scenarios/UX-3083-the-oom-note-prints-for-a-build-bga-stopped.md)
+- [UX-3085](docs/backlog/scenarios/UX-3085-a-slow-casd-stop-refuses-the-bundle.md) — [a daemon slow to stop makes the export refuse the run](docs/backlog/scenarios/UX-3085-a-slow-casd-stop-refuses-the-bundle.md)
+- [UX-3087](docs/backlog/scenarios/UX-3087-an-odd-row-in-the-pools-decision-log-costs-the-report.md) — [an odd row in the pool's decision log costs the whole report](docs/backlog/scenarios/UX-3087-an-odd-row-in-the-pools-decision-log-costs-the-report.md)
+- [UX-3088](docs/backlog/scenarios/UX-3088-sandboxes-sharing-a-shim-pid-leave-the-reports-tables-unsaid.md) — [sandboxes that share a shim pid leave two of the report's tables, unsaid](docs/backlog/scenarios/UX-3088-sandboxes-sharing-a-shim-pid-leave-the-reports-tables-unsaid.md)
+- [UX-3101](docs/backlog/scenarios/UX-3101-two-sharers-first-opens-can-hang-in-the-loaders-lock.md) — [two processes on one storage can hang in the loader's lock at their first open](docs/backlog/scenarios/UX-3101-two-sharers-first-opens-can-hang-in-the-loaders-lock.md)
+- [UX-3120](docs/backlog/scenarios/UX-3120-a-child-of-a-sandbox-daemon-that-could-not-be-listed-leaves-the-bound-at-zero.md) — [a child of a sandbox daemon that could not be listed leaves the bound at zero](docs/backlog/scenarios/UX-3120-a-child-of-a-sandbox-daemon-that-could-not-be-listed-leaves-the-bound-at-zero.md)
+- [UX-3161](docs/backlog/scenarios/UX-3161-a-diagnose-record-that-cannot-be-written-fails-the-build-step.md) — [a `--diagnose` record that cannot be written fails the build step](docs/backlog/scenarios/UX-3161-a-diagnose-record-that-cannot-be-written-fails-the-build-step.md)
+- [UX-3180](docs/backlog/scenarios/UX-3180-a-thinlto-links-backends-cannot-run-on-a-build-farm.md) — [a ThinLTO link's backends cannot run on a build farm](docs/backlog/scenarios/UX-3180-a-thinlto-links-backends-cannot-run-on-a-build-farm.md)
+- [UX-3181](docs/backlog/scenarios/UX-3181-recc-gives-its-token-back-while-casd-compiles-on-the-same-host.md) — [recc gives its token back while casd compiles on the same host](docs/backlog/scenarios/UX-3181-recc-gives-its-token-back-while-casd-compiles-on-the-same-host.md)
+- [UX-3182](docs/backlog/scenarios/UX-3182-an-element-built-here-cannot-send-its-compiles-to-a-build-farm.md) — [an element built here cannot send its compiles to a build farm](docs/backlog/scenarios/UX-3182-an-element-built-here-cannot-send-its-compiles-to-a-build-farm.md)
+- [UX-3184](docs/backlog/scenarios/UX-3184-replace-mode-hands-an-old-make-a-fifo-auth-it-cannot-parse.md) — [`--wrapper-dir-mode replace` hands an old make a `fifo:` auth it cannot parse](docs/backlog/scenarios/UX-3184-replace-mode-hands-an-old-make-a-fifo-auth-it-cannot-parse.md)
+- [UX-3200](docs/backlog/scenarios/UX-3200-two-sandboxes-of-one-shim-pid-read-as-one-outside-the-recc-block.md) — [two sandboxes of one shim pid read as one outside the recc block](docs/backlog/scenarios/UX-3200-two-sandboxes-of-one-shim-pid-read-as-one-outside-the-recc-block.md)
+- [UX-3201](docs/backlog/scenarios/UX-3201-a-step-that-removes-its-metrics-directory-fails-under-redirect.md) — [a step that removes its recc metrics directory fails under redirect](docs/backlog/scenarios/UX-3201-a-step-that-removes-its-metrics-directory-fails-under-redirect.md)
+- [UX-3230](docs/backlog/scenarios/UX-3230-a-stderr-nobody-reads-holds-a-stopped-capture-for-ever.md) — [a stderr that nobody reads holds a stopped capture for ever](docs/backlog/scenarios/UX-3230-a-stderr-nobody-reads-holds-a-stopped-capture-for-ever.md)
+- [UX-3231](docs/backlog/scenarios/UX-3231-a-bst-by-its-path-in-a-group-of-its-own-waits-out-the-grace.md) — [a `bst` by its path in a group of its own waits out the grace](docs/backlog/scenarios/UX-3231-a-bst-by-its-path-in-a-group-of-its-own-waits-out-the-grace.md)
+- [UX-3232](docs/backlog/scenarios/UX-3232-a-stopped-script-capture-on-a-terminal-leaves-its-build-frozen.md) — [a stopped script capture on a terminal leaves its build frozen](docs/backlog/scenarios/UX-3232-a-stopped-script-capture-on-a-terminal-leaves-its-build-frozen.md)
+- [UX-3271](docs/backlog/scenarios/UX-3271-a-dead-cache-server-fails-every-element-and-nothing-says-so-first.md) — [a cache server that is down fails every element, and nothing says so before the build](docs/backlog/scenarios/UX-3271-a-dead-cache-server-fails-every-element-and-nothing-says-so-first.md)
+- [UX-3272](docs/backlog/scenarios/UX-3272-the-recc-block-hides-failed-lookups-and-the-time-spent-on-the-network.md) — [the recc block hides failed lookups, the time on the network, and an all-hit element's saving](docs/backlog/scenarios/UX-3272-the-recc-block-hides-failed-lookups-and-the-time-spent-on-the-network.md)
+- [UX-3273](docs/backlog/scenarios/UX-3273-a-shared-hit-and-a-local-hit-read-the-same.md) — [a hit from the shared cache and one from this machine read the same](docs/backlog/scenarios/UX-3273-a-shared-hit-and-a-local-hit-read-the-same.md)
+- [UX-3274](docs/backlog/scenarios/UX-3274-a-cache-server-that-hangs-stops-the-build.md) — [a cache server that hangs stops the build, with every token held](docs/backlog/scenarios/UX-3274-a-cache-server-that-hangs-stops-the-build.md)
+- [UX-3290](docs/backlog/scenarios/UX-3290-a-file-read-through-stdio-is-never-recorded.md) — [the hook misses every file read through stdio, so a linked library reads as never opened](docs/backlog/scenarios/UX-3290-a-file-read-through-stdio-is-never-recorded.md)
+- [UX-3291](docs/backlog/scenarios/UX-3291-an-open-under-a-directory-fd-is-counted-and-not-named.md) — [an open under a directory fd is counted and not named, so a read of a library through one goes unsaid](docs/backlog/scenarios/UX-3291-an-open-under-a-directory-fd-is-counted-and-not-named.md)
+- [UX-3292](docs/backlog/scenarios/UX-3292-a-dependency-only-a-killed-process-read-looks-unread.md) — [a dependency only a killed process read is a "never read" candidate](docs/backlog/scenarios/UX-3292-a-dependency-only-a-killed-process-read-looks-unread.md)
+- [UX-3294](docs/backlog/scenarios/UX-3294-the-hook-asks-the-loader-for-libcs-functions.md) — [the hook still asks the loader for `open`, `fork` and the `exec` family](docs/backlog/scenarios/UX-3294-the-hook-asks-the-loader-for-libcs-functions.md)
+- [UX-3360](docs/backlog/scenarios/UX-3360-a-shared-build-root-shares-one-make-version-between-every-element.md) — [a shared `build-root` shares one make version between every element](docs/backlog/scenarios/UX-3360-a-shared-build-root-shares-one-make-version-between-every-element.md)
+- [UX-3361](docs/backlog/scenarios/UX-3361-replace-mode-counts-on-a-ninja-wrapper-it-did-not-mount.md) — [`replace` mode counts on a ninja wrapper it did not mount](docs/backlog/scenarios/UX-3361-replace-mode-counts-on-a-ninja-wrapper-it-did-not-mount.md)
+- [UX-3362](docs/backlog/scenarios/UX-3362-a-notparallel-cargo-element-is-widened-by-the-pool.md) — [a `notparallel` cargo element is widened by the pool](docs/backlog/scenarios/UX-3362-a-notparallel-cargo-element-is-widened-by-the-pool.md)
+- [UX-3393](docs/backlog/scenarios/UX-3393-the-lending-client-reads-the-wrong-recc-conf.md) — [the lending client reads a recc.conf that recc does not](docs/backlog/scenarios/UX-3393-the-lending-client-reads-the-wrong-recc-conf.md)
+- [UX-3412](docs/backlog/scenarios/UX-3412-fresh-cache-can-fill-a-memory-backed-tmp.md) — [`--fresh-cache` can fill a memory-backed `/tmp`](docs/backlog/scenarios/UX-3412-fresh-cache-can-fill-a-memory-backed-tmp.md)
+- [UX-3426](docs/backlog/scenarios/UX-3426-a-start-line-printed-late-loses-the-sandbox.md) — [a START line printed on BuildStream's tick loses or misnames its sandbox](docs/backlog/scenarios/UX-3426-a-start-line-printed-late-loses-the-sandbox.md)
+- [UX-3427](docs/backlog/scenarios/UX-3427-a-killed-build-lets-a-neighbour-take-the-sandbox.md) — [in a build that was killed, a neighbour with the same commands takes the sandbox](docs/backlog/scenarios/UX-3427-a-killed-build-lets-a-neighbour-take-the-sandbox.md)
+- [UX-3428](docs/backlog/scenarios/UX-3428-a-short-sandbox-is-named-by-time-after-its-neighbour.md) — [a short sandbox that ends before its START line is printed is named after a neighbour, by timing](docs/backlog/scenarios/UX-3428-a-short-sandbox-is-named-by-time-after-its-neighbour.md)
+- [UX-3430](docs/backlog/scenarios/UX-3430-an-unnamed-sandbox-leaves-a-false-never-read.md) — [a sandbox nothing names leaves its element's dependencies "never read"](docs/backlog/scenarios/UX-3430-an-unnamed-sandbox-leaves-a-false-never-read.md)
+- [UX-3431](docs/backlog/scenarios/UX-3431-a-sandbox-with-no-record-leaves-its-tokens-to-another.md) — [a sandbox that left no trace record leaves its tokens to another element](docs/backlog/scenarios/UX-3431-a-sandbox-with-no-record-leaves-its-tokens-to-another.md)
+- [UX-3432](docs/backlog/scenarios/UX-3432-a-ctrl-c-inside-a-weakref-callback-is-swallowed.md) — [a Ctrl-C that lands inside a weakref callback is swallowed until the next check point](docs/backlog/scenarios/UX-3432-a-ctrl-c-inside-a-weakref-callback-is-swallowed.md)
+- [UX-3433](docs/backlog/scenarios/UX-3433-a-sigterm-as-a-grace-runs-out-can-kill-the-build.md) — [an outer capture's SIGTERM, a moment before the inner one notes its own lapse, kills the build](docs/backlog/scenarios/UX-3433-a-sigterm-as-a-grace-runs-out-can-kill-the-build.md)
+- [UX-3434](docs/backlog/scenarios/UX-3434-a-stalled-terminal-turns-one-ctrl-c-into-a-kill.md) — [one Ctrl-C kills a build that is ending, when the terminal stops taking output during the grace](docs/backlog/scenarios/UX-3434-a-stalled-terminal-turns-one-ctrl-c-into-a-kill.md)
+- [UX-3450](docs/backlog/scenarios/UX-3450-doctor-says-what-can-be-done-here.md) — [`bga doctor` says what can be done here](docs/backlog/scenarios/UX-3450-doctor-says-what-can-be-done-here.md)
+- [UX-3452](docs/backlog/scenarios/UX-3452-the-demo-store-holds-the-plane-2-report.md) — [the demo store holds the Plane 2 report](docs/backlog/scenarios/UX-3452-the-demo-store-holds-the-plane-2-report.md)
+- [UX-3620](docs/backlog/scenarios/UX-3620-a-rebuild-whose-inputs-came-out-identical-still-runs.md) — [a rebuild whose inputs came out identical still runs](docs/backlog/scenarios/UX-3620-a-rebuild-whose-inputs-came-out-identical-still-runs.md)
+- [UX-3621](docs/backlog/scenarios/UX-3621-a-capture-does-not-say-which-elements-an-action-cache-answered.md) — [a capture does not say which elements an action cache answered](docs/backlog/scenarios/UX-3621-a-capture-does-not-say-which-elements-an-action-cache-answered.md)
+- [UX-3669](docs/backlog/scenarios/UX-3669-a-lab-run-ends-when-its-meter-answers-later-than-five-seconds.md) — [a lab run ends in a traceback when its meter answers later than 5 s](docs/backlog/scenarios/UX-3669-a-lab-run-ends-when-its-meter-answers-later-than-five-seconds.md)
+
+**viewer**
+
+- [UX-2922](docs/backlog/scenarios/UX-2922-the-page-finds-its-own-verdicts-disagreeing-and-says-so-only-in-its-sixth-chapter.md) — [the page finds its own verdicts disagreeing and says so only in its sixth chapter](docs/backlog/scenarios/UX-2922-the-page-finds-its-own-verdicts-disagreeing-and-says-so-only-in-its-sixth-chapter.md)
+- [UX-2924](docs/backlog/scenarios/UX-2924-the-chain-folds-by-position-and-hides-its-second-longest-element.md) — [the chain folds by position and hides its second-longest element](docs/backlog/scenarios/UX-2924-the-chain-folds-by-position-and-hides-its-second-longest-element.md)
+- [UX-2925](docs/backlog/scenarios/UX-2925-a-table-inside-a-definition-list-is-held-to-prose-width-and-its-answer-column-is-off-screen.md) — [a table inside a definition list is held to prose width, and its answer column is off screen](docs/backlog/scenarios/UX-2925-a-table-inside-a-definition-list-is-held-to-prose-width-and-its-answer-column-is-off-screen.md)
+- [UX-2927](docs/backlog/scenarios/UX-2927-on-a-phone-a-real-runs-header-is-110-px-and-covers-the-title-a-link-lands-on.md) — [on a phone a real run's header is 110 px and covers the title a link lands on](docs/backlog/scenarios/UX-2927-on-a-phone-a-real-runs-header-is-110-px-and-covers-the-title-a-link-lands-on.md)
+- [UX-2928](docs/backlog/scenarios/UX-2928-one-duration-reads-in-minutes-in-one-place-and-hours-in-another.md) — [one duration reads in minutes in one place and hours in another](docs/backlog/scenarios/UX-2928-one-duration-reads-in-minutes-in-one-place-and-hours-in-another.md)
+- [UX-2931](docs/backlog/scenarios/UX-2931-on-a-capacity-bound-run-the-what-if-offers-the-chains-elements.md) — [on a capacity-bound run the what-if offers the chain's elements](docs/backlog/scenarios/UX-2931-on-a-capacity-bound-run-the-what-if-offers-the-chains-elements.md)
+- [UX-2932](docs/backlog/scenarios/UX-2932-slot-time-is-presented-as-cpu-so-an-idle-machine-reads-99-6-useful.md) — [slot time is presented as CPU, so an idle machine reads 99.6% useful](docs/backlog/scenarios/UX-2932-slot-time-is-presented-as-cpu-so-an-idle-machine-reads-99-6-useful.md)
+- [UX-2933](docs/backlog/scenarios/UX-2933-the-printed-report-is-106-pages-and-its-first-answer-takes-four.md) — [the printed report is 106 pages and its first answer takes four](docs/backlog/scenarios/UX-2933-the-printed-report-is-106-pages-and-its-first-answer-takes-four.md)
+- [UX-2934](docs/backlog/scenarios/UX-2934-the-headline-table-calls-the-first-action-none-and-drops-every-saving.md) — [the headline table calls the first action "none" and drops every saving](docs/backlog/scenarios/UX-2934-the-headline-table-calls-the-first-action-none-and-drops-every-saving.md)
+- [UX-2935](docs/backlog/scenarios/UX-2935-eleven-small-text-and-spacing-defects-on-the-two-plane-pages.md) — [eleven small text and spacing defects on the two-plane pages](docs/backlog/scenarios/UX-2935-eleven-small-text-and-spacing-defects-on-the-two-plane-pages.md)
+- [UX-2936](docs/backlog/scenarios/UX-2936-investigate-hands-over-a-process-query-the-timeline-cannot-answer.md) — [Investigate hands over a process query the timeline cannot answer](docs/backlog/scenarios/UX-2936-investigate-hands-over-a-process-query-the-timeline-cannot-answer.md)
+- [UX-2940](docs/backlog/scenarios/UX-2940-a-blast-answer-draws-every-element-it-rebuilds.md) — [a blast answer draws every element it rebuilds](docs/backlog/scenarios/UX-2940-a-blast-answer-draws-every-element-it-rebuilds.md)
+- [UX-2941](docs/backlog/scenarios/UX-2941-a-button-a-note-and-a-sentence-that-do-not-read.md) — [a clipped copy button, a note stuck to its button, and a sentence that repeats itself](docs/backlog/scenarios/UX-2941-a-button-a-note-and-a-sentence-that-do-not-read.md)
+- [UX-3410](docs/backlog/scenarios/UX-3410-a-suggested-command-pastes-wrong-when-an-argument-has-a-space.md) — [a suggested command pastes wrong when an argument has a space](docs/backlog/scenarios/UX-3410-a-suggested-command-pastes-wrong-when-an-argument-has-a-space.md)
+
+**guards**
+
+- [UX-2310](docs/backlog/scenarios/UX-2310-the-relay-books-test-s-audit-pays-a-holder-whose-release-lands-after-its-read.md) — [the relay books test's audit pays a holder whose release lands after its read](docs/backlog/scenarios/UX-2310-the-relay-books-test-s-audit-pays-a-holder-whose-release-lands-after-its-read.md)
+- [UX-2410](docs/backlog/scenarios/UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md) — [a test file a pull request adds first meets load and the floor Python on main](docs/backlog/scenarios/UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md)
+- [UX-2413](docs/backlog/scenarios/UX-2413-lanes-collide-on-six-registers-each-of-them-appends-to.md) — [lanes collide on six registers each of them appends to](docs/backlog/scenarios/UX-2413-lanes-collide-on-six-registers-each-of-them-appends-to.md)
+- [UX-2414](docs/backlog/scenarios/UX-2414-a-breaker-low-costs-a-task-file-and-lows-close-while-highs-rise.md) — [a breaker Low costs a task file, and Lows close while Highs rise](docs/backlog/scenarios/UX-2414-a-breaker-low-costs-a-task-file-and-lows-close-while-highs-rise.md)
+- [UX-2652](docs/backlog/scenarios/UX-2652-the-check-of-a-scratch-backlog-reads-the-real-audits.md) — [`dev_close_task.py --check --scenarios <scratch>` reads this repository's round documents](docs/backlog/scenarios/UX-2652-the-check-of-a-scratch-backlog-reads-the-real-audits.md)
+- [UX-2653](docs/backlog/scenarios/UX-2653-the-wide-pool-cells-red-when-the-users-pipe-pages-are-spent.md) — [the wide-pool cells red when the user's pipe pages are spent](docs/backlog/scenarios/UX-2653-the-wide-pool-cells-red-when-the-users-pipe-pages-are-spent.md)
+- [UX-2003](docs/backlog/scenarios/UX-2003-the-anonymized-export-refuses-once-on-a-residue-lib-a-in-plane2-json.md) — [the anonymized export refused once on a residue `lib-a` in `plane2.json`](docs/backlog/scenarios/UX-2003-the-anonymized-export-refuses-once-on-a-residue-lib-a-in-plane2-json.md)
+- [UX-2690](docs/backlog/scenarios/UX-2690-one-runner-runs-the-whole-suite-on-every-pull-request.md) — [one runner runs the whole suite on every pull request](docs/backlog/scenarios/UX-2690-one-runner-runs-the-whole-suite-on-every-pull-request.md)
+- [UX-2691](docs/backlog/scenarios/UX-2691-main-runs-the-small-tier-a-second-time-for-fifty-minutes.md) — [main runs the small tier a second time, for fifty minutes, on every push](docs/backlog/scenarios/UX-2691-main-runs-the-small-tier-a-second-time-for-fifty-minutes.md)
+- [UX-2692](docs/backlog/scenarios/UX-2692-a-line-in-conftest-makes-push-check-the-whole-suite.md) — [a line in conftest makes push-check the whole suite](docs/backlog/scenarios/UX-2692-a-line-in-conftest-makes-push-check-the-whole-suite.md)
+- [UX-2693](docs/backlog/scenarios/UX-2693-the-new-test-job-would-be-the-next-critical-path.md) — [the new-test job would be the next critical path](docs/backlog/scenarios/UX-2693-the-new-test-job-would-be-the-next-critical-path.md)
+- [UX-2694](docs/backlog/scenarios/UX-2694-no-one-check-says-a-pull-request-may-merge.md) — [no one check says a pull request may merge](docs/backlog/scenarios/UX-2694-no-one-check-says-a-pull-request-may-merge.md)
+- [UX-2695](docs/backlog/scenarios/UX-2695-two-linear-time-clauses-red-on-a-busy-runner.md) — [two linear-time clauses red on a busy runner](docs/backlog/scenarios/UX-2695-two-linear-time-clauses-red-on-a-busy-runner.md)
+- [UX-2550](docs/backlog/scenarios/UX-2550-no-guard-runs-a-shipped-script-as-a-stranger-on-its-own-host.md) — [no guard runs a shipped script as a stranger on their own host](docs/backlog/scenarios/UX-2550-no-guard-runs-a-shipped-script-as-a-stranger-on-its-own-host.md)
+- [UX-2060](docs/backlog/scenarios/UX-2060-a-killed-make-leaves-its-fifo-in-the-shared-tmp-and-a-later-make-with-its-pid-stops.md) — [a killed make leaves its fifo in the shared /tmp, and a later make with its pid stops](docs/backlog/scenarios/UX-2060-a-killed-make-leaves-its-fifo-in-the-shared-tmp-and-a-later-make-with-its-pid-stops.md)
+- [UX-2555](docs/backlog/scenarios/UX-2555-a-timed-kill-lands-before-its-target-starts-on-a-loaded-host.md) — [a timed kill lands before its target starts on a loaded host](docs/backlog/scenarios/UX-2555-a-timed-kill-lands-before-its-target-starts-on-a-loaded-host.md)
+- [UX-2659](docs/backlog/scenarios/UX-2659-a-directory-a-test-makes-reads-as-a-path-it-rests-on.md) — [a directory a test makes in its clone reads as an untracked path it rests on](docs/backlog/scenarios/UX-2659-a-directory-a-test-makes-reads-as-a-path-it-rests-on.md)
+- [UX-2634](docs/backlog/scenarios/UX-2634-an-attach-test-fails-when-its-worker-holds-some-twenty-files-open.md) — [the attach tests fail when their pytest worker holds some twenty files open](docs/backlog/scenarios/UX-2634-an-attach-test-fails-when-its-worker-holds-some-twenty-files-open.md)
+- [UX-2750](docs/backlog/scenarios/UX-2750-the-alone-re-timing-runs-beside-the-rest-of-the-suite.md) — [the "alone" re-timing of a slow file runs beside the rest of the suite](docs/backlog/scenarios/UX-2750-the-alone-re-timing-runs-beside-the-rest-of-the-suite.md)
+- [UX-1884](docs/backlog/scenarios/UX-1884-the-harness-regrows-requests-jsonl-with-fillers-only-never-a-real-request-row-past-the-readers-offset.md) — [the harness regrows requests.jsonl with fillers only, never a real request row past the reader's offset](docs/backlog/scenarios/UX-1884-the-harness-regrows-requests-jsonl-with-fillers-only-never-a-real-request-row-past-the-readers-offset.md)
+- [UX-2753](docs/backlog/scenarios/UX-2753-one-tests-no-progress-silences-every-later-test-of-its-worker.md) — [one test's `--no-progress` silences every later test of its worker](docs/backlog/scenarios/UX-2753-one-tests-no-progress-silences-every-later-test-of-its-worker.md)
+- [UX-1753](docs/backlog/scenarios/UX-1753-the-findings-table-says-it-is-test-enforced-and-the-guard-sees-8-of-43-ids.md) — [`cli.md`'s findings table says its set is test-enforced, and the guard sees 8 of the 43 ids the code emits; `upstream-exposure` is one of three missing](docs/backlog/scenarios/UX-1753-the-findings-table-says-it-is-test-enforced-and-the-guard-sees-8-of-43-ids.md)
+- [UX-2287](docs/backlog/scenarios/UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md) — [a raise at the restore loop's back-edge escapes signals held](docs/backlog/scenarios/UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md)
+- [UX-2289](docs/backlog/scenarios/UX-2289-the-labs-real-run-cells-are-refused-under-a-loaded-four-core-host.md) — [the lab's real-run cells are refused under a loaded four-core host](docs/backlog/scenarios/UX-2289-the-labs-real-run-cells-are-refused-under-a-loaded-four-core-host.md)
+- [UX-2471](docs/backlog/scenarios/UX-2471-a-closed-chunk-merges-clean-only-where-merge-union-runs.md) — [a closed chunk merges clean only where merge=union runs](docs/backlog/scenarios/UX-2471-a-closed-chunk-merges-clean-only-where-merge-union-runs.md)
+- [UX-2697](docs/backlog/scenarios/UX-2697-the-minted-pools-stop-bound-reds-with-the-delay-in-neither-make-nor-its-tree.md) — [the minted pool's stop bound reds with the delay in neither make nor its tree](docs/backlog/scenarios/UX-2697-the-minted-pools-stop-bound-reds-with-the-delay-in-neither-make-nor-its-tree.md)
+- [UX-2731](docs/backlog/scenarios/UX-2731-the-seeded-walk-never-asks-whether-a-dead-holders-token-came-home.md) — [the seeded walk never asks whether a dead holder's token came home](docs/backlog/scenarios/UX-2731-the-seeded-walk-never-asks-whether-a-dead-holders-token-came-home.md)
+- [UX-2751](docs/backlog/scenarios/UX-2751-a-reader-back-before-the-interrupt-lands-reds-the-stuck-report-cell.md) — [a reader back before the interrupt lands reds the stuck-report cell](docs/backlog/scenarios/UX-2751-a-reader-back-before-the-interrupt-lands-reds-the-stuck-report-cell.md)
+- [UX-2754](docs/backlog/scenarios/UX-2754-a-slow-hand-over-of-tokens-reds-the-ready-build-cell.md) — [a slow hand-over of tokens reds the ready-build cell](docs/backlog/scenarios/UX-2754-a-slow-hand-over-of-tokens-reds-the-ready-build-cell.md)
+- [UX-2755](docs/backlog/scenarios/UX-2755-walk-cells-that-only-3-11-skips-red-main-and-no-pull-request.md) — [walk cells that only 3.11 skips red main and no pull request](docs/backlog/scenarios/UX-2755-walk-cells-that-only-3-11-skips-red-main-and-no-pull-request.md)
+- [UX-2756](docs/backlog/scenarios/UX-2756-a-swept-browser-profile-was-still-there-once.md) — [a swept browser profile was still there, once](docs/backlog/scenarios/UX-2756-a-swept-browser-profile-was-still-there-once.md)
+- [UX-2757](docs/backlog/scenarios/UX-2757-the-daily-single-process-small-tier-meets-its-hang-bound.md) — [the daily single-process small tier meets its hang bound](docs/backlog/scenarios/UX-2757-the-daily-single-process-small-tier-meets-its-hang-bound.md)
+- [UX-2759](docs/backlog/scenarios/UX-2759-a-ci-job-has-no-time-limit-of-its-own.md) — [a CI job has no time limit of its own](docs/backlog/scenarios/UX-2759-a-ci-job-has-no-time-limit-of-its-own.md)
+- [UX-2761](docs/backlog/scenarios/UX-2761-the-show-walk-takes-an-interrupt-to-come-after-the-shows-spawn.md) — [the show walk takes an interrupt to come after the show's spawn](docs/backlog/scenarios/UX-2761-the-show-walk-takes-an-interrupt-to-come-after-the-shows-spawn.md)
+- [UX-2762](docs/backlog/scenarios/UX-2762-the-show-walk-reads-the-threads-last-bytecode-as-unfinished-work.md) — [the show walk reads the thread's last bytecode as unfinished work](docs/backlog/scenarios/UX-2762-the-show-walk-reads-the-threads-last-bytecode-as-unfinished-work.md)
+- [UX-2763](docs/backlog/scenarios/UX-2763-one-stall-of-the-host-reds-the-thinning-offers-cell.md) — [one stall of the host reds the thinning offers' cell](docs/backlog/scenarios/UX-2763-one-stall-of-the-host-reds-the-thinning-offers-cell.md)
+- [UX-3065](docs/backlog/scenarios/UX-3065-a-minted-cell-kills-the-top-make-before-its-recipe-has-run.md) — [a minted-pool cell kills the top make before the recipe it reads has run](docs/backlog/scenarios/UX-3065-a-minted-cell-kills-the-top-make-before-its-recipe-has-run.md)
+- [UX-3068](docs/backlog/scenarios/UX-3068-a-minted-cell-reads-one-job-too-many-beside-a-killed-sub-make.md) — [a minted-pool cell reads one job too many beside a killed sub-make](docs/backlog/scenarios/UX-3068-a-minted-cell-reads-one-job-too-many-beside-a-killed-sub-make.md)
+- [UX-3080](docs/backlog/scenarios/UX-3080-the-doctors-gate-goes-stale-while-the-doctor-starts.md) — [the doctor's gate cell goes stale while the doctor starts](docs/backlog/scenarios/UX-3080-the-doctors-gate-goes-stale-while-the-doctor-starts.md)
+- [UX-3084](docs/backlog/scenarios/UX-3084-one-of-a-hundred-short-spinners-ends-with-no-window.md) — [one of a hundred short spinners ends with no window](docs/backlog/scenarios/UX-3084-one-of-a-hundred-short-spinners-ends-with-no-window.md)
+- [UX-3140](docs/backlog/scenarios/UX-3140-the-weekly-mutation-run-no-longer-fits-its-runner.md) — [the weekly mutation run no longer fits its runner](docs/backlog/scenarios/UX-3140-the-weekly-mutation-run-no-longer-fits-its-runner.md)
+- [UX-3185](docs/backlog/scenarios/UX-3185-the-dtlto-width-test-assumes-its-sleepers-outlast-a-loaded-hosts-start.md) — [the DTLTO width test assumes its sleepers are still running when the link asks for tokens](docs/backlog/scenarios/UX-3185-the-dtlto-width-test-assumes-its-sleepers-outlast-a-loaded-hosts-start.md)
+- [UX-3202](docs/backlog/scenarios/UX-3202-an-interrupt-cell-hangs-where-dash-drops-the-signal.md) — [an interrupt cell hangs for a minute where dash drops the signal](docs/backlog/scenarios/UX-3202-an-interrupt-cell-hangs-where-dash-drops-the-signal.md)
+- [UX-3331](docs/backlog/scenarios/UX-3331-one-look-at-the-vault-may-meet-the-relay-holding-its-token.md) — [one look at the vault may meet the relay holding its token](docs/backlog/scenarios/UX-3331-one-look-at-the-vault-may-meet-the-relay-holding-its-token.md)
+- [UX-3333](docs/backlog/scenarios/UX-3333-the-shared-cache-example-leaves-its-handlers-in-its-caller.md) — [the shared cache example leaves its signal handlers in its caller](docs/backlog/scenarios/UX-3333-the-shared-cache-example-leaves-its-handlers-in-its-caller.md)
+- [UX-3380](docs/backlog/scenarios/UX-3380-a-guard-red-in-the-copy-leaves-its-modules-mutants-unrun.md) — [one guard red in the unmutated copy leaves a module's mutants unrun, and the ledger files them as survivors](docs/backlog/scenarios/UX-3380-a-guard-red-in-the-copy-leaves-its-modules-mutants-unrun.md)
+- [UX-3710](docs/backlog/scenarios/UX-3710-the-small-tier-passes-half-its-bound-again.md) — [the small tier takes 1721 s on CI's record, past half its bound](docs/backlog/scenarios/UX-3710-the-small-tier-passes-half-its-bound-again.md)
+
+**docs**
+
+- [UX-2199](docs/backlog/scenarios/UX-2199-the-patched-run-recipe-omits-the-project-and-output-and-its-refusal-blames-the-wrapper.md) — [the patched-run recipe omits the project and output, and its refusal blames the wrapper](docs/backlog/scenarios/UX-2199-the-patched-run-recipe-omits-the-project-and-output-and-its-refusal-blames-the-wrapper.md)
+- [UX-2651](docs/backlog/scenarios/UX-2651-the-verification-logs-newest-entry-covers-churn-and-cutoff.md) — [`architecture.md`'s newest Verification Log entry covers `bga churn` or `bga cutoff`, not both](docs/backlog/scenarios/UX-2651-the-verification-logs-newest-entry-covers-churn-and-cutoff.md)
+- [UX-1495](docs/backlog/scenarios/UX-1495-four-sentences-the-jobserver-rounds-did-not-restate.md) — [four sentences the jobserver rounds and review 41 did not restate: the wrapper's trap, the package's imports, the run figures, the architecture log's date](docs/backlog/scenarios/UX-1495-four-sentences-the-jobserver-rounds-did-not-restate.md)
+- [UX-1754](docs/backlog/scenarios/UX-1754-the-verdict-sentence-keeps-a-one-percent-threshold-and-a-cross-host-total-reads-against-the-median-ratio.md) — [`cli.md`'s verdict says a 1% change in the total is the significance threshold, and `UX-1579` reads a cross-host total against the median element ratio, so a +0.0% total reads REGRESSED](docs/backlog/scenarios/UX-1754-the-verdict-sentence-keeps-a-one-percent-threshold-and-a-cross-host-total-reads-against-the-median-ratio.md)
+- [UX-1755](docs/backlog/scenarios/UX-1755-json-contracts-defines-starved-by-the-free-core-rate-and-ux-1571-takes-a-sibling-free-reference.md) — [`json-contracts.md` defines `starved` by the free-core rate, and `UX-1571` takes the reference where no sibling element ran and publishes `starved.reference`](docs/backlog/scenarios/UX-1755-json-contracts-defines-starved-by-the-free-core-rate-and-ux-1571-takes-a-sibling-free-reference.md)
+- [UX-1790](docs/backlog/scenarios/UX-1790-the-relay-row-says-every-make-with-a-j-is-relayed-and-the-wrappers-new-make-rules-are-in-no-guide.md) — [`jobserver-protocol.md` says every `make -jN` beside a trusted auth is relayed, and three of round 203's `make` rules are in no guide](docs/backlog/scenarios/UX-1790-the-relay-row-says-every-make-with-a-j-is-relayed-and-the-wrappers-new-make-rules-are-in-no-guide.md)
+- [UX-1792](docs/backlog/scenarios/UX-1792-bga-correlate-format-json-refuses-in-an-object-no-guide-names.md) — [`bga correlate --format json` refuses in a `{"refused": ...}` object, and no guide names it](docs/backlog/scenarios/UX-1792-bga-correlate-format-json-refuses-in-an-object-no-guide-names.md)
+- [UX-2655](docs/backlog/scenarios/UX-2655-no-guide-says-the-pool-holds-or-narrows-for-memory.md) — [no guide says the pool holds or narrows for memory, or what `--bst-patch` changes in that](docs/backlog/scenarios/UX-2655-no-guide-says-the-pool-holds-or-narrows-for-memory.md)
+- [UX-2822](docs/backlog/scenarios/UX-2822-architecture-md-says-only-builder-slots-set-the-wall.md) — [architecture.md says only builder slots set the wall](docs/backlog/scenarios/UX-2822-architecture-md-says-only-builder-slots-set-the-wall.md)
+- [UX-3067](docs/backlog/scenarios/UX-3067-the-newest-log-entry-covers-one-lane-of-two.md) — [`architecture.md`'s newest Verification Log entry covers `bazel_clients.py` or `bga whatif`'s slots, not both](docs/backlog/scenarios/UX-3067-the-newest-log-entry-covers-one-lane-of-two.md)
+- [UX-3270](docs/backlog/scenarios/UX-3270-no-example-shares-a-recc-cache-between-two-machines.md) — [no example or guide shares a recc cache between two machines](docs/backlog/scenarios/UX-3270-no-example-shares-a-recc-cache-between-two-machines.md)
+- [UX-3313](docs/backlog/scenarios/UX-3313-the-documents-open-with-what-you-can-do-with-what-you-have.md) — [the documents say what you can do with what you have](docs/backlog/scenarios/UX-3313-the-documents-open-with-what-you-can-do-with-what-you-have.md)
+- [UX-3332](docs/backlog/scenarios/UX-3332-architecture-md-sends-a-reader-to-an-argument-that-moved.md) — [architecture.md sends a reader to directions.md for an argument that moved](docs/backlog/scenarios/UX-3332-architecture-md-sends-a-reader-to-an-argument-that-moved.md)
+- [UX-3340](docs/backlog/scenarios/UX-3340-directions-md-is-too-long-to-read.md) — [`design/directions.md` is 20,841 words, so nobody can read what was decided](docs/backlog/scenarios/UX-3340-directions-md-is-too-long-to-read.md)
+- [UX-3423](docs/backlog/scenarios/UX-3423-the-newest-log-entry-covers-one-lane-of-two.md) — [`architecture.md`'s newest Verification Log entry covers `bga blast` or `bga moves`, not both](docs/backlog/scenarios/UX-3423-the-newest-log-entry-covers-one-lane-of-two.md)
+- [UX-3700](docs/backlog/scenarios/UX-3700-the-help-does-not-say-that-stored-captures-answer-how-many-machines.md) — [`bga --help` does not say that stored captures answer how long builds wait for a machine](docs/backlog/scenarios/UX-3700-the-help-does-not-say-that-stored-captures-answer-how-many-machines.md)
+- [UX-3702](docs/backlog/scenarios/UX-3702-an-unknown-command-lists-half-of-the-commands.md) — [a mistyped command is answered with a list that leaves out `snapshot`, `view` and `doctor`](docs/backlog/scenarios/UX-3702-an-unknown-command-lists-half-of-the-commands.md)
+- [UX-3704](docs/backlog/scenarios/UX-3704-the-help-names-documents-that-the-package-does-not-hold.md) — [twelve help pages and ten messages name a document by a path that the installed package does not hold](docs/backlog/scenarios/UX-3704-the-help-names-documents-that-the-package-does-not-hold.md)
+- [UX-3707](docs/backlog/scenarios/UX-3707-an-agent-that-uses-bga-has-no-page.md) — [an agent that uses `bga` on a project has no page; `AGENTS.md` speaks to one that changes it](docs/backlog/scenarios/UX-3707-an-agent-that-uses-bga-has-no-page.md)
+
+<!-- /generated -->
+
 ## 0.8.0 — BuildStream's own builders under the jobserver (2026-12-16)
 
 0.7.2 plus the BuildStream runtime patch (PR #423). `bga capture run --jobserver auto --bst-patch jobserver -- bst ...`
@@ -95,6 +933,7 @@ patched-run recipe omits `PROJECT_DIR OUTPUT` and its refusal blames the wrapper
 from earlier walks: `UX-1998`..`UX-2001` and `UX-2193`.
 
 ```text state
+digest: b3146fed0d3e
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
 flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose jobserver/doctor/--helper junction-cost/--format junction-cost/--output replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--output

@@ -154,6 +154,8 @@ Thumbs.db
 # real capture, which `*.log` and `examples/06/.bga/.gitignore` both
 # exclude, so the guard passed locally and failed in CI.
 !tests/fixtures/**/build.log
+# UX-3620: the stand-in protos live under BuildStream's own `build/bazel` path.
+!tests/fixtures/fake_bst/buildstream/_protos/build/
 
 # examples/: real BuildStream projects whose sandbox-shell binaries and
 # throwaway git remote are generated at build time (examples/stage_*.sh),

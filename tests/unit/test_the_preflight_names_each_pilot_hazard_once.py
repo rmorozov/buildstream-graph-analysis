@@ -32,18 +32,17 @@ HOST = {
     "cpus": 8,
     "host_cpus": 8,
     "nofile_soft": 1 << 20,
-    "fit_sets": 0,
     "nofile_hard": 1 << 20,
     "memory": 64 << 30,
     "bound_by": "meminfo",
 }
 EXPECTED = {
-    "abs-make": ("jobserver-abs-make", "UX-2045", "--jobserver-auth-override fd:abs-make.bst"),
+    "abs-make": ("jobserver-abs-make", "UX-3766", "--jobserver-auth-override fd:abs-make.bst"),
     "makeflags-reset": ("jobserver-makeflags-reset", "UX-1844", "--jobserver-auth-override off:makeflags-reset.bst"),
-    "gnumakeflags": ("jobserver-gnumakeflags", "UX-1845", "--jobserver-auth-override off:gnumakeflags.bst"),
+    "gnumakeflags": ("jobserver-gnumakeflags", "UX-1848", "--jobserver-auth-override off:gnumakeflags.bst"),
     "eval": ("jobserver-eval", "UX-1846", "--jobserver-auth-override off:eval.bst"),
     "j1-append": ("jobserver-j1-append", "UX-1849", "--jobserver-auth-override off:j1-append.bst"),
-    "makeflags-append": ("jobserver-makeflags-append", "UX-1843", "--jobserver-auth-override off:makeflags-append.bst"),
+    "makeflags-append": ("jobserver-makeflags-append", "UX-1848", "--jobserver-auth-override off:makeflags-append.bst"),
 }
 
 
@@ -131,26 +130,26 @@ def test_a_hazard_project_exits_0_and_a_failed_show_exits_1_with_flag_wording(mo
 @pytest.mark.parametrize(
     "command",
     [
-        "echo make MAKEFLAGS+=-k",
-        "make MAKEFLAGS+=$(nproc)",
-        "make MAKEFLAGS+=`nproc`",
-        "make MAKEFLAGS+=$JOBS_UNSET",
-        "sh -c 'make MAKEFLAGS+=-k'",
-        "bash -c \"make MAKEFLAGS+=-k\"",
-        "cat <<EOF\nmake MAKEFLAGS+=-k\nmake MAKEFLAGS+=-s\nEOF",
-        "cat <<-'EOF'\n\tmake MAKEFLAGS+=-k\n\tEOF",
-        "# make MAKEFLAGS+=-k\ntrue",
-        "true # a comment; make MAKEFLAGS+=-k",
-        "true # a comment && make MAKEFLAGS+=-k\nfalse",
-        "bash -lc 'make MAKEFLAGS+=-k'",
-        "sh -ec 'make MAKEFLAGS+=-k'",
-        "eval make MAKEFLAGS+=-k",
-        "bmake MAKEFLAGS+=-k",
+        "echo /usr/bin/make -k",
+        "/usr/bin/$(echo make) -k",
+        "`which make` -k",
+        "$BIN_UNSET/make -k",
+        "sh -c '/usr/bin/make -k'",
+        "bash -c \"/usr/bin/make -k\"",
+        "cat <<EOF\n/usr/bin/make -k\n/usr/bin/make -s\nEOF",
+        "cat <<-'EOF'\n\t/usr/bin/make -k\n\tEOF",
+        "# /usr/bin/make -k\ntrue",
+        "true # a comment; /usr/bin/make -k",
+        "true # a comment && /usr/bin/make -k\nfalse",
+        "bash -lc '/usr/bin/make -k'",
+        "sh -ec '/usr/bin/make -k'",
+        "eval /usr/bin/make -k",
+        "/usr/bin/bmake -k",
         "make -j1",
         "make -j",
         "make -j4",
         "make install DESTDIR=/x",
-        "$(command -v make) MAKEFLAGS+=-k",
+        "$(command -v make) -k",
     ],
 )
 def test_a_make_the_reader_cannot_see_is_no_finding(command):
@@ -160,30 +159,30 @@ def test_a_make_the_reader_cannot_see_is_no_finding(command):
 @pytest.mark.parametrize(
     "command",
     [
-        "make MAKEFLAGS+=-k; make MAKEFLAGS+=-s",
-        "if true; then make MAKEFLAGS+=-k; fi",
-        "true && make MAKEFLAGS+=-k",
-        "env FOO=1 make MAKEFLAGS+=-k",
-        "time nice -n 5 make MAKEFLAGS+=-k",
-        "exec make MAKEFLAGS+=-k",
-        "CC=gcc make \\\n  MAKEFLAGS+=-k",
-        "ma\\\nke MAKEFLAGS+=-k",
-        "make \\\nMAKEFLAGS+=\\\n-k",
-        "make MAKEFLAGS+=-k 2>&1 | tee log",
-        "(cd sub && make MAKEFLAGS+=-k)",
-        "for d in a b; do\n  make MAKEFLAGS+=-k\ndone",
+        "/usr/bin/make -k; /usr/bin/make -s",
+        "if true; then /usr/bin/make -k; fi",
+        "true && /usr/bin/make -k",
+        "env FOO=1 /usr/bin/make -k",
+        "time nice -n 5 /usr/bin/make -k",
+        "exec /usr/bin/make -k",
+        "CC=gcc /usr/bin/make \\\n  -k",
+        "/usr/bin/ma\\\nke -k",
+        "/usr/bin/make \\\n-\\\nk",
+        "/usr/bin/make -k 2>&1 | tee log",
+        "(cd sub && /usr/bin/make -k)",
+        "for d in a b; do\n  /usr/bin/make -k\ndone",
     ],
 )
 def test_a_make_in_a_shell_shape_is_read(command):
-    assert ids(run([element([command])])) == ["jobserver-makeflags-append"]
+    assert ids(run([element([command])])) == ["jobserver-abs-make"]
 
 
 def test_a_variable_expands_from_the_elements_own_environment():
-    append = ["jobserver-makeflags-append"]
-    assert ids(run([element(["make ${ARGS}"], {"ARGS": "MAKEFLAGS+=-k"})])) == append
-    assert ids(run([element(["make $ARGS"], {"ARGS": "MAKEFLAGS+=-k"})])) == append
-    assert ids(run([element(["make ${ARGS}"], {})])) == []
-    assert ids(run([element(["make MAKEFLAGS+=${N}"], {"N": "-k"})])) == append
+    named = ["jobserver-abs-make"]
+    assert ids(run([element(["${MK} -k"], {"MK": "/usr/bin/make"})])) == named
+    assert ids(run([element(["$MK -k"], {"MK": "/usr/bin/make"})])) == named
+    assert ids(run([element(["${MK} -k"], {})])) == []
+    assert ids(run([element(["/usr/${D}/make"], {"D": "bin"})])) == named
 
 
 def test_an_unexpandable_word_is_counted_unread_never_a_width():
@@ -194,28 +193,13 @@ def test_an_unexpandable_word_is_counted_unread_never_a_width():
     assert counted == "1 here-docs, 3 sh -c/eval, 1 unexpandable words, 1 bmake/xargs"
 
 
-@pytest.mark.parametrize("kind", ["make", "autotools", "manual"])
-@pytest.mark.parametrize("value", ["-j8", "-j8 -k", "-j1 -j8", "-k -j3"])
-def test_an_environment_makeflags_the_shim_replaces_is_no_finding(kind, value):
-    assert ids(run([element([], {"MAKEFLAGS": value}, kind=kind)])) == []
-
-
-def test_an_environment_makeflags_the_shim_keeps_is_the_append_finding(tmp_path, monkeypatch):
-    monkeypatch.delenv("BST_TRACE_JOBSERVER_ENV", raising=False)
-    monkeypatch.delenv("BST_TRACE_PROJECT_MAX_JOBS", raising=False)
-    (tmp_path / "project.conf").write_text('variables:\n  bga-jobserver-env: "MYJOBS=-j"\n', encoding="utf-8")
-    kept = [element([], {"MAKEFLAGS": "-k"}, kind="manual")]
-    assert ids(run(kept, project=str(tmp_path))) == ["jobserver-makeflags-append"]
-    assert ids(run([element([], {"MAKEFLAGS": "-k"}, kind="make")], project=str(tmp_path))) == []
-    assert ids(run([element([], {}, kind="manual")], project=str(tmp_path))) == []
-    assert ids(run(kept, cmd=["bst", "--max-jobs", "1", "build", "e.bst"], project=str(tmp_path))) == []
-    assert ids(run(kept)) == []  # no declaration: the shim sets nothing for a manual element
-
-
-def test_a_gnumakeflags_in_the_environment_or_a_recipe_is_named():
-    assert ids(run([element([], {"GNUMAKEFLAGS": "-k"})])) == ["jobserver-gnumakeflags"]
-    assert ids(run([element(["GNUMAKEFLAGS=-k make"])])) == ["jobserver-gnumakeflags"]
-    assert ids(run([element(["export MAKEFLAGS=-k"])])) == ["jobserver-makeflags-reset"]
+@pytest.mark.parametrize("env", [{"MAKEFLAGS": "-j8"}, {"MAKEFLAGS": "-k"}, {"GNUMAKEFLAGS": "-k"}], ids=str)
+@pytest.mark.parametrize(
+    "command", ["make", "make -j8", "MAKEFLAGS= make -j8", "make -j4 MAKEFLAGS+=-k", "make MAKEFLAGS=-j8"]
+)
+def test_a_write_to_makes_flags_is_retired_now_the_gate_finds_the_pool_by_name(env, command):
+    """UX-1844: what each such make may run is `HIDDEN` of test_a_make_finds_its_pool_by_name_when_its_flags_hide_it.py."""
+    assert ids(run([element([f"export MAKEFLAGS=-k; {command}"], env)])) == []
 
 
 @pytest.mark.parametrize("command", ["make --eval=x", "make -E x", "make -kE x", "make -j2 -Ex", "make --ev x"])
@@ -228,12 +212,11 @@ def test_the_absolute_make_hazard_names_the_residual_the_gate_leaves():
     assert all(w in what for w in ("static", "renamed", "LD_PRELOAD", "rc 2")) and remedy.startswith(
         "--jobserver-auth-override fd:"
     )
-    assert "UX-1848" not in pre.HAZARDS["jobserver-makeflags-reset"][1]
 
 
 def test_a_hazard_in_two_commands_of_one_element_is_one_check():
-    checks = run([element(["make MAKEFLAGS+=-k", "make MAKEFLAGS+=-s"])])
-    assert ids(checks) == ["jobserver-makeflags-append"] and "x2" in checks[0]["summary"]
+    checks = run([element(["/usr/bin/make -k", "/usr/bin/make -s"])])
+    assert ids(checks) == ["jobserver-abs-make"] and "x2" in checks[0]["summary"]
 
 
 def test_a_failed_bst_show_is_a_fail_with_its_stderr_never_an_empty_project():
@@ -266,8 +249,9 @@ def test_the_show_reads_the_captures_own_global_options_and_targets():
 def test_an_unlimited_hard_limit_is_silent_and_a_short_one_is_named():
     unlimited = dict(HOST, nofile_hard=resource.RLIM_INFINITY)
     assert not [c for c in run([element([])] * 5000, unlimited) if c["id"] == "jobserver-fds"]
-    short = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=6000)) if c["id"] == "jobserver-fds"]
-    assert [c["status"] for c in short] == ["warn"] and "lower bound" in short[0]["summary"]
+    assert not [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=6000)) if c["id"] == "jobserver-fds"]
+    short = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=5100)) if c["id"] == "jobserver-fds"]
+    assert [c["status"] for c in short] == ["fail"] and "lower bound" in short[0]["summary"]
     tiny = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=100)) if c["id"] == "jobserver-fds"]
     assert [c["status"] for c in tiny] == ["fail"]
 
@@ -276,8 +260,8 @@ def test_a_soft_limit_at_or_under_the_sub_pools_fd_is_named_as_token_c_defines_i
     """UX-1942: the soft limit the fit leaves, against token.c's SUBPOOL_FD; `ulimit -Hn` when the hard one binds."""
     monkeypatch.setattr(fdlimit, "open_fd_count", lambda limit=65536: 4)  # a fresh process's, not this worker's
 
-    def fds(count, soft, hard, sets=0):
-        host = dict(HOST, nofile_soft=soft, nofile_hard=hard, fit_sets=sets)
+    def fds(count, soft, hard):
+        host = dict(HOST, nofile_soft=soft, nofile_hard=hard)
         return [c for c in run([element([])] * count, host) if c["id"] == "jobserver-fds"]
 
     hard = fds(1, 700, 700)
@@ -286,14 +270,8 @@ def test_a_soft_limit_at_or_under_the_sub_pools_fd_is_named_as_token_c_defines_i
     assert [c["status"] for c in soft] == ["warn"] and "`ulimit -n`" in soft[0]["remedy"], soft
     assert "fd 700" in soft[0]["summary"], soft
     assert fds(1, 701, 20000) == []
-    # the tracer's fit raises the soft limit only under a plan (one set) or BGA_ADMISSION=1 (two)
-    assert [c["status"] for c in fds(1000, 512, 20000)] == ["warn"], "no plan, no admission: no raise"
-    assert fds(1000, 512, 20000, sets=1) == [] and fds(1000, 512, resource.RLIM_INFINITY, sets=2) == []
-    assert [c["status"] for c in fds(400, 512, 20000, sets=1)] == ["warn"] and fds(400, 512, 20000, sets=2) == []
-    monkeypatch.setenv("BGA_ADMISSION", "1")
-    assert pre.read_host()["fit_sets"] == 2
-    monkeypatch.delenv("BGA_ADMISSION")
-    assert pre.read_host()["fit_sets"] == 0
+    # the tracer's fit raises the soft limit only under a plan, which the doctor is not given
+    assert [c["status"] for c in fds(1000, 512, 20000)] == ["warn"], "no plan: no raise"
     real = pre.subpool_fd
     for define, verdict in (
         ("", "skip"),

@@ -40,6 +40,7 @@ from typing import Optional
 from bga.run_store import BUILD_LOG_NAME, refuse_unresolved
 
 from ._run_context_common import (
+    add_artifact_outputs,
     add_artifact_weights,
     add_build_class,
     add_build_class_arguments,
@@ -49,11 +50,15 @@ from ._run_context_common import (
     add_memory_capacity_fields,
     add_producer,
     add_queue_seam,
+    add_release,
+    add_reused_commands,
     add_start_clock_source,
     build_class_from_args,
     typical_resolved_max_jobs,
 )
 from .bst_log_to_chrome_trace import (
+    ANSI_RE,
+    BST_LOG_RE,
     PREFIX_RE,
     WrapperTraceConverter,
     _resolve_start_time_source,
@@ -114,6 +119,43 @@ def pipeline_names(log_path: str) -> list:
                 break
             names.append(entry.group(1))
     return names
+
+
+#: What a log holds beside bst's own words: the wrapper's lines.
+_WRAPPERS_OWN_RE = re.compile(r"^(?:Executing command:|bga-clocks |Return code:)")
+_BST_FAILED_RE = re.compile(r"\]\s+(?:FAILURE|FAIL)\s")
+_BST_START_RE = re.compile(r"\]\s+START\s")
+_BST_MAIN = "main:core activity"
+
+
+def bst_refusal(log_path: str) -> Optional[str]:
+    """UX-3771: the error of a `bst` that ended before its header: the plain lines at the log's end, three at most.
+
+    `None` for a log that lacks its start or has an element's own line, and where none ended badly: by the wrapper's `Return code:` of a `bst` command, or by a failure bst itself logged."""
+    from .bst_run_wrapped import is_bst_command
+
+    if not os.path.isfile(log_path):
+        return None  # a pipe was read once, and a second open waits for a writer
+    said, bst_ran, failed, began = [], False, False, False
+    with open(log_path, encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            msg = PREFIX_RE.match(line)
+            text = ANSI_RE.sub("", msg.group(2) if msg else line).strip()
+            if text.startswith("Executing command:"):
+                words = text.split()[2:]
+                began = True
+                said, failed, bst_ran = [], False, is_bst_command(words)
+            elif BST_LOG_RE.search(text):
+                began = began or bool(_BST_START_RE.search(text))
+                if not began or _BST_MAIN not in text:
+                    return None
+                said, failed = [], failed or bool(_BST_FAILED_RE.search(text))
+            elif text.startswith("Return code:"):
+                failed = failed or (bst_ran and text.split()[-1] != "0")
+            elif text and not _WRAPPERS_OWN_RE.match(text):
+                said.append(text)
+    kept = said[-1:] if any(line.startswith("Traceback ") for line in said) else said[:3]
+    return " / ".join(kept) if failed and kept else None
 
 
 def qualify_from_pipeline(header_targets: Sequence[str], names: Sequence[str]) -> list:
@@ -461,7 +503,11 @@ def _read_bga_source_kind_map(project_dir: str) -> Optional[dict]:
         data = yaml.safe_load(project_conf_path.read_text()) or {}
     except yaml.YAMLError:
         return None
-    declared = (data.get("variables") or {}).get("bga-source-kinds")
+    return parse_source_kind_map((data.get("variables") or {}).get("bga-source-kinds"), project_conf_path)
+
+
+def parse_source_kind_map(declared, project_conf_path) -> Optional[dict]:
+    """The `custom=known` entries of a declared `bga-source-kinds`, or a `RuntimeError` naming the bad one."""
     if not declared:
         return None
     from bga.sources import KEYING_BY_KIND
@@ -586,7 +632,7 @@ def _check_project_refs_strict(project_dir: str):
             f"--strict requires ref-storage: project.refs in {project_dir}/project.conf "
             f"(found: {ref_storage!r}) - a project using the default inline ref-storage "
             "has no single file this mechanism can hash/compare, so --strict cannot "
-            "provide a real guarantee for it. See docs/backlog/tasks/P4-13-strict-mode-project-refs-consistency.md."
+            "provide a real guarantee for it."
         )
 
     project_refs_path = Path(project_dir) / "project.refs"
@@ -639,6 +685,10 @@ def _check_project_refs_strict(project_dir: str):
     return project_refs_path.read_bytes()
 
 
+#: UX-3020: every file `extract_run` writes in its directory.
+RUN_FILES = ("graph.json", "trace.json", "run-context.json", "sources.json")
+
+
 def extract_run(
     project_dir: str,
     log_path: str,
@@ -659,6 +709,7 @@ def extract_run(
     artifact_weights: bool = False,
     build_type: Optional[str] = None,
     variant: Optional[dict] = None,
+    release: Optional[str] = None,
     cache_key_set: Optional[dict] = None,
     bst_global_options: Optional[Sequence[str]] = None,
     baseline_run_dir: Optional[str] = None,
@@ -698,6 +749,8 @@ def extract_run(
     converter.end_current_command(converter.last_known_ts)
 
     if not converter.targets:
+        if said := bst_refusal(log_path):
+            raise RuntimeError(f"bst ended before it built anything, so {log_path!r} holds no build. It said: {said}")
         raise RuntimeError(
             f"Could not find a 'Targets:' line in {log_path!r} - this log doesn't "
             "look like it came from a real `bst build`/`bst show` invocation "
@@ -866,9 +919,12 @@ def extract_run(
     # different questions: one sizes the cache, one ranks the elements.
     if artifact_weights:
         add_artifact_weights(run_context, _read_project_name(project_dir), graph)
+    add_artifact_outputs(run_context, _read_project_name(project_dir), graph)
+    add_reused_commands(run_context, converter.trace_events, log_path)
     # UX-898/UX-903: and what build it was. Parity with
     # `tools/bst_run_context.py`, which UX-18 exists to keep.
     add_build_class(run_context, build_type=build_type, variant=variant)
+    add_release(run_context, release)
     add_producer(run_context)
     if wall_start_us is not None and wall_end_us is not None:
         run_context["wall_clock"] = {"start_us": wall_start_us, "end_us": wall_end_us}
@@ -904,7 +960,7 @@ def extract_run(
         # time, so its duration is not a measurement. Recorded as its own
         # flag rather than as a fake failed element, because nothing
         # *failed*; the user stopped it.
-        "interrupted": bool(interrupted),
+        "interrupted": bool(interrupted or converter.cut_builds),  # UX-2682: a log with no end is no finished build's
     }
     # UX-185: whether the machine slept while this ran. Read from the
     # wrapper's own clock pair, so a log kept and extracted later still
@@ -955,7 +1011,7 @@ def extract_run(
                 f"BuildStream's own timing of them - worst {worst['element']} at "
                 f"{worst['span_s']:.3f}s against {worst['bst_elapsed_s']:.0f}s. A "
                 f"wrapped log line is stamped when the wrapper read it, so both "
-                f"ends of every span carry that lag (UX-110)"
+                f"ends of every span carry that lag"
             )
     if failed:
         warnings.append(
@@ -1243,7 +1299,7 @@ def main() -> int:
         "--trace-epsilon-us",
         type=int,
         default=50000,
-        help="Quantization epsilon in microseconds (Part 3.2 default: 50000).",
+        help="Quantization epsilon in microseconds (default: 50000).",
     )
     parser.add_argument(
         "--bst-bin",
@@ -1253,7 +1309,7 @@ def main() -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help='Fail loudly (instead of the default best-effort warning) unless the project uses ref-storage: project.refs and project.refs itself has no uncommitted changes (P4-13).',
+        help='Fail loudly (instead of the default best-effort warning) unless the project uses ref-storage: project.refs and project.refs itself has no uncommitted changes.',
     )
     parser.add_argument(
         "--native-max-jobs",
@@ -1261,7 +1317,7 @@ def main() -> int:
         default=None,
         help='Override the real --max-jobs the build ran with - `make -jN`\n'
         'inside each sandbox, which is a different thing from\n'
-        '--builders. Usually recovered from a wrapped log (UX-29).',
+        '--builders. Usually recovered from a wrapped log.',
     )
     parser.add_argument(
         "--cpu-budget",
@@ -1279,7 +1335,7 @@ def main() -> int:
         "--estimated-job-memory-mb",
         type=int,
         default=None,
-        help='A rough, operator-supplied estimate of one concurrent build job\'s memory footprint (MB) - a single configurable constant, not a real per-task measurement (no such measurement source exists in this pipeline, see UX-21).',
+        help='A rough, operator-supplied estimate of one concurrent build job\'s memory footprint (MB) - a single configurable constant, not a real per-task measurement (no such measurement source exists in this pipeline).',
     )
     add_build_class_arguments(parser)
     parser.add_argument(
@@ -1292,8 +1348,8 @@ def main() -> int:
     parser.add_argument(
         "--cache-usage",
         action="store_true",
-        help="Walk the local CAS to record what the cache currently holds "
-        "(UX-896). Off by default: it is the only part of the capacity block "
+        help="Walk the local CAS to record what the cache currently holds"
+        ". Off by default: it is the only part of the capacity block "
         "that costs anything, and without it the block still carries the "
         "configured quota and the volume under it.",
     )
@@ -1308,7 +1364,7 @@ def main() -> int:
         "--artifact-weights",
         action="store_true",
         help="Walk each element's artifact in the local CAS to record what it "
-        "weighs (UX-907). Off by default: it reads one blob per directory in "
+        "weighs. Off by default: it reads one blob per directory in "
         "every artifact. BuildStream publishes no such number - the one key "
         "that looks like it renders the root proto's own length.",
     )
@@ -1344,6 +1400,7 @@ def main() -> int:
             artifact_weights=args.artifact_weights,
             build_type=build_type,
             variant=variant,
+            release=args.release,
             command_targets=args.target,
         )
     except (RuntimeError, FileNotFoundError) as e:

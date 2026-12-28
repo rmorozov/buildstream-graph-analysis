@@ -159,7 +159,7 @@ class TestTheSerialChainsAreRanked:
         G = nx.DiGraph()
         G.add_edges_from([("A", "C"), ("B", "C"), ("C", "D"), ("D", "E")])
         edg = ElementDependencyGraph(G=G)
-        sa = StructuralAnalyzer(edg, tasks={}, element_durations=dict.fromkeys(G.nodes(), 1))
+        sa = StructuralAnalyzer(edg, tasks={}, element_durations={"A": 2, "B": 2, "C": 1, "D": 1, "E": 1})
         chains = sa._find_serial_chains()
         members = sorted(tuple(c.members) for c in chains)
         assert members == [("A", "C"), ("B", "C"), ("C", "D", "E")]

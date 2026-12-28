@@ -1,0 +1,18 @@
+== stop 1
+OK farm-loans: lent=383 closed=383 paired=True actions=386 most_in_use=24 compilers_here=4 width=4 n=24 final: balanced=True loans=0 extra=0
+exit 0
+== stop 2
+OK farm-loans: lent=383 closed=383 paired=True actions=386 most_in_use=24 compilers_here=4 width=4 n=24 final: balanced=True loans=0 extra=0
+exit 0
+== stop 3
+OK farm-loans: lent=385 closed=385 paired=True actions=386 most_in_use=24 compilers_here=4 width=4 n=24 final: balanced=True loans=0 extra=0
+exit 0
+== stop 4
+OK farm-loans: lent=381 closed=381 paired=True actions=386 most_in_use=24 compilers_here=4 width=4 n=24 final: balanced=True loans=0 extra=0
+exit 0
+== stop 5
+OK farm-loans: lent=385 closed=385 paired=True actions=386 most_in_use=24 compilers_here=4 width=4 n=24 final: balanced=True loans=0 extra=0
+exit 0
+== every hand-back forgiven at once, a copy of the tree
+FAIL farm-loans: lent=326 closed=326 paired=True actions=386 most_in_use=24 compilers_here=87 width=4 n=24 final: balanced=True loans=0 extra=0
+exit 1

@@ -1,8 +1,8 @@
 # UX-2430: bst's fetch threads deadlock in grpc after a Ctrl-C early in the build
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 235 (lane F), the breaker's signal pass on UX-2354's show-beside head, 2026-12-20 (`/tmp/claude-0/brk235m-s/`, uncommitted) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 235 (lane F), the breaker's signal pass on UX-2354's show-beside head, 2026-12-20 (`/tmp/claude-0/brk235m-s/`, uncommitted) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; BuildStream's own deadlock, so the row decides whether bga can detect it, not fix it
+**Guard:** none — joined into UX-3773; the guard is that row's
 
 ## Motivation
 
@@ -46,3 +46,7 @@ Patching BuildStream or grpc.
 ## Acceptance Test
 
 A capture interrupted while bst's fetch hangs says so within the grace, measured with `sig.sh` at INT 3 s, 11 runs (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3773`](UX-3773-a-ctrl-c-or-a-closed-terminal-is-lost-doubled-or-held-for-the-whole-grace.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

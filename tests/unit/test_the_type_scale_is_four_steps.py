@@ -110,7 +110,8 @@ _PROSE_SCAN = """
   const hits = [];
   document.querySelectorAll("p, li > p, dd").forEach((n) => {
     const width = n.getBoundingClientRect().width;
-    if (width <= 0) return;
+    // `UX-2925`: a cell that holds a table is not a line of prose.
+    if (width <= 0 || n.querySelector("table")) return;
     const cs = getComputedStyle(n);
     ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
     const budget = ctx.measureText("0").width * 72;

@@ -19,7 +19,10 @@ happened, and cites it. It is read-only by contract: it recommends
 thing it is diagnosing cannot be run twice with the same meaning.
 """
 
-HELP = """Check whether this machine can capture a build at all.
+HELP = """Say what can be done here: read captures, take them, or both.
+
+Reading a finished capture needs nothing but bga. Taking one needs a machine
+that can build, and that is what the checks are about; exit 1 is a failed one.
 
 Runs the environment checks a failed capture would have needed: bst, bwrap,
 a C compiler, an executable scratch directory, a fresh casd, and whether the
@@ -28,6 +31,7 @@ project loads. Each failure carries the remedy that actually fixes it.
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -37,6 +41,13 @@ from typing import Optional
 
 from bga import progress
 from bga.plural import plural
+
+if __package__:
+    from . import capture_owner
+    from .cache_servers import check_cache_servers
+else:  # run as a file
+    from tools import capture_owner
+    from tools.cache_servers import check_cache_servers
 
 # Findings-style ids (UX-75), so a script can key on the check rather
 # than on its prose.
@@ -266,6 +277,24 @@ def check_root_spanning_sources(project_dir: Optional[str] = None) -> dict:
     )
 
 
+#: UX-3013: every system call `tools/native_trace/hook.c` may make in the program it watches. Its guard reads the source.
+HOOK_CALLS = (
+    ("a traced program", "clock_gettime close exit_group fstat getpid getppid getrandom getrusage madvise mmap munmap "
+     "newfstatat openat read rt_sigpending rt_sigprocmask rt_sigtimedwait stat write"),
+    ("with opens recorded, also", "fallocate getcwd getdents64 kcmp kill mknodat readlink readlinkat writev"),
+)  # fmt: skip
+
+
+def check_hook_calls() -> dict:
+    """What a seccomp filter of a step's own must allow: no capture can tell it from inside."""
+    return _check(
+        "hook-calls",
+        OK,
+        "a step that installs a seccomp filter refusing one of the hook's system calls can end with SIGSYS (exit 159)",
+        detail=[f"{who}: {calls}" for who, calls in HOOK_CALLS],
+    )
+
+
 def check_stale_casd() -> dict:
     """Is a `buildbox-casd` already running that a capture would reuse?
 
@@ -379,6 +408,16 @@ def check_sleep_policy() -> Optional[dict]:
             "way, and refuses to verdict."
         ),
     )
+
+
+def check_temp_dir() -> dict:
+    """UX-2551: a warning, since a capture runs its shim from the project; two commands do run from the temp dir."""
+    from .host_preflight import temp_dir
+
+    found = temp_dir(tempfile.gettempdir(), WARN)
+    if found["status"] != OK:
+        found["detail"] = ["`bga jobserver doctor` and `bga wrap` over a script need it; a capture does not"]
+    return found
 
 
 def check_scratch(project_dir: Optional[str] = None) -> list[dict]:
@@ -586,6 +625,10 @@ def check_project_loads(project_dir: str) -> list[dict]:
             "kinds it uses (origin: pip, package-name: buildstream-plugins). "
             "See examples/06-macro-micro-optimization/project.conf"
         )
+    missing = re.search(r"No package metadata was found for (\S+)", message)
+    if missing:
+        # UX-2855: the project declares the package, and this interpreter has none by that name.
+        remedy = f"pip install {missing[1].rstrip('.')}"
     probed = ", ".join(targets[:_PROBE_LIMIT])
     return [
         _check(
@@ -625,15 +668,9 @@ def discover_elements(project_dir: str) -> list[str]:
     architecture-specific leaf, and stable order keeps the check's own
     output reproducible.
     """
-    root = os.path.join(project_dir, element_path(project_dir))
-    if not os.path.isdir(root):
-        return []
-    found = []
-    for base, _dirs, files in os.walk(root):
-        for name in files:
-            if name.endswith(".bst"):
-                found.append(os.path.relpath(os.path.join(base, name), root))
-    return sorted(found, key=lambda name: (name.count(os.sep), name))
+    from .bst_native_build_tracer import discover_element_names
+
+    return sorted(discover_element_names(project_dir), key=lambda name: (name.count(os.sep), name))
 
 
 def _plugins_package_installed() -> bool:
@@ -761,7 +798,7 @@ def check_staged_sources(project_dir: str) -> list[dict]:
                 f"which the LD_PRELOAD hook structurally cannot see",
                 remedy="capture with `--trace-spine=auto` - it pays the ptrace cost "
                 "only for the elements the census says the hook is blind for "
-                "(UX-105/UX-113)",
+                "and for a sandbox that runs bazel",
                 detail=at_risk[:6],
             )
         )
@@ -778,10 +815,10 @@ def check_staged_sources(project_dir: str) -> list[dict]:
 
 def run_checks(project_dir: Optional[str] = None) -> list[dict]:
     checks = [check_bst(), check_bwrap(), check_compiler()]
+    checks.append(check_hook_calls())
     checks.append(check_stale_casd())
-    sleep_policy = check_sleep_policy()
-    if sleep_policy:
-        checks.append(sleep_policy)
+    checks.extend(check for check in (check_sleep_policy(), check_cache_servers(project_dir)) if check)
+    checks.append(check_temp_dir())
     checks.extend(check_scratch(project_dir))
     if project_dir:
         checks.append(check_root_spanning_sources(project_dir))
@@ -799,11 +836,91 @@ def run_checks(project_dir: Optional[str] = None) -> list[dict]:
 _MARK = {OK: "ok  ", FAIL: "FAIL", WARN: "warn", SKIP: "skip"}
 
 
-def format_text(checks: list[dict], project_dir: Optional[str]) -> str:
+def what_can_be_done(checks: list[dict], project_dir: Optional[str]) -> dict:
+    """UX-3450: reading and taking captures, answered apart: a machine that cannot build still reads."""
+    from bga import here, run_store
+
+    enclosing = run_store.project_root()
+    where = run_store.project_root(project_dir) if project_dir else enclosing
+    # `@last`, and a command with no project named, are about the shell's own project.
+    ours = where is not None and enclosing is not None and os.path.realpath(enclosing) == os.path.realpath(where)
+    newest, unfinished, error = None, [], None
+    try:
+        newest, unfinished = here.newest(where, ours)
+    except OSError as refused:
+        error = str(refused)
+    if newest:
+        newest["as_typed"] = "@last" if ours else os.path.join(newest["path"], run_store.RUN_SUBDIR)
+    unreadable = here.why_nothing_can_be_read()
+    return {
+        "read_captures": unreadable is None,
+        "read_blocked_by": unreadable,
+        "take_captures": not any(check["status"] == FAIL for check in checks),
+        "blocked_by": [check["id"] for check in checks if check["status"] == FAIL],
+        "project": where,
+        "project_is_the_shells": ours,
+        "newest_capture": newest,
+        "unfinished_captures": unfinished,
+        "store_error": error,
+    }
+
+
+def _newest_lines(newest: dict) -> list[str]:
+    named = f"  Newest finished capture here: {newest['name']}."
+    if not newest["readable"]:
+        return [f"{named} It cannot be read: {', '.join(newest['missing'])} is missing or empty."]
+    said = f"{named} `bga analyze {shlex.quote(newest['as_typed'])}` reads it"
+    # A switch that was not written down is unknown, never on.
+    unknown = "" if newest["switches_recorded"] else " Its switches were not recorded, so more can be missing."
+    if not newest["cannot"]:
+        return [f"{said}; no recording is missing from it.{unknown}"]
+    lines = [f"{said}; it cannot answer:"]
+    for gap in newest["cannot"]:
+        lines.append(f"    - {gap['question']}: {gap['why']}" + (f" -> {gap['fix']}" if gap["fix"] else ""))
+    return [*lines, f"   {unknown}"] if unknown else lines
+
+
+def _store_lines(can: dict) -> list[str]:
+    if can["store_error"]:
+        return [f"  The captures here cannot be listed: {can['store_error']}."]
+    if not can["project"]:
+        return ["  No project here. `bga gen-synthetic --store DIR` writes two made-up captures to learn on."]
+    lines = _newest_lines(can["newest_capture"]) if can["newest_capture"] else []
+    if later := can["unfinished_captures"]:
+        lines.append(
+            f"  {later[-1]} holds no finished build: it is still running, or ended before an element was built."
+        )
+    if not can["newest_capture"]:
+        named = "" if can["project_is_the_shells"] else f" {shlex.quote(can['project'])}"
+        option = f" --project{named}" if named else ""
+        lines.append(
+            f"  No finished capture here yet. The project's files alone answer `bga blast ELEMENT --no-cost{option}`"
+            f" and, in a git checkout, `bga churn{named}`."
+        )
+    return lines
+
+
+def _place_lines(can: dict) -> list[str]:
+    """The answer to "what can I do here?", above the checks it rests on."""
+    blocked, broken = can["blocked_by"], can["read_blocked_by"]
+    return [
+        f"  Read a finished capture: no, this install of bga is incomplete ({broken})."
+        if broken
+        else "  Read a finished capture: yes. A snapshot, run folder or bundle file needs no bst, project or build.",
+        f"  Take a capture: not yet, {plural(len(blocked), 'check')} below failed: {', '.join(blocked)}."
+        if blocked
+        else "  Take a capture: yes, no check below failed.",
+        *_store_lines(can),
+        "",
+    ]
+
+
+def format_text(checks: list[dict], project_dir: Optional[str], can: Optional[dict] = None) -> str:
     lines = ["=" * 60, "bga doctor", "=" * 60]
     if project_dir:
         lines.append(f"Project: {project_dir}")
         lines.append("")
+    lines += _place_lines(can) if can else []
     for check in checks:
         lines.append(f"  [{_MARK[check['status']]}] {check['id']}: {check['summary']}")
         for line in check["detail"]:
@@ -891,8 +1008,7 @@ _CACHE_TOO_FULL_HINT = (
     "not its free space, so a near-full disk can meet the reserve alone. "
     "An absolute value sidesteps the percentage-of-total arithmetic - "
     "`reserved-disk-space: 500M` under `cache:` in "
-    "~/.config/buildstream.conf, the way UX-755 fixed it for production "
-    "captures."
+    "~/.config/buildstream.conf."
 )
 
 
@@ -933,6 +1049,7 @@ def check_capture_chain(project_dir: Optional[str] = None) -> list[dict]:
         ]
 
     from .bst_native_build_tracer import (
+        CaptureInterrupted,
         count_build_tasks,
         load_and_summarize,
         read_capture_diagnostics,
@@ -966,6 +1083,8 @@ def check_capture_chain(project_dir: Optional[str] = None) -> list[dict]:
                 diagnostics_path=diagnostics,
                 trace_spine="auto",
             )
+        except CaptureInterrupted as stop:
+            raise KeyboardInterrupt from stop
         except Exception as error:
             return [
                 _check(
@@ -978,6 +1097,7 @@ def check_capture_chain(project_dir: Optional[str] = None) -> list[dict]:
         finally:
             os.environ.clear()
             os.environ.update(previous)
+            capture_owner.current().mode = capture_owner.CUTTABLE
 
         # 1. the shim was executable at all - `run_traced_build` probes
         #    this itself (UX-147) and raises above if it fails.
@@ -1131,6 +1251,7 @@ def _CompactRawHelp(prog):
     return CompactRawHelp(prog)
 
 
+@capture_owner.owned
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description=HELP,
@@ -1147,7 +1268,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--capture",
         action="store_true",
-        help="UX-149: also run the whole capture chain - bst, buildbox-run, the "
+        help="Also run the whole capture chain - bst, buildbox-run, the "
         "PATH shim, the rewritten argv, the hook inside the sandbox - on a "
         "canned one-element probe build, and report per link in chain "
         "order. Takes a few seconds and needs a staged runtime; this is the "
@@ -1156,8 +1277,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--jobserver",
         action="store_true",
-        help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
-        "path the gate may not reach, a MAKEFLAGS or GNUMAKEFLAGS write, a -j1 beside MAKEFLAGS+=) "
+        help="Read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
+        "path the gate may not reach) "
         "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
         "project to read the capture's own options and target. Starts no build; never answers `clear`.",
     )
@@ -1181,10 +1302,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         checks += preflight(args.project_dir, capture_cmd, args.baseline)
     if args.capture:
         checks += check_capture_chain(args.project_dir)
+    # A preflight answers for one capture's options and is never a clear, so it says nothing of the place.
+    can = None if args.jobserver else what_can_be_done(checks, args.project_dir)
     if args.format == "json":
-        print(json.dumps({"project_dir": args.project_dir, "checks": checks}, indent=2))
+        print(json.dumps({"project_dir": args.project_dir, "checks": checks, "can": can}, indent=2))
     else:
-        print(format_text(checks, args.project_dir))
+        print(format_text(checks, args.project_dir, can))
     return 1 if any(c["status"] == FAIL for c in checks) else 0
 
 

@@ -1,8 +1,8 @@
 # UX-1724: `jobserver-protocol.md`'s `closed` row names the `Broker` as its writer and `sandbox_exit` as its only cause, and `UX-1657` writes `dead_holder` from the controller's audit too; its `release` row names the wrapper client alone
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader of the ledger deciding who closes a holder, and with which cause | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 45, 2026-12-05 | **Serves:** a reader of the ledger deciding who closes a holder, and with which cause | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — `test_the_protocol_names_every_row_kind.py` reads kinds and actions only, not a row's writers or `cause` values
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -49,4 +49,14 @@ The `leaked` row's field list, which already names both auditors; the page's **V
 
 A guard reads the `cause` literals every `"event": "closed"` row in `tools/jobserver/` carries and requires the `closed` row to name each.
 
-## Outcome
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands-read): grep of jobserver-protocol.md rows and audit.py.
+
+```text
+| `closed` | `Broker` | ... `cause` (`sandbox_exit`; `foreign_fifo` ...)     (dead_holder: 0 hits in the page)
+audit.py:432  {"event": "closed", ..., "cause": "dead_holder"}   callers broker.py:629, controller.py:753
+| `release` | wrapper client, patched scheduler |   (relay and DTLTO distributor not listed)
+```

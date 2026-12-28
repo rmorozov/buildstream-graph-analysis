@@ -33,15 +33,16 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
-import tempfile
 import threading
 import urllib.parse
 import webbrowser
 from typing import Optional
 
 from bga import plane2 as _plane2_shape
+from bga import scratch as scratch_dirs
 
 HELP = """Open one run's report in a browser.
 
@@ -187,6 +188,7 @@ def _capture(argv: list[str]) -> dict:
     instead of the generic "printed nothing", so a caller that *does*
     want them (an explicit `--compare`) still gets them, once.
     """
+    from bga import schemas
     from bga.cli import main
 
     out, err = io.StringIO(), io.StringIO()
@@ -196,11 +198,13 @@ def _capture(argv: list[str]) -> dict:
         except SystemExit as exit_code:  # argparse's own exits
             code = exit_code.code
     text = out.getvalue()
-    if not text.strip():
+    document = json.loads(text) if text.strip() else None
+    # `UX-3703`: a refusal is a document too, and not the one asked for.
+    if document is None or (isinstance(document, dict) and document.get("schema") == schemas.REFUSAL):
         printed = err.getvalue().strip()
         reason = printed.splitlines()[-1].removeprefix("Error: ") if printed else None
         raise RuntimeError(reason or f"`bga {' '.join(argv)}` printed nothing (exit {code})")
-    return json.loads(text)
+    return document
 
 
 def history(run: str) -> list[str]:
@@ -295,7 +299,10 @@ def served_analysis(run: str, reanalyse: bool = False) -> Optional[dict]:
     from bga import plane2 as plane2_shape
 
     stored = None if reanalyse else published_analysis(run)
-    if not stored or stored.get("plane2_absence") != plane2_shape.NOT_CAPTURED:
+    if not stored:
+        return stored
+    absent = stored.get("plane2_absence") or ""
+    if absent != plane2_shape.NOT_CAPTURED and not absent.startswith(plane2_shape.NOT_ATTACHED):
         return stored
     if stored.get("plane2_coverage") or "element_join" in stored or "element_join_coverage" in stored:
         return stored
@@ -303,6 +310,92 @@ def served_analysis(run: str, reanalyse: bool = False) -> Optional[dict]:
     if path:
         return None
     return _refused(stored, refusal) if refusal else stored
+
+
+#: `UX-2854`: what a command names on a page that leaves the machine; `element.js` prints the same word.
+ELSEWHERE = "RUN"
+
+
+def run_named(run: str, elsewhere: bool = False) -> str:
+    """The run as the reader's shell finds it: `@<stamp>` in a store, else its path, or `RUN` in a file that travels."""
+    from bga.findings import run_token
+
+    token = run_token(run)
+    return ELSEWHERE if elsewhere and not token.startswith("@") else token
+
+
+def _argv(line: str) -> list:
+    """The words a shell reads in `line`; `[]` where it is not a command."""
+    try:
+        return shlex.split(line)
+    except ValueError:
+        return []
+
+
+def named_here(report: dict, run: str, elsewhere: bool = False) -> dict:
+    """`report` with its commands naming the run where the reader is, not where the capture recorded it (`UX-2854`).
+
+    `run_instance` keeps the recorded path: it is a fact about the capture.
+    """
+    from bga.findings import run_token
+    from bga.shown import command_line
+
+    recorded = ((report.get("run_instance") or {}).get("run_dir") or "").strip() or run
+    token = run_named(run, elsewhere)
+    named = {recorded, run_token(recorded), run}
+
+    def words(line: str) -> str:
+        command = line.lstrip().removeprefix("Next: ")
+        argv = _argv(command)
+        if named & {*argv}:
+            renamed = command_line(token if word in named else word for word in argv)
+            return line[: len(line) - len(command)] + renamed
+        for name in sorted(named, key=len, reverse=True):  # an analysis stored before UX-3410 quotes nothing
+            line = re.sub(rf"(?<=\s){re.escape(name)}(?=\s|$)", lambda _: command_line([token]), line)
+        return line
+
+    def said_here(finding: dict) -> dict:
+        finding = dict(finding)
+        if (finding.get("step") or {}).get("command"):
+            finding["step"] = {**finding["step"], "command": words(finding["step"]["command"])}
+        if finding.get("copy_text"):
+            lines = finding["copy_text"].split("\n")
+            finding["copy_text"] = "\n".join(
+                words(line) if line.strip().removeprefix("Next: ").startswith("bga ") else line for line in lines
+            )
+        return finding
+
+    out = dict(report)
+    if report.get("findings"):
+        out["findings"] = [said_here(finding) for finding in report["findings"]]
+    if report.get("next_steps"):
+        out["next_steps"] = [
+            {**step, "argv": [token if word in named else word for word in step.get("argv") or []]}
+            for step in report["next_steps"]
+        ]
+    if report.get("plane2_absence"):
+        out["plane2_absence"] = _joined_here(report["plane2_absence"], os.path.abspath(run), elsewhere)
+    return out
+
+
+def _joined_here(said: str, run: str, elsewhere: bool) -> str:
+    """`NATIVE_REPORT_NOT_ATTACHED` over the reader's own paths; a report beside the run is `RUN/..`."""
+    from bga.plane2 import NOT_JOINED, not_attached
+    from bga.shown import command_line
+
+    joins = re.search(r"a report exists at (.+); `bga correlate (.+)` joins them", said)
+    report, words = joins.groups() if joins else ("", "")
+    recorded = words.removesuffix(report).removesuffix(command_line([report])).rstrip(" ")
+    if recorded.startswith("'"):  # one stored before UX-3410 quotes nothing
+        recorded = "".join(_argv(recorded)[:1])
+    if not os.path.dirname(recorded):
+        return said
+    beside = f"{ELSEWHERE}/.." if elsewhere else os.path.dirname(run)
+    within = report.removeprefix(os.path.dirname(recorded) + "/")
+    why = said.partition(NOT_JOINED)[2].removesuffix(".")
+    return not_attached(
+        ELSEWHERE if elsewhere else run, report if within == report else f"{beside}/{within}", why or None
+    )
 
 
 def _refused(stored: dict, refusal: str) -> dict:
@@ -446,7 +539,7 @@ def payloads(
     # file is read, never written - it is the capture-time analysis the
     # CI comment quotes, and overwriting it would delete that.
     stored = served_analysis(run, reanalyse)
-    documents = {"report.json": stored or _analyze_now(run)}
+    documents = {"report.json": named_here(stored or _analyze_now(run), run)}
     # `UX-203`: the comparison the user already has. `bga snapshot`
     # compares against the previous run automatically, so by the time
     # anyone runs `bga view` the answer usually exists - it was just
@@ -523,10 +616,9 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
 
 def build_rate_note(run: str) -> Optional[dict]:
     """`UX-1276`: the project's declared build rate for the manifest, so an export prices a saving too."""
-    from bga import build_rate, run_store
+    from bga import build_rate
 
-    project = run_store.project_root(os.path.abspath(run))
-    return build_rate.build_rate(project) if project else None
+    return build_rate.of_run(run)
 
 
 def store_aggregate_payload(store: Optional[dict]) -> Optional[dict]:
@@ -557,14 +649,18 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     """
     import pathlib
 
+    from bga import next_steps
     from bga.analyzer import BuildEfficiencyAnalyzer
     from bga.edge_whatif import answer, native_report_beside
 
     directory = pathlib.Path(run)
     analyzer = BuildEfficiencyAnalyzer()
     analyzer.load(directory)
-    report = native_report_beside(directory) if edges else None
-    return answer(analyzer, analyzer.analyze(directory), list(elements), list(edges), report)
+    known = [element.uid for element in getattr(analyzer.graph, "elements", ())]
+    report = native_report_beside(directory, known) if edges else None
+    result = analyzer.analyze(directory)
+    document = answer(analyzer, result, list(elements), list(edges), report)
+    return next_steps.publish(document, next_steps.whatif_steps(document, run, result.run_instance))
 
 
 def blast_answer(run: str, target: str) -> dict:
@@ -576,7 +672,7 @@ def blast_answer(run: str, target: str) -> dict:
     document out, so the served answer and `bga blast --format json`
     cannot diverge.
     """
-    from bga import run_store, schemas
+    from bga import next_steps, run_store, schemas
     from bga.blast import blast
 
     project = run_store.project_root(os.path.abspath(run))
@@ -584,7 +680,10 @@ def blast_answer(run: str, target: str) -> dict:
     # and the measured half is the whole UX-168/169 pipeline. The
     # payload says `measured: false`, which is the honest answer, and
     # `bga blast` on the command line still measures by default.
-    return schemas.stamp(blast(run, target, project_dir=project, measure=False), schemas.BLAST)
+    document = blast(run, target, project_dir=project, measure=False)
+    return schemas.stamp(
+        next_steps.publish(document, next_steps.blast_steps(document, run, project or ".")), schemas.BLAST
+    )
 
 
 def has_timeline(run: str) -> bool:
@@ -727,7 +826,7 @@ def trace_with_planes(run: str, planes: Optional[str] = None):
     than refusing a capture whose own recipe names the flag that would
     have fitted.
     """
-    scratch = tempfile.mkdtemp(prefix="bga-view-")
+    scratch = scratch_dirs.make("bga-view-")
     try:
         rendered = trace_render(run, os.path.join(scratch, "timeline.json.gz"), planes=planes)
         if rendered is None:
@@ -742,7 +841,7 @@ def trace_with_planes(run: str, planes: Optional[str] = None):
     except OSError:
         return None, None, None, None
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        scratch_dirs.remove(scratch)
 
 
 def schemas_payload(documents: Optional[dict[str, dict]] = None) -> dict:
@@ -992,7 +1091,7 @@ CEILINGS = (
     (
         "TRACE_TRACK_BUDGET",
         "tracks",
-        "nothing, for an export: `UX-530` renders again with `--planes 1` "
+        "nothing, for an export: it renders again with `--planes 1` "
         "and the page says it did. `bga timeline --planes 1` or "
         "`--only-element` narrow what is drawn rather than what is "
         "carried, and `--only-element` is the one an export cannot pick "
@@ -1104,6 +1203,18 @@ def _inline_module(name: str) -> str:
 #: the code the browser runs is `_viewer_module()` byte for byte, and a
 #: stack trace's line is that text's line.
 MODULE_BLOCK_ID = "bga-module-gz"
+#: Base85 (RFC 1924) with `,` for `<`, which a script block cannot hold: 5 characters for 4 bytes against base64's 4 for 3.
+_MODULE_DECODE = """\
+  const digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;,=>?@^_`{|}~";
+  const short = (5 - packed.length % 5) % 5, words = Math.ceil(packed.length / 5);
+  const view = new DataView(new ArrayBuffer(4 * words));
+  for (let w = 0; w < words; w++) {
+    let n = 0;
+    for (let i = 0; i < 5; i++) n = n * 85 + digits.indexOf(packed[5 * w + i] ?? "~");
+    view.setUint32(4 * w, n);
+  }
+  const bytes = new Uint8Array(view.buffer, 0, 4 * words - short);
+"""
 _MODULE_LOADER = """\
 const report = document.getElementById("report");
 if (typeof DecompressionStream !== "function") {
@@ -1112,8 +1223,7 @@ if (typeof DecompressionStream !== "function") {
   report.removeAttribute("aria-busy");
 } else {
   const packed = document.getElementById("@ID@").textContent;
-  const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
-  const code = await new Response(new Response(bytes).body
+@DECODE@  const code = await new Response(new Response(bytes).body
     .pipeThrough(new DecompressionStream("gzip"))).text();
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   try {
@@ -1121,7 +1231,7 @@ if (typeof DecompressionStream !== "function") {
   } finally {
     URL.revokeObjectURL(url);
   }
-}""".replace("@ID@", MODULE_BLOCK_ID)
+}""".replace("@ID@", MODULE_BLOCK_ID).replace("@DECODE@", _MODULE_DECODE)
 
 
 def _viewer_module() -> str:
@@ -1136,7 +1246,7 @@ def _module_blocks(script: str) -> str:
     the module is page, and every page/data split reads that type.
     `mtime=0` so one tree exports one page.
     """
-    packed = base64.b64encode(gzip.compress(script.encode("utf-8"), 9, mtime=0)).decode()
+    packed = base64.b85encode(gzip.compress(script.encode("utf-8"), 9, mtime=0)).decode().replace("<", ",")
     return (
         f'<script type="application/gzip" id="{MODULE_BLOCK_ID}">'
         f'{packed}</script>\n'
@@ -1153,7 +1263,7 @@ def inflated_module(page: str) -> str:
     )
     if found is None:
         raise ValueError(f"no {MODULE_BLOCK_ID} block: not an export's page")
-    return gzip.decompress(base64.b64decode(found.group(1))).decode("utf-8")
+    return gzip.decompress(base64.b85decode(found.group(1).replace(",", "<"))).decode("utf-8")
 
 
 def _uncommented(text: str):
@@ -1427,6 +1537,8 @@ def _over_a_ceiling(trace: bytes, tracks: Optional[int]) -> Optional[str]:
 
 def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False) -> dict:
     """Write one self-contained file. Returns what went into it."""
+    from bga import run_store
+
     # `payloads()` keys documents by the *url* they are served at, so
     # they arrive as "report.json". The inline blocks are keyed by name
     # - `id="bga-report"` - which is what `load()` looks for. Getting
@@ -1439,12 +1551,14 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         name[: -len(".json")] if name.endswith(".json") else name: body
         for name, body in payloads(run, reanalyse=reanalyse, notes=notes).items()
     }
+    documents["report"] = named_here(documents["report"], run, elsewhere=True)
     # `UX-342`: after the payloads and before the manifest - it has to
     # see what is being embedded, and `_offered` has to see it.
     documents["schemas"] = schemas_payload(documents)
     documents["run"] = {
-        "run": os.path.abspath(run),
+        "run": run_store.as_typed(os.path.abspath(run)),
         "name": os.path.basename(os.path.abspath(run)),
+        "command_run": run_named(run, elsewhere=True),
         # `UX-533`: which analysis is inlined above.
         "analysis": analysis_note(run, reanalyse),
         # UX-334: the same manifest the server
@@ -1527,7 +1641,7 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         # cannot carry - and, since `UX-430`, the two flags that make it
         # smaller in the unit that was actually exceeded.
         documents["run"]["timeline_recipe"] = {
-            "command": f"bga view {os.path.dirname(os.path.abspath(run))} --perfetto",
+            "command": f"bga view {ELSEWHERE} --perfetto",
             "note": "That serves this run and hands the timeline to "
             "Perfetto over a deep link, which streams it from the "
             "server instead of copying it through the page. "
@@ -1668,6 +1782,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                         self.documents.get("run.json") or {},
                         run=os.path.abspath(target),
                         name=os.path.basename(os.path.abspath(target)),
+                        command_run=run_named(target),
                         payloads=_offered(built),
                         # A trace belongs to the snapshot this server was
                         # started on; offering one for a run it is not
@@ -1842,8 +1957,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         cls = type(self)
         with cls.trace_lock:
             if cls.trace_path is None:
-                if cls.trace_scratch is None:
-                    cls.trace_scratch = tempfile.mkdtemp(prefix="bga-serve-")
                 cls.trace_path = trace_file(cls.trace_run, os.path.join(cls.trace_scratch, TRACE_NAME)) or ""
         if not cls.trace_path:
             return self._refuse(
@@ -1969,7 +2082,7 @@ class _Server(http.server.ThreadingHTTPServer):
             handler = self.RequestHandlerClass
             scratch = getattr(handler, "trace_scratch", None)
             if scratch:
-                shutil.rmtree(scratch, ignore_errors=True)
+                scratch_dirs.remove(scratch)
                 # The rendered trace was inside it, so the path that
                 # named it is stale rather than merely unused.
                 handler.trace_scratch = handler.trace_path = None
@@ -1989,6 +2102,8 @@ def serve(
     `bga view`s never collide and nothing is left listening on a
     predictable port.
     """
+    from bga import run_store
+
     documents = dict(documents if documents is not None else payloads(run, baseline, reanalyse))
     documents.setdefault("schemas.json", schemas_payload())
 
@@ -2021,8 +2136,9 @@ def serve(
     documents.setdefault(
         "run.json",
         {
-            "run": os.path.abspath(run),
+            "run": run_store.as_typed(os.path.abspath(run)),
             "name": os.path.basename(os.path.abspath(run)),
+            "command_run": run_named(run),
             # UX-334: which optional payloads exist, so the page stops
             # asking the network. `compare`, `store` and `store-aggregate`
             # are each absent on a perfectly ordinary run, and the page
@@ -2037,6 +2153,8 @@ def serve(
             # So the page can offer the button only when there is something
             # behind it - a dead "Open in Perfetto" is worse than none.
             "has_timeline": offered,
+            # `UX-2936`: the process slices are drawn from the raw log alone, so its presence says which planes land.
+            **({"trace_planes": ["1", "2"] if run_store.sibling_raw_log(run) else ["1"]} if offered else {}),
             # UX-299: the threshold above which the trace is fetched by
             # Perfetto rather than copied through this page. The *size* is
             # not here, and cannot be: knowing it means rendering the
@@ -2083,7 +2201,9 @@ def serve(
             "sibling_documents": {},
             "sibling_lock": threading.Lock(),
             "trace_run": os.path.abspath(run) if offered else None,
-            "trace_scratch": None,
+            "trace_scratch": scratch_dirs.make("bga-serve-")
+            if offered
+            else None,  # here, for a thread of the server's sets no handler
             "trace_path": None,
             "trace_lock": threading.Lock(),
             "trace_served": 0,
@@ -2190,7 +2310,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         try:
             written = export(run, args.export, reanalyse=args.reanalyse)
         except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
-            print(f"Error: {error}", file=sys.stderr)
+            print(f"Error: {run_store.as_typed(str(error))}", file=sys.stderr)
             return 2
         size = written["bytes"]
         print(
@@ -2222,8 +2342,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         httpd, url = serve(run, port=args.port, baseline=baseline, reanalyse=args.reanalyse)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {run_store.as_typed(str(error))}", file=sys.stderr)
         return 2
+
+    from .bga_timeline import WRAPPED_LOG_NAME
 
     landing = url + ("perfetto.html" if args.perfetto else "")
     # UX-296: what the server *offers*, not what it has already built -
@@ -2231,16 +2353,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     # `--perfetto` is exactly the case where that happens a moment later.
     if args.perfetto and not (httpd.RequestHandlerClass.blobs or httpd.RequestHandlerClass.trace_run):
         print(
-            "Error: this run has no timeline to hand over. `bga snapshot` "
-            "keeps the raw Plane 2 log by default; a capture taken with "
-            "--no-keep-raw, or before UX-188, has only the processed "
-            "report.",
+            f"Error: this run has no timeline to hand over: there is no {WRAPPED_LOG_NAME} beside it. "
+            "`bga snapshot` writes one, the build's log with a time on each line; take the capture again with it.",
             file=sys.stderr,
         )
         httpd.server_close()
         return 7
 
-    print(f"Serving {os.path.abspath(run)} at {landing}", file=sys.stderr)
+    print(f"Serving {run_store.as_typed(os.path.abspath(run))} at {landing}", file=sys.stderr)
     # `UX-314`: say it here, once, where the port is known. A trace over
     # the tab-to-tab threshold can only reach Perfetto through the
     # `?url=` deep link, and Perfetto's CSP refuses every origin but

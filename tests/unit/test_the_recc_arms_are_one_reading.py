@@ -169,7 +169,7 @@ def test_the_script_runs_the_five_arms_the_reader_names_and_keeps_the_cache_warm
         leg.count("$RECC_CAPTURE") == 2 and "RECC_CAPTURE=${RECC_CAPTURE---recc-metrics redirect}" in SCRIPT
     )  # both recc captures, one switch
     assert re.search(r"^\s*KEEP=$", leg, re.M)  # the next cold pass wipes again
-    assert '[ "${KEEP:-}" = 1 ] || rm -rf ~/.cache/buildstream' in SCRIPT
+    assert '[ "${KEEP:-}" = 1 ] || { wipe_own_cache; rm -rf .bga; }' in SCRIPT
 
 
 def test_the_workflow_offers_recc_and_reads_it():

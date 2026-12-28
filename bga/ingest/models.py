@@ -167,6 +167,10 @@ class RunContext:
     # neither, which is every capture taken before this field existed,
     # and those compare exactly as they did.
     build_class: Optional[dict] = None
+    # `UX-4007`: the release the pipeline declared, `None` where it declared none.
+    release: Optional[str] = None
+    # `run-context/v9`'s `queue_seam.queue_wait_us`; `None` where the wait was not measured.
+    queue_wait_us: Optional[int] = None
     # UX-249: which build of `bga` wrote this run directory, and the
     # contract set it had. Same path and same rule as `host_manifest`
     # above, for the same reason - it is a fact about *which run this
@@ -232,6 +236,15 @@ class RunContext:
     # refs point into. `None` for every capture taken without
     # `--artifact-weights`, which is the default.
     artifact_weights: Optional[dict] = None
+
+    # `UX-1807`: and what each element produced, as digests - `{elements:
+    # {uid: {weak_key, files, public_data, source}}}`, one ref read per
+    # element. `None` for every capture taken before the field existed.
+    artifact_outputs: Optional[dict] = None
+
+    # `UX-3621`: `{elements: {uid: {answered, ran}}, logs_read, logs_unread}`, the elements whose commands an action
+    # cache answered. `None` for every capture taken before the field existed.
+    reused_commands: Optional[dict] = None
 
     @property
     def plane1_resolution_s(self) -> Optional[float]:
@@ -481,6 +494,7 @@ class DependencyEdge:
     predecessor: str  # element uid
     successor: str  # element uid
     dependency_type: str = "build"  # "build" or "runtime"
+    also_runtime: Optional[bool] = None  # a "build" edge that is a runtime one too; None: not recorded (UX-1807)
 
 
 @dataclass
@@ -496,6 +510,8 @@ class Graph:
     # UX-683: the declared foundation tier - uids validated against
     # `elements` at extraction time, never a kind-based guess.
     foundation: frozenset[str] = field(default_factory=frozenset)
+    # The build's `bst` options before the subcommand; None where the run records none (UX-2845).
+    bst_global_options: Optional[list[str]] = None
 
     # Derived metrics (computed during analysis)
     in_degree: dict[str, int] = field(default_factory=dict)
@@ -618,11 +634,15 @@ class AnalysisResult:
     # run_dir}`, each key present only when the run directory recorded
     # it. Additive - nothing reads `run_id` differently because of it.
     run_instance: dict = field(default_factory=dict)
+    # `bga.build_rate`'s declared rate: the text report prices a day with it, and no document publishes it.
+    build_rate: Optional[dict] = None
     # UX-104: what this build's measured per-element memory peaks imply
     # for `--builders`, against the host's real RAM. Populated only when
     # a Plane 2 report is supplied and the capture recorded the host's
     # memory - the arithmetic needs both.
     memory_envelope: dict = field(default_factory=dict)
+    # UX-3041: `bga.slot_memory.advise`'s answer, or None
+    slot_memory: Optional[dict] = None
     # UX-676: cores busy against the capacity the scheduler configured
     # and the cores the host has, plus the windows that violate it.
     # `{available, absence, ...}` - populated from the host CPU series
@@ -637,6 +657,8 @@ class AnalysisResult:
     # sentence the terminal, the page and the export all print. `None`
     # when it is not absent.
     plane2_absence: Optional[str] = None
+    #: `UX-2855`: the report `--plane2` named, when it is not the one beside the run.
+    plane2_passed: Optional[str] = None
     # UX-740: the tasks this run's epsilon grid published as zero -
     # raw finish after raw start, but both endpoints on one grid point.
     # `{"epsilon_us", "element_count", "elements", "tasks", "note"}`,
@@ -706,8 +728,13 @@ class AnalysisResult:
     built_uids: frozenset = frozenset()
     # UX-1578: the top built elements by own duration x upstream elements that build (`bga/exposure.py`).
     upstream_exposure: list = field(default_factory=list)
+    # UX-3414: the top elements by what waits on each, and the shape of what each rebuilds; not published.
+    downstream_ranking: list = field(default_factory=list)
+    rebuild_distribution: Optional[dict] = None
     # UX-1401: the build edges whose removal prunes the closure, priced by work removed; `None` on a section report.
     pruning_edges: Optional[dict] = None
+    # UX-2841: on a capacity-bound run, the elements worth most to shorten, replayed at its own builders.
+    slot_savings: Optional[dict] = None
     # UX-202: Plane 2's own coverage of this build, set by
     # `cli._attach_plane2_capacity` when a Plane 2 report is in hand.
     # `None` without one (UX-697: was set but undeclared).

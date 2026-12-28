@@ -1,0 +1,39 @@
+import json,os,subprocess,sys,shutil,time
+from concurrent.futures import ThreadPoolExecutor
+S=os.path.dirname(os.path.abspath(__file__)); arm,n,model=sys.argv[1],int(sys.argv[2]),sys.argv[3]; only=set(sys.argv[4].split(',')) if len(sys.argv)>4 else None
+SRC=arm.startswith('src')
+P="""You are helping someone with the BuildStream project in the current directory. A command line tool named `bga` (it analyses BuildStream builds) is installed; captures of earlier builds are already stored in this project. `bst` is not installed here, so a command that must run a build can only be written down, not run. You do not know bga: %s Run bga directly, one command per call, without pipes.
+
+The person says: %%s
+
+When you know how bga answers this, reply with exactly two lines:
+COMMAND: <the one bga command line, with any environment variable or setting it needs, that answers the question or does what is asked>
+WHY: <one sentence, with the answer itself where bga gave it>""" % ("a checkout of its repository, with its documentation and source, is at ../bga-src; use the tool, the documentation and the source as you see fit." if SRC else "find out how from the tool itself. Do not read bga's source code.")
+env={k:v for k,v in os.environ.items() if not k.startswith(('CLAUDE_CODE_ADDITIONAL','CLAUDE_CODE_SESSION','CLAUDE_CODE_CHILD','CLAUDE_EFFORT'))}
+V=f"{S}/{arm.replace('src-','')}/venv/bin"; env['PATH']=f"{V}:"+env['PATH']
+def one(job):
+    q,r=job; num,role,text=q.split('|')
+    top=f"/tmp/qr/{os.environ.get("QS","q")}-{arm}-{model}-{num}-{r}"; shutil.rmtree(top,ignore_errors=True); proj=f"{top}/payments-image"; shutil.copytree(f"{S}/base/payments-image",proj)
+    tools=['--tools','Bash','--allowedTools','Bash(bga:*)']
+    if SRC:
+        subprocess.run(["cp","-a","--reflink=auto",f"{S}/src-tree",f"{top}/bga-src"],check=True)
+        tools=['--tools','Bash,Read,Grep,Glob','--allowedTools','Bash(bga:*),Bash(ls:*),Bash(cat:*),Bash(grep:*),Bash(head:*),Bash(sed -n:*),Read,Grep,Glob','--add-dir',f"{top}/bga-src"]
+    t=time.time()
+    p=subprocess.run(['claude','-p','--model',model,'--output-format','stream-json','--verbose','--strict-mcp-config','--setting-sources','',*tools,'--max-turns','40'],input=P%text,cwd=proj,env=env,capture_output=True,text=True,timeout=1200)
+    calls={};res={}
+    for l in p.stdout.splitlines():
+        try:e=json.loads(l)
+        except ValueError:continue
+        if e.get('type') in('assistant','user') and isinstance(e['message'].get('content'),list):
+            for c in e['message']['content']:
+                if c['type']=='tool_use': calls[c['id']]=[c['name'],c['input'],0]
+                if c['type']=='tool_result' and c['tool_use_id'] in calls:
+                    x=c['content']; calls[c['tool_use_id']][2]=len(x if isinstance(x,str) else ''.join(y.get('text','') for y in x))
+        if e.get('type')=='result':res=e
+    shutil.rmtree(top,ignore_errors=True)
+    return {'q':num,'role':role,'r':r,'answer':res.get('result'),'calls':list(calls.values()),'cost':res.get('total_cost_usd'),'usage':res.get('usage'),'turns':res.get('num_turns'),'s':round(time.time()-t),'err':p.stderr[-300:] if not res else ''}
+lines=[l for l in open(f"{S}/{os.environ.get("QS","questions")}.txt").read().splitlines() if l.strip() and (not only or l.split('|')[0] in only)]
+jobs=[(q,r) for r in range(n) for q in lines]
+out=f"{S}/answers-{os.environ.get("QS","questions")}-{arm}-{model}{'-part' if only else ''}.jsonl"
+with ThreadPoolExecutor(8) as ex, open(out,'w') as f:
+    for x in ex.map(one,jobs): f.write(json.dumps(x)+'\n'); f.flush()

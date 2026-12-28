@@ -1,8 +1,8 @@
 # UX-2001: `bga jobserver doctor` calls a pipe pair a FIFO, and the jobserver guide does not name it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 8 (2026-12-07) | **Serves:** R4 | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 8 (2026-12-07) | **Serves:** R4 | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** none — joined into UX-3778; the guard is that row's
 
 ## Motivation
 
@@ -21,3 +21,15 @@ The doctor's checks.
 ## Acceptance Test
 
 The make 4.3 run above prints a pipe-pair verdict; `jobserver.md` links the command. A mutation back to "FIFO" reddens it.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3778`](UX-3778-four-shipped-answers-and-switches-are-in-no-guide.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): GNU Make 4.3, make -j3 running python3 -m bga.cli jobserver doctor; grep jobserver.md.
+
+```text
+auth     3,4
+verdict  trusted: one FIFO 15:80988, 2 tokens idle in it
+grep 'jobserver doctor' docs/guides/jobserver.md -> nothing
+```

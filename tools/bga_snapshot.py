@@ -27,11 +27,11 @@ HELP = """Capture, analyze, and compare against the previous run - one command.
 
 Runs the build under the tracer, stores the capture in `.bga/runs/`, prints
 the analysis, and compares it against the last healthy snapshot. Run it once
-before your change and once after; the comparison is automatic. Declare a
-foundation tier with project.conf's variables: {bga-foundation:
-"a.bst,b.bst"} (docs/guides/cli.md#declaring-a-foundation-tier-ux-683).
+before your change and once after; the comparison is automatic. A foundation
+tier is project.conf's variables: {bga-foundation: "a.bst,b.bst"}.
 
-Full background: docs/guides/real-project.md
+Full background:
+https://github.com/rmorozov/buildstream-graph-analysis/blob/main/docs/guides/real-project.md
 """
 import argparse
 import contextlib
@@ -42,14 +42,19 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
+import zlib
+from collections.abc import Iterator
 from typing import Optional
 
 from bga import build_rate, progress, run_store
+from bga import shown as qty
 from bga.plural import plural
+from bga.units import KIB, mb_to_bytes
 
-from . import bst_run_wrapped
+from . import bst_run_wrapped, capture_owner, process_tree
 from ._run_context_common import cpu_topology_counts
 
 # What a snapshot is made of. Deliberately the layout the published
@@ -73,6 +78,8 @@ HOST_SAMPLES_NAME = run_store.HOST_SAMPLES_NAME
 CONTEXT_NAME = "capture-context.txt"
 # UX-1309: the writer's pid while its capture runs; `_prune` spares a live one.
 CAPTURE_PID_NAME = "capture.pid"
+# UX-3225: what a new project captures with; the help, the config and the context all read it.
+STICKY_DEFAULTS = {"trace_opens": True, "trace_spine": "auto"}
 
 
 def cpu_topology(sysfs: str = "/sys/devices/system/cpu", cpuinfo: str = "/proc/cpuinfo") -> str:
@@ -116,8 +123,9 @@ def _capture_context(
             [
                 f"project={project}",
                 f"command={' '.join(command)}",
-                f"trace_opens={'true' if config.get('trace_opens', True) else 'false'}",
-                f"trace_spine={config.get('trace_spine', 'auto')}",
+                f"argv={json.dumps(command)}",
+                f"trace_opens={'true' if config.get('trace_opens', STICKY_DEFAULTS['trace_opens']) else 'false'}",
+                f"trace_spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}",
                 f"runner_os={platform.platform()}",
                 f"nproc={os.cpu_count()}",
                 cpu_topology(),
@@ -247,6 +255,7 @@ def _resolve_plan(project: str, token: str) -> tuple[Optional[str], Optional[str
     `publish_to=...ANALYSIS_NAME`), not its run directory. A path is
     passed through untouched, same as every other alias in this store.
     """
+    token = run_store.as_alias(token, project)
     if not run_store.is_alias(token):
         return token, None
     try:
@@ -261,6 +270,85 @@ def _resolve_plan(project: str, token: str) -> tuple[Optional[str], Optional[str
             f"{run_store.ANALYSIS_NAME} - nothing to plan from."
         )
     return candidate, None
+
+
+#: UX-3042: the fewest of a command's captures the pool's sizes are read from; older ones too, back to the last full one.
+FIT_CAPTURES = 20
+#: ... and no further back than this.
+FIT_LOOKBACK = 100
+
+
+def _sizes_of(snapshot: str, command: str) -> Optional[tuple]:
+    """UX-3042: `(job sizes, unsized binaries, whether it built everything, declared budget)` of a capture of `command`.
+    None: another command's, or a file of it is not as bga writes it: no snapshot stops the next build."""
+    names = (CONTEXT_NAME, run_store.RESOURCE_NAME, os.path.join(RUN_SUBDIR, "run-context.json"))
+    if any(
+        os.path.exists(path) and not os.path.isfile(path) for path in (os.path.join(snapshot, one) for one in names)
+    ):
+        return None  # a FIFO there would hold the build
+    try:
+        with open(os.path.join(snapshot, CONTEXT_NAME), encoding="utf-8") as handle:
+            if f"command={command}\n" not in handle:
+                return None
+        known = run_store.read_job_sizes(snapshot)
+        if known is None:
+            return None
+        sizes, unsized, whole = known
+        stamp = os.path.basename(snapshot)  # a name several elements share is another's in the next capture: both count
+        sizes = {name if name.endswith(".bst") else f"{name} of {stamp}": rows for name, rows in sizes.items()}
+        context = run_store.run_context(os.path.join(snapshot, RUN_SUBDIR))
+        queue = (context.get("queue_summary") or {}).get("build") or {}
+        full = whole and queue.get("skipped") == 0 and bool(queue.get("processed")) and not _snapshot_failed(snapshot)
+        return sizes, unsized, full, mb_to_bytes(context.get("memory_budget_mb"))
+    except (OSError, ValueError, TypeError, AttributeError, ArithmeticError, RecursionError):
+        return None
+
+
+def fit_from_history(
+    project: str, command: list[str], slots: int, memory_bytes: Optional[int]
+) -> tuple[Optional[int], str]:
+    """UX-3042: how many jobs of this command's captures fit in memory, whichever meet, and the sentence that says so.
+    None leaves the pool as it was typed. The number is only ever a ceiling: no history makes a pool wider.
+
+    One capture must have built everything and know every size: a job no capture ran is in none. The others can only add.
+    """
+    from bga import slot_memory
+
+    recent, base, unsized = [], None, []
+    for snapshot in reversed(run_store.list_snapshots(project)):
+        if len(recent) >= (FIT_CAPTURES if base else FIT_LOOKBACK):
+            break
+        known = _sizes_of(snapshot, " ".join(command))
+        if known is None:
+            continue
+        recent.append(known)
+        if known[2] and base is None and not known[1]:
+            base, budget = os.path.basename(snapshot), known[3]
+        elif known[2] and base is None:
+            unsized = unsized or known[1]
+    if base is None:
+        why = (
+            f"the last full one has no memory size of {', '.join(unsized[:3])}"
+            if unsized
+            else "none is of a full build"
+        )
+        return None, f"no pool size from history: of {plural(len(recent), 'capture')} of this command, {why}."
+    budget = budget if budget and budget > 0 else None
+    memory = min((n for n in (memory_bytes, budget) if n is not None), default=None)  # 0 free is a reading
+    if memory is None:
+        return None, "no pool size from history: the free memory could not be read."
+    jobs = slot_memory.remembered((known[0] for known in recent), slots)
+    fit, past = slot_memory.ceiling(jobs, memory, slots)
+    aside = f"; a later full one has no memory size of {', '.join(unsized[:3])}" if unsized else ""
+    if past:
+        aside += f"; {past[0][1]}'s job of {qty.bytes_(past[0][0])} fits in no pool and is left out"
+    held = [(sizes[0] * KIB, name) for name, sizes in jobs.items() if sizes and (sizes[0] * KIB, name) not in past]
+    if held and fit < slots:
+        aside += f"; the largest job counted, {qty.bytes_(max(held)[0])}, is {max(held)[1]}'s"
+    return fit, (
+        f"{fit} of {slots} jobs fit in the {qty.bytes_(memory)} free, whichever meet, by "
+        f"{plural(len(recent), 'capture')} of this command, {base} the last full one{aside}."
+    )
 
 
 def build_ever_started(snapshot: str):
@@ -303,14 +391,21 @@ def build_ever_started(snapshot: str):
 
 def _set_baseline_run_dir_env(project: str) -> None:
     """UX-1083: `BGA_BASELINE_RUN_DIR` - the most recent *healthy*
-    snapshot's own `run/`, the same one `_healthy_baseline` picks for
-    the compare - or unset, so `extract_run`'s graph reuse never fires
+    snapshot's own `run/`, a cached one too - or unset, so `extract_run`'s graph reuse never fires
     on a first capture."""
-    baseline_snapshot, _skipped = _healthy_baseline(run_store.list_runs(project))
+    baseline_snapshot, _skipped = _healthy_baseline(run_store.list_runs(project), to_compare=False)
     if baseline_snapshot:
         os.environ["BGA_BASELINE_RUN_DIR"] = os.path.join(baseline_snapshot, RUN_SUBDIR)
     else:
         os.environ.pop("BGA_BASELINE_RUN_DIR", None)
+
+
+def _fitted(ceiling: Optional[int], seed: Optional[int], fit: Optional[int]) -> tuple[Optional[int], Optional[int]]:
+    """UX-3042: the pool under `fit` jobs, never wider than it was."""
+    if not fit or ceiling is None or seed is None:
+        return ceiling, seed
+    ceiling = min(ceiling, fit)
+    return ceiling, min(seed, ceiling - 1)
 
 
 def take_snapshot(
@@ -330,6 +425,9 @@ def take_snapshot(
     capture_env_flags: tuple = (),
     bst_patch: Optional[str] = None,
     bst_patch_version: Optional[str] = None,
+    fresh_cache: bool = False,
+    fit: Optional[int] = None,
+    jobserver_fit: bool = False,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -354,6 +452,8 @@ def take_snapshot(
     `bst_patch_version` (UX-2223): the BuildStream `main`'s one preflight read, for capture-context and, as
     `--bst-patch-version`, the tracer, which refuses a capture whose own check names another.
 
+    `fit` (UX-3042): `fit_from_history`'s number of jobs, the pool's ceiling where that is less.
+
     `BGA_BASELINE_RUN_DIR` (UX-1083): set by `_set_baseline_run_dir_env`,
     the same `BGA_JOBSERVER_MODE` shape (UX-856) - the tracer's `run`
     reads it straight from the environment, no CLI flag, so `--help`
@@ -363,67 +463,112 @@ def take_snapshot(
 
     from .bst_native_build_tracer import main as capture_main
 
-    snapshot = snapshot or run_store.new_snapshot_dir(project)
-    with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
-        handle.write(str(os.getpid()))
-    stamp = _producer_stamp()
-    progress.set_on_row(lambda: _write_tail(snapshot, stamp))
-    mode, ceiling, seed = resolve_jobserver_ceiling(jobserver, command, cpu_count=cpu_count, patched=bool(bst_patch))
-    set_jobserver_mode_env(mode)
-    _set_baseline_run_dir_env(project)
-    with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:
-        handle.write(
-            _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
-            + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
+    apply_capture_env_flags(list(capture_env_flags))  # UX-2552: what these refuse has made no directory yet
+    with _directory(project, snapshot) as snapshot:
+        with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        stamp = _producer_stamp()
+        progress.set_on_row(lambda: _write_tail(snapshot, stamp))
+        mode, ceiling, seed = resolve_jobserver_ceiling(
+            jobserver, command, cpu_count=cpu_count, patched=bool(bst_patch)
         )
+        ceiling, seed = _fitted(ceiling, seed, fit)
+        set_jobserver_mode_env(mode)
+        _set_baseline_run_dir_env(project)
+        with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:
+            handle.write(
+                _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
+                + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
+                + ("fresh_cache: yes\n" if fresh_cache else "")  # UX-3223: the step that repeats this capture reads it
+                + ("jobserver_fit: yes\n" if jobserver_fit else "")
+            )
 
-    argv = [
-        "run",
-        "--wrapped-log",
-        os.path.join(snapshot, WRAPPED_LOG_NAME),
-        "--run-dir",
-        os.path.join(snapshot, RUN_SUBDIR),
-    ]
-    if keep_raw:
-        # Written uncompressed by the capture, then compressed in place
-        # below: the tracer streams into it for hours and gzip is the
-        # copy-out step, not the write path.
-        argv += ["--raw-log", os.path.join(snapshot, RAW_LOG_NAME[:-3])]
-    # `UX-378`: always, not behind a flag. One sample is 37 microseconds
-    # and the question it answers - was the host out of memory when the
-    # build slowed down - has no other source in a capture.
-    argv += ["--host-samples", os.path.join(snapshot, HOST_SAMPLES_NAME)]
-    if config.get("trace_opens", True):
-        argv.append("--trace-opens")
-    # `=` rather than a separate token: `--trace-spine` takes an optional
-    # value, so `--trace-spine auto PROJECT` would be ambiguous with the
-    # positional that follows it (UX-113's own capture command hit this).
-    argv.append(f"--trace-spine={config.get('trace_spine', 'auto')}")
-    # UX-146: deliberately not sticky. These are for one debugging
-    # session, and a remembered `--no-inject` would silently stop
-    # capturing anything.
-    if diagnose:
-        argv.append("--diagnose")
-    if no_inject:
-        argv.append("--no-inject")
-    if recc_metrics != "off":
-        argv += ["--recc-metrics", recc_metrics]
-    if inhibit:
-        argv.append("--inhibit")
-    if mode and mode != "off":
-        argv += ["--jobserver", str(ceiling)]
-        if seed is not None:
-            argv += ["--jobserver-seed", str(seed)]
-        argv += ["--jobserver-auth", jobserver_auth]
-    if plan:
-        argv += ["--plan", plan]
-    argv += ["--bst-patch", bst_patch, "--bst-patch-version", _patch_version(bst_patch_version)] if bst_patch else []
-    argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
+        argv = [
+            "run",
+            "--wrapped-log",
+            os.path.join(snapshot, WRAPPED_LOG_NAME),
+            "--run-dir",
+            os.path.join(snapshot, RUN_SUBDIR),
+        ]
+        if keep_raw:
+            # Written uncompressed by the capture, then compressed in place
+            # below: the tracer streams into it for hours and gzip is the
+            # copy-out step, not the write path.
+            argv += ["--raw-log", os.path.join(snapshot, RAW_LOG_NAME[:-3])]
+        # `UX-378`: always, not behind a flag. One sample is 37 microseconds
+        # and the question it answers - was the host out of memory when the
+        # build slowed down - has no other source in a capture.
+        argv += ["--host-samples", os.path.join(snapshot, HOST_SAMPLES_NAME)]
+        if config.get("trace_opens", STICKY_DEFAULTS["trace_opens"]):
+            argv.append("--trace-opens")
+        # `=` rather than a separate token: `--trace-spine` takes an optional
+        # value, so `--trace-spine auto PROJECT` would be ambiguous with the
+        # positional that follows it (UX-113's own capture command hit this).
+        argv.append(f"--trace-spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}")
+        # UX-146: deliberately not sticky. These are for one debugging
+        # session, and a remembered `--no-inject` would silently stop
+        # capturing anything.
+        if diagnose:
+            argv.append("--diagnose")
+        if no_inject:
+            argv.append("--no-inject")
+        if recc_metrics != "off":
+            argv += ["--recc-metrics", recc_metrics]
+        if inhibit:
+            argv.append("--inhibit")
+        if mode and mode != "off":
+            argv += ["--jobserver", str(ceiling)]
+            if seed is not None:
+                argv += ["--jobserver-seed", str(seed)]
+            argv += ["--jobserver-auth", jobserver_auth]
+        if plan:
+            argv += ["--plan", plan]
+        argv += (
+            ["--bst-patch", bst_patch, "--bst-patch-version", _patch_version(bst_patch_version)] if bst_patch else []
+        )
+        argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
 
-    apply_capture_env_flags(list(capture_env_flags))
-    print(f"Capturing into {snapshot}", file=sys.stderr)
-    exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
+        print(f"Capturing into {snapshot}", file=sys.stderr)
+        exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
     return snapshot, exit_code
+
+
+@contextlib.contextmanager
+def _directory(project: str, given: Optional[str]) -> Iterator[str]:
+    """UX-3774: the snapshot's directory, gone if anything raises before the build began, the capture proper or not."""
+    path = given
+    try:
+        with capture_owner.current().held():  # no signal raises between the directory and its name
+            path = path or run_store.new_snapshot_dir(project)
+        yield path
+    except BaseException:
+        if path and _no_build_began(path):
+            _remove_run_dir(path)
+        raise
+
+
+def _holds_a_byte(path: str, opener) -> bool:
+    try:
+        with opener(path, "rb") as handle:
+            return bool(handle.read(1))
+    except FileNotFoundError:
+        return False
+    except (OSError, EOFError, zlib.error):  # there, and not to be read: no reason to remove it
+        return True
+
+
+def _no_build_began(snapshot: str) -> bool:
+    """UX-2552: refused before a build: no log, or one that ends before `bst` was started, and nothing read."""
+    read = any(os.path.exists(os.path.join(snapshot, name)) for name in (PLANE2_NAME, RUN_SUBDIR))
+    raw = RawLogCompressor(snapshot)  # a report the disk refused leaves the trace it was made of
+    read = read or _holds_a_byte(raw.target, gzip.open) or _holds_a_byte(raw.plain, open)
+    return not read and not capture_owner.current().began and build_ever_started(snapshot) is not True
+
+
+def _remove_run_dir(snapshot: str) -> None:
+    """A kept directory would list as a build (UX-1322, UX-2231)."""
+    progress.reset_ledger()
+    shutil.rmtree(snapshot, ignore_errors=True)
 
 
 def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -> int:
@@ -432,8 +577,11 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     progress.set_on_raw_log_ready(compressor.start if keep_raw else None)
     try:
         exit_code = capture_main(argv)
+        capture_owner.current().mode = capture_owner.HELD
     except BaseException:
         compressor.abandon()
+        if _no_build_began(snapshot):
+            _remove_run_dir(snapshot)
         raise
     finally:
         progress.set_on_raw_log_ready(None)
@@ -441,12 +589,11 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
             try:
-                published = compressor.finish()
+                if not capture_owner.current().cut(compressor.finish):
+                    capture_owner.current().cut(_compress_raw_log, snapshot)
             except BaseException:  # an interrupt during the wait still owes the partial's cleanup
                 compressor.abandon()
                 raise
-            if not published:
-                _compress_raw_log(snapshot)
     return exit_code
 
 
@@ -519,7 +666,11 @@ class RawLogCompressor:
     def start(self) -> None:
         if self.thread is None and not self.cancel.is_set() and os.path.exists(self.plain):
             self.thread = threading.Thread(target=self._compress, name="raw-log-gzip", daemon=True)
-            self.thread.start()
+            try:
+                process_tree.quiet_start(self.thread)
+            except RuntimeError:  # UX-1836: no thread to wait for, so `_compress_raw_log` does it after the report
+                self.thread = None
+                raise
 
     def _compress(self) -> None:
         try:
@@ -547,7 +698,8 @@ class RawLogCompressor:
         """Wait, then publish: True when the plain log is gone and the `.gz` in place."""
         if self.thread is None:
             return False
-        self.thread.join()
+        while self.thread.is_alive():
+            self.thread.join(0.25)  # UX-1931: a signal that thread took is handled between two joins
         if self.done:
             try:
                 os.replace(self.partial, self.target)
@@ -587,16 +739,28 @@ def _compress_raw_log(snapshot: str) -> None:
     hours - so an error here leaves the uncompressed log where it is and
     says so, rather than raising.
     """
-    plain = os.path.join(snapshot, RAW_LOG_NAME[:-3])
+    plain, packed = os.path.join(snapshot, RAW_LOG_NAME[:-3]), os.path.join(snapshot, RAW_LOG_NAME)
+    partial = packed + ".partial"
     if not os.path.exists(plain):
         return
     try:
-        with (
-            open(plain, "rb") as source,
-            gzip.open(os.path.join(snapshot, RAW_LOG_NAME), "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
-        ):
-            shutil.copyfileobj(source, target, length=1024 * 1024)
-        os.remove(plain)
+        try:
+            with (
+                open(plain, "rb") as source,
+                open(partial, "wb") as raw,
+                # A reader picks the `.gz` over the plain log, so it has its name only once whole.
+                gzip.GzipFile(
+                    filename=os.path.basename(plain), mode="wb", fileobj=raw, compresslevel=RAW_LOG_COMPRESSLEVEL
+                ) as target,
+            ):
+                shutil.copyfileobj(source, target, length=1024 * 1024)
+            os.replace(partial, packed)
+            os.remove(plain)
+        except BaseException:
+            for path in (partial, *([packed] if os.path.exists(plain) else [])):  # a part of the log, or its twin
+                with contextlib.suppress(OSError):
+                    os.remove(path)
+            raise
     except OSError as error:
         print(
             f"Warning: could not compress the raw Plane 2 log ({error}); it is kept uncompressed at {plain}.",
@@ -646,25 +810,37 @@ def create_parser() -> argparse.ArgumentParser:
         formatter_class=_CompactRawHelp,
         allow_abbrev=False,  # UX-2211: `--bst-patch` is read as a token in `bga.cli`
     )
+    # UX-3312: a switch joins the group that says what it does to the build.
+    record = parser.add_argument_group("record more or less while the build runs")
+    change = parser.add_argument_group("change how the build runs")
+    stored = parser.add_argument_group("read or prune stored captures; no build")
     parser.add_argument("--project", default=None, help='The project to snapshot.')
-    parser.add_argument(
-        "--trace-opens", dest="trace_opens", action="store_true", default=None, help='Record opened paths (UX-46).'
+    on = "On" if STICKY_DEFAULTS["trace_opens"] else "Off"
+    record.add_argument(
+        "--trace-opens",
+        dest="trace_opens",
+        action="store_true",
+        default=None,
+        help=f"Record opened paths. {on} by default; the last choice is remembered.",
     )
-    parser.add_argument(
+    record.add_argument(
         "--no-trace-opens",
         dest="trace_opens",
         action="store_false",
         help="Turn opened-path recording off, and remember that.",
     )
-    parser.add_argument(
-        "--trace-spine", choices=["off", "on", "auto"], default=None, help='The ptrace spine\'s policy (UX-113).'
+    record.add_argument(
+        "--trace-spine",
+        choices=["off", "on", "auto"],
+        default=None,
+        help=f"The ptrace spine's policy. Default {STICKY_DEFAULTS['trace_spine']}; the last choice is remembered.",
     )
     parser.add_argument(
         "--no-compare",
         action="store_true",
-        help='Take the snapshot and report on it, but do not compare against the previous one.',
+        help='Report on the snapshot; skip the comparison.',
     )
-    parser.add_argument(
+    stored.add_argument(
         "--list",
         action="store_true",
         help="List this project's snapshots, with sizes, and exit.",
@@ -674,31 +850,31 @@ def create_parser() -> argparse.ArgumentParser:
     # and one row per host class are different documents, and a
     # consumer wanting the trend should not have to skip an aggregate
     # to reach it.
-    parser.add_argument(
+    stored.add_argument(
         "--aggregate",
         action="store_true",
         help="Cost per host class: min/median/p95 over finished runs.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--blend",
         action="store_true",
         help="With --aggregate: mix host classes. Refused by default.",
     )
     # `UX-595`: one flag, not two - they are one question, and this
     # help is at its line cap (`UX-158`).
-    parser.add_argument(
+    stored.add_argument(
         "--capacity",
         metavar="N,RATE",
         default=None,
-        help="Model N builders at RATE builds/day: the wait, and what it assumes.",
+        help="Model N builders at RATE builds/day: the wait and its basis.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--format",
         choices=("text", "json"),
         default="text",
-        help="JSON for --list/--aggregate instead of text.",
+        help="JSON for --list/--aggregate; --schema prints its shape.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--bundles",
         metavar="DIR",
         default=None,
@@ -706,57 +882,55 @@ def create_parser() -> argparse.ArgumentParser:
     )
     # UX-159: the store had a size warning and no way to act on it.
     # A subcommand rather than a flag, because it deletes.
-    parser.add_argument(
+    stored.add_argument(
         "--prune",
         action="store_true",
         help="Delete old snapshots. Needs --keep, --older-than and/or --max-store.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--keep",
         type=int,
         default=None,
         metavar="N",
         help="With --prune: keep the newest N snapshots.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--older-than",
         type=float,
         default=None,
         metavar="DAYS",
         help="With --prune: delete snapshots older than DAYS.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--max-store",
         type=str,
         default=None,
         metavar="SIZE",
         help="With --prune: keep the store under SIZE (`2G`), oldest first.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--dry-run",
         action="store_true",
         help="With --prune: say what would go, delete nothing.",
     )
-    parser.add_argument(
-        "--diagnose", action="store_true", help='Record what the bwrap shim received and exec\'d, and summarise it.'
-    )
-    parser.add_argument(
+    record.add_argument("--diagnose", action="store_true", help='Record and summarise what the bwrap shim got.')
+    record.add_argument(
         "--no-inject",
         action="store_true",
-        help='Install the shim but inject nothing - is the argv rewrite the problem?',
+        help='Install the shim, inject nothing: tests the argv rewrite.',
     )
-    parser.add_argument(
+    record.add_argument(
         "--recc-metrics",
         choices=("off", "redirect"),
         default="off",
-        help="UX-1808: `redirect` also reads recc's metrics file.",
+        help="`redirect` also reads recc's metrics file.",
     )
-    parser.add_argument(
+    record.add_argument(
         "--no-keep-raw",
         action="store_true",
         help="Drop the raw Plane 2 log. Kept gzipped by default; `bga timeline` needs it.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--inhibit",
         action="store_true",
         help="Stop the machine sleeping while the build runs (systemd-inhibit). "
@@ -765,49 +939,59 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-progress", action="store_true", help="No in-phase progress line. Same as BGA_NO_PROGRESS=1."
     )
-    parser.add_argument(
+    change.add_argument(
         "--jobserver",
         type=_jobserver_value,
         default="off",
         metavar="MODE",
         help="auto|N|off (default off): cap sandbox concurrency, as "
-        "`bga capture run --jobserver` (UX-851). Per capture, not sticky.",
+        "`bga capture run --jobserver`. Per capture, not sticky.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-875: forwarded to the tracer's own --jobserver-auth (UX-841), unused when --jobserver is off.",
+        help="Forwarded to the tracer's own --jobserver-auth, unused when --jobserver is off.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--plan",
         default=None,
         metavar="PATH",
         help="An analyze.json (@prev/@last resolve to that snapshot's own, "
-        "beside its run), naming this project's own slack (UX-849). "
+        "beside its run), naming this project's own slack. "
         "Needs --jobserver auto|N.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--jobserver-auth-override",
         action="append",
         default=[],
         metavar="SPEC",
         help="'STYLE:GLOB ...' or @PATH (one group per line), per element, as `capture run`.",
     )
-    parser.add_argument("--lto-cap", default=None, metavar="N", help="The flto shim's -flto=N, as `capture run`.")
-    parser.add_argument("--wrapper-dir", default=None, metavar="PATH", help="Own wrapper directory, as `capture run`.")
-    parser.add_argument(
+    change.add_argument("--lto-cap", default=None, metavar="N", help="The flto shim's -flto=N, as `capture run`.")
+    change.add_argument("--wrapper-dir", default=None, metavar="PATH", help="Own wrapper directory, as `capture run`.")
+    change.add_argument(
         "--wrapper-dir-mode",
         choices=("augment", "replace"),
         default=None,
         metavar="MODE",
         help="augment|replace, as `capture run`.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--bst-patch",
         choices=("jobserver",),
         default=None,
         help=argparse.SUPPRESS,  # UX-2212: `snapshot --help` is at its cap; docs/guides/jobserver.md has it
+    )
+    change.add_argument(
+        "--fresh-cache",
+        action="store_true",
+        help="Build with an empty cache: a full run unless a remote cache or cachedir serves it. Not remembered.",
+    )
+    change.add_argument(
+        "--jobserver-fit",
+        action="store_true",
+        help=argparse.SUPPRESS,  # UX-3042: at its cap too; docs/guides/cli.md has it
     )
     parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The build to run, e.g. -- bst build all.bst.")
     return parser
@@ -828,6 +1012,68 @@ def capture_env_tokens(args: argparse.Namespace) -> tuple:
     return tuple(tokens)
 
 
+def _in_memory(directory: str) -> bool:
+    """Whether the mount that holds `directory` keeps its files in memory; False where the kernel does not say."""
+    at = os.stat(directory).st_dev
+    device = f"{os.major(at)}:{os.minor(at)}"
+    with contextlib.suppress(OSError), open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            mount, _, kind = line.partition(" - ")
+            if mount.split()[2] == device:
+                return kind.split()[0] in ("tmpfs", "ramfs")
+    return False
+
+
+def _make_fresh_cache() -> Optional[str]:
+    """UX-3412: a new cache directory where the user's `TMPDIR` says, else on a disk; `None` where neither is."""
+    default = os.path.abspath(tempfile.gettempdir())
+    named = any(
+        os.path.abspath(os.environ[name]) == default for name in ("TMPDIR", "TEMP", "TMP") if os.environ.get(name)
+    )
+    homes = (os.environ.get("XDG_CACHE_HOME", ""), os.path.expanduser("~/.cache"))
+    for parent in (default, *homes, "/var/tmp"):  # mkdtemp makes a private directory in it
+        if not os.path.isabs(parent):  # unset, no home directory known, or one per working directory
+            continue
+        with contextlib.suppress(OSError):
+            if parent != default:
+                os.makedirs(parent, mode=0o700, exist_ok=True)
+            in_memory = _in_memory(parent)
+            if in_memory and not (named and parent == default):
+                continue
+            free = run_store.human_bytes(shutil.disk_usage(parent).free)
+            cache = tempfile.mkdtemp(prefix="bga-fresh-cache-", dir=parent)
+            kept = ", kept in memory" if in_memory else ""
+            with contextlib.suppress(OSError, ValueError):
+                print(f"Fresh cache for this build: {cache} ({free} free{kept}).", file=sys.stderr)
+            return cache
+    return None
+
+
+@contextlib.contextmanager
+def _fresh_cache(cache: Optional[str], project: str):
+    """UX-3223: `cache` as the `XDG_CACHE_HOME` of one capture, removed where that capture kept nothing."""
+    if cache is None:
+        yield
+        return
+    before = None
+    was = os.environ.get("XDG_CACHE_HOME")
+    try:
+        before = set(run_store.list_snapshots(project))
+        os.environ["XDG_CACHE_HOME"] = cache
+        yield
+    finally:
+        if was is None:
+            os.environ.pop("XDG_CACHE_HOME", None)
+        else:
+            os.environ["XDG_CACHE_HOME"] = was
+        if before is not None and set(run_store.list_snapshots(project)) - before:
+            with contextlib.suppress(OSError, ValueError):  # a full stderr must not replace the build's exit code
+                print(f"Fresh cache: {cache}. It is kept; delete it when you are done.", file=sys.stderr)
+        else:
+            shutil.rmtree(cache, ignore_errors=True)
+
+
+@capture_owner.owned
 def main(argv: Optional[list[str]] = None) -> int:
     args = create_parser().parse_args(argv)
 
@@ -920,6 +1166,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             except ValueError as error:
                 print(f"Error: {error}", file=sys.stderr)
                 return 2
+        if not pruned.dry_run:
+            run_store.sweep_loads(project)
         return _prune(project, pruned.keep, pruned.older_than, pruned.dry_run, max_store=budget)
 
     command = [token for token in args.cmd if token != "--"]
@@ -927,24 +1175,23 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("Error: nothing to run. Usage: bga snapshot -- bst build TARGET", file=sys.stderr)
         return 2
 
-    # UX-1080: the ledger starts here, not in `take_snapshot` below - the
-    # doctor's `bst --version` inside `why_the_build_cannot_start` runs
-    # before any snapshot directory exists to write `tail.json` into, so
-    # its `timed_call` row would otherwise land in a ledger nothing reads.
-    # `set_on_row` in `take_snapshot` attaches the writer without
-    # discarding it.
+    from .bst_native_build_tracer import admission_refusal
+
+    removed = admission_refusal(args.jobserver != "off")  # UX-2611: before bst runs and before any write
+    if removed:
+        print(removed, file=sys.stderr)
+        return 2
+
+    # UX-1080: the ledger starts here, before the doctor's `bst --version` is timed into it;
+    # `set_on_row` in `take_snapshot` attaches the writer without discarding it.
     progress.reset_ledger()
 
     # UX-324: before the sticky config, before the snapshot directory,
     # before the store's .gitignore - all three are writes, and this
     # path is the one that must leave nothing.
     #
-    # UX-1080: its own named phase, timed like every other one - not
-    # left to `timed_call`'s drain-on-close fallback, which would credit
-    # the doctor's `bst --version` to whichever real phase happened to
-    # close next (`Plane 2 report`, on a real capture). That fallback
-    # still exists for a call genuinely made with no phase open at all;
-    # this one now always has one.
+    # UX-1080: its own named phase, so `timed_call`'s drain-on-close fallback never credits
+    # the doctor's `bst --version` to whichever real phase closes next.
     with progress.timed("before the build", say="Checking bst is ready...", before_build=True):
         # UX-2201: a patched build's named path is judged by the preflight below, not by PATH
         refusal = None if args.bst_patch and os.sep in command[0] else why_the_build_cannot_start(command)
@@ -967,6 +1214,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.jobserver_fit and not args.bst_patch:
+        print("Error: --jobserver-fit needs --bst-patch jobserver. Nothing was captured.", file=sys.stderr)
+        return 2
     patch_version = None
     if args.bst_patch:
         from .bst_native_build_tracer import BstPatchRefused, bst_patch_preflight, bst_patch_refusal
@@ -987,34 +1237,63 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"Error: {plan_refusal}", file=sys.stderr)
             return 2
 
+    fit = None
+    if args.jobserver_fit:
+        from bga.cli import resolve_jobserver_ceiling
+
+        from .bst_native_build_tracer import read_build_memory
+
+        slots = resolve_jobserver_ceiling(args.jobserver, command, patched=True)[1]
+        if slots:
+            fit, said = fit_from_history(
+                project, command, slots, read_build_memory(active=True)[0]
+            )  # as the pool's gate reads it
+            print(f"--jobserver-fit: {said}", file=sys.stderr)
+
     config = _sticky_config(project, args)
     # `list_runs`, not `list_snapshots`: a capture whose build died
     # before any element completed has no run directory to compare
     # against, and offering it as `@prev` produces an error about a
     # path the user never typed.
     previous = run_store.list_runs(project)
-    snapshot, build_exit = take_snapshot(
-        project,
-        command,
-        config,
-        diagnose=args.diagnose,
-        no_inject=args.no_inject,
-        recc_metrics=args.recc_metrics,
-        inhibit=args.inhibit,
-        keep_raw=not args.no_keep_raw,
-        jobserver=args.jobserver,
-        jobserver_auth=args.jobserver_auth,
-        plan=plan_path,
-        capture_env_flags=capture_env_tokens(args),
-        bst_patch=args.bst_patch,
-        bst_patch_version=patch_version,
-    )
-    if not bst_run_wrapped.is_bst_command(command) and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
-        # UX-1322: the tracer already said no `bst build` ran; a kept directory would list as a build.
-        progress.reset_ledger()
-        shutil.rmtree(snapshot, ignore_errors=True)
-        print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
-        return build_exit or 2
+    cache = _make_fresh_cache() if args.fresh_cache else None
+    if args.fresh_cache and cache is None:
+        print(
+            "Error: --fresh-cache found only memory-backed or unwritable directories for the build's cache. "
+            "Set TMPDIR to a directory on a disk. Nothing was captured.",
+            file=sys.stderr,
+        )
+        return 2
+    with _fresh_cache(cache, project):
+        snapshot, build_exit = take_snapshot(
+            project,
+            command,
+            config,
+            diagnose=args.diagnose,
+            no_inject=args.no_inject,
+            recc_metrics=args.recc_metrics,
+            inhibit=args.inhibit,
+            keep_raw=not args.no_keep_raw,
+            jobserver=args.jobserver,
+            jobserver_auth=args.jobserver_auth,
+            plan=plan_path,
+            capture_env_flags=capture_env_tokens(args),
+            bst_patch=args.bst_patch,
+            bst_patch_version=patch_version,
+            fresh_cache=args.fresh_cache,
+            fit=fit,
+            jobserver_fit=args.jobserver_fit,
+        )
+        capture_owner.current().mode = capture_owner.CUTTABLE
+        lost_a_record, build_exit = _lost_a_record(build_exit)
+        wrapper = not bst_run_wrapped.is_bst_command(command)
+        from . import bst_native_build_tracer as tracer
+
+        if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
+            _remove_run_dir(snapshot)
+            if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
+                print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
+            return build_exit or 2
 
     if args.no_inject:
         # Nothing was captured, so there is nothing to analyze and
@@ -1029,10 +1308,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         _close_tail(snapshot)
-        return build_exit
+        return build_exit or int(lost_a_record)
 
     run_dir = os.path.join(snapshot, RUN_SUBDIR)
-    from . import bst_native_build_tracer as tracer
 
     # UX-1496: the status alone cannot tell this capture's interrupt from a `bst` that exited 143 itself.
     if build_exit in tracer.INTERRUPT_EXIT_STATUSES and build_exit == tracer.last_interrupt_status:
@@ -1043,7 +1321,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             f"\nInterrupted. The capture was kept in {snapshot}. Whatever "
             f"completed before the interrupt is in the report above, and a "
             f"comparison against this snapshot obeys the same incompleteness "
-            f"rules as any unfinished build (UX-156).",
+            f"rules as any unfinished build.",
             file=sys.stderr,
         )
     if not os.path.isdir(run_dir):
@@ -1085,7 +1363,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if not args.no_compare and previous:
         print()
-        baseline, skipped = _healthy_baseline(previous)
+        baseline, skipped = _baseline_for(snapshot, previous)
         if skipped:
             print(_walkback_notice(baseline, skipped))
         if baseline is not None:
@@ -1108,9 +1386,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     # meets the number that mattered.
     if build_exit:
         print(_exit_summary_line(build_exit, os.path.join(snapshot, WRAPPED_LOG_NAME)), file=sys.stderr)
+    elif lost_a_record and _build_was_stopped():
+        print("The build was stopped when its log was refused, so this capture exits 1.", file=sys.stderr)
+    elif lost_a_record:
+        print("The build succeeded, but this capture lost a record named above, so it exits 1.", file=sys.stderr)
     # The build's own status is the answer, as everywhere else here: a
     # failed build must not look like a successful snapshot.
-    return build_exit
+    return build_exit or int(lost_a_record)
 
 
 def _sticky_config(project: str, args: argparse.Namespace) -> dict:
@@ -1121,8 +1403,7 @@ def _sticky_config(project: str, args: argparse.Namespace) -> dict:
     what actually ran (UX-95/UX-113), so stickiness cannot make a capture
     *claim* something it did not do.
     """
-    defaults = {"trace_opens": True, "trace_spine": "auto"}
-    config = dict(defaults)
+    config = dict(STICKY_DEFAULTS)
     stored = run_store.read_config(project)
     config.update(stored)
     if args.trace_opens is not None:
@@ -1141,7 +1422,7 @@ def _sticky_config(project: str, args: argparse.Namespace) -> dict:
     remembered = {
         key: value
         for key, value in stored.items()
-        if key in defaults and value != defaults[key] and getattr(args, key, None) is None
+        if key in STICKY_DEFAULTS and value != STICKY_DEFAULTS[key] and getattr(args, key, None) is None
     }
     if remembered:
         flags = " ".join(
@@ -1181,6 +1462,20 @@ def _write_failure_path(wrapped_log_path: str) -> Optional[str]:
     for match in _WRITE_FAILURE_RE.finditer(tail):
         path = match.group(1)
     return path
+
+
+def _lost_a_record(status: int) -> tuple[bool, int]:
+    """UX-1827: whether the tracer finished the build and lost one of its records, and the build's own exit."""
+    from . import bst_native_build_tracer as tracer
+
+    lost = tracer.last_short_build_exit
+    return (True, lost) if lost is not None and status == (lost or 1) else (False, status)
+
+
+def _build_was_stopped() -> bool:
+    from . import bst_native_build_tracer as tracer
+
+    return tracer.last_build_stopped
 
 
 def _exit_summary_line(build_exit: int, wrapped_log_path: str) -> str:
@@ -1400,15 +1695,37 @@ def _snapshot_failed(snapshot: str) -> bool:
     try:
         with open(path, encoding="utf-8") as handle:
             outcome = json.load(handle).get("build_outcome") or {}
-    except (OSError, ValueError):
-        return False
+            unfinished = outcome.get("failed_elements") or outcome.get("interrupted")
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return os.path.isdir(os.path.dirname(path))  # UX-2682: an extraction that never finished
     # UX-157: interrupted counts too. Both mean "elements that never ran
     # contributed no time", which is the only property the baseline
     # choice cares about.
-    return bool(outcome.get("failed_elements") or outcome.get("interrupted"))
+    return bool(unfinished)
 
 
-def _healthy_baseline(previous):
+def _built_nothing(snapshot: str) -> bool:
+    return run_store.built_nothing(os.path.join(snapshot, RUN_SUBDIR))
+
+
+def _skipped_because(skipped: list[str]) -> str:
+    """Each kind of skipped snapshot, named with what is wrong with it as a baseline."""
+    unfinished = [p for p in skipped if not _built_nothing(p)]
+    cached = [p for p in skipped if _built_nothing(p)]
+
+    def named(paths):
+        return ", ".join(os.path.basename(p.rstrip("/")) for p in paths)
+
+    said = []
+    if unfinished:
+        records = "records a build" if len(unfinished) == 1 else "record builds"
+        said.append(f"{named(unfinished)} {records} that did not finish")
+    if cached:
+        said.append(f"{named(cached)} built nothing, everything was cached")
+    return "; ".join(said)
+
+
+def _healthy_baseline(previous, to_compare: bool = True):
     """The most recent snapshot whose build finished, and what was passed.
 
     `UX-156` item 3. `@prev` keeps its filed meaning - the previous
@@ -1417,15 +1734,21 @@ def _healthy_baseline(previous):
     baseline *snapshot* picks on its own, where round 16 measured the
     real damage: a failed run became `@prev`, and the next healthy
     snapshot was compared against wreckage at confidence 0.57 with
-    nothing saying so.
+    nothing saying so. `UX-2851`: nor against a run that built nothing, whose graph is still one to
+    reuse (`to_compare=False`).
     """
     skipped = []
     for candidate in reversed(previous):
-        if _snapshot_failed(candidate):
+        if _snapshot_failed(candidate) or (to_compare and _built_nothing(candidate)):
             skipped.append(candidate)
             continue
         return candidate, list(reversed(skipped))
     return None, list(reversed(skipped))
+
+
+def _baseline_for(snapshot: str, previous):
+    """The run to compare `snapshot` with: a run that built nothing goes against its neighbour, whatever that built."""
+    return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
 
 
 def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
@@ -1437,22 +1760,14 @@ def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
     both wordings appear in the source - which they do whichever branch
     is reachable.
     """
-    names = ", ".join(os.path.basename(p.rstrip("/")) for p in skipped)
-    one = len(skipped) == 1
     if baseline is None:
         return (
-            f"No comparison: the {len(skipped)} previous "
-            f"snapshot{'' if one else 's'} ({names}) "
-            f"{'records a build' if one else 'all record builds'} that "
-            f"did not finish, and a duration delta against one is not a "
-            f"measurement (UX-156). `bga compare` on an explicit pair "
-            f"still works."
+            f"No comparison: no previous snapshot is a baseline. {_skipped_because(skipped)}. A duration delta against "
+            f"one is not a measurement. `bga compare` on an explicit pair still works."
         )
     return (
         f"Comparing against {os.path.basename(baseline.rstrip('/'))} "
-        f"rather than the previous snapshot: {names} "
-        f"{'records a build' if one else 'record builds'} that did "
-        f"not finish (UX-156)."
+        f"rather than the previous snapshot: {_skipped_because(skipped)}."
     )
 
 
@@ -1653,14 +1968,18 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
 def _tail_measurements(snapshot: str) -> dict:
     """`bga_tail_us` (the phases' sum) and `build_wall_us`, each absent
     where `tail/v1` does not carry it."""
+    from bga.ingest.loader import MAX_SPAN_US
+
     tail = run_store.read_tail(snapshot) or {}
-    phases, build = tail.get("phases"), tail.get("build_wall_us")
-    out = {}
+    phases = tail.get("phases")
+    out = {"build_wall_us": tail.get("build_wall_us")}
     if isinstance(phases, list):
         out["bga_tail_us"] = progress.tail_us(phases)
-    if isinstance(build, int):
-        out["build_wall_us"] = build
-    return out
+    return {key: us for key, us in out.items() if type(us) is int and 0 <= us <= MAX_SPAN_US}
+
+
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
 
 
 def _run_measurements(snapshot: str) -> dict:
@@ -1681,11 +2000,15 @@ def _run_measurements(snapshot: str) -> dict:
             context = json.load(handle)
     except (OSError, ValueError):
         return {}
+    if not isinstance(context, dict):
+        return {}
+
+    from bga.ingest.loader import MAX_SPAN_US, queue_wait_us
 
     out = {}
-    clock = context.get("wall_clock") or {}
+    clock = _mapping(context.get("wall_clock"))
     start, end = clock.get("start_us"), clock.get("end_us")
-    if isinstance(start, int) and isinstance(end, int) and end >= start:
+    if isinstance(start, int) and isinstance(end, int) and 0 <= end - start <= MAX_SPAN_US:
         out["total_duration_us"] = end - start
 
     # UX-234: read here rather than in a second pass, because this is
@@ -1703,10 +2026,10 @@ def _run_measurements(snapshot: str) -> dict:
     # small read. A capture older than it carries neither key.
     seam = context.get("queue_seam")
     if isinstance(seam, dict):
-        out["queue_wait_us"] = seam.get("queue_wait_us")
+        out["queue_wait_us"] = queue_wait_us(context)
         out["queue_wait_absent_reason"] = seam.get("absent_reason")
 
-    build = (context.get("queue_summary") or {}).get("build") or {}
+    build = _mapping(_mapping(context.get("queue_summary")).get("build"))
     processed, skipped = build.get("processed"), build.get("skipped")
     if isinstance(processed, int) and isinstance(skipped, int):
         total = processed + skipped
@@ -1778,8 +2101,8 @@ def _incomplete_reason(snapshot: str):
     context = os.path.join(snapshot, run_store.RUN_SUBDIR, "run-context.json")
     try:
         return load_run_context(context).incomplete_reason
-    except (OSError, IngestionError, json.JSONDecodeError, KeyError):
-        return None
+    except (OSError, IngestionError, json.JSONDecodeError, KeyError, AttributeError, TypeError):
+        return None  # the last two: a member of the wrong JSON type, which must cost one row
 
 
 def _aggregate(project: str, blend: bool = False, as_json: bool = False) -> int:
@@ -1835,27 +2158,23 @@ def _capacity(project: str, spec: str, fmt: str = "text") -> int:
 
 
 def _tail_cell(row: dict) -> str:
-    """UX-1078: `  build 34.7s + bga 5.6s`, or empty before tail.json."""
-    tail = row.get("bga_tail_us")
-    if tail is None:
-        return ""
+    """`  build 34.7s + bga 5.6s, queued 665.0s`, each part where the capture has it."""
     build = row.get("build_wall_us")
-    lead = f"build {build / 1e6:.1f}s + " if build is not None else ""
-    return f"  {lead}bga {tail / 1e6:.1f}s"
+    build = row.get("total_duration_us") if build is None else build
+    tail, waited = row.get("bga_tail_us"), row.get("queue_wait_us")
+    ran = " + ".join(f"{who} {us / 1e6:.1f}s" for who, us in (("build", build), ("bga", tail)) if us is not None)
+    said = [part for part in (ran, f"queued {waited / 1e6:.1f}s" if waited is not None else "") if part]
+    return f"  {', '.join(said)}" if said else ""
 
 
 def _read_bundles(args: argparse.Namespace) -> int:
     """`UX-900`: a tree of bundles read as a store, from a copy deleted on exit."""
-    import shutil
-    import tempfile
-
-    from bga import bundle
+    from bga import bundle, scratch
 
     if args.capacity is None and not args.aggregate and not args.list:
         print("Error: --bundles reads a store: pass --list, --aggregate or --capacity N,RATE.", file=sys.stderr)
         return 2
-    project = tempfile.mkdtemp(prefix="bga-bundles-")
-    try:
+    with scratch.directory("bga-bundles-") as project:
         try:
             bundle.load_tree(args.bundles, project)
         except bundle.BundleError as error:
@@ -1866,8 +2185,6 @@ def _read_bundles(args: argparse.Namespace) -> int:
         if args.aggregate:
             return _aggregate(project, blend=args.blend, as_json=args.format == "json")
         return _list(project, as_json=args.format == "json", where=args.bundles)
-    finally:
-        shutil.rmtree(project, ignore_errors=True)
 
 
 def _list(project: str, as_json: bool = False, where: Optional[str] = None) -> int:
@@ -1901,6 +2218,10 @@ def _list(project: str, as_json: bool = False, where: Optional[str] = None) -> i
         # the heavy one.
         print(f"  {row['stamp']:<18}{run_store.human_bytes(row['bytes']):>9}{_tail_cell(row)}{suffix}")
     print(f"  {'total':<18}{run_store.human_bytes(listing['total_bytes']):>9}")
+    if not any(row["queue_wait_us"] is not None for row in listing["snapshots"]):
+        late = any(row["queue_wait_absent_reason"] == "request_after_start" for row in listing["snapshots"])
+        why = "a build was asked for later than it started, so check the clocks" if late else "not recorded"
+        print(f"  Wait in the queue: {why}. Set BGA_REQUESTED_AT to when a build was asked for, and capture it.")
     return 0
 
 
@@ -1929,7 +2250,7 @@ def _protected(project: str) -> set:
     """
     runs = run_store.list_runs(project)
     keep = set(runs[-2:])
-    if all(_snapshot_failed(run) for run in runs[-2:]):
+    if all(_snapshot_failed(run) or _built_nothing(run) for run in runs[-2:]):
         healthy, _skipped = _healthy_baseline(runs)
         if healthy:
             keep.add(healthy)

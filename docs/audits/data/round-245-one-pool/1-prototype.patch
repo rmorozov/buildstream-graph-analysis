@@ -1,0 +1,309 @@
+diff --git a/tools/bst_native_build_tracer.py b/tools/bst_native_build_tracer.py
+index 942f83e9d..a3d4b95fc 100644
+--- a/tools/bst_native_build_tracer.py
++++ b/tools/bst_native_build_tracer.py
+@@ -3579,9 +3579,9 @@ def run_traced_build(
+             slack_plan, ranking_source = rank_admission(
+                 read_plan_slack(plan_path) if plan_path else None,
+                 structural_ranking(element_kinds, element_deps, element_notparallel or {})
+-                if admission_enabled() and element_kinds and element_deps
++                if False
+                 else None,
+-                lambda chunk: read_cached_build_log(
++                None if admission_enabled() else lambda chunk: read_cached_build_log(
+                     [cmd[0], *_bst_global_options(cmd)[0], "artifact", "log", *chunk], project_dir
+                 ),
+             )
+@@ -12612,6 +12612,8 @@ def main(argv: Optional[list[str]] = None) -> int:
+         seed_args = (jobserver_mode, bool(args.plan), seed_typed)
+         # UX-2211: the patched pool is the builders' too, so it opens by the ceiling, not one element's max-jobs.
+         seed_width = args.jobserver if args.bst_patch else project_max_jobs
++        if admission_enabled() and not seed_typed and args.jobserver:
++            jobserver_seed, seed_width = args.jobserver, args.jobserver + 1
+         uncapped_seed = opening_seed(jobserver_seed, seed_width, *seed_args)
+         capped_jobs = capped_width(seed_width, _opening_share(model))
+         jobserver_seed = opening_seed(jobserver_seed, capped_jobs, *seed_args)
+diff --git a/tools/jobserver/_io.py b/tools/jobserver/_io.py
+index 28c3334aa..01baae3c5 100644
+--- a/tools/jobserver/_io.py
++++ b/tools/jobserver/_io.py
+@@ -119,7 +119,7 @@ def _acquires_landed(ledger: str) -> int:
+ _READ_TRIES = 3
+ 
+ 
+-def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[str, int, int]:
++def open_jobserver(n: int, scratch: str, seed: Optional[int] = None, most: Optional[int] = None) -> tuple[str, int, int]:
+     """UX-841: make a FIFO under `scratch`, seed it with `+` tokens, and
+     confirm the seed landed by reading the FIFO's own readable byte count
+     back (`FIONREAD`) rather than trusting the write call. Returns the
+@@ -136,6 +136,7 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
+     path = os.path.join(scratch, "jobserver")
+     os.mkfifo(path)
+     fd = os.open(path, os.O_RDWR)
++    n = n if most is None else most + 1
+     tokens = n - 1 if seed is None else min(seed, n - 1)
+     room = _fit_pipe(fd, n - 1)  # the pool may grow to n - 1 whatever the seed (UX-1453 review)
+     if n - 1 > room:
+diff --git a/tools/jobserver/client/token.c b/tools/jobserver/client/token.c
+index 7c920ad34..32c392a20 100644
+--- a/tools/jobserver/client/token.c
++++ b/tools/jobserver/client/token.c
+@@ -30,6 +30,7 @@
+ #include <poll.h>
+ #include <sched.h>
+ #include <signal.h>
++#include <sys/signalfd.h>
+ #include <stdarg.h>
+ #include <stdint.h>
+ #include <stdio.h>
+@@ -1946,6 +1947,94 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
+     return failed || r.kept ? 1 : 0;
+ }
+ 
++/* UX-2211: `admit --pool PATH --ledger L --element E -- cmd`: one vault token is this sandbox's implicit slot, waited for
++ * without a deadline, held until cmd exits. A signal or the parent's death while waiting leaves with nothing held. */
++static int admit_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
++{
++    const char *pool = NULL, *element = "";
++    char auth[AUTH_MAX], start[48];
++    int i = 2;
++    for (; i + 1 < argc && strcmp(argv[i], "--") != 0; i += 2) {
++        if (strcmp(argv[i], "--pool") == 0)
++            pool = argv[i + 1];
++        else if (strcmp(argv[i], "--ledger") == 0)
++            g_ledger = argv[i + 1];
++        else if (strcmp(argv[i], "--element") == 0)
++            element = argv[i + 1];
++        else
++            return usage();
++    }
++    if (!pool || i + 1 >= argc)
++        return usage();
++    char **cmd = argv + i + 1;
++    pid_t parent = getppid();
++    prctl(PR_SET_PDEATHSIG, SIGTERM); /* blocked: it reads as a TERM, so the token goes home */
++    g_tool = "admission";
++    ssize_t ns = readlink("/proc/self/ns/pid", g_pidns, sizeof g_pidns - 1);
++    g_pidns[ns > 0 ? ns : 0] = 0;
++    setenv("BST_TRACE_ELEMENT", element, 1);
++    snprintf(start, sizeof start, "%ld:%" PRIu64, (long)getpid(), proc_start("/proc/self/stat", getpid(), 0, 0));
++    setenv("BGA_TOKEN_START", start, 1);
++    snprintf(auth, sizeof auth, "fifo:%s", pool);
++    struct stat id;
++    int vault = token_check(auth, &id) == TRUSTED ? vault_open(auth, &id) : -1;
++    int sfd = signalfd(-1, catch, SFD_CLOEXEC | SFD_NONBLOCK);
++    char byte = 0;
++    int held = 0, sig = getppid() != parent ? SIGTERM : 0, acquired = 0, status = 0;
++    int64_t t0 = mono_ns();
++    if (vault < 0 || sfd < 0) {
++        say("bga: admission: %s is no pool: %s starts without a token\n", pool, element);
++        ledger_row("unavailable", 0);
++    } else {
++        while (!held && !sig) {
++            struct pollfd p[2] = {{vault, POLLIN, 0}, {sfd, POLLIN, 0}};
++            poll(p, 2, -1);
++            sig = pending(catch);
++            if (!sig && read(vault, &byte, 1) == 1)
++                held = 1;
++        }
++        if (sig)
++            reraise(sig);
++        g_want = 1;
++        g_wait_ns = mono_ns() - t0;
++        acquired = ledger_row("acquire", held) == 0 ? 1 : 2;
++    }
++    sig = pending(catch);
++    pid_t me = getpid(), child = sig ? -1 : fork();
++    if (child == 0) {
++        prctl(PR_SET_PDEATHSIG, SIGKILL);
++        if (getppid() != me)
++            _exit(127);
++        unsetenv("BST_TRACE_ELEMENT");
++        unsetenv("BGA_TOKEN_START");
++        setenv("BGA_ADMITTED", "1", 1);
++        sigaction(SIGCHLD, chld, NULL);
++        sigprocmask(SIG_SETMASK, old, NULL);
++        execvp(cmd[0], cmd);
++        fprintf(stderr, "bga: admission: cannot run %s: %s\n", cmd[0], strerror(errno));
++        _exit(127);
++    }
++    while (child > 0) {
++        int s = sigwaitinfo(catch, NULL);
++        if (s == SIGCHLD) {
++            if (reap(child, WNOHANG, &status) == child)
++                break;
++        } else if (s > 0) {
++            sig = sig ? sig : s;
++            kill(child, s);
++        }
++    }
++    if (acquired == 1 && ledger_row("release", held) != 0)
++        say("bga: admission: the release row was refused; the token is left to the leak audit\n");
++    else if (held && give_back(vault, &byte, 1) != 0)
++        say("bga: admission: the token could not be written back\n");
++    if (WIFSIGNALED(status) && child > 0)
++        reraise(WTERMSIG(status));
++    if (sig && child < 0)
++        reraise(sig);
++    return child < 0 ? 126 : WEXITSTATUS(status);
++}
++
+ static int dispatch(int argc, char **argv)
+ {
+     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
+@@ -1969,6 +2058,8 @@ static int dispatch(int argc, char **argv)
+         return relay_main(argc, argv, &catch, &old, &chld);
+     if (argc >= 2 && strcmp(argv[1], "as") == 0)
+         return as_main(argc, argv, &old, &chld);
++    if (argc >= 2 && strcmp(argv[1], "admit") == 0)
++        return admit_main(argc, argv, &catch, &old, &chld);
+     if (argc == 2 && strcmp(argv[1], "check") == 0)
+         return check_main(&catch);
+     if (argc >= 2 && strcmp(argv[1], "gate") == 0)
+diff --git a/tools/jobserver/controller.py b/tools/jobserver/controller.py
+index 95fe73043..34f5771bc 100644
+--- a/tools/jobserver/controller.py
++++ b/tools/jobserver/controller.py
+@@ -230,10 +230,12 @@ class PoolController:
+         # same count kept host-side - never below zero, never above
+         # `ceiling - 1` (UX-858: the seed, not necessarily `ceiling - 1`).
+         seed = psi_paths.get("seed")
++        self.admission = bool(psi_paths.get("admission"))
++        self.most, self.floor = (ceiling, 1) if self.admission else (ceiling - 1, 0)
+         # UX-858's verifier: clamped, not refused - a hand-typed
+         # --jobserver-seed above the ceiling must not start the pool
+         # past the invariant every other guard holds (pool < ceiling).
+-        self.pool = ceiling - 1 if seed is None else min(seed, ceiling - 1)
++        self.pool = self.most if seed is None else min(seed, self.most)
+         # UX-1134: with no plan, measured RSS gates each `+` (`trace_log`/`decisions` given only then).
+         meminfo = psi_paths.get("meminfo") or _MEMINFO_PATH
+         cgroup = (psi_paths.get("cgroup_root") or _CGROUP_ROOT, psi_paths.get("self_cgroup") or _SELF_CGROUP)
+@@ -247,6 +249,8 @@ class PoolController:
+             if psi_paths.get("trace_log") and psi_paths.get("decisions")
+             else None
+         )
++        if self.memory_gate is not None and self.admission:
++            self.memory_gate.implicit = 0
+         self.gate_path = psi_paths.get("gate")
+         self.gate_memory = self.memory_gate
+         planned = psi_paths.get("gate_rss")
+@@ -360,7 +364,7 @@ class PoolController:
+         self._below_streak = 0
+         if not psi_mem_over and self.own is not None and self.target is not None and self.own <= self.target:
+             return self._own_demand(psi_mem10) or ("hold", "outside_load", f"own {self.own}<=target {self.target}")
+-        if self.pool == 0:
++        if self.pool <= self.floor:
+             return "hold", "pool_floor", "pool at floor"
+         action = "withdraw_held"
+         if psi_mem_over:
+@@ -412,6 +416,8 @@ class PoolController:
+ 
+     def _own(self) -> tuple[Optional[int], Optional[int]]:
+         """UX-2140: `(own, target)`, `(None, None)` unknown. The tick's one /proc scan is lent to the memory gates."""
++        if self.admission:  # every job is a token
++            return self.pool, self.capacity
+         if self.patched:  # each job the pool's clients run is a pool token or bst's one floating slot
+             return self.pool + 1, self.capacity
+         if not self._decisions:
+@@ -450,7 +456,7 @@ class PoolController:
+             or self.own is None
+             or self.target is None
+             or self.own >= self.target
+-            or self.pool >= self.ceiling - 1
++            or self.pool >= self.most
+             or not quiet
+             or _count_tokens(self.fd) != 0
+         ):
+@@ -473,7 +479,7 @@ class PoolController:
+ 
+     def _withdraw_over_width(self) -> bool:
+         """UX-1339: the width already out does not fit the memory - read one unread token back."""
+-        if not (self.memory_gate and self.pool > 0 and self.memory_gate.over(self.pool)):
++        if not (self.memory_gate and self.pool > self.floor and self.memory_gate.over(self.pool)):
+             return False
+         if (_count_tokens(self.fd) or 0) > 0 and self._try_withdraw():
+             self.pool -= 1
+@@ -485,7 +491,7 @@ class PoolController:
+         """Below `capacity - 1` - the two-sample hysteresis before a
+         `+` lands, gated by the ceiling."""
+         self._below_streak += 1
+-        if self._below_streak >= 2 and self.pool < self.ceiling - 1:
++        if self._below_streak >= 2 and self.pool < self.most:
+             # UX-1134: a `+` while tokens sit unread widens the pool before the phase that will use it is measured.
+             idle = (_count_tokens(self.fd) or 0) if self.memory_gate else 0
+             if idle:
+diff --git a/tools/jobserver/lifecycle.py b/tools/jobserver/lifecycle.py
+index 209e1b411..a3a53ee5a 100644
+--- a/tools/jobserver/lifecycle.py
++++ b/tools/jobserver/lifecycle.py
+@@ -112,10 +112,13 @@ class Pool:
+         spec = self.spec
+         if spec is None:
+             return
+-        self.fifo, self._vault, _tokens = open_jobserver(spec.width, spec.scratch, seed=spec.seed)
++        self.fifo, self._vault, _tokens = open_jobserver(
++            spec.width, spec.scratch, seed=spec.seed, most=spec.width if spec.admission else None
++        )
+         ledger, brokered = spec.ledger_path, bool(spec.elements) and spec.plan is not None
+         if spec.dynamic:  # UX-1523: the controller defers its audit only to a broker this pool starts
+             paths = {**spec.controller_paths, "broker_owns_audit": brokered}
++            paths["admission"] = spec.admission
+             if spec.patched:
+                 paths |= {"patched": True, "tickets": self._open_tickets()}
+             self._controller = PoolController(self._vault, spec.width, spec.capacity, ledger, paths)
+@@ -126,7 +129,7 @@ class Pool:
+         scratch = {**spec.broker_scratch, "proxies_dir": self._dir("proxies")}
+         self._broker = Broker(self._vault, self._proxies, spec.plan, ledger_path=ledger, scratch=scratch)
+         self._broker.start()
+-        if spec.admission:
++        if False:
+             _create(spec.elements, self._dir("admission_proxies"), self._admission_proxies)
+             requests = os.path.join(self._dir("admission_proxies"), "requests.jsonl")
+             self._admission = AdmissionBroker(self._vault, self._admission_proxies, spec.plan, requests, ledger)
+diff --git a/tools/jobserver/memory.py b/tools/jobserver/memory.py
+index a25281110..67bb2009c 100644
+--- a/tools/jobserver/memory.py
++++ b/tools/jobserver/memory.py
+@@ -183,6 +183,8 @@ class MemoryGate:
+         self._roots_last = b""  # the last bytes consumed, ending at `_roots_offset`
+         self.tick_table: Optional[dict] = None  # UX-2140: the controller's one scan this tick, when it made one
+ 
++    implicit = None  # UX-2211: slots no token names; None, one per live element
++
+     def _read_finished(self) -> None:
+         try:
+             with open(self.trace_log, "rb", opener=regular_file) as handle:
+@@ -261,7 +263,7 @@ class MemoryGate:
+         if available is None:
+             return None
+         per_job = max(max(live_max[e], self.finished_peak.get(e, 0)) for e in live_max)
+-        return per_job, len(live_max), available, live_total
++        return per_job, len(live_max) if self.implicit is None else self.implicit, available, live_total
+ 
+     def withhold(self, pool: int) -> Optional[tuple[str, str]]:
+         """`(cause, reason)` when one more token does not fit, else `None`."""
+diff --git a/tools/native_trace/bwrap_shim.py b/tools/native_trace/bwrap_shim.py
+index 7d076557a..b8fafefd1 100644
+--- a/tools/native_trace/bwrap_shim.py
++++ b/tools/native_trace/bwrap_shim.py
+@@ -1726,7 +1726,7 @@ def _dispatch(
+     gave the tracer a broker to point it at."""
+     stderr_path, proxy_done_path = exec_args
+     admission_pool = os.environ.get(ADMISSION_POOL_ENV)
+-    if admission_pool and jobserver_active:
++    if False:
+         bind_src, element = admission_ctx
+         ledger_path = os.path.join(bind_src, "jobserver_ledger.jsonl")
+         return run_admitted(
+@@ -1972,6 +1972,11 @@ def main() -> int:
+         sys.stdout.write("bga-shim-ok\n")
+         return 0
+ 
++    pool, src = os.environ.get(ADMISSION_POOL_ENV), os.environ.get("BST_TRACE_BIND_SRC")
++    if pool and src and os.environ.pop("BGA_ADMITTED", None) != "1":
++        helper = os.path.join(src, "bga-token")
++        os.execv(helper, [helper, "admit", "--pool", pool, "--ledger", os.path.join(src, "jobserver_ledger.jsonl"),
++                          "--element", extract_element_name(sys.argv[1:]) or "", "--", *sys.argv])
+     real_bwrap = os.environ.get("BST_TRACE_REAL_BWRAP", "/usr/bin/bwrap")
+     # UX-147 item 4: these were four bare `os.environ[...]` lookups, four
+     # lines below the traceback UX-146 fixed. A shim reached without them

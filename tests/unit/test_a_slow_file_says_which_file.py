@@ -87,16 +87,19 @@ def _a_small_file():
     empty set. Hard-coding a real one is worse: the first candidate
     tried here was already in `MEDIUM`, which turned three clauses into
     assertions about the wrong transition.
+    `UX-2750`: the cheapest of them, so a re-run beside a busy suite has the whole floor to spare.
     """
     listed = set(tiers.LARGE) | set(tiers.MEDIUM)
     # UX-709: "unlisted" read as "small" until a new 1 s file was first
     # in the alphabet; CI's own record of the file decides instead.
     on_ci = json.loads(dev_records.load("tests/ci_reference.json"))["files"]
-    for path in sorted((REPO / "tests/unit").glob("test_*.py")):
-        name = str(path.relative_to(REPO))
+    for name in sorted(on_ci, key=lambda name: (on_ci[name], name)):
+        path = REPO / name
+        if name in listed or path.parent != REPO / "tests/unit" or not path.is_file():
+            continue
         # A bst-gated file is small on CI's record only because `test` has no bst; bst-tests runs it.
         gated = 'which("bst")' in path.read_text(encoding="utf-8")
-        if name not in listed and not gated and on_ci.get(name, 99.0) < tiers.MEDIUM_FLOOR_S / 2:
+        if not gated and on_ci[name] < tiers.MEDIUM_FLOOR_S / 2:
             return name
     raise AssertionError("no unit file is both unlisted and small on CI's record")
 
@@ -251,14 +254,18 @@ class TestItFailsNamingTheFile:
         assert "51.0s" in said, said
         assert "listed small, measured large" in said, said
 
-    def test_the_same_report_confirmed_clears_it(self, tmp_path, capsys):
+    def test_the_same_report_confirmed_clears_it(self, tmp_path, capsys, monkeypatch):
         """And the other half, so `--no-confirm` is not a way past the
         gate that nothing notices. The same fabricated 51.0s, run
         through the shipped path, comes back cleared and *said so* -
         exit 0, with the file named on stderr as over a floor in the
-        parallel report and under it alone."""
+        parallel report and under it alone. `UX-2750`: and pytest did
+        run it, which 0.0 s printed for it does not tell."""
+        ran, real = [], drift.alone_seconds
+        monkeypatch.setattr(drift, "alone_seconds", lambda *args: ran.append((args[0], real(*args))) or ran[-1][1])
         report = _report(tmp_path, {**tiers.recorded(), small_file(): 51.0})
         assert drift.main([str(report)]) == 0
+        assert [name for name, _ in ran] == [small_file()] and ran[0][1] is not None
         said = capsys.readouterr().err
         assert small_file() in said, said
         assert "51.0s under -n auto" in said, said
@@ -361,10 +368,10 @@ class TestCiIsReadAgainstItsOwnRecord:
         the silence this whole item is about one level along."""
         reference = self._ref(dict(tiers.recorded()))
         times = dict(tiers.recorded())
-        times["tests/unit/test_a_slow_file_says_which_file.py"] = 30.0
+        times[small_file()] = 30.0
         verdict, _shift, rows = drift.against(times, reference)
         assert verdict == "drift", verdict
-        assert [(row[0], row[2]) for row in rows] == [("tests/unit/test_a_slow_file_says_which_file.py", None)], rows
+        assert [(row[0], row[2]) for row in rows] == [(small_file(), None)], rows
 
     def test_a_new_fast_file_needs_no_entry(self):
         """The proportionate half of rot 1: every PR adding a test would
@@ -1490,7 +1497,7 @@ class TestTheReferenceAdoptsWhatItDoesNotCarry:
         what it now costs, and that is UX-447's human decision - this
         step only adds names nothing has ever recorded."""
         victim = tiers.LARGE[0]
-        reference, candidate = self._pair(extra={victim: 300.0, self.NEW: 40.0})
+        reference, candidate = self._pair(extra={victim: 3 * tiers.recorded()[victim], self.NEW: 40.0})
         document, added = drift.adopt(reference, candidate)
         assert set(added) == {self.NEW}, added
         assert document["files"][victim] == reference["files"][victim], (

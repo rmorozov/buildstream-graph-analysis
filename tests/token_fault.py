@@ -3,7 +3,7 @@ site, and one site may take a fault: a signal to the helper or its group, SIGKIL
 append refused (ENOSPC), cut short or past RLIMIT_FSIZE, a write-back refused once (EAGAIN), or the poll's
 deadline passed. `CATCHABLE` is signal(7)'s Term and Core set less KILL and the synchronous faults.
 UX-1543: a site may be `(label, nth)`, the nth syscall so labelled (a relay's ticks move indices between runs);
-`relay_walk(seed, sites)` picks a fault and a labelled step of the relay's for it.
+`relay_walk(seed, sites, tokens)` picks a fault and a labelled step of the relay's for it.
 
 x86_64 only (the registers are read by name). The helper is traced with PTRACE_SYSCALL from exec; its
 forked child is not traced. `build_helper` is the one build of this tree's `token.c` the suite runs.
@@ -238,12 +238,14 @@ RELAY_STEPS = {
 }
 
 
-def relay_walk(seed, sites):
-    """A seed picks a fault, a relay step it can land on and an occurrence of that step in `sites` (a clean run)."""
+def relay_walk(seed, sites, tokens):
+    """A seed picks a fault, a relay step it can land on and an occurrence of that step in `sites` (a clean run).
+
+    Only the first `tokens`, the pool's own count: an offer retaken mid-walk adds one, by timing (UX-2195)."""
     rng = random.Random(seed)
     kind = rng.choice(sorted(k for k, steps in RELAY_STEPS.items() if any(step in sites for step in steps)))
     label = rng.choice([step for step in RELAY_STEPS[kind] if step in sites])
-    nth = rng.randrange(sites.count(label))
+    nth = rng.randrange(min(sites.count(label), tokens))
     if kind == "signal":
         return ((label, nth), rng.choice(CATCHABLE), "self")
     return ((label, nth), kind, "self") if kind == "SIGKILL" else ((label, nth), kind)

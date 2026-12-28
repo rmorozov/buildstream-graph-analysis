@@ -1,0 +1,28 @@
+Round 297: what a shared recc cache was worth, and a server that hangs. BuildStream 2.8.2, recc 1.4.7, bazel-remote 2.6.4, HAProxy 2.8,
+a container of 4 vCPUs, 2026-12-24, one run an arm. From the repository's root, once:
+
+  bash examples/stage_cpp_toolchain.sh; apt-get install haproxy bubblewrap
+  export PATH=$PATH:<a venv: buildstream==2.8.2 buildstream-plugins setuptools<78 zstandard>/bin
+  B=<bazel-remote 2.6.4, as tools/bazel_remote.py stages it>
+
+1. The captures behind UX-3272, UX-3273 and UX-3274
+
+  python3 docs/audits/data/round-297-recc/arms.py OUT $B three far twice alone dead hang none ha-mid ha-start ha-back
+
+   recc's own sums, which `network` equals: OUT/far10/cold-giant.log is the element's log, with every statsd line in it
+     grep -ao 'recc\.query_action_cache:[0-9.]*|ms' FILE | sed 's/.*:\(.*\)|ms/\1/' | awk '{s+=$1}END{print NR,s}'      # 257 6349
+   One machine, no server, against main: same.py HERE MAIN_WORKTREE EMPTY, each `bga capture run` of a warm giant.bst; nothing is printed as different
+
+2. A price for the second machine
+
+  bga capture report OUT/second/cold/plane2.json --json --recc-price-from OUT/first/cold/plane2.json
+
+3. HAProxy speaking TLS for an agent that does not. In an empty directory:
+
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout k.pem -out c.pem -subj /CN=cache.example -addext subjectAltName=DNS:cache.example
+  python3 .../round-297-recc/tls.py $B      # put=200; a.log: "GRPC PROXY WRITE CAS ...: Success"
+
+4. The attack on UX-3182's third design: design/rp.py (the pool), design/e2e.sh and design/e2efail.sh (the route)
+
+  W=<an empty directory holding design/, a clone of this repository as wt/ and its built bga-token in bin/>  V=<the venv>
+  python3 $W/rp.py ninja2 24 20        # width by --jobserver-style pool of 4, 24 farm tokens; the first argument names the arm

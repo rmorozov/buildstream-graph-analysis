@@ -1,7 +1,7 @@
 """UX-2354: the jobserver's `bst show` beside `bst build`, when the pool's seed is provably bst's own max-jobs.
 
 `serial_reason` names why a capture keeps today's show-first order, `None` when the show may run beside;
-a plan, admission and the patch read the show before the pool opens, so the tracer keeps them first itself.
+a plan and the patch read the show before the pool opens, so the tracer keeps them first itself.
 `predict_max_jobs` is bst 2.8's rule (_context.py 529): argv's last `--max-jobs`, else `build.max-jobs` from
 the one config file bst reads, then `v or min(affinity, 8)`. `ShowBeside.start` makes a 0700 directory with
 a latch FIFO whose one write end it holds, and a thread that runs the show in its own session, then writes
@@ -24,13 +24,13 @@ from typing import Callable, Optional
 
 import yaml
 
+from . import process_tree
 from .bst_run_wrapped import _bst_global_options, bst_subcommand
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP
 
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader: 999 records cost 1.16 s in pure Python
 GRACE_S = 2.0  # SIGINT to the show's group, then SIGKILL to its session (buildbox-casd calls setpgrp)
 CASD_KEPT = 8  # bst keeps 10 (_CASD_MAX_LOGFILES): two new logs make 10, so no rotation removes
-SWEEPS = 100  # rounds of the session sweep: a forking member needs more than one snapshot
 
 
 def _option_values(cmd: list[str], *names: str) -> list[str]:
@@ -199,7 +199,12 @@ class ShowBeside:
         os.mkfifo(latch, 0o600)
         self._fd = os.open(latch, os.O_RDWR | os.O_CLOEXEC)
         self._thread = threading.Thread(target=self._ready, name="bga-show-beside", daemon=True)
-        self._thread.start()
+        try:
+            process_tree.quiet_start(self._thread)
+        except (RuntimeError, MemoryError):  # UX-3779: the host refused it, so `stop` has none to wait for
+            self._thread = None
+            self._close()
+            raise
         return {"BST_TRACE_SHOW_LATCH": latch, "BST_TRACE_SHOW_READY": self.ready_path}
 
     def _run(self, argv, cwd=None, timeout=None, **_):
@@ -207,8 +212,13 @@ class ShowBeside:
         with self._lock:
             if self._stopping.is_set():
                 raise OSError("the capture stopped before the show began")
-            self.proc = subprocess.Popen(
-                argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+            self.proc = process_tree.started(  # UX-1931: `_wait_exit` reaps it, never the capture's owner
+                subprocess.Popen,
+                process_tree.unblocked(argv),
+                cwd=cwd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
             )
         try:
             rc, out, err = self._drain(self.proc, time.monotonic() + (timeout or 1e9))
@@ -282,8 +292,8 @@ class ShowBeside:
 
     def _sweep(self) -> None:
         """SIGKILL the show's session but its leader, in rounds while a member forks; its zombie pins the sid."""
-        pid = getattr(self.proc, "pid", 0)
-        for _ in range(SWEEPS):
+        pid, deadline = getattr(self.proc, "pid", 0), time.monotonic() + GRACE_S  # one in D or held by a tracer stays
+        while time.monotonic() < deadline:
             members = [p for p in session_pids(pid) if p != pid]
             for member in members:
                 with contextlib.suppress(OSError):
@@ -312,19 +322,20 @@ class ShowBeside:
         with contextlib.suppress(subprocess.TimeoutExpired, ChildProcessError):
             proc.wait(GRACE_S)
 
-    def _wait_done(self, seconds: float) -> None:
+    def _wait_done(self, seconds: float, signalled: Callable = lambda: False) -> None:
         """`is_set` takes no lock and `sleep` takes an interrupt cleanly; Event.wait's condition lock does neither."""
         deadline = time.monotonic() + seconds
-        while not self._done.is_set() and time.monotonic() < deadline:
+        while not self._done.is_set() and time.monotonic() < deadline and not signalled():
             time.sleep(0.01)
 
-    def stop(self, interrupted: bool) -> bool:
+    def stop(self, interrupted: bool, signalled: Callable = lambda: False) -> bool:
         """Joined, killed and reaped before any reader; True when an interrupt landed during it, which restarts it."""
         landed = False
         while True:
             try:
                 if not (interrupted or landed) and self._thread is not None:
-                    self._wait_done(self.timeout + GRACE_S)  # a build that ended first waits for the products
+                    self._wait_done(self.timeout + GRACE_S, signalled)  # a build that ended first waits for these
+                    landed = signalled()
                 self._end()
                 return landed
             except KeyboardInterrupt:

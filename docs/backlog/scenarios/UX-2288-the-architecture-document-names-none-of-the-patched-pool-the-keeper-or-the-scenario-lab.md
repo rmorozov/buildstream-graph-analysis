@@ -1,8 +1,8 @@
 # UX-2288: the architecture document names none of the patched pool, the keeper or the scenario lab
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 53, 2026-12-19 | **Serves:** a session orienting from `architecture.md` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 53, 2026-12-19 | **Serves:** a session orienting from `architecture.md` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_the_verification_log_is_true.py` reads the log's date, not the capture row's inventory
+**Guard:** none — joined into UX-3764; the guard is that row's
 
 ## Motivation
 
@@ -41,3 +41,7 @@ Moving any guide's text here; the lab's own design.
 ## Acceptance Test
 
 `grep -c "bst_patch\|keeper\|vcpu" docs/design/architecture.md` reads at least 3, and `test_the_verification_log_is_true.py` is green.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3764`](UX-3764-design-pages-and-round-history-say-what-is-no-longer-so.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

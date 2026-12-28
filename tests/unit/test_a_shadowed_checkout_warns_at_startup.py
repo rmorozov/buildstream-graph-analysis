@@ -27,7 +27,7 @@ def _run_from(cwd: Path) -> str:
         text=True,
         timeout=30,
     )
-    assert proc.stdout.strip() == "bga 0.8.0", proc.stdout + proc.stderr
+    assert proc.stdout.strip() == "bga 0.9.0", proc.stdout + proc.stderr
     return proc.stderr
 
 
@@ -42,7 +42,7 @@ def test_warns_when_cwd_is_a_different_checkout(tmp_path):
     fake = _make_fake_checkout(tmp_path / "worktree")
     stderr = _run_from(fake)
 
-    assert "UX-728" in stderr, stderr
+    assert "different checkout of this repository" in stderr, stderr
     assert str(REPO) in stderr, stderr
     assert str(fake.resolve()) in stderr, stderr
 

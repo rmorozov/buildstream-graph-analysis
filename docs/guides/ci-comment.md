@@ -27,7 +27,7 @@ bga baseline --glob "captures/$PROJ/<commit>-incremental-b4j4-*" -n 3 \
     --exclude "<odd-run-id>" --candidate runs/candidate
 
 # 3. gate on it — two independent verdicts, two exit codes
-bga compare runs/baseline runs/candidate --fail-on-regression             # 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression             # 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression  # 5: less efficient
 
 # 4. and render the verdict for the reviewer
@@ -92,8 +92,8 @@ bga compare "$BASELINE" "$CANDIDATE" --band-from-class \
     --bundles kept-bundles/ --fail-on-regression --format ci-comment
 ```
 
-**Which gate to reach for.** `--fail-on-regression` asks "did it get
-slower", which a growing project fails legitimately.
+**Which gate to reach for.** `--fail-on-regression` asks "did the change
+make it slower" (what unchanged elements show the machine did is taken out, `UX-3424`, and the elements the change re-keyed are judged by themselves, `UX-3425`), which a growing project fails legitimately.
 `--fail-on-efficiency-regression` asks "did it get *worse*", and
 `--fail-on-inefficient-additions` asks it of the diff alone — the one
 that stays sensitive as the project grows, since dispatch occupancy is a
@@ -103,7 +103,7 @@ whole-build average. Exit codes and thresholds:
 
 `bga` can already decide. `bga compare --fail-on-inefficient-additions`
 exits 5 when a change serialized the work it added, and
-`--fail-on-regression` exits 4 when the build got slower than its band.
+`--fail-on-regression` exits 4 when the build got slower than its limit and than the machine explains.
 What a CI owner got back was an exit code and, if they asked, a JSON
 blob.
 
@@ -159,7 +159,7 @@ edge that cost 2.0s of critical path is not carrying anything.
 
 ## Reading it
 
-- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total moved with the median element, and a line gives both ratios), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
+- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`, `UX-2850`: the hosts differ and the total moved with them, or the total is not clear of what the elements that kept their cache key did on their own (`UX-3415`), so no direction is claimed; a line says which; the gate takes out what those elements did too, `UX-3424`; on two hosts the direction can be the [opposite of the total's](cli.md#the-verdict-can-differ-from-the-totals-sign)), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements; or one run took stored output for elements that the other built, and a line gives the [range](cli.md#elements-one-build-reused), `UX-3621`). With `--baseline-run` supplied
   three or more times (or via `bga baseline`, or selected by
   `--band-from-class`) the second line names the measured noise band
   instead of the fixed 1% rule, and then names the runs it was computed
@@ -212,9 +212,15 @@ a build took 12% longer, and refusing on it would make the check noise.
 bga compare baseline/run candidate/run --fail-on-regression --allow-cross-host
 ```
 
-Durations are **not** normalised across hosts. That would be a model
-dressed as a measurement, which is the `UX-129` lesson; refusal and
-honesty come first. `bga baseline` warns when a set spans machines
+The flag accepts the hosts and the low confidence that follows from them, so the gates run (`UX-3560`); a second reason for low
+confidence, such as a run's own, still fails open. If the runners turn out not to be uniform, `--fail-on-regression` takes out what
+five or more unchanged elements measured, as on one host; with fewer, a slower runner fails, unless `--discount-shift=proven` is passed too: the gate then takes out the median element's ratio, as the verdict does. `--blend` does the same for two build classes. A gate that did not
+read the pair says `refused` (exit 6) or `not applied` (exit 0) in its row, or `FAIL` where `--fail-on-low-confidence` was passed.
+
+The durations and deltas shown are **not** normalised across hosts. That would
+be a model dressed as a measurement, which is the `UX-129` lesson. Only the
+verdict on the total takes the machine's ratio out, and the line under it says
+so with both numbers (`UX-1579`). `bga baseline` warns when a set spans machines
 rather than refusing — a band across a fleet is a real thing to look at,
 it is just not the thing the band's arithmetic claims to be.
 
@@ -259,6 +265,17 @@ claim myself" since `UX-234`, and it means the same word on `compare`.
 A report from a capture that declared a class names it in the header,
 so a reader who opens one knows whether the durations in front of them
 are a sanitizer's.
+
+**Which release it was** (`UX-4007`). Declare it beside the class, from the
+build number without its last part, so `27.1.0.200` is marked `27.1.0`:
+
+```bash
+export BGA_RELEASE="${BUILD_NUMBER%.*}"
+```
+
+The capture and its bundle keep the name and `bga analyze` prints it. It
+changes no comparison. Set it now: a capture taken without it can never be
+counted to a release. A developer's own build needs none.
 
 ## Wiring it into GitHub Actions
 
@@ -360,7 +377,7 @@ One self-contained page — the run's JSON inlined, the Perfetto timeline
 inlined as a `data:` URL, no port and no network. A reviewer downloads
 it from the run's artifacts and opens it; nothing has to be deployed for
 a viewer to exist. Measured on `tests/fixtures/macro_micro/run`, the
-fixture a guard can re-run: **356 KiB** (a real 46 s capture with both
+fixture a guard can re-run: **428 KiB** (a real 46 s capture with both
 planes read **82 KiB** on 2026-08-21, `UX-195`; that capture is not in
 the tree).
 

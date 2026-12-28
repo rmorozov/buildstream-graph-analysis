@@ -11,25 +11,30 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Twenty-nine ids, and what writes each:
+contracts. Thirty-four ids, and what writes each:
 
 | document | written by |
 |---|---|
 | `analyze/v7` | `bga analyze --format json` — the analysis, its findings, and why each one is believed (`UX-229`) |
 | `compare/v2` | `bga compare --format json` — the verdict, the noise band, the culprit elements |
 | `blast/v2` | `bga blast --format json` — what a change to one resource rebuilds |
+| `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--run`, what those changes cost in a run's build times; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
+| `moves/v1` | `bga moves --format json` — the changes to a project's graph ranked by the rebuilds they would have spared, each priced after the ones above it (`UX-1815`) |
+| `interface-churn/v1` | `bga interface-churn REPOSITORY START..END GLOB --format json` — how often a source repository's interface files change, by commit and by release, and which are version stamps (`UX-1804`) |
 | `correlate/v2` | `bga correlate --format json` — Plane 1 and Plane 2 joined on element uid |
 | `whatif/v1` | `bga whatif --format json` — what the build drops to if a chosen set is fixed, and whether the savings add (`UX-230`) |
 | `junction-cost/v1` | `bga variant-cost RUN RUN --format json` — N builds of one type under different variants priced against one junctioned invocation: the elements shared by cache key, the pipeline paid N times, the union floor, each figure citing its assumption (`UX-904`) |
+| `cutoff/v1` | `bga cutoff BASELINE CANDIDATE --format json` — which re-keyed elements came out identical, and the build time an early cutoff would have saved above them (`UX-1807`) |
 | `store/v1` | `bga snapshot --list --format json` — the runs in this project's `.bga/runs` |
 | `store-aggregate/v1` | `bga snapshot --aggregate --format json` — the store as a distribution, per host class (`UX-234`) |
 | `capacity-model/v1` | `bga snapshot --capacity N,RATE --format json` — a builder count and an arrival rate as a queue: utilization, the wait before a build starts and the number waiting, per host class, each figure carrying the assumptions its own arithmetic used (`UX-613`) |
 | `sweep/v1` | `bga sweep --format json` — what more capacity would buy, the knee past which it buys little, and where the model contradicted itself (`UX-339`) |
+| `refusal/v1` | any command with `--format json` that has no answer to print — `refused`, a code to branch on; `reason`, what stderr says; `exit_code` (`UX-3703`) |
 | `tail/v1` | `bga snapshot`, at `tail.json` beside each snapshot — what the tool itself cost after the build: each phase's wall and peak RSS, and the build's own wall (`UX-1078`) |
 | `host/v2` | `bga.hostinfo`, inside every `run-context.json` — which machine measured this run, and what makes two runs comparable |
 | `sources/v1` | `bga extract`, at `sources.json` in a run directory — every element's sources, and how each one is keyed |
-| `plane2/v4` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone |
-| `host-samples/v1` | `bga capture`, at `host-samples.jsonl` beside a run — the host's memory, swap and CPU while the build ran, one object per line (`UX-378`, `UX-675`) |
+| `plane2/v4` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone. With `--trace-opens`, each `declared_vs_used.used` row counts what its consumer opened of the dependency in `opened_by_class` (`header`, `pkg_config`, `shared_library_linked`, `static_library_linked`, `executable_run`, `directory`, `other`); `interface_only` marks a consumer that read headers and `.pc` files alone, and `interface_doubt` says which read of it went unnamed where the mark is withheld (`UX-1802`) |
+| `host-samples/v1` | `bga capture`, at `host-samples.jsonl` beside a run — the host's memory, swap, CPU, network and disks while the build ran, one object per line (`UX-378`, `UX-675`, `UX-3744`) |
 | `capture-layout/v1` | the capture directory `.bga/` itself — every path it holds, what writes it, what reads it, and what an absence means. Specification 32.6 (`UX-381`) |
 | `bundle-manifest/v1` | `bga bundle --export`, inside `bundle.json` in the archive — each member's path, presence and contract version, plus the `bga` that packed it, so the receiving side refuses a bundle it cannot read in full rather than half-loading it (`UX-520`) |
 | `plane2/v3` | the same file as a capture before `UX-1524` wrote it, with the raw jobserver ledger embedded. Still read, never written |
@@ -51,7 +56,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other ten
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fifteen
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -181,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **661 keys** today, and
+its own nine buckets are not. The surface is **865 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -216,7 +221,8 @@ promise:
 A section subcommand (`bga floors`, `bga graph`, …) emits the same
 `analyze/v7` document restricted to its own keys, with a `section` key
 naming the restriction — so a missing key can be told from a removed
-one.
+one. `bga analyze --format json-brief` does the same with `section: "brief"`:
+[what it holds](cli.md#the-short-json---format-json-brief) (`UX-3705`).
 
 ### Every published key, by contract (`UX-636`)
 
@@ -236,7 +242,7 @@ can look one up.
 | `element_duration_distribution` | How this run's element durations are spread — the answer to "is 40s slow *here*?". Nearest-rank percentiles. |
 | `blast_radius_distribution` | How many elements sit downstream of each, across this graph. "753 downstream" is p99.9 in 1,202 elements and unremarkable in 40,000. |
 | `fan_in_distribution` | Its mirror: how many elements each *pulls in*, across this graph. "8 upstream" is unremarkable in a 40,000-element run and p99 in a graph of forty. |
-| `element_join_coverage` | How far the two-plane join reaches: `joined_elements`, each plane's count, and the elements only one plane saw. |
+| `element_join_coverage` | How far the two-plane join reaches: `joined_elements`, each plane's count, and the elements only one plane saw. `joined_elements` is `0` where the Plane 2 report shares no element with the run, and none of the report is then used (`UX-1999`). |
 | `attribution_hints` | One sentence per wait category saying what reduces it — the advice that belongs with `attribution`, not a second copy of it. |
 | `latent_heavies` | Heavy elements not on the path today. They cost nothing now and become the constraint once what is above them is fixed. |
 | `task_durations_us` | `UX-1194`: each task's own duration, start to finish, keyed by task uid like `wall_clock_share_us` beside it - a duration, where the share is the window that task alone held. |
@@ -247,11 +253,13 @@ can look one up.
 | `resource_blast` | What one shared resource rebuilds. `null` where no source inventory was captured. |
 | `by_junction` | `UX-1327`: the run rolled up by junction prefix (everything before an element's last `:`), Plane 1 only. One row per prefix, the top project first: each element counts under its deepest prefix, and every ancestor prefix is a row. Absent when no element is junctioned. |
 | `fingerprint` | `UX-1073`: what this analysis was computed from - the producer stamp, a sha256 of each run-directory input and of the Plane 2 report attached, and every result-affecting option. `bga compare` reads a published `analyze.json` instead of analyzing again only when this equals its own; `--reanalyse` never reads it. |
+| `run_instance.priced_cpus` | `UX-3735`: `{count, source}`, the CPUs a build is taken to reserve, by which core-hours are counted: the `cpu_budget` (`declared`), else every logical CPU the host showed (`detected`). Absent when neither was recorded or the record is no count. |
+| `run_instance.queue_wait_us` | `UX-3731`: from the instant this build was asked for (`BGA_REQUESTED_AT`) to the instant it started; no part of `total_duration_us`. Absent when the capture was not told. |
 | `run_instance.jobserver` | `UX-851`: the jobserver `bga capture` ran with, inside `run_instance` (`UX-404`'s capture identity, which also carries `started_at_us` - when the capture began - and `host_manifest.cpu_count`/`.memory_bytes` - what the host reported; `auto`'s ceiling is computed against the CPUs the build may use, `UX-2252`). `mode` (`off`/`auto`/`n`), `ceiling` (the token count given or derived, `null` when off), `seed` (tokens the FIFO opened holding, `UX-858`: `max(0, ceiling - builders)` under `auto`, `ceiling - 1` otherwise; `UX-2211`: under `--bst-patch`, `max(0, capped_width(ceiling, share) - 1)` whatever `--builders` says, `null` when off; `UX-1283`: under `auto` with no plan, at most the target's `max-jobs` less one), `seed_bound` (what bounded that seed under `auto`: `max_jobs`, `cores`, `cgroup` (`UX-1339`: the seed scaled by cgroup limit / `MemTotal`), or `typed` for a hand-typed `--jobserver-seed`; `null` otherwise), `auth` (`fd`/`fifo`, `null` when off), `project_max_jobs` (the target element's own declared `max-jobs`, `null` when `bst` was unavailable). `bst_patch` (`UX-2223`: `jobserver` under `--bst-patch`) and `bst_patch_version` (the BuildStream the patch's check run named, `unknown` when its line named none), both absent on a stock capture. Absent, not defaulted, on a capture older than the field - `bga compare`'s header reads that absence as `jobserver off`. |
-| `jobserver` | `UX-847`: the pool's own record - `mode` (`fixed`/`dynamic`), `pool_ceiling`, `tokens_idle_share` (controller ticks with cores idle and tokens still in the pool) and `tokens_starved_share` (cores idle with the pool empty) - and `per_element`, keyed by uid: `joined` (`yes`/`pinned`/`held`/`unknown_kind`), `UX-1012`'s `peak_work_concurrency` against the element's own `max_jobs` and the `verdict` read from the two (`drew` when joined and the peak exceeded `max_jobs`; `offered, not drawn` when joined at a peak no wider; `outside the pool` when `pinned`/`unknown_kind` and the peak exceeded `max_jobs` + 1, `UX-1008`; else `pinned`/`held`/`unknown_kind` repeat `joined`), `admission_wait_us` (time the shim blocked the element on its admission token, `UX-1005` - its slot, not a draw), `tokens_held_p50`/`tokens_held_max` (UX-846's own acquire rows joined to this element by the pid that acquired them, `null` when the element ran no wrapped tool), and `UX-892`'s width over time: `tokens_held_series` (`[t_us, tokens]` steps, an acquire opening an interval and a release closing one - absent, not empty, when the element ran no wrapped tool), `tokens_series_coverage` (the share of the element's token-holding tools that wrote those rows - a real `make` reads the pipe itself and logs nothing), `tokens_series_open` (intervals no release closed, UX-852's leak) and `tokens_series_truncated` (whether the series hit its per-element cap). Present only when `--plane2`'s report carries a mode. |
+| `jobserver` | `UX-847`: the pool's own record - `mode` (`fixed`/`dynamic`), `pool_ceiling`, `tokens_idle_share` (controller ticks with cores idle and tokens still in the pool) and `tokens_starved_share` (cores idle with the pool empty) - `UX-3742`'s `longest_holders` and `longest_waits` (three elements at most, by `slot_time_us` and `wait_us`, `at_least` true where one of its tools wrote no figure), `slot_time_unused_us` (the pool's unused slots, added up) and its split `unused_beside_tool_us` and `unused_with_no_tool_us`, `pool_uncounted_us` (the time its controller counted nothing: the unused time is then a lower bound), and `slot_time_unnamed_us` (slot time no element's row counts) - and `per_element`, keyed by uid: `slots_peak`, `slot_time_us`, `wait_us`, `waits_unread` (tools whose wait is not known: `wait_us` is then a lower bound, and `null` where nothing was measured), `clients_unread` and `lone_makes` ([what each means](jobserver.md#where-the-pools-own-numbers-are)), `joined` (`yes`/`pinned`/`held`/`unknown_kind`), `UX-1012`'s `peak_work_concurrency` against the element's own `max_jobs` and the `verdict` read from them (`drew` when joined and a client of the pool held a slot, `UX-3742`, or the peak exceeded `max_jobs`; `offered, not drawn` when joined and neither, `null` where a tool was killed before it wrote what it held; `outside the pool` when `pinned`/`unknown_kind` and the peak exceeded `max_jobs` + 1, `UX-1008`; else `pinned`/`held`/`unknown_kind` repeat `joined`; `joined` and `verdict` are `null` when the capture lost the decisions file, `max_jobs` with them, or could not read the token ledger of an element that is not `pinned`, `UX-1827`), `admission_wait_us` (time the shim blocked the element on its admission token, `UX-1005` - its slot, not a draw; only a capture from before the mode was removed, `UX-2611`, has one), `tokens_held_p50`/`tokens_held_max` (UX-846's own acquire rows joined to this element by the pid that acquired them, `null` when the element ran no wrapped tool), and `UX-892`'s width over time: `tokens_held_series` (`[t_us, tokens]` steps, an acquire opening an interval and a release closing one - absent, not empty, when the element ran no wrapped tool), `tokens_series_coverage` (the share of the element's token-holding tools that wrote those rows - a real `make` reads the pipe itself and logs nothing), `tokens_series_open` (intervals no release closed, UX-852's leak) and `tokens_series_truncated` (whether the series hit its per-element cap). Present only when `--plane2`'s report carries a mode. |
 | `trace_queries` | Every timeline query that shows a finding or deepens a claim, best first; `trace_query` is its first entry. Absent where there is a single grain. |
 | `unused_dependencies`, `redundancy_count`, `worst_redundancy`, `native_findings` | The Plane 2 half of an `element_join` row: declared-and-never-read dependencies, how often this element repeated work it had already done, the repetition it paid most for, and the producer's own per-element tags. |
-| `edges`, `projection` | Inside a `restructuring` finding: the declared build edges Plane 2 measured never-read, and the replay with those edges removed (`replayed_baseline_us`, `projected_us`, `saving_us`). Evidence, not a verdict. |
+| `edges`, `projection` | Inside a `restructuring` finding: the declared build edges Plane 2 measured never-read, and the replay with those edges moved to runtime-depends (`replayed_baseline_us`, `projected_us`, `saving_us`). Evidence, not a verdict. |
 
 `analyze/v7` — inside a `findings`, `next_steps`, `readers`,
 `provenance` or `binary_cost` row:
@@ -276,13 +284,15 @@ can look one up.
 | `fan_in`, `fan_out` | A row of `bottleneck.high_fanin_elements` and `high_fanout_elements`: dependencies this element names, and elements naming this one as a dependency. Degrees of the graph, never a transitive count — `blast_radius` is that. |
 | `rank`, `best_split`, `weighted_duration_us`, `wall_share`, `members` | A row of `bottleneck.serial_chains` (`UX-830`): every maximal non-branching run, ranked by summed duration, not the single `longest_serial_chain` exhibit above it. `best_split` is the member whose own duration is largest — splitting it shortens the chain most; `wall_share` is `weighted_duration_us` over the run's longest weighted path; `length` (shared with the fan-degree rows above) is the member count. |
 | `direct`, `direct_count`, `dependents`, `dependent_count`, `transitive_count`, `immediate_dominator` | A row of `elements.fan_in` (`UX-681`): the dependencies this element names, everything those pull in behind them, and the nearest element every path from a root passes through — the rebuild it waits on, which is not the same as a dependency. `direct` is every one of those dependencies by name, the 40 earliest in graph order first (`UX-829`, uncapped since `UX-1214`); excluded from the elements table by construction (arrays don't flatten into a row) and drawn on the element card instead, its first 40. `direct_count` is that list's length, and the degree `bottleneck.high_fanin_elements` ranks the top five of; whether those edges were read is `element_join.dependency_read_share`. `dependents` and `dependent_count` are the mirror (`UX-1187`): the elements that name this one, capped at 40 the same way, and their count — the card's Blocks list. |
+| `rebuild_count` | In `elements`, and in each row of `elements.blast_radius` (`UX-3414`): the elements whose cache key a change to this one moves, itself not counted. `downstream_count` beside it is what waits on it, over every dependency, so a runtime-only consumer is in that one alone. |
 | `risk_score`, `is_foundation` | A row of `elements.blast_radius`, beside `downstream_count` and `weighted_duration_us` above: `risk_score` is downstream work weighted by duration, a ranking comparable within a run and not across; `is_foundation` (shared with the `fan_in` row above) is whether the project declared this element foundation — excluded from the ranking on that declaration, not a kind guess. |
 | `probability`, `slack_us` | A row of `elements.criticality_probability`: how often this element lands on the critical path under the run's own perturbation — 1.0 is always — and how long it could have been delayed before it would, zero meaning it is already on the chain. |
 | `median_us`, `p75_us`, `p95_us`, `coefficient_of_variation`, `high_variability` | A row of `elements.duration_variability`, beside `mean_us`, `samples` and `host_class`: how steady this element's duration is across the store's earlier runs on the same host class — the middle of the series, the slow side at three runs in four and at the slow end, the spread over the mean (Part 29), and whether that spread crosses the threshold the ranking warning applies at. |
-| `assessed_dependencies`, `dependency_read_share` | A row of `element_join`: how many of this element's dependencies Plane 2 could judge — the ones it saw opened plus the ones it saw nothing from — and how many of those were read. What `unused_dependencies` is a list *of*. A dependency with no observed opens at all is uncovered and in neither, so the share is absent rather than 1.0. |
+| `assessed_dependencies`, `dependency_read_share` | A row of `element_join`: how many of this element's dependencies Plane 2 could judge — the ones it saw opened plus the ones it saw nothing from — and how many of those were read. What `unused_dependencies` is a list *of*. A dependency with no observed opens at all is uncovered and in neither, so the share is absent rather than 1.0; so is one whose opened paths the log cuts short, or could (`UX-1611`), and it has no `unused_dependencies`. Where a process of the element ended without saying what it opened, as a killed one does, the dependencies nobody was seen to open are in neither (`UX-3292`), so its share reads 1.0 over the ones that were read. An element that may own a sandbox nothing names has no `unused_dependencies` either (`UX-3430`). |
 | `phase`, `elapsed_us` | A row of `pipeline_overhead`: the named stage of the run, and the wall-clock it spanned. |
 | `finding_id` | In a `headline.top_actions` row, the finding the action's reasoning is in — so the headline's advice can be read back to the evidence that chose it. |
-| `replayed_delta_us` | `UX-1276`: in the builders row of `headline.top_actions`, the replayed wall at this run's builders minus at the count the step quotes (`capacity_recommendation.sweep`) — a replay with no contention, not a measured saving. |
+| `top_question` | `UX-2848`: in `headline`, one build edge worth more than every `top_actions` row, as a question for the recipe's author with its `predecessor` and `removed_us`; absent when none is. |
+| `replayed_delta_us` | `UX-1276`: in a `headline.top_actions` row of a capacity-bound run, what that row's own change saves: the builders step at the count it names (`capacity_recommendation.sweep`), an element or the pinned elements with their builds instant (`UX-2920`) — a replay with no contention, not a measured saving. In a `slot-saving-ranking` row (`UX-2841`), the same replay with that element's build instant. |
 | `first` | In a `batch_opportunities.serialized_pairs` row, the element that ran first of a pair that shares a dependency chain; `then` is the other. The pair is why they cannot be batched. |
 | `shared_consumers` | In a `consolidation_candidates` row, the elements that always consume the candidate group together — the reason it is a group. |
 | `utilization_envelope`, `capacity_cores`, `busy_cores`, `busy_share` | Cores busy over the build against the smaller of `builders x max-jobs` and the host's cores (`UX-676`). The capacity is the smaller because a four-core host can never deliver sixteen, and a share against a number nothing can reach is not a verdict. `busy_cores` is the interval's own reading; `busy_share` is it over `capacity_cores`. |
@@ -304,7 +314,7 @@ can look one up.
 | `plane1_only_with_impact`, `undeclared_plane2_elements` | In `element_join_coverage`, elements only one plane saw that still carry a published finding, and elements Plane 2 measured that BuildStream's own manifest never declared. |
 | `aggregating_dependencies` | The Plane 2 half of an `element_join` row (`correlate/v2`'s `ElementJoin`): dependencies this element's own redundancy folded together. |
 | `recommended_deferrals` | In `deferrability`, elements a later build could safely postpone — a subset of elements, no cap. |
-| `graph_elements`, `build_us`, `assembling`, `bump_blast_elements` | In `by_junction` (`UX-1327`): the graph's element count, and in a row the BUILD tasks' summed time (work, not wall clock), the elements of a kind that assembles beside `building`, and what bumping that junction rebuilds - every element behind the prefix, nested ones too, plus their downstream closure; `null` for the top project. `built` is an element with a BUILD task in this run, `cached` one without. |
+| `graph_elements`, `build_us`, `assembling`, `bump_blast_elements` | In `by_junction` (`UX-1327`): the graph's element count, and in a row the BUILD tasks' summed time (work, not wall clock), the elements of a kind that assembles beside `building`, and what bumping that junction rebuilds - every element behind the prefix, nested ones too, plus every element whose key those move; `null` for the top project. `built` is an element with a BUILD task in this run, `cached` one without. |
 | `staged_at` | In a `resource_blast.rows` entry, the elements the shared resource was staged at, beside `direct_elements` and `blast_elements` — no run-scaled cap. |
 
 `compare/v2`:
@@ -312,14 +322,17 @@ can look one up.
 | key | what it is |
 |---|---|
 | `baseline_run_id`, `candidate_run_id` | The run id of each side, so a verdict can be traced to the two captures behind it. |
-| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total sits where the median element ratio puts it) or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
+| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total sits where the median element ratio puts it; `UX-2850`, `UX-3415`: the total is not clear of the range that the elements which kept their cache key give, and the re-keyed elements do not settle it (`UX-3425`), or `--discount-shift=always` was passed) or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; or one run took stored output for elements that the other built, and the range in `reused` names no direction (`UX-3621`); a gate switching on the string must handle it. The total is judged with `shift_discount.ratio` taken out where there is one, so `improved` and `regressed` can stand beside a `deltas.total_duration_us` of the other sign, or of 0 ([why](cli.md#the-verdict-can-differ-from-the-totals-sign)). |
 | `deltas` | The run-level signed changes — makespan, contention, serialization and the rest, each `candidate - baseline`. |
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
+| `reused` | Elements whose commands an action cache answered in one run and not in the other (`UX-3621`): `elements`, `partly`, their time in each run, the most that it can have saved each run (`baseline_saved_us`, `candidate_saved_us`), and the two totals that the verdict cites (`read_baseline_us`, `read_total_us`), with their difference (`read_delta_us`, `read_delta_share`). Absent where there are none. See [`cli.md`](cli.md#elements-one-build-reused). |
+| `reused_alone` | Elements that only one run timed and that it took stored output for (`UX-3622`): `elements` and `partly`, each uid with the run that has it, and their time in each run (`baseline_us`, `candidate_us`). What building them takes is in no total. One that the candidate's graph still has, and did not need to build, is left out. Absent where there are none. |
+| `shift_discount` | What was taken out of the total as the machine's part before the verdict, or why nothing was; `rekeyed` in it judges the elements whose key moved by themselves (`UX-3425`). See `--discount-shift` in [`cli.md`](cli.md#machine-or-change---discount-shift). |
 | `cache_churn` | How many cache keys moved: `comparable_elements` as the population, then `unchanged_keys` and `changed_keys` out of it. |
 | `baseline_confidence`, `candidate_confidence` | How much of each run the comparison could see — the share of its elements carrying what the verdict is computed from. |
 | `low_confidence` | True when either share is below the floor: the verdict stands, over a partly-read run. |
-| `presence` | In an `element_deltas` row, whether both runs had this element. One that is in a single run has no delta at all — reading it as a change from zero would make a removed element the run's biggest improvement. |
+| `presence` | In an `element_deltas` row, whether both runs built this element: `both`; `appeared` or `disappeared`, where one run's graph alone has it; `not_built_in_candidate` or `not_built_in_baseline`, where both graphs have it and that run did not build it (`UX-3777`); or `reused`. One that a single run built has no delta at all — reading it as a change from zero would make a removed element the run's biggest improvement. |
 | `mismatches` | Fields where the two captures' conditions differ, one row of `field`, `baseline`, `candidate` — a comparison across machines says so rather than hiding it. |
 | `failed_runs` | Runs in the pair that did not finish, named rather than silently compared. |
 
@@ -327,14 +340,14 @@ can look one up.
 
 | key | what it is |
 |---|---|
-| `resolved_as` | Which reading of the target the command used — `junction`, `url`, `path` or `element`. Published because the order is a heuristic. |
+| `resolved_as` | Which reading of the target the command used — `junction`, `url`, `path`, `include` or `element`. Published because the order is a heuristic. |
 | `junction` | The junction the target is (`name`, `source_kind`, `url`, `checkout`, `behind_count`), or whose local checkout a path is inside (`name`, `checkout`, `identity`, `resolved`); `null` otherwise. |
-| `read_from` | `run`, or `project` when `--no-cost` found no snapshot and read `bst show` instead (`UX-1326`). |
-| `project_targets` | The targets that `bst show` read — `[]` is every element, BuildStream's default; `null` from a run. |
+| `read_from` | `run`; where `--no-cost` found no snapshot, `project` when it read `bst show` (`UX-1326`), or `files` when `bst` is not installed and it read the `.bst` files, an upper bound (`UX-3451`). |
+| `project_targets` | The targets the graph was read from — `[]` is every element, BuildStream's default; `null` from a run. |
 | `also_matched` | The other readings that would also have matched, so a deterministic pick is not a silent one. |
 | `keying` | How the matched resource is keyed (`url`, `ref`, …) when the target resolved as a repository. |
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |
-| `blast_elements`, `blast_count` | Everything a change here rebuilds, transitively — the number that makes a small element expensive to touch. |
+| `blast_elements`, `blast_count` | Everything a change here rebuilds (every cache key it moves), transitively — the number that makes a small element expensive to touch. |
 | `building_count`, `assembling_count` | That closure split: the ones doing real build work, and the ones that only gather what is below them. |
 | `upstream_building_count` | Beside that split, the other direction (`UX-1578`): the elements below the target that do real build work, each a trigger to rebuild it; stacks and the other assembling kinds are not counted. |
 | `by_element_kind` | The same closure counted by BuildStream element kind. |
@@ -342,7 +355,9 @@ can look one up.
 | `element_count` | Elements in the project, as the denominator for the reach above. |
 | `has_inventory` | Whether the run carried a source inventory; without one, a url or path target cannot be resolved. |
 | `element_exists` | Whether an element-named target is in the graph at all — so "rebuilds nothing" can be told from "is not there". |
-| `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`); empty otherwise. Permitted rather than required, and written on every answer (`UX-629`). |
+| `miss` | One sentence saying why nothing matched, where `direct_count` is 0: the target was not found, the run holds no includes to read, or `project.conf` can re-key every element (`UX-2845`). `null` where something matched. |
+| `read_under` | One sentence naming the project options an include's readers were found under, and whether each is the build's own, a default or this machine's, and what could not be read, so that a reader can be missing (`UX-2845`). `null` where there is neither, or the project's files were not asked. |
+| `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`), or else the three names nearest to it (`UX-3776`); empty where the target is found or nothing is near. Permitted rather than required, and written on every answer (`UX-629`). |
 | `namesakes` | When the target is a top-level element: the junction-qualified elements that ship the same name (`UX-2188`); empty otherwise. `whatif/v1` carries the same as an object, each selected top-level element to its namesakes. Permitted rather than required. |
 
 `correlate/v2`:
@@ -352,6 +367,7 @@ can look one up.
 | `note` | What the join is and what it refuses: the key it joined on, why an element may appear in one plane only, and that the two timelines are not merged. |
 | `attribution_unreliable` | The producer's own note, when it says its element names are fiction. Set, the join is refused rather than rendered (`UX-56`). |
 | `attribution_partial` | The same note when the names are real but do not cover every process. The join is rendered with its coverage stated (`UX-66`). |
+| `reads_unmeasured` | Why no element names a dependency it never reads: which files were opened was not recorded, or not compared for want of the project. `null` when it was (`UX-3701`). |
 | `granularity` | Elements paying more sandbox tax than they spend building. |
 | `cached_shape` | The cached-build verdict (`UX-684`): the share of `--cache-logs`'s recorded changes whose element's weighted blast is at or under the graph's own median, and which elements dominate the expected cost. Each dominant element carries `height`/`weight_us` and an `advice` naming which one leads its own dominant peers - "split the tall chain" when height leads, "isolate the heavy element" when weight leads or the two tie (`advice` is never absent). The `sentence` states height and weight as two figures every time, and adds that the named element is "also the tallest" when it leads both. Absent, not a hedged verdict, without a change history or below `MIN_CO_REBUILDS` recorded changes. |
 | `process_count_distribution` | How many processes each element ran, across this capture. Heavy-tailed: one element with 40,000 processes is the finding. |
@@ -375,7 +391,7 @@ can look one up.
 | `resource_shortfall` | Present instead of `cores_busy` and `peak_rss_bytes` where no run in the class carries them (`UX-296`). |
 | `bga_tail_us` | What the tool itself spent after the build, summed from that snapshot's `tail.json` — per run in `snapshots`, as a distribution in `host_classes` and `blended` (`UX-1078`). Absent before the file existed. |
 | `build_wall_us` | The build subprocess's own wall, from the same `tail.json`: the figure `bga_tail_us` sits beside (`UX-1078`). |
-| `build_rate`, `per_day` | `UX-1276`: builds of this project a day, as `.bga/config`'s hand-edited `builds_per_day` declares it, with `source` saying so — never counted from snapshot stamps, which count captures. Absent when undeclared; the decision panel prices a saving in agent-hours a day only beside it. |
+| `build_rate`, `per_day` | `UX-1276`: builds of this project a day, as `.bga/config`'s hand-edited `builds_per_day` declares it, with `source` saying so — never counted from snapshot stamps, which count captures. Absent when undeclared; the decision panel prices a saving in agent-hours a day only beside it, and in core-hours a day (`UX-3735`). |
 
 `capacity-model/v1`:
 
@@ -424,7 +440,7 @@ They are one line each here, on the same terms as the rows above.
 | `untracked_head_us`, `untracked_tail_us` | In `attribution`: wall-clock before the first tracked task started and after the last one finished — BuildStream's own startup and teardown, outside per-task tracking. |
 | `horizon_start_us`, `horizon_end_us` | In `occupancy`: where the slot-time accounting starts and ends, offset from the run's own zero. Beyond the end nothing was scheduled, so nothing is counted. |
 | `resource_occupancy`, `peak_resource_occupancy` | Occupancy per resource kind, and the most in flight at once per kind — so a saturated fetcher is not averaged away by idle builders. |
-| `top_blast_radius`, `blast_radius_ranked_by` | In `elements`: the elements whose change rebuilds the most, in that order, and what the order was computed from (`measured-rebuild-time` weights each dependent by its duration here, `downstream-count` counts them). Not the order to fix things in — that is `optimization_horizon`, and the two legitimately disagree. |
+| `top_blast_radius`, `blast_radius_ranked_by` | In `elements`: the elements whose change rebuilds the most, in that order, and what the order was computed from (`measured-rebuild-time` weights each rebuilt element by its duration here, `element-count` counts them). Not the order to fix things in — that is `optimization_horizon`, and the two legitimately disagree. |
 | `average_depth`, `peak_depth`, `nonzero_fraction` | In `ready_queue`: elements ready with nowhere to run, averaged and at peak, and the share of the build spent with anything waiting. High means capacity bound, not graph bound. |
 | `overlap_us`, `fetch_prefix_us`, `build_suffix_us`, `fraction` | In `fetch_build_overlap`: wall-clock where fetching and building ran together, the fetching prefix with nothing building, the building suffix with nothing left to fetch, and the overlap over the span the two phases covered. |
 | `deferrable_count` | In `leaf_analysis`: leaf elements nothing else waits on, which could be built later or not at all. |
@@ -468,6 +484,7 @@ and `parallelism`:
 | `wall_clock_us`, `capacity_cpu_us` | The span this accounting covers, and the slot-time available across it: wall-clock times the capacity, the denominator of the shares. |
 | `total_accounted_us`, `unaccounted_us`, `reconciliation_error_share` | The buckets summed, the slot-time no bucket claimed, and that gap as a share of capacity. The honesty check on the whole block: near zero means the buckets really do cover it. |
 | `potential_oversubscription`, `oversubscription_evidence` | Whether this accounting hints the run asked for more than it could get, and what the hint rests on — including the case where there was not enough to say. A hint, not the capacity verdict. |
+| `cores_busy_share` | Plane 2's measured CPU over the host's cores, beside the slot-time shares: a slot that is held and waits is used there and an idle core here. Absent without Plane 2. |
 | `max_observed_concurrency` | The most tasks seen running together in this accounting's own view of the run. |
 | `idle_share`, `wasted_share` | Slot-time with nothing to run — bounded below by the graph's shape, so never entirely recoverable — and slot-time spent on work then thrown away. The second is the recoverable share. |
 
@@ -481,6 +498,10 @@ and `parallelism`:
 | `busy_cores_p50`, `busy_cores_p95` | Median cores busy and the peak worth acting on, nearest-rank over the intervals rather than the single highest sample. |
 | `busy_share_p50`, `busy_share_p95` | Both against the capacity that could actually be reached. |
 | `underutilized_share`, `overcommitted_share` | Share of the sampled build holding at least one idle core while Plane 1 says there was work, and share with load above the core count or a page written to swap. |
+| `stolen_cores`, `stolen_share` | Cores that the hypervisor withheld while the host had work for them, on average, and as a share of the core time asked for. Inside the busy figures; 0 where a hypervisor does not report it (`UX-3744`). |
+| `disk_wait_cores`, `disk_wait_share` | Cores idle while a read or write they began was not done, where a disk was active. The least that the disk cost: a core with other work is not in it. |
+| `disk_busy_share_p95` | How much of an interval the busiest whole disk had a request open, at p95. |
+| `disk_read_bytes`, `disk_write_bytes`, `swapped_bytes` | What the host's disks moved while the build ran, any program's, and what of it was swap at 4 KiB a page. `null` where not measured, as are the rows above. |
 
 `analyze/v7` — `confidence`, `capacity_verdict` and
 `capacity_recommendation`:
@@ -503,6 +524,7 @@ and `parallelism`:
 | `resolution_us`, `shortest_task_us` | In `timestamp_agreement`: the finest interval the two planes' clocks can tell apart, and the shortest task measured — the case that resolution matters most for. |
 | `worst_excess_us`, `worst_shortfall_us` | The largest amounts by which one plane's duration exceeded and fell short of the other's. |
 | `material_share`, `tasks_where_material` | The share of tasks, and the count, where the disagreement is large enough to change a reading. |
+| `span_s`, `bst_elapsed_s`, `shortfall_s` | In a `shorter_than_bst` row: the task's span as Plane 2 measured it, as BuildStream logged it, and the difference, in seconds. |
 | `tasks_compared`, `tasks_measured`, `tasks_shorter_than_bst` | Tasks both planes recorded, tasks with a duration in both, and tasks the sandbox measured as shorter than BuildStream did. |
 | `plane1_elements`, `plane2_elements`, `aggregating_dependency_pairs` | In `element_join_coverage` (and `correlate/v2`'s `coverage`): elements the scheduling record knows, elements the process capture saw inside — fewer whenever a capture was partial — and dependency pairs where one element's measurement includes another's. |
 | `cpu_reconciled_processes`, `cpu_from_spine_only`, `cpu_disagreement_count` | In `plane2_coverage`: processes both planes agree the CPU of, processes only the ptrace spine saw, and processes the hook and the spine costed differently. Each disagreement is a place the two record streams differ, not an error. |
@@ -512,6 +534,8 @@ and `parallelism`:
 | `by_coverage` | How many processes each coverage class accounts for, keyed by the class. |
 | `wall_span_us` | The window the hook was actually watching. Shorter than the build means part of it ran uninstrumented. |
 | `spine_policy`, `static_census` | Whether the ptrace spine ran and over how many sandboxes — with `policy: off` every CPU figure is the hook's alone, which is a floor — and which elements could be hiding a statically-linked binary the hook can never see, read from the project's own sources before anything runs. |
+| `lost_records`, `unreadable` | In `plane2_coverage`: the capture's own files that a refused write lost or cut short, and how many rows of the rest were cut short or malformed. No figure is given for what they lack (`UX-2632`). |
+| `jobserver_refused` | In `plane2_coverage`: why the job pool that `--jobserver` asked for could not start. The build ran without it, so the run has no pool figures; absent otherwise (`UX-3779`). |
 | `open_records_note`, `static_binary_disclaimer` | Why a process may be missing from `max_concurrency`, and what `LD_PRELOAD` cannot see in the capture's own words. The census above bounds it; this says what is being bounded. |
 | `configure_cpu_us`, `configure_share` | In `configure_phase`: CPU spent in configure work across the run, summed over processes so it exceeds wall-clock where they ran in parallel, and that as a share of all CPU Plane 2 saw. A floor, for the reason its `note` gives. |
 | `unmeasured_processes`, `spine_sourced_processes` | In `cpu_time`: processes no CPU could be read from — a signal death or an exec replacement leaves no rusage behind — and how many of the measured came from the spine rather than the hook. |
@@ -536,7 +560,7 @@ three:
 | `contention_us`, `serialization_us` | In `deltas`: change in time lost waiting for a busy resource, and change in time independent work spent running one after another. |
 | `efficiency_share` | Change in makespan against the certified floor. Each run is measured against its own floor, so this compares two ratios and not two durations. |
 | `inefficiency_ratio` | Change in the gate's ratio — the figure `--fail-on` thresholds are read against. |
-| `ranked_by`, `banded`, `counts` | In `element_deltas`: what the ordering means, so a consumer does not re-sort by something else and call it the same ranking; `banded` is always `false` and published rather than left implicit, because no per-element noise band exists; and how many elements grew, shrank, stayed put, appeared and disappeared. |
+| `ranked_by`, `banded`, `counts` | In `element_deltas`: what the ordering means, so a consumer does not re-sort by something else and call it the same ranking; `banded` is always `false` and published rather than left implicit, because no per-element noise band exists; and how many elements grew, shrank, stayed put, appeared and disappeared, and, where there are any, how many one run took stored output for (`reused`) or did not build though its graph still holds them (`not_built_in_candidate`, `not_built_in_baseline`: in most runs the cache had them). |
 | `baseline_element_count`, `candidate_element_count` | In `element_diff`: elements each run had, against which the appeared and removed lists balance. |
 | `baseline_path_us`, `candidate_path_us` | Each run's critical path, so a path that moved reads beside the elements that moved it. |
 | `rebuilt_in_both_count`, `rebuilt_in_both_us` | In `cache_churn`: elements that rebuilt in both runs, and what those rebuilds cost, summed over the candidate. |
@@ -547,6 +571,7 @@ three:
 | key | what it is |
 |---|---|
 | `tied_saving_us` | In `ranking`: the saving every tied element shares. When the ranking degenerates into a tie this is the one number it has left. |
+| `slots_set_the_wall` | In `ranking`: true where every slot was busy, so each `potential_saving_us` shortens the path and not the build. |
 | `largest_element_peak_bytes`, `at_observed_builders` | In `memory_envelope`: the heaviest single element measured, which one builder must fit no matter how few run, and the envelope's own `builders`, `envelope_bytes` and `share_of_host` at the builder count this run really used. |
 | `classes` | In `capacity-model/v1`'s and `store-aggregate/v1`'s `refusal`: how many host classes the store holds. More than one is why no fleet-wide or blended figure is published. |
 | `by_reason` | In `excluded`: how many runs were left out for each distinct reason. "We had nine runs" and "we had nine and threw two away" are different claims. |
@@ -673,14 +698,17 @@ and on the golden fixture the two figures already differ.
 
 "Fixed" means the element becomes instant, over this run's measured
 durations, with nothing else assumed to change — an upper bound, not a
-forecast. The convention travels in every answer. A selection with an
+forecast. Where slots set the wall, the path is no bound: the
+same selection is replayed at the run's own builders beside it
+(`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an
-empty one is **refused by name** rather than projected, and a refusal
-still exits 0: it is the answer, not a failure.
+empty one is **refused by name** rather than projected. The first and the last
+exit `2`, so a script does not read a typo as an answer (`UX-2193`); one with
+no measured duration exits 0. An unknown name comes with the names nearest to it.
 
 The page has the same thing with checkboxes. A prefix of the published
-plan is read straight from `optimization_horizon`; any other
-subset is asked of the server, which runs this same projection. In an
+plan is read straight from `optimization_horizon` unless builder
+slots set the wall; any other subset is asked of the server, which runs this same projection. In an
 export there is no server, so the section shows the command instead of
 a control that cannot answer.
 
@@ -694,7 +722,7 @@ shape as its first key, and a consumer holding one reads:
 | `total_duration_us` | the run's own wall-clock, for scale |
 | `convention` | the sentence every figure here depends on, carried in the payload rather than left to the reader (`UX-244`) |
 | `refusals` | why no projection was made, when one was not — a list of `{check, elements, sentence}` |
-| `projected` | the projection, or `null` when `refusals` is non-empty |
+| `projected` | the projection, or `null` when `refusals` is non-empty. On a capacity-bound run `at_builders` holds the replay: `builders`, `baseline_makespan_us`, `makespan_after_us`, `saving_us` |
 
 and inside `projected`:
 
@@ -711,7 +739,8 @@ equal here because one element cannot disagree with itself; the two
 figures separate as soon as two selected elements share a chain.
 
 A refusal is a populated answer rather than an error, and the command
-still exits 0 — which is why a consumer reads `refusals` before
+exits 0 unless a name is not in the run, which exits `2` with the same
+document (`UX-2193`) — which is why a consumer reads `refusals` before
 `projected` rather than after, and why `projected` being `null` is a
 statement rather than a missing field.
 
@@ -723,14 +752,112 @@ graph does not hold, with the nearest names) and `projected` -
 `baseline_makespan_us` and `makespan_after_us` from one replay over the
 run's builders, `saving_us`, `elements_before`/`elements_after` (the
 target's closure) and `pruned`, the elements only the dropped edges
-pulled in. A build waits for its build deps and their runtime-only
+pulled in. With `--element`, `unfixed_makespan_us` is the same replay with
+nothing fixed and no edge dropped (`UX-3229`). Where something is pruned,
+`kept_elements_us` is the replay with the edges gone and every element still
+built (`UX-3222`), absent for a runtime edge and where moving each edge to
+runtime-depends would give another baseline or figure than `correlate`'s.
+Where the drop leaves the makespan unchanged, `unlocked_by` is one probe with
+the longest critical-path element not already selected made instant:
+`element`, `element_us`, `standing`, `before_us` and `after_us`, the replay
+with the edges and without them, and `kept_us` on the kept figure's terms
+(`UX-3227`). A build waits for its build deps and their runtime-only
 closure. On the freedesktop-sdk cold capture,
-`components/doxygen.bst components/libxml2.bst` reads 3.75 h -> 2.87 h,
+`components/doxygen.bst components/libxml2.bst` reads 3 h 45 min -> 2 h 52 min,
 126 -> 99 elements. A priced question for the recipe author, never a
 removal verdict: the tool cannot know why an edge exists. The page's chain
 card asks the same question for any edge of the chain.
 
+**Splitting an element** (`UX-1803`). `--split UID` adds a `split` object:
+`interface` (the name given to the new element), `assumed` (its build time, the
+share of changes that touch it, its run-time dependencies, and which of them
+nobody gave, and `element_runtime_deps`, what the element needs at run time and
+the interface is taken not to), `moved` and `kept` (each with `why`), `refusals`, and
+`projected`: `rebuild`, the build time one change costs today, after the split
+where it spares the interface, where it does not, and at the assumed share,
+with `break_even_rate`, the share under which it pays, and `unpriced`, what this
+run did not build; `runtime_half_assumed`, the moved consumers whose edge does
+not say whether it is a run-time one too;
+`still_rekeyed`, the moved consumers any change still builds again; and the
+critical path and the replayed makespan before and after.
+
 `bga whatif --schema` prints the whole shape without needing a run.
+
+### How often each element's key changes (`UX-1800`)
+
+`bga churn` replays a project's git log over today's graph, read from the
+`.bst` files with no `bst` and no build:
+
+```bash
+bga churn PROJECT --since 2025-12-05 --format json
+bga churn PROJECT --run RUN --format json
+bga churn PROJECT --diff origin/main...HEAD --format json
+```
+
+**The payload: `churn/v1`.** Every document carries `head` (the commit
+checked out), `graph` (`convention`, `path`, `options`, `targets`,
+`element_count`), `upper_bound` and `unreadable` (`{kind, name, reason}`
+per include, condition, element, source or dependency not read). A history
+adds:
+
+| key | what it is |
+|---|---|
+| `window` | `since`, `from` (`default`, `date`, `revision`), `since_commit`, `until`, `days`, `truncated` (a shallow clone) |
+| `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
+| `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys), `edited_through` (`UX-2852`: the include or other file most of its direct commits changed, `path` and `commits`; `null` where its own file has at least half) |
+| `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
+| `couplings` | ties that carry a change further than the element it was made for, most builds saved first (`UX-1806`): `shape` (`shared_file`, `build_tool`, `same_source`), then `paths`, `sharers` and `widest` for a file, or `dependency`, `element` and `element_commits` for an edge; `commits`, `saved_builds` (the whole window replayed with that one tie cut, an upper bound), `reach` and `reach_cut` |
+| `rebuild_cost` | `classes_from` (`default`, `project.conf`), `classes` (`name`, `commits`, `rekeyed_builds`), `not_priced` (why there is no time). With `--run` also `run`, `priced_elements`, `priced_builds`, `build_us`, `causes` (the same per widest element, with its `class`), `unpriced` and `absent`; rows carry `priced_builds`, and `build_us` only where something is measured (`UX-1801`) |
+
+`--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,
+`files`, `elements`, `ends_at` (the range's end when it is not `HEAD`),
+`against` (`first_parent` or `empty_tree`, for a `REV^!` of a merge or a
+first commit) and `unmatched` (stdin paths that match nothing).
+`judged: false` lists every element, because `project.conf`, one of its
+includes, `project.refs`, `junction.refs`, a local plugin or a plugin
+junction changed. Every figure is an
+upper bound per file: a comment-only edit counts.
+
+### Which change to the graph first (`UX-1815`)
+
+`bga moves` replays the same window over a graph with some changes made:
+
+```bash
+bga moves PROJECT --run RUN --pair BASELINE CANDIDATE --format json
+```
+
+**The payload: `moves/v1`.** `head`, `graph`, `window`, `commits` and
+`unreadable` read as in `churn/v1`. Then:
+
+| key | what it is |
+|---|---|
+| `ranked_by`, `run`, `priced` | the unit gains are compared in (`builds` or `build_us`), the run the times came from, and how much of the window it measured |
+| `assumed` / `assumptions` | the figures nobody measured (`interface_rate`, `interface_us`, `full_builds`, `floor`, `costs`), and the assumptions in words |
+| `evidence` | per kind of move: `from`, `candidates`, `elsewhere` (those naming something this checkout does not have), or `missing`, why there is no reading |
+| `before` / `after` | what the window costs today and with every move in `moves` made: `builds`, `build_us`, `critical_path_us` |
+| `moves` | best first, each priced on the graph the ones before it leave: `move`, `name`, `does`, `evidence`, what it touches (`paths`, every file the price cuts, `elements`, `dependency`, `element`), `builds`, `build_us`, `critical_path_us`, `share`, `cost`, `score`, `alone` (the same on today's graph), and for the first three `commit`, the change to try it on |
+| `overtaken`, `below_floor`, `untimed` | the same rows for moves worth it alone but not after the ones taken, under the floor alone, and, by time, sparing only builds the run did not measure |
+| `not_repriced`, `saves_nothing` | how many more were priced alone only, and how many spare no build |
+| `cutoff_ceiling` | what an ideal early cutoff would spare were every such rebuild identical: `everywhere`, at the `elements` where it is worth most, and those `together`, each as `saved_builds` and `saved_build_us`; `seen` is the pair's verdict |
+| `pair` | with `--pair`, `changed`, `rekeyed` and `skipped` of that pair |
+
+The gains of `moves` add up to `before` less `after`; those under `alone` do not.
+
+### How often an upstream's interface changes (`UX-1804`)
+
+```bash
+bga interface-churn REPOSITORY v6.18..v6.18.41 'include/uapi/**' Makefile --format json
+```
+
+**The payload: `interface-churn/v1`.** `range` (`start`, `end`, and
+`start_commit` and `end_commit`, what they resolved to), `globs` (with the files each matches at the end), `truncated` (a
+shallow clone), and:
+
+| key | what it is |
+|---|---|
+| `commits` | `read` (non-merge), `touching` an interface file, and `touching_besides_stamps` |
+| `releases` | `compared`, `touching`, `touching_besides_stamps`, `without_a_release_before` (tags not compared), and per release `rows`: `tags`, `commit`, `since`, `files`, `files_besides_stamps` |
+| `files` | per file: `commits` and `releases` that changed it, `release_share`, `stamp` (changed at every release), `present` (still there at the end) |
 
 ### N variant builds, or one junctioned invocation (`UX-904`)
 
@@ -773,6 +900,45 @@ figure cites; `refusals` is a list of `{check, runs, sentence}`; and
 With no shared key the build-work saving is zero and `overlap` says so;
 the pipeline term is then all that remains, and it is an assumption.
 A re-capture of the junctioned invocation is still the ground truth.
+
+### Rebuilds that changed nothing (`UX-1807`)
+
+`bga cutoff` compares what two builds of one project produced. A key hashes
+the dependencies' keys and never their output, so a rebuild that comes out
+byte-identical still re-keys everything above it; this prices that.
+
+```bash
+bga cutoff @prev @last --format json
+```
+
+**The payload: `cutoff/v1`.** `runs` lists each build's `role`, `run`,
+`run_id`, `elements`, `artifacts_read` and `artifacts_from` (`capture` for
+digests recorded at capture time, `cache` for an older capture read now from
+the cache directory it names); `assumptions` is a list of `{id, text}` the
+text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
+`null` on a refusal, carries:
+
+| key | what it is |
+|---|---|
+| `rekeyed` | candidate elements whose key is not the baseline's, or was not resolved |
+| `identical` / `different` | of those, the same or another files tree |
+| `public_data_differs` | the same files and other public data (integration commands, split rules), which a consumer reads: counted as changed |
+| `unknown` | not comparable, `unknown_reason` per row: counted as changed |
+| `irreproducible` | different, although its own inputs and everything staged to build it were the same |
+| `skipped` | elements an ideal cutoff would not have rebuilt |
+| `skipped_not_built` | of those, how many have no build in the candidate (pulled, or already cached), so they save no build time |
+| `same_key_different` | elements whose key did not move and whose output did (rebuilt after an eviction, or two caches): not re-keyed, but counted as changed for whatever stages them |
+| `same_key_unread` | elements whose key did not move and whose output was not read in one build or the other: counted as changed the same way |
+| `build_scopes` | `recorded`, or `widened` for a graph that predates `also_runtime` on its edges: the saving is then a lower bound |
+| `rekeyed_build_us` / `saved_us` | build time spent on re-keyed elements, and the part of it on skipped ones, each counted once |
+| `elements` | per element: `verdict`, `cause` (`own`, `dependency`, `own_or_dependency`, `unknown`), `skipped`, `irreproducible`, `build_us`, `above_us` (re-keyed build time its key reaches) and `saved_us` (the skipped part of it, where the element was rebuilt and came out identical); rows overlap |
+
+`run-context.json` carries the digests as `artifact_outputs.elements.<uid>`:
+`weak_key`, `files`, `public_data`, each the first 16 characters, and `source`.
+It names the elements whose commands an action cache answered as `reused_commands.elements.<uid>`: `answered` and `ran` count them and
+`answered_at` says which, with `logs_read` and `logs_unread` for the build logs that say so (`UX-3621`). It is absent where no action cache
+was asked. `build_outcome` says how the build ended: `failed_count` and `failed_elements`, `interrupted` where it was stopped or its log has
+no end, and `replayed_failures`, the failed elements whose error BuildStream took from its cache (`UX-2226`). An analysis carries the elements as `run_instance.reused_commands`, and the unread logs as `run_instance.reused_logs_unread`.
 
 ### Why this one is ranked first (`UX-227`)
 
@@ -848,6 +1014,21 @@ record, because the action is already a reference to that finding.
 you say that" gets the answer in the comment rather than in another
 command's output.
 
+### `refusal/v1`
+
+What stdout holds when a command asked for `--format json` exits non-zero and has printed no document (`UX-3703`):
+
+| key | what it is |
+|---|---|
+| `refused` | A code to branch on. `general_error` for a usage error, whatever its exit code (1, or 2 from a capture tool such as `snapshot`). Otherwise the exit code's name: `general_error` (1: a wrong path, an unknown command), `ingestion_failure` (2), `analysis_failure` (3), `regression` (4), `efficiency_regression` (5), `mismatched_runs` (6), `signal_unavailable` (7), `band_unavailable` (8). Or a sharper one: `no_plane2_report`, from `bga correlate` on a run captured without Plane 2. |
+| `reason` | What stderr says, without the usage lines and the warnings above it. Its end is cut, with ` ...`, where the document would pass 4096 bytes. |
+| `exit_code` | The code the command leaves with. |
+
+A refusal that is itself an answer stays in the command's own document (`whatif`'s `refusals`, `store-aggregate/v1`'s
+`refusal`), and a gate that fails prints its `compare/v2`. Nothing is added with `-o`, where stdout is not the document,
+with a build command, whose stdout it is (`wrap`, `reuse` and `capture run` have no `--format`, and print none), when a
+signal ends the command, or when stdout has no room for it because nobody reads it: then the exit code alone says it.
+
 ### The two-plane join, published (`UX-215`)
 
 `bga correlate --format json` has emitted the join since `UX-51`. It
@@ -867,7 +1048,7 @@ One row per element, from both planes:
 | | |
 | --- | --- |
 | Plane 1 | `on_critical_path`, `critical_path_share`, `potential_saving_us`, `saving_share`, `blast_radius`, `siblings` (`UX-1397`: the other BUILD spans overlapping this one - the wall-clock with at least one running and the three longest overlaps; absent when none overlapped or the join was given no tasks) |
-| Plane 2 | `cores_busy`, `cpu_coverage`, `requested_jobs` (the highest `-jN` the element's make or ninja argv carried, as observed: autotools' `make -j1 install` keeps it 1 at a granted 4 - `UX-1366`), `resolved_jobs` (`UX-894`: the width BuildStream resolved for the element, read from the run's graph document, where a non-parallel element is a width of one and not a missing value; a Plane 2 row named by its build root's last segment takes the width of the one uid whose basename it is, and an argv `-j1` no uid answers for reads "granted width unknown" in `native_findings`, not "pinned to one job" - `UX-1366`), `jobs_denominator` (which of the two widths the achieved ratio divided by, or absent when no ratio was computed), `peak_rss_bytes`, `dominant_binary`, `serial_binary`, `serial_stretch` (`UX-1358`: from the per-element CPU sampler, never a process count - the wall-clock of tick windows at or under 1.25 cores busy, a window's rate being the rise in its sandbox tree's utime+stime plus its reaped children's; a low window beside under one idle host core is contended, neither serial nor not, and the share is over the uncontended sampled time; the processes alive in those windows are named apart, because alive is not running; the three command signatures alive longest in them. Not known, with the reason, when there are no samples or under half the span is sampled or uncontended; absent from a report that predates it), `starved` (`UX-1397`: the wall-clock of sampled windows beside under one idle host core at a rate below the element's own free-core rate - the duration-weighted 75th percentile of its windows with a core idle - and what that gap cost, and of both the part another traced element was building in those windows, with which ones (null from a report with the aggregates alone: the cause is then not attributed); not known, with the reason, with no samples or under 30 s sampled with a core idle; absent from a report that predates it) |
+| Plane 2 | `cores_busy`, `cpu_coverage`, `requested_jobs` (the highest `-jN` the element's make or ninja argv carried, as observed: autotools' `make -j1 install` keeps it 1 at a granted 4 - `UX-1366`), `resolved_jobs` (`UX-894`: the width BuildStream resolved for the element, read from the run's graph document, where a non-parallel element is a width of one and not a missing value; a Plane 2 row named by its build root's last segment takes the width of the one uid whose basename it is, and an argv `-j1` no uid answers for reads "granted width unknown" in `native_findings`, not "pinned to one job" - `UX-1366`), `jobs_denominator` (which of the two widths the achieved ratio divided by, or absent when no ratio was computed), `peak_rss_bytes`, `dominant_binary`, `serial_binary`, `serial_stretch` (`UX-1358`: from the per-element CPU sampler, never a process count - the wall-clock of tick windows at or under 1.25 cores busy, a window's rate being the rise in its sandbox tree's utime+stime plus its reaped children's; a low window beside under one idle host core is contended, neither serial nor not, and the share is over the uncontended sampled time; the processes alive in those windows are named apart, because alive is not running; the three command signatures alive longest in them. Not known, with the reason, when there are no samples or under half the span is sampled or uncontended; absent from a report that predates it), `starved` (`UX-1397`: time it ran slower because other work held the cores; [defined below](#time-starved-of-cores)) |
 
 `bga analyze --plane2 PLANE2.json` now carries the same rows as
 `element_join`, from the same function — so the report and the command
@@ -883,3 +1064,27 @@ Two refusals the document keeps rather than smoothing over:
 - An element Plane 2 named that Plane 1 never declared (`declared:
   false`) is listed, because hiding it would hide a real disagreement
   between the planes, and it never carries a recommendation (`UX-66`).
+
+#### Time starved of cores
+
+`starved` answers how long an element ran below its own speed because something else had the cores (`UX-1397`, `UX-1571`).
+
+- **Its own speed**, `uncontended_cores`: the cores it kept busy while no other element was building. It is the 75th
+  percentile of that time, so one spike does not set it, and it needs 30 s of it.
+- **Starved time**, `wall_us`: the sampled time below that speed while other work held the cores it lacked. That means other work used at least half a core and at least half
+  of the gap, whether or not more cores stood idle. An element that is slow with nothing else running is not starved.
+- **What it cost**, `lost_us`: that time, times the share of its own speed it was missing. 20 s at half speed cost 10 s.
+- **What was building then**: `sibling_wall_us` is the part another traced element was building in, and `siblings` names them;
+  `unattributed_wall_us` is where one may have been. The rest is load outside this build. This goes by time alone: a named
+  element was building, which does not prove it had the cores. `sibling_wall_us` is null where the report has only the totals.
+
+`reference` says how the speed was taken. `sibling_free` is the rule above. `null` is a Plane 2 report from before `UX-1571`:
+its speed is the 75th percentile over the time the host had a core free, and its starved time is any time below that with under one core idle.
+Do not compare a `null` figure with a `sibling_free` one.
+
+`known: false` carries a `reason`: no CPU samples, no process times to tell when it was alone, or under 30 s alone. A report from before `UX-1397` has no `starved` at all.
+
+Two keys of `plane2.json` sit beside it. `serial_wall_under_jobs_one_s`, on each `per_element_parallelism` row, is the part of the
+serial time spent under a `make` or `ninja` running with `-j1`; the join carries it as `serial_stretch.jobs_one_us`
+(`UX-1577`). `compile_cost_by_subtree` is each element's compiler CPU by source directory, heaviest first, one and two
+levels deep; `bga correlate`'s `split-candidate` line reads it (`UX-1573`).

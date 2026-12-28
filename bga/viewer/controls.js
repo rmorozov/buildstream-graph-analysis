@@ -126,6 +126,10 @@ export function contained(doc, name, payload, build) {
 }
 
 
+/** `UX-3410`: `argv` as a POSIX shell reads it back; Python's twin is `shown.command_line`. */
+export const shellLine = (argv) => argv.map((word) => (word === "<target>" || /^[\w@%+=:,./-]+$/.test(word)
+  ? word : `'${String(word).replaceAll("'", `'"'"'`)}'`)).join(" ");
+
 /**
  * `UX-429` (§1's command row): one command line, wherever one is drawn.
  *
@@ -148,7 +152,7 @@ export function contained(doc, name, payload, build) {
  * per row is the clutter `UX-284` measured rather than a fix.
  */
 export function commandLine(argv, { make = el, copy = null, deps = {} } = {}) {
-  const text = Array.isArray(argv) ? argv.join(" ") : String(argv ?? "");
+  const text = Array.isArray(argv) ? shellLine(argv) : String(argv ?? "");
   if (!text) return [];
   const code = make("code", { class: "next-command", "data-argv": text });
   code.textContent = text;

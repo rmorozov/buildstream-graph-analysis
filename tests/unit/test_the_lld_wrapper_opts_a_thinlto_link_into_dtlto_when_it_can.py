@@ -17,7 +17,7 @@ from tools.native_trace import bwrap_shim
 
 pytestmark = pytest.mark.timeout(120)
 WRAPPERS = jobserver_peak.WRAPPERS
-HOLD_S = 3
+HOLD_S = 60  # the longest either side waits for the other (UX-3185)
 SCRUB = (
     "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "BST_TRACE_WRAPPER_CAP", "BST_TRACE_JOBSERVER_LTO",
     "BGA_WRAPPER_TOOL", "BGA_WRAPPER_FORK", "BGA_WRAPPER_DEPTH", "BGA_TOKEN_GRANT",
@@ -282,10 +282,14 @@ def test_a_real_thinlto_link_keeps_the_summed_width_at_four_and_matches_in_proce
     objs = [_compile(tmp_path, clang, _clang_env(), True, f"m{n}") for n in range(6)]
     farm, argv, backends = _real_farm(tmp_path, lld, clang)
     sleepers = tmp_path / "sleepers.log"
+    # UX-3185: the link starts once both sleepers run and they end once it has: no clock decides the pool's level.
+    wait = f"n=0; until {{}}; do n=$$((n+1)); [ $$n -lt {HOLD_S * 20} ] || exit 1; sleep 0.05; done"
     (tmp_path / "Makefile").write_text(
         "all: s1 s2 out.so\n"
-        f"s1 s2:\n\techo \"$$(date +%s.%N) +1\" >> {sleepers}; sleep {HOLD_S}; echo \"$$(date +%s.%N) -1\" >> {sleepers}\n"
-        f"out.so:\n\t+sh {WRAPPERS}/ld.lld -shared -o $@ {' '.join(objs)}\n"
+        f"s1 s2:\n\techo \"$$(date +%s.%N) +1\" >> {sleepers}; {wait.format('[ -e linked ]')}; "
+        f'echo "$$(date +%s.%N) -1" >> {sleepers}\n'
+        f"out.so:\n\t+{wait.format(f'[ $$(cat {sleepers} 2>/dev/null | wc -l) -ge 2 ]')}; "
+        f"sh {WRAPPERS}/ld.lld -shared -o $@ {' '.join(objs)}; rc=$$?; touch linked; exit $$rc\n"
         ".PHONY: all s1 s2 out.so\n"
     )
     run_env = jobserver_peak.clean_env([farm])

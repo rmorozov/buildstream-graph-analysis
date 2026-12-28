@@ -262,12 +262,11 @@ class TestARailClickLandsUnderTheHeader:
         `UX-1151`'s `cpu_time` lead (+39 px) lands it too: 57/4, 31px left.
         Round 155: `UX-1156`'s dropped repeats shorten the foot; `cpu_time`
         lands at 89 again, 56/5 (3 runs alike). `UX-1254`'s `agent_sizing` adds
-        one link that lands under the header: 62, 57/5."""
+        one link that lands under the header: 62, 57/5. `UX-2440`'s longer `cpu_time` lead lands it: 58/4."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (62, 57, 5)
+        assert (len(landings), len(under), len(at_end)) == (62, 58, 4)
         assert sorted(row["id"] for row in at_end) == [
-            "cpu_time",
             "document_shape",
             "peak_memory",
             "producer",
@@ -279,7 +278,8 @@ class TestARailClickLandsUnderTheHeader:
     #: it, 7rem -> 3.25rem, so the landing moved 119-121 -> 59-60. A set
     #: equality was this clause's first form and it went red in the
     #: suite for that pixel, so the band is +-3 and stated.
-    BAND = (57, 63)
+    #: `UX-2927`: the 46 px header itself and the 8 px gap; the constant had read 52.
+    BAND = (53, 57)
 
     def test_the_landing_is_the_header_and_not_merely_close(self, landings):
         """A narrow band, not "somewhere near the top" - which is what

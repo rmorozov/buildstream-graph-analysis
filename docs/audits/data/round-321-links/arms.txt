@@ -1,0 +1,31 @@
+# the second prototype (recc, a seat)
+alone2         rc 0   43.6 s  sent   0 here-peak 2 away 0  cpu 0-1  86.4  2-3   0.2  bal True 506a0f9ae3f5
+farm2+2-N2     rc 0   32.0 s  sent  73 here-peak 2 away 2  cpu 0-1  62.2  2-3  46.3  bal True 506a0f9ae3f5
+farm2+2-N4     rc 0   31.7 s  sent 102 here-peak 2 away 4  cpu 0-1  61.1  2-3  54.5  bal True 506a0f9ae3f5
+farm2+2-N8     rc 0   32.1 s  sent  92 here-peak 2 away 8  cpu 0-1  58.8  2-3  59.8  bal True 506a0f9ae3f5
+alone4         rc 0   21.7 s  sent   0 here-peak 4 away 0  cpu 0-1  42.8  2-3  42.8  bal True 506a0f9ae3f5
+alone2         rc 0   44.0 s  sent   0 here-peak 2 away 0  cpu 0-1  87.4  2-3   0.2  bal True 506a0f9ae3f5
+farm2+2-N2     rc 0   33.4 s  sent  67 here-peak 2 away 2  cpu 0-1  65.1  2-3  45.0  bal True 506a0f9ae3f5
+farm2+2-N4     rc 0   33.2 s  sent 104 here-peak 2 away 4  cpu 0-1  64.1  2-3  59.2  bal True 506a0f9ae3f5
+farm2+2-N8     rc 0   32.1 s  sent 117 here-peak 2 away 8  cpu 0-1  60.3  2-3  59.4  bal True 506a0f9ae3f5
+alone4         rc 0   21.8 s  sent   0 here-peak 4 away 0  cpu 0-1  43.0  2-3  42.9  bal True 506a0f9ae3f5
+g-alone2       rc 0   64.3 s  sent   0 here-peak 2 away 0  cpu 0-1 127.9  2-3   0.5  bal True e864134b267a
+g-farm2+2-N4   rc 0   46.4 s  sent 115 here-peak 2 away 4  cpu 0-1  89.2  2-3  82.9  bal True e864134b267a
+g-alone4       rc 0   32.2 s  sent   0 here-peak 4 away 0  cpu 0-1  63.6  2-3  63.5  bal True e864134b267a
+g-alone2       rc 0   65.8 s  sent   0 here-peak 2 away 0  cpu 0-1 130.9  2-3   0.3  bal True e864134b267a
+g-farm2+2-N4   rc 0   43.7 s  sent 107 here-peak 2 away 4  cpu 0-1  85.2  2-3  77.3  bal True e864134b267a
+g-alone4       rc 0   32.4 s  sent   0 here-peak 4 away 0  cpu 0-1  64.1  2-3  63.6  bal True e864134b267a
+alone1         rc 0   92.6 s  sent   0 here-peak 1 away 0  cpu 0-1  92.9  2-3   0.2  bal True 506a0f9ae3f5
+farm1+3-N3     rc 0   50.9 s  sent 151 here-peak 1 away 3  cpu 0-1  75.0  2-3  54.9  bal True 506a0f9ae3f5
+farm1+3-N6     rc 0   39.8 s  sent 185 here-peak 1 away 6  cpu 0-1  71.1  2-3  64.0  bal True 506a0f9ae3f5
+farm1+3-N12    rc 0   38.5 s  sent 205 here-peak 1 away 12  cpu 0-1  70.9  2-3  69.9  bal True 506a0f9ae3f5
+g-farm1+3-N6   rc 0   63.3 s  sent 189 here-peak 1 away 6  cpu 0-1 101.9  2-3  86.0  bal True e864134b267a
+
+# the third, as designed (trexe)
+alone2         rc 0   44.5 s  sent   0 here-peak 2 away 0  cpu 0-1  88.2  2-3   0.2  bal True 506a0f9ae3f5
+farm2+2-N4     rc 0   33.0 s  sent 111 here-peak 2 away 4  cpu 0-1  63.8  2-3  57.1  bal True 506a0f9ae3f5
+farm2+2-N24    rc 0   30.9 s  sent  97 here-peak 2 away 24  cpu 0-1  60.1  2-3  58.3  bal True 506a0f9ae3f5
+nohedge2+2-N24 rc 0   32.8 s  sent 109 here-peak 2 away 24  cpu 0-1  57.2  2-3  61.5  bal True 506a0f9ae3f5
+farm1+3-N6     rc 0   44.1 s  sent 202 here-peak 1 away 6  cpu 0-1  77.0  2-3  68.9  bal True 506a0f9ae3f5
+final1+3-N6    rc 0   43.2 s  sent 200 here-peak 1 away 6  cpu 0-1  76.4  2-3  67.5  bal True 506a0f9ae3f5
+final1+3-N12   rc 0   41.3 s  sent 226 here-peak 1 away 12  cpu 0-1  77.4  2-3  74.9  bal True 506a0f9ae3f5

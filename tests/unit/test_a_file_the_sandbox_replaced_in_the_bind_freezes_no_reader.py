@@ -24,7 +24,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 REGULAR = {"regular_file", "_regular_file"}
 OPENS = {"open", "os.open", "gzip.open", "io.open"}
 HELD = ["tools/jobserver/_jsonl.py", "tools/jobserver/ledger.py", "tools/jobserver/memory.py"]
-HELD += [f"tools/jobserver/{name}.py" for name in ("_io", "audit", "controller", "broker", "admission", "shutdown")]
+HELD += [f"tools/jobserver/{name}.py" for name in ("_io", "audit", "controller", "broker", "shutdown")]
 HELD += ["tools/native_trace/bwrap_shim.py"]
 KERNEL = "a kernel file under /proc or the cgroup mount"
 BEFORE = "writes the bind before any sandbox runs"
@@ -35,7 +35,6 @@ STAT = "a stat, never an open"
 #: every open in `HELD` that takes no regular-file opener, and why its path is no file a sandbox swapped
 NOT_THE_BIND = {
     ("tools/jobserver/_jsonl.py", "regular_file", "path"): "the opener itself",
-    ("tools/jobserver/ledger.py", "_admission_pool_block", "admission_status_path"): "the host's own status file",
     ("tools/jobserver/ledger.py", "_jobserver_pool_block", "broker_status_path"): "the host's own status file",
     ("tools/jobserver/ledger.py", "_jobserver_pool_block", "jobserver_status_path"): "the host's own status file",
     ("tools/jobserver/memory.py", "_read_int", "path"): KERNEL,
@@ -62,18 +61,17 @@ NOT_THE_BIND = {
     ("tools/jobserver/controller.py", "__init__", "ledger_path + _ACQUIRES"): "its row count (UX-1643), as the ledger: "
     + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
-    ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,
-    ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "os.path.join(bind_src, os.path.basename(recc['file']))"): (
-        "UX-1979: O_CREAT|O_EXCL - any entry a sandbox placed there fails the create, never opened"
+    ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "recc['file'][0]"): (
+        "UX-1987: in a directory no sandbox is given, O_CREAT|O_EXCL"
     ),
     ("tools/native_trace/bwrap_shim.py", "record_gate_state", "os.path.join(bind_src, 'jsgate_state')"): (
         "UX-1859: O_CREAT|O_EXCL, written once - any entry a sandbox placed there fails the create, never opened"
     ),
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,
-    ("tools/native_trace/bwrap_shim.py", "_admitted_via_broker", "proxy_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "_own_start_time", "'/proc/self/stat'"): KERNEL,
+    ("tools/native_trace/bwrap_shim.py", "_proc_status", "f'/proc/{pid}/status'"): KERNEL,
 }
 
 #: every call `run_traced_build` hands a bind path to: the tracer functions that open it (each held to a
@@ -81,15 +79,16 @@ NOT_THE_BIND = {
 CONSUMERS = {
     "PoolSpec": ("_open_regular_log",),  # and the pool package, held whole
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
-    "_copy_invocation_log": (),  # its sidecar opens each `recc-*.statsd` through `regular_file`, a link or FIFO skipped
-    "_write_pool_status": (),  # `read_jobserver_ledger`, in the pool package
+    "_copy_invocation_log": (),  # `regular_file`; its sidecar's files are bound one to a sandbox, never the bind's (UX-1987)
     "read_jobserver_decisions": (),
-    "write_decisions_with_sandbox_make": ("_read_make_probe",),
-    "lto_preflight_warnings": ("_read_make_probe",),
+    "write_decisions_with_sandbox_make": (),
     "_copy_regular": ("_copy_regular",),
+    "_copied_or_gone": (),  # UX-2803: the same `_copy_regular`
     "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
     "shutil.copytree": "a link copied as a link, a file through `_copy_regular` (its keywords checked)",
+    "say_the_refused": ("say_the_refused",),
     "publish_raw_log": "`move_out` opens O_NOFOLLOW | O_NONBLOCK and moves a regular file only (checked)",
+    "interrupts.cut": "UX-1931: the span `publish_raw_log`, above, runs in",
     "compile_hook": BEFORE,
     "compile_spine": BEFORE,
     "compile_token": BEFORE,
@@ -98,6 +97,7 @@ CONSUMERS = {
     "_show_env": BEFORE + " (UX-2354: each table in mode `w`)",
     "os.makedirs": BEFORE,
     "_model_sensors": BEFORE + " (UX-2273: a directory made under the bind, where the meter binds its socket)",
+    "_build_without_pool": "UX-3779: unlinks the ledger and the gate file by name, never opens them",
     "model.note_close": "UX-2273: the vault FIFO opened O_NOFOLLOW | O_NONBLOCK, `S_ISFIFO` checked, `FIONREAD` read, never read from",
     "open": BEFORE + " (each in mode `w`, checked)",
     "os.path.exists": STAT,
@@ -253,7 +253,6 @@ def test_the_memory_gate_reads_nothing(swapped):
 def test_the_tracers_readers_read_nothing(swapped, tmp_path):
     assert _bounded(lambda: tracer.read_invocations(swapped)) == []
     assert _bounded(lambda: tracer.read_pid_to_element(swapped)) == {}
-    assert _bounded(lambda: tracer._read_make_probe(swapped)) == {}
     copied = tmp_path / "copied"
     assert _bounded(lambda: tracer._copy_regular(swapped, str(copied))) is False
     assert not copied.exists()
@@ -263,9 +262,10 @@ def test_the_shims_readers_and_writers_touch_nothing(swapped, monkeypatch):
     assert _bounded(lambda: bwrap_shim.record_argv(swapped, ["bwrap"], 5)) is False
     monkeypatch.setenv("BST_TRACE_ELEMENT_KINDS", swapped)
     assert _bounded(lambda: bwrap_shim._element_kind_env("x.bst")) is None
-    assert _bounded(lambda: bwrap_shim.probe_make("/bin/false", [], swapped, 1)) == {
+    assert _bounded(lambda: bwrap_shim.probe_ninja("/bin/false", [], swapped, 1)) == {
         "available": False,
         "version": None,
+        "jobserver_client": None,
     }
 
 

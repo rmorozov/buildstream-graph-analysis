@@ -1,8 +1,8 @@
 # UX-2434: a show descendant that hops or calls setsid escapes the session sweep, which has no wall bound
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 235 (lane F), breaker pass 2 on the Codex fix to UX-2354's teardown (r4995919087), 2026-12-21; reproduced on head and on 3443791ca | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 235 (lane F), breaker pass 2 on the Codex fix to UX-2354's teardown (r4995919087), 2026-12-21; reproduced on head and on 3443791ca | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the breaker's scratch cells are the repro
+**Guard:** none — joined into UX-3774; the guard is that row's
 
 ## Motivation
 
@@ -45,3 +45,7 @@ The pid-identity rules the sweep already holds (UX-2354's teardown, the reuse ce
 
 The three cells read: no descendant of the show alive after `stop()`, and `stop(True)` within `GRACE_S + 2` with the
 pipe held and with an unretirable member. Or a pasted run showing a class cannot occur under bst.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3774`](UX-3774-a-signal-leaves-a-directory-a-mount-or-a-process-behind.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

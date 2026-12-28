@@ -1,6 +1,6 @@
 # UX-2052: five guard gaps from round 213: a pid guard with no cell, a silent 701 fallback, a stall cell, a timing-sensitive chain walk, a wording-only check
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_an_end_closes_only_the_process_it_names.py
 
@@ -36,3 +36,14 @@ Out of scope: the defects the guards name; those are other rows.
 
 `python3 -m pytest tests/unit/test_an_end_closes_only_the_process_it_names.py -q` passes, and each new cell reddens
 under its own mutation. Mutation: close()'s pid guard removed (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3763`](UX-3763-guards-of-the-pool-and-the-process-that-cannot-fail-on-what-they-name.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): scratch copy: removed close()'s pid guard (jsgate.c:1374), ran test_a_make_that_mints_its_own_pool_is_fed_from_ours.py. Outcome is empty; the other four gaps were not mutated (a chain-wrap 'R1 held across top's stop' cell now exists).
+
+```text
+1374:    if (fd < 0) /*MUT*/
+170 passed in 223.44s
+```

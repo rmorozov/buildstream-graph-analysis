@@ -105,7 +105,7 @@ def test_build_graph_build_dep_type():
     )
     graph = build_graph(stdout, targets=["app.bst"])
     assert graph["dependencies"] == [
-        {"predecessor": "base.bst", "successor": "app.bst", "dependency_type": "build"},
+        {"predecessor": "base.bst", "successor": "app.bst", "dependency_type": "build", "also_runtime": False},
     ]
 
 
@@ -132,7 +132,7 @@ def test_build_graph_dep_in_both_lists_is_reported_as_build():
     )
     graph = build_graph(stdout, targets=["app.bst"])
     assert graph["dependencies"] == [
-        {"predecessor": "lib.bst", "successor": "app.bst", "dependency_type": "build"},
+        {"predecessor": "lib.bst", "successor": "app.bst", "dependency_type": "build", "also_runtime": True},
     ]
 
 

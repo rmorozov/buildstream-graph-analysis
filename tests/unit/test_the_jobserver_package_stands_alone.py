@@ -13,6 +13,7 @@ every module `Pool` takes a worker from. The shim's jobserver policy is
 import ast
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -22,8 +23,8 @@ PKG = REPO / "tools" / "jobserver"
 CLIENT = PKG / "client"
 #: what a process running the package alone may not import
 REFUSED = ("bga", "tools.bst_native_build_tracer", "tools.native_trace")
-#: 0-5: seeds 3 and 5 reach the broker's leaked-refund branch to the global pipe
-SEEDS = 6
+#: 0-6: seeds 0 and 6 reach the broker's leaked-refund branch to the global pipe
+SEEDS = 7
 
 
 def _own(name: str) -> bool:
@@ -54,6 +55,12 @@ def test_the_package_imports_only_the_stdlib_and_itself():
     assert len(modules) >= 5, "the scan found no package"
     offenders = [f"{p.relative_to(REPO)}:{n} {name}" for p in modules for n, name in _foreign_imports(p)]
     assert not offenders, "tools/jobserver/ reaches outside itself:\n  " + "\n  ".join(offenders)
+
+
+def test_the_area_page_says_what_the_package_imports():
+    """UX-1495: the page's sentence is the clause above, in words."""
+    page = (REPO / "docs/design/areas/tools-native_trace.md").read_text(encoding="utf-8")
+    assert re.findall(r"The package\s+imports ([^-]+?)\s+\(", page) == ["the stdlib and itself only"]
 
 
 def test_the_scan_sees_a_foreign_import(tmp_path):
@@ -192,7 +199,7 @@ def test_the_pool_is_split_with_no_facade():
 
 
 #: leaf helpers pre-dating the split: the harness patches the names an actor binds from them, never inside
-HELPERS = frozenset({"_jsonl", "memory", "shim_policy"})
+HELPERS = frozenset({"_jsonl", "fdlimit", "memory", "shim_policy"})
 
 
 def _siblings(module: str) -> set:
@@ -220,7 +227,7 @@ def test_the_harness_patches_every_module_a_worker_runs_in():
 
     patched = {module.__name__ for module in jobserver_harness.ACTORS}
     assert all(_siblings(helper) <= HELPERS for helper in HELPERS), {h: _siblings(h) for h in HELPERS}
-    assert len(_worker_modules()) >= 6, _worker_modules()
+    assert len(_worker_modules()) >= 5, _worker_modules()
     assert _worker_modules() <= patched, f"the harness never patches {sorted(_worker_modules() - patched)}"
 
 

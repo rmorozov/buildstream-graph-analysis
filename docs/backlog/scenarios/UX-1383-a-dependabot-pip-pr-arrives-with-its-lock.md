@@ -1,6 +1,6 @@
 # UX-1383: a dependabot pip pull request arrives with its lock
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** `retro-2026-10-26.md` proposal 1, repeated in `retro-2026-11-02.md`; Ruslan filed it on the decision card, 2026-11-05 19:54 UTC | **Serves:** every dependabot pip bump, and the owner's time per bump | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `retro-2026-10-26.md` proposal 1, repeated in `retro-2026-11-02.md`; Ruslan filed it on the decision card, 2026-11-05 19:54 UTC | **Serves:** every dependabot pip bump, and the owner's time per bump | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_dependabot_pip_pr_arrives_with_its_lock.py`
 
@@ -99,3 +99,18 @@ Pythons and the bst jobs, no adopt job (those need `push`). Guard -> 8 passed:
 The Acceptance Test is the runner's: the next dependabot pip PR green on
 its first run; the row stays open until then.
 
+### Read on PR 446 (round 342, 2026-12-27)
+
+PR 446 is the first dependabot pip pull request since. It holds dependabot's commit `d72ba9ac6` and the lock job's `f2eba2be4`, and no other. Checks on `f2eba2be4`:
+
+```text
+pip-audit, sizes, test (3.11), (3.12), (3.13), (3.14), bst-tests (ubuntu-26.04), bst-examples    success
+bst-tests (ubuntu-24.04)                                                                          2 failed, 21591 passed, 134 skipped
+```
+
+The four reds of the Motivation were the lock's, and none is there. The two that are there are one test,
+`test_a_minted_pools_books_hold_under_every_fault.py::test_a_seeded_fault_leaves_the_minted_pools_books_whole`: a wait past its bound, 0.08 s and 1.05 s.
+It touches neither package. `UX-2697` and `UX-3295` have since reworked that bound on main.
+
+**Deviation from the Acceptance Test:** "green on its first CI run" did not happen, for a cause that is not the lock's. What the row is for, a lock that arrives with no
+hand commit, did. Merging PR 446 is the owner's decision and not part of this row.

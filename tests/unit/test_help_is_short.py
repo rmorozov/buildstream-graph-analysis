@@ -37,20 +37,28 @@ import pytest
 # Raised by 3 for `--jobserver-seed N`: its own usage-line wrap plus a
 # two-line help (`UX-858`).
 # Raised by 1 for `--recc-metrics {off,redirect}`: its own option line (`UX-1808`).
-CAP = 67
+# Raised by 1 for the `Needs:` line every help opens with (`UX-3312`).
+CAP = 68
+
+# `snapshot` alone heads its 27 switches with three groups, each with a blank line (`UX-3312`).
+SNAPSHOT_CAP = CAP + 6 + 3  # its `Set:` lines (UX-3732)
 
 # `capture run` alone carries `bga`'s own epilog under the tracer's help:
 # its header, one line per translated flag, and `--jobserver`'s
 # `auto|N|off` wrap (`UX-1301`); +2 for `--recc-metrics`' usage wrap and
 # two-line choices help (`UX-1808`); +1 for `--bst-patch`'s epilog line (`UX-2212`).
-CAPTURE_RUN_CAP = CAP + 9
+CAPTURE_RUN_CAP = CAP + 9 + 3  # its `Set:` lines (UX-3732)
 
 # The top level is a *list*: one line per command, and there are 23 of
 # them. Its length is the command count, not prose, so it gets its own
 # bound - the thing to guard here is that no entry grows to two lines.
 # Raised by one per command added: 50 -> 51 for `bundle` (`UX-520`); 51 -> 57 for the
-# "Start here" block and the maintainer-tools heading (`UX-1329`).
-TOP_LEVEL_CAP = 57
+# "Start here" block and the maintainer-tools heading (`UX-1329`); 57 -> 59 for `cutoff` and
+# `churn` (`UX-1807`, `UX-1800`); 59 -> 60 for the group headings (`UX-3311`);
+# 60 -> 62 for `moves` and `interface-churn` (`UX-1815`, `UX-1804`);
+# 62 -> 63 for `reuse` (`UX-3620`); 63 -> 64 for `snapshot --capacity`, listed as a command is (`UX-3700`);
+# 64 -> 73 for the eight questions and their heading (`UX-3730`).
+TOP_LEVEL_CAP = 73
 
 # UX-179: `blast` was outside this list, so neither the line cap nor the
 # terminator check ran over its help - a guard that does not cover the
@@ -68,6 +76,9 @@ SUBCOMMANDS = [
     "cache-trend",
     "compare",
     "blast",
+    "churn",
+    "moves",
+    "interface-churn",
     "extract",
     "capture",
     "snapshot",
@@ -77,6 +88,7 @@ SUBCOMMANDS = [
     "whatif",
     "variant-cost",
     "junction-cost",
+    "cutoff",
     "bundle",
     "jobserver",
 ]
@@ -104,6 +116,7 @@ TOOL_COMMANDS = [
     "timeline",
     "view",
     "release-notes",
+    "reuse",
 ]
 
 
@@ -140,10 +153,21 @@ def _help(argv):
 @pytest.mark.parametrize("command", SUBCOMMANDS + TOOL_COMMANDS)
 def test_each_subcommand_help_fits_a_screen(command):
     rendered = _help([command, "--help"]).splitlines()
-    assert len(rendered) <= CAP, (
-        f"`bga {command} --help` is {len(rendered)} lines (cap {CAP}). "
+    cap = SNAPSHOT_CAP if command == "snapshot" else CAP
+    assert len(rendered) <= cap, (
+        f"`bga {command} --help` is {len(rendered)} lines (cap {cap}). "
         f"Design history belongs in docs/backlog, not in argparse."
     )
+
+
+def test_every_command_with_a_schema_says_so_beside_its_format():
+    """`UX-3705`: `--schema` worked for a dozen commands and no help page named it."""
+    from bga.cli import _SCHEMA_BY_COMMAND
+    from bga.needs import NEEDS
+
+    assert "--schema" in _help(["--help"])
+    silent = [name for name in _SCHEMA_BY_COMMAND if name in NEEDS and "`--schema`" not in _help([name, "--help"])]
+    assert not silent
 
 
 def test_the_nested_capture_run_help_fits_too():

@@ -64,7 +64,8 @@ is the four fast checks, and they write the push hook's marker only
 when all pass:
 
 ```bash
-make push-check  # lint, the touching selector against the merge-base,
+make push-check  # lint, the touching selector against the merge-base (five
+                 # minutes at most; the rest is named and left to CI, UX-2692),
                  # dev_sizes.py --check, dev_close_task.py --check
 ```
 
@@ -122,8 +123,8 @@ beats scrolling a log for the first `FAILED`.
 python3 tools/dev_junit_tail.py <junit.xml from the red run>
 ```
 
-`UX-589` is open on it reading a junit an earlier run wrote, so
-check the file's mtime against the run before trusting the names.
+Its last line says whose junit it read, with its totals and age
+(`UX-589`): match them to the suite's summary before trusting the names.
 
 ### When CI's drift step is red and the file really did get slower
 
@@ -186,7 +187,7 @@ The `**Status:**` line in the task file is the open row (`UX-2413`: the
 open table is derived from the headers, `dev_close_task.py --index`); the
 closed row is the other copy, and they drifted in three separate rounds.
 Change both in the same commit with `--move`, which writes the closed row
-to [`closed.md`](../../../docs/backlog/scenarios/closed.md)'s chunks — closed ones verbatim in the numbered files under `closed/`, read through
+to [`closed.md`](../../../docs/backlog/scenarios/closed.md)'s files — closed ones verbatim under `closed/`, read through
 `closed_rows()` in `tools/dev_close_task.py` (`closed.md` links them).
 
 `tests/unit/test_docs_links_and_commands.py::test_the_table_status_matches_the_task_files`

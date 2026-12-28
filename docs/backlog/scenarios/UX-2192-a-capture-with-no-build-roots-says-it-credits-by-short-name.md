@@ -1,8 +1,8 @@
 # UX-2192: a capture with no build roots says it credits by short name
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2187 verifier (deviation judgement) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** UX-2187 verifier (deviation judgement) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write (`test_a_capture_with_no_build_roots_says_so.py`)
+**Guard:** none — joined into UX-3771; the guard is that row's
 
 ## Motivation
 
@@ -31,3 +31,7 @@ Reading roots from a wrapper script.
 
 A no-roots capture with a junctioned name prints the line; one without junctions prints none
 (container).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3771`](UX-3771-a-capture-says-nothing-or-the-wrong-thing-about-what-it-did.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.

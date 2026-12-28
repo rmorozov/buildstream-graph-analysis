@@ -70,6 +70,7 @@ from ._run_context_common import (
     add_memory_capacity_fields,
     add_producer,
     add_queue_seam,
+    add_release,
     add_start_clock_source,
     build_class_from_args,
 )
@@ -96,6 +97,7 @@ def build_run_context(
     estimated_job_memory_mb: int = None,
     build_type: Optional[str] = None,
     variant: Optional[dict] = None,
+    release: Optional[str] = None,
 ) -> dict:
     """Run the real log converter against `log_path` and derive a
     run-context/v9 dict from its output - the same converter
@@ -164,6 +166,7 @@ def build_run_context(
     # UX-898/UX-903: and what build it was. Beside the host manifest
     # because the comparison class is both - the machine and the build.
     add_build_class(run_context, build_type=build_type, variant=variant)
+    add_release(run_context, release)
     add_producer(run_context)
     # `UX-594`: after `wall_clock`, whose `start_us` is the other instant.
     add_queue_seam(run_context)
@@ -190,7 +193,7 @@ def main() -> int:
         "--trace-epsilon-us",
         type=int,
         default=50000,
-        help="Quantization epsilon in microseconds (Part 3.2 default: 50000).",
+        help="Quantization epsilon in microseconds (default: 50000).",
     )
     parser.add_argument("--host", default=None, help="Optional host identifier to record.")
     add_build_class_arguments(parser)
@@ -199,7 +202,7 @@ def main() -> int:
         type=int,
         default=None,
         help="Override the per-element `make -jN` parallelism (not --builders). "
-        "A wrapped log records it; pass this for a raw log (UX-29).",
+        "A wrapped log records it; pass this for a raw log.",
     )
     parser.add_argument(
         "--cpu-budget",
@@ -207,7 +210,7 @@ def main() -> int:
         default=None,
         help="The cores this build is *intended* to use, when the detected count is "
         "not the real constraint - a cgroup CPU quota, or reserved headroom on a "
-        "shared machine. Governs the oversubscription check (UX-15).",
+        "shared machine. Governs the oversubscription check.",
     )
     parser.add_argument(
         "--memory-budget-mb",
@@ -215,15 +218,14 @@ def main() -> int:
         default=None,
         help="The memory (MB) this build is *intended* to use. Operator-supplied; "
         "with --estimated-job-memory-mb it drives the memory oversubscription "
-        "check (UX-21).",
+        "check.",
     )
     parser.add_argument(
         "--estimated-job-memory-mb",
         type=int,
         default=None,
         help="A rough estimate of one concurrent build job's memory footprint (MB) - "
-        "a constant, not a measurement. Only meaningful with --memory-budget-mb "
-        "(UX-21).",
+        "a constant, not a measurement. Only meaningful with --memory-budget-mb.",
     )
     args = parser.parse_args()
 
@@ -248,6 +250,7 @@ def main() -> int:
             estimated_job_memory_mb=args.estimated_job_memory_mb,
             build_type=build_type,
             variant=variant,
+            release=args.release,
         )
     except FileNotFoundError:
         print(f"Error: Could not find input file '{args.input_log}'", file=sys.stderr)

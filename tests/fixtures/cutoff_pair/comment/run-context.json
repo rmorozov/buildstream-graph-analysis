@@ -1,0 +1,199 @@
+{
+  "trace_epsilon_us": 50000,
+  "resource_capacities": {
+    "PROCESS": 4,
+    "DOWNLOAD": 10,
+    "UPLOAD": 4
+  },
+  "max_jobs": 4,
+  "native_max_jobs": 4,
+  "native_max_jobs_source": "resolved_from_graph",
+  "host_cpu_count": 4,
+  "host_physical_cores": 4,
+  "host_memory_mb": 16087,
+  "host_manifest": {
+    "schema": "host/v2",
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpu_count": 4,
+    "physical_cores": 4,
+    "memory_bytes": 16868442112,
+    "kernel_release": "6.18.44-fc-v4990",
+    "distro_id": "ubuntu 24.04",
+    "toolchain": {
+      "bst": "2.8.2",
+      "bwrap": "bubblewrap 0.9.0",
+      "buildbox-run": null,
+      "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0"
+    }
+  },
+  "cache_capacity": {
+    "config_path": null,
+    "cachedir": "/cache",
+    "quota_declared": null,
+    "reserved_declared": null,
+    "low_watermark_declared": null,
+    "volume_total_bytes": 270553174016,
+    "volume_free_bytes": 60756660224,
+    "quota_bytes": null,
+    "reserved_bytes": null,
+    "cache_used_bytes": null,
+    "cache_used_source": "not_walked"
+  },
+  "artifact_outputs": {
+    "elements": {
+      "toolchain.bst": {
+        "source": "ref",
+        "weak_key": "8df68b08b48b3c8a",
+        "files": "341af2ebd5718121",
+        "public_data": "baa609963eef20a8"
+      },
+      "base.bst": {
+        "source": "ref",
+        "weak_key": "063b0711f9c30bf6",
+        "files": "758549ca93333fb3",
+        "public_data": "baa609963eef20a8"
+      },
+      "user.bst": {
+        "source": "ref",
+        "weak_key": "0ab18da472a9a418",
+        "files": "aab6e6ae9556c6f8",
+        "public_data": "baa609963eef20a8"
+      },
+      "bundle.bst": {
+        "source": "ref",
+        "weak_key": "86c127e7c9cb26ed",
+        "files": "aab6e6ae9556c6f8",
+        "public_data": "baa609963eef20a8"
+      },
+      "unrelated.bst": {
+        "source": "ref",
+        "weak_key": "d7603b36ddd1a9fe",
+        "files": "91c79c758bfd1b88",
+        "public_data": "baa609963eef20a8"
+      },
+      "all.bst": {
+        "source": "ref",
+        "weak_key": "164f5b567870d91e",
+        "files": "e3b0c44298fc1c14",
+        "public_data": "baa609963eef20a8"
+      }
+    }
+  },
+  "producer": {
+    "tool": "bga",
+    "version": "0.8.0",
+    "contracts": [
+      "analyze/v2",
+      "analyze/v3",
+      "analyze/v4",
+      "analyze/v5",
+      "analyze/v6",
+      "analyze/v7",
+      "blast/v1",
+      "blast/v2",
+      "bundle-manifest/v1",
+      "capacity-model/v1",
+      "capture-layout/v1",
+      "compare/v1",
+      "compare/v2",
+      "correlate/v1",
+      "correlate/v2",
+      "cutoff/v1",
+      "host-samples/v1",
+      "host/v1",
+      "host/v2",
+      "junction-cost/v1",
+      "plane2/v1",
+      "plane2/v2",
+      "plane2/v3",
+      "plane2/v4",
+      "sources/v1",
+      "store-aggregate/v1",
+      "store/v1",
+      "sweep/v1",
+      "tail/v1",
+      "whatif/v1"
+    ]
+  },
+  "wall_clock": {
+    "start_us": 1797932550884000,
+    "end_us": 1797932553204000,
+    "start_us_source": "log_timestamp"
+  },
+  "queue_seam": {
+    "requested_at_us": null,
+    "requested_at_source": null,
+    "started_at_us": 1797932550884000,
+    "started_at_source": "log_timestamp",
+    "queue_wait_us": null,
+    "absent_reason": "no_request_instant"
+  },
+  "pipeline_overhead": [
+    {
+      "phase": "Loading elements",
+      "elapsed_us": 0
+    },
+    {
+      "phase": "Resolving elements",
+      "elapsed_us": 416000
+    },
+    {
+      "phase": "Initializing remote caches",
+      "elapsed_us": 0
+    },
+    {
+      "phase": "Query cache",
+      "elapsed_us": 29000
+    }
+  ],
+  "build_outcome": {
+    "failed_elements": [],
+    "failed_count": 0,
+    "replayed_failures": [],
+    "interrupted": false
+  },
+  "queue_summary": {
+    "fetch": {
+      "processed": 1,
+      "skipped": 5,
+      "failed": 0
+    },
+    "build": {
+      "processed": 5,
+      "skipped": 1,
+      "failed": 0
+    }
+  },
+  "timestamp_agreement": {
+    "tasks_compared": 6,
+    "tasks_shorter_than_bst": 0,
+    "shorter_than_bst": [],
+    "worst_shortfall_s": 0.0,
+    "worst_excess_s": 0.557,
+    "note": "Each task's duration measured twice: the wrapped log's own timestamps, which are stamped when the wrapper read each line, against BuildStream's `[HH:MM:SS]` elapsed prefix, which is its own timing truncated to whole seconds. The difference is the wrapper's read-lag, and it bounds the resolution of every Plane 1 duration in this run. A task reported as shorter than BuildStream's own figure is provably short, not merely imprecise (UX-110)."
+  },
+  "run_identity": {
+    "manifest_hash": "d865641a5c4f72a76f447f6686d732cf6c6494275ed6f34fca7d4723a8f7cb3e",
+    "project_identity": "/work/p7",
+    "targets": [
+      "all.bst"
+    ],
+    "scheduler": {
+      "builders": 4,
+      "fetchers": 10,
+      "pushers": 4,
+      "native_max_jobs": 4
+    },
+    "project_git_commit": null,
+    "project_refs_sha256": null
+  },
+  "jobserver_env": [],
+  "jobserver": {
+    "mode": "off",
+    "ceiling": null,
+    "seed": null,
+    "seed_bound": null,
+    "auth": null,
+    "project_max_jobs": null
+  }
+}

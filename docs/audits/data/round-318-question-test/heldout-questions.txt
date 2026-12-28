@@ -1,0 +1,12 @@
+21|I'm about to edit layer02/mod001.bst. Before I do, what else will have to be built again because of it, and roughly how much build time is that?
+22|Looking back over the last six months of commits, how often has each of our elements been invalidated, and which edits were the worst offenders?
+23|Plain bst builds this project fine, but it falls over as soon as I try to record it with bga. How do I find which link in the recording machinery is broken?
+24|The saved recordings are eating my disk. I want to get down to under 2 GB, oldest going first, but show me what would be thrown away before anything actually is.
+25|My manager has no bga and no access to my machine. Give me one file of the latest report that they can just double-click and read.
+26|I want our CI job to post how this build differs from the previous one as a note on the pull request. How do I get output shaped for that?
+27|The tool tells me something is a problem, but I don't believe it. How can I see which numbers and which reasoning led to each statement?
+28|A colleague sent me a packed-up build recording file from their machine. How do I add it to my own project's saved history?
+29|Do our autotools, cmake, manual and other sorts of elements differ much in how much time they take up? I'd like totals and averages per sort.
+30|For the last build, how long would it have taken with anywhere from 1 up to 16 things building at once, so I can see where adding more stops helping?
+31|layer01/mod000.bst holds a lot of other elements hostage. If I carved it into a thin headers-only piece and the rest, who would benefit and what would get rebuilt?
+32|We pull in an upstream C library and I have a clone of it. Between tags v2.0 and v2.9, how often did its public headers under include/ actually change?

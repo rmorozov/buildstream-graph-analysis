@@ -1,0 +1,29 @@
+# Low lines ended in round 332
+
+- 4f9499c · dropped not seen any more: a TERM just after bst starts with SIGINT ignored ends it in 1.7 to 2.0 s
+- 8b616af · dropped only a pause or a kill -STOP forced at one instant shows it
+- 98286fe · dropped only a pause or a kill -STOP forced at one instant shows it
+- c0f98fe · dropped only a pause or a kill -STOP forced at one instant shows it
+- 0c124ad · dropped needs a SIGTERM as the grace runs out and a Ctrl-C half a second later; one more Ctrl-C ends it
+- 2426afb · dropped needs a wrapper named bst under timeout whose own bst ended before the Ctrl-C
+- fe94bd6 · dropped timeout --foreground passes a Ctrl-C on beside the terminal's without bga too
+- 264306b · dropped not seen any more: 9.4 s
+- 7c37c78 · fixed UX-3772
+- 7ace67b · fixed UX-3772
+- f18ba70 · fixed UX-3772
+- 979f1c1 · fixed UX-3772
+- 68c5d3a · dropped not seen any more: no dead mount after the kill step
+- c5aaf5e · fixed UX-3774
+- 0b3c537 · fixed UX-3774
+- 9052541 · fixed UX-3774
+- 2db0257 · fixed UX-3774
+- 78a9560 · fixed UX-3774
+- 793fb41 · dropped a mode set by hand on a run file; the next capture writes new files
+- 767d00f · dropped needs a script with no build and a TERM in the copy of its books
+- d423b89 · dropped the layout gives each directory one plane2-resource.json
+- a694d75 · dropped only two network namespaces over one folder show it
+- acf6fdf · dropped only a link of the user's own, made or moved during a capture or to one log twice, shows it
+- 4af4046 · dropped only a link of the user's own, made or moved during a capture or to one log twice, shows it
+- 9f5aaef · dropped only a link of the user's own, made or moved during a capture or to one log twice, shows it
+- 1156ea9 · dropped only a log that the user names as bga names an earlier file shows it
+- f6f47b9 · dropped only a directory made read-only between two captures shows it

@@ -1,8 +1,8 @@
 # UX-2084: a refused `closed` row splits the readers
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1834` | **Found by:** breaker brk213 pass 1 #11 (`misc.py enospc` on a 64 KiB tmpfs); the walk at seed 98 once UX-1828 drew one host key on two FIFOs (`readers_check` skips that key until this row lands) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1834` | **Found by:** breaker brk213 pass 1 #11 (`misc.py enospc` on a 64 KiB tmpfs); the walk at seed 98 once UX-1828 drew one host key on two FIFOs (`readers_check` skips that key until this row lands) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** none — joined into UX-3760; the guard is that row's
 
 ## Motivation
 
@@ -26,3 +26,14 @@ A `closed` row that does not land leaves its holds open in the broker's tail too
 ## Acceptance Test
 
 `misc.py enospc`: the three readers keep one set open, or the final row reads unknown naming the lost close. Mutation: close in memory regardless again (red).
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3760`](UX-3760-the-pool-s-books-give-a-wrong-verdict-when-a-row-a-witness-or-a-holder-is-missing.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): misc.py enospc on a 64 KiB tmpfs; final row reads balanced None with no lost close named (no controller in this script).
+
+```text
+broker tail open [] | fresh tail open [1]
+final [{'event': 'final', 'balanced': None, 'vault': 4, ...}]
+```

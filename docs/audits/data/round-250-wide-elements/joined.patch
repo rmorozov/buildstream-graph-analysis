@@ -1,0 +1,261 @@
+diff --git a/joined/a1.py b/joined/a1.py
+new file mode 100644
+index 0000000..9355f6d
+--- /dev/null
++++ b/joined/a1.py
+@@ -0,0 +1,47 @@
++"""Real PoolController ticking at 0.25 s in a thread + real TokenResources on asyncio. Elements: one long build whose 
++big job has ENDED (peak P GiB), the rest notparallel, D s, 1 GiB. Memory: TOTAL minus live RSS. usage: a1.py P TOTAL DUR [ceiling] [wide]"""
++import asyncio, os, sys, json, pathlib, tempfile, threading, time, collections
++T=os.environ["T"]; sys.path.insert(0,T); os.chdir(T); os.environ["TREE"]=T
++from tests.jobserver_harness import MiniBst
++from tools import jobserver
++from tools.jobserver import lifecycle
++P,TOTAL,DUR=float(sys.argv[1]),float(sys.argv[2]),float(sys.argv[3]); C=int(sys.argv[4]) if len(sys.argv)>4 else 16
++BD=float(os.environ.get("BD","3")); GB=1<<30; PAGE=4096
++d=pathlib.Path(tempfile.mkdtemp(prefix="a1-")); proc=d/"proc"; proc.mkdir()
++f=lambda n:(os.mkfifo(d/n),os.open(d/n,os.O_RDWR|os.O_NONBLOCK))[1]
++v,t=f("v"),f("t"); os.write(v,b"+"*(C-1))
++dec=open(d/"dec","a"); log=open(d/"log","a"); mi=d/"mi"; live={}
++def mem():
++    (d/"mi.t").write_text(f"MemTotal: {int(TOTAL)*1048576} kB\nMemAvailable: {int((TOTAL*GB-sum(live.values())))//1024} kB\n"); os.replace(d/"mi.t",mi)
++mem()
++def stat(pid,ppid,rss,start):
++    q=proc/str(pid); q.mkdir(exist_ok=True); (q/"stat").write_text(f"{pid} (cc1) S {ppid} "+"0 "*17+f"{start} 0 {int(rss)//PAGE} 0 0\n")
++def up(n,rss):
++    pid=1000+2*n; dec.write(json.dumps(dict(element=f"e{n}",pid=pid,start=n+5,decision="joined",max_jobs=C))+"\n"); dec.flush()
++    stat(pid,1,PAGE,n+5); stat(pid+1,pid,rss,n+5); live[n]=rss; mem()
++def down(n,peak):
++    log.write(f"END pid=7 ppid=1 ts=1.0 element=e{n} utime=0.1 stime=0.0 maxrss_kb={int(peak)//1024} cmd=cc1 x.c\n"); log.flush()
++    for p in (1000+2*n,1001+2*n): (proc/str(p)/"stat").unlink(missing_ok=True)
++    live.pop(n,None); mem()
++N='scarce' in open(T+'/tools/jobserver/bst_scheduler.py').read(); W=os.open(d/"waiting",os.O_RDWR|os.O_CREAT)
++pc=jobserver.PoolController(v,C,C,str(d/"pool.jsonl"),dict(seed=C-1,trace_log=str(d/"log"),decisions=str(d/"dec"),meminfo=str(mi),proc_root=str(proc),memory=str(d/"no"),self_cgroup=str(d/"no"),patched=True,tickets=t,**({'scarce':W} if N else {'waiting':W})))
++loop=asyncio.new_event_loop(); bst=MiniBst(loop,C,v,str(d/"led"),True,tickets=t)
++fl=getattr(lifecycle,"builds_floor",None); setattr(bst.tokens,'_kept' if N else 'floor',fl(C) if fl else sys.maxsize)
++bst.tokens._ready=lambda:(bst.ready,C); setattr(bst.tokens,'scarce' if N else 'waiting',W); n=[0]; done=[0]; real=bst.harvest_jobs
++def harvest():
++    jobs=real()
++    for j in jobs:
++        n[0]+=1; k=n[0]; big=k==1
++        up(k,GB)
++        if big: log.write(f"END pid=7 ppid=1 ts=1.0 element=e1 utime=0.1 stime=0.0 maxrss_kb={int(P*GB)//1024} cmd=ld x\n")
++        log.write(f"END pid=7 ppid=1 ts=1.0 element=e{k} utime=0.1 stime=0.0 maxrss_kb={GB//1024} cmd=cc1 x.c\n"); log.flush()
++        async def end(j=j,k=k): down(k,GB); done[0]+=1; bst.completed(j,"OK")
++        loop.call_later(DUR+5 if big else BD*(.7+.6*((k*7919)%100)/100),lambda e=end: loop.create_task(e()))
++    return jobs
++bst.harvest_jobs=harvest; stop=False; rows=[]
++def ticks():
++    while not stop: rows.append(pc.tick(float(C)-.5,0.0,0.0)); time.sleep(.25)
++th=threading.Thread(target=ticks); w=[]
++def sample(): w.append((round(time.time()-t0),bst.tokens.running,pc.pool)); loop.call_later(DUR/8,sample)
++t0=time.time(); bst.enqueue(100000); loop.call_later(.5,th.start); loop.call_soon(sample); loop.call_later(DUR,loop.stop); loop.run_forever(); stop=True; th.join()
++print(os.path.basename(T),f"peak {P} of {TOTAL} C={C} floor={bst.tokens.floor if fl else None}: (s, builds, pool)",w,"built",done[0]); print("   ",dict(collections.Counter((r["action"],r["cause"]) for r in rows)),"V",jobserver._io._count_tokens(v),"H",bst.tokens.held,"min free GiB",)
+diff --git a/joined/alloc.c b/joined/alloc.c
+new file mode 100644
+index 0000000..98917df
+--- /dev/null
++++ b/joined/alloc.c
+@@ -0,0 +1,4 @@
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++int main(int c,char**v){size_t n=atol(v[1])<<20;char*p=malloc(n+1);memset(p,1,n);double s=atof(v[2]);struct timespec t={(time_t)s,(long)((s-(long)s)*1e9)};nanosleep(&t,0);return p[n/2]!=1;}
+diff --git a/joined/pool.py b/joined/pool.py
+new file mode 100644
+index 0000000..342b1e9
+--- /dev/null
++++ b/joined/pool.py
+@@ -0,0 +1,6 @@
++import json, sys
++rows = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
++ticks = [r for r in rows if "action" in r]
++t0 = ticks[0]["t_us"] / 1e6
++print("pool", [(k, [r["pool"] for r in ticks if r["t_us"] / 1e6 - t0 <= k][-1]) for k in range(1, int(ticks[-1]["t_us"] / 1e6 - t0) + 1, 5)])
++print("last token home", round(max(r["t"] for r in rows if r.get("tool") == "bst-scheduler" and r.get("event") == "release") - t0, 1))
+diff --git a/joined/project.py b/joined/project.py
+new file mode 100644
+index 0000000..6f2de68
+--- /dev/null
++++ b/joined/project.py
+@@ -0,0 +1,21 @@
++"""project.py OUT: `q`, one element of 1.5 GiB for 0.5 s then idle for 60 s, beside 150 of 40 MiB and 3 s."""
++import os, pathlib, shutil, subprocess, sys
++out, here = pathlib.Path(sys.argv[1]) / "q", pathlib.Path(__file__).parent
++rt, el = out / "files/rt", out / "elements"
++for each in ("bin", "dev", "tmp", "lib64", "lib/x86_64-linux-gnu"):
++    (rt / each).mkdir(parents=True)
++el.mkdir()
++for name in ("sh", "true"):
++    shutil.copy(shutil.which("busybox"), rt / "bin" / name)  # the static one
++subprocess.run(["gcc", "-O1", "-o", rt / "bin/alloc", here / "alloc.c"], check=True)  # dynamic, or the hook misses it
++for lib in ("libc.so.6", "libdl.so.2", "libpthread.so.0", "libm.so.6", "libgcc_s.so.1"):
++    shutil.copy(f"/lib/x86_64-linux-gnu/{lib}", rt / "lib/x86_64-linux-gnu")
++shutil.copy("/lib64/ld-linux-x86-64.so.2", rt / "lib64")
++(out / "project.conf").write_text("name: q\nmin-version: 2.0\nelement-path: elements\n")
++(el / "rt.bst").write_text("kind: import\nsources:\n- kind: local\n  path: files/rt\n")
++build = "kind: manual\nbuild-depends:\n- rt.bst\nconfig:\n  build-commands:\n"
++(el / "big.bst").write_text(build + "  - alloc 1500 0.5; alloc 10 60\n")
++names = [f"e{i}" for i in range(1, 151)]
++for i, name in enumerate(names, 1):
++    (el / f"{name}.bst").write_text(build + f'  - alloc 40 0.1; alloc 20 3\n  - "true || echo {i}"\n')
++(el / "all.bst").write_text("kind: stack\ndepends:\n" + "".join(f"- {n}.bst\n" for n in ["big", *names]))
+diff --git a/joined/real.sh b/joined/real.sh
+new file mode 100755
+index 0000000..4bb9c78
+--- /dev/null
++++ b/joined/real.sh
+@@ -0,0 +1,8 @@
++#!/bin/bash
++# real.sh NAME: one cold build of $S/q with bga from $T; the pool every 5 s, and when the last build's token went home
++D=$(cd "$(dirname "$0")" && pwd); : "${S:?}" "${T:?}"; export PATH=$S/venv/bin:$PATH PYTHONPATH=$T
++[ -d "$S/q" ] || python3 "$D/project.py" "$S"
++O=$S/out-$1; mkdir "$O" || exit; printf 'cachedir: %s\n' "$S/cache-$1" > "$O/bst.conf"
++cd "$S/q" && python3 -m bga.cli capture run --run-dir "$O/run" --jobserver 16 --bst-patch jobserver --jobserver-capacity 16 "$S/q" "$O/report.json" -- \
++    "$S/venv/bin/bst" -c "$O/bst.conf" --no-interactive --builders 16 build all.bst > "$O/log" 2>&1; echo "exit $?"
++rm -rf "$S/cache-$1"; python3 "$D/pool.py" "$O/report.json.jobserver_ledger.jsonl"
+diff --git a/joined/v.py b/joined/v.py
+new file mode 100644
+index 0000000..489b863
+--- /dev/null
++++ b/joined/v.py
+@@ -0,0 +1,112 @@
++"""Virtual time; real PoolController, MemoryGate, TokenResources (MiniBst), FIFOs; scripted /proc table and meminfo.
++e1 is a wide make: always wants its implicit job and every token it can read. `phases`: [(until_s, size GiB, grow_s, dur_s, first-finished?)].
++Narrow builds: one job each of NS GiB, ND s, READY of them ready from the start (0.2 s of `sh` first).
++env: TREE dir, PMAKE = chance a blocked make beats bst's reader to a token when both wait (default .5), SEED."""
++import asyncio, collections, json, os, pathlib, random, selectors, sys, tempfile, time as _t
++T=os.environ["TREE"]; sys.path.insert(0,T); os.chdir(T)
++from tests.jobserver_harness import MiniBst
++from tools import jobserver
++from tools.jobserver import lifecycle, controller, memory, _io
++GB=1<<30; MB=1<<20
++R=random.Random(int(os.environ.get("SEED","1"))); PM=float(os.environ.get("PMAKE",".5"))
++class OOM(Exception): pass
++class Sel(selectors.DefaultSelector):
++    rig=None
++    def select(self,timeout=None):
++        r=self.rig; r.before(R.random()<PM)
++        ev=super().select(0)
++        if ev or timeout==0: return ev
++        r.before(True)                      # everyone asleep: the blocked make reads
++        ev=super().select(0)
++        if ev: return ev
++        if timeout is None: raise SystemExit("loop asleep for ever")
++        r.now+=timeout; return []
++class Rig:
++    long=staticmethod(lambda k:0)
++    def __init__(s,total,C,phases,ready=400,ns=.2,nd=3.,seed=None,builders=None,end=300.,ext=None,psi=None,busy=None,grace=None,pre=None,start_ready=0.):
++        s.now=0.; s.total=int(total*GB); s.phases=phases; s.ext=ext; s.end=end; s.C=C; s.busy=busy; s.psi=psi
++        d=s.d=pathlib.Path(tempfile.mkdtemp(prefix="v-",dir=os.environ.get("TMPD")))
++        f=lambda n:(os.mkfifo(d/n),os.open(d/n,os.O_RDWR|os.O_NONBLOCK))[1]
++        s.v,s.t=f("v"),f("t"); seed=C-1 if seed is None else seed; os.write(s.v,b"+"*seed)
++        s.dec=open(d/"dec","a"); s.log=open(d/"log","a"); s.tab={}; s.starts={}
++        def scan(root,st=None):
++            if st is not None: st.update(s.starts)
++            return dict(s.tab)
++        memory._proc_table=controller._proc_table=scan
++        s.jobs={}; s.tok=set(); s.pid=1000; s.ns,s.nd=int(ns*GB),nd
++        for m in ("mi",): (d/m).write_text(f"MemAvailable: {s.total>>10} kB\n")
++        s.W=os.open(d/"waiting",os.O_RDWR|os.O_CREAT); has="waiting" in open(T+"/tools/jobserver/memory.py").read() and not os.environ.get("NOCOUNT")
++        p=dict(seed=seed,trace_log=str(d/"log"),decisions=str(d/"dec"),meminfo=str(d/"mi"),memory="/no",cpu="/no",self_cgroup="/no",patched=True,tickets=s.t)
++        has2="scarce" in open(T+"/tools/jobserver/bst_scheduler.py").read()
++        if has2: p["scarce"]=s.W
++        if has: p["waiting"]=s.W
++        s.pc=controller.PoolController(s.v,C,C,str(d/"pool.jsonl"),p); s.pc.memory_gate.clock=lambda:s.now
++        if hasattr(s.pc,"_await_token"):
++            def wait():
++                s.due=s.now+.2; s.before(True); return s.due is None
++            s.pc._await_token=wait
++        s.due=None; s.wide=0; s.wtok=0
++        sel=Sel(); sel.rig=s; s.loop=asyncio.SelectorEventLoop(sel); s.loop.time=lambda:s.now
++        s.loop.set_exception_handler(lambda l,c: (_ for _ in ()).throw(c.get("exception") or RuntimeError(str(c))))
++        s.bst=MiniBst(s.loop,builders or C,s.v,str(d/"led"),True,tickets=s.t)
++        fl=getattr(lifecycle,"builds_floor",None); setattr(s.bst.tokens,"_kept" if has2 else "floor",fl(C) if fl else sys.maxsize)
++        if has2: s.bst.tokens.scarce=s.W
++        if has: s.bst.tokens.waiting=s.W
++        s.has=has; real=s.bst.harvest_jobs
++        def harvest():
++            js=real()
++            for j in js: s.start(j)
++            return js
++        s.bst.harvest_jobs=harvest; s.n=0; s.done=0; s.err=None; s.hist=[]; s.causes=collections.Counter(); s.low=s.total; s.peak=0; s.minpool=99
++        s.bst.enqueue(1); s.loop.call_later(.01+start_ready,lambda:s.bst.enqueue(ready)); s.loop.call_later(.3,s.tick)
++        if pre: pre(s)
++    def wtoks(s): return len(s.tok)
++    def phase(s):
++        return next(p for p in s.phases if s.now<p[0])
++    def add(s,e,size,grow,dur,tok):
++        s.pid+=1; pid=s.pid; s.jobs[pid]=(e,s.now,size,grow); s.loop.call_later(dur,s.finish,pid,tok); tok and s.tok.add(pid); return pid
++    def finish(s,pid,tok):
++        e,_,size,_=s.jobs.pop(pid); s.tok.discard(pid); s.log.write(f"END pid=1 element=e{e} maxrss_kb={size>>10} cmd=cc1\n"); s.log.flush()
++        if tok is not None: s.wide-=1; (os.write(s.v,b"+"),) if tok else setattr(s,"imp",False)
++        if tok is not None: s.loop.call_soon(s.fill)
++    def fill(s):
++        if not s.imp: s.imp=True; s.wjob(False)
++    def wjob(s,tok):
++        _,size,grow,dur=s.phase()[:4]; s.wide+=1; s.add(1,int(size*GB),grow,dur*R.uniform(.9,1.1) if dur<1e5 else dur,tok)
++    def before(s,make):
++        if s.due is not None:
++            if s.now>s.due: s.due=None
++            elif _io._count_tokens(s.v) and s.pc._try_withdraw(): s.pc.pool-=1; s.due=None
++        if not make or not getattr(s,"wide_on",False): return
++        lim=s.phase()[4] if len(s.phase())>4 else 10**9
++        while s.wide<lim and _io._count_tokens(s.v)>0:
++            try:
++                if not os.read(s.v,1): break
++            except BlockingIOError: break
++            s.wjob(True)
++    def start(s,j):
++        s.n+=1; k=s.n; r=100000+k; s.starts[r]=k; s.dec.write(json.dumps(dict(element=f"e{k}",pid=r,start=k,decision="joined",max_jobs=s.C))+"\n"); s.dec.flush(); s.tab[r]=(1,0)
++        if k==1: s.wide_on=True; s.imp=True; s.wjob(False); return
++        s.log.write(f"END pid=1 element=e{k} maxrss_kb={s.ns>>10} cmd=cc1\n"); s.log.flush()
++        pid=s.add(k,s.ns,0,1e9,None); s.jobs[pid]=(k,s.now,s.ns,0)
++        s.loop.call_later(s.long(k) or s.nd*R.uniform(.7,1.3),s.over_,j,k,r,pid)
++    def over_(s,j,k,r,pid):
++        s.jobs.pop(pid); s.tab.pop(r); s.starts.pop(r); s.done+=1; s.bst.completed(j,"OK")
++    def tick(s):
++        roots={k-100000:k for k in s.tab if k>=100000}; tab={r:(1,0) for r in roots.values()}
++        for pid,(e,t0,size,grow) in s.jobs.items():
++            x=size if not grow else int(min(size,.03*GB+(size-.03*GB)*(s.now-t0)/grow)); tab[pid]=(roots[e],x//4096*4096)
++        s.tab.clear(); s.tab.update(tab); rss=sum(x for _,x in tab.values()); ext=s.ext(s.now) if s.ext else 0
++        free=s.total-rss-int(ext*GB); s.low=min(s.low,free)
++        big=sum(1 for e,_,z,_ in s.jobs.values() if e==1 and z>GB)
++        if free<0: s.err=f"OOM at {s.now:.0f} s: {big} large jobs, pool {s.pc.pool}, {s.bst.tokens.running} builds, rss {rss/GB:.0f}+{ext:.0f} of {s.total>>30}"; s.loop.stop(); return
++        (s.d/"mi").write_text(f"MemAvailable: {free>>10} kB\n")
++        b=s.busy(s.now) if s.busy else float(min(s.C-.5,len(s.jobs)))
++        row=s.pc.tick(b,0.,s.psi(s.now) if s.psi else 0.); s.causes[(row["action"],row["cause"])]+=1
++        if s.now>=len(s.hist)*s.end/12: s.hist.append((round(s.now),s.pc.pool,s.bst.tokens.running,s.wide,int(os.pread(s.W,8,0) or 0)))
++        if s.now>s.end: s.loop.stop(); return
++        s.loop.call_later(.25,s.tick)
++    def run(s,label=""):
++        s.loop.run_forever(); held=s.bst.tokens.held; wt=max(0,s.wide-1) if s.wide else 0
++        c=_io._count_tokens(s.v); tk=_io._count_tokens(s.t)
++        print(f"{os.path.basename(T):5}{'-nocount' if os.environ.get('NOCOUNT') else ''} {label}: {s.err or 'survives'}; least free {s.low/GB:.1f}; done {s.done}; vault {c}+held {held}+wide {wt} vs pool {s.pc.pool} tick {tk}\n     (s,pool,builds,wide jobs,count) {s.hist}\n     {dict(s.causes.most_common(6))}",flush=True); return s.err
+diff --git a/joined/x2.py b/joined/x2.py
+new file mode 100644
+index 0000000..050cf3f
+--- /dev/null
++++ b/joined/x2.py
+@@ -0,0 +1,5 @@
++"""(1)+(2): the giant links once (L GiB, ended), configures on one job for `at` s, then links many at once. Ready builds wait throughout.
++usage: x2.py TOTAL C L AT [narrow GiB] [grow s]"""
++from v import *
++total,C,L,at=float(sys.argv[1]),int(sys.argv[2]),float(sys.argv[3]),float(sys.argv[4]); ns=float(sys.argv[5]) if len(sys.argv)>5 else .2; g=float(sys.argv[6]) if len(sys.argv)>6 else 60
++Rig(total,C,[(5,L,5,8,1),(at,.03,0,2.,1),(1e9,L,g,2*g)],ready=20000,ns=ns,end=at+3*g).run(f"total {total} C={C} L={L} at={at} ns={ns} grow={g}")
+diff --git a/joined/x3.py b/joined/x3.py
+new file mode 100644
+index 0000000..5247de6
+--- /dev/null
++++ b/joined/x3.py
+@@ -0,0 +1,10 @@
++"""(3): memory PSI for PS s shrinks the pool; the giant then has one small job still growing (to 0.4 GiB) for M min, wide or alone (LIM), and ready
++builds wait; then it starts jobs of L GiB on every token. No job of it has ended larger, so 'rss_unsettled' holds every add but UX-2664's return.
++usage: x3.py TOTAL C L MIN PSI_S LIM [grow]"""
++from v import *
++total,C,L,m,ps,lim=float(sys.argv[1]),int(sys.argv[2]),float(sys.argv[3]),float(sys.argv[4]),float(sys.argv[5]),int(sys.argv[6]); g=float(sys.argv[7]) if len(sys.argv)>7 else 60
++at=20+60*m
++def pre(s):
++    def slow(): s.wide+=0; s.add(1,int(.4*GB),at+40,at+40,None)
++    s.loop.call_later(.4,slow)
++Rig(total,C,[(at,.03,0,2.,lim),(1e9,L,g,2*g)],ready=40000,end=at+3*g,psi=lambda t:50. if 5<t<5+ps else 0.,pre=pre).run(f"total {total} C={C} L={L} min={m} psi={ps} lim={lim} grow={g}")

@@ -47,6 +47,8 @@ UNREACHABLE = {
     "swap-observed": "the only committed capture with a host CPU series, "
     "tests/fixtures/host_cpu, never wrote a page to swap (UX-860); "
     "this finding needs one whose pswpout rises",
+    "cpu-stolen": "every committed host series predates the stolen column (UX-3744)",
+    "disk-wait": "every committed host series predates the disk counters (UX-3744)",
     "artifact-weight": "the block it reads is walked out of the capture host's own CAS "
     "at capture time (UX-907, `bga extract --artifact-weights`), and "
     "every committed capture predates the flag - the cache those runs "
@@ -59,6 +61,9 @@ UNREACHABLE = {
     "a generated --workload binaries run reaches it (UX-1255)",
     "jobs-waiting": "in the one committed Plane 2 report every element that asked for more than one job "
     "ran at 1.38 cores busy or more, over correlate's 1.25 line; core.bst at 0.90 asked for one (UX-1255)",
+    "slot-memory": "the committed captures' largest jobs fit their hosts' memory in every slot (UX-3041)",
+    "jobs-starved": "the one committed Plane 2 report predates the hook's run-queue wait (UX-2283, UX-2570)",
+    "jobs-on-files": "the one committed Plane 2 report predates the sandbox daemons' CPU (UX-2440, UX-2630)",
     "native-finding-on-every-element": "the one committed Plane 2 report has elements with and without "
     "overlap_exceeds_granted_width, so no id is on every traced one (UX-1366)",
     "configure-share": "the one committed Plane 2 report spends 6.4% of CPU in configure, "
@@ -69,6 +74,7 @@ UNREACHABLE = {
     "examples/10-jobserver's escape elements reach it under --jobserver auto (UX-1542)",
     "recc-compiled-elsewhere": "no committed Plane 2 report carries the per-element `recc` block UX-1808 "
     "publishes, and no capture has recc staged (UX-1813)",
+    "recc-cache-worth": "the same: no committed Plane 2 report carries a `recc` block (UX-3272)",
 }
 
 

@@ -84,7 +84,7 @@ def run_determinism_check(run_dir: Path, n: int = 100) -> dict[str, Any]:
     Run the full analysis pipeline n times against the same run_dir and
     assert every run produces byte-identical canonical output.
 
-    Canonical serialization reuses bga.cli.format_json (the same
+    Canonical serialization reuses bga.report.format_json (the same
     serializer the CLI's --format json path already uses - not a second,
     divergent serializer), with keys sorted so a mismatch reflects a
     genuine value difference, not an incidental dict-insertion-order
@@ -110,7 +110,7 @@ def run_determinism_check(run_dir: Path, n: int = 100) -> dict[str, Any]:
     # issues between bga.cli and bga.validation (cli imports analyzer;
     # this module only needs cli's formatter, one-directional).
     from ..analyzer import BuildEfficiencyAnalyzer
-    from ..cli import format_json
+    from ..report import format_json
 
     canonical_runs: list[Any] = []
     for _i in range(n):

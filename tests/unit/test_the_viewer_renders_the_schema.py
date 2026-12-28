@@ -275,7 +275,7 @@ class TestThePageRendersFromTheSchema:
             {"schema": schemas.ANALYZE, "run_id": "r", "section": None, "total_duration_us": 5_400_000_000},
             schemas.schema(schemas.ANALYZE),
         )
-        assert "1.5 h" in rendered["text"], rendered["text"]
+        assert "1 h 30 min" in rendered["text"], rendered["text"]
 
     def test_a_delta_is_coloured_by_the_direction_hint(self):
         rendered = self._render(

@@ -16,7 +16,8 @@ behind them lives.
 measured duration and recomputes the longest path. A real fix that
 makes an element *faster* rather than instant lands under the figure; a
 fix that changes the graph — splitting an element, moving a dependency,
-caching a source — is not modelled at all. So the number is a ceiling
+caching a source — is not modelled by `--element` (`--split` and
+`--drop-edge` ask the first two, `UX-1803`, `UX-1357`). So the number is a ceiling
 on what the selection can be worth over this run's durations. A
 re-capture is still the ground truth.
 

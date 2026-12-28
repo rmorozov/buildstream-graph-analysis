@@ -1,8 +1,8 @@
 # UX-2055: a make 4.2.1's `$(shell)` child holds the gate's pair, as it holds make's own pipe
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2054 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 pass 1, finding 4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2054 | **Found by:** round 213 breaker/verifier 2026-12-12 (break-2054 pass 1, finding 4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is the `$(shell)`-on-4.2.1 cell this row adds to tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py
+**Guard:** none — joined into UX-3766; the guard is that row's
 
 ## Motivation
 
@@ -33,3 +33,14 @@ No named fd reaches a 4.2.1 `$(shell)` child, and a 4.2.1 `+` child still gets t
 `python3 -m pytest tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py -q` is green with a
 `$(shell)` cell on 4.2.1 holding no fd at 900 or above. The existing 4.2.1 `+$(MAKE)` cells keep "jobserver
 unavailable" out of stderr. A mutation that drops the new step reddens the `$(shell)` cell.
+
+## Outcome (round 325, 2026-12-26) — 🟢 Done
+
+Joined into [`UX-3766`](UX-3766-a-make-that-passes-alone-fails-or-keeps-our-descriptor-at-the-edges-of-the-gate.md), which carries the common cause (`UX-3751`). No code changed, so no mutation.
+
+Read again on `e9256cf33` (stands): gated make 4.2.1 and 4.3 on a FIFO pool; fds of a shell-function child and a plain line.
+
+```text
+4.2.1 rc 0 $(shell) [(900, './vault')] plain []
+4.3   rc 0 $(shell) [] plain []
+```

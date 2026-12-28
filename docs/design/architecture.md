@@ -44,10 +44,14 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga utilisation RUN` | CPU utilisation accounting | 30, M4 |
 | `bga diagnostics RUN` | Blast radius, criticality probability, wall-clock shares | 20–29, M5 |
 | `bga correlate RUN NATIVE_REPORT` | Joins this run with a Plane 2 native trace of the same build on element UID, and says what to fix. **Not spec-mandated**, `UX-51` | — |
-| `bga blast TARGET [RUN]` | What rebuilds if one thing changes, from whichever end the reader has it — a git url (every element sourcing that repository: the monorepo case, where one ref decides them all), a path (the elements whose `local` sources stage it), or an element name (its downstream closure). The answer says which reading it used, splits the closure into kinds that build and kinds that assemble, and prices it against the named run. A question, not a gate — always exits 0. **Not spec-mandated**, `UX-172`/`UX-173`/`UX-182` | — |
-| `bga whatif [RUN] --element UID …` | What the build drops to if those elements were fixed *together*: one longest-path recompute with each of them zeroed, never a sum of their individual savings — which is wrong the moment two of them share a chain. "Fixed" means instant over this run's measured durations, so the figure is an upper bound and not a forecast. `--drop-edge PRED SUCC` replays without that edge and prunes what only it pulled into the target's closure (`UX-1357`), and splits the saving into work removed (a second replay with only the pruned elements gone) and work moved alongside, the moved part capped by spare physical cores over the moved chain head's window when a Plane 2 report sits beside the run and unbounded without one or for a head with no measured CPU rate (`UX-1398`). **Not spec-mandated**, `UX-230` | — |
+| `bga blast TARGET [RUN]` | What rebuilds if one thing changes, from whichever end the reader has it — a git url (every element sourcing that repository: the monorepo case, where one ref decides them all), a path (the elements whose `local` sources stage it), or an element name (the elements whose cache key it moves). The answer says which reading it used, splits the closure into kinds that build and kinds that assemble, and prices it against the named run. A question, not a gate — exits 0 on any answer, and 2 on a name it cannot find (`UX-2193`). **Not spec-mandated**, `UX-172`/`UX-173`/`UX-182` | — |
+| `bga churn [PROJECT] [--since D] [--diff R] [--run RUN]` | How often each element's cache key changes: the project's git log replayed over today's graph, read from the `.bst` files with no `bst` and no run; `--run` prices each commit's re-keyed union in a run's build times (`UX-1801`); `--diff` prints one change set's re-keyed elements as a target list. An upper bound per file. **Not spec-mandated**, `UX-1800` | — |
+| `bga moves [PROJECT] [--run RUN] [--pair BASELINE CANDIDATE]` | Which change to the graph to make first: ties to cut, unread dependencies to drop, headers to split off, unchanged outputs to stop at, compiles to reuse, each priced by replaying the git log over the graph the moves above it leave (`bga/moves.py`, `bga/move_replay.py`), and the most an early cutoff could save, per element. A question, not a gate. **Not spec-mandated**, `UX-1815` | — |
+| `bga interface-churn REPOSITORY START..END GLOB …` | How often a source repository's interface files change, by commit and by release tag, and which change at every release: version stamps (`bga/interface_churn.py`). Reads no file content. **Not spec-mandated**, `UX-1804` | — |
+| `bga whatif [RUN] --element UID …` | What the build drops to if those elements were fixed *together*: one longest-path recompute with each of them zeroed, never a sum of their individual savings — which is wrong the moment two of them share a chain. "Fixed" means instant over this run's measured durations, so the figure is an upper bound and not a forecast; where slots set the wall the same selection is replayed at the run's own builders and printed first, since the path alone says less than it is worth there (`UX-2841`). `--drop-edge PRED SUCC` replays without that edge and prunes what only it pulled into the target's closure (`UX-1357`), and splits the saving into work removed (a second replay with only the pruned elements gone) and work moved alongside, the moved part capped by spare physical cores over the moved chain head's window when a Plane 2 report sits beside the run and unbounded without one or for a head with no measured CPU rate (`UX-1398`). `--split UID` makes one element two, moves the consumers Plane 2 calls `interface_only`, and prices a change to it and the full build over that graph (`UX-1803`). **Not spec-mandated**, `UX-230` | — |
 | `bga variant-cost RUN RUN [RUN...]` | `junction-cost` is its old name, kept as an alias (`UX-1327`). N separate builds of one type under different variants, priced against one junctioned invocation: the elements they share by cache key, the pipeline cost paid N times, the union graph's T∞ and a lower bound on the one invocation, each figure citing its assumption. Refused for one run, mixed build types, or runs with no cache keys. **Not spec-mandated**, `UX-904` | — |
 | `bga junction-cost RUN RUN [RUN...]` | The old name of `bga variant-cost`, kept as an alias. **Not spec-mandated**, `UX-1327` | — |
+| `bga cutoff [BASELINE CANDIDATE]` | Which re-keyed elements came out byte-identical between two builds, and the build time an ideal early cutoff would have saved above them: the skipped set replayed over both builds' real artifacts, not assumed. Defaults to `@prev @last`; a question, not a gate. **Not spec-mandated**, `UX-1807` | — |
 | `bga cache-trend RUN...` | Is the cache getting worse? A chronological *series*, not a pair — hit ratio, transfer seconds, churn per step, and a finding when the newest run leaves the band its trailing window describes. **Not spec-mandated**, `UX-103` | — |
 | `bga compare BASELINE CANDIDATE` | Run-to-run deltas + improved/regressed verdict, and **two independent CI gates** — duration (`--fail-on-regression`, exit 4) and efficiency (`--fail-on-efficiency-regression`/`--min-efficiency`, exit 5); `--baseline-run`/`--band-k` compare against a baseline *set* instead of a fixed threshold. **Not spec-mandated**, `UX-01`/`UX-03`/`UX-39`/`UX-59` | — |
 | `bga cache-logs [PROJECT_DIR\|LOG_ROOT]` | **Plane 3** — BuildStream's own persisted element logs: per-element phase breakdown, sandbox tax, configure tax, developer tax. Needs no capture, and takes the project directory a user has rather than the log root they would have to derive (`UX-127`). **Not spec-mandated**, `UX-91`/`UX-99`/`UX-101`/`UX-102` | — |
@@ -95,12 +99,13 @@ report/       -> text/JSON rendering (presentation only, since UX-75)
 
 - `bga wrap` -> `tools/bst_run_wrapped.py` — Plane 1's capture
 - `bga extract` -> `tools/bst_extract_run.py` — a log plus a project becomes a run directory
-- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/jobserver/client/jsgate.c` (`UX-1854`: the preload that feeds a make's own pool from the inherited one; built, loaded from `UX-1856`), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) `tools/native_trace/source_subtree.py` (`UX-1573`: each element's compiler-proper CPU keyed by the source directory it read), `tools/native_trace/recc_cost.py` (`UX-1808`: what recc did per element, from its process tree and its statsd file) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
+- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/jobserver/client/jsgate.c` (`UX-1854`: the preload that feeds a make's own pool from the inherited one; built, loaded from `UX-1856`), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) `tools/native_trace/source_subtree.py` (`UX-1573`: each element's compiler-proper CPU keyed by the source directory it read), `tools/native_trace/recc_statsd.py` and `tools/native_trace/recc_worth.py` (`UX-3272`: recc's own metric lines, and what its cache cost and saved), `tools/native_trace/recc_cost.py` (`UX-1808`: what recc did per element, from its process tree and its statsd file), `tools/native_trace/bazel_clients.py` (`UX-3063`: the bazel clients that build, whose actions the hook cannot see), `tools/native_trace/slot_memory.py` (`UX-3041`: how many jobs ran at each memory size, for the memory a jobserver slot needs) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
 - `bga cache-logs` -> `tools/bst_cache_logs.py` — Plane 3's reader
 - `bga snapshot` -> `tools/bga_snapshot.py` — the local loop as one command
 - `bga timeline` -> `tools/bga_timeline.py` — both planes on one clock
 - `bga view` -> `tools/bga_view.py` — the report as a page
 - `bga doctor` -> `tools/bga_doctor.py` — can this machine capture at all; `--jobserver` reads the project's commands and the host (`tools/jobserver_preflight.py`, `UX-1930`)
+- `bga reuse` -> `tools/reuse/cli.py` — an intervention, not a reading: a build that takes the outputs of identical commands (`UX-3620`)
 - `bga baseline` -> `tools/bst_baseline_set.py` — the baseline set and its band
 
 ### Where fixtures come from
@@ -244,7 +249,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   the sections no longer need between them. Padding every section to
   one screen was refused on the measurement that it adds 31.3 screens
   of whitespace
-  ([Direction 13](directions.md#direction-13-the-report-has-48-fragments-and-no-chapters-argued-2026-08-24-round-38)).
+  ([Direction 13](directions.md#direction-13-chapters-not-slides)).
 - **A value is drawn by width, not depth** (`UX-267`, round
   36). The hints above decide what a field is *called* and where it
   sits; this decides what happens to its **value**, and it applies to
@@ -264,8 +269,9 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   Depth is deliberately not the criterion, and that is the whole
   choice: a two-level object of four fields reads fine inline, and a
   flat one of forty does not. The
-  argument, and what the page looked like before the rule, is
-  [Direction 12](directions.md#direction-12-the-report-is-read-not-decoded-argued-2026-08-24-round-35).
+  rule is [Direction 12](directions.md#direction-12-label-values-never-show-raw-json);
+  its argument, and what the page looked like before it, is in
+  [`directions-arguments.md`](../audits/directions-arguments.md#direction-12-the-report-is-read-not-decoded-argued-2026-08-24-round-35).
 
 ### Which file owns what
 
@@ -317,13 +323,18 @@ renderers are built against, so nothing here is a second copy to drift.
 | `analyze/v7` | one run's analysis: attribution, floors, the element population, the graph's shape, findings, the headline decision, next steps, who each finding is for (`readers`, `UX-372`), and the provenance behind each claim. **v7** (`UX-1247`) changed `by_binary` from a map of binary to calls to one row per binary — `{binary, cpu_us, wall_us, calls, elements}`, ranked by CPU, summed by `bga.plane2.binary_totals` over `binary_cost`'s pairs; a consumer reading it as a map breaks. `UX-1275` added `blocked_us` and `blocked_share` to those rows, additively: time alive, off CPU and with no child live, and its share of the binary's wall. **v6** (`UX-641`) changed `parallelism.levels` from an array of level *numbers* — always `[0 … n-1]`, the row number under `width_at_level`'s description — to one row per level naming its width and its members, taken from `_compute_level_decomposition` on the **gating** graph; a consumer indexing it as integers breaks. **v5** (`UX-535`) removed `graph_summary.total_elements`, `graph_summary.critical_path_length` and `graph_summary.max_parallelism` — three facts assigned from the same `StructuralMetrics` object `graph_metrics` publishes, so the document carried one number under two spellings in two sections; they are read from `graph_metrics.num_elements`, `graph_metrics.critical_path_length` and `graph_metrics.max_parallelism`. **v4** (`UX-344`) removed the two namespaces — `signals` and `structural` were maps of named tables that held no value of their own, so each table is a top-level key now, `metrics` and `summary` renamed to `graph_metrics` and `graph_summary` and the six element-keyed maps grouped under `elements`; `provenance` is published once per claim at the top level rather than written into every finding, the headline and each top action; and `findings[].evidence.blast_radius` is gone by `UX-288`'s rule, being a slice of a population published in full beside it. Measured on the two fixtures: leaves deeper than three fell from 57% to 40% and from 67% to 53%, and the golden report's deepest path from six levels to five. **v3** (`UX-341`) renamed every key that carried a retired unit — `measured_us`, `peak_rss_bytes`, `useful_share`, `occupancy_share` and the rest — so the payload measures time in µs, memory in bytes and a bounded fraction in 0..1, one spelling each. **v2** (`UX-288`) had removed three fields that republished element membership already published beside them — `signals.critical_path`, `signals.leaf_analysis.leaves`, and `structural.deferrability`'s two uid lists (their names at the time). `UX-345` removed one more on the same rule — `signals.critical_path_length`, which held `floors.t_infinity_observed`'s microseconds under a `count` — and renamed `signals.wall_clock_share` to `wall_clock_share_us`. Two keys a consumer of the ranking reads: `omitted_structural_opportunities`, the structural kinds the what-to-fix ranking filters out (`UX-34`), and each sequence step's `cumulative_saving_us`, the savings so far in fix order - a sequence, not a sum | `bga analyze --schema` |
 | `compare/v2` | two runs, their signed deltas, the verdict and its noise band, the per-element culprits, the candidate's diagnosis chain, `verdict_provenance` (`UX-610`) - the chain behind the *verdict* rather than behind the candidate run, `null` on a refusal - `build_class_comparison` (`UX-898`, `UX-903`): whether the two runs declared the same build type and variant, `{"status": "absent"}` where neither declared one, and `baseline_band_sources` (`UX-899`): which runs the band was computed from, `{"run", "manifest_hash"}` each and empty when no baseline set was supplied, and `baseline_band_origin` / `baseline_band_skipped_for_host` (`UX-1298`): the store or `--bundles` tree `--band-from-class` read, `{"kind", "path"}`, and the members it skipped for host, `{"count", "fields"}`, both `null` without the flag, and `low_confidence_reasons` (`UX-1403`): which of `baseline_confidence`, `candidate_confidence`, `cross_host`, `build_class` made `low_confidence` true, and `edge_diff` (`UX-1400`): the declared edges removed, added and retyped with `baseline_edge_count` / `candidate_edge_count`, `null` without both graphs, beside `element_deltas.median_ratio` over `median_ratio_n` elements and each row's `residual_us` beyond it | `bga compare --schema` |
 | `blast/v2` | what rebuilds if one repository, path or element changes | `bga blast --schema` |
+| `churn/v1` | how often each element's key changes (`UX-1800`): the window, what was and was not replayed, one row per element and one per re-keying commit, what they cost by cause (`UX-1801`), the ties a cut would spare builds by (`UX-1806`: `bga/coupling.py`), or with `--diff` one change set's re-keyed elements; every include or condition not read is named | `bga churn --format json` |
+| `moves/v1` | the changes to a project's graph, ranked (`UX-1815`): each with its evidence and its gain alone and after the ones above it, what was not read, and the unmeasured ceiling of an early cutoff | `bga moves --format json` |
+| `interface-churn/v1` | how often an upstream's interface files change (`UX-1804`): commits and releases touching them, with and without the version stamps, one row per file | `bga interface-churn --format json` |
 | `correlate/v2` | the two planes joined on element uid, with the coverage of the join | `bga correlate --schema` |
 | `store/v1` | what the run store holds: one row per snapshot, with the alias, the verdict and why a capture is not a measurement - and, per row, `queue_wait_us`, the gap between the instant a build was requested and the instant it started, with `queue_wait_absent_reason` naming why where that is `null` rather than zero (`UX-594`) | `bga snapshot --list --format json` |
 | `store-aggregate/v1` | that store as a distribution: min/median/p95/max/MAD per host class, and the refusal when a mix cannot be blended | `bga snapshot --aggregate --format json` |
 | `capacity-model/v1` | that same store as a queue (`UX-613`): what a builder count and a declared arrival rate would do to utilization, the wait before a build starts and the number waiting, per host class. A model over the fact base rather than a block inside it - the arrival rate is the operator's, not measured, and every figure carries the assumption ids its own arithmetic used | `bga snapshot --capacity N,RATE --format json` |
 | `whatif/v1` | what the build would drop to for a chosen set of fixes - one projection, never a sum | `bga whatif --format json` |
 | `junction-cost/v1` | N variant builds against one junctioned invocation (`UX-904`): the elements shared by cache key, the pipeline paid N times against once, the union floor and a lower bound on one invocation - a projection whose figures cite their assumptions, junction staging among them, unmeasured | `bga variant-cost --format json` |
+| `cutoff/v1` | two builds of one project (`UX-1807`): per re-keyed element whether its output moved, what re-keyed it, whether an ideal early cutoff would have skipped it, and the build time saved, each skipped element counted once | `bga cutoff --format json` |
 | `sweep/v1` | what more capacity would buy: one makespan per capacity tried, the knee past which it buys little, and where the replay model contradicted itself (`UX-339`) | `bga sweep --format json` |
+| `refusal/v1` | why a command asked for JSON printed no document of its own (`UX-3703`): `refused`, a code to branch on, `reason`, what stderr says, and `exit_code` | `bga refusal --schema` |
 | `tail/v1` | what bga itself cost after the build (`UX-1078`): one row per phase with its wall, peak RSS and `stage` (`before` or `after` the build; only `after` rows sum into the tail) and, on the `Plane 2 report` row, its named `parts` (`UX-1438`), and the build's own wall; rewritten after every phase, `complete: false` when interrupted. No total is stored - `store/v1` rows carry the sum as `bga_tail_us` beside `build_wall_us` | at `tail.json` beside a snapshot |
 | `host/v2` | the machine a capture was taken on; written into every run context and read by the cross-host refusal | inside `run-context.json` |
 | `sources/v1` | every element's source resources and how each is keyed - the on-disk shape `bga blast` reads | inside `sources.json` |
@@ -412,7 +423,7 @@ artifact.
 - **`docs/spec/ingestion-pipeline.md`** — real data flow from a `bst` invocation to `bga`-ingestible input.
 - **`docs/guides/real-project.md`** — the end-to-end user-facing walkthrough on a real project: capture → read → go inside → join → act → gate, with real output at every step and an explicit list of what the tool refuses to say.
 - **`docs/audits/case-study-06-macro-micro.md`** — the harder companion: a real macro-then-micro cycle on `examples/06-macro-micro-optimization`, written up as the case where the tool does *not* guide you, with every command and output pasted.
-- **`docs/design/directions.md`** — where the tool should go next, argued separately for its two real usage scenarios (local optimization helper, and CI analytics/gate). Reading order: `architecture.md` (what it is) → `real-project.md` (what that felt like) → `directions.md` (what to do about it).
+- **`docs/design/directions.md`** — where the tool should go next: each direction's decision, with its argument in [`directions-arguments.md`](../audits/directions-arguments.md) (`UX-3340`). Reading order: `architecture.md` (what it is) → `real-project.md` (what that felt like) → `directions.md` (what to do about it).
 - **`docs/contributing/fixing-guide.md`** — mandatory session-start discipline (verification rules) for either backlog.
 - **`docs/guides/jobserver.md`** — when `--jobserver auto` pays: the measured extremes, its cost, and the builder count to pair it with.
 - **`docs/design/jobserver-protocol.md`** — the pool's contract (`UX-1518`): its actors, every ledger row kind and its fields, the auth styles, the conservation invariant and what `unknown` means.
@@ -427,6 +438,146 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-25 (after `UX-3709`), covering two changes to this
+document, the second this entry itself. The two branches that added
+`bga reuse` and `refusal/v1` met; the table and the list hold both. No
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**34 emitted ids**.
+
+Updated 2026-12-25 (after `UX-3703`), covering two changes to this
+document, the second this entry itself. The contract table gains `refusal/v1`,
+what a command asked for JSON prints when it cannot answer. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**34 emitted ids**.
+
+Updated 2026-12-25 (after `UX-3620`), covering two changes to this
+document, the second this entry itself. The list of `tools/` programs
+gains `bga reuse`. No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **33 emitted ids**.
+
+Updated 2026-12-25 (after `UX-2193`), covering two changes to this
+document, the second this entry itself. The `bga blast` row says it exits 2
+on a name it cannot find, and 0 on any answer. No contract moved. The
+figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**33 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3423`), covering three changes to this
+document from two lanes, and this entry itself. The `bga blast` row says an
+element name is priced as the elements whose cache key it moves (`UX-3414`);
+the command and contract tables name `bga moves` and `bga interface-churn`
+(`UX-1815`, `UX-1804`). No contract moved since. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**33 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3414`), covering two changes to this
+document, the second this entry itself. The `bga blast` row says an element
+name is priced as the elements whose cache key it moves (`UX-3414`), not its
+downstream closure. No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **33 emitted ids**.
+
+Updated 2026-12-24 (after `UX-1815`), covering two changes to this
+document, the second this entry itself. The command table and the contract
+table each gain two rows: `bga moves` (`moves/v1`: `bga/moves.py`,
+`bga/move_replay.py`) and `bga interface-churn` (`interface-churn/v1`:
+`bga/interface_churn.py`, `UX-1804`). The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **33 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3273`), covering two changes to this
+document, the second this entry itself. The `bga capture` row names
+`tools/native_trace/recc_statsd.py`, split out of `recc_cost.py`, and
+`tools/native_trace/recc_worth.py`, which prices recc's cache (`UX-3272`);
+the Plane 2 report gains a `recc_server` key and no contract moved.
+The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-24 (after `UX-1803`), covering two changes to this
+document, the second this entry itself. The `bga whatif` row names
+`--split` (`bga/split_whatif.py`). No contract moved. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3294`), covering two changes to this
+document, the second this entry itself. The `churn/v1` row names the ties
+a cut would spare builds by (`UX-1806`, `bga/coupling.py`). No contract
+moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3332`), covering two changes to this
+document, the second this entry itself. Two sentences sent a reader to
+`directions.md` for an argument; they now name the page that holds it,
+`directions-arguments.md`. No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3340`), covering two changes to this
+document from two lanes, and this entry itself. The links to Directions 12
+and 13 follow their new headings in `directions.md` (`UX-3340`); the
+`bga capture` row names `tools/native_trace/slot_memory.py` (`UX-3041`).
+No contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-23 (after `UX-3041`), covering two changes to this
+document, the second this entry itself. The `bga capture` row names
+`tools/native_trace/slot_memory.py`, the fold that keeps how many jobs
+ran at each memory size (`UX-3041`); the Plane 2 report's `peak_memory` gains `job_sizes`
+and no contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-23 (after `UX-3067`), covering two changes to this
+document from two lanes, and this entry itself. The `bga whatif` row
+says slots where it said builder slots (`UX-2822`); the `bga capture` row
+names `tools/native_trace/bazel_clients.py`, the fold that counts per
+element the bazel clients that build (`UX-3063`). No contract moved. The
+figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-23 (after `UX-3063`), covering two changes to this
+document, the second this entry itself. The `bga capture` row names
+`tools/native_trace/bazel_clients.py`, the fold that counts per element the
+bazel clients that build, those no spine saw and those with no `--jobs`;
+the Plane 2 report gains a `bazel` key and no contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
+
+Updated 2026-12-23 (after `UX-2822`), covering two changes to this
+document, the second this entry itself. The `bga whatif` row says slots
+where it said builder slots: a download slot can set the wall too, and
+the replay prices every recorded resource (`bga/slot_saving.py`,
+`UX-2841`). No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
+
+Updated 2026-12-23 (after `UX-2841`), covering two changes to this
+document, the second this entry itself. The `bga whatif` row says that
+where builder slots set the wall the selection is replayed at the run's
+own builders and printed first (`UX-2841`: `bga/slot_saving.py`,
+`bga/edge_whatif.py`); `whatif/v1` gains `projected.at_builders` and no
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-22 (after `UX-2651`), covering three changes to this
+document, the third this entry itself. The command table and the
+contract table each gain a `bga churn` row (`UX-1800`, `UX-1801`; `churn/v1`: `bga/churn.py`,
+`bga/project_graph.py`, `bga/rebuild_cost.py`, `--run`) and a `bga cutoff`
+row (`UX-1807`; `cutoff/v1`: which rebuilds came out identical under a new key, read
+from `run-context.json`'s `artifact_outputs` block). The figures are
+re-grounded in `bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
 
 Updated 2026-12-07 (after `UX-1990`), covering three changes to this
 document, the third this entry itself. The first landed with `UX-1930`

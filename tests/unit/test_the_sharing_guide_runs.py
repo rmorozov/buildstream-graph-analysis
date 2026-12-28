@@ -29,7 +29,9 @@ SNAPSHOTS = (
 #: The flags that read a tree on the reading machine; every other line runs where the capture and key are.
 READS_THE_TREE = ("--load", "--bundles")
 #: One per step, so a step whose command left the guide is red here, not silent.
-STEPS = ("--export", "--anonymize", "--load", "--bundles", "--resolve")
+STEPS = ("--export", "--anonymize", "--load", "--bundles", "--resolve", "bga analyze")
+#: UX-3313: the step that opens one file, run in a directory with that file and no project.
+OPENS_A_FILE = ("analyze", "view")
 
 
 class _Terminal(io.StringIO):
@@ -96,6 +98,10 @@ def walked(tmp_path, monkeypatch):
             if (runner / "ci").is_dir():
                 shutil.copytree(runner / "ci", reader / "ci")
             cwd = reader
+        if words[1] in OPENS_A_FILE:
+            cwd = tmp_path / "stranger"
+            cwd.mkdir(exist_ok=True)
+            shutil.copy(runner / words[2], cwd)
         code, out = _bga(monkeypatch, cwd, words[1:], stdin)
         found = re.search(r"--key-fingerprint (\w+)", out)
         if found:
@@ -121,7 +127,7 @@ class TestTheGuideRuns:
 
     def test_the_steps_do_what_the_guide_says(self, walked, tmp_path):
         out = {line: text for line, _code, text in walked}
-        [export] = [t for line, t in out.items() if "--export" in line and "--anonymize" not in line]
+        [export] = [t for line, t in out.items() if "bundle --export" in line and "--anonymize" not in line]
         [anon] = [t for line, t in out.items() if "--anonymize" in line]
         [load] = [t for line, t in out.items() if "--load" in line]
         [listed] = [t for line, t in out.items() if "--bundles" in line]

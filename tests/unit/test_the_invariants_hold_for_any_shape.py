@@ -66,9 +66,10 @@ _TASK_HORIZON_KEYS = (
 #: 73,518 B; 202 elements -> 218,344 B (`--durations`, see Outcome).
 #: `UX-1256`: 60 -> 131,400: round 163's merged max 130,571 B plus the old bound's 754 B of slack.
 #: `UX-1401`: `pruning-edge` adds 3,883 / 4,449 B; merged max 132,085 + 3,198, 281,293 + 3,156 (old slack).
+#: `UX-3414`: `rebuild_count` (the map and each row) adds 3,073 / 9,913 B; old slack kept.
 DATA_BUDGETS = (
-    (60, 135_300),
-    (250, 284_500),
+    (60, 138_400),
+    (250, 294_450),
 )
 
 

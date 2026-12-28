@@ -95,8 +95,10 @@ hold() {
 sweep_work() {
     local folder
     for folder in "$WORK_ROOT"/*/; do
-        if [ -n "$(find "${folder}used" -mmin "+$STALE_MINUTES" 2>/dev/null)" ] && flock -n "${folder}used" true; then
-            rm -rf "$folder"
+        # Asked and deleted under the folder's lock, or a job that comes back to it could begin in between.
+        if [ -e "${folder}used" ]; then
+            # shellcheck disable=SC2016 # the inner bash expands these
+            flock -n "${folder}used" bash -c 'if [ -n "$(find "$1used" -mmin "+$2")" ]; then rm -rf "$1"; fi' _ "$folder" "$STALE_MINUTES"
         fi
     done
 }

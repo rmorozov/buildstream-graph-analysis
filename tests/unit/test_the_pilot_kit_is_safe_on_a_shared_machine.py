@@ -257,6 +257,26 @@ def test_setup_installs_for_this_job_alone_and_sweeps_what_nobody_used_for_a_day
     assert not old.exists() and held.exists() and young.exists() and not (work / "build-review-default").exists()
 
 
+@pytest.mark.parametrize("comes_back", [False, True])
+def test_the_sweep_asks_and_deletes_under_the_folders_lock(machine, comes_back):
+    """A job may come back to its folder after a day, at any moment of the sweep."""
+    machine.tool("python3", PYTHON3)
+    old = machine.root / "old"
+    old.mkdir()
+    (old / "used").touch()
+    os.utime(old / "used", (time.time() - 90_000,) * 2)
+    flock, rm = shutil.which("flock"), shutil.which("rm")
+    free = f'{flock} -n -s "{old}/used" true && : >"{machine.tmp}/unlocked"'
+    machine.tool("rm", f'#!/bin/bash\ncase "$*" in *{old}*) {free} ;; esac\nexec {rm} "$@"\n')
+    if comes_back:
+        machine.tool("flock", f'#!/bin/bash\n[ "$2" = "{old}/used" ] && touch "$2"\nexec {flock} "$@"\n')
+
+    done = machine.run("a", "setup", PILOT_BGA_COMMIT="0123456789" * 4)
+
+    assert done.returncode == 0 and old.exists() is comes_back, done.stderr
+    assert not (machine.tmp / "unlocked").exists()
+
+
 def test_setup_does_not_touch_a_folder_that_a_capture_uses(machine):
     machine.tool("python3", PYTHON3)
     work = machine.work("a")

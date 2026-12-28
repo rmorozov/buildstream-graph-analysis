@@ -95,11 +95,11 @@ a build that fails                not run                                       
 
 A plain `bst` ends on SIGTERM in 10 ms and leaves its cache daemon; on SIGINT in 100 ms and takes it along. So the kit sends it SIGINT.
 
-**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (55 pass unmutated), 44 of 46 red:
+**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (57 pass unmutated), 46 of 48 red:
 
 ```text
 red    one folder for every job; two builds may claim one name; a kept name is free again; an old claim stays; a young one goes; report leaves the snapshot;
-       capture leaves the earlier result; no sweep; it takes one in use; it takes a young one; the machine's own bga counts; it runs; setup wipes a folder in use;
+       capture leaves the earlier result; no sweep; it takes one in use; it takes a young one; it lets go of the lock before it deletes; it asks before it locks; the machine's own bga counts; it runs; setup wipes a folder in use;
        no lock for the class; a build inherits the locks; a link is used; somebody's folder is used; report trusts any folder; the other's result is read
 red    no build where bga refused; a failed build runs again; bga's exit code is the step's; a script says nothing itself; a script's mark comes late
 red    no signal reaches bga; none reaches a plain build; a bst gets SIGTERM; nothing stands still; what stood still is not woken; a second signal does not hurry;
@@ -114,9 +114,10 @@ The first green one changes nothing on bash 5.2, which does not ignore SIGINT in
 kills before that; two jobs in one directory, and the second read the first's numbers; a signal during the export or the comparison left those running; a bundle was deleted under a reader after a minute;
 `--max-store` deleted more than it had to (`UX-4021`); and a new checkout between two steps is a new job, which stays so and is said.
 
-**Codex** on PR 589, three findings, all reproduced and fixed: of two builds of one second the older bundle was kept, for `...Z-01` with its extension sorts before `...Z`; and a comparison that waited a
+**Codex** on PR 589, four findings, all reproduced and fixed: of two builds of one second the older bundle was kept, for `...Z-01` with its extension sorts before `...Z`; and a comparison that waited a
 minute for the lock went on without it, where the comment now says NOT JUDGED and why;
-a third build of one second took the name of a deleted bundle and was deleted as the oldest.
+a third build of one second took the name of a deleted bundle and was deleted as the oldest;
+and `setup` let go of a day-old folder's lock before it deleted that, so a job that came back to it could lose its folder.
 
 **CI** runs Ubuntu 26.04, whose `sha256sum` asks `statx` about its open pipe; the watch of shipped programs (`tests/host_watch.py`) read that as a path, `/pipe:[29576]/pipe:[29576]`. It reads none there now, with a test.
 

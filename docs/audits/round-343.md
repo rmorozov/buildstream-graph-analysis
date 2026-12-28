@@ -27,9 +27,9 @@ This changes what the kit and `prune` do, so the merge waits for the owner's yes
 
 ## Checks
 
-- **58 mutations** over the two new test files, 56 red; the two green ones change nothing that a test can see, and are named in `UX-4120`.
+- **60 mutations** over the two new test files, 58 red; the two green ones change nothing that a test can see, and are named in `UX-4120`.
 - **The verifier** reproduced seven faults in the first version, all fixed: a foreign folder could name the program that `report` runs, a cancel of `timeout 3600 bst` took over 20 s, and `--max-store` deleted more than it had to.
-- **Codex** on PR 589 found four: the order of two bundles of one second, a deleted name used again, a comparison that went on without its lock, and a budget that took a last run which fitted. All are fixed with a test.
+- **Codex** on PR 589 found five: the order of two bundles of one second, a deleted name used again, a comparison that went on without its lock, a budget that took a last run which fitted, and a cleanup that let go of its lock too soon. All are fixed with a test.
 - **Not read**: a network disk without locks, bash 4.4, and a CI service's own cancel; the signals were sent by hand.
 
 ## Agents

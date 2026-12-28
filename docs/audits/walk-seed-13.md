@@ -34,3 +34,17 @@ findings     (raw; verdicts are the judge's)
 rows added   3 - UX-4160 (1), UX-4161 (3), UX-4162 (2, 4, 6, 7, 11)
 friction     two rules for one band: the report draws it, and the gate beside it passes what is over it
 ```
+
+## The part that moved after it, repeated 2026-12-28 on c60e67b69
+
+`examples/ci/bga-pilot.sh`, `bga snapshot prune` (PR 589) and the class gate (`UX-4160`) changed after the walk. No new finding.
+
+```text
+kit          shared_machine.sh (round 343) with main 78f1ffd4a, real BuildStream 2.8.2, two jobs of one machine: two reviews that overlap each report their own build (+5.0 s, +0.0 s);
+             two builds of one second are both kept (163728Z, 163728Z-01); recording impossible: exit 0, `unready`; four cancelled builds: exit 143, 0 programs left; 0 snapshots left
+kept machine setup with acd1462e9, then with 78f1ffd4a: the second is the one installed
+no install   setup that failed: every build ran, exit 0, `unready`
+prune        the walk's store of 9 runs, --dry-run: --keep 1 keeps @last, @prev and one more, named as what the next build of its class, kind and host is judged by;
+             --older-than 0 and --max-store 600K take that one too, and the budget takes it last
+gate         finding 1's pair on the branch: exit 4
+```

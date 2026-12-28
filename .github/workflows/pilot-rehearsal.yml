@@ -128,7 +128,8 @@ jobs:
         env: *command
         run: |
           read -ra build <<< "$BUILD"
-          PILOT_REVIEW_SAMPLE=100 ci/bga-pilot.sh capture -- "${build[@]}"
+          export PILOT_REVIEW_SAMPLE=100
+          exec ci/bga-pilot.sh capture -- "${build[@]}"
       - name: What the build left behind
         if: always()
         run: |

@@ -162,12 +162,14 @@ def again(project):
 
 
 def gather(source, kept):
-    """What the cache of a project whose changes merged one after another holds."""
+    """What the cache of a project whose changes merged one after another holds.
+
+    One artifact alone is unpacked with no folder of its own, so a bundle's place is its last three names."""
     kept = Path(kept)
     kept.mkdir(parents=True, exist_ok=True)
     lines = {"builds.tsv": [], "verdicts.tsv": []}
-    for path in sorted(Path(source).glob("*/**/*")):
-        inside = Path(*path.relative_to(source).parts[1:])
+    for path in sorted(Path(source).rglob("*")):
+        inside = Path(*path.parts[-3:])
         if path.is_file() and path.name in lines:
             lines[path.name] += path.read_text().splitlines()
         elif path.is_file() and path.name.endswith(".tar.gz"):

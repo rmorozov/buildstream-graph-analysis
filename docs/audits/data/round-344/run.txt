@@ -1,5 +1,1 @@
-# a small job of each kind before the whole series, second try: the first lacked tomlkit for cargo2
-2fcc2add
-0deedc89-cancelled
-6cde2129
-0dfe9dce-slow50
+# every job of the series

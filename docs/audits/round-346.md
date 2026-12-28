@@ -12,7 +12,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Make aborts by itself** when a signal comes as it starts a job: 88 of 9,000 with none of our code. The test now signals a make that waits, and none of 9,000 aborts (`UX-4180`).
 - **A signal just before a capture's wait** was heard at the wait's end. It now ends the wait, in 0.3 ms (`UX-4040`).
-- **A token waited for the disk** on main's run after the merge. The test's FIFOs are now in memory: a FIFO's write waited 121 ms for a stalled ext4's journal, and the test allows 10 ms (`UX-4183`).
+- **A token waited for the disk** on main's run after the merge. The test's FIFOs are now in memory: a FIFO's write waited 136 ms for a stalled ext4's journal, and the test allows 10 ms (`UX-4183`).
 
 ## What is written down without a person
 
@@ -44,3 +44,4 @@ The outside review of `b72d657d8` found two faults, both in `dev_red_ledger.py` 
 The review of `9e9dceb2b` found a third there, fixed: runs of the same branch after the merge (`UX-4101`).
 The review of `bd3b8afee` found a fourth in `ci.yml`, fixed: the pinned bst tier's report was written over (`UX-4181`).
 The review of `4faa25dd7` found the fifth, of the same kind, fixed: the root cells' report was not kept (`UX-4181`).
+On the pull request after it, the review of `d9f10891f` found one, in the record: how the stalled disk is made (`UX-4183`).

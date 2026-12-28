@@ -359,7 +359,7 @@ class Sampler:
 
 def _no_disk():
     """A tmpfs for what a handshake reads or writes, its FIFOs, ledger and stderr: UX-2697, UX-4183, one byte through a
-    FIFO waited 119 ms on a busy disk, which is no wait on the relay. None where this host has no writable one."""
+    FIFO waited 136 ms on a busy disk, which is no wait on the relay. None where this host has no writable one."""
     return "/dev/shm" if os.access("/dev/shm", os.W_OK | os.X_OK) else None
 
 

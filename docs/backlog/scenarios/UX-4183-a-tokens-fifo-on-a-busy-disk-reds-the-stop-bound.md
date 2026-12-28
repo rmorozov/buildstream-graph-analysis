@@ -40,13 +40,17 @@ The spec that a cell hands to the driver names no path on a disk. Mutations: the
 
 ## Outcome
 
-One byte through a FIFO and back beside a writer that syncs the disk, on a scratch ext4 whose own disk stalls for 60 ms in every 90
-(`docs/audits/data/round-346/a_token_waits_for_the_disk.py`):
+One byte through a FIFO and back, beside a writer that syncs the disk. The script makes the disk, a loop ext4 inside another whose freezes stall it for 60 ms in every 90, and removes it:
 
 ```text
-ext4      write   146 of 7,089 over 10 ms, the longest 121.2 ms     read   1 of 7,089, 90.7 ms
-/dev/shm  write     0 of 18,145,           the longest   0.1 ms     read   0 of 18,145, 0.6 ms
+$ sudo bash docs/audits/data/round-346/on_a_stalled_disk.sh 20
+/tmp/tmp.TkGEWcMMZu/outer/inner write: 114 of 7388 over 10 ms, the longest 135.9 ms
+/tmp/tmp.TkGEWcMMZu/outer/inner read: 0 of 7388 over 10 ms, the longest 0.1 ms
+/dev/shm write: 0 of 18287 over 10 ms, the longest 0.1 ms
+/dev/shm read: 0 of 18287 over 10 ms, the longest 0.1 ms
 ```
+
+A read waits too, but seldom: 1 of 7,089 in an earlier run, for 90.7 ms.
 
 The vault and make's FIFO are now beside the ledger in `/dev/shm`. The two files' and the red ledger's tests: 242 passed.
 
@@ -60,4 +64,6 @@ The vault and make's FIFO are now beside the ledger in `/dev/shm`. The two files
 | the step always reads the root report | the step's test, without one |
 | the step never reads it | the step's test, with one |
 
-**Not covered:** a host with no writable `/dev/shm`, as in `UX-2697`. **Deviation:** CI's red itself was not reproduced: the 67 seeded 4.4 cells were green in all of eleven runs on the stalled disk. The cause is read from the red's own message, and the mechanism is measured apart from the test.
+**Not covered:** a host with no writable `/dev/shm`, as in `UX-2697`. **Deviation:** CI's red itself was not reproduced: the 67 seeded 4.4 cells were green in all of eleven runs with `--basetemp` on such a disk. The cause is read from the red's own message, and the mechanism is measured apart from the test.
+
+**Outside review** of `d9f10891f`, one finding, fixed: the record did not say how the stalled disk was made. The script above makes it, and the figures are its run.

@@ -2536,12 +2536,18 @@ def _judged_by(project: str, older_than) -> set:
 
 def _for_the_budget(snapshots: list, budget: int, kept: set, judges: set, in_flight: set) -> tuple[set, list]:
     """`judges` by age among what the budget would take, and what it takes: those only after everything else."""
-    size_of = run_store.snapshot_size_bytes
+    size_of = {s: run_store.snapshot_size_bytes(s) for s in snapshots}.__getitem__
     asked = judges & set(over_budget(snapshots, budget, kept, size_of, in_flight))
     taken: list = []
     for untouched in (kept | judges, kept):
         left = [s for s in snapshots if s not in taken]
         taken += over_budget(left, budget, untouched, size_of, in_flight)
+    # One that had to go may have made room for what went before it: the newest of those stay.
+    room = budget - sum(size_of(s) for s in snapshots if s not in taken)
+    for path in [s for s in reversed(taken) if s not in judges]:
+        if size_of(path) <= room:
+            taken.remove(path)
+            room -= size_of(path)
     return asked, taken
 
 

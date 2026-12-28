@@ -41,7 +41,7 @@ The store above keeps its incremental build, and a class last built before `--ol
 ```text
 Kept          the last counting run of each class, host and kind, by the rule that judges (`counted.population`)
 How long      30 days, or `--older-than`'s days where given: who names an age has said how old is too old
---max-store   still reaches its size: it takes these after everything else, and says nothing of one it took
+--max-store   still reaches its size: it takes these after everything else; where one goes after all, the newest of the others that then fit stay
 Rejected      for ever: a class that nobody builds pins a capture; a flag of its own: one more number to know
 Said          "kept <stamp> - what the next build of its class, kind and host would be judged by", only of a run that a rule had named
 ```
@@ -60,7 +60,7 @@ branch    Nothing to prune: 3 snapshots, 2 of them still referred to by @last/@p
 
 ```text
 $ python -m pytest -q tests/unit/test_prune_keeps_what_the_next_build_is_judged_by.py
-24 passed
+27 passed
 ```
 
 A dry run over 3,000 planted runs takes 0.6 s, 0.32 s of it for this rule.
@@ -68,8 +68,8 @@ A dry run over 3,000 planted runs takes 0.6 s, 0.32 s of it for this rule.
 **Mutations**, each on that file:
 
 ```text
-prune as it was               red     a budget never takes it       red
---older-than is not asked     red     a budget takes it by age      red
+prune as it was               red     a budget never takes it       red     room is not given back        red
+--older-than is not asked     red     a budget takes it by age      red     more is given than fits       red
 kept for ever                 red     said of one that went         red
 a failed run counts           red     said of one nobody named      red
 ```

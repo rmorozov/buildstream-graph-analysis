@@ -22,11 +22,11 @@ KEPT = "what the next build of its class, kind and host would be judged by"
 def store(tmp_path):
     """`store(age_in_days, context)` plants a run of 100 kB that was captured then."""
 
-    def plant(age, context):
+    def plant(age, context, size=100_000):
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(time.time() - age * DAY))
         run = _record(_run(str(tmp_path), stamp), context)
         with open(os.path.join(run, "payload"), "wb") as handle:
-            handle.write(b"x" * 100_000)
+            handle.write(b"x" * size)
         return run
 
     plant.project = str(tmp_path)
@@ -80,6 +80,15 @@ def test_a_budget_takes_it_last(store, capsys, room, left):
 
     assert [name for name, run in runs.items() if os.path.isdir(run)] == list(left)
     assert (KEPT in capsys.readouterr().out) is (left == "acd"), "said only of a run that would have gone"
+
+
+@pytest.mark.parametrize("keep, room, left", [(None, 620_000, "abcde"), (4, 520_000, "bcde"), (None, 420_000, "bcde")])
+def test_a_large_one_that_goes_costs_no_other_run(store, keep, room, left):
+    large = store(9, REVIEW, 900_000)
+    runs = dict(zip("abcde", (store(age, NIGHT) for age in (6, 5, 4, 3, 2))))
+    _prune(store, keep=keep, max_store=room)
+    assert not os.path.isdir(large)
+    assert [name for name, run in runs.items() if os.path.isdir(run)] == list(left)
 
 
 def test_a_dry_run_says_the_same_and_deletes_nothing(store, capsys):

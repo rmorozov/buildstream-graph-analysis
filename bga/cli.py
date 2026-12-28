@@ -1893,12 +1893,13 @@ FROM_CLASS = '@class'
 
 def _newest_as_fast_as_the_rest(selected: list[str]) -> int:
     """`UX-4160`: a slow build is no baseline for the next one, or a slow change run twice is compared with itself."""
-    from .compare import band_sample, slower_than_the_rest
+    from .compare import slower_than_the_rest
 
-    durations = [took for run in selected if (took := band_sample(Path(run), {})[1]) is not None]
-    if len(durations) < len(selected):  # one with no length draws no band
-        return 0
-    return next((at for at in range(len(selected)) if not slower_than_the_rest(durations, at)), 0)
+    # Only what a capture recorded: an old one with no clock is not analyzed for this, and says nothing of the others.
+    took = {at: length for at, run in enumerate(selected) if (length := counted.length_of(run)) is not None}
+    timed = list(took)
+    slow = {at for index, at in enumerate(timed) if slower_than_the_rest(list(took.values()), index)}
+    return next((at for at in range(len(selected)) if at not in slow), 0)
 
 
 def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:

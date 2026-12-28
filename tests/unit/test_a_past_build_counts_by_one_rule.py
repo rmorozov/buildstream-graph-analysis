@@ -249,6 +249,20 @@ class TestASlowChangeRunTwice:
 
         assert code == EXIT_OK, output
 
+    @pytest.mark.parametrize("day, chosen", [(3, 5), (6, 6)])
+    def test_an_old_capture_with_no_clock_and_no_graph_stops_nothing(self, home, day, chosen):
+        """Codex on #588: it was analyzed for its length. With the newest unread, that one stays the baseline."""
+        runs = {index: _build(home, index, seconds) for index, seconds in enumerate((*WHOLE, 140), 1)}
+        context = json.loads((runs[day] / "run-context.json").read_text())
+        del context["wall_clock"]
+        (runs[day] / "run-context.json").write_text(json.dumps(context))
+        if day != 6:
+            (runs[day] / "graph.json").unlink()
+
+        code, output = _compare("@class", _build(home, 20, 140), "--fail-on-regression")
+
+        assert f"Baseline: 202609{chosen:02d}T000000Z" in output and "Traceback" not in output, output
+
     def test_over_the_band_is_not_faster_than_a_slow_baseline_the_caller_names(self, home):
         for index, seconds in enumerate(WHOLE):
             _build(home, 1 + index, seconds)

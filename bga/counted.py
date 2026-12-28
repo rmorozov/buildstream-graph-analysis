@@ -48,6 +48,12 @@ def _context(run_dir: str):
     return None
 
 
+def length_of(run_dir: str) -> Optional[float]:
+    """The wall clock the capture recorded, in us; `None` where it recorded none."""
+    context = _context(run_dir)
+    return context.wall_clock_us if context is not None else None
+
+
 def kind_of(run_dir: str) -> str:
     """`full`, `incremental` or `unknown`: `RunContext.run_mode`."""
     context = _context(run_dir)

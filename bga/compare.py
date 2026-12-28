@@ -2026,7 +2026,7 @@ def _band_source(run_dir: Path) -> dict:
     """One band member, as a reviewer would name it.
 
     `UX-899`: the snapshot directory (which is the capture's stamp) and
-    the run id it recorded. Read from the same small file `band_sample`
+    the run id it recorded. Read from the same small file `_band_sample`
     reads, and never the trace.
     """
     path = Path(run_dir)
@@ -2048,7 +2048,7 @@ def _band_source(run_dir: Path) -> dict:
     return source
 
 
-def band_sample(run_dir: Path, analyzer_kwargs: dict):
+def _band_sample(run_dir: Path, analyzer_kwargs: dict):
     """One baseline run's `(run_mode, duration_us, what it records of stored output)`, as cheaply as it
     can be had.
 
@@ -2360,7 +2360,7 @@ def compare_runs(
             # skipped, because a band that silently dropped a sample
             # would narrow itself and report a tighter noise floor than
             # the store supports.
-            mode, duration, reused = band_sample(run_dir, analyzer_kwargs)
+            mode, duration, reused = _band_sample(run_dir, analyzer_kwargs)
             if candidate_mode not in (None, 'unknown') and mode not in (None, 'unknown') and mode != candidate_mode:
                 raise RunsNotComparableError(
                     f"baseline run {run_dir} is {'an' if mode == 'incremental' else 'a'} {mode} run but the candidate is "

@@ -499,11 +499,35 @@ def test_the_oldest_bundles_go_only_between_comparisons(machine):
     assert len(machine.bundles()) == 2
 
 
+@pytest.mark.parametrize("keep", ["1", "2"])
+def test_the_newer_of_two_builds_of_one_second_is_kept(machine, keep):
+    machine.work("a")
+    for stamp in ("20260901T000000Z", "20260902T000000Z", "20260902T000000Z"):
+        machine.tool("date", f"#!/bin/bash\necho {stamp}\n")
+        assert machine.run("a", "capture", seconds=100, PILOT_KEEP_LAST=keep).returncode == 0
+    assert machine.bundles() == ["20260902T000000Z", "20260902T000000Z-01"][-int(keep) :]
+
+
+def test_a_comparison_that_waited_a_minute_judges_nothing(machine):
+    machine.work("a")
+    for _ in range(2):
+        assert machine.run("a", "capture", seconds=100).returncode == 0
+    _short_wait(machine)
+    with open(machine.kept / "review/default/.lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        done = machine.run("a", "report", PILOT_ENFORCE="on")
+    assert done.returncode == 0 and "NOT JUDGED" in done.stdout and "deleting old builds" in done.stdout
+    assert "compare" not in (machine.tmp / "calls").read_text()
+
+
+def _short_wait(machine):
+    """`flock` with the kit's minute cut to 0.3 s."""
+    machine.tool("flock", f'#!/bin/bash\nexec {shutil.which("flock")} "${{@/#60/0.3}}"\n')
+
+
 def test_a_deletion_that_waited_a_minute_is_left_to_the_next_build(machine):
     machine.work("a")
-    machine.tool(
-        "flock", f'#!/bin/bash\n[ "$1 $2" = "-w 60" ] && set -- -w 0.3 "${{@:3}}"\nexec {shutil.which("flock")} "$@"\n'
-    )
+    _short_wait(machine)
     kept = machine.kept / "review/default"
     kept.mkdir(parents=True)
     shutil.copy(__file__, kept / "20260901T000000Z.bga-bundle.tar.gz")

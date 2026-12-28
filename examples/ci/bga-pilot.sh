@@ -416,9 +416,10 @@ drop_old() {
         flock -w 60 -E 75 7
         if [ $? -eq 75 ]; then return; fi
     fi
-    mapfile -t all < <(find "$1" -maxdepth 1 -name '*.bga-bundle.tar.gz' | sort)
+    # By the name alone: with its extension `...Z-01` sorts before `...Z`.
+    mapfile -t all < <(find "$1" -maxdepth 1 -name '*.bga-bundle.tar.gz' -printf '%f\n' | sed 's/\.bga-bundle\.tar\.gz$//' | LC_ALL=C sort)
     local drop=$((${#all[@]} - PILOT_KEEP_LAST)) i
-    for ((i = 0; i < drop; i++)); do rm -f "${all[$i]}"; done
+    for ((i = 0; i < drop; i++)); do rm -f "$1/${all[$i]}.bga-bundle.tar.gz"; done
     exec 7>&-
 }
 
@@ -463,8 +464,13 @@ judge() {
 
     local rc=0 judged=band
     rm -f "$comment"
-    exec 7>>"$kept/.lock" && flock -s -w 60 7
-    run bga "$bga" compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" 2>"$errors" || rc=$?
+    if exec 7>>"$kept/.lock" && command -v flock >/dev/null; then flock -s -w 60 -E 75 7 || rc=$?; fi
+    if [ "$rc" -eq 75 ]; then
+        echo "another job was deleting old builds of this class for over a minute" >"$errors"
+    else
+        rc=0 # a disk without locks: compared as it is
+        run bga "$bga" compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" 2>"$errors" || rc=$?
+    fi
     cat "$errors" >&2
     if [ "$rc" -eq 8 ]; then
         # Exit 8: under three kept runs that count besides the baseline. The comment says it is the fixed 1% rule.

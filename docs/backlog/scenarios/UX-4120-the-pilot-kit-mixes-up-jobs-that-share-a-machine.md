@@ -95,7 +95,7 @@ a build that fails                not run                                       
 
 A plain `bst` ends on SIGTERM in 10 ms and leaves its cache daemon; on SIGINT in 100 ms and takes it along. So the kit sends it SIGINT.
 
-**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (50 pass unmutated), 41 of 43 red:
+**Mutations** on `test_the_pilot_kit_is_safe_on_a_shared_machine.py` (53 pass unmutated), 43 of 45 red:
 
 ```text
 red    one folder for every job; two builds may claim one name; a kept name is free again; an old claim stays; a young one goes; report leaves the snapshot;
@@ -104,7 +104,7 @@ red    one folder for every job; two builds may claim one name; a kept name is f
 red    no build where bga refused; a failed build runs again; bga's exit code is the step's; a script says nothing itself; a script's mark comes late
 red    no signal reaches bga; none reaches a plain build; a bst gets SIGTERM; nothing stands still; what stood still is not woken; a second signal does not hurry;
        a cancelled build is kept; a cancelled export is waited for; it is no cancel; a cancelled comparison runs on; it is judged; the step's shell gets the cancel
-red    no lock under a comparison; deletion does not wait; it goes on without the lock; half a bundle can be read; the claim stays
+red    sorted with the extension; compares without the lock; no lock under a comparison; deletion does not wait; it goes on without the lock; half a bundle can be read; the claim stays
 GREEN  `trap -` before a plain build is gone; a `timeout` counts as a `bst`
 ```
 
@@ -113,6 +113,9 @@ The first green one changes nothing on bash 5.2, which does not ignore SIGINT in
 **The verifier** reproduced seven faults in the first version, all fixed here with a test each: `report` ran the program that a foreign folder named; a cancel of `timeout 3600 bst` took over 20 s and CI
 kills before that; two jobs in one directory, and the second read the first's numbers; a signal during the export or the comparison left those running; a bundle was deleted under a reader after a minute;
 `--max-store` deleted more than it had to (`UX-4021`); and a new checkout between two steps is a new job, which stays so and is said.
+
+**Codex** on PR 589, two findings, both reproduced and fixed: of two builds of one second the older bundle was kept, for `...Z-01` with its extension sorts before `...Z`; and a comparison that waited a
+minute for the lock went on without it, where the comment now says NOT JUDGED and why.
 
 **A user will see:** the working folder, the place of `bga` and the exit code of a build whose record was lost change (`CHANGELOG.md`). Three commands, the kept tree and the columns of its two files do not.
 

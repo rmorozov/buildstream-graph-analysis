@@ -664,26 +664,6 @@ jobs:
       # instead of moving it, because the gate's exit code is the
       # verdict at its own position; this step exits 0 by design and
       # gates nothing, so it moves rather than being repeated.
-      - name: The ids this job ran and skipped (UX-2412, one reading, taken out again)
-        if: always()
-        run: |
-          python - "${{ runner.temp }}/junit.xml" <<'IDS'
-          import collections, sys
-          import defusedxml.ElementTree as ET
-          seen, skipped = collections.Counter(), set()
-          for case in ET.parse(sys.argv[1]).iter("testcase"):
-              test = f"{case.get('classname')}::{case.get('name')}"
-              seen[test] += 1
-              if case.find("skipped") is not None:
-                  skipped.add(test)
-          print("IDS total", len(seen), "skipped", len(skipped), "twice", [t for t, n in seen.items() if n > 1][:20])
-          for test in sorted(skipped):
-              print("IDS SKIP", ascii(test))
-          if len(seen) < 400:
-              for test in sorted(seen.keys() - skipped):
-                  print("IDS RAN", ascii(test))
-          IDS
-
       - name: The failing tests, named
         if: failure()
         run: |
@@ -1749,26 +1729,6 @@ jobs:
           path: ${{ runner.temp }}/junit.xml
           retention-days: 30
           if-no-files-found: warn
-
-      - name: The ids this job ran and skipped (UX-2412, one reading, taken out again)
-        if: always()
-        run: |
-          python - "${{ runner.temp }}/junit.xml" <<'IDS'
-          import collections, sys
-          import defusedxml.ElementTree as ET
-          seen, skipped = collections.Counter(), set()
-          for case in ET.parse(sys.argv[1]).iter("testcase"):
-              test = f"{case.get('classname')}::{case.get('name')}"
-              seen[test] += 1
-              if case.find("skipped") is not None:
-                  skipped.add(test)
-          print("IDS total", len(seen), "skipped", len(skipped), "twice", [t for t, n in seen.items() if n > 1][:20])
-          for test in sorted(skipped):
-              print("IDS SKIP", ascii(test))
-          if len(seen) < 400:
-              for test in sorted(seen.keys() - skipped):
-                  print("IDS RAN", ascii(test))
-          IDS
 
       - name: The failing tests, and the rows that name them
         if: failure()

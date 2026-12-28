@@ -1,10 +1,14 @@
-"""`UX-1125`: a junit with a failing file appends `{file, sha, round}`; a green one appends nothing."""
+"""`UX-1125`: a junit with a failing file appends `{file, sha, round}`; a green one appends nothing.
+
+`UX-4101`: it reads the red runs of every head the pull request had, not of its last, which is always green."""
 
 import io
-import json
 import pathlib
 import sys
-import zipfile
+
+import pytest
+
+from tests import actions_api
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
@@ -60,28 +64,56 @@ def test_an_absent_ledger_reads_unrecorded(monkeypatch):
     assert dev_guard_prices.recorded_catches() == {}
 
 
-def test_the_pr_path_reads_only_red_ci_runs_junit_artifacts():
-    calls = []
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as z:
-        z.writestr("junit.xml", "<testsuites/>")
+class TestThePullRequestsHeads:
+    """`UX-4101`. The pull request is `H1`, `H2`, `H3`, merged at `H3`; `S1` is of the one it was stacked on."""
 
-    def get(url, token):
-        calls.append(url)
-        if url.endswith("/pulls"):
-            return json.dumps([{"head": {"sha": "H"}}]).encode()
-        if "/actions/runs?" in url:
-            runs = [
-                {"id": 1, "path": ".github/workflows/ci.yml", "conclusion": "failure"},
-                {"id": 2, "path": ".github/workflows/ci.yml", "conclusion": "success"},
-            ]
-            return json.dumps({"workflow_runs": runs}).encode()
-        arts = [
-            {"name": "junit-3.12", "archive_download_url": "u"},
-            {"name": "other", "archive_download_url": "v"},
-        ]
-        return json.dumps({"artifacts": arts}).encode()
+    PULL = {
+        "number": 7,
+        "created_at": "2026-01-02T00:00:00Z",
+        "head": {"sha": "H3", "ref": "lane", "repo": {"id": 1}},
+        "merged_at": "2026-01-05T00:00:00Z",
+    }
+    RED, GREEN = {"tests.unit.test_a": "failure"}, {"tests.unit.test_a": None}
 
-    out = dev_red_ledger.red_junits("o/r", "S", "tok", get=get, download=lambda url, token: archive.getvalue())
-    assert out == [b"<testsuites/>"]
-    assert sum("/runs/1/artifacts" in c for c in calls) == 1 and not any("/runs/2/" in c for c in calls)
+    @pytest.fixture
+    def api(self):
+        return actions_api.Api(
+            pull=self.PULL, commits=[("S1", "2026-01-01T00:00:00Z"), ("H1", ""), ("H2", ""), ("H3", "")]
+        )
+
+    def _catches(self, api):
+        found = dev_red_ledger.Runs("o/r", "t", api.get, api.download).catches("S")
+        return dev_red_ledger.files_of(found, file_of=_file_of)
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+    @pytest.mark.parametrize("head", ["H1", "S1", "forced away"])
+    def test_a_red_on_an_earlier_head_is_read(self, api, head, conclusion):
+        api.run(
+            1, head, conclusion, [("junit-shard-1", self.RED)], branch="lane" if head == "forced away" else "another"
+        )
+        api.run(2, "H3", "success", [("junit-shard-1", self.GREEN)])
+        assert self._catches(api) == ["tests/unit/test_a.py"]
+
+    def test_a_pull_request_with_no_red_run_has_no_catch(self, api):
+        api.run(1, "H1", "success", [("junit-shard-1", self.GREEN)])
+        api.run(2, "elsewhere", "failure", [("junit-shard-1", self.RED)], branch="another")
+        api.run(4, "a fork's", "failure", [("junit-shard-1", self.RED)], fork=2)  # its branch has the same name
+        api.run(5, "the next one's", "failure", [("junit-shard-1", self.RED)], at="2026-01-06T00:00:00Z")
+        api.run(3, "before", "failure", [("junit-shard-1", self.RED)], at="2026-01-01T12:00:00Z")
+        assert self._catches(api) == []
+
+    def test_an_expired_artifact_and_one_that_is_no_junit_are_left_out(self, api):
+        api.run(1, "H1", "failure", [("junit-shard-1", self.RED, True), ("other", self.RED)])
+        assert self._catches(api) == []
+
+    def test_every_page_of_a_listing_is_read(self, api):
+        for number in range(1, 251):
+            api.run(number, "elsewhere", "failure", [], branch="another")
+        api.run(251, "H1", "failure", [("junit-shard-1", self.RED)])
+        assert self._catches(api) == ["tests/unit/test_a.py"]
+
+    def test_two_red_heads_record_a_file_once(self, api):
+        for number, head in ((1, "H1"), (2, "H2")):
+            api.run(number, head, "failure", [("junit-shard-1", self.RED)])
+        ledger = dev_red_ledger.append([], self._catches(api) * 2, "S", 9)
+        assert ledger == [{"file": "tests/unit/test_a.py", "sha": "S", "round": 9}]

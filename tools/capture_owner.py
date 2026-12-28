@@ -4,7 +4,8 @@
 `mode`: OPEN (a signal raises KeyboardInterrupt), HELD (recorded), CUTTABLE (SIGINT and SIGTERM raise, SIGHUP never).
 `first` is the signal that sets the exit status and never changes. A signal within `PAIR_S` of the last counted one is
 its twin (a closing terminal's second SIGHUP, `timeout`'s second SIGTERM): recorded, never raised nor escalated on.
-A signal another thread took reaches the handler when the main thread next runs, so no OPEN wait is unbounded.
+A signal another thread took, or one just before a wait, reaches the handler when the main thread next runs: `polled` ends
+at it, and no OPEN wait is unbounded.
 A `process` entry also owns stdout and stderr (`stdio_sink`) and, once interrupted or raised out of, ends the processes
 it left: all of a direct `bst`'s; of a wrapper's, only its session, its recorded builds, a killed inner capture's and our helpers."""
 
@@ -14,6 +15,7 @@ import atexit
 import contextlib
 import functools
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -71,6 +73,7 @@ class Owner:
         self.owed: tuple = ()  # the file of stdout, whose reader is owed the report
         self.stalled: dict = {}  # each file whose reader stopped reading: muted until `stops` passes this, or for good
         self.spares: list = []  # held so that a stop has descriptors to look with
+        self.wake: tuple = ()  # UX-4040: the pipe Python's C handler writes each signal to, whichever thread took it
 
     @property
     def first(self) -> Optional[int]:
@@ -167,6 +170,32 @@ class Owner:
         """`fn` where a signal raises, any earlier one included; call it inside the `try` that handles it."""
         return self._run(OPEN, fn, args, kwargs)
 
+    def polled(self, fds: dict, seconds: float) -> list:
+        """UX-4040: `{fd: events}` polled as `opened` does, those ready; [] at once for a signal that came just before."""
+        poller = select.poll()
+        for fd, events in (*fds.items(), *((fd, select.POLLIN) for fd in self.wake[:1])):
+            poller.register(fd, events)
+        ready = [fd for fd, _events in self.opened(poller.poll, seconds * 1000)]
+        if self.wake and self.wake[0] in ready:
+            with contextlib.suppress(BlockingIOError):
+                os.read(self.wake[0], 4096)
+        return [fd for fd in ready if fd in fds]
+
+    def _listen(self) -> None:
+        """`wake` made; none where the descriptors ran out or the caller's own event loop listens already."""
+        with contextlib.suppress(OSError):
+            self.wake = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+            theirs = signal.set_wakeup_fd(self.wake[1], warn_on_full_buffer=False)
+            if theirs != -1:
+                self._unlisten(theirs)
+
+    def _unlisten(self, theirs: int = -1) -> None:
+        if self.wake:
+            signal.set_wakeup_fd(theirs, warn_on_full_buffer=False)
+            for fd in self.wake:
+                os.close(fd)
+            self.wake = ()
+
     def cut(self, fn: Callable, *args, **kwargs):
         """`fn` where a new SIGINT or SIGTERM raises; an earlier one, or a SIGHUP, does not."""
         return self._run(CUTTABLE, fn, args, kwargs)
@@ -206,6 +235,8 @@ class Owner:
         if self.process:
             self.streams = stdio_sink.install(self)
             self._spare(SPARES)
+        self._listen()
+        if self.process:
             with contextlib.suppress(OSError):
                 rows = process_tree.scan()
                 self.known = process_tree.living(rows, process_tree.below(rows, os.getpid()))
@@ -246,6 +277,7 @@ class Owner:
             self.wrapper.poll()  # kept unreaped until its session was swept
         stdio_sink.restore(self.streams)
         self._spare(0)
+        self._unlisten()
         if self.process:
             atexit.unregister(_settled)
             atexit.register(_settled)  # now, so that it runs before every callback the body registered

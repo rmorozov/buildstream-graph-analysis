@@ -390,6 +390,9 @@ BACKSLASH_RSP = {
 }
 
 
+HOST = pytest.param("host", marks=pytest.mark.bst_job)  # `UX-2412`: the 24.04 image alone has a host gold
+
+
 def _host_gold():
     found = shutil.which("ld.gold")
     pinned = jobserver_peak.client("ld.gold")
@@ -398,7 +401,7 @@ def _host_gold():
 
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 @pytest.mark.parametrize("path", ["serial", "pooled"])
-@pytest.mark.parametrize("which", ["pinned", "host"])
+@pytest.mark.parametrize("which", ["pinned", HOST])
 @pytest.mark.parametrize("row", BACKSLASH_RSP)
 def test_a_backslash_in_an_at_file_links_as_each_gold_reads_it(tmp_path, row, which, path):
     gold = jobserver_peak.client("ld.gold") if which == "pinned" else _host_gold()
@@ -525,7 +528,7 @@ READ_RSP = (
 
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 @pytest.mark.parametrize("blank", ["\t", " "], ids=["tab", "space"])
-@pytest.mark.parametrize("which", ["pinned", "host"])
+@pytest.mark.parametrize("which", ["pinned", HOST])
 @pytest.mark.parametrize("shell", ["sh", "bash"])
 def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell, which, blank):
     """buildargv 2.44: '...' literal, "..." escapes only $ ` " \\ and newline, \\newline vanishes; 2.42: \\ escapes all.

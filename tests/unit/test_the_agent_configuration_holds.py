@@ -783,7 +783,7 @@ class TestTheSubagentsAreWellFormed:
         guard that would have caught it."""
         body = (AGENTS / "verifier.md").read_text(encoding="utf-8")
         assert "dev_sizes.py --check" in body, (
-            "verifier.md does not name dev_sizes.py --check, so a hand-typed size row passes it"
+            "verifier.md does not name dev_sizes.py --check, so a file that grew passes it"
         )
 
     def test_the_implementer_runs_the_whole_suite_at_n2(self):

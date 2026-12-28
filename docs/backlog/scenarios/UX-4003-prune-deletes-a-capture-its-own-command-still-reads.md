@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_capture_is_in_use_until_its_command_ends.py`
 
+**Raises:** `tools/bga_snapshot.py`
+
 ## Motivation
 
 `prune` spares a capture whose `capture.pid` names a live process, and that file goes when the capture ends, before `bga snapshot` analyzes, compares and weighs it.

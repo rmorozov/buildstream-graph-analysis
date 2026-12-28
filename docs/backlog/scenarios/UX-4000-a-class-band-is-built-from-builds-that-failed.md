@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_past_build_counts_by_one_rule.py`
 
+**Raises:** `bga/cli.py`, `bga/report/ci_comment.py`, `bga/report/text.py`, `bga/run_store.py`, `tools/bga_view.py`
+
 ## Motivation
 
 `bga compare --band-from-class` takes the last ten runs of the candidate's class and host, whatever became of them. A build that failed part way gives its short

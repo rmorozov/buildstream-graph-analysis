@@ -65,11 +65,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # UX-2470: this commit's first parent is what the sizes are held against
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: The size ledger only shrinks
+      - name: A file grows only where its lane says so
         run: |
           pip install -r requirements.lock
           pip install -e . --no-deps
-          python3 tools/dev_sizes.py --check
+          python3 tools/dev_sizes.py --check --base HEAD^1

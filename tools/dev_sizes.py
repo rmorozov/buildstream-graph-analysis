@@ -1,37 +1,45 @@
-"""UX-712: the size ledger - counts for what has no finding identity.
+"""UX-712: the size ratchet - counts for what has no finding identity.
 
-    python3 tools/dev_sizes.py --check           # the ratchet
-    python3 tools/dev_sizes.py --adopt           # writes only shrunk cells
-    python3 tools/dev_sizes.py --adopt --force   # a moved-up cell too
+    python3 tools/dev_sizes.py --check               # against the merge-base with origin/main
+    python3 tools/dev_sizes.py --check --base HEAD^1 # CI, on a merge commit
 
 Three counts per file under `bga`, `tools`, `.claude/hooks` (`tests/**`
 is `UX-690`'s own ledger): the longest function's lines (`ast`), the
 file's own line count, and pylint's `duplicate-code` (R0801) block
 count - the one pip-installable measure with no finding identity of
 its own. Counts only, never seconds (`UX-702` is the timing ledger).
-`tests/quality_reference.json` holds one row per file, sorted; a cell
-may only shrink. `--adopt` writes every shrunk cell and a file's first
-row unconditionally, `dev_baseline.py --shrink`'s shape - a grown cell
-elsewhere does not hold a shrink back - then names each grown cell and
-exits 1, unless `--force` moves it up too.
+
+`UX-2470`: both sides are measured and no ledger is committed, so two
+lanes that grow different files share no line. A count above the base
+is red, unless a task file of this diff names the file on a line that
+the base does not have:
+
+    **Raises:** `tools/dev_x.py`
 """
 
 import argparse
 import ast
 import collections
+import concurrent.futures
+import io
 import json
 import pathlib
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_PATHS = ("bga", "tools", ".claude/hooks")
-DEFAULT_REFERENCE = REPO / "tests" / "quality_reference.json"
+SCENARIOS = "docs/backlog/scenarios"
 CELLS = ("longest_function", "file_lines", "duplicate_blocks")
 
 #: A `duplicate-code` message's own participant lines: `==module:[a:b]`.
 DUP_LINE = re.compile(r"^==([\w.]+):\[(\d+):(\d+)\]$")
+
+#: A growth's own line in the lane's task file.
+RAISES = re.compile(r"^\+\*\*Raises:\*\*(.*)$", re.M)
 
 #: pylint's exit code is a bitmask; 8 is the `refactor` category R0801
 #: sets and nothing else can, since every other check is disabled.
@@ -125,7 +133,7 @@ def duplicate_blocks(root, paths, files):
 def measure(root, paths):
     root = pathlib.Path(root).resolve()
     paths_found = list(iter_py_files(root, paths))
-    dup = duplicate_blocks(root, paths, paths_found)
+    dup = duplicate_blocks(root, paths, paths_found) if paths_found else {}
     files = {}
     for path in paths_found:
         rel = path.relative_to(root).as_posix()
@@ -138,108 +146,76 @@ def measure(root, paths):
     return files
 
 
-def load_reference(path):
-    path = pathlib.Path(path)
-    if not path.exists():
-        return None
-    return json.loads(path.read_text(encoding="utf-8"))
+def _git(root, *args, text=True):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=text, check=True).stdout
 
 
-def write_reference(path, files, paths):
-    body = ",\n".join(f"    {json.dumps(rel)}: {json.dumps(files[rel], sort_keys=True)}" for rel in sorted(files))
-    text = (
-        "{\n"
-        f'  "paths": {json.dumps(sorted(set(paths)))},\n'
-        '  "files": {\n' + (body + "\n" if body else "") + "  }\n"
-        "}\n"
-    )
-    pathlib.Path(path).write_text(text, encoding="utf-8")
+def default_base(root):
+    """What this lane left `origin/main` at; on `main` itself, the commit before its last merge."""
+    base = _git(root, "merge-base", "HEAD", "origin/main").strip()
+    return "HEAD^1" if base == _git(root, "rev-parse", "HEAD").strip() else base
 
 
-def grown_cells(current, reference):
-    """`(file, cell, old, new)` for every cell present in `reference`
-    that reads higher now - files new to `current` are not judged, the
-    same "recorded, not judged" shape `UX-503` gave a reference this
-    tool otherwise follows."""
-    grown = []
-    for rel, before in sorted(reference.items()):
-        after = current.get(rel)
-        if after is None:
-            continue
-        for cell in CELLS:
-            if after[cell] > before.get(cell, 0):
-                grown.append((rel, cell, before.get(cell, 0), after[cell]))
-    return grown
+def measure_at(root, base, paths):
+    """`measure` of the tree at `base`, unpacked into a directory of its own."""
+    there = _git(root, "ls-tree", "--name-only", base, "--", *paths).split()
+    with tempfile.TemporaryDirectory(prefix="bga-sizes-") as scratch:
+        packed = _git(root, "archive", "--format=tar", base, "--", *there, text=False) if there else None
+        if packed:
+            with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
+                tar.extractall(scratch, filter="data")
+        return measure(scratch, paths)
 
 
-def do_check(args, current, existing):
-    if existing is None:
-        print(f"no reference at {args.reference} - run --adopt first")
+def declared(root, base):
+    """Each file that a `**Raises:**` line of this diff names; one that `base` has already is spent."""
+    lines = RAISES.findall(_git(root, "diff", "--unified=0", base, "--", SCENARIOS))
+    return {name for line in lines for name in re.findall(r"`([^`]+\.py)`", line)}
+
+
+def grown_cells(current, before):
+    """`(file, cell, old, new)` for every cell of a file in both trees that reads higher now; a new file is not judged."""
+    return [
+        (rel, cell, before[rel][cell], current[rel][cell])
+        for rel in sorted(before.keys() & current.keys())
+        for cell in CELLS
+        if current[rel][cell] > before[rel][cell]
+    ]
+
+
+def check(root, base, paths):
+    root = pathlib.Path(root).resolve()
+    base = base or default_base(root)
+    if not [name for name in _git(root, "diff", "--name-only", base, "--", *paths).split() if name.endswith(".py")]:
+        print(f"sizes ok: no Python file of {', '.join(paths)} differs from {base[:9]}")
+        return 0
+    with concurrent.futures.ThreadPoolExecutor(2) as both:
+        was, now = both.submit(measure_at, root, base, paths), both.submit(measure, root, paths)
+        before, current = was.result(), now.result()
+    raised, red = declared(root, base), []
+    for rel, cell, old, new in grown_cells(current, before):
+        print(f"{'raised' if rel in raised else 'grew'}: {rel} {cell} {old} -> {new}")
+        red += [] if rel in raised else [rel]
+    if red:
+        print("shrink it, or say why in this task's file, with a header line:")
+        print("**Raises:** " + ", ".join(f"`{rel}`" for rel in dict.fromkeys(red)))
         return 1
-    grown = grown_cells(current, existing["files"])
-    for rel, cell, before, after in grown:
-        print(f"grew: {rel} {cell} {before} -> {after}")
-    if grown:
-        return 1
-    print(f"sizes ok: {len(current)} file(s) measured, none above the cell {args.reference} records")
-    return 0
-
-
-def do_adopt(args, current, existing):
-    before_files = (existing or {}).get("files", {})
-    merged = dict(before_files)
-    changed = 0
-    blocked = []
-    for rel, after in sorted(current.items()):
-        before = before_files.get(rel)
-        if before is None:
-            merged[rel] = after
-            changed += 1
-            continue
-        row = dict(before)
-        for cell in CELLS:
-            if after[cell] < before.get(cell, 0):
-                row[cell] = after[cell]
-                changed += 1
-            elif after[cell] > before.get(cell, 0):
-                if args.force:
-                    row[cell] = after[cell]
-                    changed += 1
-                else:
-                    blocked.append((rel, cell, before.get(cell, 0), after[cell]))
-        merged[rel] = row
-    write_reference(args.reference, merged, args.paths or list(DEFAULT_PATHS))
-    print(f"wrote {len(merged)} file(s) to {args.reference} ({changed} cell(s) changed)")
-    if blocked:
-        for rel, cell, before, after in blocked:
-            print(f"refused: {rel} {cell} {before} -> {after} - rerun with --force to move a cell upward")
-        return 1
+    print(f"sizes ok: {len(current)} file(s) measured against {base[:9]}")
     return 0
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--adopt", action="store_true")
-    parser.add_argument("--force", action="store_true", help="with --adopt, allow moving a cell upward")
-    parser.add_argument("--reference", type=pathlib.Path, default=DEFAULT_REFERENCE)
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--check", action="store_true", required=True)
+    parser.add_argument("--base", help="the commit to hold this tree against")
     parser.add_argument("--root", type=pathlib.Path, default=REPO)
-    parser.add_argument("--paths", nargs="+", default=None)
+    parser.add_argument("--paths", nargs="+", default=list(DEFAULT_PATHS))
     args = parser.parse_args(argv)
-    if sum((args.check, args.adopt)) != 1:
-        parser.error("exactly one of --check, --adopt")
-
-    paths = args.paths or list(DEFAULT_PATHS)
     try:
-        current = measure(args.root, paths)
+        return check(args.root, args.base, args.paths)
     except PylintFailure as exc:
         print(f"error: {exc}")
         return 2
-    existing = load_reference(args.reference)
-
-    if args.adopt:
-        return do_adopt(args, current, existing)
-    return do_check(args, current, existing)
 
 
 if __name__ == "__main__":

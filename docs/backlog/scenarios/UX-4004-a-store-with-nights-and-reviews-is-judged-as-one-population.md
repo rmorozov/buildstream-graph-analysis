@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_trend_judges_a_run_by_its_own_kind.py`, `tests/unit/test_part_29_reads_the_store_it_has.py`
 
+**Raises:** `bga/buildclass.py`
+
 ## Motivation
 
 The aggregate groups by host and declared build class (`UX-898`, `UX-1285`). Three readers of the same store do not. `_mark_verdicts` judges each run against every

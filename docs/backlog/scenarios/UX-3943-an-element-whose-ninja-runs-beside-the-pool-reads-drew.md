@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_tool_beside_the_pool_is_told_from_one_that_drew.py`
 
+**Raises:** `bga/correlate.py`, `bga/disclosure.py`, `tools/jobserver/slots.py`
+
 ## Motivation
 
 `components/ninja.bst` builds itself with `./ninja.bootstrap` (`configure.py --bootstrap`). No wrapper and no counter knows a ninja of that name, so it runs at its own width: 12 processes at once over `max-jobs` 4.

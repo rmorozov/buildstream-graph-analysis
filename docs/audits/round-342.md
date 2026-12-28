@@ -3,9 +3,8 @@
 Run on 2026-12-27 on `claude/project-thread-5kr9lj`, base main `0d14e8ad7`. Ruslan asked for some bookkeeping in this batch; this lane is all of it. No bga command changed.
 
 ```text
-closed        UX-1383, UX-1830, UX-3381, UX-3750, UX-3980; UX-4100 (filed here, Medium)
+closed        UX-1383, UX-1830, UX-3381, UX-3750, UX-3980; UX-4100 (filed here, Medium); UX-2470, in a pull request of its own
 filed, open   UX-4101 (Medium); UX-4102 to UX-4119 unused
-moved out     UX-2470, the size ledger: a pull request of its own, merged last in the batch
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -22,6 +21,11 @@ same and not shown. The run now ends the process that grows, and reads a large m
 - **A red test names the rows that it guards**, open and closed, at the end of its job (`UX-3750`).
 - **A red memory budget names the line that grew**, the threads alive and the same reading alone (`UX-3980`). The first red's cause is still unknown.
 - **The red ledger has never recorded a red**: it asks for the merged head, which is always green (`UX-4101`).
+
+## The size ledger
+
+`tests/quality_reference.json` is gone: every lane wrote it again, and it was in most catch-ups. The check measures the commit that a lane left, and a file that must grow is named in the lane's own
+task file, on a `**Raises:**` line (`UX-2470`).
 
 ## Lows
 

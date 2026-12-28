@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_store_reader_reads_only_its_window.py`
 
+**Raises:** `bga/compare.py`, `bga/store_aggregate.py`
+
 ## Motivation
 
 `element_history` builds the whole store's listing to use the last 12 runs, on every `bga analyze` of a stored run; `compare` does so for each side; the page also

@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_two_releases_are_compared_by_what_they_cost.py`
 
+**Raises:** `bga/needs.py`, `bga/schemas.py`
+
 ## Motivation
 
 A capture can name its release (`UX-4007`), and nothing reads the name. [`release-cost.md`](../../design/release-cost.md) holds the answer wanted, with a sample and a script that draws it from a synthetic store.

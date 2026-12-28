@@ -563,10 +563,11 @@ tools/dev_perf_ratchet.py    whether `bga analyze` and `bga view --export`
                              got slower or heavier on the largest fixture,
                              from CI's own two consecutive readings against
                              an absolute margin (UX-702)
-tools/dev_sizes.py           the size ledger for what has no finding
-                             identity - longest function, file lines,
-                             duplicate blocks - in tests/quality_reference.json;
-                             a grown cell is red (UX-712)
+tools/dev_sizes.py           the size of what has no finding identity -
+                             longest function, file lines, duplicate blocks -
+                             against the merge-base; a file that grew is red
+                             unless the lane's task file names it on a
+                             `**Raises:**` line (UX-712, UX-2470)
 tools/dev_lock_check.py      `make lock-check`: the seeded compile against
                              requirements.lock, in a scratch directory of
                              its own run (UX-1384)
@@ -719,9 +720,6 @@ tests/ci_reference.json    one CI run's per-file seconds, so drift is CI against
 tests/touch_map.json       module -> the test files CI measured executing it; adopted by
                            the default branch's own run, never recorded locally (UX-524).
                            `refs/heads/records`, fetched the same way (UX-997)
-tests/quality_reference.json  the size ledger's three counts per file - longest
-                           function, file lines, duplicate blocks; `dev_sizes.py
-                           --check` reds a grown cell (UX-712)
 tests/flake_ledger.json    every unconfirmed excursion and confirmed drift the tier-drift
                            gate reported, one row each; appended by the default branch's
                            own run - `--adopt-flake` - and read by dev_flake_census.py (UX-691).
@@ -793,7 +791,7 @@ wrong for the rest — an audit has no row until it has been done.
 | **feature** | a 🔴 row whose Depends on is clear | code + guards + an Outcome section | §3, in full |
 | **fix** | a defect, from CI or a report | the failing case first, then the fix | the case that reproduced it is a committed guard |
 | **documentation** | a doc that is wrong, or a gap filed per `§3.11` | the correction, in the same register | the guard that would have caught it exists, or its absence is stated |
-| **refactor** | a measured cost — size, duplication, a budget; unfiled, the candidate is the size ledger's top row by longest function, and a round with two or more tracks gives one to it (`UX-695`) | the change, plus before/after | the measurement moved, and no behaviour did |
+| **refactor** | a measured cost — size, duplication, a budget; unfiled, the candidate is the longest function in the tree, and a round with two or more tracks gives one to it (`UX-695`) | the change, plus before/after | the measurement moved, and no behaviour did |
 | **review** | the diff since the last row in [`architecture-review.md`](../audits/architecture-review.md) | filings, and that document's next row | every checklist item is answered with a measurement or a filing (`UX-241`) |
 | **release** | a contract that moved, and a review at or after the last release | a row in [`CHANGELOG.md`](../../CHANGELOG.md), a derived version, a tag | the derivation guard is green and the head names what a consumer must do (`UX-251`) |
 

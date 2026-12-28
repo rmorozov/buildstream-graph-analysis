@@ -6,6 +6,8 @@
 
 **Lows:** `tracer` · stops · `tracer` · message
 
+**Raises:** `bga/findings.py`, `bga/plane2.py`, `tools/bst_native_build_tracer.py`, `tools/jobserver/lifecycle.py`
+
 ## Motivation
 
 Four Lows of the tracer, two and two of one effect (`python3 tools/dev_lows.py --group tracer stops`, and `message`):

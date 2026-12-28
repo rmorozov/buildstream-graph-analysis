@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_tree_of_bundles_is_read_as_far_as_the_answer.py`
 
+**Raises:** `bga/bundle.py`
+
 ## Motivation
 
 `--bundles DIR` checks and then unpacks the whole tree into a temporary store, on every call. A real capture's bundle is 30 MB with its raw log

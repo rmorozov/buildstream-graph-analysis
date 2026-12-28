@@ -1,7 +1,7 @@
 {
   "target": "components/gstreamer-plugins-good.bst",
   "base": "b32a44c3931928ea293ce27b410da73395ee2825",
-  "bga": "",
+  "bga": "78f1ffd4a735b7c76b05d105e0645de3f00e6532",
   "history": [
     {"name": "115e4e28", "sha": "115e4e28fe45526f29c96893d7f1c1f7b339eb82", "rekeyed": 40, "first": "captured", "subject": "components/python3-lxml.bst to lxml-6.2.1-0"},
     {"name": "f8f5ac4f", "sha": "f8f5ac4f9d590ddb7bab9e0897f986635e83f11b", "rekeyed": 76, "first": "plain", "subject": "components/libgpg-error.bst to libgpg-error-1.62-0"},

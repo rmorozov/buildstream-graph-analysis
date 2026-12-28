@@ -1,6 +1,6 @@
 # UX-4140: the pilot kit on real freedesktop-sdk changes, one runner for each, as a project's CI would run it.
 # Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-344/ holds the
-# series and the steps; docs/audits/round-344.md what it read. A red job here is a reading, not a fault.
+# series and the steps, run.txt the jobs to run (none named: all); docs/audits/round-344.md what it read. A red job here is a reading, not a fault.
 name: Pilot rehearsal
 
 on:
@@ -33,7 +33,10 @@ jobs:
           series=docs/audits/data/round-344/series.json
           jq -e '.bga | test("^[0-9a-f]{40}$")' "$series"
           for wave in history reviews; do
-            echo "$wave=$(jq -c --arg wave "$wave" '[.[$wave][] | {name, first, fault: (.fault // "none")}]' "$series")" >> "$GITHUB_OUTPUT"
+            echo "$wave=$(jq -c --arg wave "$wave" --rawfile only docs/audits/data/round-344/run.txt '
+              ($only | split("\n") | map(select(. != "" and (startswith("#") | not)))) as $names
+              | [.[$wave][] | select(($names | length) == 0 or (.name | IN($names[]))) | {name, first, fault: (.fault // "none")}]
+              ' "$series")" >> "$GITHUB_OUTPUT"
           done
           echo "bga=$(jq -r .bga "$series")" >> "$GITHUB_OUTPUT"
 

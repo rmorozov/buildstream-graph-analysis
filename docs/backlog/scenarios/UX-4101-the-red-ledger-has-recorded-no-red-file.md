@@ -71,4 +71,4 @@ A session cannot download an artifact, so which files they name is read by CI, f
 
 L7 and L8 are the outside review's findings on PR 587: a branch's name is not one across forks, and a branch is used again after its merge. L1 passed at first: the cell's runs were all of the pull request's own branch. They are of another now.
 
-The merges before this one are not read again: their entries stay missing.
+The merges before this one are not read again: their entries stay missing. `new-tests` keeps no report, so a red there alone is no catch.

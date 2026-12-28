@@ -195,15 +195,19 @@ class TestTheWorkflow:
         assert [step["if"] for step in kept] == ["always()"]
         assert f"matrix.{axis} " in kept[0]["with"]["name"]
 
-    def test_no_step_of_the_bst_job_writes_over_the_pinned_tiers_report(self):
-        steps = self.JOBS["bst-tests"]["steps"]
-        written = [
-            re.findall(r'--junitxml="?(\$\{\{ runner\.temp \}\}/[^"\s]+)', str(step.get("run", ""))) for step in steps
-        ]
-        tier, *others = [path for paths in written for path in paths]
-        (kept,) = [
-            step["with"]["path"] for step in steps if str(step.get("with", {}).get("name", "")).startswith("junit-")
-        ]
-        # the lane and the whole suite share one name: an event runs one of them
-        assert len(others) == 2 and tier not in others
-        assert all(fnmatch.fnmatchcase(path, kept) for path in [tier, *others])
+    @pytest.mark.parametrize("name, apart", [("suite", 0), ("test", 1), ("bst-tests", 1)])
+    def test_every_report_a_job_writes_is_kept(self, name, apart):
+        """`junit.xml` is one step's an event; `apart` reports are of a step beside it: the root cells, the pinned tier."""
+        written, kept = self._reports(name)
+        assert len(set(written) - {"${{ runner.temp }}/junit.xml"}) == apart
+        assert all(fnmatch.fnmatchcase(path, kept) for path in written)
+
+    def test_no_other_job_writes_a_report(self):
+        assert [name for name in self.JOBS if self._reports(name)[0]] == ["suite", "test", "bst-tests"]
+
+    def _reports(self, name):
+        steps = self.JOBS[name].get("steps", ())
+        given = [step.get("with", {}) for step in steps]
+        written = "".join(str(step.get("run", "")) for step in steps)
+        kept = [str(each["path"]) for each in given if str(each.get("name", "")).startswith("junit-")]
+        return re.findall(r'--junitxml="?(\$\{\{ runner\.temp \}\}/[^"\s]+)', written), "".join(kept)

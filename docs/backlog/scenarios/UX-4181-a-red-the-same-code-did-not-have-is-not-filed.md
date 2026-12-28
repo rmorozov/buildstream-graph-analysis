@@ -43,7 +43,7 @@ job the pull request did not run, it is not. Mutations: any tree, any job.
 `dev_red_ledger.py --from-main` takes main's last twelve runs that were red, cut short or run again, and compares each red test with the same job, run again or on the pull request. It writes the entry, says so in the run, and names each red that nothing explains.
 `--unstable` lists what is recorded, with the open rows of each file or `NO OPEN ROW`; the next red of that file names the earlier runs beside its rows. An unstable red is no catch for `dev_guard_prices`.
 Each report names the git tree its tests ran on, and that is what is compared.
-`bst-tests` kept no report that another job could read. It keeps two now: the pinned tier's, which the next step wrote over, and that step's.
+`bst-tests` kept no report that another job could read. It keeps two now: the pinned tier's, which the next step wrote over, and that step's. `test` keeps the root cells' beside the suite's.
 
 ### After
 
@@ -56,27 +56,28 @@ tests/unit/test_a_wrapped_make_ends_as_it_does_with_no_pool.py - 1 time(s), open
 
 That run's two reports are both listed by GitHub under `junit-3.11`, 10:59 and 12:05. It is among the twelve, so CI writes this entry itself on the first green push after the merge.
 
-### Mutations verified red and reverted (15)
+### Mutations verified red and reverted (16)
 
 | # | mutation | reddened |
 |---|---|---|
-| U1 | any tree is the same code | 2 failed, 20 passed |
-| U2 | any job compares | 4 failed, 18 passed |
-| U3 | a skipped test is a green one | 1 failed, 21 passed |
-| U4 | the job run again is not read | 1 failed, 21 passed |
-| U5 | the newest report first | 1 failed, 21 passed |
-| U6 | an unstable red is a catch | 1 failed, 21 passed |
-| U7 | an entry each time the job runs | 2 failed, 20 passed |
-| U8 | a job run again is not looked at | 1 failed, 21 passed |
-| U9 | the bst jobs share one report name | 1 failed, 21 passed |
-| U10 | the next red's log does not name the runs | 1 failed, 21 passed |
-| U11 | CI does not read main | 1 failed, 21 passed |
-| U12 | a report does not name its tree | 1 failed, 21 passed |
-| U13 | one part's tree is enough | 1 failed, 21 passed |
-| U14 | the tier's report has the next one's name | 1 failed, 21 passed |
-| U15 | one report of an artifact alone | 1 failed, 21 passed |
+| U1 | any tree is the same code | 2 failed, 23 passed |
+| U2 | any job compares | 4 failed, 21 passed |
+| U3 | a skipped test is a green one | 1 failed, 24 passed |
+| U4 | the job run again is not read | 1 failed, 24 passed |
+| U5 | the newest report first | 1 failed, 24 passed |
+| U6 | an unstable red is a catch | 1 failed, 24 passed |
+| U7 | an entry each time the job runs | 2 failed, 23 passed |
+| U8 | a job run again is not looked at | 1 failed, 24 passed |
+| U9 | the bst jobs share one report name | 1 failed, 24 passed |
+| U10 | the next red's log does not name the runs | 1 failed, 24 passed |
+| U11 | CI does not read main | 1 failed, 24 passed |
+| U12 | a report does not name its tree | 1 failed, 24 passed |
+| U13 | one part's tree is enough | 1 failed, 24 passed |
+| U14 | the tier's report has the next one's name | 1 failed, 24 passed |
+| U15 | one report of an artifact alone | 1 failed, 24 passed |
+| U16 | the root cells' report is not kept | 1 failed, 24 passed |
 
 ### Deviation
 
 The first form ran the job on a red main, and `test_no_records_writer_runs_on_a_red_suite.py` was red for it on the pull request (5 failed). The guard stands as it was.
-The second compared main's tree with the pull request's head. The outside review found that a run tests the head merged with the base of that moment, so a green one may be of other code. Reports made before this say no tree and are no evidence. It found the lost report of the pinned tier too.
+The second compared main's tree with the pull request's head. The outside review found that a run tests the head merged with the base of that moment, so a green one may be of other code. Reports made before this say no tree and are no evidence. It found the lost reports of the pinned tier and of the root cells too; a guard holds that every report a job writes is kept.

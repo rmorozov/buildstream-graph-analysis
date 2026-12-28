@@ -54,6 +54,12 @@ def length_of(run_dir: str) -> Optional[float]:
     return context.wall_clock_us if context is not None else None
 
 
+def did_the_work_of(run_dir: str, others: list[str]) -> bool:
+    """`UX-4160`: one of `others` built every element that this build built. No where a trace cannot be read."""
+    built = run_store.built_elements(run_dir)
+    return built is not None and any(built <= (run_store.built_elements(other) or set()) for other in others)
+
+
 def kind_of(run_dir: str) -> str:
     """`full`, `incremental` or `unknown`: `RunContext.run_mode`."""
     context = _context(run_dir)

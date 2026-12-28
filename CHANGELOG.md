@@ -159,8 +159,9 @@ when the capture started. `--older-than` goes
 by the time in the snapshot's name, not the directory's date, so a store that was copied or restored loses its old captures at the next prune (`UX-4002`).
 `bga snapshot --list` says which captures are still in progress (`UX-4006`; `in_progress` in `store/v1`, an addition).
 
-**A slow change fails each time it is built** (`UX-4160`). With `--band-from-class` a build over the band exits `4` though an earlier build of its class took as long; it passed, and its comment could say
-IMPROVED. `@class` passes over a build that is slower than the band of the others. After a slowdown that you accept, the builds that follow fail too until about half the window is as slow.
+**A slow change fails each time it is built** (`UX-4160`). With `--band-from-class` a build over the band exits `4` though an earlier build of its class took as long, where
+a build inside the band built all of the same elements; it passed, and its comment could say IMPROVED. `@class` passes over a slow build by the same test. After a slowdown that you accept, the
+builds that follow fail too until about half the window is as slow. A build that made more than those of the band, as a review can, is excused by one as slow, as before.
 
 **The pilot kit is safe where jobs share a machine, and where a machine is kept** (`UX-4120`). Before, two overlapping reviews could get each other's comment, two that started in one
 second cost one its build, nothing was ever deleted, and a newer `PILOT_BGA_COMMIT` of the same version was not installed. Copy the new `bga-pilot.sh` and `bga-pilot.yml`; what changes:

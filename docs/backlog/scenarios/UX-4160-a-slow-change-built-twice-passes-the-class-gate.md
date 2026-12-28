@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 13, finding 1 (2026-12-28) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Raises:** `bga/cli.py`, `bga/compare.py`, `bga/counted.py`, `bga/report/ci_comment.py`
+**Raises:** `bga/cli.py`, `bga/compare.py`, `bga/counted.py`, `bga/run_store.py`, `bga/report/ci_comment.py`
 
 **Guard:** `tests/unit/test_a_past_build_counts_by_one_rule.py`
 
@@ -26,23 +26,24 @@ One slow build among the last ten halves what the gate catches: a change of +20%
 ## Decision
 
 ```text
-Route:     the class gate fails what is over the band, whatever an earlier build took; `@class` passes over a build slower than the band of the others;
-           no verdict is `improved` over the band
+Route:     where a build inside the band built all the elements that this one did, the class gate fails what is over the band, whatever an earlier build took;
+           `@class` passes over a slow build by the same test; no verdict is `improved` over the band
 Why:       `UX-170` withheld that region because its runs are of one commit, so their range is noise. A class's runs are of many commits, and one can be slow for a cause
-Rejected:  asking for two earlier builds as slow: a third run of the change passes a third of the time
+Rejected:  the same without the test of the work: on `UX-4140`'s 16 unslowed reviews it was red on 12, and main on 8; the four built more than the band's builds
+           asking for two earlier builds as slow: a third run of the change passes a third of the time
            leaving slow builds out of the band: a slowdown that was accepted would never become the norm
 Price:     after an accepted slowdown about five builds of a window of ten fail; false alarms 4.0% to 6.2% (noise 2%, 5% of builds slowed by the machine)
 ```
 
 ## Decomposition
 
-surfaces: `bga/compare.py`, `bga/cli.py`, `bga/counted.py`, `bga/report/ci_comment.py`; `docs/guides/cli.md`, `docs/guides/ci-comment.md`
-inputs: the slow build is the newest, an older one, one of two, most of them; the caller names it; the candidate is not slow
+surfaces: `bga/compare.py`, `bga/cli.py`, `bga/counted.py`, `bga/run_store.py`, `bga/report/ci_comment.py`; `docs/guides/cli.md`, `docs/guides/ci-comment.md`
+inputs: the slow build is the newest, an older one, one of two, most of them; the caller names it; the candidate is not slow; it built more; a trace cannot be read
 track: judgement
 
 ## Required Fix
 
-A slow change fails the class gate each time it is built, and is compared with a build that was not slow. The comment never calls it improved, and says that an earlier build took as long.
+A slow change fails the class gate each time it is built, where the band shows the same work done faster, and is compared with a build that was not slow. The comment never calls it improved, and says that an earlier build took as long.
 
 ## Out of Scope
 
@@ -67,9 +68,9 @@ none            140 s        4         4       REGRESSED (+37.3%)
 real builds     41.60 s      0         4       band 24.10 .. 35.89 s
 ```
 
-The gate's line and the comment add "an earlier build of its class took as long, which does not excuse this one".
+The gate's line and the comment add "an earlier build of its class took as long, which does not excuse this one: a faster one built the same".
 
-The rule alone, 4,000 simulated builds each, window 10, `band` is the rule of this row:
+The rule alone where all builds do the same work, 4,000 simulated builds each, window 10, `band` is the rule of this row:
 
 ```text
 noise tail change  earlier-slow     now   band
@@ -80,21 +81,26 @@ noise tail change  earlier-slow     now   band
   5%   5%  +20%   1            30.7%  60.5%
 ```
 
-Real builds: published freedesktop-sdk captures judged by the kit's command in five random orders (`replay.py --orders 5 -- --allow-mismatch`, of `UX-4140`), the wall-clock gate's row:
+Real builds: published freedesktop-sdk captures, judged by the kit's command (`replay.py` of `UX-4140`), main `29992d7d7` beside this branch. Every exit code and both gates are the same; `@class` chose another baseline in 3:
 
 ```text
-                                                     before           after
-9 incremental builds, one CPU model, none slowed     2 of 45 red      2 of 45 red, the same two
-14 incremental builds, any host, two of them LLVM    6 of 70 red      10 of 70 red, all on the LLVM builds
+                                                                    judgements   wall-clock gate red, before and after
+20 reviews of the rehearsal in the order they were built                    20    5
+9 incremental builds, one CPU model, five random orders                     45    2
+14 incremental builds, any host, two of them LLVM, five random orders       70    6
 ```
+
+So on reviews that build different sets it changes nothing: a review slowed by 100% (`0dfe9dce-slow100`) still passes, and unslowed ones still fail. The total is a poor judge there on either version.
 
 **Mutations:**
 
 ```text
-the newest build is the baseline         5 failed     the disputed region excuses            8 failed
-the difference decides over the band     1 failed     nothing says why the gate failed       1 failed
-the slow ones passed over are not named  3 failed
+any work is the same work                 3 failed   a slow build of the band shows it too    1 failed
+an unread trace built nothing             2 failed   the disputed region excuses always      10 failed
+improved over the band                    1 failed   the work is asked only in the region     1 failed
+@class passes over any slow build         1 failed   @class takes the newest                  6 failed
+a slow build shows @class the work        1 failed
 ```
 
-**Deviation:** four cells of `test_a_shift_is_the_machines_where_same_key_elements_prove_it.py` held the old excuse and hold the new rule. The headline keeps `UX-170`'s words, as a
+**Deviation:** the first version, on PR 588 to `80883c5ea`, did not ask what was built; the rehearsal showed its price. The headline keeps `UX-170`'s words, as a
 gate on `--baseline-run` does, so the comment can say "within the observed range" beside `FAIL`; the added sentence says why.

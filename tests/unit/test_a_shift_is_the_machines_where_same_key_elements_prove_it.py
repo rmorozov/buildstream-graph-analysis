@@ -194,30 +194,41 @@ def test_the_comment_says_why_a_slower_total_passed(tmp_path):
 SPREAD = [76_627_500, 89_000_000, 90_150_000, 91_000_000, 103_672_500]
 DISPUTED = [
     (93.735, 0.9, "regressed", True, False),
-    (97.0, 0.9, "regressed", True, True),
+    (97.0, 0.9, "regressed", True, False),
     (85.0, 0.9, "host_speed", False, False),
-    (90.15, 0.9, "within_observed_range", True, False),
-    (97.0, 1.1, "host_speed", False, True),
-    (110.0, 1.1, "within_observed_range", True, True),
+    (90.15, 0.9, "within_observed_range", False, False),
+    (97.0, 1.1, "host_speed", False, False),
+    (110.0, 1.1, "within_observed_range", False, True),
     (120.0, 1.1, "regressed", True, True),
     (85.0, 1.1, "within_observed_range", False, False),
     (80.0, 1.1, "improved", False, False),
 ]
+#: The rows that a build inside the band which did the same work decides otherwise (UX-4160): what they are then.
+SAME_WORK = {
+    (97.0, 0.9): (True, True),
+    (90.15, 0.9): (True, False),
+    (97.0, 1.1): (False, True),
+    (110.0, 1.1): (True, True),
+}
 
 
+@pytest.mark.parametrize("same_work", [False, True])
 @pytest.mark.parametrize("seconds, ratio, shown, told, untold", DISPUTED)
-def test_the_whole_band_is_read_at_the_baselines_speed(seconds, ratio, shown, told, untold):
+def test_the_whole_band_is_read_at_the_baselines_speed(seconds, ratio, shown, told, untold, same_work):
     """The disputed region too: a slowdown a faster machine hides leaves the range the baselines reached."""
     base, total = 90_150_000, round(seconds * 1e6)
     band = compare.widen_band(compare.compute_band(SPREAD), base)
     kind = compare._total_kind(base, total, ratio, band)
     assert compare._beyond_shift(kind, compare._total_kind(base, total, None, band)) == shown
+    if same_work:
+        told, untold = SAME_WORK.get((seconds, ratio), (told, untold))
     for asked, fails in ((True, told), (False, untold)):
         comparison = SimpleNamespace(
             baseline_metrics={"total_duration_us": base},
             candidate_metrics={"total_duration_us": total},
             deltas={"total_duration_us": total - base},
             baseline_band=band,
+            band_did_this_work=same_work,
             verdict_kind=shown,
             shift_discount={"ratio": ratio, "judges_gate": asked, "mode": "proven"},
         )

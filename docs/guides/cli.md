@@ -1752,7 +1752,7 @@ it the gate follows the verdict in both. Where unchanged elements measured the m
 
 **`@class` as BASELINE** (`UX-4020`) is the newest earlier run that the candidate can be judged by: it finished, and is of the
 candidate's own build class, kind (full or incremental) and host. One slower than the band that the others of its class draw is passed over
-(`UX-4160`): beside it a slow change run again is no slower. `@prev` is the run before, whatever became of it. The run comes from
+where a faster one built all that it did (`UX-4160`): beside it a slow change run again is no slower. `@prev` is the run before, whatever became of it. The run comes from
 the candidate's store, or from `--bundles DIR`, and stderr names it with what was passed over. With none, exit `8`.
 `--band-from-class` draws its members by the same rule ([which builds count](ci-comment.md#which-earlier-builds-count)):
 
@@ -1815,7 +1815,7 @@ elements that all kept their key measure the two machines); where fewer than fiv
 element ratio, unless `never` is passed. **`--fail-on-regression` reads the same thing** (`UX-3424`): where the same-key elements measured the
 machine it fails a total that is over the threshold with R taken out, and either still over 1% (or a smaller threshold) with the high end of
 the range taken out, or with the changed elements named slower. With no baseline set and the default threshold that is what the verdict calls `regressed`; with
-`--band-from-class` it fails what is outside the band at the high end, though an earlier build of the class took as long (`UX-4160`), or at R with the changed elements named slower. Where every element of the project kept its cache key, five or
+`--band-from-class` it fails what is outside the band at the high end, though an earlier build of the class took as long where one in the band built all of the same elements (`UX-4160`), or at R with the changed elements named slower. Where every element of the project kept its cache key, five or
 more were timed and the candidate built nothing more, it passes: no change made that build slower. When it passes a total that is over the
 limit alone it says so on stderr, with the range. The even shift of `always` reaches a gate only when it is passed, and
 `--discount-shift=never` gates the total alone.

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
-from . import buildclass, hostinfo, producer, schemas
+from . import buildclass, counted, hostinfo, producer, schemas
 from . import reused as _reused
 from . import shift as _shift
 from . import shown as qty
@@ -167,8 +167,6 @@ def classify_against_band(candidate_us: float, band: dict, delta_us: Optional[fl
     # named baseline run, the store's trend has only the set. Passing
     # `delta_us` keeps compare's meaning exactly as it was - `UX-214`
     # unifies the band decision, deliberately not the thresholds.
-    if above_band(candidate_us, band):  # UX-4160: whatever the one baseline took
-        return "regressed"
     if delta_us is not None:
         return "improved" if delta_us < 0 else "regressed"
     return "improved" if candidate_us < band['median_us'] else "regressed"
@@ -354,6 +352,8 @@ class ComparisonResult:
     baseline_band_skipped_for_reuse: int = 0
     #: The two runs as loaded, for the next step after the verdict (UX-3706); not published.
     sides: Optional[tuple] = field(default=None, repr=False, compare=False)
+    #: A build inside the band built every element that the candidate built (UX-4160); not published.
+    band_did_this_work: bool = field(default=False, repr=False, compare=False)
     # UX-79: what this change added, removed or moved, and how much of
     # the added work landed on the critical path. The whole-build gate is
     # an average and dilutes with project size; these two are marginal.
@@ -791,6 +791,8 @@ def _kind_of(totals: tuple[float, float], work: tuple[dict, dict], shift: dict, 
         kind = "different_work"
     elif _straddles(before, after, shift, band) and not _rekeyed_settle(kind, shift, before, after):
         kind = "no_significant_change"
+    elif kind == "improved" and band and above_band(after / (shift['ratio'] or 1), band):
+        kind = "within_observed_range"  # UX-4160: over the band, and the baseline took longer yet
     return _beyond_shift(kind, _total_kind(before, after, None, band))
 
 
@@ -2227,7 +2229,7 @@ def _earlier_ids(baseline_dir: Path, baseline_runs: list, planes: tuple) -> Iter
 
 def _more_before(candidate_dir: Path, baseline_dir: Path, given: list) -> bool:
     """`UX-4005`: whether the store of the `given` runs holds one before them, and before the baseline, that may count."""
-    from . import counted, run_store
+    from . import run_store
 
     oldest = Path(min(given, key=lambda run: _band_source(run)['run'])).absolute()
     project = str(oldest.parents[3]) if len(oldest.parents) > 3 else ""  # a tree of bundles has no project.conf
@@ -2343,7 +2345,7 @@ def compare_runs(
     left_out = 0
     if baseline_runs:
         candidate_mode = (candidate_result.confidence or {}).get('run_mode')
-        durations = []
+        durations, members = [], []
         for run_dir in baseline_runs:
             # UX-296: a band sample is a duration and the kind of run it
             # came from, and `run-context.json` carries both - the wall
@@ -2371,6 +2373,7 @@ def compare_runs(
                 left_out += 1
                 continue
             durations.append(duration)
+            members.append(str(run_dir))
             band_sources.append(_band_source(run_dir))
         band = compute_band(durations, k=band_k)
         if band is None:
@@ -2397,6 +2400,10 @@ def compare_runs(
         settings=_settings_withhold(baseline_dir, candidate_dir),
     )
     comparison.baseline_band_skipped_for_reuse += left_out
+    drawn = comparison.baseline_band
+    if drawn and (drawn.get('edges_outside_band') or comparison.verdict_kind == 'within_observed_range'):
+        in_band = [run for run, took in zip(members, durations) if not above_band(took, drawn)]
+        comparison.band_did_this_work = counted.did_the_work_of(str(candidate_dir), in_band)
     comparison.sides = (baseline_result.analyzer, candidate_result.analyzer)
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(
@@ -2528,9 +2535,10 @@ def regression_gate_failed(
     delta inside a measured band could still fail a pipeline. Closing it
     for every caller would change behaviour under every existing
     `--baseline-run` pipeline, so it is closed for the new flag only:
-    ask for the band and the gate is the band. `UX-170`'s disputed region
-    does not excuse here (`UX-4160`): its runs are of one commit, a class's
-    are of many, and one of those can be as slow for the same reason.
+    ask for the band and the gate is the band, including `UX-170`'s
+    disputed region, which is a withheld verdict and therefore not a
+    regression - but where a build in the band did the same work
+    (`UX-4160`): one as slow before it has then the same reason.
 
     Without the flag this is `regression_exceeds_threshold`. A project that did not change passes either (`UX-3424`).
     `totals` are the ones to judge: unasked, those where every saving of stored output counts against a slowdown (`UX-3621`).
@@ -2546,15 +2554,17 @@ def regression_gate_failed(
         ratio, high = _gate_shift(comparison) or (None, None)
         shift = getattr(comparison, 'shift_discount', None) or {}
         read_at = ratio if _rekeyed_settle('regressed', shift, baseline_total, candidate_total) else high
-        return above_band(candidate_total / (read_at or 1), comparison.baseline_band)
+        if getattr(comparison, 'band_did_this_work', False):
+            return above_band(candidate_total / (read_at or 1), comparison.baseline_band)
+        return _total_kind(baseline_total, candidate_total, read_at, comparison.baseline_band) == "regressed"
     return regression_exceeds_threshold(comparison, threshold_pct, totals)
 
 
 def as_slow_before_line(comparison: ComparisonResult, against_band: bool) -> str:
     """`UX-4160`: why a class's gate fails where the verdict is withheld."""
-    if not against_band or comparison.verdict_kind != "within_observed_range":
+    if not against_band or comparison.verdict_kind != "within_observed_range" or not comparison.band_did_this_work:
         return ""
-    return "an earlier build of its class took as long, which does not excuse this one"
+    return "an earlier build of its class took as long, which does not excuse this one: a faster one built the same"
 
 
 def gate_passed_by_shift(

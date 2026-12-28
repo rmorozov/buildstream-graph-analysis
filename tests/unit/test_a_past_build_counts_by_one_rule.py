@@ -44,6 +44,15 @@ def home(tmp_path):
 WHOLE = (98, 99, 100, 101, 102)
 
 
+def _built_too(run, *elements):
+    """The build at `run` built these elements too."""
+    trace = json.loads((run / "trace.json").read_text())
+    span = next(span for span in trace["spans"] if "|BUILD|" in span["task_key"])
+    trace["spans"] += [{**span, "task_key": f"{element}|BUILD|BUILD|0"} for element in elements]
+    (run / "trace.json").write_text(json.dumps(trace))
+    return run
+
+
 def _ten_then(home, odd, count=5):
     """Five whole builds and `count` odd ones among them, oldest first; the next free day."""
     for index, seconds in enumerate(WHOLE):
@@ -217,7 +226,7 @@ class TestTheBaselineFromTheClass:
 class TestASlowChangeRunTwice:
     """`UX-4160`: an earlier build as slow is neither the next one's baseline nor its excuse."""
 
-    AGAIN = "took as long, which does not excuse this one"
+    AGAIN = "took as long, which does not excuse this one: a faster one built the same"
 
     def _judged(self, home, *earlier, last=140, extra=()):
         for index, seconds in enumerate((*WHOLE, *earlier)):
@@ -233,6 +242,45 @@ class TestASlowChangeRunTwice:
         assert f"Baseline: 202609{5 + len(earlier) - slower:02d}T000000Z" in output, output
         assert (f"{slower} slower than the rest of its class" in output) == bool(slower)
         assert "IMPROVED" not in output
+
+    @pytest.mark.parametrize("fast_too, code", [(False, EXIT_OK), (True, EXIT_REGRESSION)])
+    def test_a_review_that_builds_more_is_excused_by_one_that_did_too(self, home, fast_too, code):
+        """The rehearsal on freedesktop-sdk: four reviews that nobody slowed built more than those of the band."""
+        runs = [_build(home, 1 + index, seconds) for index, seconds in enumerate((*WHOLE, 141))]
+        _built_too(runs[-1], "llvm.bst")
+        if fast_too:
+            _built_too(runs[0], "llvm.bst", "other.bst")
+        candidate = _built_too(_build(home, 20, 140), "llvm.bst")
+
+        got, output = _compare("@class", candidate, "--band-from-class", "--fail-on-regression")
+
+        assert got == code, output
+        assert f"Baseline: 2026090{5 if fast_too else 6}T000000Z" in output, output
+
+    def test_builds_as_slow_that_did_the_same_say_nothing_against_it(self, home):
+        """Only a build inside the band shows that the work can be done faster."""
+        for index, seconds in enumerate((*WHOLE, 141, 142)):
+            run = _build(home, 1 + index, seconds)
+            _built_too(run, *(["llvm.bst"] if seconds > 102 else []))
+        candidate = _built_too(_build(home, 20, 140), "llvm.bst")
+
+        code, output = _compare("@class", candidate, "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_OK, output
+
+    @pytest.mark.parametrize("unread", [slice(0, 5), slice(6, 7)], ids=["the band's", "its own"])
+    def test_a_trace_that_cannot_be_read_did_nobodys_work(self, home, unread):
+        runs = [_build(home, 1 + index, seconds) for index, seconds in enumerate((*WHOLE, 141, 140))]
+        for run in runs[unread]:
+            assert counted.did_the_work_of(str(run), [str(runs[5])])
+            (run / "trace.json").write_text("{")
+            assert not counted.did_the_work_of(str(run), [str(runs[5])])
+        if unread.start:
+            return
+
+        code, output = _compare(runs[5], runs[6], "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_OK and "Traceback" not in output, output
 
     def test_the_comment_says_that_one_before_was_as_slow(self, home):
         code, output = self._judged(home, 141, extra=("--format", "ci-comment"))

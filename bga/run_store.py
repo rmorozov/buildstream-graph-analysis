@@ -569,6 +569,16 @@ def built_nothing(run_dir: str) -> bool:
         return False
 
 
+def built_elements(run_dir: str) -> Optional[set[str]]:
+    """The elements with a BUILD task in the run's trace, `None` where it cannot be read."""
+    try:
+        with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+            spans = json.load(handle)["spans"]
+        return {span["task_key"].split("|")[0] for span in spans if "|BUILD|" in span["task_key"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def sibling_plane2(run_dir: str) -> Optional[str]:
     """The Plane 2 report beside a run directory, if there is one.
 

@@ -17,6 +17,9 @@ Seed 13 on `acd1462e9`, in [`walk-seed-13.md`](walk-seed-13.md): eleven real bui
 A class's band took the words of `UX-170`, whose runs are all of one commit: a time that the baselines reached is noise. A class's runs are of many commits, so one slow change excused the next one, and as
 `@class` it was the next one's baseline ([`UX-4160`](../backlog/scenarios/UX-4160-a-slow-change-built-twice-passes-the-class-gate.md)). The rule was judged on simulated builds and on published freedesktop-sdk captures.
 
+The first version failed every such build. Round 344's rehearsal ran it on 16 reviews that nobody had slowed: 12 red, where main had 8, for a review that builds more takes longer.
+So an earlier slow build excuses the next one still, unless a build inside the band built all the same elements.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |

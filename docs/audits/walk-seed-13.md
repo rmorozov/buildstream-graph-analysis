@@ -46,5 +46,5 @@ kept machine setup with acd1462e9, then with 78f1ffd4a: the second is the one in
 no install   setup that failed: every build ran, exit 0, `unready`
 prune        the walk's store of 9 runs, --dry-run: --keep 1 keeps @last, @prev and one more, named as what the next build of its class, kind and host is judged by;
              --older-than 0 and --max-store 600K take that one too, and the budget takes it last
-gate         finding 1's pair on the branch: exit 4
+gate         finding 1's pair on the branch: exit 4; the same after the gate was narrowed to builds of the same elements
 ```

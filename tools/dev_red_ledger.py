@@ -189,7 +189,7 @@ class Runs:
         for art in sorted(self.listed(f"actions/runs/{run}/artifacts", "artifacts"), key=lambda art: art["created_at"]):
             if art["name"].startswith("junit-") and not art.get("expired"):
                 with zipfile.ZipFile(io.BytesIO(self._download(art["archive_download_url"], self.token))) as archive:
-                    for name in archive.namelist():
+                    for name in sorted(archive.namelist()):
                         text = archive.read(name) if name.endswith(".xml") else b""
                         if text and (tree is None or tested(io.BytesIO(text), tree)):
                             out.append((art["name"].removeprefix("junit-"), outcomes(io.BytesIO(text))))

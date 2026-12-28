@@ -26,7 +26,7 @@ class Api:
         ]
 
     def run(self, number, head, conclusion, artifacts, **more):
-        """`artifacts`: `(name, outcomes[, expired])`, the oldest first. `more`: `branch`, `at`, `attempt`, `fork`, `tree`."""
+        """`artifacts`: `(name, outcomes[, expired])`, the oldest first; a list of outcomes is a report each. `more`: `branch`, `at`, `attempt`, `fork`, `tree`."""
         self.runs.append(
             {
                 "id": number,
@@ -41,7 +41,8 @@ class Api:
         rows = []
         for turn, (name, outcomes, *expired) in enumerate(artifacts):
             url = f"zip/{number}/{turn}"
-            self.arts[url] = junit(outcomes, more.get("tree", ""))
+            each = outcomes if isinstance(outcomes, list) else [outcomes]
+            self.arts[url] = [junit(one, more.get("tree", "")) for one in each]
             rows.append(
                 {
                     "name": name,
@@ -75,5 +76,6 @@ class Api:
     def download(self, url, _token):
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w") as archive:
-            archive.writestr("junit.xml", self.arts[url])
+            for turn, text in enumerate(self.arts[url]):
+                archive.writestr(f"junit-{turn}.xml", text)
         return out.getvalue()

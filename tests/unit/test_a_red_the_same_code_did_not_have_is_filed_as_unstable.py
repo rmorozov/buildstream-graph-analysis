@@ -3,9 +3,11 @@
 The same code is the run again, or the pull request's run whose report names main's tree. Anything else stays a red that nothing
 explains: another tree, another Python, another image."""
 
+import fnmatch
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -63,6 +65,13 @@ def test_a_red_that_nothing_shows_green_is_no_flake(api, tree, job, theirs):
     api.run(1, "M", "failure", [(job, RED)])
     api.run(2, "H", "success", [("junit-3.12", theirs)], tree=tree)
     assert _judged(api) == ([MY_FILE], {})
+
+
+def test_every_report_of_an_artifact_is_read(api):
+    """`bst-tests` keeps two: the pinned tier's, and that of what it runs next."""
+    api.run(1, "M", "failure", [("junit-bst-ubuntu-24.04", RED)])
+    api.run(2, "H", "success", [("junit-bst-ubuntu-24.04", [GREEN, {"tests.unit.test_other": None}])], tree="one tree")
+    assert _judged(api) == ([], {MY_FILE: "bst-ubuntu-24.04, on the pull request"})
 
 
 def test_red_again_is_no_flake_and_no_pull_request_is_no_evidence(api):
@@ -182,6 +191,19 @@ class TestTheWorkflow:
     def test_each_cell_keeps_a_report_of_its_own_name(self, name):
         job = self.JOBS[name]
         (axis,) = job["strategy"]["matrix"]
-        kept = [step for step in job["steps"] if str(step.get("with", {}).get("path", "")).endswith("/junit.xml")]
+        kept = [step for step in job["steps"] if str(step.get("with", {}).get("name", "")).startswith("junit-")]
         assert [step["if"] for step in kept] == ["always()"]
-        assert kept[0]["with"]["name"].startswith("junit-") and f"matrix.{axis} " in kept[0]["with"]["name"]
+        assert f"matrix.{axis} " in kept[0]["with"]["name"]
+
+    def test_no_step_of_the_bst_job_writes_over_the_pinned_tiers_report(self):
+        steps = self.JOBS["bst-tests"]["steps"]
+        written = [
+            re.findall(r'--junitxml="?(\$\{\{ runner\.temp \}\}/[^"\s]+)', str(step.get("run", ""))) for step in steps
+        ]
+        tier, *others = [path for paths in written for path in paths]
+        (kept,) = [
+            step["with"]["path"] for step in steps if str(step.get("with", {}).get("name", "")).startswith("junit-")
+        ]
+        # the lane and the whole suite share one name: an event runs one of them
+        assert len(others) == 2 and tier not in others
+        assert all(fnmatch.fnmatchcase(path, kept) for path in [tier, *others])

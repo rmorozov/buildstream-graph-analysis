@@ -1677,7 +1677,7 @@ jobs:
         #   bash -c 'set -o pipefail; false | tee /dev/null'; echo $? -> 1
         run: |
           set -o pipefail
-          python -m pytest -m bst -rs -p no:cacheprovider --junitxml="${{ runner.temp }}/junit.xml" | tee /tmp/bst-tier.txt
+          python -m pytest -m bst -rs -p no:cacheprovider --junitxml="${{ runner.temp }}/junit-tier.xml" | tee /tmp/bst-tier.txt
 
       - name: No test was skipped for a missing bst
         # The failure this job exists to make impossible: bst silently
@@ -1726,13 +1726,16 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: junit-bst-${{ matrix.os }}
-          path: ${{ runner.temp }}/junit.xml
+          path: ${{ runner.temp }}/junit*.xml
           retention-days: 30
           if-no-files-found: warn
 
       - name: The failing tests, and the rows that name them
         if: failure()
-        run: python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
+        run: |
+          report="${{ runner.temp }}/junit.xml"  # absent when the pinned tier, which runs first, is what failed
+          [ -f "$report" ] || report="${{ runner.temp }}/junit-tier.xml"
+          python tools/dev_junit_tail.py "$report"
 
   bst-examples:
     # Real builds of examples/*, gathering corner-case data (chrome

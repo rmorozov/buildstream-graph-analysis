@@ -668,7 +668,10 @@ jobs:
         if: failure()
         run: |
           python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
-          python tools/dev_junit_tail.py "${{ runner.temp }}/junit-root.xml"
+          # `UX-4183`: the root cells' report is there only when they ran, and a red suite stops the job before them.
+          if [ -e "${{ runner.temp }}/junit-root.xml" ]; then
+            python tools/dev_junit_tail.py "${{ runner.temp }}/junit-root.xml"
+          fi
 
   # `UX-2410`: a pull request's added or changed test files, again on the floor Python, repeated beside CPU burners.
   new-tests:

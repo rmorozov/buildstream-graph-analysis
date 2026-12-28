@@ -358,8 +358,8 @@ class Sampler:
 
 
 def _no_disk():
-    """A tmpfs for what a handshake writes, the ledger and stderr: UX-2697, an append there waited 59 ms on a busy
-    disk, which is no wait on the relay. None where this host has no writable one."""
+    """A tmpfs for what a handshake reads or writes, its FIFOs, ledger and stderr: UX-2697, UX-4183, one byte through a
+    FIFO waited 119 ms on a busy disk, which is no wait on the relay. None where this host has no writable one."""
     return "/dev/shm" if os.access("/dev/shm", os.W_OK | os.X_OK) else None
 
 
@@ -368,9 +368,11 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
     `whom` "R1", audited for leaks too, the vault bytes those once the sandbox is gone."""
     work = tmp_path / "work"
     work.mkdir()
-    vault_path = tmp_path / "vault"
-    os.mkfifo(vault_path)
     quick = pathlib.Path(tempfile.mkdtemp(prefix="bga-minted-", dir=_no_disk()))
+    vault_path = quick / "fifos" / "vault"
+    vault_path.parent.mkdir()
+    os.mkfifo(vault_path)
+    (tmp_path / "vault").symlink_to(vault_path)  # the name outlives the FIFO: `_held_pool` reads it
     ledger = quick / "ledger.jsonl"
     vault = os.open(vault_path, os.O_RDWR | os.O_NONBLOCK)
     try:
@@ -396,8 +398,8 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             BST_TRACE_JOBSERVER_AUDITED="1",
             BST_TRACE_JOBSERVER_POOL=f"{st.st_dev}:{st.st_ino}",
             BST_TRACE_JOBSERVER_SUBPOOL=mode,
-            TMPDIR=str(work),
-            MAKE_TMPDIR=str(work),  # make reads it before TMPDIR
+            TMPDIR=str(vault_path.parent),  # make's own FIFO is made there
+            MAKE_TMPDIR=str(vault_path.parent),  # make reads it before TMPDIR
         )
         if direct:  # UX-2040: make untraced; `token` the relay's stand-in, `width` its -j, `noproc`, `pair` its auth
             body = {
@@ -458,17 +460,34 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
         result["worst"] = sampler.worst(log)
     finally:
         os.close(vault)
-        shutil.copytree(quick, tmp_path, dirs_exist_ok=True)  # where the clauses read them
+        shutil.copytree(quick, tmp_path, dirs_exist_ok=True, ignore=lambda *_: ["fifos"])  # where the clauses read them
         shutil.rmtree(quick)
     relay = json.loads(relay_log.read_text()) if relay_log.exists() else None
     rows, err = _rows(tmp_path / "ledger.jsonl"), (tmp_path / "stderr").read_text(errors="replace")
     return result, relay, log, jobs, back, rows, err
 
 
+def test_no_file_that_a_handshake_waits_on_is_on_a_disk(tmp_path, makes, helper, hook, gate, monkeypatch):
+    """UX-4183: J4's bound is 10 ms, and a disk's journal may hold one read of a FIFO for longer."""
+    asked, drive = [], minted_fault.drive
+    monkeypatch.setattr(minted_fault, "drive", lambda spec: asked.append(spec) or drive(spec))
+    run_cell(tmp_path, makes, helper, f"{hook} {gate}", "4.4.1", "plain", None, None, None, "ceiling")
+    (spec,) = asked
+    env = spec["env"]
+    waited = [spec["vault"], spec["stderr"], env["BST_TRACE_JOBSERVER_LEDGER"], env["TMPDIR"], env["MAKE_TMPDIR"]]
+    assert [path for path in waited if not path.startswith(f"{_no_disk() or tempfile.gettempdir()}/bga-minted-")] == []
+    (tmp_path / "work" / "fds.0").write_text(f"l-wx 1 root root 64 Jan 1 00:00 7 -> {spec['vault']}\n")
+    held = _held_pool(tmp_path / "work", tmp_path / "vault", [])
+    assert held == {"fds.0": [(7, spec["vault"])]}, "a job that holds the moved vault is not seen"
+
+
 def _held_pool(work, vault, rows, pipes=True):
     """{job: fds} of each plain job's fds past 2 naming the vault, a pool a relay row names (`subpool`, make's pipe;
     not when `pipes` is off) or a GNU make FIFO; L, the gate's one inheritable fd (UX-1910), is none of them."""
-    pools = {str(vault), *(f"pipe:[{r['subpool'].split(':')[1]}]" for r in rows if pipes and r.get("subpool"))}
+    pools = {
+        os.path.realpath(vault),
+        *(f"pipe:[{r['subpool'].split(':')[1]}]" for r in rows if pipes and r.get("subpool")),
+    }
     out = {}
     for rec in sorted(work.glob("fds.*")):
         links = re.finditer(r" (\d+) -> (.*)", rec.read_text(errors="replace"))

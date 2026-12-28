@@ -1,4 +1,4 @@
-"""UX-4000, UX-4020: the band, the baseline, the page and `bga snapshot` pass over the same past builds.
+"""UX-4000, UX-4020, UX-4160: the band, the baseline, the page and `bga snapshot` pass over the same past builds.
 
 A build counts when it finished, built something, and is of the candidate's class, kind and host. Whatever
 does not count is walked past until the window is full, and the answer says how many and why.
@@ -212,6 +212,51 @@ class TestTheBaselineFromTheClass:
         code, output = _compare(_build(home, 1, 100), _build(home, 2, 100), "--bundles", str(tmp_path))
 
         assert code == EXIT_GENERAL and "@class" in output
+
+
+class TestASlowChangeRunTwice:
+    """`UX-4160`: an earlier build as slow is neither the next one's baseline nor its excuse."""
+
+    AGAIN = "took as long, which does not excuse this one"
+
+    def _judged(self, home, *earlier, last=140, extra=()):
+        for index, seconds in enumerate((*WHOLE, *earlier)):
+            _build(home, 1 + index, seconds)
+        return _compare("@class", _build(home, 20, last), "--band-from-class", "--fail-on-regression", *extra)
+
+    @pytest.mark.parametrize("earlier", [(140.2,), (139.8,), (140.2, 139), (140.2, 100)])
+    def test_the_gate_fails_it_again(self, home, earlier):
+        code, output = self._judged(home, *earlier)
+
+        assert code == EXIT_REGRESSION, output
+        slower = len(earlier) if earlier[-1] > 102 else 0
+        assert f"Baseline: 202609{5 + len(earlier) - slower:02d}T000000Z" in output, output
+        assert (f"{slower} slower than the rest of its class" in output) == bool(slower)
+        assert "IMPROVED" not in output
+
+    def test_the_comment_says_that_one_before_was_as_slow(self, home):
+        code, output = self._judged(home, 141, extra=("--format", "ci-comment"))
+
+        assert code == EXIT_REGRESSION and output.count(self.AGAIN) == 2, output
+
+    def test_a_build_that_is_no_slower_passes_after_a_slow_one(self, home):
+        code, output = self._judged(home, 140, last=100)
+
+        assert code == EXIT_OK and "102.00s -> 100.00s" in output, output
+
+    def test_once_most_are_as_slow_it_is_the_norm(self, home):
+        code, output = self._judged(home, 140, 141, 139, 140, 142, 140)
+
+        assert code == EXIT_OK, output
+
+    def test_over_the_band_is_not_faster_than_a_slow_baseline_the_caller_names(self, home):
+        for index, seconds in enumerate(WHOLE):
+            _build(home, 1 + index, seconds)
+        slow, candidate = _build(home, 6, 145), _build(home, 7, 140)
+
+        code, output = _compare(slow, candidate, "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_REGRESSION and "IMPROVED" not in output, output
 
 
 class TestThePageAndTheSnapshot:

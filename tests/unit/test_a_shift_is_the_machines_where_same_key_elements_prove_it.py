@@ -194,11 +194,11 @@ def test_the_comment_says_why_a_slower_total_passed(tmp_path):
 SPREAD = [76_627_500, 89_000_000, 90_150_000, 91_000_000, 103_672_500]
 DISPUTED = [
     (93.735, 0.9, "regressed", True, False),
-    (97.0, 0.9, "regressed", True, False),
+    (97.0, 0.9, "regressed", True, True),
     (85.0, 0.9, "host_speed", False, False),
-    (90.15, 0.9, "within_observed_range", False, False),
-    (97.0, 1.1, "host_speed", False, False),
-    (110.0, 1.1, "within_observed_range", False, True),
+    (90.15, 0.9, "within_observed_range", True, False),
+    (97.0, 1.1, "host_speed", False, True),
+    (110.0, 1.1, "within_observed_range", True, True),
     (120.0, 1.1, "regressed", True, True),
     (85.0, 1.1, "within_observed_range", False, False),
     (80.0, 1.1, "improved", False, False),

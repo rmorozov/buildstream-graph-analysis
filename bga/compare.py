@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import statistics
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
@@ -167,9 +167,22 @@ def classify_against_band(candidate_us: float, band: dict, delta_us: Optional[fl
     # named baseline run, the store's trend has only the set. Passing
     # `delta_us` keeps compare's meaning exactly as it was - `UX-214`
     # unifies the band decision, deliberately not the thresholds.
+    if above_band(candidate_us, band):  # UX-4160: whatever the one baseline took
+        return "regressed"
     if delta_us is not None:
         return "improved" if delta_us < 0 else "regressed"
     return "improved" if candidate_us < band['median_us'] else "regressed"
+
+
+def above_band(duration_us: float, band: dict) -> bool:
+    """Slower than the band's top; `band` already through `widen_band`."""
+    return duration_us > band['high_us']
+
+
+def slower_than_the_rest(durations_us: Sequence[float], index: int) -> bool:
+    """`UX-4160`: this one is over the band that the others draw, so it is no baseline. No where they draw none."""
+    band = compute_band([*durations_us[:index], *durations_us[index + 1 :]])
+    return band is not None and above_band(durations_us[index], widen_band(band, band['median_us']))
 
 
 def compute_band(durations_us: list[float], k: float = DEFAULT_BAND_K) -> Optional[dict]:
@@ -2013,7 +2026,7 @@ def _band_source(run_dir: Path) -> dict:
     """One band member, as a reviewer would name it.
 
     `UX-899`: the snapshot directory (which is the capture's stamp) and
-    the run id it recorded. Read from the same small file `_band_sample`
+    the run id it recorded. Read from the same small file `band_sample`
     reads, and never the trace.
     """
     path = Path(run_dir)
@@ -2035,7 +2048,7 @@ def _band_source(run_dir: Path) -> dict:
     return source
 
 
-def _band_sample(run_dir: Path, analyzer_kwargs: dict):
+def band_sample(run_dir: Path, analyzer_kwargs: dict):
     """One baseline run's `(run_mode, duration_us, what it records of stored output)`, as cheaply as it
     can be had.
 
@@ -2347,7 +2360,7 @@ def compare_runs(
             # skipped, because a band that silently dropped a sample
             # would narrow itself and report a tighter noise floor than
             # the store supports.
-            mode, duration, reused = _band_sample(run_dir, analyzer_kwargs)
+            mode, duration, reused = band_sample(run_dir, analyzer_kwargs)
             if candidate_mode not in (None, 'unknown') and mode not in (None, 'unknown') and mode != candidate_mode:
                 raise RunsNotComparableError(
                     f"baseline run {run_dir} is {'an' if mode == 'incremental' else 'a'} {mode} run but the candidate is "
@@ -2515,9 +2528,9 @@ def regression_gate_failed(
     delta inside a measured band could still fail a pipeline. Closing it
     for every caller would change behaviour under every existing
     `--baseline-run` pipeline, so it is closed for the new flag only:
-    ask for the band and the gate is the band, including `UX-170`'s
-    disputed region, which is a withheld verdict and therefore not a
-    regression.
+    ask for the band and the gate is the band. `UX-170`'s disputed region
+    does not excuse here (`UX-4160`): its runs are of one commit, a class's
+    are of many, and one of those can be as slow for the same reason.
 
     Without the flag this is `regression_exceeds_threshold`. A project that did not change passes either (`UX-3424`).
     `totals` are the ones to judge: unasked, those where every saving of stored output counts against a slowdown (`UX-3621`).
@@ -2533,8 +2546,15 @@ def regression_gate_failed(
         ratio, high = _gate_shift(comparison) or (None, None)
         shift = getattr(comparison, 'shift_discount', None) or {}
         read_at = ratio if _rekeyed_settle('regressed', shift, baseline_total, candidate_total) else high
-        return _total_kind(baseline_total, candidate_total, read_at, comparison.baseline_band) == "regressed"
+        return above_band(candidate_total / (read_at or 1), comparison.baseline_band)
     return regression_exceeds_threshold(comparison, threshold_pct, totals)
+
+
+def as_slow_before_line(comparison: ComparisonResult, against_band: bool) -> str:
+    """`UX-4160`: why a class's gate fails where the verdict is withheld."""
+    if not against_band or comparison.verdict_kind != "within_observed_range":
+        return ""
+    return "an earlier build of its class took as long, which does not excuse this one"
 
 
 def gate_passed_by_shift(

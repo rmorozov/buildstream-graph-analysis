@@ -1,6 +1,8 @@
 # UX-4160: a slow change built twice passes the class gate, and its comment can say IMPROVED
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 13, finding 1 (2026-12-28) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 13, finding 1 (2026-12-28) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+
+**Raises:** `bga/cli.py`, `bga/compare.py`, `bga/counted.py`, `bga/report/ci_comment.py`
 
 **Guard:** `tests/unit/test_a_past_build_counts_by_one_rule.py`
 
@@ -76,6 +78,14 @@ noise tail change  earlier-slow     now   band
   2%   5%  +20%   1            36.3%  99.4%
   5%   5%  + 0%   0             4.9%   6.5%
   5%   5%  +20%   1            30.7%  60.5%
+```
+
+Real builds: published freedesktop-sdk captures judged by the kit's command in five random orders (`replay.py --orders 5 -- --allow-mismatch`, of `UX-4140`), the wall-clock gate's row:
+
+```text
+                                                     before           after
+9 incremental builds, one CPU model, none slowed     2 of 45 red      2 of 45 red, the same two
+14 incremental builds, any host, two of them LLVM    6 of 70 red      10 of 70 red, all on the LLVM builds
 ```
 
 **Mutations:**

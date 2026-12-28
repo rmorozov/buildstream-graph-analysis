@@ -59,6 +59,7 @@ from .compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     MIN_BASELINE_RUNS,
     RunsNotComparableError,
+    as_slow_before_line,
     compare_runs,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
@@ -1890,6 +1891,16 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
 FROM_CLASS = '@class'
 
 
+def _newest_as_fast_as_the_rest(selected: list[str]) -> int:
+    """`UX-4160`: a slow build is no baseline for the next one, or a slow change run twice is compared with itself."""
+    from .compare import band_sample, slower_than_the_rest
+
+    durations = [took for run in selected if (took := band_sample(Path(run), {})[1]) is not None]
+    if len(durations) < len(selected):  # one with no length draws no band
+        return 0
+    return next((at for at in range(len(selected)) if not slower_than_the_rest(durations, at)), 0)
+
+
 def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
     """`UX-4020`: `@class` as the newest earlier build of the candidate's class, kind and host that finished."""
     if args.baseline != FROM_CLASS:
@@ -1909,7 +1920,7 @@ def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
     selected, passed = run_store.runs_of_class(
         project,
         candidate,
-        1,
+        getattr(args, 'band_from_class', None) or DEFAULT_BAND_WINDOW,
         exclude=(candidate, own),
         any_host=getattr(args, 'allow_cross_host', False),
         open_run=args.band_tree.read if band_store else None,
@@ -1925,9 +1936,13 @@ def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
             file=sys.stderr,
         )
         return EXIT_CODE_BAND_UNAVAILABLE
-    chosen = os.path.basename(os.path.dirname(selected[0]))
+    at = _newest_as_fast_as_the_rest(selected)
+    if at:
+        passed[counted.SLOWER] = selected[:at]
+        over = counted.passed_over({reason: len(runs) for reason, runs in passed.items()})
+    chosen = os.path.basename(os.path.dirname(selected[at]))
     # A bundle is opened as one that the user named, so that a printed command names the file and not a deleted copy.
-    args.baseline = run_store.resolve(args.band_tree.bundles[chosen]) if band_store else selected[0]
+    args.baseline = run_store.resolve(args.band_tree.bundles[chosen]) if band_store else selected[at]
     print(f"Baseline: {chosen}" + (f"; {over}" if over else ""), file=sys.stderr)
     return None
 
@@ -2213,7 +2228,7 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
             f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "
-            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison), reused_alone_line(comparison))))}).",
+            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, as_slow_before_line(comparison, against_band), gate_rule_line(comparison), reused_alone_line(comparison))))}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION

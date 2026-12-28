@@ -24,6 +24,7 @@ from typing import Optional
 from .. import reused
 from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
+    as_slow_before_line,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     gate_passed_by_shift,
@@ -242,6 +243,7 @@ def _rows_read(comparison, args) -> list[dict]:
                 + (" — outside " if failed else " — the total alone is outside " if excused else " — within ")
                 + _band_name(comparison)
                 + (f"; {hidden}" if hidden else "")
+                + (f"; {again}" if failed and (again := as_slow_before_line(comparison, against_band)) else "")
                 + (f"; {rule}" if (rule := gate_rule_line(comparison, failed)) else ""),
             }
         )

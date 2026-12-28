@@ -159,6 +159,9 @@ when the capture started. `--older-than` goes
 by the time in the snapshot's name, not the directory's date, so a store that was copied or restored loses its old captures at the next prune (`UX-4002`).
 `bga snapshot --list` says which captures are still in progress (`UX-4006`; `in_progress` in `store/v1`, an addition).
 
+**A slow change fails each time it is built** (`UX-4160`). With `--band-from-class` a build over the band exits `4` though an earlier build of its class took as long; it passed, and its comment could say
+IMPROVED. `@class` passes over a build that is slower than the band of the others. After a slowdown that you accept, the builds that follow fail too until about half the window is as slow.
+
 **A large store and a tree of bundles answer sooner.** `bga analyze`, `bga compare` and `bga view` read the last runs of a store and not each one (`UX-4005`). The page's band and the store's trend judge a run by the last 100 of
 its class, kind and host, where they took all of them, and a finding older than the runs read is "at least" that old; with fewer runs nothing changes. `--bundles` no longer unpacks the whole tree (`UX-4001`):
 `bga compare` reads the newest bundles until its band is full, so a damaged bundle that the answer does not reach no longer refuses it with exit `2`. `--list`, `--aggregate`, `--capacity` and `bga release-trend` still check every one.

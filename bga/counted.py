@@ -18,6 +18,7 @@ from .plural import plural
 FAILED, INTERRUPTED, SUSPENDED = "failed", "interrupted", "suspended"
 UNREADABLE, BUILT_NOTHING, OTHER_KIND = "unreadable", "built_nothing", "other_kind"
 OTHER_CLASS, OTHER_HOST = "other_class", "other_host"
+SLOWER = "slower"  # of a baseline alone (UX-4160): the band keeps it
 SAID = {
     FAILED: "failed",
     INTERRUPTED: "interrupted",
@@ -27,6 +28,7 @@ SAID = {
     OTHER_KIND: "of another kind (full or incremental)",
     OTHER_CLASS: "of another build class",
     OTHER_HOST: "from another host",
+    SLOWER: "slower than the rest of its class",
 }
 
 _UNKNOWN = "unknown"

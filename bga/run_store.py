@@ -375,7 +375,7 @@ def declared_class(run_dir: str) -> Optional[dict]:
     """The `build_class` this run declared, or `None`.
 
     Read straight from `run-context.json` rather than through the
-    analyzer, for `_band_sample`'s reason (`UX-296`): selecting a band
+    analyzer, for `band_sample`'s reason (`UX-296`): selecting a band
     out of a store must not parse one trace per candidate row.
     """
     return run_context(run_dir).get("build_class")

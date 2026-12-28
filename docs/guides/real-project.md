@@ -226,6 +226,8 @@ with another name goes by its own date.
 included. Until then it is kept, and so is the run it will be compared with
 (`UX-4003`): both are counted in `--keep` and `--max-store` but never deleted.
 The mark holds between containers that share the store on one host.
+The last run of each build class, kind and host stays too while it is under 30
+days old or `--older-than`'s, and `--max-store` takes it last (`UX-4021`).
 `bga snapshot --list` says which captures are still in progress (`UX-4006`).
 The [pilot](pilot.md) keeps its own 30 bundles per class and does not touch
 `.bga/runs`.

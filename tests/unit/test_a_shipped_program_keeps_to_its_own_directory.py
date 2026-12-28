@@ -2,6 +2,7 @@
 the temp dir, leaves nothing there, and asks the host for no path it did not declare (`tests/host_watch.py`)."""
 
 import dataclasses
+import hashlib
 import os
 import pathlib
 import re
@@ -99,8 +100,10 @@ sys.exit(o.main(['--out', '{out}/reading.json', '--only', *sys.argv[1:]]))
 """.replace("{few!r}", repr(FEW))
 
 
-#: Its three CI steps meet in $TMPDIR/bga-pilot, by its guide's word.
-PILOT = (("TMPDIR", "{out}"), ("PILOT_KEEP_DIR", "{out}/kept"))
+#: Its three CI steps meet in a folder of the job's own under $TMPDIR (`UX-4120`).
+PILOT = (("TMPDIR", "{out}"), ("PILOT_KEEP_DIR", "{out}/kept"), ("PILOT_JOB", "x"))
+PILOT_WORK = f"bga-pilot-{os.getuid()}/{hashlib.sha256(b'x').hexdigest()[:16]}"
+PILOT_READY = (f"{PILOT_WORK}/ready", "bga\n")
 
 
 def _tool(name, *args, **kw):
@@ -149,12 +152,16 @@ PROGRAMS: dict = {
             builds=True,
             writes=CACHES,
             env=(*PILOT, ("PILOT_REVIEW_SAMPLE", "100")),
-            given=(("bga-pilot/ready", ""),),
+            given=(PILOT_READY,),
         ),
         "report": Run(
             ("bash", "{clone}/examples/ci/bga-pilot.sh", "report"),
             env=PILOT,
-            given=(("bga-pilot/candidate", "{out}/bga-pilot/x"), ("kept/review/default/y.bga-bundle.tar.gz", "")),
+            given=(
+                PILOT_READY,
+                (f"{PILOT_WORK}/build-review-default/candidate", "x\n"),
+                ("kept/review/default/y.bga-bundle.tar.gz", ""),
+            ),
         ),
     },
     "examples/stage_runtimes.sh": {"": Run(("bash", "{clone}/examples/stage_runtimes.sh"))},

@@ -159,6 +159,18 @@ when the capture started. `--older-than` goes
 by the time in the snapshot's name, not the directory's date, so a store that was copied or restored loses its old captures at the next prune (`UX-4002`).
 `bga snapshot --list` says which captures are still in progress (`UX-4006`; `in_progress` in `store/v1`, an addition).
 
+**The pilot kit is safe where jobs share a machine, and where a machine is kept** (`UX-4120`). Before, two overlapping reviews could get each other's comment, two that started in one
+second cost one its build, nothing was ever deleted, and a newer `PILOT_BGA_COMMIT` of the same version was not installed. Copy the new `bga-pilot.sh` and `bga-pilot.yml`; what changes:
+
+- **Folders.** Each job works in `$TMPDIR/bga-pilot-<uid>/<job>`, not in `$TMPDIR/bga-pilot`, which you can delete. `report` removes the build's snapshot, and `setup` what no step used for a day.
+- **The install.** `setup` puts `bga` into an environment of the job's own, no longer into the machine's Python, so a later step does not find it on `PATH`. It needs `python3` with `venv`.
+- **The build comes first.** Where the recording cannot begin, the build runs without it (`unready` in `builds.tsv`), and where `bga` loses a record the step still exits with the build's own code.
+- **Cancelling.** The kit passes SIGINT, SIGTERM and SIGHUP to its build, exits with 128 plus the number, and keeps no bundle of a cancelled build. The workflow starts it with `exec`, so that the signal reaches it.
+- **One new switch**, `PILOT_JOB`, empty by default: a name of the job's own, where two jobs build in one project directory at once. A second build that starts in one second is `<stamp>-01`.
+
+**`bga snapshot prune` keeps more** (`UX-4021`): the last run of each build class, kind and host, since the next build of its sort is judged by it, until it is 30 days old, or `--older-than`'s days where given.
+`--max-store` still reaches its size: it takes those after everything else. A store of one class, kind and host is pruned as before.
+
 **A large store and a tree of bundles answer sooner.** `bga analyze`, `bga compare` and `bga view` read the last runs of a store and not each one (`UX-4005`). The page's band and the store's trend judge a run by the last 100 of
 its class, kind and host, where they took all of them, and a finding older than the runs read is "at least" that old; with fewer runs nothing changes. `--bundles` no longer unpacks the whole tree (`UX-4001`):
 `bga compare` reads the newest bundles until its band is full, so a damaged bundle that the answer does not reach no longer refuses it with exit `2`. `--list`, `--aggregate`, `--capacity` and `bga release-trend` still check every one.

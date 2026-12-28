@@ -32,8 +32,10 @@ ci/bga-pilot.sh report > bga-comment.md     # the comment; exits 0
 ## The three steps, and what each costs
 
 **`setup`** installs `bga` from a pinned commit, never from PyPI (the
-kit refuses anything but a full sha), then runs `bga doctor` on the
-project. Doctor checks `bst`, `bwrap` and the C compiler the capture
+kit refuses anything but a full sha), into an environment of this job's
+own (`UX-4120`), then runs `bga doctor` on the project. It needs `python3`
+with `pip` and `venv`. A later step of yours finds that `bga` by the path in
+the job's folder, not on `PATH`. Doctor checks `bst`, `bwrap` and the C compiler the capture
 compiles its hook with (`UX-1287`). A failing doctor fails **this step
 only**: `capture` then runs the plain build and says why. Install time
 is not measured here.
@@ -44,7 +46,8 @@ is not measured here.
 appends one line to `PILOT_KEEP_DIR/builds.tsv`. The kit sets no
 release: export `BGA_RELEASE` in the job and each capture keeps it
 ([`cli.md`](cli.md), `UX-4007`). The build's own exit
-code is the step's. Overhead, the one reading there is (`UX-895`,
+code is the step's, also where `bga` lost a record and exits with its own.
+Where the recording cannot begin, the build runs without it (`UX-4120`). Overhead, the one reading there is (`UX-895`,
 [`real-project.md`](real-project.md), Step 0:
 CodSpeed Graviton, 16 cores, `examples/11-serial-giant`, n=3 per arm):
 
@@ -74,6 +77,23 @@ kept build that counts, the comment says **NOT JUDGED** and why.
 The script and the pinned commit go together: when you copy a newer
 script, move `PILOT_BGA_COMMIT` too. An older `bga` does not know `@class`, and the comment then says NOT JUDGED.
 
+## Machines that run several jobs, or are kept between them
+
+It does not matter to the kit whether a job has a machine to itself (`UX-4120`):
+
+- **Each job works in a folder of its own**, `$TMPDIR/bga-pilot-<uid>/<job>`, with its own `bga`. A job
+  is its project directory, so two jobs with two checkouts never meet. Where two jobs build in **one**
+  directory at the same time, give each a `PILOT_JOB`; without it the second builds without `bga`.
+- **`PILOT_KEEP_DIR` may be shared**, between jobs and between machines. A bundle appears there whole, two
+  builds that start in one second get two names (`...Z` and `...Z-01`), and an old bundle is not deleted
+  while another job reads it. On a network disk that last point needs `flock` to work there.
+- **Nothing piles up.** `report` removes the build's snapshot (39 MB in one real capture), and `setup`
+  removes the folders that no step used for a day, such as those of cancelled jobs. The install,
+  31 MB, stays in the job's folder until then.
+- **A cancelled job ends its build.** `capture` passes SIGINT, SIGTERM and SIGHUP on, exits with 128 plus the
+  signal's number, and keeps nothing of that build but its line in `builds.tsv`. Start it so that your CI's signal
+  reaches it: `exec ci/bga-pilot.sh capture` where the step is a shell script. A SIGKILL cannot be passed on.
+
 ## Every switch
 
 Set any of these in the workflow's `env:` (or the job's environment on
@@ -97,6 +117,7 @@ needed to find or turn off one.
 | `PILOT_CROSS_HOST` | `off` | `off`, `on` | `--allow-cross-host`: band members and baseline from other machines count. Only for a uniform fleet |
 | `PILOT_KEEP_DIR` | `bga-pilot-kept` | a directory | the kept bundle tree and its two `.tsv` files; the workflow restores it from a cache, saves it off pull requests, and uploads the `.tsv` files from every run |
 | `PILOT_KEEP_LAST` | `30` | a count | bundles kept per class; older ones are deleted at capture |
+| `PILOT_JOB` | (empty) | any text | a name that this job's three steps share and no other job that runs now has, such as your CI's job id. Needed only where two jobs build in one project directory at the same time |
 | `PILOT_ENFORCE` | `off` | `off`, `on` | `on` re-applies exit 4 or 5 to the job: the switch from report-only to gating |
 
 `capture run`'s own defaults are `--trace-opens` off and the spine off;
@@ -149,7 +170,8 @@ one unless `PILOT_ENFORCE=on`:
 ## What two weeks measure
 
 - **Overhead on your shape**: `builds.tsv` holds one line per build —
-  stamp, type, variant, `captured`, `plain` or `unready` (setup failed),
+  stamp, type, variant, `captured`, `plain` or `unready` (setup failed, or
+  the recording could not begin),
   wall seconds, exit code. The `plain` `review` lines, which the sample
   rate supplies, are the control for the `captured` ones.
 - **The band's width and its false alarms**: `verdicts.tsv` holds one

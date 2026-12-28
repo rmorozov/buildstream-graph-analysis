@@ -78,7 +78,7 @@ Before its commands, `bga --help` lists these questions, one for each reader in 
 | did this change make the build slower? | `compare @prev @last; add --band-from-class, or --min-efficiency RATIO for a gate` |
 | how many builds can these machines carry? | `sweep @last; snapshot --aggregate; snapshot --capacity N,RATE` |
 | why am I still waiting for my result? | `snapshot --list; BGA_REQUESTED_AT on the capture records the queue` |
-| how long can a build take at worst? | `snapshot --aggregate; snapshot --list, each build's time` |
+| how long can a build take at worst? | `snapshot --aggregate; snapshot --list, each build's time; release-trend for each release's` |
 | what does build time cost, and what is a fix worth? | `analyze @last, in core-hours, and per day with builds_per_day set; whatif --element X` |
 
 The settings no switch names (`BGA_REQUESTED_AT`, `builds_per_day`) end the `--help` of each command they change (`UX-3732`).
@@ -114,6 +114,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga compare` | two finished captures; a noise band needs three or more |
 | `bga cutoff` | two finished captures |
 | `bga cache-trend` | two or more finished captures, oldest first |
+| `bga release-trend` | a store or a tree of bundles, three or more builds of each release |
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
 | `bga snapshot --capacity N,RATE` | three or more finished captures from one class of host |
@@ -220,7 +221,7 @@ flags, not variables (`--trace-opens`, `--trace-spine`, `--jobserver`).
 |---|---|---|---|---|---|
 | `BGA_BUILD_TYPE` | unset: nothing recorded | unset it | none | what kind of build this was — `night`, `review`, `guard`, or whatever else the pipeline declares (`UX-898`). Free text: two runs declaring different types are two populations, and `bga compare`'s gates refuse the pair with exit 6 unless `--blend` is passed. Unset, nothing is recorded and every comparison behaves as it did | `tools/_run_context_common.py` |
 | `BGA_BUILD_VARIANT` | unset: nothing recorded | unset it | none | the named dimensions of what the build did, comma-separated — `arch=aarch64,sanitizer=address,coverage=on` (`UX-903`). Several are true at once, which is why it is a map and not a string; the comparison class is the pair with `BGA_BUILD_TYPE`. An entry without `=` is refused naming it | `tools/_run_context_common.py` |
-| `BGA_RELEASE` | unset: nothing recorded | unset it | none | the release this build belongs to, free text (`UX-4007`). From a build number `major.minor.fix.build` it is the number without its last part: `BGA_RELEASE="${BUILD_NUMBER%.*}"`. Not part of the comparison class: two releases of one build type still compare, and share a noise band | `tools/_run_context_common.py` |
+| `BGA_RELEASE` | unset: nothing recorded | unset it | none | the release this build belongs to, free text (`UX-4007`). From a build number `major.minor.fix.build` it is the number without its last part: `BGA_RELEASE="${BUILD_NUMBER%.*}"`. Not part of the comparison class: two releases of one build type still compare, and share a noise band. [`bga release-trend`](#bga-release-trend) reads it | `tools/_run_context_common.py` |
 | `CC` | unset: the first of `cc`, `gcc`, `clang` on `PATH` | unset it | none | the C compiler that builds the hook and the spine, at capture or for a `BGA_HOOK=prebuilt` wheel (`UX-1374`), split like a shell word list so `ccache clang` works. Set and not on `PATH`, the capture and `bga doctor` fail naming it rather than falling back to another compiler | `tools/native_trace/prebuilt.py` |
 | `BGA_HOOK` | `source` | unset it | the prebuilt wheel is one per machine architecture | read when the **wheel is built**, not at run time (`UX-1373`): `source` builds the pure wheel that compiles the hook and spine at capture, so the capture host needs `cc`; `prebuilt` builds a `py3-none-manylinux_2_<glibc>_<arch>.musllinux_1_1_<arch>` wheel whose preloads link no libc (`UX-2018`; glibc from the build host's headers, musl dropped when the hook names a symbol musl lacks), carrying both, used while their stamp matches the shipped source and the machine. Anything else refuses the build | `setup.py`, `tools/native_trace/prebuilt.py` |
 | `BGA_CALIBRATED_CORES` | unset: `host_cpu_count`, labelled uncalibrated | unset it | none | `UX-1004`'s recorded knee (effective cores) for this host, from `calibrate_width.py`'s printed `knee: width N` — sizes `bga analyze`'s pool recommendation (`UX-1005`). Unset, the pool falls back to `host_cpu_count`, labelled uncalibrated | `bga/cli.py` |
@@ -556,9 +557,12 @@ What `prune` will never delete is `@last`, `@prev`, and — when both of
 those record builds that did not finish — the newest *healthy* run,
 because that is the baseline the next comparison walks back to
 (`UX-167`). A capture in progress and the run it will be compared with stay
-too, until its `bga snapshot` ends (`UX-4003`). That run is the last healthy one
-that started before the capture and has ended. If it is deleted by other means,
-the comparison takes the next one and says so. `--older-than`
+too, until its `bga snapshot` ends (`UX-4003`). That run is the last one of its
+class, kind and host that finished before the capture started or beside it.
+What a capture will turn out to be is not known while it runs, so the last one
+of each is kept. If its run is deleted by other means, the comparison takes the
+next one. With no capture in progress, a run of another build class or kind that
+a later build would be judged by is not kept (`UX-4021`). `--older-than`
 goes by the time in the snapshot's name, not the directory's date (`UX-4002`).
 
 ```bash
@@ -695,8 +699,9 @@ the store, and is idempotent: a nightly can run it over a growing tree,
 because a stamp already held with the same bytes is a re-send. The
 trade is disk against repetition: on `tests/fixtures/same_build_twice_*`
 the tree is 1,824 bytes and the store it becomes 3,466, which `--load`
-keeps and `--bundles` holds only while it runs. Every bundle is checked
-before any is written, so one bad bundle refuses the whole tree, by name:
+keeps and `--bundles` holds only while it runs, without the raw Plane 2 log
+and report, which these answers do not read (`UX-4001`). Every bundle is
+checked, so one bad bundle refuses the whole tree, by name:
 
 ```console
 $ bga snapshot --aggregate --bundles ci
@@ -711,14 +716,19 @@ one bundle added as `ci/102/`. Cuts: none.
 the same way (`UX-1286`): the band's members are selected from it, with
 the host filter, through a temporary store deleted on exit, so a review
 runner needs no `project.conf` and keeps no `.bga`. A principal whose
-stamp is also in the tree does not vote on its own band; a bad bundle
-refuses the whole tree with exit `2` before anything is judged; and
-`--bundles` without `--band-from-class` is a usage error. The comment
+stamp is also in the tree does not vote on its own band. Every bundle's
+manifest is read, then the bundles newest first until the band is full
+(`UX-4001`), each checked to its end, and an older one is not opened further.
+A bad bundle among those read, or one whose manifest cannot be read, refuses with
+exit `2` before anything is judged; one the answer did not reach does not. And
+`--bundles` with neither `--band-from-class` nor `@class` as BASELINE is
+a usage error. The comment
 names the tree as the band's source, and `--format json` carries it as
 `baseline_band_origin` — `{"kind": "store"|"bundles", "path"}` — beside
 `baseline_band_skipped_for_host`, `{"count", "fields"}`: how many members
 were skipped as measured on another host and which host fields differed
-(`UX-1298`). Both are `null` when the band was not selected by class, and
+(`UX-1298`), and `baseline_band_passed_over`, `{"count", "by_reason"}`: the
+earlier builds of the class that did not count (`UX-4000`). All are `null` when the band was not selected by class, and
 the comment's sentence is rendered from them.
 
 **`--resolve` rewrites pseudonyms back to real names, on this machine
@@ -1738,6 +1748,15 @@ Verdict: REGRESSED
 passes the gate, and a build that is only 15% slower throughout fails it under `no change beyond host speed`. With `--discount-shift=proven` beside
 it the gate follows the verdict in both. Where unchanged elements measured the machine it follows without being asked ([below](#machine-or-change---discount-shift)).
 
+**`@class` as BASELINE** (`UX-4020`) is the newest earlier run that the candidate can be judged by: it finished, and is of the
+candidate's own build class, kind (full or incremental) and host. `@prev` is the run before, whatever became of it. The run comes from
+the candidate's store, or from `--bundles DIR`, and stderr names it with what was passed over. With none, exit `8`.
+`--band-from-class` draws its members by the same rule ([which builds count](ci-comment.md#which-earlier-builds-count)):
+
+```bash
+bga compare @class @last --band-from-class --fail-on-regression
+```
+
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
 
 Without `--baseline-run` or `--band-from-class`, two runs are judged on a fixed 1% and no store is read. The `Next:`
@@ -2097,6 +2116,41 @@ The old name of [`bga variant-cost`](#bga-variant-cost), kept as an alias (`UX-1
 
 Is the cache getting worse? A series of runs, not a pair — `bga cache-trend @prev @last`. See [its finding, `cache-trend-regression`](#the-full-findingsid-set).
 
+## `bga release-trend`
+
+What does each release cost to build, and what made it dearer (`UX-4008`)? A release is the name a capture was taken with, `BGA_RELEASE=27.1.0`:
+
+```bash
+bga release-trend                                # the build types this store holds, and their releases
+bga release-trend --type night                   # their nights, release by release
+bga release-trend --type night --bundles nights/ # the same from a tree of bundles
+```
+
+```text
+What each release costs to build: the median of its last 10 finished builds
+
+night, builds on a cache, on AMD EPYC 9V74 80-Core Processor · 4 cores · 16 GiB
+  release  builds      time   longest  elements' time  core-hours  change in time
+  27.0.0       10  62.6 min  63.0 min      1 h 36 min        4.17
+  27.1.0       10  65.4 min  65.6 min      1 h 41 min        4.36  +2.8 min (+5%), against 27.0.0
+  27.1.1        2         -         -               -           -  too few: 3 finished builds are needed
+  28.0.0       10  71.2 min  71.6 min      1 h 50 min        4.75  +5.8 min (+9%), against 27.1.0
+
+  27.1.0 -> 28.0.0: elements' time +9.1 min
+    +11.6 min  components/rust-stage1.bst  new
+     -2.0 min  components/icu.bst  6.7 min -> 4.7 min
+      -22.3 s  components/which.bst  gone
+      -10.9 s  every other element, inside its noise
+```
+
+- **Two times.** `time` is the build's, which a date depends on. `elements' time` is the sum of each element's own median, which is what machines are bought for: an element off the critical path moves only that.
+- **What moved** is an element whose median left the noise of both releases. The rows and the last line add up to the difference. With three or four builds a release's noise is a guess, and the answer says so.
+- **What is compared**: finished builds of one type, one variant and one machine, and never a build from nothing with one on a cache. The rest is counted under `Left out`. Give `--type` a build that does the same work each time: a review's time says what people worked on.
+- **Order** is by version where every name is dotted numbers, else by first capture. A release with fewer than three finished builds is named, and the next is compared with the one before it.
+- **Keep the nights.** A store is pruned long before a release ends. A bundle of each night without Plane 2 is about 0.1 MB ([how](ci-comment.md#comparing-like-with-like-ux-898-ux-903)); put them in a tree nobody prunes and read it with `--bundles`.
+
+`-f json` is [`release-trend/v1`](json-contracts.md#what-each-release-costs-to-build-ux-4008). Exit 0 on an answer, too few builds included; 2 where there is no store, no capture or no build of that type.
+
 ## `bga bundle`
 
 Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the six steps in order.
@@ -2112,7 +2166,7 @@ Open a run's report in a browser (`tools.bga_view`). See [the page, chapter by c
 - `--perfetto` — skip the report and hand the run's timeline straight to ui.perfetto.dev, tab to tab; nothing is uploaded.
 - `--no-browser` — print the URL instead of opening it, for a remote shell or to `curl` the payloads.
 - `--port N` — listen on port `N` instead of the ephemeral one the kernel picks (the server stays on 127.0.0.1).
-- `--compare BASELINE` — draw the band against `BASELINE` instead of the run before `RUN` in the same store; same alias grammar (`@last`, `@prev`, a stamp prefix, a path). Read in `main` as `run_store.resolve(args.compare)`; [the band](viewer.md#three-views-that-draw-ux-196) says what it changes.
+- `--compare BASELINE` — draw the band against `BASELINE` instead of the newest earlier run of the same store that [counts](ci-comment.md#which-earlier-builds-count) for `RUN`; same alias grammar (`@last`, `@prev`, a stamp prefix, a path). Read in `main` as `run_store.resolve(args.compare)`; [the band](viewer.md#three-views-that-draw-ux-196) says what it changes.
 
 ## `bga capture`
 
@@ -2670,7 +2724,7 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 - `5`: `bga compare --fail-on-efficiency-regression`/`--min-efficiency`/`--fail-on-inefficient-additions` only - the build became meaningfully *less efficient*, whether or not it also got slower. Deliberately distinct from `4`: "slower" and "less efficient" are different verdicts and often different teams' problems (`UX-39`).
 - `6`: **refused as not comparable** - not a verdict about the build at all, which is why it does not share a code with one. Two commands return it: `bga compare`, when the two runs share fewer than half their element UIDs or one is a caches-off run and the other incremental (`UX-78`; `--allow-mismatch` overrides); `bga cache-trend`, when the series is not all of one project and target set, in which case the per-run rows still print and only the band verdict is withheld (`UX-111`); and `bga baseline`, when the assembled set's captures are not comparable to each other (`UX-96`).
 - `7`: `bga compare --require-efficiency-signal` only - an efficiency gate was requested but could not be evaluated, because a run has no `occupancy_share`. Like `6`, not a verdict about the build: `4` would say it got slower and `5` would say it got less efficient, and neither was determined (`UX-87`). Without `--require-efficiency-signal` the same situation exits `0`, prints an `Efficiency gate NOT APPLIED` line to stderr, and publishes `efficiency_gate_evaluated: false`.
-- `8`: `bga compare --band-from-class` only - a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three runs of the candidate's own class besides the two principals (`UX-898`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), fall inside the window, or fewer than three of them reused the commands that the baseline reused (`UX-3621`). A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
+- `8`: `bga compare` with `--band-from-class` or `@class` only - `@class` found no earlier run that counts (`UX-4020`), or a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three finished runs of the candidate's own class and kind besides the two principals (`UX-898`, `UX-4000`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), are in it, or fewer than three of them reused the commands that the baseline reused (`UX-3621`). A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
 - `130`: **interrupted** (`UX-157`, `UX-163`). Ctrl-C during a capture is
   not a failure and not a verdict: whatever the build completed is kept,
   analyzed, and labelled as a build that did not finish. SIGTERM (a CI

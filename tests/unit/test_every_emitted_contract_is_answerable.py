@@ -51,12 +51,14 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from bga import contracts, schemas
-from tests import churn_project
+from tests import churn_project, release_store
 
 # UX-1800: `churn` reads a project's git log, so its emitter needs a repository of its own.
 _CHURN = churn_project.build(pathlib.Path(tempfile.mkdtemp(prefix="bga-churn-")) / "repo")
 _CHURN_RANGE = "HEAD~2.."  # its three commits, less the first
 _CHURN_RUN = churn_project.write_run(_CHURN.root.parent / "run", {"extra.bst": 3, "shared-a.bst": 1})
+# UX-4008: `release-trend` reads many captures, so its sample is a small store of releases, as bundles.
+_RELEASES = release_store.planted(_CHURN.root.parent / "releases").bundles(_CHURN.root.parent / "kept")
 RUN = REPO / "tests/fixtures/golden/mixed_task_kinds"
 # UX-848: `bga compare` now refuses two runs at the same resolved path
 # - a byte-identical copy keeps the "compare" emitter entry below working.
@@ -78,6 +80,7 @@ EMITTERS = {
     "churn": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "moves": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "interface-churn": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],
+    "release-trend": ["release-trend", "--type", "night", "--bundles", str(_RELEASES), "--format", "json"],
     "correlate": ["correlate", str(MACRO), str(PLANE2), "--format", "json"],
     "whatif": ["whatif", str(RUN), "--element", "base.bst", "--format", "json"],
     "sweep": ["sweep", str(RUN), "--format", "json"],
@@ -464,6 +467,7 @@ class TestTheDocumentSaysWhatTheToolDoes:
             "thirty-two": 32,
             "thirty-three": 33,
             "thirty-four": 34,
+            "thirty-five": 35,
         }
         claimed = re.search(r"\b(" + "|".join(words) + r")\b ids", block, re.I)
         assert claimed, "the block no longer states a count at all"

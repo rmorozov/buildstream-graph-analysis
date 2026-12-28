@@ -64,7 +64,7 @@ excluded so neither votes on the band it is judged against:
 
 ```bash
 # the band is the last 10 review builds of this variant, not the last build
-bga compare @prev .bga/runs/<stamp>/run --band-from-class \
+bga compare @class @last --band-from-class \
     --fail-on-regression --format ci-comment
 ```
 
@@ -72,15 +72,31 @@ The default window is 10; `--band-from-class 25` states another. Below
 three runs of that class the gate **refuses** with exit `8` and names
 the class and the count, rather than falling back to the fixed 1% rule —
 that fallback is the cries-wolf comparison the band exists to replace.
-A nightly does not enter a review build's band and a sanitizer build
-does not enter a release one: the class is compared exactly, so a store
-that mixes them still yields one population per class. A run measured
-on another machine does not enter it either (`UX-1285`): a member whose
-CPU model, CPU count or memory differs from the candidate's is skipped
-unless `--allow-cross-host` is passed, a run with no host manifest is
-kept, and both the refusal and the comment say how many were skipped
-for host. The comment names the runs the band was drawn from, so a
+The comment names the runs the band was drawn from, so a
 reviewer can see a window that reached back across a toolchain bump.
+
+### Which earlier builds count
+
+One rule (`UX-4000`) picks the band's members, the baseline that
+`@class` names (`UX-4020`), what `bga snapshot` compares with, and the
+page's band. An earlier build counts when it
+
+- **finished**: one that failed, was interrupted or spans a suspend has
+  a time, and not a build's;
+- **built something**, unless the candidate built nothing either;
+- is of the candidate's **class**, compared exactly: a nightly does not
+  enter a review build's band, nor a sanitizer build a release one;
+- is of its **kind**: a build with an empty cache is not put beside one
+  on top of a cache;
+- ran on its **host** (`UX-1285`): the same CPU model, CPU count and
+  memory, unless `--allow-cross-host` is passed. A run with no host
+  manifest is kept.
+
+The search goes past the others until the window is full, and the
+comment and the refusal say how many it passed and why
+(`baseline_band_passed_over` in `--format json`). Only builds begun
+before the candidate count, so a verdict does not change when later
+builds land.
 
 A review runner that holds only the candidate reads the band from the
 bundles CI kept instead (`UX-1286`) — no `project.conf`, no `.bga` left
@@ -276,6 +292,15 @@ export BGA_RELEASE="${BUILD_NUMBER%.*}"
 The capture and its bundle keep the name and `bga analyze` prints it. It
 changes no comparison. Set it now: a capture taken without it can never be
 counted to a release. A developer's own build needs none.
+
+[`bga release-trend --type night`](cli.md#bga-release-trend) then says what each
+release costs to build and what made it dearer (`UX-4008`). It needs three
+finished nights of a release, and a release outlives a pruned store, so keep a
+small bundle of each night:
+
+```bash
+bga bundle --export @last --no-plane2 -o "nights/$BUILD_NUMBER.bga-bundle.tar.gz"
+```
 
 ## Wiring it into GitHub Actions
 

@@ -86,7 +86,8 @@ def parse_variant_env(text: Optional[str]) -> dict:
 
 
 def _variant_of(block: Optional[dict]) -> dict:
-    return dict((block or {}).get("variant") or {})
+    variant = block.get("variant") if isinstance(block, dict) else None
+    return variant if isinstance(variant, dict) else {}
 
 
 def differing_fields(baseline: Optional[dict], candidate: Optional[dict]) -> list[str]:
@@ -149,11 +150,13 @@ def same_class(one: Optional[dict], other: Optional[dict]) -> bool:
     may be pooled. Two undeclared runs are one population, which is
     every store that predates `UX-898`.
     """
-    if not one and not other:
-        return True
-    if not one or not other:
-        return False
-    return not differing_fields(one, other)
+    return key(one) == key(other)
+
+
+def key(block: Optional[dict]) -> tuple:
+    """One value per population of `same_class`, to group a store's runs by."""
+    declared = block if isinstance(block, dict) else {}  # one odd context does not stop the whole store's listing
+    return (str(declared.get("type") or ""), tuple(sorted((k, str(v)) for k, v in _variant_of(declared).items())))
 
 
 def _value_clause(field: str, baseline: Optional[dict], candidate: Optional[dict]) -> str:

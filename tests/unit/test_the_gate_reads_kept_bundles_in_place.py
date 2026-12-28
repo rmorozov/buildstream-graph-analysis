@@ -58,10 +58,8 @@ class TestTheBandComesFromTheKeptTree:
         work, scratch, baseline, candidate = runner
         tree = _tree(tmp_path, [HOST_A] * 5)
         stores = []
-        load_tree = bundle.load_tree
-        monkeypatch.setattr(
-            bundle, "load_tree", lambda root, project: stores.append(project) or load_tree(root, project)
-        )
+        tree_of = bundle.Tree
+        monkeypatch.setattr(bundle, "Tree", lambda root, project: stores.append(project) or tree_of(root, project))
 
         code, output = _compare(
             baseline, candidate, "--band-from-class", "--bundles", str(tree), "--format", "ci-comment"

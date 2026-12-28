@@ -1,7 +1,7 @@
 # What a release costs to build, and what moved since the last one
 
 Designed 2026-12-26 (round 337, [`UX-3746`](../backlog/scenarios/UX-3746-no-answer-says-how-build-cost-moved-across-releases.md)). The owner chose the mark
-on 2026-12-27; `UX-4007` built it, and the command is `UX-4008`.
+on 2026-12-27; `UX-4007` built it, and `UX-4008` the command. Built as designed, with what section 8 says besides.
 
 **Serves:** R7, who owns the dates, and R8, who decides where effort goes ([roles](roles.md)). They ask: did our builds become dearer since the last release, and in what?
 
@@ -103,3 +103,12 @@ So the pipeline keeps one such bundle of each night, in a tree that is not prune
 3. The page's drawing of it, and dates for old captures, if somebody asks.
 
 **Not doing:** a forecast of the next release; a figure across two machines; comparing projects, since a store holds one; a gate, since a release is not a change that somebody can send back.
+
+## 8. What building it settled
+
+- **Noise is judged from both sides.** An element moved when its median left the noise of the earlier release *and* the earlier median is outside the later one's. By the earlier release alone, 500
+  elements that did not change (3% spread, simulated) give 81 false rows from 3 nights a side, 18 from 5 and 1 from 10; from both sides 22, 3 and 0. So under 5 builds the answer says that a small
+  move may be chance.
+- **`new` and `gone` ask the graph.** An element that the other release held and mostly took from its cache is said to be built in so many of so many builds, and is not called new.
+- **Core-hours are the median time by the CPUs `analyze` prices a build at**, one figure a release: the elements' time by the CPUs would count the machine once for every element built side by side.
+- **A cold build and a cached one are two tables**, as two machines are, so neither is thrown away on a guess about which is usual.

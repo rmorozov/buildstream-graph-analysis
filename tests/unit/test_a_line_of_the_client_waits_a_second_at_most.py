@@ -7,12 +7,9 @@ drain stderr or send TERM, so no cell waits on the host's speed. 1 s of naps is 
 import functools
 import json
 import os
-import pty
 import re
 import signal
-import socket
 import subprocess
-import time
 
 import pytest
 
@@ -31,6 +28,7 @@ NAPS = r"""
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 int __real_nanosleep(const struct timespec *, struct timespec *);
@@ -53,6 +51,13 @@ int __wrap_nanosleep(const struct timespec *t, struct timespec *rest)
     if (getenv("NAP_LONG"))
         usleep(1000000);
     return __real_nanosleep(t, rest);
+}
+/* The first look at the line's child finds it running, however fast the child was: so the first line costs its nap. */
+pid_t __real_waitpid(pid_t, int *, int);
+pid_t __wrap_waitpid(pid_t pid, int *status, int flags)
+{
+    static int looked;
+    return getenv("NAP_LONG") && flags & WNOHANG && !looked++ ? 0 : __real_waitpid(pid, status, flags);
 }
 ssize_t __real_send(int, const void *, size_t, int);
 ssize_t __wrap_send(int fd, const void *line, size_t n, int flags)
@@ -111,6 +116,7 @@ def clients(tmp_path_factory):
                 "-Wl,--wrap=open",
                 "-Wl,--wrap=send",
                 "-Wl,--wrap=poll",
+                "-Wl,--wrap=waitpid",
                 "-o",
                 built[name],
             ],
@@ -126,29 +132,6 @@ def pool(tmp_path):
     os.write(fd, b"abc")
     yield fd
     os.close(fd)
-
-
-def _full(kind):
-    """`(read end, write end)` of a `kind` that takes not one byte more; fd 2's own flags stay as they were."""
-    if kind == "socket":
-        r, w = (end.detach() for end in socket.socketpair())
-    else:
-        r, w = os.pipe() if kind == "pipe" else pty.openpty()
-    os.set_blocking(r, False)
-    if kind == "empty terminal":
-        return r, w
-    os.set_blocking(w, False)
-    for size in (4096, 1):
-        quiet = 0
-        while quiet < 3:  # a terminal takes more once its flush has moved what it had
-            try:
-                os.write(w, b"x" * size)
-                quiet = 0
-            except BlockingIOError:
-                quiet += 1
-                time.sleep(0.01 if kind == "terminal" else 0)
-    os.set_blocking(w, True)
-    return r, w
 
 
 def _cells(tmp_path):
@@ -205,7 +188,7 @@ def _go(tmp_path, pool, client, kind, cell, **extra):
     env = jobserver_peak.clean_env([])
     env.update(BST_TRACE_JOBSERVER_LEDGER=str(book), BST_TRACE_JOBSERVER_AUDITED="1", NAP_LOG=str(tmp_path / "naps"))
     env.update(MAKEFLAGS=f" -j4 --jobserver-auth={auth}")
-    r, w = _full(kind)
+    r, w = jobserver_peak.full(kind)
     if extra.pop("drain", None):
         extra["NAP_DRAIN"] = str(r)
     timer = extra.pop("timer", 0)

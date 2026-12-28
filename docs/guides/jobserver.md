@@ -114,7 +114,7 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
   show that reads another `max-jobs` prints a warning, and no sandbox
   joins. Each capture prints one line naming every step it paid first.
 
-A pool that this host refuses (no more threads or open files, a full disk) costs the capture its pool, not the build: the build runs as without `--jobserver`,
+A pool that this host refuses (fewer than 64 more threads or open files, `UX-3961`, or a full disk) costs the capture its pool, not the build: the build runs as without `--jobserver`,
 and without `--bst-patch`; stderr says why before it starts, and the report in `jobserver_refused` (`UX-3779`). Such a run is no measurement of the pool.
 
 ## When memory is short

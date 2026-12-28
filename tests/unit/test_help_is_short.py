@@ -57,8 +57,8 @@ CAPTURE_RUN_CAP = CAP + 9 + 3  # its `Set:` lines (UX-3732)
 # `churn` (`UX-1807`, `UX-1800`); 59 -> 60 for the group headings (`UX-3311`);
 # 60 -> 62 for `moves` and `interface-churn` (`UX-1815`, `UX-1804`);
 # 62 -> 63 for `reuse` (`UX-3620`); 63 -> 64 for `snapshot --capacity`, listed as a command is (`UX-3700`);
-# 64 -> 73 for the eight questions and their heading (`UX-3730`).
-TOP_LEVEL_CAP = 73
+# 64 -> 73 for the eight questions and their heading (`UX-3730`); 73 -> 74 for `release-trend` (`UX-4008`).
+TOP_LEVEL_CAP = 74
 
 # UX-179: `blast` was outside this list, so neither the line cap nor the
 # terminator check ran over its help - a guard that does not cover the
@@ -74,6 +74,7 @@ SUBCOMMANDS = [
     "diagnostics",
     "correlate",
     "cache-trend",
+    "release-trend",
     "compare",
     "blast",
     "churn",

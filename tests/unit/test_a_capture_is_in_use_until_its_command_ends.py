@@ -5,6 +5,7 @@ The tracer is a stub that leaves a finished run; the prune runs inside the comma
 
 import json
 import os
+import random
 import subprocess
 import sys
 import threading
@@ -110,7 +111,7 @@ def test_the_baseline_kept_is_the_healthy_one_and_it_is_named(project, capsys):
         mark.mark(live)
         _two_newer(project, keep=2)
     assert os.path.isdir(old) and os.path.isdir(live) and not os.path.isdir(failed)
-    assert f"kept {OLD} - what a capture in progress is compared with" in capsys.readouterr().out
+    assert f"kept {OLD} - what a capture in progress may be compared with" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("beside", [{}, {"keep": 3}, {"older_than": 1}])
@@ -173,9 +174,8 @@ def test_a_run_still_in_progress_is_no_baseline(project, monkeypatch, compared):
 def test_the_baseline_of_either_kind_is_kept_and_its_loss_said(project, monkeypatch, compared, capsys, nothing):
     """A capture that builds nothing is compared with its neighbour, any other with the last that built something."""
     built, cached = _run(project, OLD), _run(project, "20260101T000002Z")
-    monkeypatch.setattr(
-        bga_snapshot, "_built_nothing", lambda path: path == cached or (nothing and path not in (built, cached))
-    )
+    _record(built, MINE)
+    _record(cached, _of(kind="cached"))
     mine, other = (cached, built) if nothing else (built, cached)
     held = _hold(_run(project, "20260101T000003Z"))
     _two_newer(project, keep=2)
@@ -184,7 +184,12 @@ def test_the_baseline_of_either_kind_is_kept_and_its_loss_said(project, monkeypa
 
     for name in ("20260101T000003Z", *LATER):
         bga_snapshot.shutil.rmtree(os.path.join(run_store.runs_dir(project), name))
-    _during(monkeypatch, "_analyze", lambda: bga_snapshot.shutil.rmtree(mine))
+
+    def ends():
+        _record(run_store.list_runs(project)[-1], _of(kind="cached") if nothing else MINE)
+        bga_snapshot.shutil.rmtree(mine)
+
+    _during(monkeypatch, "_analyze", ends)
     main(["--", "bst", "build", "all.bst"])
     out = capsys.readouterr().out
     assert f"{os.path.basename(mine)}, the baseline when this build started, was deleted since" in out
@@ -201,6 +206,90 @@ def test_with_no_baseline_left_it_says_so(project, monkeypatch, compared, capsys
     out = capsys.readouterr().out
     assert compared == [] and out.count("No comparison: ") == 1
     assert f"{OLD}, the baseline when this build started, was deleted since" in out
+
+
+QUEUES = {
+    "full": {"processed": 5, "skipped": 0, "failed": 0},
+    "incremental": {"processed": 2, "skipped": 3, "failed": 0},
+    "cached": {"processed": 0, "skipped": 5, "failed": 0},
+    None: None,
+}
+
+
+def _of(build_type="review", host="a", kind="incremental", **outcome):
+    """A build's context: its class, host and kind, and how it ended."""
+    return {
+        "build_outcome": outcome,
+        "build_class": {"type": build_type, "variant": {}} if build_type else None,
+        "host_manifest": {"cpu_model": host, "cpu_count": 8} if host else None,
+        "queue_summary": {"build": QUEUES[kind]} if kind else None,
+    }
+
+
+def _record(snapshot, context):
+    spans = [] if context["queue_summary"] == {"build": QUEUES["cached"]} else [{"task_key": "a.bst|BUILD|1"}]
+    for name, payload in (("run-context.json", context), ("trace.json", {"spans": spans})):
+        with open(os.path.join(snapshot, "run", name), "w") as handle:
+            json.dump(payload, handle)
+    return snapshot
+
+
+MINE = _of()
+OTHERS = {"class": _of("night"), "host": _of(host="b"), "kind": _of(kind="full")}
+
+
+@pytest.fixture
+def a_review(project, monkeypatch):
+    """The next capture is a review's; its context is there from the end of its build."""
+    _during(monkeypatch, "_analyze", lambda: _record(run_store.list_runs(project)[-1], MINE))
+    return project
+
+
+@pytest.mark.parametrize("other", OTHERS)
+def test_a_build_of_another_sort_between_does_not_cost_the_baseline(a_review, monkeypatch, compared, other):
+    """Two of the review's own before it, then another sort: only the second of its own is needed."""
+    names = ("20260101T000000Z", OLD, "20260101T000002Z", "20260101T000003Z")
+    contexts = (MINE, MINE, OTHERS[other], _of(failed_elements=["a.bst"]))
+    older, mine, between, failed = (_record(_run(a_review, n), c) for n, c in zip(names, contexts))
+    _during(monkeypatch, "_baseline_for", lambda: _two_newer(a_review, keep=2))
+
+    assert main(["--", "bst", "build", "all.bst"]) == 0
+
+    assert [baseline for baseline, _ in compared] == [mine]
+    assert os.path.isdir(between) and not os.path.isdir(older) and not os.path.isdir(failed)
+
+
+@pytest.mark.parametrize("deleted", ["same", *OTHERS])
+def test_only_a_deleted_run_of_its_own_sort_is_called_its_baseline(a_review, monkeypatch, compared, capsys, deleted):
+    older = _record(_run(a_review, "20260101T000000Z"), MINE)
+    old = _record(_run(a_review, OLD), OTHERS.get(deleted, MINE))
+    _during(monkeypatch, "_baseline_for", lambda: bga_snapshot.shutil.rmtree(old))
+    main(["--", "bst", "build", "all.bst"])
+    assert ("was deleted since" in capsys.readouterr().out) is (deleted == "same")
+    assert [baseline for baseline, _ in compared] == [older]
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_whatever_a_capture_turns_out_to_be_its_baseline_is_kept(project, seed):
+    """Any store, any candidate: the answer before the prune is the answer after it."""
+    rng = random.Random(seed)
+
+    def any_build():
+        failed = {"failed_elements": ["a.bst"]} if rng.random() < 0.2 else {}
+        sort = rng.choice(["review", "night", None]), rng.choice(["a", "b", None]), rng.choice(list(QUEUES))
+        return _of(*sort, **failed)
+
+    stored = [_record(_run(project, f"20260101T0000{n:02d}Z"), any_build()) for n in range(14)]
+    held = _hold(_run(project, "20260101T000059Z"))
+    candidates = [
+        _record(_run(os.path.join(project, "elsewhere"), f"20260102T0000{n:02d}Z"), any_build()) for n in range(20)
+    ]
+    before = [bga_snapshot._baseline_for(candidate, stored)[0] for candidate in candidates]
+    _two_newer(project, keep=2)
+    held.end()
+    left = [run for run in stored if os.path.isdir(run)]
+    assert [bga_snapshot._baseline_for(candidate, left)[0] for candidate in candidates] == before
+    assert len(left) < len(stored)
 
 
 HOLDER = """

@@ -87,7 +87,11 @@ the budget before the kept are taken out      2 red
 **Codex** on PR 579, one P2: with `--keep` or `--older-than` beside `--max-store`, a baseline that the first rule named was taken out of the budget and then kept, so the
 store stayed over its size with a run left to delete. The kept ones are taken out before the budget is counted.
 
-**What a user will see:** `prune` keeps up to two runs more for each capture in progress. A build that overlaps an older one is compared with that one if it has
+**Joined with round 338**, the baseline is the newest run of the candidate's class, host and kind, and those are recorded only when a capture ends. `prune` keeps the last finished
+run of each for a capture in progress (`counted.population`), and "was deleted since" is said only of a run the build would have been compared with. 13 mutations of that, all red;
+without it 15 cells are red.
+
+**What a user will see:** `prune` keeps, for each capture in progress, the last finished run of each class, host and kind before it. A build that overlaps an older one is compared with that one if it has
 ended by then, where it was compared with the last to have ended at its start.
 
 **Deviation:** `prune` spares the baseline too, where the row asked only for its replacement: a comparison with an older run is a worse answer than the one the build

@@ -47,7 +47,7 @@ import tempfile
 import threading
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from bga import build_rate, progress, run_store
@@ -1313,7 +1313,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
-    expected = {to_compare: _healthy_baseline(previous, to_compare)[0] for to_compare in (True, False)}
+    expected = _expected_baselines(previous)
     with _fresh_cache(cache, project):
         snapshot, build_exit = take_snapshot(
             project,
@@ -1415,11 +1415,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not args.no_compare and (earlier or previous):
         print()
         baseline, skipped = _baseline_for(snapshot, earlier)
-        deleted = expected[not _built_nothing(snapshot)]
-        if deleted and not run_store.has_run(deleted) and (baseline or "") < deleted:
+        deleted = _deleted_since(snapshot, expected)
+        if deleted and (baseline or "") < deleted:
             print(_deleted_notice(deleted, baseline, skipped))
         if skipped:
-            print(_walkback_notice(baseline, skipped))
+            print(_walkback_notice(baseline, skipped, snapshot))
         if baseline is not None:
             with progress.timed("compare", say="Comparing against the baseline..."):
                 _compare(baseline, snapshot)
@@ -1762,8 +1762,18 @@ def _built_nothing(snapshot: str) -> bool:
     return run_store.built_nothing(os.path.join(snapshot, RUN_SUBDIR))
 
 
-def _skipped_because(skipped: list[str]) -> str:
-    """Each kind of skipped snapshot, named with what is wrong with it as a baseline."""
+def _skipped_because(skipped: list[str], snapshot: Optional[str] = None) -> str:
+    """Each kind of skipped snapshot, named with what is wrong with it as a baseline (for `snapshot`)."""
+    from bga import counted
+
+    other: dict[str, list[str]] = {}
+    if snapshot:
+        like = counted.Like.of(os.path.join(snapshot, RUN_SUBDIR))
+        for path in skipped:
+            why = like.why_not(os.path.join(path, RUN_SUBDIR))
+            if why in (counted.OTHER_CLASS, counted.OTHER_HOST, counted.OTHER_KIND):
+                other.setdefault(why, []).append(path)
+        skipped = [path for path in skipped if not any(path in paths for paths in other.values())]
     unfinished = [p for p in skipped if not _built_nothing(p)]
     cached = [p for p in skipped if _built_nothing(p)]
 
@@ -1776,6 +1786,7 @@ def _skipped_because(skipped: list[str]) -> str:
         said.append(f"{named(unfinished)} {records} that did not finish")
     if cached:
         said.append(f"{named(cached)} built nothing, everything was cached")
+    said += [f"{named(paths)}: {counted.SAID[why]}" for why, paths in other.items()]
     return "; ".join(said)
 
 
@@ -1801,7 +1812,16 @@ def _healthy_baseline(previous, to_compare: bool = True):
 
 
 def _baseline_for(snapshot: str, previous):
-    """The run to compare `snapshot` with: a run that built nothing goes against its neighbour, whatever that built."""
+    """The run to compare `snapshot` with, and those passed over: the newest that `counted.Like` counts for it.
+
+    Where none counts, the newest that finished: `bga compare` then says why that pair is refused, or marks it.
+    """
+    from bga import counted
+
+    like = counted.Like.of(os.path.join(snapshot, RUN_SUBDIR))
+    for index in range(len(previous) - 1, -1, -1):
+        if like.why_not(os.path.join(previous[index], RUN_SUBDIR)) is None:
+            return previous[index], list(previous[index + 1 :])
     return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
 
 
@@ -1814,6 +1834,27 @@ def _runs_before(project: str, snapshot: str) -> list[str]:
     return [run for run in run_store.list_runs(project) if run < snapshot and not _capture_alive(run)]
 
 
+def _expected_baselines(previous: list[str]) -> dict[bool, tuple]:
+    """UX-4003: at a build's start, the newest healthy run and what it was, for a build of something and for one of nothing."""
+    from bga import counted
+
+    found = {to_compare: _healthy_baseline(previous, to_compare)[0] for to_compare in (True, False)}
+    return {
+        to_compare: (run, run and counted.population(os.path.join(run, RUN_SUBDIR)))
+        for to_compare, run in found.items()
+    }
+
+
+def _deleted_since(snapshot: str, expected: dict[bool, tuple]) -> Optional[str]:
+    """The run expected for `snapshot`, where it is gone and was of its class, host and kind."""
+    from bga import counted
+
+    run, was = expected[not _built_nothing(snapshot)]
+    if not run or run_store.has_run(run):
+        return None
+    return run if counted.Like.of(os.path.join(snapshot, RUN_SUBDIR)).shares(was) else None
+
+
 def _deleted_notice(deleted: str, baseline: Optional[str], skipped: list[str]) -> str:
     """UX-4003: the baseline of when the build started is gone from the store, and what is used in its place."""
     name = os.path.basename(deleted)
@@ -1824,7 +1865,7 @@ def _deleted_notice(deleted: str, baseline: Optional[str], skipped: list[str]) -
     return f"Comparing against {os.path.basename(baseline)}: {name}, the baseline when this build started, was deleted since."
 
 
-def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
+def _walkback_notice(baseline: Optional[str], skipped: list[str], snapshot: Optional[str] = None) -> str:
     """What the walk-back says it did, and why.
 
     `UX-164` item 2: the sentence was built for a plural list and read
@@ -1835,12 +1876,12 @@ def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
     """
     if baseline is None:
         return (
-            f"No comparison: no previous snapshot is a baseline. {_skipped_because(skipped)}. A duration delta against "
+            f"No comparison: no previous snapshot is a baseline. {_skipped_because(skipped, snapshot)}. A duration delta against "
             f"one is not a measurement. `bga compare` on an explicit pair still works."
         )
     return (
         f"Comparing against {os.path.basename(baseline.rstrip('/'))} "
-        f"rather than the previous snapshot: {_skipped_because(skipped)}."
+        f"rather than the previous snapshot: {_skipped_because(skipped, snapshot)}."
     )
 
 
@@ -1961,7 +2002,7 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
         aliases[runs[-2]] = "@prev"
 
     rows = []
-    for path in snapshots:
+    for path in snapshots[-window:] if window else snapshots:
         has_run = run_store.has_run(path)
         measured = _run_measurements(path) if has_run else {}
         rows.append(
@@ -2020,24 +2061,38 @@ def store_listing(project: str, window: Optional[int] = None) -> dict:
             rows[-1]["in_progress"] = True
         # UX-1078: bga's own tail beside the build; absent before tail.json.
         rows[-1].update(_tail_measurements(path))
-    # Before the window, not after: a verdict compares a run with the
-    # one before it, and the first row of a window has a predecessor.
-    _mark_verdicts(rows)
-    shown = rows if not window else rows[-window:]
+    # The first row of a window has runs before it: read newest first, and no more than the verdicts take.
+    _mark_verdicts(rows, map(measured_run, reversed(snapshots[: len(snapshots) - len(rows)])))
     listing = {
         "project": os.path.abspath(project),
-        "snapshots": shown,
-        "count": len(rows),
-        "shown": len(shown),
+        "snapshots": rows,
+        "count": len(snapshots),
+        "shown": len(rows),
         # Sum of file sizes, so it is a little under `du` (which also
         # counts directory entries) and matches `du --apparent-size`.
-        "total_bytes": sum(row["bytes"] for row in rows),
+        "total_bytes": sum(row["bytes"] for row in rows)
+        + sum(run_store.snapshot_size_bytes(path) for path in snapshots[: len(snapshots) - len(rows)]),
     }
     # UX-1276: absent with no declared rate, so an undeclared store lists as before.
     rate = build_rate.build_rate(project)
     if rate:
         listing["build_rate"] = rate
     return schemas.stamp(listing, schemas.STORE)
+
+
+def measured_run(snapshot: str) -> dict:
+    """What a verdict and an element's history read of an earlier run: `store_listing`'s fields, from one small file."""
+    from bga import store_aggregate
+
+    has_run = run_store.has_run(snapshot)
+    measured = _run_measurements(snapshot) if has_run else {}
+    return {
+        "incomplete_reason": _incomplete_reason(snapshot) if has_run else None,
+        "total_duration_us": measured.get("total_duration_us"),
+        "cache_hit_rate": measured.get("cache_hit_rate"),
+        "host_class": store_aggregate.host_class(measured.get("host_manifest")),
+        "build_class": measured.get("build_class"),
+    }
 
 
 def _tail_measurements(snapshot: str) -> dict:
@@ -2113,7 +2168,7 @@ def _run_measurements(snapshot: str) -> dict:
     return out
 
 
-def _mark_verdicts(rows: list[dict]) -> None:
+def _mark_verdicts(rows: list[dict], older: Iterable[dict] = ()) -> None:
     """Give each row a `verdict_kind` against the runs before it.
 
     `UX-203` asked for "the verdict vs its walk-back baseline", and its
@@ -2138,22 +2193,56 @@ def _mark_verdicts(rows: list[dict]) -> None:
 
     `None` below `MIN_BASELINE_RUNS`, where there is no band to judge
     against, and for any run that is not a measurement at all.
+
+    `UX-4004`: the runs before it of its own build class and host, and of its kind (`counted`).
+    `UX-4005`: the last `STORE_BAND_WINDOW` of them; `older` is what came before `rows`, newest first.
     """
     from bga.compare import classify_against_band, compute_band, widen_band
 
-    history: list[int] = []
     for row in rows:
+        row["verdict_kind"] = None
+    for row, history in _histories(rows, older):
+        band = compute_band(history)
+        if band is not None:
+            row["verdict_kind"] = classify_against_band(row["total_duration_us"], widen_band(band, band["median_us"]))
+
+
+def _histories(rows: list[dict], older: Iterable[dict]) -> list[tuple[dict, list[float]]]:
+    """Each finished row with the durations it is judged by; `older` is read only until every row has its own."""
+    from bga import buildclass, counted
+    from bga.compare import STORE_BAND_WINDOW
+
+    waiting: dict[tuple, list[tuple]] = {}  # by class and host: each row that still lacks runs, and those it has
+    histories = []
+
+    def newest_first():
+        yield from ((row, True) for row in reversed(rows))
+        earlier = iter(older)
+        while any(waiting.values()) and (row := next(earlier, None)) is not None:
+            yield row, False
+
+    for row, judged in newest_first():
         duration = row.get("total_duration_us")
         if duration is None or row.get("incomplete_reason"):
-            row["verdict_kind"] = None
             continue
-        band = compute_band(history) if history else None
-        if band is None:
-            row["verdict_kind"] = None
-        else:
-            widened = widen_band(band, band["median_us"])
-            row["verdict_kind"] = classify_against_band(duration, widened)
-        history.append(duration)
+        was, empty = _kind_and_cached(row.get("cache_hit_rate"))
+        population = waiting.setdefault((row.get("host_class"), buildclass.key(row.get("build_class"))), [])
+        for kind, cached, history in population:
+            if counted.kinds_match(kind, was) and (cached or not empty):
+                history.append(duration)
+        population[:] = [asker for asker in population if len(asker[2]) < STORE_BAND_WINDOW]
+        if judged:
+            history: list[float] = []
+            population.append((was, empty, history))
+            histories.append((row, history))
+    return histories
+
+
+def _kind_and_cached(hit_rate: Optional[float]) -> tuple[Optional[str], bool]:
+    """A row's `run_mode`, and whether it built nothing, from the share of its elements that were cached."""
+    if hit_rate is None:
+        return None, False
+    return ("incremental" if hit_rate else "full"), hit_rate == 1
 
 
 def _incomplete_reason(snapshot: str):
@@ -2251,7 +2340,7 @@ def _read_bundles(args: argparse.Namespace) -> int:
         return 2
     with scratch.directory("bga-bundles-") as project:
         try:
-            bundle.load_tree(args.bundles, project)
+            bundle.Tree(args.bundles, project).read_all()
         except bundle.BundleError as error:
             print(f"Error: {error}", file=sys.stderr)
             return 2
@@ -2428,18 +2517,27 @@ def _just_made(snapshot: str) -> bool:
 
 
 def _baselines_in_use(project: str, in_flight: set) -> set:
-    """UX-4003: the run each capture in progress will be compared with, whether or not it turns out to build anything."""
-    keep = set()
+    """UX-4003: the run each capture in progress will be compared with, whatever build it turns out to be."""
+    from bga import counted
+
+    keep, populations = set(), {}
     for snapshot in in_flight:
         before = _runs_before(project, snapshot)
         keep.update(_healthy_baseline(before, to_compare)[0] for to_compare in (True, False))
+        newest = {}  # its class, host and kind are recorded at its end, so the last run of each may be its baseline
+        for run in before:
+            if run not in populations:
+                populations[run] = counted.population(os.path.join(run, RUN_SUBDIR))
+            newest[populations[run]] = run
+        newest.pop(None, None)
+        keep.update(newest.values())
     return keep - {None}
 
 
 def _say_baselines(baselines: set) -> None:
     if baselines:
         print(
-            f"kept {', '.join(sorted(map(os.path.basename, baselines)))} - what a capture in progress is compared with"
+            f"kept {', '.join(sorted(map(os.path.basename, baselines)))} - what a capture in progress may be compared with"
         )
 
 

@@ -83,6 +83,8 @@ The page carries three things a table could not say:
 - **The store trend.** `--list` made visual. Snapshots that are not
   measurements (failed, interrupted, suspended) are drawn as crosses
   rather than dropped — they are on the disk, so they are on the chart.
+  Each is judged by the last 100 runs of its class, kind and host before
+  it, as the band above is (`UX-4005`).
 - **The blast explorer.** A box taking a url, a path or an element
   name, answered by `blast.json?target=…`, which calls the same
   function `bga blast` calls. The served answer is byte-identical to

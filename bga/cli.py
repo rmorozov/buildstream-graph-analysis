@@ -29,7 +29,19 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, build_rate, contracts, hostinfo, needs, next_steps, producer, refusal, run_store, schemas
+from . import (
+    __version__,
+    build_rate,
+    contracts,
+    counted,
+    hostinfo,
+    needs,
+    next_steps,
+    producer,
+    refusal,
+    run_store,
+    schemas,
+)
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -303,7 +315,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     # "813 processes, opens coverage 1.00" is the Plane 2 half of that
     # answer; without it the page would have to read a second document
     # or, worse, imply full coverage by saying nothing.
-    result.plane2_coverage = native_report.get('stream_coverage') or None
+    result.plane2_coverage = plane2_shape.seen(native_report) or None
     # UX-297: and which shape of report that coverage came out of. Both
     # shapes publish the same numbers - the equality is the migration's
     # guard - so this does not qualify the answer; it says why the file
@@ -1545,6 +1557,7 @@ def _produce_compare_output(args: argparse.Namespace):
     comparison.memory_envelope_delta = _memory_envelope_delta(args)
     comparison.baseline_band_origin = getattr(args, 'band_origin', None)
     comparison.baseline_band_skipped_for_host = getattr(args, 'band_skipped_for_host', None)
+    comparison.baseline_band_passed_over = getattr(args, 'band_passed_over', None)
 
     if args.format == 'json':
         document = next_steps.publish(comparison.to_dict(), _compare_steps(args, comparison))
@@ -1801,28 +1814,12 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
         )
         return EXIT_GENERAL
 
-    from . import run_store
     from .buildclass import label as class_label
 
     candidate = str(Path(args.candidate).resolve())
     exclude = [candidate, str(Path(args.baseline).resolve())]
     band_store = getattr(args, 'band_store', None)
     project = band_store or run_store.project_root(candidate)
-    holds = f"the bundles under {args.bundles} hold" if band_store else "this store holds"
-    if band_store:
-        from . import bundle
-        from .compare import _band_source
-
-        try:
-            bundle.load_tree(args.bundles, band_store)
-        except bundle.BundleError as error:
-            print(f"Error: {error}", file=sys.stderr)
-            return EXIT_INGESTION
-        # A principal also kept in the tree is excluded by its stamp, as the store excludes it by path.
-        exclude += [
-            os.path.join(run_store.runs_dir(band_store), _band_source(Path(p))['run'], run_store.RUN_SUBDIR)
-            for p in exclude[:2]
-        ]
     if project is None:
         print(
             f"Error: --band-from-class needs a run store to select from, and no "
@@ -1832,26 +1829,40 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
             file=sys.stderr,
         )
         return EXIT_CODE_BAND_UNAVAILABLE
+    if band_store:
+        from .compare import _band_source
 
-    declared = run_store.declared_class(candidate)
+        # A principal also kept in the tree is excluded by its stamp, as the store excludes it by path.
+        exclude += [
+            os.path.join(run_store.runs_dir(band_store), _band_source(Path(p))['run'], run_store.RUN_SUBDIR)
+            for p in exclude[:2]
+        ]
+
     # UX-1285: members from another machine are skipped unless the caller accepts a cross-host band.
-    host = None if getattr(args, 'allow_cross_host', False) else run_store.declared_host(candidate)
-    selected, skipped = run_store.runs_of_class(
+    selected, passed = run_store.runs_of_class(
         project,
-        declared,
+        candidate,
         window,
         exclude=tuple(exclude),
-        host=host,
+        any_host=getattr(args, 'allow_cross_host', False),
+        open_run=args.band_tree.read if band_store else None,
     )
+    skipped = passed.pop(counted.OTHER_HOST, [])
+    by_reason = {reason: len(runs) for reason, runs in passed.items()}
     # `UX-1298`: published on `compare/v2`, so the comment and a JSON consumer read one answer.
     args.band_origin = (
         {'kind': 'bundles', 'path': str(args.bundles)} if band_store else {'kind': 'store', 'path': str(project)}
     )
-    args.band_skipped_for_host = {'count': len(skipped), 'fields': _skipped_fields(skipped, host)}
+    args.band_skipped_for_host = {
+        'count': len(skipped),
+        'fields': _skipped_fields(skipped, run_store.declared_host(candidate)),
+    }
+    args.band_passed_over = {'count': sum(by_reason.values()), 'by_reason': by_reason}
     if len(selected) < MIN_BASELINE_RUNS:
+        holds = f"the bundles under {args.bundles} hold" if band_store else "this store holds"
         print(
             f"Band gate REFUSED: the candidate declares "
-            f"{class_label(declared) or 'no build class'} "
+            f"{class_label(run_store.declared_class(candidate)) or 'no build class'} "
             f"and {holds} other {plural(len(selected), 'run')} of that class "
             f"within the last {window}"
             + (
@@ -1860,6 +1871,7 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
                 if skipped
                 else ""
             )
+            + (f" ({counted.passed_over(by_reason)})" if by_reason else "")
             + f", below the {MIN_BASELINE_RUNS} a measured "
             f"band needs. This is a refusal to judge, not a verdict about the "
             f"build: falling back to the fixed 1% rule is exactly the "
@@ -1874,10 +1886,54 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
     return None
 
 
+#: `UX-4020`: BASELINE spelled as the newest earlier build that the candidate may be judged by.
+FROM_CLASS = '@class'
+
+
+def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
+    """`UX-4020`: `@class` as the newest earlier build of the candidate's class, kind and host that finished."""
+    if args.baseline != FROM_CLASS:
+        return None
+    candidate = str(Path(args.candidate).resolve())
+    band_store = getattr(args, 'band_store', None)
+    project = band_store or run_store.project_root(candidate)
+    if project is None:
+        print(
+            f"Error: {FROM_CLASS} needs a run store to select from, and no BuildStream project encloses {candidate}. "
+            f"Pass --bundles DIR, or name the baseline.",
+            file=sys.stderr,
+        )
+        return EXIT_CODE_BAND_UNAVAILABLE
+    # The candidate may be in the kept directory too, under its snapshot's name.
+    own = os.path.join(run_store.runs_dir(project), os.path.basename(os.path.dirname(candidate)), run_store.RUN_SUBDIR)
+    selected, passed = run_store.runs_of_class(
+        project,
+        candidate,
+        1,
+        exclude=(candidate, own),
+        any_host=getattr(args, 'allow_cross_host', False),
+        open_run=args.band_tree.read if band_store else None,
+    )
+    over = counted.passed_over({reason: len(runs) for reason, runs in passed.items()})
+    if not selected:
+        where = f"the bundles under {args.bundles} hold" if band_store else "this store holds"
+        print(
+            f"Baseline REFUSED: {where} no earlier build that this one can be judged by"
+            + (f" ({over})" if over else "")
+            + ". A baseline has to have finished, and to be of the candidate's build class, kind and host. This is a "
+            "refusal to judge, not a verdict about the build.",
+            file=sys.stderr,
+        )
+        return EXIT_CODE_BAND_UNAVAILABLE
+    chosen = os.path.basename(os.path.dirname(selected[0]))
+    # A bundle is opened as one that the user named, so that a printed command names the file and not a deleted copy.
+    args.baseline = run_store.resolve(args.band_tree.bundles[chosen]) if band_store else selected[0]
+    print(f"Baseline: {chosen}" + (f"; {over}" if over else ""), file=sys.stderr)
+    return None
+
+
 def _skipped_fields(skipped: list, host: Optional[dict]) -> list:
     """Which fields set the skipped members apart, e.g. `cpu_model`."""
-    from . import hostinfo, run_store
-
     return sorted({f for run in skipped for f in hostinfo.differing_fields(run_store.declared_host(run), host)})
 
 
@@ -2202,8 +2258,13 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
     otherwise identical (same exit-code contract, docs/guides/cli.md)."""
     configure_logging(verbose=args.verbose, quiet=args.quiet, log_file=args.log_file)
 
-    for label, raw_dir in (("baseline", args.baseline), ("candidate", args.candidate)):
+    for label, raw_dir in (("candidate", args.candidate), ("baseline", args.baseline)):
         run_dir = Path(raw_dir)
+        if label == "baseline" and raw_dir == FROM_CLASS and not run_dir.exists():
+            refusal = _resolve_baseline_from_class(args)
+            if refusal is not None:
+                return refusal
+            run_dir = Path(args.baseline)
         if not run_dir.exists():
             print(f"Error: {label} directory does not exist: {run_dir}", file=sys.stderr)
             return 1
@@ -2298,17 +2359,24 @@ def cmd_compare(args: argparse.Namespace) -> int:
     CI gate) - see _compare_exit_code."""
     if getattr(args, 'bundles', None) is None:
         return _execute_compare_and_write(args)
-    if getattr(args, 'band_from_class', None) is None:
+    if getattr(args, 'band_from_class', None) is None and args.baseline != FROM_CLASS:
         print(
-            "Error: --bundles names where the band's members are kept; pass --band-from-class to select them.",
+            f"Error: --bundles names where earlier builds are kept; pass --band-from-class to draw the band from "
+            f"them, or {FROM_CLASS} as BASELINE.",
             file=sys.stderr,
         )
         return EXIT_GENERAL
-    from . import scratch
+    from . import bundle, scratch
 
     # UX-1286: the tree is read through a store deleted on exit, as `bga snapshot --bundles` reads it.
+    # UX-4001: newest first, and no more of it than the answer takes.
     with scratch.directory("bga-bundles-") as args.band_store:
-        return _execute_compare_and_write(args)
+        try:
+            args.band_tree = bundle.Tree(args.bundles, args.band_store)
+            return _execute_compare_and_write(args)
+        except bundle.BundleError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return EXIT_INGESTION
 
 
 def _whatif_examples(run: str, graph, result) -> list[str]:
@@ -2731,6 +2799,45 @@ def cmd_cache_trend(args: argparse.Namespace) -> int:
         )
         return EXIT_CODE_MISMATCHED_RUNS
     return 0
+
+
+def cmd_release_trend(args: argparse.Namespace) -> int:
+    """Execute `bga release-trend [--type T] [--bundles DIR]` (UX-4008): what each release costs to build, and what moved.
+
+    A question: an answer exits 0, too few builds included; a store that cannot be read or has no such type exits 2.
+    """
+    from . import bundle, scratch
+    from .release_trend import read, render
+
+    def answer(project: str) -> int:
+        document = read(project, args.type, args.bundles)
+        held = [row['type'] for row in document['classes']]
+        if not held or (args.type is not None and args.type not in held):
+            where = args.bundles or project
+            named = ", ".join(kind for kind in held if kind) or "none"
+            said = f"{where} holds no build of type {args.type!r}; its types: {named}."
+            print(f"Error: {said if held else f'no capture in {where}.'}", file=sys.stderr)
+            return 2
+        output = json.dumps(document, indent=2) if args.format == 'json' else render(document)
+        return 0 if _written(output + "\n", args.output) else 2
+
+    if args.bundles is None:
+        project = run_store.project_root()
+        if project is None:
+            print(
+                "Error: no BuildStream project (a directory holding project.conf) encloses this one. "
+                "Run it inside the project, or name a tree of bundles with --bundles.",
+                file=sys.stderr,
+            )
+            return 2
+        return answer(project)
+    with scratch.directory("bga-bundles-") as unpacked:
+        try:
+            bundle.Tree(args.bundles, unpacked).read_all()
+        except bundle.BundleError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        return answer(unpacked)
 
 
 def _refuse_without_plane2(args: argparse.Namespace) -> int:
@@ -4033,6 +4140,28 @@ def _add_cache_trend_subcommand(subparsers) -> None:
     cache_trend_parser.set_defaults(func=cmd_cache_trend)
 
 
+def _add_release_trend_subcommand(subparsers) -> None:
+    trend_parser = subparsers.add_parser(
+        'release-trend',
+        help="Which release made our builds dearer, and in what?",
+        description='What each release costs to build, and which elements moved since the release before. A release is '
+        'the name a capture was taken with: BGA_RELEASE=27.1.0. Compared are the last finished builds of each, of '
+        'one build type, on one machine.',
+    )
+    trend_parser.add_argument(
+        '--type',
+        metavar='TYPE',
+        help='The build type to compare, as BGA_BUILD_TYPE declared it. Take one that builds the same thing each '
+        'time, as night. Without it: the types the store holds.',
+    )
+    trend_parser.add_argument(
+        '--bundles', metavar='DIR', help="Read a tree of bundles in place of the project's store."
+    )
+    trend_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
+    trend_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')
+    trend_parser.set_defaults(func=cmd_release_trend)
+
+
 def _add_compare_subcommand(subparsers) -> None:
     compare_parser = subparsers.add_parser(
         'compare',
@@ -4043,7 +4172,10 @@ def _add_compare_subcommand(subparsers) -> None:
         'verdict gated on confidence and graph comparability.',
     )
     compare_parser.add_argument(
-        'baseline', type=str, help='The run before: `@prev`, a run or snapshot folder, or a bundle file.'
+        'baseline',
+        type=str,
+        help='The run before: `@prev`, a run or snapshot folder, or a bundle file. '
+        f'`{FROM_CLASS}`: the newest earlier run that finished, of the candidate\'s own class, kind and host.',
     )
     compare_parser.add_argument(
         'candidate', type=str, help='The run after: `@last`, a run or snapshot folder, or a bundle file.'
@@ -4155,7 +4287,7 @@ def _add_compare_subcommand(subparsers) -> None:
         '--bundles',
         default=None,
         metavar='DIR',
-        help='With --band-from-class, select the band from the bundles '
+        help='With --band-from-class or `@class`, select from the bundles '
         'kept under DIR, read through a temporary store deleted on exit.',
     )
     # UX-104 item 2: a memory *note*, not a gate. Two flags rather than
@@ -4277,6 +4409,7 @@ _SUBCOMMAND_BUILDERS = [
     _add_junction_cost_subcommand,
     _add_cutoff_subcommand,
     _add_cache_trend_subcommand,
+    _add_release_trend_subcommand,
     _add_compare_subcommand,
     _add_bundle_subcommand,
     _add_jobserver_subcommand,
@@ -4404,6 +4537,7 @@ _SCHEMA_BY_COMMAND = {
     "cutoff": schemas.CUTOFF,
     "moves": schemas.MOVES,
     "interface-churn": schemas.INTERFACE_CHURN,
+    "release-trend": schemas.RELEASE_TREND,
     # UX-339: and the capacity sweep, which is `R5`'s command and was
     # the one printed document a consumer could not version-check.
     "sweep": schemas.SWEEP,

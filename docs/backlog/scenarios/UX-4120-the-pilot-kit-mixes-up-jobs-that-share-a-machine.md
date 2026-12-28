@@ -117,6 +117,8 @@ kills before that; two jobs in one directory, and the second read the first's nu
 **Codex** on PR 589, two findings, both reproduced and fixed: of two builds of one second the older bundle was kept, for `...Z-01` with its extension sorts before `...Z`; and a comparison that waited a
 minute for the lock went on without it, where the comment now says NOT JUDGED and why.
 
+**CI** runs Ubuntu 26.04, whose `sha256sum` asks `statx` about its open pipe; the watch of shipped programs (`tests/host_watch.py`) read that as a path, `/pipe:[29576]/pipe:[29576]`. It reads none there now, with a test.
+
 **A user will see:** the working folder, the place of `bga` and the exit code of a build whose record was lost change (`CHANGELOG.md`). Three commands, the kept tree and the columns of its two files do not.
 
 **Limits.** Two jobs that build in one directory one after the other, without `PILOT_JOB`, can still meet, where the second builds before the first reports. A `bst` log cut by a full disk leaves bga's exit code.

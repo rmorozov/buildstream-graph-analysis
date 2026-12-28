@@ -574,6 +574,14 @@ def test_a_sandboxs_grandchild_writes_in_the_sandbox():
     assert [event.path for event in host_watch.read(text, "/") if event.kind == "write"] == ["/opt/y"]
 
 
+def test_a_call_on_a_pipe_asks_for_no_path():
+    """The probe of a Rust program for `statx`, uutils' `sha256sum` on Ubuntu 26.04 among them."""
+    text = """10 statx(0<pipe:[29576]>, NULL, 0, STATX_ALL, NULL) = -1 EFAULT (Bad address)
+10 utimensat(3</opt/x>, NULL, NULL, 0) = 0
+"""
+    assert [event.path for event in host_watch.read(text, "/own")] == ["/opt/x"]
+
+
 @pytest.mark.parametrize("name", READING)
 def test_what_the_watch_reads(tmp_path, stranger, name):
     script, fault = READING[name]

@@ -997,12 +997,12 @@ jobs:
   # `UX-1125`: appends `{file, sha, round}` to `tests/red_ledger.json` for
   # each test file the merged PR's red runs failed, read from their
   # `junit-*` artifacts. After `area-pages-publish`, so the writers
-  # stay one chain; every refusal exits 0.
+  # stay one chain; every refusal exits 0. `UX-4181`: on a red run too,
+  # whose own reds it files as unstable where the same code was green.
   red-ledger-adopt:
-    needs: [test, area-pages-publish]
+    needs: [test, bst-tests, area-pages-publish]
     if: >-
-      !cancelled() && needs.test.result == 'success'
-      && needs.area-pages-publish.result == 'success'
+      !cancelled()
       && github.event_name == 'push'
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
@@ -1023,6 +1023,10 @@ jobs:
         run: python tools/dev_records.py fetch || true
       - name: Append the merged PR's failing files
         run: python tools/dev_red_ledger.py --from-pr ${{ github.sha }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Append this run's own reds that the same code did not have
+        run: python tools/dev_red_ledger.py --from-pr ${{ github.sha }} --from-run ${{ github.run_id }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Publish the ledger when it grew
@@ -1715,6 +1719,15 @@ jobs:
         # UX-2412: every event but a pull request (push, and the dispatch that checks a lock commit); a pull request runs the lane above.
         if: github.event_name != 'pull_request'
         run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+
+      - name: Keep the junit whatever the suite did (UX-4181)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-bst-${{ matrix.os }}
+          path: ${{ runner.temp }}/junit.xml
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: The failing tests, and the rows that name them
         if: failure()

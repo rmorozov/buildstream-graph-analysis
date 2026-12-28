@@ -17,8 +17,11 @@ other way to match them against the suite's summary line above.
 
 `UX-3750`: and the rows whose `**Guard:**` or `**Flake:**` line names
 each red file, open or closed, there and on the job's summary page.
+`UX-4181`: and the main runs that found it unstable before.
 """
 
+import contextlib
+import json
 import os
 import pathlib
 import re
@@ -29,6 +32,7 @@ import defusedxml.ElementTree as ET
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCENARIOS = REPO / "docs" / "backlog" / "scenarios"
+LEDGER = REPO / "tests" / "red_ledger.json"
 
 _TEST_FILE = re.compile(r"\btest_\w+")
 _NAMES = re.compile(r"^\*\*(?:Guard|Flake):\*\*(.*)$", re.M)
@@ -98,11 +102,24 @@ def rows_naming(files, scenarios=SCENARIOS):
     return rows
 
 
-def said_of(rows):
-    """One line a red file: the rows it guards, or that no row names it."""
+def unstable_runs(ledger=LEDGER):
+    """`{file: the runs of main it was red in while its code was green}` of the ledger `dev_records.py fetch` left, if any."""
+    found = {}
+    with contextlib.suppress(OSError, ValueError):
+        for entry in json.loads(ledger.read_text(encoding="utf-8")):
+            if "unstable" in entry:
+                found.setdefault(pathlib.PurePath(entry["file"]).name, []).append(str(entry["run"]))
+    return found
+
+
+def said_of(rows, unstable=()):
+    """One line a red file: the rows it guards, or that no row names it, and where it was `unstable` before."""
     for name, (still_open, closed) in rows.items():
         parts = [word + ", ".join(ids) for word, ids in (("open: ", still_open), ("closed: ", closed)) if ids]
-        yield f"{name} - " + ("; ".join(parts) or "no row names it")
+        parts = parts or ["no row names it"]
+        if name in unstable:
+            parts.append("unstable before, in run " + ", ".join(dict(unstable)[name]))
+        yield f"{name} - " + "; ".join(parts)
 
 
 def main(argv):
@@ -126,7 +143,7 @@ def main(argv):
             print(f"  {kind.upper():7s} {where}")
             if message:
                 print(f"          {message[:160]}")
-        lines = list(said_of(rows_naming(red_files(found))))
+        lines = list(said_of(rows_naming(red_files(found)), unstable_runs()))
         print("the rows that name each red file as their guard or their flake (UX-3750):")
         print("".join(f"  {line}\n" for line in lines), end="")
         if page := os.environ.get("GITHUB_STEP_SUMMARY"):

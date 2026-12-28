@@ -578,7 +578,9 @@ tools/dev_adopt_check.py     the guards an adopt job runs on the record it
 tools/dev_records.py         fetch/publish against refs/heads/records - CI's
                              adopt jobs publish there, never to main (UX-997)
 tools/dev_red_ledger.py      which test files went red on a merged pull request,
-                             appended to the red ledger dev_guard_prices reads
+                             appended to the red ledger dev_guard_prices reads;
+                             `--unstable`: main's reds the same code did not
+                             have, and their rows (UX-4181)
 tools/dev_junit_tail.py      which tests failed, from a red job's junit, when
                              the log tail lands on the wrong slice (UX-554), and
                              the rows that name each red file (UX-3750)
@@ -759,6 +761,7 @@ tests/installed_command_sweep.py  every documented command, run against an insta
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)
 tests/churn_project.py     a three-commit BuildStream project in its own git repository, for `bga churn`
 tests/release_store.py     a store of releases with planted changes, for `bga release-trend`
+tests/actions_api.py       GitHub's runs and reports in memory, for `dev_red_ledger.py` (UX-4101)
 tests/test_e2e.py          the whole pipeline on a committed run · test_golden.py  byte-for-byte
 tests/test_cli.py          argument parsing and exit codes, at the CLI boundary
 tests/test_synthetic_multi_subproject.py  the multi-project ingestion path

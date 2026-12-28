@@ -91,6 +91,27 @@ def test_a_large_one_that_goes_costs_no_other_run(store, keep, room, left):
     assert [name for name, run in runs.items() if os.path.isdir(run)] == list(left)
 
 
+@pytest.mark.parametrize("seed", range(20))
+def test_a_budget_takes_no_run_that_fits(store, seed):
+    """Any sizes: what went would not fit beside what stayed, a class's last run not even beside the other last ones."""
+    rng = random.Random(seed)
+    sorts = [_of("review"), _of("night"), _of("weekly"), _of("release")]
+    planted = [(store(20 - n, rng.choice(sorts), rng.randrange(1, 10) * 100_000)) for n in range(9)]
+    size = {run: run_store.snapshot_size_bytes(run) for run in planted}
+    budget = rng.randrange(10, 40) * 100_000
+    protected, judges = bga_snapshot._protected(store.project), bga_snapshot._judged_by(store.project, None)
+
+    _prune(store, max_store=budget)
+
+    left = run_store.list_runs(store.project)
+    gone = [run for run in planted if run not in left]
+    room = budget - sum(size[run] for run in left)
+    assert room >= 0 or set(left) == protected
+    assert all(size[run] > room for run in gone)
+    first = budget - sum(size[run] for run in left if run in protected | judges)
+    assert all(size[run] > first for run in gone if run in judges)
+
+
 def test_a_dry_run_says_the_same_and_deletes_nothing(store, capsys):
     runs = [store(5, REVIEW), store(4, NIGHT), store(3, NIGHT), store(2, NIGHT)]
     _prune(store, keep=2, dry_run=True)

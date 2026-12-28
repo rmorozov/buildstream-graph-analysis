@@ -2542,9 +2542,9 @@ def _for_the_budget(snapshots: list, budget: int, kept: set, judges: set, in_fli
     for untouched in (kept | judges, kept):
         left = [s for s in snapshots if s not in taken]
         taken += over_budget(left, budget, untouched, size_of, in_flight)
-    # One that had to go may have made room for what went before it: the newest of those stay.
+    # One that had to go may have made room for what went before it: judges first, and the newest of each.
     room = budget - sum(size_of(s) for s in snapshots if s not in taken)
-    for path in [s for s in reversed(taken) if s not in judges]:
+    for path in taken[::-1]:
         if size_of(path) <= room:
             taken.remove(path)
             room -= size_of(path)

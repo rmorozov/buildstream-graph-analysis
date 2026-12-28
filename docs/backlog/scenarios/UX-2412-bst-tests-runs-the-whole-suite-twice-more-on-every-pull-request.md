@@ -1,6 +1,6 @@
 # UX-2412: bst-tests runs the whole suite twice more on every pull request
 
-**Priority:** Medium | **Status:** 🟡 In Progress — runner wall read (bst-tests 50-58 min to 4-7 min); the id-union half is owed | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_pull_request_runs_what_skips_without_bst.py`
 
@@ -87,9 +87,25 @@ Runner reading, `runner:bst-tests`, PR #440 at 7389962c6 against #439's head (th
 | test (3.12) | 36.9 min | 41.2 min (21271 passed / 245 skipped; lab_root 22 / 2) |
 | PR wall, push to last check | ~56 min | 42 min |
 
-Not yet read: the union of ids. `-q` logs name no ids and artifacts are 403 here; the skip gap (245 - 134 = 111) exceeds
-the 59 `bst_job` ids, so 52 skips differ by host or tree, not by bst. The conftest's runtime clause reds any bst skip
-without a mark; an id-level diff (`-rs` on both jobs, one run) closes this row.
+### The union of ids, read (round 346, 2026-12-28)
+
+One sha, `bb0124fab`: PR 587's run 52314218289 against run 52314218013, dispatched, which runs the whole suite as a push does. A step printed the ids of each report, for that one commit.
+
+| reading | 24.04 | 26.04 |
+|---|---|---|
+| ids in the whole suite with bst, and skipped | 30,844, 139 | 30,844, 150 |
+| ids `test (3.12)` skips and that suite runs | 121 | 110 |
+| of those, run by the pull request (64 pinned + 65 `bst_job`) | 109 | 109 |
+| of those, run by `bst-patch` (named in `BST_JOB_EXCLUDED`) | 1 | 1 |
+| lost | **11** | 0 |
+| ids run twice in the job | 0 | 0 |
+| `bst-tests`, whole suite and pull request | 102.2 min, 5.8 min | 90.6 min, 5.5 min |
+
+The eleven need a host `ld.gold`. `ubuntu-latest`, which runs the pull request's suite, has had none since it is 26.04, so they ran on main alone. Their two reasons are in `BST_JOB_REASONS` now and their cells marked: the lane collects 76, and the eleven pass here.
+Guard: `test_what_skips_without_a_host_gold_runs_on_the_image_that_has_one`; with either reason out it is red (1 failed, 9 passed), and with the mark off the lane collects 66.
+
+20 ids run both in the suite and in a `bst-tests` job, since they have an arm for each host; before, all of them did.
+The five failures of both runs are PR 587's own first form of `UX-4181`, fixed there.
 
 The runner half of the Acceptance Test was read on the round's
 pull request; f-string reasons (`test_spine_auto_policy.py`) ride a class mark the runtime clause cannot check.

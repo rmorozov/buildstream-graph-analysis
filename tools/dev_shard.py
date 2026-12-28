@@ -27,6 +27,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 REFERENCE = REPO / "tests" / "ci_reference.json"
 DEFAULT_S = 1.0  # a file CI has not measured yet
 PLAN, SHARD, SKIPS = "bga-shard-plan", "bga-shard", "bga-shard-skips"
+TREE = "bga-tree"  # the git tree that a report's tests ran on (UX-4181)
 
 
 def test_files(root=REPO):

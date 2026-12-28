@@ -71,6 +71,13 @@ def test_the_lane_and_its_exclusions_are_subsets_of_the_census_and_disjoint():
     assert all(conftest.BST_JOB_EXCLUDED.values()), "an exclusion names its reason"
 
 
+def test_what_skips_without_a_host_gold_runs_on_the_image_that_has_one():
+    """`ubuntu-latest`, where the pull request's suite runs, has none since 26.04."""
+    golds = {reason for reason in conftest.KNOWN_SKIP_REASONS if "ld.gold" in reason}
+    assert len(golds) == 2 and golds <= conftest.BST_JOB_REASONS, sorted(golds - conftest.BST_JOB_REASONS)
+    assert "ubuntu-24.04" in _jobs()["bst-tests"]["strategy"]["matrix"]["os"]
+
+
 class _Item:
     def __init__(self, *reasons):
         self.marks = [types.SimpleNamespace(name="skipif", kwargs={"reason": r}) for r in reasons]

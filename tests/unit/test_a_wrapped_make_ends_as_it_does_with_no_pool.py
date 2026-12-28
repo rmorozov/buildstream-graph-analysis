@@ -38,7 +38,7 @@ q%:
 \t@:
 long: l1 l2 l3 l4
 l%:
-\t@sleep 1
+\t@echo >> up; sleep 1
 deaf: d1 d2 d3 d4
 d%:
 \t@trap '' TERM INT; echo >> up; sleep 1
@@ -149,23 +149,44 @@ def test_a_make_past_its_file_limit_leaves_the_pool_whole(cell, tools_built, sty
     assert pooled.left() == len(SEED), "a dead make's tokens are lost to every later step"
 
 
-def _up(pooled, goal="long"):
-    """The make, once every token is out."""
-    make = pooled.start(f"exec make {goal}")
-    end = time.monotonic() + 30
-    while pooled.left() and time.monotonic() < end:
+def _waits(one, make):
+    """Until all four jobs run and `make` sleeps: UX-4180, one that is still starting a job may be in malloc, which its
+    handler calls too, and then make aborts, with no wrapper as well."""
+    end, up = time.monotonic() + 30, one.work / "up"
+
+    def there():
+        state = pathlib.Path(f"/proc/{make.pid}/stat").read_text().rpartition(")")[2].split()[0]
+        return up.exists() and up.stat().st_size == 4 and state == "S"
+
+    while not there() and time.monotonic() < end:
         time.sleep(0.01)
+    assert there(), "four jobs up, and make waiting for them"
+
+
+def _up(pooled, goal="long"):
+    """The make, once every token is out and it waits."""
+    make = pooled.start(f"exec make {goal}")
+    _waits(pooled, make)
     assert pooled.left() == 0, "three jobs up on three tokens"
     return make
+
+
+def test_a_signal_is_sent_to_a_make_that_waits(cell, tools_built):
+    """Jobs that are slow to start: the tokens are out long before."""
+    pooled = cell(tools_built)
+    slow = pooled.work / "slow"
+    slow.write_text('#!/bin/sh\nsleep 0.3\nexec /bin/sh "$@"\n')
+    slow.chmod(0o755)
+    with open(pooled.work / "Makefile", "a") as handle:
+        handle.write(f"SHELL = {slow}\n")
+    _up(pooled)
+    assert (pooled.work / "up").stat().st_size == 4
 
 
 def test_a_second_signal_while_make_waits_loses_none(cell, tools_built):
     """Make's handler puts its signal at default and waits for the jobs: `deaf` ones outlive the first TERM."""
     pooled = cell(tools_built)
     make = _up(pooled, "deaf")
-    up = pooled.work / "up"
-    while not up.exists() or up.stat().st_size < 4:  # a job that has not trapped yet would die of the first
-        time.sleep(0.01)
     make.send_signal(signal.SIGTERM)
     time.sleep(0.2)
     assert make.poll() is None and pooled.left() < len(SEED), "it waits, its tokens out"
@@ -177,9 +198,8 @@ def test_a_second_signal_while_make_waits_loses_none(cell, tools_built):
 def test_two_signals_that_wait_together_end_make_by_the_one_the_default_takes(cell, tools_built):
     ends = []
     for one, step in ((cell(), "exec make -j4 deaf"), (cell(tools_built), "exec make deaf")):
-        make, up = one.start(step), one.work / "up"
-        while not up.exists() or up.stat().st_size < 4:
-            time.sleep(0.01)
+        make = one.start(step)
+        _waits(one, make)
         for sig in (signal.SIGTERM, signal.SIGINT) * 2:
             make.send_signal(sig)
             time.sleep(0.06)

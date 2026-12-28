@@ -41,6 +41,7 @@ to instead of superseded:
 | [`retro-2026-12-07.md`](retro-2026-12-07.md) | the eighth weekly retro — 32 rounds in a week, 14 of 36 main runs red: 5 squash merges and 9 timing guards on cells pull requests skip; 39% of runs unpriced |
 | [`retro-2026-12-14.md`](retro-2026-12-14.md) | the ninth weekly retro — main red now on 3.11: `os.unshare` is 3.12+ and pull requests run 3.12 alone; the nix fetch still has no retry; a closed timing row reds again |
 | [`retro-2026-12-21.md`](retro-2026-12-21.md) | the tenth weekly retro — 5 of 18 main runs red; the newest is a `lab_root` cell reaching the push-only small-tier step, its skip read from `os.access`; the floor-Python gap closed by `UX-2410` |
+| [`retro-2026-12-28.md`](retro-2026-12-28.md) | the eleventh weekly retro — 101 rounds and 549 closes in a week; 26 red and 34 cancelled of 119 main runs; 15 reds on trees their pull request tested green; every open proposal answered |
 
 The rounds themselves:
 

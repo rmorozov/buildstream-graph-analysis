@@ -3422,8 +3422,8 @@ def _start_after_the_edges(result: AnalysisResult, findings: list[dict]) -> None
         return
     steps = compute_next_steps(result, compute_headline(result, findings))
     if steps and steps[0]['id'] == 'check-the-never-read-edges':
-        them = 'that edge' if sum(len(group['edges']) for group in found) == 1 else 'those edges'
-        joint['step']['text'] = f"After {them}, start with {joint['elements'][0]}, then the rest."
+        them = 'edge' if sum(len(group['edges']) for group in found) == 1 else 'edges'
+        joint['step']['text'] = f"After the never-read build {them}, start with {joint['elements'][0]}, then the rest."
 
 
 def _diagnosis_denominator(result, total):

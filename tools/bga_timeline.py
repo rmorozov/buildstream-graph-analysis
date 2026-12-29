@@ -1249,10 +1249,16 @@ def _no_wrapped_log(snapshot: str) -> str:
     if os.path.exists(os.path.join(snapshot, "graph.json")):
         # A run directory. The old message's case, and still its advice.
         parent = os.path.dirname(os.path.abspath(snapshot)) or "."
+        # UX-4162: named as the fix only where it is one.
+        around = (
+            f"try {parent}"
+            if os.path.exists(os.path.join(parent, WRAPPED_LOG_NAME))
+            else f"but {parent} holds no {WRAPPED_LOG_NAME} either, so there is no timeline to draw from it"
+        )
         return (
             f"{snapshot}: no {WRAPPED_LOG_NAME} here. This looks like a "
             f"*run* directory (it has a `graph.json`); `bga timeline` "
-            f"renders the snapshot directory around it - try {parent}."
+            f"renders the snapshot directory around it - {around}."
         )
     return (
         f"{snapshot}: no {WRAPPED_LOG_NAME} here, and no `run/` or "

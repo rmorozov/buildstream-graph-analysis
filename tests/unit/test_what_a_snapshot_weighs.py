@@ -278,7 +278,7 @@ class TestPruneSaysWhatItWouldRecover:
         assert len(list((project / ".bga" / "runs").iterdir())) == 2, (
             "the budget was met by deleting what @last and @prev point at"
         )
-        assert "protected by @last/@prev" in said, said
+        assert "Everything above it is @last, @prev, the newest build that finished," in said, said
 
     def test_prune_still_refuses_with_no_rule_at_all(self, tmp_path, capsys):
         from tools.bga_snapshot import main

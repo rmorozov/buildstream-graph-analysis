@@ -82,7 +82,7 @@ def test_correlates_element_step_counts_the_edges(monkeypatch, edges, them):
 
 def test_the_joint_order_says_it_comes_after_the_edges_too(tmp_path, capsys):
     said = _said(capsys, ["analyze", str(MACRO), "--plane2", str(PLANE2)])
-    assert "-> After those edges, start with core.bst, then the rest." in said
+    assert "-> After the never-read build edges, start with core.bst, then the rest." in said
     assert "-> Start with core.bst" not in said
     plain = _said(capsys, ["analyze", str(MACRO), "--plane2", str(_one_edge(tmp_path))])
     assert "-> Start with core.bst, then the rest." in plain

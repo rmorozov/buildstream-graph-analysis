@@ -105,7 +105,7 @@ class TestTheBandComesFromTheKeptTree:
         )
 
         assert code == EXIT_BAND_UNAVAILABLE, output
-        assert f"the bundles under {tree} hold other 2 runs of that class" in output
+        assert f"the bundles under {tree} hold 2 other runs of that class" in output
         assert os.listdir(scratch) == []
 
     def test_a_truncated_bundle_is_refused_by_name_and_nothing_is_judged(self, tmp_path, runner):

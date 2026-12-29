@@ -194,7 +194,8 @@ class TestTheMissingLogNamesItsOwnCause:
         done = _bga("timeline", "tests/fixtures/golden/mixed_task_kinds", "-o", os.devnull, expect=None)
         assert done.returncode != 0
         assert "run* directory" in done.stderr, done.stderr
-        assert "try " in done.stderr
+        # UX-4162: the fixture's parent has no log either, so it is named and not offered.
+        assert "try " not in done.stderr and "holds no build.log either" in done.stderr, done.stderr
 
     def test_a_snapshot_with_no_log_is_told_that_instead(self, tmp_path):
         """The case it got wrong. A directory with a `run/` in it is a

@@ -4,9 +4,9 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-41](https://github.com/rmorozov/buildstream-graph-analysis/blob/e1903a9c0c7f19d62d7423b322ffe1e96de29255/docs/backlog/scenarios/UX-0041-level-decomposition-uses-shortest-not-longest-path.md) | analysis | `test_level_decomposition.py` · inferred r149 |
-| [UX-43](https://github.com/rmorozov/buildstream-graph-analysis/blob/e1903a9c0c7f19d62d7423b322ffe1e96de29255/docs/backlog/scenarios/UX-0043-choke-point-detection-degenerates-at-scale.md) | analysis | `test_choke_points.py` · inferred r149 |
-| [UX-719](https://github.com/rmorozov/buildstream-graph-analysis/blob/e1903a9c0c7f19d62d7423b322ffe1e96de29255/docs/backlog/scenarios/UX-0719-the-bottleneck-fan-in-and-fan-out-labels-are-swapped.md) | analysis | none — no guard named at close |
-| [UX-733](https://github.com/rmorozov/buildstream-graph-analysis/blob/e1903a9c0c7f19d62d7423b322ffe1e96de29255/docs/backlog/scenarios/UX-0733-the-two-fan-averages-are-the-same-number-and-both-described-wrong.md) | analysis | none — no guard named at close |
+| [UX-41](https://github.com/rmorozov/buildstream-graph-analysis/blob/52361ace5b9491ac13a1763d635989c51af072d2/docs/backlog/scenarios/UX-0041-level-decomposition-uses-shortest-not-longest-path.md) | analysis | `test_level_decomposition.py` · inferred r149 |
+| [UX-43](https://github.com/rmorozov/buildstream-graph-analysis/blob/52361ace5b9491ac13a1763d635989c51af072d2/docs/backlog/scenarios/UX-0043-choke-point-detection-degenerates-at-scale.md) | analysis | `test_choke_points.py` · inferred r149 |
+| [UX-719](https://github.com/rmorozov/buildstream-graph-analysis/blob/52361ace5b9491ac13a1763d635989c51af072d2/docs/backlog/scenarios/UX-0719-the-bottleneck-fan-in-and-fan-out-labels-are-swapped.md) | analysis | none — no guard named at close |
+| [UX-733](https://github.com/rmorozov/buildstream-graph-analysis/blob/52361ace5b9491ac13a1763d635989c51af072d2/docs/backlog/scenarios/UX-0733-the-two-fan-averages-are-the-same-number-and-both-described-wrong.md) | analysis | none — no guard named at close |
 
 covered 2 / 4 (none 2, inferred r149 2, no line 0)

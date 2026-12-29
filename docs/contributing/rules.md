@@ -49,8 +49,8 @@ Every rule this repository holds a session to, one line each, with the guard tha
 | **Never `git add -A` or `git add .`** — stage paths by name | `.claude/hooks/no-bulk-add.sh` |
 | Read the full staged list before every commit | — |
 | `make check-clean` before committing | `make check-clean` |
-| Quote version specifiers; check `git status` after any `>` | — judgement: the damage is a stray file, and `make check-clean` sees that |
-| Scratch files live outside the repo | `make check-clean` |
+| Scratch files live outside the repo; quote version specifiers and check `git status` after any `>` | `make check-clean` sees the stray file |
+| A new document or task file says "the owner" or "a large project": no personal names, no chat quotes, no workplace details; older text changes when it is edited anyway; a pull request body carries no Claude session or project link | — judgement: a workplace detail has no spelling to match |
 
 ## Hard rules — §5
 

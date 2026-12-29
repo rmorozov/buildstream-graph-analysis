@@ -159,6 +159,7 @@ Status legend (same as the tracker):
 - One task = one commit. Commit message format: `fix(<task-id>): <short description>`, e.g. `fix(P1-02): implement real scheduler-wait detection`.
 - Reference the task file path in the commit body if the message needs more than one line.
 - Do not bundle multiple task IDs into one commit, even if they touch the same file — this makes it possible to revert or re-review one fix without losing another.
+- The repository is public. A new document or task file says "the owner" or "a large project", and states a request in its own words: no personal names, chat quotes or workplace details. Older text is changed when it is edited for another reason, never in a sweep. A pull request body carries no link to a Claude session or project, and no "Requested by" line.
 
 ## 4a. Repository hygiene — mandatory before every commit
 

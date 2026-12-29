@@ -1,18 +1,19 @@
 # UX-4140: the pilot kit on real freedesktop-sdk changes, one runner for each, as a project's CI would run it.
-# Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-344/ holds the
-# series and the steps, run.txt the jobs to run (none named: all); docs/audits/round-344.md what it read. A red job here is a reading, not a fault.
+# Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-348/ holds the series and run.txt,
+# the jobs to run (none named: all), and round-344/ the steps; docs/audits/round-348.md what it read (UX-4220). A red job here is a reading, not a fault.
 name: Pilot rehearsal
 
 on:
   push:
-    branches: [claude/project-thread-32nuje]
-    paths: [docs/audits/data/round-344/run.txt]
+    branches: [claude/project-thread-rwv3ok]
+    paths: [docs/audits/data/round-348/run.txt]
 
 permissions:
   contents: read
 
 env:
   STEPS: ${{ github.workspace }}/docs/audits/data/round-344/rehearsal.py
+  REHEARSAL_SERIES: ${{ github.workspace }}/docs/audits/data/round-348/series.json
   PILOT_PROJECT: fdsdk
   PILOT_KEEP_DIR: ${{ github.workspace }}/kept
   PILOT_ENFORCE: "on"
@@ -30,12 +31,12 @@ jobs:
       - uses: actions/checkout@v7
       - id: read
         run: |
-          series=docs/audits/data/round-344/series.json
+          series=docs/audits/data/round-348/series.json
           jq -e '.bga | test("^[0-9a-f]{40}$")' "$series"
           for wave in history reviews; do
-            echo "$wave=$(jq -c --arg wave "$wave" --rawfile only docs/audits/data/round-344/run.txt '
+            echo "$wave=$(jq -c --arg wave "$wave" --rawfile only docs/audits/data/round-348/run.txt '
               ($only | split("\n") | map(select(. != "" and (startswith("#") | not)))) as $names
-              | [.[$wave][] | select(($names | length) == 0 or (.name | IN($names[]))) | {name, first, fault: (.fault // "none")}]
+              | [.[$wave][] | select(($names | length) == 0 or (.name | IN($names[]))) | {name, type: (.type // "review"), first: (.first // "none"), fault: (.fault // "none")}]
               ' "$series")" >> "$GITHUB_OUTPUT"
           done
           echo "bga=$(jq -r .bga "$series")" >> "$GITHUB_OUTPUT"
@@ -55,6 +56,7 @@ jobs:
       PILOT_BGA_COMMIT: ${{ needs.series.outputs.bga }}
       FIRST: ${{ matrix.first }}
       FAULT: ${{ matrix.fault }}
+      PILOT_BUILD_TYPE: ${{ matrix.type }}
     steps: &build-steps
       - uses: actions/checkout@v7
         with:
@@ -75,10 +77,10 @@ jobs:
           { grep -m1 'model name' /proc/cpuinfo; uname -r; df -h . | tail -1; } | tee host.txt
       - name: Clone freedesktop-sdk
         run: |
-          series=docs/audits/data/round-344/series.json
+          series=docs/audits/data/round-348/series.json
           git init -q fdsdk
           git -C fdsdk remote add origin https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
-          git -C fdsdk fetch -q --filter=blob:none --shallow-since=2026-11-25 origin release/26.08
+          git -C fdsdk fetch -q --filter=blob:none --shallow-since=2026-10-15 origin release/26.08
           git -C fdsdk checkout -q "$(jq -r .base "$series")"
           git -C fdsdk config user.email rehearsal@localhost
           git -C fdsdk config user.name rehearsal
@@ -107,7 +109,15 @@ jobs:
         env: &command
           BUILD: >-
             bst --no-interactive --builders 4 --max-jobs 4 build
-            --ignore-project-artifact-remotes --ignore-project-source-remotes components/gstreamer-plugins-good.bst
+            --ignore-project-artifact-remotes --ignore-project-source-remotes components/xdg-desktop-portal.bst
+      # What each element takes on this very machine before the fault is put in.
+      - name: Build without the fault
+        if: env.FAULT == 'slow' || env.FAULT == 'flags'
+        env: *command
+        run: |
+          read -ra build <<< "$BUILD"
+          PILOT_BUILD_TYPE=probe ci/bga-pilot.sh capture -- "${build[@]}"
+          python3 "$STEPS" again fdsdk
       - name: Add the fault
         run: python3 "$STEPS" fault fdsdk "${{ matrix.name }}"
       - name: Build
@@ -200,4 +210,5 @@ jobs:
       PILOT_BGA_COMMIT: ${{ needs.series.outputs.bga }}
       FIRST: ${{ matrix.first }}
       FAULT: ${{ matrix.fault }}
+      PILOT_BUILD_TYPE: ${{ matrix.type }}
     steps: *build-steps

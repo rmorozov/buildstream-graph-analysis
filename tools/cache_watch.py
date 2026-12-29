@@ -110,8 +110,10 @@ def _words(pid: int, name: str) -> list:
         return []
 
 
-def _cache_only(pid: int) -> bool:
-    return any(word.startswith("RECC_CACHE_ONLY=") and len(word) > 16 for word in _words(pid, "environ"))
+def _cache_only(pid: int) -> Optional[bool]:
+    """`None` where nothing is read: a process in its exec has its new name before its environment (UX-4260)."""
+    words = _words(pid, "environ")
+    return any(word.startswith("RECC_CACHE_ONLY=") and len(word) > 16 for word in words) if any(words) else None
 
 
 def _places(env) -> list:
@@ -121,7 +123,7 @@ def _places(env) -> list:
 def _another_config(pid: int, config: str, env: dict) -> bool:
     """A bst that a wrapper gave another configuration or cache than bga read: by `-c`, or by what finds them in `env`."""
     theirs = dict(word.partition("=")[::2] for word in _words(pid, "environ"))
-    if theirs and _places(theirs) != _places(env):
+    if any(theirs) and _places(theirs) != _places(env):
         return True
     words = _words(pid, "cmdline")
     at = next((i for i, word in enumerate(words) if os.path.basename(word) == "bst"), len(words))
@@ -139,7 +141,7 @@ class Looks:
         self.root, self.cache, self.config, self.env, self.warn = root, cache, config, env, warn
         self.gap = STALL_S  # looks further apart than this were frozen with the build, and what they saw is no wait
         self.waiting: dict = {}  # (recc pid, start) -> when it was first seen with no child
-        self.judged: dict = {}  # the same -> whether it only looks up
+        self.judged: dict = {}  # the same -> whether it only looks up, or `None` until its environment is read
         self.casds: dict = {}  # (pid, start) -> whose: "ours", "other", "elsewhere" for ours on another cache, or ""
         self.reconfigured = False
         self.ticks, self.at = 0, None
@@ -164,7 +166,9 @@ class Looks:
         self._idle(ours.values(), now)
         reccs = {pid: (pid, proc.start) for pid, proc in ours.items() if proc.comm == "recc"}
         busy = {proc.ppid for proc in procs.values()} & set(reccs) | {pid for pid in reccs if procs[pid].state in "Tt"}
-        self.judged = {key: self.judged[key] if key in self.judged else _cache_only(key[0]) for key in reccs.values()}
+        self.judged = {
+            key: _cache_only(key[0]) if self.judged.get(key) is None else self.judged[key] for key in reccs.values()
+        }
         self.waiting = {key: self.waiting.get(key, now) for pid, key in reccs.items() if pid not in busy}
         if not reccs or busy or self.idle_since is None or self.elsewhere or not all(self.judged.values()):
             return
@@ -193,7 +197,10 @@ class Looks:
                 self.reconfigured = self.reconfigured or _another_config(pid, self.config, self.env)
             if CASD not in proc.comm or key in self.casds:  # one of ours outlives the bst that started it
                 continue
-            here = any(word and os.path.realpath(word) == self.cache for word in _words(pid, "cmdline")[-2:])
+            words = _words(pid, "cmdline")
+            if not any(words):  # in its exec: the next look asks again
+                continue
+            here = any(word and os.path.realpath(word) == self.cache for word in words[-2:])
             if pid in ours:
                 self.casds[key] = "ours" if here else "elsewhere"
             else:

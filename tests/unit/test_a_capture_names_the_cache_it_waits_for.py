@@ -62,6 +62,26 @@ def test_a_build_that_uses_a_core_is_not_waiting_whatever_it_runs(looks, busy):
     assert looks.said == [] and looks.stall_s == 0
 
 
+@pytest.mark.parametrize("nothing", [[], [""]], ids=["unreadable", "empty"])
+@pytest.mark.parametrize("name", ["environ", "cmdline"])
+def test_what_a_process_in_its_exec_does_not_show_yet_is_asked_again(tmp_path, monkeypatch, name, nothing):
+    """UX-4260: the kernel gives the new name first, and an answer from an empty file was kept for good."""
+    said, asked = [], []
+    full = {"environ": ["HOME=/h", "RECC_CACHE_ONLY=1", ""], "cmdline": ["buildbox-casd", str(tmp_path), ""]}
+
+    def words(pid, what):
+        first = what == name and (pid, what) not in asked
+        asked.append((pid, what))
+        return nothing if first else full[what]
+
+    monkeypatch.setattr(cache_watch, "_words", words)
+    looks = cache_watch.Looks(1, os.path.realpath(tmp_path), "/b.conf", {"HOME": "/h"}, lambda *a: said.append(a))
+    for now in range(0, 12):
+        looks.look({**TREE, 20: P(cache_watch.CASD, 2)}, float(now))
+    assert said == [(2, 5.0)] and not looks.elsewhere
+    assert asked.count((10, "environ")) == (2 if name == "environ" else 1)  # an answer is kept
+
+
 def test_a_recc_that_compiled_waits_from_the_end_of_its_compile(looks):
     for now in range(0, 9):
         looks.look({**TREE, **({12: P("gcc", 10), 13: P("gcc", 11)} if now < 7 else {})}, float(now))

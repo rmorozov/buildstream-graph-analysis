@@ -31,6 +31,11 @@ With the first read of each file empty, the build that waits is told (container)
 
 ## Outcome
 
+```text
+$ python3 -m pytest -q tests/unit/test_a_capture_names_the_cache_it_waits_for.py
+50 passed in 1.11s
+```
+
 An answer is kept only where something was read, so the next look, a second later, asks again. The same moment had two more ways to silence the warning, both fixed: a casd whose `cmdline` read empty was taken for one that serves another cache,
 and a bst whose `environ` read empty for one with another configuration, which was never taken back.
 

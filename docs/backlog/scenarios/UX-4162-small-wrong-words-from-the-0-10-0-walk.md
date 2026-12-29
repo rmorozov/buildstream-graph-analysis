@@ -42,6 +42,11 @@ One cell for each line, on the case that printed it (container).
 ## Outcome
 
 ```text
+$ python3 -m pytest -q tests/unit/test_seven_messages_of_the_0_10_0_walk_say_what_is_so.py
+10 passed in 9.47s
+```
+
+```text
 cli.md, Exit Codes      the build-failure gate is under 6, with the other refusals that a gate makes; 4 has two causes left
 bga timeline RUN        "try DIR" only where DIR has a build.log; else "but DIR holds no build.log either"
 bga snapshot prune      "kept 02, 03 - @last/@prev, ..." and "kept 01 - the newest build that finished, ..."

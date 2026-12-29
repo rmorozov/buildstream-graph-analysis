@@ -30,3 +30,4 @@ No verifier ran and `dev_breaker_due.py` says not due.
 ## Checks
 
 Twenty-eight mutation rows red, over the five rows' own tests. A real capture under BuildStream 2.8.2 was read by main and by the branch (`UX-4161`), and the real recc's test was run with its first read forced empty (`UX-4260`).
+The outside review of `e3796c385` found one, in the record: the acceptance runs were not pasted. They are now, in all five.

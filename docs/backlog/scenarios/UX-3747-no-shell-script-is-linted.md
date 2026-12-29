@@ -31,6 +31,16 @@ An unquoted variable planted in `make`'s wrapper turns `make lint` red; the tree
 
 ## Outcome
 
+```text
+$ python3 -m pytest -q tests/unit/test_the_shell_bga_ships_is_linted.py
+16 passed in 31.51s
+$ make lint-shell; echo rc=$?
+rc=0
+$ sed -i '$a echo $planted' tools/jobserver/client/wrappers/make && make lint-shell
+     ^------^ SC2086 (info): Double quote to prevent globbing and word splitting.
+make: *** [Makefile:156: lint-shell] Error 123
+```
+
 `make lint` and `make push-check` run `lint-shell`: shellcheck 0.12.0 from the dev extra, over every script of `tools/` and `examples/ci/` that its first line or its `.sh` names, git-tracked or new. 19 files, 3.3 s.
 A wrapper with no suffix needs no list. `jobserver_pool.py` is left out: it is Python after its 15th line, and shellcheck cannot parse that.
 

@@ -30,7 +30,20 @@ A capture whose element burns one core in one process does not read "waiting"; o
 
 ## Outcome
 
+```text
+$ python3 -m pytest -q tests/unit/test_an_element_that_holds_one_core_is_not_called_waiting.py
+46 passed in 0.91s
+$ bga correlate tests/fixtures/macro_micro/run tests/fixtures/macro_micro/plane2.json | grep -o 'runs at only 0.90.*cc1plus`'
+runs at only 0.90 cores busy — it computes serially, about one core on average, 84.5% of its CPU in `cc1plus`
+```
+
 "About one core" is 0.8 to 1.25 cores busy: 1.25 is the line that was there, and 0.8 is as far under one core. Real builds, BuildStream 2.8.2 under bwrap, 4 cores: `loop.bst` runs one shell loop under `make -j4`, `nap.bst` a `sleep 9` under it.
+
+```text
+loop.bst   printf "a:\n\t@i=0; while [ \$\$i -lt 9000000 ]; do i=\$\$((i+1)); done\n" > m.mk; make -j4 -f m.mk a
+nap.bst    printf "a:\n\t@sleep 9\n" > m.mk; make -j4 -f m.mk a
+$ bga snapshot --fresh-cache -- bst --builders 1 build all.bst; bga correlate @last; bga analyze @last
+```
 
 ```text
 main     correlate   running at only 0.00-1.00 cores busy — waiting, not computing; look at how they are built before what they build

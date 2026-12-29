@@ -37,6 +37,11 @@ For each event that is not a pull request, each Python of the matrix has exactly
 
 ## Outcome
 
+```text
+$ python3 -m pytest -q tests/unit/test_a_pull_request_runs_the_newest_python_only.py
+6 passed in 8.94s
+```
+
 The plain step now leaves 3.13 out on a push alone, where that cell has its own step. The test reads the workflow's own events, a pull request apart, and each Python of their matrix:
 
 ```text

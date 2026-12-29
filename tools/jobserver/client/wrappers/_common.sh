@@ -1,3 +1,4 @@
+# shellcheck shell=dash
 # UX-846: sourced by every wrapper in this directory - "a tool that
 # will not read the pipe holds tokens instead". `bga_run_wrapped
 # <threads|dashj> "$@"` is the one entry point: find the real tool past
@@ -89,6 +90,8 @@ bga_find_real() {
     self_resolved=$(bga_resolve "$0")
     old_ifs=$IFS
     IFS=:
+    set -f # UX-3747: a directory named `[a]` is not a pattern; the caller reads this in a subshell
+    # shellcheck disable=SC2086 # split on IFS
     set -- $PATH
     IFS=$old_ifs
     for dir in "$@"; do
@@ -167,6 +170,7 @@ bga_sub() {
     set -f
     IFS=$2
     set -- "${1}x"
+    # shellcheck disable=SC2086 # split on IFS
     set -- $1
     if [ -n "$bga_ss" ]; then IFS=$bga_si; else unset IFS; fi
     set "$bga_sg"
@@ -477,6 +481,7 @@ bga_width_flags() {
 
 # bga_refs <n>: args 1..n less the dropped, as `"${i}"`, our width in its place, for one `eval set --`;
 # printed rather than appended to a variable, so the rebuild is linear in dash and bash alike.
+# shellcheck disable=SC2016 # text for an eval
 bga_refs() {
     j=0
     if [ "$bga_style" = dashj ]; then printf '%s ' "$bga_wflags"; fi
@@ -553,6 +558,7 @@ bga_linker_scan() {
     for bga_v do bga_cap=$((bga_cap - ${#bga_v} - 9)); done
     eval "bga_f=\${$bga_dd}"
     bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
+    # shellcheck disable=SC2154 # the eval above sets it
     bga_at "${bga_f#@}" 0 || :
     if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt "$bga_cap" ] || { [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ]; }; then bga_ddk=0 bga_dd=$bga_ddhold; fi
 }
@@ -621,6 +627,7 @@ bga_chunk() {
 bga_cl() {
     local bga_cf bga_ci=0 bga_cn bga_cd="$2" bga_cv="$3" bga_cw="$4"
     IFS=$2
+    # shellcheck disable=SC2086 # split on IFS
     set -- ${1}x
     IFS=$bga_blank
     bga_cn=$#
@@ -639,6 +646,7 @@ bga_cl() {
 }
 
 # bga_ed <delimiter>: a quote or a \, read in `bga_q`'s state; `bga_pe` is a \ still to apply.
+# shellcheck disable=SC1003 # a backslash
 bga_ed() {
     if [ "$bga_pe" = 1 ]; then
         bga_pe=0 bga_has=1
@@ -674,6 +682,7 @@ bga_et() {
     case $bga_x in ["$bga_bsep"]*) bga_lead=1 ;; *) bga_lead=0 ;; esac
     case $bga_x in *["$bga_bsep"]) bga_trail=1 ;; *) bga_trail=0 ;; esac
     IFS=$bga_bsep
+    # shellcheck disable=SC2086 # split on IFS
     set -- $bga_x
     IFS=$bga_blank
     for bga_c do
@@ -780,12 +789,14 @@ bga_dtlto() {
         esac
     fi
     bga_dtlto_scan "$@" || return 1
+    # shellcheck disable=SC2086 # two words or none
     bga_h=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --help 2>&1) || :
     case $bga_h in
         *--thinlto-distributor=*) ;;
         *) bga_say "DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays"; return 1 ;;
     esac
     [ "$bga_given" = 0 ] || return 0
+    # shellcheck disable=SC2086 # two words or none
     bga_v=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --version 2>/dev/null) || :
     bga_v=${bga_v%%"
 "*}
@@ -960,9 +971,11 @@ bga_launch() {
         eval "set -- $bga_argv"
         bga_wflags=
     elif [ "$bga_style" = dashj ]; then
+        # shellcheck disable=SC2086 # the words of a flag this file wrote
         set -- $bga_wflags "$@"
         bga_wflags=
     fi
+    # shellcheck disable=SC2086 # the words of a flag this file wrote
     exec "$real" "$@" $bga_wflags
 }
 
@@ -1126,6 +1139,7 @@ bga_run_wrapped() {
     set -- "$0" "$@"
     case $1 in */*) [ -f "$1" ] && [ -x "$1" ] ;; *) false ;; esac || {
         bga_sh=$(readlink "/proc/$$/exe" 2>/dev/null) || bga_sh=
+        # shellcheck disable=SC3028 # empty in a shell that is not bash
         [ -f "$bga_sh" ] && [ -x "$bga_sh" ] || bga_sh=${BASH:-/bin/sh}
         set -- "$bga_sh" "$@"
     }
@@ -1167,6 +1181,7 @@ bga_make_refs() {
     bga_make_walk 1 "$@"
 }
 
+# shellcheck disable=SC2016 # text for an eval
 bga_make_walk() {
     local LC_ALL=C
     bga_emit=$1 bga_mw= bga_want= i=0 bga_as=
@@ -1197,6 +1212,7 @@ bga_make_walk() {
 }
 
 # bga_make_rest <i> args...: the args past the i-th, printed as kept.
+# shellcheck disable=SC2016 # text for an eval
 bga_make_rest() {
     i=$1
     shift
@@ -1329,6 +1345,7 @@ bga_make_after() {
     case $- in *f*) bga_glob=-f ;; esac
     set -f
     IFS=$2
+    # shellcheck disable=SC2086 # split on IFS
     set -- ${1}x
     shift
     bga_a="$*"
@@ -1343,6 +1360,7 @@ bga_strip_zeros() {
     bga_z=${1%%[!0]*}
     bga_ifs_keep
     IFS=0
+    # shellcheck disable=SC2086 # digits, split on 0
     set -- ${1}x
     shift "${#bga_z}"
     bga_z="$*"
@@ -1376,6 +1394,7 @@ bga_make_ws() {
     bga_blanks
     bga_ifs_keep
     IFS=$bga_ws
+    # shellcheck disable=SC2086 # split on IFS
     set -- $1
     eval "bga_mw=\${$#}"
     IFS=
@@ -1453,6 +1472,7 @@ bga_mf_split() {
     case $- in *f*) bga_glob=-f ;; esac
     set -f
     IFS=-
+    # shellcheck disable=SC2086,SC2026 # split on IFS, the last word made one longer
     set -- $bga_hd' 'x
     bga_ifs_back
     set "$bga_glob"
@@ -1523,12 +1543,14 @@ bga_auth_sub() {
 
 # bga_auth_word_at: bga_w becomes the auth word bga_m starts with, and bga_al gains its value.
 bga_auth_word_at() {
+    # shellcheck disable=SC2295 # a set of characters
     bga_w=${bga_m%%[$bga_mb]*}
     bga_al="$bga_al ${bga_w#*=}" # a value with a blank in it is cut there: no pool has that name
     while case $bga_w in *\\) ! bga_word_starts "$bga_w " ;; *) false ;; esac; do
         bga_rest=${bga_m#"$bga_w"}
         [ -n "$bga_rest" ] || break
         bga_rest=${bga_rest#?}
+        # shellcheck disable=SC2295 # a set of characters
         bga_rest=${bga_rest%%[$bga_mb]*}
         bga_w=${bga_m%"${bga_m#"$bga_w"?"$bga_rest"}"}
     done
@@ -1645,7 +1667,9 @@ bga_pin_join() {
     fi
     bga_blanks
     # The first word, past any blank, may be make's bundle of letters: the auth goes behind it, else in front.
+    # shellcheck disable=SC2295 # a set of characters
     MAKEFLAGS=${MAKEFLAGS#"${MAKEFLAGS%%[!$bga_bl]*}"}
+    # shellcheck disable=SC2295 # a set of characters
     bga_pre=${MAKEFLAGS%%[$bga_bl]*}
     case $bga_pre in '' | -* | *=*) bga_pre= ;; esac
     export MAKEFLAGS="$bga_pre --jobserver-auth=$auth ${MAKEFLAGS#"$bga_pre"}"

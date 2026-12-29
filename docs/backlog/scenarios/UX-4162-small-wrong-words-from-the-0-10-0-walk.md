@@ -1,10 +1,12 @@
 # UX-4162: messages that name the wrong thing, from the 0.10.0 walk
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 13, findings 2, 4, 6, 7, 9, 11 (2026-12-28) | **Serves:** R1, R4 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 13, findings 2, 4, 6, 7, 9, 11 (2026-12-28) | **Serves:** R1, R4 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Lows:** `report` · message, `capture` · message
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_seven_messages_of_the_0_10_0_walk_say_what_is_so.py`
+
+**Raises:** `bga/cli.py`, `bga/findings.py`, `bga/logging_config.py`, `tools/bga_snapshot.py`, `tools/bga_timeline.py`
 
 ## Motivation
 
@@ -36,3 +38,32 @@ What any of these commands does.
 ## Acceptance Test
 
 One cell for each line, on the case that printed it (container).
+
+## Outcome
+
+```text
+$ python3 -m pytest -q tests/unit/test_seven_messages_of_the_0_10_0_walk_say_what_is_so.py
+10 passed in 9.47s
+```
+
+```text
+cli.md, Exit Codes      the build-failure gate is under 6, with the other refusals that a gate makes; 4 has two causes left
+bga timeline RUN        "try DIR" only where DIR has a build.log; else "but DIR holds no build.log either"
+bga snapshot prune      "kept 02, 03 - @last/@prev, ..." and "kept 01 - the newest build that finished, ..."
+Key Findings            "After the never-read build edges, start with core.bst"
+bga bundle --export     "load it with: bga bundle --load ../nights/N"
+the band's refusal      "this store holds 0 other runs"
+analyze, compare        an error is on stderr once; `--log-file` still has its record
+```
+
+| mutation | reddened |
+|---|---|
+| the gate's words out of code 6 | the table's cell |
+| the parent always offered; never offered | one timeline cell each |
+| every kept snapshot called @last/@prev | the prune cell |
+| "those edges" | the edges cell |
+| the name without its directory | the bundle cell, which runs the printed command from another project |
+| "other 0 runs" | the band cell |
+| the record on stderr too; no record at all | both error cells; the log file's |
+
+**Not covered:** an unexpected error still prints its traceback and its last line again.

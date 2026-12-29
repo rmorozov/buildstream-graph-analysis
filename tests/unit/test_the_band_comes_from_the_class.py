@@ -168,7 +168,7 @@ class TestTheBandIsTheCandidatesOwnClass:
         assert code == EXIT_BAND_UNAVAILABLE, output
         assert "Band gate REFUSED" in output
         assert "review · arch=x86_64 · sanitizer=address" in output
-        assert "holds other 2 runs of that class" in output
+        assert "holds 2 other runs of that class" in output
         # A refusal is not a verdict: no comparison may be printed beside it.
         assert "Verdict:" not in output
 
@@ -180,7 +180,7 @@ class TestTheBandIsTheCandidatesOwnClass:
         code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression")
 
         assert code == EXIT_BAND_UNAVAILABLE, output
-        assert "holds other 0 runs of that class" in output
+        assert "holds 0 other runs of that class" in output
 
     def test_a_variant_alone_separates_two_populations(self, tmp_path):
         """A review build under a sanitizer is not a review build: the

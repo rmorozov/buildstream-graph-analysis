@@ -2584,6 +2584,20 @@ def _captured_at(snapshot: str) -> float:
     return os.path.getmtime(snapshot) if stamped is None else stamped
 
 
+def _say_kept(project: str, skipped: list[str]) -> None:
+    """UX-4162: each kept snapshot beside the reason it was kept."""
+    aliased = set(run_store.list_runs(project)[-2:])
+    for kept, why in (
+        ([s for s in skipped if s in aliased], "@last/@prev, which the next comparison needs"),
+        (
+            [s for s in skipped if s not in aliased],
+            "the newest build that finished, which the next build is compared with",
+        ),
+    ):
+        if kept:
+            print(f"kept {', '.join(map(os.path.basename, kept))} - {why}")
+
+
 def _prune(
     project: str, keep: Optional[int], older_than: Optional[float], dry_run: bool, max_store: Optional[int] = None
 ) -> int:
@@ -2640,7 +2654,7 @@ def _prune(
     if not doomed:
         print(
             f"Nothing to prune: {plural(len(snapshots), 'snapshot')}, "
-            f"{len(skipped)} of them still referred to by @last/@prev."
+            f"{len(skipped)} of them @last, @prev or the newest build that finished."
         )
         _say_baselines(baselines, spared)
         if max_store is not None:
@@ -2650,7 +2664,7 @@ def _prune(
                 f"{'over' if held > max_store else 'within'} the "
                 f"{run_store.human_bytes(max_store)} asked for."
                 + (
-                    " Everything above it is protected by @last/@prev, still being captured, or the baseline of a capture in progress."
+                    " Everything above it is @last, @prev, the newest build that finished, still being captured, or the baseline of a capture in progress."
                     if held > max_store
                     else ""
                 )
@@ -2679,16 +2693,14 @@ def _prune(
         if remaining > max_store:
             print(
                 f"  still over the {run_store.human_bytes(max_store)} "
-                f"asked for - what is left is protected by @last/@prev, "
+                f"asked for - what is left is @last, @prev, the newest build that finished, "
                 f"still being captured, or the baseline of a capture in progress."
             )
     if husk_count:
         # Counted separately because they are a different thing: not old
         # captures, but captures that never produced anything.
         print(f"  ({husk_count} of those held no run directory)")
-    if skipped:
-        names = ", ".join(os.path.basename(s) for s in skipped)
-        print(f"kept {names} - @last/@prev, which the next comparison needs")
+    _say_kept(project, skipped)
     _say_baselines(baselines, spared)
     return 0
 

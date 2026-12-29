@@ -848,8 +848,21 @@ _CLAIMS = {
             _correlate._COMPUTE_BOUND_CORES,
             "<",
             None,
-            "An element that asked for more than one job ran under this many cores busy, "
-            "its own CPU over its own wall - the line `bga correlate` calls waiting, not computing.",
+            "An element that asked for more than one job ran under this many cores busy, its own CPU over its own "
+            "wall. One that kept 0.8 or more busy is `jobs-serial` instead, unless other work held its cores.",
+            module="bga/correlate.py",
+        ),
+        (),
+    ),
+    "jobs-serial": (
+        (),
+        _rule(
+            "_ONE_CORE_BUSY",
+            _correlate._ONE_CORE_BUSY,
+            ">=",
+            None,
+            "An element that asked for more than one job kept at least this many cores busy and fewer than 1.25, its "
+            "own CPU over its own wall: about one core's work, so it computed and did not wait.",
             module="bga/correlate.py",
         ),
         (),

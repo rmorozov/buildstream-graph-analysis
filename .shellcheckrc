@@ -1,0 +1,6 @@
+# UX-3747: what `make lint-shell` does not ask, and why. A check that is right almost everywhere is switched off at its line.
+
+# `a= b=` sets each to nothing on purpose, all over the wrappers, whose state is shell variables.
+disable=SC1007
+# A wrapper finds `_common.sh` beside itself at run time; that file is read by itself.
+disable=SC1090

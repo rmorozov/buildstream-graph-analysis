@@ -15,7 +15,7 @@ def _report(**runq):
     return {
         "per_element_parallelism": [{"element": "e.bst", "requested_jobs": 4, "resolved_jobs": 4}],
         "cpu_time": {
-            "per_element": {"e.bst": {"cpu_per_wall_second": 0.9, "wall_span_s": 60.0, "coverage": 1.0, **runq}}
+            "per_element": {"e.bst": {"cpu_per_wall_second": 0.6, "wall_span_s": 60.0, "coverage": 1.0, **runq}}
         },
     }
 

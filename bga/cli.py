@@ -92,7 +92,7 @@ from .findings import READERS
 from .floors.cpu import effective_max_jobs
 from .help_format import CompactHelp
 from .ingest.loader import load_historical_runs
-from .logging_config import configure_logging
+from .logging_config import SAID, configure_logging
 from .plural import plural
 from .replay.scheduler import build_contention_calibration
 from .report import (
@@ -1699,7 +1699,7 @@ def _execute_and_write(args: argparse.Namespace, produce_output) -> int:
         # "missing files" precondition problem (docs/guides/cli.md exit code 1),
         # distinct from malformed *content* in a file that does exist
         # (exit code 2, handled below).
-        logger.error("Required input file not found: %s", as_typed(str(e)))
+        logger.error("Required input file not found: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: Required input file not found - {as_typed(str(e))}", file=sys.stderr)
         _print_missing_input_hint(run_dir)
         return 1
@@ -1707,15 +1707,15 @@ def _execute_and_write(args: argparse.Namespace, produce_output) -> int:
         # Graph cycles and other analysis-pipeline failures - exit code 3
         # per docs/guides/cli.md. Checked by type, not by string-matching the
         # message, since AnalysisError is now raised specifically for this.
-        logger.error("Analysis failed: %s", as_typed(str(e)))
+        logger.error("Analysis failed: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 3
     except (IngestionError, json.JSONDecodeError) as e:
-        logger.error("Ingestion failed: %s", as_typed(str(e)))
+        logger.error("Ingestion failed: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: Malformed input - {as_typed(str(e))}", file=sys.stderr)
         return 2
     except ValueError as e:
-        logger.error("Error: %s", as_typed(str(e)))
+        logger.error("Error: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
     except Exception as e:
@@ -1882,7 +1882,7 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
         print(
             f"Band gate REFUSED: the candidate declares "
             f"{class_label(run_store.declared_class(candidate)) or 'no build class'} "
-            f"and {holds} other {plural(len(selected), 'run')} of that class "
+            f"and {holds} {plural(len(selected), 'other run')} of that class "
             f"within the last {window}"
             + (
                 f" on its host ({len(skipped)} skipped for host: "
@@ -2411,26 +2411,26 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
         # UX-575: as above - the boundary owns this one.
         raise
     except FileNotFoundError as e:
-        logger.error("Required input file not found: %s", as_typed(str(e)))
+        logger.error("Required input file not found: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: Required input file not found - {as_typed(str(e))}", file=sys.stderr)
         return 1
     except AnalysisError as e:
-        logger.error("Analysis failed: %s", as_typed(str(e)))
+        logger.error("Analysis failed: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 3
     except (IngestionError, json.JSONDecodeError) as e:
-        logger.error("Ingestion failed: %s", as_typed(str(e)))
+        logger.error("Ingestion failed: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: Malformed input - {as_typed(str(e))}", file=sys.stderr)
         return 2
     except RunsNotComparableError as e:
         # UX-114: before the generic ValueError handler, because a band
         # that refused a run is the same verdict `--allow-mismatch`
         # guards above and must carry the same code.
-        logger.error("Not comparable: %s", as_typed(str(e)))
+        logger.error("Not comparable: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return EXIT_CODE_MISMATCHED_RUNS
     except ValueError as e:
-        logger.error("Error: %s", as_typed(str(e)))
+        logger.error("Error: %s", as_typed(str(e)), extra=SAID)
         print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
     except Exception as e:
@@ -3272,7 +3272,7 @@ def _bundle_export(args: argparse.Namespace, bundle_mod) -> int:
         # The switch says what it left out, and the manifest records it,
         # so `--load` can say so on the far machine too.
         print(f"  left out (--no-plane2): {', '.join(manifest['excluded'])}")
-    print(f"  load it with: {qty.command_line(['bga', 'bundle', '--load', os.path.basename(path)])}")
+    print(f"  load it with: {qty.command_line(['bga', 'bundle', '--load', path])}")
     return 0
 
 
@@ -4255,6 +4255,38 @@ def _add_release_trend_subcommand(subparsers) -> None:
     trend_parser.set_defaults(func=cmd_release_trend)
 
 
+def cmd_pilot_results(args: argparse.Namespace) -> int:
+    """Execute `bga pilot-results [DIR ...]` (UX-4240): what the pilot kit's two files say. A question: an answer exits 0."""
+    from .pilot_results import Unreadable, read, render
+
+    try:
+        pilot = read(args.folders)
+    except Unreadable as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    sys.stdout.write(render(pilot) + "\n")
+    return 0
+
+
+def _add_pilot_results_subcommand(subparsers) -> None:
+    pilot_parser = subparsers.add_parser(
+        'pilot-results',
+        help="What did the pilot's weeks show, and can it be enforced?",
+        description='For each class of build: how many were judged and how many would have failed, what the capture '
+        'cost against uncaptured builds, and whether the class has the history to enforce. Read from the builds.tsv '
+        'and verdicts.tsv that ci/bga-pilot.sh keeps, of any version of the kit.',
+    )
+    pilot_parser.add_argument(
+        'folders',
+        nargs='*',
+        default=['bga-pilot-kept'],
+        metavar='DIR',
+        help="The kit's PILOT_KEEP_DIR, or a folder of downloaded bga-pilot-lines artifacts; a line that several "
+        'hold counts once. Default: bga-pilot-kept.',
+    )
+    pilot_parser.set_defaults(func=cmd_pilot_results)
+
+
 def _add_compare_subcommand(subparsers) -> None:
     compare_parser = subparsers.add_parser(
         'compare',
@@ -4515,6 +4547,7 @@ _SUBCOMMAND_BUILDERS = [
     _add_cutoff_subcommand,
     _add_cache_trend_subcommand,
     _add_release_trend_subcommand,
+    _add_pilot_results_subcommand,
     _add_compare_subcommand,
     _add_bundle_subcommand,
     _add_jobserver_subcommand,

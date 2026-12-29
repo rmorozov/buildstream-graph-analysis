@@ -177,12 +177,24 @@ one unless `PILOT_ENFORCE=on`:
 | `bga compare` | means | the kit |
 |---|---|---|
 | 0 | compared; no gate failed | comments |
-| 4 | its elements took over 1.15 times what their history predicts, or the total is over the band and more than the machine explains (`UX-3424`), or an element FAILED in either run — stderr names which | comments; fails the job only when enforcing and one of the two judged |
+| 4 | its elements took over 1.15 times what their history predicts, or the total is over the band and more than the machine explains (`UX-3424`) — stderr names which | comments; fails the job only when enforcing and one of the two judged |
 | 5 | less efficient than a baseline that built the same elements (`UX-4142`) | comments; fails the job only when enforcing and one of the two judged |
 | 6 | refused: this build did not finish, or the pair is not comparable | comments, with the reason; the job passes |
 | 8 | no kept run of the class before this build counts | comments that nothing was judged; the job passes |
 
 ## What two weeks measure
+
+One command reads both files (`UX-4240`):
+
+```bash
+bga pilot-results bga-pilot-kept
+```
+
+For each class it prints how many builds were judged, how many would have failed the job, what the capture cost against
+the uncaptured builds, and whether the class has the history to enforce ([an example](cli.md#bga-pilot-results)). It reads the
+files of any version of the kit, so a running pilot keeps its `PILOT_BGA_COMMIT`: run a newer `bga` on your own machine.
+
+What it reads:
 
 - **Overhead on your shape**: `builds.tsv` holds one line per build —
   stamp, type, variant, `captured`, `plain` or `unready` (setup failed, or
@@ -200,7 +212,17 @@ Both files sit in `PILOT_KEEP_DIR`. A pull request's cache is scoped to
 that pull request, so the workflow saves the cache off pull requests
 only, and every run, pull requests included, uploads both files as the
 `bga-pilot-lines` artifact. Each artifact repeats the cached lines
-before it: download them all and keep each line once (`sort -u`).
+before it, and `bga pilot-results` counts a line once. To read them all:
+
+```bash
+for run in $(gh run list --workflow bga-pilot.yml --limit 500 --json databaseId --jq '.[].databaseId'); do
+    gh run download "$run" --name bga-pilot-lines --dir "lines/$run"
+done
+bga pilot-results lines
+```
+
+The overhead is read from different builds, so on reviews of all sizes its range stays wide. For a figure of a few
+percent, build one commit twice on one machine, with `bga` and without.
 
 Five captures of one unchanged freedesktop-sdk commit spanned **33%**
 (`UX-899`) — the reason the gate judges by many builds, not the last one.
@@ -212,10 +234,10 @@ population is known and accepted. The kit then fails the job on exit 4
 or 5, after the comment is written, where earlier builds of the class judged
 it by its elements or by its total. Nothing else changes.
 
-Count the `none` lines in `verdicts.tsv` before you enforce: those builds
-are not gated. Agents of several CPU models share one history of element times,
-so a class needs 10 kept builds and not 10 on each. The total is judged only
-beside builds of its own kind of machine; `PILOT_CROSS_HOST=on` lets the others count.
+Before you enforce, `bga pilot-results` says under `can enforce` whether the last 10 builds of
+the class were judged by its own history: a build that was not (`none` in `verdicts.tsv`) is not gated. Agents of several
+CPU models share one history of element times, so a class needs 10 kept builds and not 10 on each. The total is judged
+only beside builds of its own kind of machine; `PILOT_CROSS_HOST=on` lets the others count.
 
 On 23 freedesktop-sdk reviews that rebuild only what they changed, none of the
 16 that nothing had slowed failed, one of them not judged, and all 6 slowed by 50% or more did

@@ -44,6 +44,7 @@ NEEDS: dict[str, tuple[str, str]] = {
     "cutoff": (COMPARE, "two finished captures"),
     "cache-trend": (COMPARE, "two or more finished captures, oldest first"),
     "release-trend": (COMPARE, "a store or a tree of bundles, three or more builds of each release"),
+    "pilot-results": (COMPARE, "the folder that `ci/bga-pilot.sh` keeps, or its CI artifacts"),
     "variant-cost": (COMPARE, "two or more finished captures, one per variant"),
     "baseline": (COMPARE, "a git remote that holds captures as refs; --candidate, one capture"),
     "doctor": (BEFORE, "nothing, or a project to check too; it says what can be done here"),

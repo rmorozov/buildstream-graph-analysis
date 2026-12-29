@@ -54,6 +54,7 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga cutoff [BASELINE CANDIDATE]` | Which re-keyed elements came out byte-identical between two builds, and the build time an ideal early cutoff would have saved above them: the skipped set replayed over both builds' real artifacts, not assumed. Defaults to `@prev @last`; a question, not a gate. **Not spec-mandated**, `UX-1807` | — |
 | `bga cache-trend RUN...` | Is the cache getting worse? A chronological *series*, not a pair — hit ratio, transfer seconds, churn per step, and a finding when the newest run leaves the band its trailing window describes. **Not spec-mandated**, `UX-103` | — |
 | `bga release-trend [--type T] [--bundles DIR]` | What does each release cost to build, and what made it dearer? The last finished builds of each declared release, and per pair of neighbours the elements outside the noise of both (`bga/release_trend.py`, [design](release-cost.md)). **Not spec-mandated**, `UX-4008` | — |
+| `bga pilot-results [DIR ...]` | What did the pilot's weeks show, and can it be enforced? Per class of build: judged and not judged, how many would have failed, the overhead against uncaptured builds, and whether the class has its own history (`bga/pilot_results.py`, read from the kit's `builds.tsv` and `verdicts.tsv`). **Not spec-mandated**, `UX-4240` | — |
 | `bga compare BASELINE CANDIDATE` | Run-to-run deltas + improved/regressed verdict, and **two independent CI gates** — duration (`--fail-on-regression`, exit 4) and efficiency (`--fail-on-efficiency-regression`/`--min-efficiency`, exit 5); `--baseline-run`/`--band-k` compare against a baseline *set* instead of a fixed threshold. **Not spec-mandated**, `UX-01`/`UX-03`/`UX-39`/`UX-59` | — |
 | `bga cache-logs [PROJECT_DIR\|LOG_ROOT]` | **Plane 3** — BuildStream's own persisted element logs: per-element phase breakdown, sandbox tax, configure tax, developer tax. Needs no capture, and takes the project directory a user has rather than the log root they would have to derive (`UX-127`). **Not spec-mandated**, `UX-91`/`UX-99`/`UX-101`/`UX-102` | — |
 | `bga wrap PROJECT LOG -- bst build TARGET` | **Plane 1's capture.** Runs a real `bst` command and writes the wrapped-format log every later stage reads - the first command in the README's own quickstart, and what `bga snapshot` calls when it captures for you. **Not spec-mandated**, `UX-67` | — |
@@ -446,6 +447,13 @@ document, the second this entry itself. The `compare/v2` row names
 `element_history`, which `bga compare --elements-from-class` writes from
 `bga/by_element.py`; the id does not move. The figures are
 re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**35 emitted ids**.
+
+Updated 2026-12-29 (after `UX-4240`), covering two changes to this
+document, the second this entry itself. The command table gains a row for
+`bga pilot-results` (`bga/pilot_results.py`), which prints text and has no
+contract. The figures are re-grounded in `bga analyze --schema`
 (`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
 **35 emitted ids**.
 

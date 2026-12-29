@@ -1547,7 +1547,9 @@ def _produce_compare_output(args: argparse.Namespace):
         verbose=args.verbose,
     )
     if (runs := getattr(args, 'element_runs', None)) is not None:
-        found = by_element.read(args.candidate, runs, getattr(args, 'regression_threshold', None))
+        found = by_element.read(
+            args.candidate, runs, getattr(args, 'regression_threshold', None), getattr(args, 'candidate_plane2', None)
+        )
         withheld = total_withheld(comparison, getattr(args, 'allow_cross_host', False))
         alike = getattr(args, 'total_alike_n', None) if withheld == FEW_ALIKE else None
         comparison.element_history = {**found, 'total_withheld': withheld, 'total_alike_n': alike}
@@ -1946,6 +1948,9 @@ def _resolve_elements_from_class(args: argparse.Namespace) -> Optional[int]:
         any_host=True,
         open_run=args.band_tree.read if band_store else None,
     )
+    if band_store:
+        for run in args.element_runs:
+            args.band_tree.read_plane2(os.path.dirname(run))
     return None
 
 
@@ -4457,7 +4462,7 @@ def _add_compare_subcommand(subparsers) -> None:
         metavar='PCT',
         help='Percentage-point threshold for --fail-on-regression (default: the\n'
         'same 1%% significance rule the verdict uses; '
-        f'{by_element.LIMIT_PCT:g}%% with --elements-from-class).',
+        f'{by_element.CPU_LIMIT_PCT:g}%% of CPU time, or {by_element.LIMIT_PCT:g}%% by the clock, with --elements-from-class).',
     )
     compare_parser.set_defaults(func=cmd_compare)
 

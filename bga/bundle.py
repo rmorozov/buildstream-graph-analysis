@@ -1347,14 +1347,18 @@ class Tree:
             _refuse_tree(self._put(stamp, lambda path: path.startswith(_RUN) or path == run_store.ANALYSIS_NAME))
             self._read.add(stamp)
 
+    def read_plane2(self, snapshot: str) -> None:
+        """`UX-4221`: the Plane 2 report too, for the elements' CPU times; of the builds that judge, not of each one passed over."""
+        _refuse_tree(self._put(os.path.basename(snapshot), lambda path: path == run_store.PLANE2_NAME, frozenset()))
+
     def read_all(self) -> None:
         """What a listing reads, of every bundle; all are checked, and one refusal refuses the tree."""
         _refuse_tree([refusal for stamp in self.bundles for refusal in self._put(stamp, lambda _path: True)])
 
-    def _put(self, stamp: str, wants: Callable[[str], bool]) -> list[str]:
+    def _put(self, stamp: str, wants: Callable[[str], bool], emptied: frozenset[str] = _NOT_LISTED) -> list[str]:
         path, manifest = self.bundles[stamp], self._manifests[stamp]
         members = (member["path"] for member in manifest.get("members", ()))
-        wanted = {member: member not in _NOT_LISTED for member in members if wants(member)}
+        wanted = {member: member not in emptied for member in members if wants(member)}
         try:
             _read_through(path, manifest, os.path.join(self._runs, stamp), wanted)
         except BundleError as error:

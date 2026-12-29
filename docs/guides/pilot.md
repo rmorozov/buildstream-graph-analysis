@@ -65,12 +65,13 @@ build's own spread. One shape on one host: your pilot's first number.
 --band-from-class --bundles` against the kept tree with both regression
 gates and `--format ci-comment` (`UX-1286`). It judges a build twice:
 
-- **By what it built** (`UX-4143`). Each element's time is put beside that
-  element's own times in the last 15 kept builds of the class, on any
+- **By what it built** (`UX-4143`). Each element's CPU time is put beside that
+  element's own in the last 15 kept builds of the class, on any
   machine, after the machine's speed is taken out. The build fails when its
-  elements together took over 1.15 times what their history predicts. This
+  elements together took over 1.10 times the CPU time that their history predicts. This
   needs 10 earlier builds of the class that finished, and 3 elements
-  that one of them built.
+  that one of them built. Where CPU times are missing the clock judges, over 1.15 times, and the comment
+  says so (`UX-4221`). Bundles that the 0.10.0 kit kept hold the CPU times, so they count.
 - **By its total**, against the kept builds of this kind of machine that
   built the same elements. Below 4 kept runs of the class before
   this build that did, the total is not judged: the band needs 3 runs
@@ -78,7 +79,8 @@ gates and `--format ci-comment` (`UX-1286`). It judges a build twice:
 
 A reading that has too little to go by says `not applied` and why, and the
 fixed 1% rule is never used. One element far over its usual time is named in
-the comment even where its elements together pass. A build that failed is kept and judges nothing
+the comment even where its elements together pass, and so is one that is slower by the clock alone: it waited, lost its
+`-j`, or was built beside more others. A build that failed is kept and judges nothing
 ([which builds count](ci-comment.md#which-earlier-builds-count)). `report`
 prints the comment, appends one line to `PILOT_KEEP_DIR/verdicts.tsv`,
 and exits 0 whatever the verdict. With no
@@ -177,7 +179,7 @@ one unless `PILOT_ENFORCE=on`:
 | `bga compare` | means | the kit |
 |---|---|---|
 | 0 | compared; no gate failed | comments |
-| 4 | its elements took over 1.15 times what their history predicts, or the total is over the band and more than the machine explains (`UX-3424`) — stderr names which | comments; fails the job only when enforcing and one of the two judged |
+| 4 | its elements took over 1.10 times the CPU time that their history predicts, or 1.15 times the time where the clock judges, or the total is over the band and more than the machine explains (`UX-3424`) — stderr names which | comments; fails the job only when enforcing and one of the two judged |
 | 5 | less efficient than a baseline that built the same elements (`UX-4142`) | comments; fails the job only when enforcing and one of the two judged |
 | 6 | refused: this build did not finish, or the pair is not comparable | comments, with the reason; the job passes |
 | 8 | no kept run of the class before this build counts | comments that nothing was judged; the job passes |
@@ -239,25 +241,28 @@ the class were judged by its own history: a build that was not (`none` in `verdi
 CPU models share one history of element times, so a class needs 10 kept builds and not 10 on each. The total is judged
 only beside builds of its own kind of machine; `PILOT_CROSS_HOST=on` lets the others count.
 
-Two series of real freedesktop-sdk builds say where that is reasonable today
-([round 348](../audits/round-348.md), `UX-4220`):
+Two series of real freedesktop-sdk builds say where that is reasonable today, judged by CPU time
+([round 351](../audits/round-351.md), `UX-4221`; by the clock in [round 348](../audits/round-348.md)):
 
 | class | nothing slowed, yet red | slowed by 50% or more, and red | enforce? |
 |---|---|---|---|
-| **reviews**, each builds what its change re-keys | 2 of 24 | 9 of 9 | **not yet** |
+| **reviews**, each builds what its change re-keys | 0 of 24, and 2 of 24 by the clock | 9 of 9 | **not yet**: 24 builds are too few |
 | **nightlies**, each builds the same set | 0 of 4, and 0 of 16 when each is judged by all others | 1 of 1 | yes, once 10 builds are kept, 4 of them on the same kind of machine |
 
-A review is called slow with nothing wrong when its elements build beside more
-others than usual: each then takes longer by the clock. Judging by CPU
-time removes that (`UX-4221`, open). Until then read a red review as a question, and leave the job green.
+By the clock a review is called slow with nothing wrong when its elements build beside more
+others than usual. CPU time does not have that fault, but no false alarm in 24 builds does not yet show
+that there is under one in 20: that takes about 60. Until your own pilot has them, read a red review as a question, and leave the job green.
 
 What it does not see:
 
+- **An element that waits**, on a network, a lock or a `sleep`, or that lost its `-j` and builds on one core: it
+  uses the same CPU time. The comment names it by the clock, where it took 1.75 times its usual time and 5 s more, and no job fails.
+  The same holds for an element whose CPU time the capture mostly misses, as one that builds with Go or links with `lld`.
 - **A slowdown of half the elements or more**, such as a slower compiler, reads as
   a slower machine. Only the total can show it, where the class builds the same
   set each time, as a nightly from an empty cache does.
 - **One small element** in a large build moves the sum too little. The
-  comment names it where it took 1.75 times its usual time and 5 s more.
+  comment names it where it took 1.25 times its usual CPU time and 5 s more.
 - **A build of one or two elements** is not judged.
 
 ## Not in the kit

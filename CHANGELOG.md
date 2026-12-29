@@ -81,7 +81,9 @@ next cut would be (`UX-1078`).
   with the machine's speed taken out, and `--fail-on-regression` fails the build when they together took over 1.15 times what that predicts. On the 23 freedesktop-sdk
   reviews that 0.10.0 judged poorly, none of the 16 that nobody had slowed fails, and all 6 slowed by 50% or more do. One element far over its usual time is named even
   where they together pass. The total is then judged only beside builds that built the same elements. `compare/v2` gains `element_history`.
-  On a second series 2 of 9 such reviews fail (`UX-4220`), because an element takes longer beside others: do not enforce on reviews until `UX-4221`. Nightlies are fine.
+- **CPU time decides, and the clock only names an element** (`UX-4221`). By the clock an element takes longer beside others, so 2 of 24 reviews of two series failed with nothing
+  wrong. `--elements-from-class` now judges by the CPU times in the Plane 2 reports, limit x1.10: 0 of those 24 fail and all 9 slowed by 50% or more do. Without CPU times in this
+  build or in 10 earlier ones it judges by the clock as before, and says so. An element slower by the clock alone is named and fails nothing. Bundles kept by 0.10.0 count.
 - **The comment counts the builds that the total needs** (`UX-4222`): "3 earlier builds on this kind of machine built the same elements, 4 are needed".
 - **The efficiency gate no longer fails a build for building less** (`UX-4142`). `--fail-on-efficiency-regression` judges only two runs that built the same
   elements, and says `NOT APPLIED` for others, so it can exit `0` where it exited `5`.

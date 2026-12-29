@@ -1,2 +1,1 @@
-# no job yet: only the bundles of the earlier runs
-none
+# every job of the series

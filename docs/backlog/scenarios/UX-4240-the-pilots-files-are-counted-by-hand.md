@@ -73,7 +73,7 @@ The same lines as the 39 artifacts of the rehearsal, 24 copies of most, give the
 
 **The overhead does not come out of reviews of all sizes.** The pairs of the rehearsal, build by build, differ by 2.9% (`UX-4140`); the files do not say which are a pair, and the range is 23% less to 63% longer. The guide says to build one commit twice for a figure of a few percent.
 
-**Mutations**, 31, each red on the guard's 26 cells without the kit's run:
+**Mutations**, 32, each red on the guard's 27 cells without the kit's run:
 
 ```text
 a repeated line counts twice        5   the rule is history                 3   band is no history                 3
@@ -86,9 +86,11 @@ overhead upside down                2   range of half the width             5   
 too wide not said                   1   a torn line is read                 1   torn not counted                   1
 each torn copy counts               1   classes pooled                      1   oldest reds shown                  1
 raw names                           1   no exit 2                           1   a later column refused             1
-smallest class first                1
+smallest class first                1   a lost build line is a finished build 1
 ```
 
 "None is a verdict" was green at first: no cell had a `none` with exit 0. The one that has it was added.
+
+**The outside review** of `2192c9341` found one: a verdict whose build line is lost was taken for a finished build, though the report also runs after a failed one. Its end is now unknown, said, and left out of every count (`TestWhatIsJudged`).
 
 **Deviation:** none. Not read: the files of a pilot of weeks, for there is none yet.

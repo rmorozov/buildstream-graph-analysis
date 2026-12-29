@@ -36,8 +36,8 @@ class Build:
     kind: str
     variant: str
     arm: str  # captured, plain (outside the sample) or unready (bga could not start)
-    wall_s: Optional[int]  # None: only its verdict was kept
-    code: int
+    wall_s: Optional[int]  # None, as `code`: only its verdict was kept
+    code: Optional[int]
 
 
 @dataclass(frozen=True, order=True)
@@ -116,7 +116,7 @@ def _place(alone: dict, pilot: Pilot) -> None:
             named[build.stamp, build.kind, build.variant].append(build)
     for name, verdict in alone.items():
         found = named[name]
-        build = found[0] if len(found) == 1 else Build(name[0], name[1], name[2], "captured", None, 0)
+        build = found[0] if len(found) == 1 else Build(name[0], name[1], name[2], "captured", None, None)
         pilot.builds[build] = pilot.builds.get(build) or verdict
 
 
@@ -233,9 +233,12 @@ def _class_lines(named: _Class, builds: list[tuple[Build, Optional[Verdict]]]) -
     ours = [(build, verdict) for build, verdict in done if build.arm == "captured"]
     judged = [(build, verdict) for build, verdict in ours if verdict and verdict.given]
     red = [(build, verdict) for build, verdict in judged if verdict.fails_a_job]
-    unfinished = arms["captured"] - len(ours)
+    lost = sum(build.code is None for build, _ in builds)
+    unfinished = arms["captured"] - len(ours) - lost
     ended = f", {unfinished} of them failed or cancelled and not counted below" if unfinished else ""
     rows: list[tuple[str, list[str]]] = [("captured", [f"{arms['captured']}{ended}"])]
+    if lost:
+        rows.append(("end unknown", [f"{lost} of them: a verdict with no line in {BUILDS}, not counted below"]))
     rows.append(("uncaptured", [f"{arms['plain']}, left out by the sample"]))
     if arms["unready"]:
         rows.append(("bga not run", [f"{arms['unready']}: its setup failed or the recording did not begin"]))

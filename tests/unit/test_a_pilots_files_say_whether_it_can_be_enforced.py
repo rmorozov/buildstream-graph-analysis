@@ -93,10 +93,16 @@ class TestWhatIsJudged:
         assert "captured 2, 1 of them failed" in text
         assert "judged 1 of 1 " in text and "would fail 1 " in text
 
-    def test_a_verdict_whose_build_line_is_elsewhere_or_lost(self, said, tmp_path):
-        apart = _folder(tmp_path / "1", [_build(0)]), _folder(tmp_path / "2", [], [_verdict(0), _verdict(1)])
+    def test_a_verdict_whose_build_line_is_elsewhere(self, said, tmp_path):
+        apart = _folder(tmp_path / "1", [_build(0)]), _folder(tmp_path / "2", [], [_verdict(0)])
         text = said(*apart)
-        assert "review, default: 2 builds" in text and "judged 2 of 2 " in text
+        assert "review, default: 1 build " in text and "judged 1 of 1 " in text
+
+    def test_a_verdict_does_not_say_that_its_build_finished(self, said, tmp_path):
+        """The report runs after a failed build too, so without the build's line a red is not a slowdown."""
+        text = said(_folder(tmp_path / "k", [_build(1)], [_verdict(0, code=4), _verdict(1)]))
+        assert "captured 2 end unknown 1 of them: a verdict with no line in builds.tsv, not counted below" in text
+        assert "judged 1 of 1 " in text and "would fail 0 " in text and "not known yet: 1 captured build " in text
 
     def test_each_word_of_the_kit_and_one_of_a_later_kit(self, said, tmp_path):
         words = [

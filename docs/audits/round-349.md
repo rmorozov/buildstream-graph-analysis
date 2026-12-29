@@ -22,7 +22,8 @@ The command prints that range and the guide says how to get the figure: one comm
 
 ## Checks
 
-- **31 mutations red**; one was green at first and its cell was added.
+- **32 mutations red**; one was green at first and its cell was added.
+- **The outside review** of `2192c9341` found one, fixed: a verdict with no build line was taken for a finished build (`UX-4240`).
 - **Not read**: the files of a pilot of weeks. None has run yet.
 
 ## Agents

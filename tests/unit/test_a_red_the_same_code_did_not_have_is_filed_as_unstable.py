@@ -117,6 +117,25 @@ def test_the_command_writes_the_entry_of_each_run(api, tmp_path, monkeypatch, ca
     assert f"::warning::{MY_FILE} is unstable" in said and f"{MY_FILE}: red in run 3, and nothing" in said
 
 
+def test_a_run_that_had_no_records_is_not_read_and_its_entries_go(api, tmp_path, monkeypatch, capsys):
+    """UX-4185: 42 tests red for want of a file say nothing of the tests; the run after it takes out what was written."""
+    api.run(1, "M", "failure", [("junit-3.12", RED), ("junit-3.12", GREEN)], branch="main")
+    api.run(2, "M", "failure", [("junit-3.12", RED), ("junit-3.12", GREEN)], branch="main")
+    whole, path = dev_red_ledger.Runs, tmp_path / "ledger.json"
+    monkeypatch.setattr(dev_red_ledger, "Runs", lambda _repo, token: whole("o/r", token, api.get, api.download))
+    monkeypatch.setattr(dev_red_ledger, "LEDGER", path)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    caught = {"file": "tests/unit/test_c.py", "sha": "M", "round": 1}
+    path.write_text(json.dumps([caught]))
+    said = []
+    for no_evidence in ({}, {1: "no records"}):
+        monkeypatch.setattr(dev_red_ledger, "NO_EVIDENCE", no_evidence)
+        assert dev_red_ledger.main(["--from-main", "--repo", "o/r"]) == 0
+        said.append([entry.get("run") for entry in json.loads(path.read_text())])
+    assert said == [[None, 1, 2], [None, 2]]
+    assert "0 red file(s) recorded for main, 1 dropped" in capsys.readouterr().out
+
+
 def test_a_report_names_the_tree_its_tests_ran_on(tmp_path):
     """A pull request's run tests its head merged with the base of that moment, which nothing else on GitHub says."""
     out = tmp_path / "junit.xml"

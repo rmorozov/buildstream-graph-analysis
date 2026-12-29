@@ -42,6 +42,7 @@ LEDGER_PATH = "tests/red_ledger.json"
 LEDGER = REPO / LEDGER_PATH
 API = "https://api.github.com"
 SUSPECTS = 12  # runs of main read each time, about 3 MB each: two days of pushes at the busiest
+NO_EVIDENCE = {52416766118: "its 3.14 job had no records to read (UX-4185)"}  # runs whose reds say nothing of a test
 
 
 def outcomes(junit):
@@ -109,6 +110,11 @@ def append_unstable(ledger, found, sha, round_, run):
         for name, where in sorted(found.items())
         if (name, run) not in seen
     ]
+
+
+def evidence(ledger):
+    """`ledger` without what a run of `NO_EVIDENCE` left in it."""
+    return [entry for entry in ledger if entry.get("run") not in NO_EVIDENCE]
 
 
 def last_catch(ledger):
@@ -230,6 +236,7 @@ class Runs:
         """`(sha, run)` of main's last hundred pushes that were red, cut short or run again; the reader's own among them."""
         runs = self.get("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=100")["workflow_runs"]
         red = [run for run in runs if run["conclusion"] in ("failure", "cancelled") or run["run_attempt"] > 1]
+        red = [run for run in red if run["id"] not in NO_EVIDENCE]
         return [(run["head_sha"], run["id"]) for run in red[:SUSPECTS]]
 
     def of_main(self, sha, run):
@@ -268,13 +275,13 @@ def main(argv=None):
     round_, runs = dev_guard_prices.current_round(), Runs(args.repo, token)
     try:
         if args.from_main:
-            grown = ledger
+            grown = held = evidence(ledger)
             for sha, run in runs.suspects():
                 left, unstable = runs.of_main(sha, run)
                 for name in files_of(left):
                     print(f"{name}: red in run {run}, and nothing shows it green on that code in that job")
                 grown = append_unstable(grown, _by_file(unstable), sha, round_, run)
-            for entry in grown[len(ledger) :]:
+            for entry in grown[len(held) :]:
                 print(f"::warning::{entry['file']} is unstable: the same code was green in {entry['unstable']}")
         else:
             grown = append(ledger, files_of(runs.catches(args.from_pr)), args.from_pr, round_)
@@ -283,7 +290,10 @@ def main(argv=None):
         return 0
     if grown != ledger:
         LEDGER.write_text(json.dumps(grown, indent=1) + "\n", encoding="utf-8")
-    print(f"{len(grown) - len(ledger)} red file(s) recorded for {(args.from_pr or 'main')[:8]}")
+    dropped = len(ledger) - len(evidence(ledger)) if args.from_main else 0
+    print(
+        f"{len(grown) - len(ledger) + dropped} red file(s) recorded for {(args.from_pr or 'main')[:8]}, {dropped} dropped"
+    )
     return 0
 
 

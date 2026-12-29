@@ -17,5 +17,15 @@
   "round": 346,
   "run": 52271133577,
   "unstable": "3.11, run again"
+ },
+ {
+  "file": "tests/unit/test_a_release_records_a_contract_state.py",
+  "sha": "52361ace5b9491ac13a1763d635989c51af072d2",
+  "round": 346
+ },
+ {
+  "file": "tests/unit/test_a_run_is_priced.py",
+  "sha": "52361ace5b9491ac13a1763d635989c51af072d2",
+  "round": 346
  }
 ]

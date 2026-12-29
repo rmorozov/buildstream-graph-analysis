@@ -4,7 +4,7 @@ Run on 2026-12-29 on `claude/project-thread-8pbesl`, base main `889c09d18`. The 
 
 ```text
 closed        UX-4142, UX-4143 (High); UX-4144 (Medium)
-filed         none; UX-4200 to UX-4219 unused
+filed         UX-4200 (Medium), from one red of CI on this PR; UX-4201 to UX-4219 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -44,3 +44,4 @@ No verifier ran and `dev_breaker_due.py` says not due.
 Thirty-six mutations red over two test files; one was green at first and its guard gained a case (`UX-4143`).
 The outside review of `3e3879185` found two faults, both fixed: a pass claimed for a build whose total failed, and a total judged by builds of other elements that the caller had picked (`UX-4143`).
 The review of the joined `3f5c54695` found two more, both fixed: the text report kept the total's verdict where the total was not judged, and a line said of all elements what is true of their median (`UX-4143`).
+CI on `58051a883` was red on two tests that the push gate had left to it: four schema descriptions named a key, and the architecture page's log was older than the join. Both are fixed, and the gate's gap is filed (`UX-4200`).

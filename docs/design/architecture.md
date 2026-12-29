@@ -442,6 +442,14 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-29 (after `UX-4200`), covering two changes to this
+document, the second this entry itself. The branches that added
+`bga pilot-results` and `element_history` met; the tables hold both.
+`UX-4200` is a filing and changes no component. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**35 emitted ids**.
+
 Updated 2026-12-29 (after `UX-4143`), covering two changes to this
 document, the second this entry itself. The `compare/v2` row names
 `element_history`, which `bga compare --elements-from-class` writes from

@@ -42,14 +42,23 @@ The ledger drops an entry of the run and does not write it again.
 
 ## Outcome
 
-The three steps against a git that fails, hangs, or answers late, in `TestFetchMeetsABadNetwork`. Before, the first failure was the answer, after 135 s:
+The fixture is a real bare `origin` with a records branch, a clone of it as the job, and a `git` first on the path whose first fetches fail, or sleep 300 s; the limit is 2 s there. The ledger's case is a made API with two red runs.
+This tree, and the same tests over the tools and workflows of `7494b63ef`:
 
 ```text
-                                   before                    after
-two fetches fail, the third works  exit 1, after one try     records @ <tip>, three tries
-two never answer, the third works  waits for the network     records @ <tip>, each cut off at the limit
-none works, the clone has them     exit 1                    records @ <tip> (cloned)
-none works, a copy was fetched     <sha> (cached)            the same, after one try
+$ python3 -m pytest -n0 -v tests/unit/test_a_run_names_the_records_it_read.py \
+    tests/unit/test_a_red_the_same_code_did_not_have_is_filed_as_unstable.py -k "BadNetwork or StaleBase or no_records"
+                                                                              7494b63ef  this tree
+test_it_is_tried_again[fails]                                                 FAILED     PASSED
+test_it_is_tried_again[hangs]                                                 FAILED     PASSED
+test_the_checkouts_own_copy_is_read_when_nothing_answers                      FAILED     PASSED
+test_a_copy_already_fetched_is_not_waited_for                                 PASSED     PASSED
+test_a_job_that_tests_stops_where_the_records_are_missing                     FAILED     PASSED
+test_a_swallowed_fetch_failure_refuses_rather_than_drops_a_row                PASSED     PASSED
+test_a_cloned_copy_that_is_behind_refuses_too                                 FAILED     PASSED
+test_a_run_that_had_no_records_is_not_read_and_its_entries_go                 FAILED     PASSED
+7494b63ef:  6 failed, 2 passed, 35 deselected in 74.47s
+this tree:  8 passed, 35 deselected in 35.65s
 ```
 
 At worst a job waits 100 s for its first fetch, and make's second one 30 s; it was 270 s.
@@ -69,3 +78,5 @@ At worst a job waits 100 s for its first fetch, and make's second one 30 s; it w
 
 **Not covered:** the entries themselves. They go with the first green run of main that carries this.
 **Baseline:** one more `S603` in `tools/dev_records.py`, git with fixed arguments as in its `_git`: `subprocess.run` cannot stop git's helper, which holds the pipes.
+
+**Outside review** of `6bd3ae46f`, one finding, fixed: the Outcome had a table written by hand and no run. The run is above.

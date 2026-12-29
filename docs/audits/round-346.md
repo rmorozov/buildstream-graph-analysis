@@ -47,3 +47,4 @@ The review of `9e9dceb2b` found a third there, fixed: runs of the same branch af
 The review of `bd3b8afee` found a fourth in `ci.yml`, fixed: the pinned bst tier's report was written over (`UX-4181`).
 The review of `4faa25dd7` found the fifth, of the same kind, fixed: the root cells' report was not kept (`UX-4181`).
 On the pull request after it, the review of `d9f10891f` found one, in the record: how the stalled disk is made (`UX-4183`).
+The review of `714c601b9` was clean; that of `6bd3ae46f` found one, in the record: the acceptance run was not pasted (`UX-4185`).

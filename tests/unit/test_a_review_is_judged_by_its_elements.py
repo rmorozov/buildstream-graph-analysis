@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from bga import by_element
-from bga.exceptions import EXIT_BAND_UNAVAILABLE, EXIT_GENERAL, EXIT_OK, EXIT_REGRESSION
+from bga.exceptions import EXIT_BAND_UNAVAILABLE, EXIT_EFFICIENCY_REGRESSION, EXIT_GENERAL, EXIT_OK, EXIT_REGRESSION
 from tests.unit.test_the_band_comes_from_the_class import GOLDEN, REPO, REVIEW, SECOND, _compare
 from tests.unit.test_the_band_is_drawn_on_the_candidates_host import HOST_A, HOST_B
 
@@ -231,6 +231,39 @@ class TestTheTotalBesideIt:
         assert not by_element.did_one_work({"a": 100, "b": 2}, {"a": 100})
         assert not by_element.did_one_work({"a": 100}, {"a": 100, "b": 2})
         assert not by_element.did_one_work({"a": 100}, None)
+
+
+EFFICIENCY = ("--fail-on-efficiency-regression", *COMMENT)
+
+
+class TestOccupancyIsOfOneSetOfElements:
+    """UX-4142."""
+
+    def test_a_build_of_a_few_in_a_row_does_not_fail(self, home):
+        baseline = _run(home, 1, _at(1), together=True)
+        code, output = _compare(baseline, _run(home, 2, _at(1, ("d.bst", "e.bst"))), *EFFICIENCY)
+
+        assert code == EXIT_OK, output
+        status, why = _row(output, "Whole-build efficiency")
+        assert status == "not applied" and "the two runs built different elements" in why
+        assert (
+            "Efficiency gate NOT APPLIED" in output
+            and "the two runs built different elements" in output.split("NOT APPLIED")[1]
+        )
+
+    def test_one_that_builds_more_is_not_judged_either(self, home):
+        baseline = _run(home, 1, _at(1, ("a.bst", "b.bst")), together=True)
+        assert _compare(baseline, _run(home, 2, _at(1)), *EFFICIENCY)[0] == EXIT_OK
+
+    def test_the_same_elements_one_after_another_still_fail(self, home):
+        baseline = _run(home, 1, _at(1), together=True)
+        candidate = _run(home, 2, _at(1), reached=[("a.bst", "b.bst")])
+        assert _compare(baseline, candidate, *EFFICIENCY)[0] == EXIT_EFFICIENCY_REGRESSION
+
+    def test_an_element_new_in_the_project_still_counts(self, home):
+        baseline = _run(home, 1, _at(1), together=True)
+        candidate = _run(home, 2, {**_at(1), "new.bst": 30})
+        assert _compare(baseline, candidate, *EFFICIENCY)[0] == EXIT_EFFICIENCY_REGRESSION
 
 
 def test_the_guides_and_the_kit_state_the_numbers_the_code_has():

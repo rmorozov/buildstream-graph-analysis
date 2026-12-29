@@ -2664,7 +2664,7 @@ def efficiency_signal_status(
         not_applied.append('--min-efficiency')
     # `UX-3621`: an element answered from a cache keeps no builder busy, so the drop is not the build's.
     reused = drop_gate_on and bool(getattr(comparison, 'reused', None))
-    apart = None
+    apart = drop_gate_on and not reused and _occupancy_apart(comparison)
     if reused or apart or (drop_gate_on and (baseline is None or candidate is None)):
         not_applied.append('--fail-on-efficiency-regression')
 
@@ -2676,6 +2676,20 @@ def efficiency_signal_status(
         **({'reused': True} if reused else {}),
         **({'apart': apart} if apart else {}),
     }
+
+
+def _occupancy_apart(comparison) -> Optional[str]:
+    """`UX-4142`: why two occupancies are not of one work: one run did not build what the other did and its own graph still holds.
+
+    An element that joined or left the project is the change itself, so it counts against the build as before."""
+    if (getattr(comparison, 'element_history', None) or {}).get('total_withheld') == OTHER_HOST:
+        return OTHER_HOST
+    rows = (getattr(comparison, 'element_deltas', None) or {}).get('rows') or []
+    for side, presence in (('baseline_us', BASELINE_ONLY[1]), ('candidate_us', CANDIDATE_ONLY[1])):
+        alone = sum(row[side] or 0 for row in rows if row['presence'] == presence)
+        if alone * 100 > sum(row[side] or 0 for row in rows) * by_element.SAME_WORK_PCT:
+            return 'other-work'
+    return None
 
 
 def efficiency_unread(signal: dict) -> str:
@@ -2718,7 +2732,9 @@ def efficiency_regression_exceeds_threshold(
     candidate = comparison.candidate_metrics.get('occupancy_share')
     if baseline is None or candidate is None:
         return False
-    if getattr(comparison, 'reused', None):  # not of the same work (`UX-3621`)
+    if getattr(comparison, 'reused', None) or _occupancy_apart(
+        comparison
+    ):  # not of the same work (`UX-3621`, `UX-4142`)
         return False
     drop_pp = (baseline - candidate) * 100
     threshold = _EFFICIENCY_DROP_PP if max_drop_pp is None else max_drop_pp

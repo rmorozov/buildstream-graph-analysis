@@ -98,6 +98,17 @@ comment and the refusal say how many it passed and why
 before the candidate count, so a verdict does not change when later
 builds land.
 
+A build slower than the band that the others draw is no baseline
+(`UX-4160`), and it does not excuse the next one, where a build inside
+the band built all of the same elements: a slow change fails each time
+it is built. After a slowdown that you accept, the builds that follow
+fail too until about half the window is as slow, five builds of ten.
+
+**Reviews that build different elements are judged poorly by their total
+time.** One that builds more than the others takes longer with nothing
+slowed. An earlier one as slow excuses it, but the first of its kind
+fails. Keep such a class report-only.
+
 A review runner that holds only the candidate reads the band from the
 bundles CI kept instead (`UX-1286`) — no `project.conf`, no `.bga` left
 behind; the tree is read through a temporary store deleted on exit, and

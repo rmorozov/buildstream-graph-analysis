@@ -20,6 +20,7 @@ directory is still one.
 """
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from . import progress, scratch
@@ -567,6 +569,30 @@ def built_nothing(run_dir: str) -> bool:
         return not any("|BUILD|" in span["task_key"] for span in spans)
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def built_elements(run_dir: str) -> Optional[frozenset[str]]:
+    """The elements with a BUILD task in the run's trace, `None` where it cannot be read or was cut short."""
+    path = os.path.join(run_dir, "trace.json")
+    try:
+        stat = os.stat(path)
+        return _built_in(path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError):
+        return None
+
+
+@functools.lru_cache(maxsize=128)
+def _built_in(path: str, _written_ns: int, _size: int) -> Optional[frozenset[str]]:
+    """Once for each run, and by the analysis's own reader, so that every form of a trace means what it means there."""
+    from .cache_effectiveness import built_elements as built_by
+    from .exceptions import IngestionError
+    from .ingest.loader import load_trace
+
+    try:
+        spans = load_trace(Path(path)).spans
+    except (IngestionError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return frozenset(built_by(spans)) if spans else None
 
 
 def sibling_plane2(run_dir: str) -> Optional[str]:

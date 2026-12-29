@@ -1,4 +1,4 @@
-"""UX-4000, UX-4020: the band, the baseline, the page and `bga snapshot` pass over the same past builds.
+"""UX-4000, UX-4020, UX-4160: the band, the baseline, the page and `bga snapshot` pass over the same past builds.
 
 A build counts when it finished, built something, and is of the candidate's class, kind and host. Whatever
 does not count is walked past until the window is full, and the answer says how many and why.
@@ -42,6 +42,15 @@ def home(tmp_path):
 
 
 WHOLE = (98, 99, 100, 101, 102)
+
+
+def _built_too(run, *elements):
+    """The build at `run` built these elements too."""
+    trace = json.loads((run / "trace.json").read_text())
+    span = next(span for span in trace["spans"] if "|BUILD|" in span["task_key"])
+    trace["spans"] += [{**span, "task_key": f"{element}|BUILD|BUILD|0"} for element in elements]
+    (run / "trace.json").write_text(json.dumps(trace))
+    return run
 
 
 def _ten_then(home, odd, count=5):
@@ -214,6 +223,104 @@ class TestTheBaselineFromTheClass:
         assert code == EXIT_GENERAL and "@class" in output
 
 
+class TestASlowChangeRunTwice:
+    """`UX-4160`: an earlier build as slow is neither the next one's baseline nor its excuse."""
+
+    AGAIN = "took as long, which does not excuse this one: a faster one built the same"
+
+    def _judged(self, home, *earlier, last=140, extra=()):
+        for index, seconds in enumerate((*WHOLE, *earlier)):
+            _build(home, 1 + index, seconds)
+        return _compare("@class", _build(home, 20, last), "--band-from-class", "--fail-on-regression", *extra)
+
+    @pytest.mark.parametrize("earlier", [(140.2,), (139.8,), (140.2, 139), (140.2, 100)])
+    def test_the_gate_fails_it_again(self, home, earlier):
+        code, output = self._judged(home, *earlier)
+
+        assert code == EXIT_REGRESSION, output
+        slower = len(earlier) if earlier[-1] > 102 else 0
+        assert f"Baseline: 202609{5 + len(earlier) - slower:02d}T000000Z" in output, output
+        assert (f"{slower} slower than the rest of its class" in output) == bool(slower)
+        assert "IMPROVED" not in output
+
+    @pytest.mark.parametrize("fast_too, code", [(False, EXIT_OK), (True, EXIT_REGRESSION)])
+    def test_a_review_that_builds_more_is_excused_by_one_that_did_too(self, home, fast_too, code):
+        """The rehearsal on freedesktop-sdk: four reviews that nobody slowed built more than those of the band."""
+        runs = [_build(home, 1 + index, seconds) for index, seconds in enumerate((*WHOLE, 141))]
+        _built_too(runs[-1], "llvm.bst")
+        if fast_too:
+            _built_too(runs[0], "llvm.bst", "other.bst")
+        candidate = _built_too(_build(home, 20, 140), "llvm.bst")
+
+        got, output = _compare("@class", candidate, "--band-from-class", "--fail-on-regression")
+
+        assert got == code, output
+        assert f"Baseline: 2026090{5 if fast_too else 6}T000000Z" in output, output
+
+    def test_builds_as_slow_that_did_the_same_say_nothing_against_it(self, home):
+        """Only a build inside the band shows that the work can be done faster."""
+        for index, seconds in enumerate((*WHOLE, 141, 142)):
+            run = _build(home, 1 + index, seconds)
+            _built_too(run, *(["llvm.bst"] if seconds > 102 else []))
+        candidate = _built_too(_build(home, 20, 140), "llvm.bst")
+
+        code, output = _compare("@class", candidate, "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_OK, output
+
+    @pytest.mark.parametrize("unread", [slice(0, 5), slice(6, 7)], ids=["the band's", "its own"])
+    def test_a_trace_that_cannot_be_read_did_nobodys_work(self, home, unread):
+        runs = [_build(home, 1 + index, seconds) for index, seconds in enumerate((*WHOLE, 141, 140))]
+        for run in runs[unread]:
+            assert counted.did_the_work_of(str(run), [str(runs[5])])
+            (run / "trace.json").write_text("{")
+            assert not counted.did_the_work_of(str(run), [str(runs[5])])
+        if unread.start:
+            return
+
+        code, output = _compare(runs[5], runs[6], "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_OK and "Traceback" not in output, output
+
+    def test_the_comment_says_that_one_before_was_as_slow(self, home):
+        code, output = self._judged(home, 141, extra=("--format", "ci-comment"))
+
+        assert code == EXIT_REGRESSION and output.count(self.AGAIN) == 2, output
+
+    def test_a_build_that_is_no_slower_passes_after_a_slow_one(self, home):
+        code, output = self._judged(home, 140, last=100)
+
+        assert code == EXIT_OK and "102.00s -> 100.00s" in output, output
+
+    def test_once_most_are_as_slow_it_is_the_norm(self, home):
+        code, output = self._judged(home, 140, 141, 139, 140, 142, 140)
+
+        assert code == EXIT_OK, output
+
+    @pytest.mark.parametrize("day, chosen", [(3, 5), (6, 6)])
+    def test_an_old_capture_with_no_clock_and_no_graph_stops_nothing(self, home, day, chosen):
+        """Codex on #588: it was analyzed for its length. With the newest unread, that one stays the baseline."""
+        runs = {index: _build(home, index, seconds) for index, seconds in enumerate((*WHOLE, 140), 1)}
+        context = json.loads((runs[day] / "run-context.json").read_text())
+        del context["wall_clock"]
+        (runs[day] / "run-context.json").write_text(json.dumps(context))
+        if day != 6:
+            (runs[day] / "graph.json").unlink()
+
+        code, output = _compare("@class", _build(home, 20, 140), "--fail-on-regression")
+
+        assert f"Baseline: 202609{chosen:02d}T000000Z" in output and "Traceback" not in output, output
+
+    def test_over_the_band_is_not_faster_than_a_slow_baseline_the_caller_names(self, home):
+        for index, seconds in enumerate(WHOLE):
+            _build(home, 1 + index, seconds)
+        slow, candidate = _build(home, 6, 145), _build(home, 7, 140)
+
+        code, output = _compare(slow, candidate, "--band-from-class", "--fail-on-regression")
+
+        assert code == EXIT_REGRESSION and "IMPROVED" not in output, output
+
+
 class TestThePageAndTheSnapshot:
     @pytest.mark.parametrize("reason", ODD)
     def test_the_pages_band_and_baseline_are_the_gates(self, home, reason):
@@ -290,6 +397,43 @@ class TestTheRuleItself:
             assert decoded == [], ahead
         (run / "trace.json").write_text(whole.replace("BUILD", "FETCH"))
         assert run_store.built_nothing(str(run))
+
+    def test_what_a_run_built_is_read_once(self, home, monkeypatch):
+        """Codex on #588: a slow history decoded the same traces again and again."""
+        run = _built_too(_build(home, 1, 100), "sub.bst:llvm.bst", "caf\u00e9.bst")
+        built = run_store.built_elements(str(run))
+        assert {"sub.bst:llvm.bst", "caf\u00e9.bst"} < built
+
+        opened, real = [], open
+        monkeypatch.setattr("builtins.open", lambda *args, **kwargs: opened.append(args[0]) or real(*args, **kwargs))
+        assert run_store.built_elements(str(run)) == built and opened == []
+        _built_too(run, "later.bst")
+        assert run_store.built_elements(str(run)) == built | {"later.bst"}
+
+    def test_every_form_of_a_trace_says_what_was_built(self, home):
+        """Codex on #588: a Chrome trace read as a build of nothing, whose work any build had done."""
+        run = _build(home, 1, 100)
+        keys = ["llvm.bst|BUILD|BUILD|0", "glibc.bst|FETCH|FETCH|0"]
+        for whole in (
+            {"spans": [{"task_key": key, "ts_us": 0, "dur_us": 1} for key in keys]},
+            {"tasks": [{"key": key} for key in keys]},
+            {"traceEvents": [{"ph": "X", "name": key, "ts": 0, "dur": 1} for key in keys]},
+            {"traceEvents": [{"ph": "X", "name": "a", "args": {"task_key": key}} for key in keys]},
+        ):
+            (run / "trace.json").write_text(json.dumps(whole))
+            assert run_store.built_elements(str(run)) == {"llvm.bst"}, whole
+
+    def test_a_trace_cut_anywhere_says_nothing(self, home):
+        """Codex on #588: one cut behind a whole span passed for a whole trace."""
+        run = _built_too(_build(home, 1, 100), "llvm.bst")
+        whole = (run / "trace.json").read_text()
+        cuts = [index + 1 for index, letter in enumerate(whole) if letter in "}],"]
+        assert cuts[-1] == len(whole) and "llvm.bst|BUILD" in whole[: cuts[-2]]
+        for cut in (0, *cuts[:-1]):
+            (run / "trace.json").write_text(whole[:cut])
+            assert run_store.built_elements(str(run)) is None, whole[cut - 40 : cut]
+        (run / "trace.json").write_text("{}")
+        assert run_store.built_elements(str(run)) is None
 
     def test_a_candidate_that_built_nothing_goes_beside_its_neighbours(self, home):
         whole, cached = _build(home, 1, 100), _build(home, 2, 10, **ALL_CACHED)

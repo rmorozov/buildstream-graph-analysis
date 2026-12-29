@@ -117,7 +117,7 @@ cd /path/to/your/project
 bga doctor .                          # what can be done here, and can this machine capture?
 bga snapshot -- bst build <targets>   # capture + extract + analyze
 bga view @last                        # the same report, in a browser (UX-193)
-bga snapshot -- bst build <targets>   # after your change: compares against the last run that built something
+bga snapshot -- bst build <targets>   # after your change: compares against the last finished run of its class, kind and machine
 ```
 
 Run `bga doctor` first — it takes a second or two. Every capture environment this project has stood

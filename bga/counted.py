@@ -18,6 +18,7 @@ from .plural import plural
 FAILED, INTERRUPTED, SUSPENDED = "failed", "interrupted", "suspended"
 UNREADABLE, BUILT_NOTHING, OTHER_KIND = "unreadable", "built_nothing", "other_kind"
 OTHER_CLASS, OTHER_HOST = "other_class", "other_host"
+SLOWER = "slower"  # of a baseline alone (UX-4160): the band keeps it
 SAID = {
     FAILED: "failed",
     INTERRUPTED: "interrupted",
@@ -27,6 +28,7 @@ SAID = {
     OTHER_KIND: "of another kind (full or incremental)",
     OTHER_CLASS: "of another build class",
     OTHER_HOST: "from another host",
+    SLOWER: "slower than the rest of its class",
 }
 
 _UNKNOWN = "unknown"
@@ -44,6 +46,18 @@ def _context(run_dir: str):
             except (OSError, ValueError, TypeError, AttributeError, RecursionError, IngestionError):
                 return None
     return None
+
+
+def length_of(run_dir: str) -> Optional[float]:
+    """The wall clock the capture recorded, in us; `None` where it recorded none."""
+    context = _context(run_dir)
+    return context.wall_clock_us if context is not None else None
+
+
+def did_the_work_of(run_dir: str, others: list[str]) -> bool:
+    """`UX-4160`: one of `others` built every element that this build built. No where a trace cannot be read."""
+    built = run_store.built_elements(run_dir)
+    return built is not None and any(built <= (run_store.built_elements(other) or set()) for other in others)
 
 
 def kind_of(run_dir: str) -> str:

@@ -20,6 +20,7 @@ directory is still one.
 """
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -542,6 +543,7 @@ def write_resource_profile(destination: str, native_report: dict) -> dict:
     return profile
 
 
+_BUILT_ELEMENT = re.compile(rb'"task_key"\s*:\s*"([^"|]*)\|BUILD\|')
 _BUILD_TASK = re.compile(rb'"task_key"\s*:\s*"[^"]*\|BUILD\|')
 
 
@@ -569,14 +571,28 @@ def built_nothing(run_dir: str) -> bool:
         return False
 
 
-def built_elements(run_dir: str) -> Optional[set[str]]:
-    """The elements with a BUILD task in the run's trace, `None` where it cannot be read."""
+def built_elements(run_dir: str) -> Optional[frozenset[str]]:
+    """The elements with a BUILD task in the run's trace, `None` where it cannot be read or was cut short."""
+    path = os.path.join(run_dir, "trace.json")
     try:
-        with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
-            spans = json.load(handle)["spans"]
-        return {span["task_key"].split("|")[0] for span in spans if "|BUILD|" in span["task_key"]}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        stat = os.stat(path)
+        return _built_in(path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError):
         return None
+
+
+@functools.lru_cache(maxsize=128)
+def _built_in(path: str, _written_ns: int, _size: int, chunk: int = 1 << 20) -> Optional[frozenset[str]]:
+    """Read in blocks and once for each run: a long trace decoded whole costs twice its size in memory (`UX-4160`)."""
+    names: set[bytes] = set()
+    tail = b""
+    with open(path, "rb") as handle:
+        while block := handle.read(chunk):
+            names.update(_BUILT_ELEMENT.findall(tail + block))
+            tail = (tail + block)[-4096:]
+    if not tail.rstrip().endswith(b"}") or not tail.strip(b"{} \n"):
+        return None
+    return frozenset(json.loads(b'"' + name + b'"') for name in names)
 
 
 def sibling_plane2(run_dir: str) -> Optional[str]:

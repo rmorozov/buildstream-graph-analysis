@@ -398,6 +398,23 @@ class TestTheRuleItself:
         (run / "trace.json").write_text(whole.replace("BUILD", "FETCH"))
         assert run_store.built_nothing(str(run))
 
+    def test_what_a_run_built_is_read_in_blocks_and_once(self, home, monkeypatch):
+        """Codex on #588: a slow history decoded the same traces whole, again and again."""
+        run = _built_too(_build(home, 1, 100), "sub.bst:llvm.bst", "caf\u00e9.bst")
+        spans = json.loads((run / "trace.json").read_text())["spans"]
+        built = {span["task_key"].split("|")[0] for span in spans if "|BUILD|" in span["task_key"]}
+        path, whole = str(run / "trace.json"), len((run / "trace.json").read_text())
+        for chunk in (64, 1 << 20):
+            assert run_store._built_in(path, 0, 0, chunk) == built, chunk
+
+        monkeypatch.setattr(run_store.json, "load", lambda handle: pytest.fail("decoded whole"))
+        assert run_store.built_elements(str(run)) == built
+        opened, real = [], open
+        monkeypatch.setattr("builtins.open", lambda *args, **kwargs: opened.append(args[0]) or real(*args, **kwargs))
+        assert run_store.built_elements(str(run)) == built and opened == []
+        (run / "trace.json").write_text((run / "trace.json").read_text()[: whole // 2])
+        assert run_store.built_elements(str(run)) is None
+
     def test_a_candidate_that_built_nothing_goes_beside_its_neighbours(self, home):
         whole, cached = _build(home, 1, 100), _build(home, 2, 10, **ALL_CACHED)
         like = counted.Like.of(str(_build(home, 3, 10, **ALL_CACHED)))

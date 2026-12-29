@@ -2,8 +2,8 @@
 
 from typing import Optional
 
+from .. import by_element, provenance, reused, schemas, sources
 from .. import findings as findings_mod
-from .. import provenance, reused, schemas, sources
 from .. import shown as qty
 from ..consistency import verdict_violations
 from ..counted import passed_over
@@ -2026,6 +2026,72 @@ def _format_verdict_chain(comparison) -> list[str]:
     return lines
 
 
+def _format_verdict(comparison) -> list[str]:
+    """The verdict and what it was read from. `UX-4143`: the elements' own where the total is not of the same work."""
+    from ..compare import (
+        different_work_reason,
+        host_adjusted_line,
+        rekeyed_line,
+        reused_line,
+        shift_share_line,
+        total_unjudged_line,
+    )
+
+    lines: list[str] = []
+    # `UX-3621`: the total the verdict read, or a regression would stand beside a shorter build.
+    baseline_total, candidate_total, delta_total = reused.of(comparison)
+    pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
+    # UX-156: a refusal is `not comparable (<why>)`, and the `<why>` is a
+    # whole sentence. Shouting it and then appending the very delta it
+    # calls meaningless - which is what uppercasing the entire verdict
+    # did - reads as a measurement with an angry preamble. The label is
+    # the verdict; the reason gets its own line; the numbers follow
+    # marked as what they are.
+    head, _, reason = comparison.verdict.partition(" (")
+    reason = reason[:-1] if reason.endswith(")") else reason
+    measurement = (
+        (f"total duration {_fmt_signed_us(delta_total, pct)}, {_fmt_us(baseline_total)} -> {_fmt_us(candidate_total)}")
+        if pct is not None
+        else None
+    )
+    history = getattr(comparison, 'element_history', None)
+    by_elements = (
+        [by_element.line(history), by_element.named_line(history), by_element.machine_line(history)] if history else []
+    )
+    unjudged = total_unjudged_line(comparison)
+    if history and unjudged and not comparison.failed_runs:
+        return [
+            f"Verdict: {by_element.headline(history)}",
+            *(f"  By element: {one}" for one in by_elements if one),
+            f"  The total is not judged: {unjudged}",
+            *([f"  Not a verdict, for reference only: {measurement}"] if measurement else []),
+        ]
+    if comparison.verdict_kind == 'different_work':
+        reason = different_work_reason(comparison)
+    if comparison.verdict_kind == 'host_speed':
+        from ..compare import host_speed_line
+
+        reason = host_speed_line(comparison)
+    reason = host_adjusted_line(comparison) or reason
+    if reason:
+        lines.append(f"Verdict: {head.upper()}")
+        lines.append(f"  {reason}")
+        if measurement:
+            lines.append(f"  Not a verdict, for reference only: {measurement}")
+    else:
+        verdict_line = f"Verdict: {head.upper()}"
+        if measurement:
+            verdict_line += f"  ({measurement})"
+        lines.append(verdict_line)
+    lines.extend(
+        f"  {said}"
+        for said in (reused_line(comparison), rekeyed_line(comparison), shift_share_line(comparison))
+        if said
+    )
+    lines.extend(f"  By element: {one}" for one in by_elements if one)
+    return lines
+
+
 def format_compare_text(comparison) -> str:
     """Format a ComparisonResult (UX-01) as human-readable text. Takes
     the dataclass directly (not AnalysisResult) - this is a genuinely
@@ -2051,46 +2117,9 @@ def format_compare_text(comparison) -> str:
     lines.append(f"           {_format_jobserver_mode(candidate_instance)}")
     lines.append("")
 
-    from ..compare import different_work_reason, host_adjusted_line, rekeyed_line, reused_line, shift_share_line
+    from ..compare import total_unjudged_line
 
-    # `UX-3621`: the total the verdict read, or a regression would stand beside a shorter build.
-    baseline_total, candidate_total, delta_total = reused.of(comparison)
-    pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
-    # UX-156: a refusal is `not comparable (<why>)`, and the `<why>` is a
-    # whole sentence. Shouting it and then appending the very delta it
-    # calls meaningless - which is what uppercasing the entire verdict
-    # did - reads as a measurement with an angry preamble. The label is
-    # the verdict; the reason gets its own line; the numbers follow
-    # marked as what they are.
-    head, _, reason = comparison.verdict.partition(" (")
-    reason = reason[:-1] if reason.endswith(")") else reason
-    measurement = (
-        (f"total duration {_fmt_signed_us(delta_total, pct)}, {_fmt_us(baseline_total)} -> {_fmt_us(candidate_total)}")
-        if pct is not None
-        else None
-    )
-    if comparison.verdict_kind == 'different_work':
-        reason = different_work_reason(comparison)
-    if comparison.verdict_kind == 'host_speed':
-        from ..compare import host_speed_line
-
-        reason = host_speed_line(comparison)
-    reason = host_adjusted_line(comparison) or reason
-    if reason:
-        lines.append(f"Verdict: {head.upper()}")
-        lines.append(f"  {reason}")
-        if measurement:
-            lines.append(f"  Not a verdict, for reference only: {measurement}")
-    else:
-        verdict_line = f"Verdict: {head.upper()}"
-        if measurement:
-            verdict_line += f"  ({measurement})"
-        lines.append(verdict_line)
-    lines.extend(
-        f"  {said}"
-        for said in (reused_line(comparison), rekeyed_line(comparison), shift_share_line(comparison))
-        if said
-    )
+    lines.extend(_format_verdict(comparison))
     # UX-59: a gate that fires must state the band it fired against, or
     # it cannot be argued with.
     band = comparison.baseline_band
@@ -2107,7 +2136,8 @@ def format_compare_text(comparison) -> str:
             f"{_fmt_us(band['low_us'])} .. {_fmt_us(band['high_us'])} - {width}"
         )
     # UX-593: and why that verdict, before the elements it is about.
-    lines.extend(_format_verdict_chain(comparison))
+    if not total_unjudged_line(comparison) or comparison.failed_runs:
+        lines.extend(_format_verdict_chain(comparison))
     # UX-221: which elements the verdict is about. Directly under it,
     # because "this got slower" and "this got slower because core.bst
     # tripled" are one line to a reader who only ever sees the first.

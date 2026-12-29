@@ -303,6 +303,8 @@ bga/buildclass.py      the declared build type and variant; the
                        mixed-class refusal (UX-898, UX-903)
 bga/counted.py         which past builds another may be judged by: the
                        band, baseline, page and trend ask it (UX-4000)
+bga/by_element.py      a build judged by each element's own earlier
+                       times, the machine's speed out (UX-4143)
 bga/units.py           the payload's units, and the two input
                        boundaries that convert into them (UX-341)
 bga/plural.py          a count and its noun, chosen by the count (UX-1038)

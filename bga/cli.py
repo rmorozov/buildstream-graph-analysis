@@ -32,6 +32,7 @@ from typing import NoReturn, Optional
 from . import (
     __version__,
     build_rate,
+    by_element,
     contracts,
     counted,
     hostinfo,
@@ -64,6 +65,7 @@ from .compare import (
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
+    efficiency_unread,
     gate_passed_by_shift,
     gate_rule_line,
     gate_stop,
@@ -71,6 +73,8 @@ from .compare import (
     regression_gate_failed,
     reuse_hides_line,
     reused_alone_line,
+    total_unjudged_line,
+    total_withheld,
 )
 from .exceptions import (
     EXIT_BAND_UNAVAILABLE,
@@ -1541,6 +1545,10 @@ def _produce_compare_output(args: argparse.Namespace):
         capacity=args.capacity,
         verbose=args.verbose,
     )
+    if (runs := getattr(args, 'element_runs', None)) is not None:
+        found = by_element.read(args.candidate, runs, getattr(args, 'regression_threshold', None))
+        withheld = total_withheld(comparison, getattr(args, 'allow_cross_host', False))
+        comparison.element_history = {**found, 'total_withheld': withheld}
     # UX-87: stamped before serialization so `--format json` carries it -
     # a CI consumer must be able to tell "the efficiency gate passed"
     # from "the efficiency gate did not run".
@@ -1763,7 +1771,11 @@ EXIT_CODE_BAND_UNAVAILABLE = EXIT_BAND_UNAVAILABLE
 def _band_lost_to_reuse(args: argparse.Namespace, comparison) -> bool:
     """`UX-3621`: the class held enough runs, and too few of them took the stored output that the baseline took."""
     shortfall = comparison.baseline_band_shortfall
-    if getattr(args, 'band_from_class', None) is None or not shortfall:
+    if (
+        getattr(args, 'band_from_class', None) is None
+        or not shortfall
+        or getattr(args, 'element_runs', None) is not None
+    ):
         return False
     print(
         f"Band gate REFUSED: {plural(comparison.baseline_band_skipped_for_reuse, 'run')} of the candidate's class left out, "
@@ -1859,6 +1871,12 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
         'fields': _skipped_fields(skipped, run_store.declared_host(candidate)),
     }
     args.band_passed_over = {'count': sum(by_reason.values()), 'by_reason': by_reason}
+    if getattr(args, 'element_runs', None) is not None:
+        # `UX-4143`: a total is judged beside totals of the same work, and with too few the elements still judge.
+        own = by_element.times_of(candidate)
+        selected = [run for run in selected if by_element.did_one_work(own, by_element.times_of(run))]
+        args.baseline_run = selected if len(selected) >= MIN_BASELINE_RUNS else None
+        return None
     if len(selected) < MIN_BASELINE_RUNS:
         holds = f"the bundles under {args.bundles} hold" if band_store else "this store holds"
         print(
@@ -1885,6 +1903,50 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
 
     args.baseline_run = selected
     return None
+
+
+def _resolve_elements_from_class(args: argparse.Namespace) -> Optional[int]:
+    """`UX-4143`: the earlier builds of the candidate's class, on any machine, whose element times judge its own."""
+    window = getattr(args, 'elements_from_class', None)
+    if window is None:
+        return None
+    if getattr(args, 'baseline_run', None):
+        print(
+            "Error: --elements-from-class and --baseline-run cannot be combined: beside the elements the total is judged only by builds "
+            "that built the same ones. Pass --band-from-class, which picks them.",
+            file=sys.stderr,
+        )
+        return EXIT_GENERAL
+    if window < by_element.MIN_BUILDS:
+        print(
+            f"Error: --elements-from-class {window} reads fewer than the {by_element.MIN_BUILDS} builds it needs to judge one.",
+            file=sys.stderr,
+        )
+        return EXIT_GENERAL
+    candidate = str(Path(args.candidate).resolve())
+    band_store = getattr(args, 'band_store', None)
+    project = band_store or run_store.project_root(candidate)
+    if project is None:
+        print(
+            f"Error: --elements-from-class needs a run store to select from, and no BuildStream project encloses {candidate}. "
+            f"Pass --bundles DIR.",
+            file=sys.stderr,
+        )
+        return EXIT_CODE_BAND_UNAVAILABLE
+    args.element_runs, _ = run_store.runs_of_class(
+        project,
+        candidate,
+        window,
+        exclude=(candidate, _own_copy(project, candidate)),
+        any_host=True,
+        open_run=args.band_tree.read if band_store else None,
+    )
+    return None
+
+
+def _own_copy(project: str, candidate: str) -> str:
+    """The candidate may be in the kept directory too, under its snapshot's name."""
+    return os.path.join(run_store.runs_dir(project), os.path.basename(os.path.dirname(candidate)), run_store.RUN_SUBDIR)
 
 
 #: `UX-4020`: BASELINE spelled as the newest earlier build that the candidate may be judged by.
@@ -1917,16 +1979,19 @@ def _resolve_baseline_from_class(args: argparse.Namespace) -> Optional[int]:
             file=sys.stderr,
         )
         return EXIT_CODE_BAND_UNAVAILABLE
-    # The candidate may be in the kept directory too, under its snapshot's name.
-    own = os.path.join(run_store.runs_dir(project), os.path.basename(os.path.dirname(candidate)), run_store.RUN_SUBDIR)
     selected, passed = run_store.runs_of_class(
         project,
         candidate,
         getattr(args, 'band_from_class', None) or DEFAULT_BAND_WINDOW,
-        exclude=(candidate, own),
+        exclude=(candidate, _own_copy(project, candidate)),
         any_host=getattr(args, 'allow_cross_host', False),
         open_run=args.band_tree.read if band_store else None,
     )
+    if (elements := getattr(args, 'element_runs', None)) is not None:
+        # `UX-4143`: one that built the same elements where there is one, and any machine's where this one has none.
+        times = by_element.times_of(candidate)
+        alike = [run for run in selected if by_element.did_one_work(times, by_element.times_of(run))]
+        selected = alike or selected or elements
     over = counted.passed_over({reason: len(runs) for reason, runs in passed.items()})
     if not selected:
         where = f"the bundles under {args.bundles} hold" if band_store else "this store holds"
@@ -2134,15 +2199,9 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             floor_gate_on=getattr(args, 'min_efficiency', None) is not None,
         )
         if signal['gates_not_applied']:
-            runs = " and ".join(signal['missing_occupancy_in'])
-            why = (
-                "one run took stored output for elements that the other built, so their occupancy is not of the same work"
-                if signal.get('reused') and not runs
-                else f"the {runs} run has no `occupancy_share` signal"
-            )
             print(
                 f"Efficiency gate NOT APPLIED: {'/'.join(signal['gates_not_applied'])} "
-                f"was requested, but {why}, "
+                f"was requested, but {efficiency_unread(signal)}, "
                 f"so there is nothing to gate on. This is not a pass - it is an "
                 f"unevaluated check (`efficiency_gate_evaluated: false` in --format "
                 f"json). Pass --require-efficiency-signal to treat this as a failure "
@@ -2197,7 +2256,8 @@ def _say_what_passed(args: argparse.Namespace, comparison) -> int:
         "marginal efficiency": getattr(args, 'fail_on_inefficient_additions', False)
         and getattr(comparison, 'marginal_efficiency', None) is not None,
         "whole-build efficiency": applied,
-        "regression": getattr(args, 'fail_on_regression', False),
+        "regression": getattr(args, 'fail_on_regression', False)
+        and not ((comparison.element_history or {}).get('withheld') and total_unjudged_line(comparison)),
     }
     passed = [gate for gate, did in ran.items() if did]
     if passed and (unjudged := reused_alone_line(comparison)):
@@ -2215,6 +2275,19 @@ def _say_what_passed(args: argparse.Namespace, comparison) -> int:
 def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
     """`--fail-on-regression`, last of the gates: its exit code, and the line that says what it read."""
     against_band = bool(getattr(args, 'band_from_class', None))
+    if history := getattr(comparison, 'element_history', None):
+        if by_element.failed(history):
+            said = '. '.join(filter(None, (by_element.line(history), by_element.named_line(history))))
+            print(f"Regression gate FAILED: {said}.", file=sys.stderr)
+            return EXIT_CODE_REGRESSION
+        if history['withheld']:
+            print(f"Element gate NOT APPLIED: {by_element.why_not(history)}. This is not a pass.", file=sys.stderr)
+        if unjudged := total_unjudged_line(comparison):
+            print(
+                f"Wall-clock gate NOT APPLIED: {unjudged}, so the total is not judged. This is not a pass.",
+                file=sys.stderr,
+            )
+            return 0
     if regression_gate_failed(comparison, args.regression_threshold, against_band=against_band):
         threshold_desc = (
             # UX-899: the band the gate was actually judged against, not
@@ -2277,6 +2350,8 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
 
     for label, raw_dir in (("candidate", args.candidate), ("baseline", args.baseline)):
         run_dir = Path(raw_dir)
+        if label == "baseline" and (refusal := _resolve_elements_from_class(args)) is not None:
+            return refusal
         if label == "baseline" and raw_dir == FROM_CLASS and not run_dir.exists():
             refusal = _resolve_baseline_from_class(args)
             if refusal is not None:
@@ -2376,10 +2451,11 @@ def cmd_compare(args: argparse.Namespace) -> int:
     CI gate) - see _compare_exit_code."""
     if getattr(args, 'bundles', None) is None:
         return _execute_compare_and_write(args)
-    if getattr(args, 'band_from_class', None) is None and args.baseline != FROM_CLASS:
+    asked = getattr(args, 'band_from_class', None), getattr(args, 'elements_from_class', None)
+    if asked == (None, None) and args.baseline != FROM_CLASS:
         print(
             f"Error: --bundles names where earlier builds are kept; pass --band-from-class to draw the band from "
-            f"them, or {FROM_CLASS} as BASELINE.",
+            f"them, --elements-from-class to judge each element by them, or {FROM_CLASS} as BASELINE.",
             file=sys.stderr,
         )
         return EXIT_GENERAL
@@ -4333,10 +4409,21 @@ def _add_compare_subcommand(subparsers) -> None:
         f'below {MIN_BASELINE_RUNS}.',
     )
     compare_parser.add_argument(
+        '--elements-from-class',
+        nargs='?',
+        type=int,
+        default=None,
+        const=by_element.DEFAULT_WINDOW,
+        metavar='N',
+        help=f'Judge each built element by its own times in the last N (default {by_element.DEFAULT_WINDOW}) runs of '
+        f'the class, on any machine: for reviews, which build only what they changed. The total is then judged only '
+        f'beside runs that built the same elements. Needs {by_element.MIN_BUILDS} runs.',
+    )
+    compare_parser.add_argument(
         '--bundles',
         default=None,
         metavar='DIR',
-        help='With --band-from-class or `@class`, select from the bundles '
+        help='With --band-from-class, --elements-from-class or `@class`, select from the bundles '
         'kept under DIR, read through a temporary store deleted on exit.',
     )
     # UX-104 item 2: a memory *note*, not a gate. Two flags rather than
@@ -4364,7 +4451,8 @@ def _add_compare_subcommand(subparsers) -> None:
         default=None,
         metavar='PCT',
         help='Percentage-point threshold for --fail-on-regression (default: the\n'
-        'same 1%% significance rule the verdict uses).',
+        'same 1%% significance rule the verdict uses; '
+        f'{by_element.LIMIT_PCT:g}%% with --elements-from-class).',
     )
     compare_parser.set_defaults(func=cmd_compare)
 

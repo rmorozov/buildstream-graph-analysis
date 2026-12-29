@@ -127,7 +127,7 @@ class TestWhatIsJudged:
             " 1 by the fixed 1% rule, which fails no job: 1 slower"
             ' 1 by "later", a word this bga does not know: 1 slower' in text
         )
-        for why in ("2 with no earlier build", "failed (exit 6)", "failed (exit 1)", "1 with no report"):
+        for why in ("2 with too little history", "failed (exit 6)", "failed (exit 1)", "1 with no report"):
             assert why in text
         assert "would fail 2 " in text
 

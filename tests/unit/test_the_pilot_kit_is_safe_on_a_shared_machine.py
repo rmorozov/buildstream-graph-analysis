@@ -159,8 +159,9 @@ def machine(tmp_path):
 def test_a_review_reads_its_own_numbers_when_another_ends_before_its_report(machine):
     for job in "ab":
         machine.work(job)
-    machine.tool("date", "#!/bin/bash\necho 20260901T000000Z\n")
-    assert machine.run("a", "capture", seconds=100).returncode == 0
+    for day in range(28, 32):  # four, so that the class's own band judges both
+        machine.tool("date", f"#!/bin/bash\necho 202608{day}T000000Z\n")
+        assert machine.run("a", "capture", seconds=100).returncode == 0
     machine.tool("date", "#!/bin/bash\necho 20260902T000000Z\n")
     assert machine.run("a", "capture", seconds=100).returncode == 0
     machine.tool("date", "#!/bin/bash\necho 20260902T000001Z\n")

@@ -1,8 +1,8 @@
 # UX-4142: a review that builds less fails the efficiency gate
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the rehearsal of `UX-4140`, 2026-12-28 | **Serves:** R4, R6 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the rehearsal of `UX-4140`, 2026-12-28 | **Serves:** R4, R6 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_review_is_judged_by_its_elements.py`
 
 ## Motivation
 
@@ -19,6 +19,15 @@ a0b8c904         6                     2033.2s -> 322.3s (-84.2%)
 ```
 
 A review that re-keys four elements in a row has nothing to run beside them. Three of the six were judged by the band, so `UX-4141` leaves them red. The gate already stands aside where a run took stored output for what the other built (`UX-3621`).
+
+## Decision
+
+```text
+Route:     the gate stands aside where what one run alone built, of elements that both graphs hold, is over 1% of its work
+Why:       occupancy follows which elements are built: four in a row keep one builder busy, whatever the change did
+Rejected:  judging a build against what its own set allows: that is `--fail-on-inefficient-additions` for added elements, and for a review the graph's bound moves with the set
+           any difference of the two sets: an element that joined or left the project is the change itself, and it still counts
+```
 
 ## Decomposition
 
@@ -37,3 +46,29 @@ The wall-clock gate (`UX-4143`). The floor, `--min-efficiency`.
 ## Acceptance Test
 
 The six pairs above do not exit 5, and a pair that built one set, with one more dependency that serializes it, still does. Mutation: the set is not asked about.
+
+## Outcome (round 347, 2026-12-29)
+
+The six pairs, by the replay of `UX-4143` without its flag, so each beside the baseline it had:
+
+```text
+            before    after
+6cde2129         5        0    not applied: the two runs built different elements
+7cd09efe         5        0
+a0b8c904         5        0
+0dfe9dce-again   5        0
+6a433334         5        0
+9ced9538         5        0
+```
+
+A pair that built one set, one of them with a dependency more that puts two elements in a row, still exits `5`; so does one where the project gained an element.
+The row and stderr say `the two runs built different elements, and occupancy follows which ones are built`; `--require-efficiency-signal` makes that exit `7`, as before.
+
+**Mutations:**
+
+```text
+the set is not asked about in the row     1 failed   nor in the gate                          2 failed
+only what the baseline alone built        1 failed   an element new in the project counts     1 failed
+```
+
+**Deviation:** none.

@@ -26,6 +26,7 @@ set -uo pipefail
 : "${PILOT_TRACE_OPENS:=off}"
 : "${PILOT_TRACE_SPINE:=off}"
 : "${PILOT_BAND_WINDOW:=10}"
+: "${PILOT_ELEMENT_WINDOW:=15}"
 : "${PILOT_CROSS_HOST:=off}"
 : "${PILOT_KEEP_DIR:=bga-pilot-kept}"
 : "${PILOT_KEEP_LAST:=30}"
@@ -56,6 +57,7 @@ check_switches() {
     if [ "$PILOT_ADMISSION" = on ] && [ "$PILOT_JOBSERVER" != off ]; then say "PILOT_ADMISSION=on: BGA_ADMISSION=1 was removed (UX-2611); set PILOT_ADMISSION=off"; exit 2; fi
     case "$PILOT_REVIEW_SAMPLE" in [0-9] | [1-9][0-9] | 100) ;; *) say "PILOT_REVIEW_SAMPLE=$PILOT_REVIEW_SAMPLE: expected a percentage, 0-100"; exit 2 ;; esac
     case "$PILOT_BAND_WINDOW" in [3-9] | [1-9][0-9]) ;; *) say "PILOT_BAND_WINDOW=$PILOT_BAND_WINDOW: expected 3-99 runs"; exit 2 ;; esac
+    case "$PILOT_ELEMENT_WINDOW" in [1-9][0-9]) ;; *) say "PILOT_ELEMENT_WINDOW=$PILOT_ELEMENT_WINDOW: expected 10-99 runs"; exit 2 ;; esac
     case "$PILOT_KEEP_LAST" in [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;; *) say "PILOT_KEEP_LAST=$PILOT_KEEP_LAST: expected a count of bundles"; exit 2 ;; esac
     if [ -z "$PILOT_BUILD_TYPE" ]; then say "PILOT_BUILD_TYPE is empty: name the build (night, review, ...)"; exit 2; fi
 }
@@ -468,47 +470,43 @@ judge() {
     # `@class`: bga takes the baseline and the band by one rule, so a build that failed is neither.
     local comment="$STATE_DIR/comment.md" errors="$STATE_DIR/compare.err"
     local -a compare=(@class "$candidate/run" --bundles "$kept" --format ci-comment -o "$comment"
+        --band-from-class "$PILOT_BAND_WINDOW" --elements-from-class "$PILOT_ELEMENT_WINDOW"
         --fail-on-regression --fail-on-efficiency-regression)
     if [ "$PILOT_CROSS_HOST" = on ]; then compare+=(--allow-cross-host); fi
     if [ "$PILOT_TRACE_OPENS" = on ] && [ -s "$candidate/plane2.json" ]; then
         compare+=(--native-report "$candidate/plane2.json")
     fi
 
-    local rc=0 judged=band
+    local rc=0 judged=none
     rm -f "$comment"
     if exec 7>>"$kept/.lock" && command -v flock >/dev/null; then flock -s -w 60 -E 75 7 || rc=$?; fi
     if [ "$rc" -eq 75 ]; then
         echo "another job was deleting old builds of this class for over a minute" >"$errors"
     else
         rc=0 # a disk without locks: compared as it is
-        run bga "$bga" compare "${compare[@]}" --band-from-class "$PILOT_BAND_WINDOW" 2>"$errors" || rc=$?
+        run bga "$bga" compare "${compare[@]}" 2>"$errors" || rc=$?
     fi
     cat "$errors" >&2
-    if [ "$rc" -eq 8 ]; then
-        # Exit 8: under three kept runs that count besides the baseline. The comment says it is the fixed 1% rule.
-        say "band refused (exit 8): too few kept runs of this class yet; commenting against the fixed 1% rule"
-        judged=rule
-        rc=0
-        run bga "$bga" compare "${compare[@]}" 2>"$errors" || rc=$?
-        cat "$errors" >&2
-    fi
     exec 7>&-
     if [ -n "$STOPPED" ]; then return "$STOPPED"; fi
     if [ ! -s "$comment" ]; then
-        judged=none
         # The reviewer reads that nothing was judged; a job that only passed would say that all is well.
         printf '<!-- bga-ci-comment -->\n\n### Build efficiency\n\n**NOT JUDGED** (exit %s)\n\n~~~text\n%s\n~~~\n' \
             "$rc" "$(sed '/^[[:space:]]*$/d; /^Baseline: /d' "$errors" | head -n 20)" >"$comment"
+    elif gate_read 'Element times'; then
+        judged=elements
+    elif gate_read 'Wall-clock regression'; then
+        judged=band
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$stamp" "$PILOT_BUILD_TYPE" "${PILOT_BUILD_VARIANT:-default}" "$judged" "$rc" \
         >>"$PILOT_KEEP_DIR/verdicts.tsv"
     local fails=""
+    # Where nothing was judged by more than one earlier build, exit 5 is one build against one, a coin toss (UX-899).
     if [ "$PILOT_ENFORCE" = on ] && { [ "$rc" -eq 4 ] || [ "$rc" -eq 5 ]; }; then
-        # One build against one is a coin toss (UX-899): only the class's own spread fails a job.
-        if [ "$judged" = band ]; then
+        if [ "$judged" != none ]; then
             fails=1
         else
-            printf '\nThis does not fail the job: too few earlier builds of this class on this kind of machine to know its usual spread.\n' >>"$comment"
+            printf '\nThis does not fail the job: too little history of this class to know what is usual.\n' >>"$comment"
         fi
     fi
     cat "$comment"
@@ -516,6 +514,9 @@ judge() {
     if [ -n "$fails" ]; then return "$rc"; fi
     return 0
 }
+
+# Whether the comment's row of this gate is a verdict; `not applied` and `refused` are none.
+gate_read() { grep -qE "^\\| $1 \\| (pass|FAIL) \\|" "$comment"; }
 
 main() {
     local sub="${1:-}"

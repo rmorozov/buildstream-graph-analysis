@@ -502,11 +502,18 @@ judge() {
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$stamp" "$PILOT_BUILD_TYPE" "${PILOT_BUILD_VARIANT:-default}" "$judged" "$rc" \
         >>"$PILOT_KEEP_DIR/verdicts.tsv"
-    cat "$comment"
-    say "verdict exit $rc (judged against the $judged); report-only: PILOT_ENFORCE=$PILOT_ENFORCE"
+    local fails=""
     if [ "$PILOT_ENFORCE" = on ] && { [ "$rc" -eq 4 ] || [ "$rc" -eq 5 ]; }; then
-        return "$rc"
+        # One build against one is a coin toss (UX-899): only the class's own spread fails a job.
+        if [ "$judged" = band ]; then
+            fails=1
+        else
+            printf '\nThis does not fail the job: too few earlier builds of this class on this kind of machine to know its usual spread.\n' >>"$comment"
+        fi
     fi
+    cat "$comment"
+    say "verdict exit $rc (judged against the $judged); PILOT_ENFORCE=$PILOT_ENFORCE"
+    if [ -n "$fails" ]; then return "$rc"; fi
     return 0
 }
 

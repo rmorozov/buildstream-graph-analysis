@@ -168,6 +168,9 @@ second cost one its build, nothing was ever deleted, and a newer `PILOT_BGA_COMM
 - **Cancelling.** The kit ends its build on SIGINT, SIGTERM and SIGHUP, exits with 128 plus the number, and keeps no bundle of a cancelled build. The workflow starts it with `exec`, so that the signal reaches it.
 - **One new switch**, `PILOT_JOB`, empty by default: a name of the job's own, where two jobs build in one project directory at once, or where the three steps have a checkout each. A second build that starts in one second is `<stamp>-01`.
 
+**`PILOT_ENFORCE=on` fails a job by the band alone** (`UX-4141`). With fewer than 4 earlier builds of the class on this kind of machine, the kit compares against the fixed 1% rule. That verdict used to fail the
+job; now the job passes and the comment says so. `verdicts.tsv` names what judged each build: a class whose lines say `rule` is not gated yet.
+
 **`bga snapshot prune` keeps more** (`UX-4021`): the last run of each build class, kind and host, since the next build of its sort is judged by it, until it is 30 days old, or `--older-than`'s days where given.
 `--max-store` still reaches its size: it takes those after everything else. A store of one class, kind and host is pruned as before.
 

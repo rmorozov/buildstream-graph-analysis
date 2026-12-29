@@ -11625,6 +11625,12 @@ def compute_cpu_time(records: list[dict]) -> dict:
     double-count. Self time is the additive quantity; children time is
     published for the wrappers (`make`, `sh`) whose own self time is
     near zero and whose subtree cost is the interesting figure.
+
+    `kernel_cpu_us` (UX-4320) is the same two figures of each sandbox's
+    first process alone, so all it waited for, recorded or not, and
+    `missed_cpu_us` what `cpu_us` lacks of it: at least, for a process
+    nobody waited for is in `cpu_us` only. Null where that first process
+    has no figure.
     """
     state = _CpuTime()
     for record in records:
@@ -11673,9 +11679,25 @@ class _CpuTime:
         self.first: dict[str, int] = {}
         #: UX-2283: per element, [wait ns since the fork, CPU us of the same records, how many carried it].
         self.runq: dict[str, list] = {}
+        #: UX-4320: per element, what the kernel charged its sandboxes' first processes and all they waited for, and
+        #: how many of those first processes gave no figure; and each sandbox's first ppid, which only they have.
+        self.trees: dict[str, list] = {}
+        self.outside: dict[str, int] = {}
+
+    def _tree(self, record, element: str, sandbox: str, ppid: int) -> None:
+        """Every sandbox is whole in one shard, its records by start, so the first one read is its first process."""
+        self.outside.setdefault(sandbox, ppid)
+        tree = self.trees.setdefault(element, [0, 0])
+        if "cpu_us" in record and "children_cpu_us" in record:
+            tree[0] += record["cpu_us"] + record["children_cpu_us"]
+        else:
+            tree[1] += 1
 
     def add(self, record):
         element = record["element"]
+        ppid, sandbox = record.get("ppid"), record.get("invocation") or element
+        if ppid is not None and (ppid < 2 or self.outside.get(sandbox, ppid) == ppid):
+            self._tree(record, element, sandbox, ppid)
         entry = self.per_element.get(element)
         if entry is None:
             entry = self.per_element[element] = {
@@ -11723,6 +11745,8 @@ class _CpuTime:
             span[0], span[1] = min(span[0], low), max(span[1], high)
         for element, theirs in other.runq.items():
             self.runq[element] = [a + b for a, b in zip(self.runq.get(element, (0, 0, 0)), theirs)]
+        for element, theirs in other.trees.items():
+            self.trees[element] = [a + b for a, b in zip(self.trees.get(element, (0, 0)), theirs)]
         self.spine_sourced += other.spine_sourced
         _absorb_first(self.first, other.first)
 
@@ -11748,6 +11772,9 @@ class _CpuTime:
             entry["runq_us"] = wait_ns // 1000 if waited else None
             entry["runq_cpu_us"] = cpu_us if waited else None
             entry["runq_measured"], entry["runq_unmeasured"] = waited, total - waited
+            charged, unread = self.trees.get(element, (0, 1))
+            entry["kernel_cpu_us"] = None if unread else charged
+            entry["missed_cpu_us"] = None if unread else max(0, charged - entry["cpu_us"])
 
         measured_total = sum(e["measured"] for e in per_element.values())
         unmeasured_total = sum(e["unmeasured"] for e in per_element.values())
@@ -13017,6 +13044,10 @@ def _format_element_runq(entry: dict, cpu_time: dict) -> list[str]:
     ]
 
 
+#: UX-4320: the missed share from which the text report says it: four real builds missed 1.5% to 2.1%.
+MISSED_CPU_SAID = 0.10
+
+
 def _format_cpu_time(cpu_time: dict) -> list[str]:
     """Render UX-45's per-element CPU block, or say plainly that no CPU
     time was captured. Never renders a zero as if it were a measurement."""
@@ -13050,6 +13081,12 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
         if entry["coverage"] < 1.0:
             detail += f"  [{entry['coverage'] * 100:.0f}% of processes measured]"
         lines.append(detail)
+        missed, whole = entry.get("missed_cpu_us") or 0, entry.get("kernel_cpu_us") or 0
+        if missed >= MISSED_CPU_SAID * whole > 0:
+            lines.append(
+                f"  {'':30s} {missed / 1e6:7.2f}s more by the kernel's count ({missed / whole:.0%} of the whole): spent "
+                "where the hook writes no figure, as in a static program, a threaded linker or a shell's own forks"
+            )
         lines.extend(_format_element_runq(entry, cpu_time))
     lines.append(f"  ({cpu_time['note']})")
     lines.extend(_format_runq(cpu_time))

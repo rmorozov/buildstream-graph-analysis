@@ -1241,6 +1241,15 @@ number rests on are printed under it in the text report, as
 `bga/floors/cpu.py` declares them. See section 4c of
 `in-step-parallelism.md` for why it stays beside `LB`.
 
+#### The CPU a capture misses (`UX-4320`, needs Plane 2)
+
+An element's `cpu_us` adds up the processes that said their CPU. A static program (Go), a threaded one that leaves by
+`_exit` (`ld.lld`) and a shell's own fork do not. In the native report each `cpu_time.per_element` entry also carries
+`kernel_cpu_us`, the kernel's count for the first process of each sandbox and all it waited for, and `missed_cpu_us`,
+what `cpu_us` lacks of it. Both are null where that first process was killed. The capture's text names the missed part from a
+tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build` or a threaded `ld.lld` misses 96%, so
+compare such an element by its time, or capture it with `--trace-spine=on`.
+
 #### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
 
 `buildbox-casd` and `buildbox-fuse` serve the sandboxes from outside every element's process tree, so their CPU is in

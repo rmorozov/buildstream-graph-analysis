@@ -82,6 +82,8 @@ next cut would be (`UX-1078`).
   reviews that 0.10.0 judged poorly, none of the 16 that nobody had slowed fails, and all 6 slowed by 50% or more do. One element far over its usual time is named even
   where they together pass. The total is then judged only beside builds that built the same elements. `compare/v2` gains `element_history`.
   On a second series 2 of 9 such reviews fail (`UX-4220`), because an element takes longer beside others: do not enforce on reviews until `UX-4221`. Nightlies are fine.
+- **An element says how much CPU its capture missed** (`UX-4320`). `cpu_time.per_element` gains `kernel_cpu_us` and `missed_cpu_us`: about 2% on freedesktop-sdk, 96% for a Go build or a
+  threaded `ld.lld`. `cpu_us` keeps its meaning. With the spine, a process whose first image is static no longer counts twice (`UX-3770`), and a late first line no longer moves the timeline.
 - **The efficiency gate no longer fails a build for building less** (`UX-4142`). `--fail-on-efficiency-regression` judges only two runs that built the same
   elements, and says `NOT APPLIED` for others, so it can exit `0` where it exited `5`.
 - **The comment says why a build over the band passed** (`UX-4144`): it names the earlier build that took as long, and no longer says "within the band".

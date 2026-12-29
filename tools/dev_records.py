@@ -9,7 +9,7 @@
 `docs/audits/mutation.md`, `tests/red_ledger.json`) from that branch's tip, or `--at` a named
 sha - the branch is append-only, so every past sha stays reachable.
 Offline, a previous fetch's copy on disk is reused, printed
-`<sha> (cached)`. `fetch` also records, in `git config --local`, the tip
+`<sha> (cached)`, or the branch as the checkout cloned it (`UX-4185`). `fetch` also records, in `git config --local`, the tip
 it confirmed the tree now reflects - `publish` refuses (writing
 nothing) unless that still matches the tip current *now*, so a `fetch`
 that failed silently cannot make `publish` overlay this run's delta
@@ -32,9 +32,11 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 import dev_adopt_check
 
@@ -58,6 +60,8 @@ BASELINE = REPO / "tests" / ".records-baseline.json"
 #: confirmed the tree reflects, for `publish` to check itself against
 #: before it overlays onto whatever tip is current *now*.
 BASE_KEY = "bga.records-base"
+NO_BRANCH = "couldn't find remote ref"
+TRIES, TRY_S, PAUSE_S = 3, 30, 5
 #: `UX-2413`: a page published beside the area pages whose records path is not `docs/backlog/areas/<name>`.
 PAGE_HOMES = {
     "round-register.md": "docs/audits/round-register.md",
@@ -82,6 +86,33 @@ def _git(*args, env=None, check=False):
     return subprocess.run([GIT, *args], cwd=REPO, env=env, capture_output=True, text=True, check=check)
 
 
+def _fetch_records(tries):
+    """`UX-4185`: git's own fetch of the branch, each try cut off at `TRY_S`; its helper process holds the pipes, so the
+    whole group is stopped."""
+    for left in reversed(range(tries)):
+        asked = [GIT, "fetch", "--quiet", "origin", RECORDS_REF]
+        proc = subprocess.Popen(asked, cwd=REPO, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            err = proc.communicate(timeout=TRY_S)[1]
+        except subprocess.TimeoutExpired:
+            err = f"no answer in {TRY_S} s"
+        finally:
+            if proc.returncode is None:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait()
+        if proc.returncode == 0 or NO_BRANCH in err or not left:
+            break
+        print(f"the records branch was not read ({err.strip().partition(chr(10))[0]}); trying again", file=sys.stderr)
+        time.sleep(PAUSE_S)
+    return proc.returncode, err
+
+
+def _cloned(at):
+    """The records commit that the checkout already holds: `at`, or the branch as it was cloned."""
+    got = _git("rev-parse", "--verify", "--quiet", f"{at or 'refs/remotes/origin/records'}^{{commit}}")
+    return got.stdout.strip() if got.returncode == 0 else None
+
+
 def _cached_sha():
     return SHA_MARKER.read_text(encoding="utf-8").strip() if SHA_MARKER.is_file() else None
 
@@ -101,27 +132,15 @@ def fetch(argv=None):
     parser = argparse.ArgumentParser(description="read the records branch")
     parser.add_argument("--at", help="a sha the branch's history reaches")
     args = parser.parse_args(argv)
-    fetched = _git("fetch", "--quiet", "origin", RECORDS_REF)
-    if fetched.returncode == 0:
+    cached = _cached_sha()
+    code, err = _fetch_records(1 if cached else TRIES)
+    if code == 0:
         sha = args.at or _git("rev-parse", "FETCH_HEAD", check=True).stdout.strip()
         if _git("cat-file", "-e", f"{sha}^{{commit}}").returncode == 0:
-            written = []
-            for path in RECORD_PATHS:
-                shown = _git("show", f"{sha}:{path}")
-                if shown.returncode == 0:
-                    (REPO / path).parent.mkdir(parents=True, exist_ok=True)
-                    (REPO / path).write_text(shown.stdout, encoding="utf-8")
-                    written.append(path)
-            # Hashed, not staged: the five paths carry no tracked blob
-            # post-T2 for `git add` to stage - `_dirty` reads this
-            # baseline instead, so a run that adopts nothing new sees
-            # nothing dirty.
-            _write_baseline(written)
-            SHA_MARKER.write_text(sha + "\n", encoding="utf-8")
-            _set_base(sha)
+            _take(sha)
             print(f"records @ {sha}")
             return 0
-    elif "couldn't find remote ref" in fetched.stderr:
+    elif NO_BRANCH in err:
         # Reached the remote; confirmed there is no branch yet - a
         # known, not an unknown, base. Baselines whatever the tree
         # carries *now* (normally nothing, this early in a job), so a
@@ -130,12 +149,33 @@ def fetch(argv=None):
         _set_base("none")
         print("records @ none")
         return 0
-    cached = _cached_sha()
-    if cached is None:
-        print("::error::no records reachable, and no cached copy (tools/dev_records.py fetch)")
-        return 1
-    print(f"{cached} (cached)")
-    return 0
+    if cached is not None:
+        print(f"{cached} (cached)")
+        return 0
+    if cloned := _cloned(args.at):
+        _take(cloned)
+        print(f"records @ {cloned} (cloned)")
+        return 0
+    print(f"::error::no records reachable, and no cached copy (tools/dev_records.py fetch): {err.strip()}")
+    return 1
+
+
+def _take(sha):
+    """Write the records of `sha` to the tree, and say that the tree reflects it."""
+    written = []
+    for path in RECORD_PATHS:
+        shown = _git("show", f"{sha}:{path}")
+        if shown.returncode == 0:
+            (REPO / path).parent.mkdir(parents=True, exist_ok=True)
+            (REPO / path).write_text(shown.stdout, encoding="utf-8")
+            written.append(path)
+    # Hashed, not staged: the five paths carry no tracked blob
+    # post-T2 for `git add` to stage - `_dirty` reads this
+    # baseline instead, so a run that adopts nothing new sees
+    # nothing dirty.
+    _write_baseline(written)
+    SHA_MARKER.write_text(sha + "\n", encoding="utf-8")
+    _set_base(sha)
 
 
 def _tracked(path):
@@ -184,11 +224,7 @@ def load(rel_path):
 
 
 def _records_tip():
-    return (
-        _git("rev-parse", "FETCH_HEAD", check=True).stdout.strip()
-        if _git("fetch", "--quiet", "origin", RECORDS_REF).returncode == 0
-        else None
-    )
+    return _git("rev-parse", "FETCH_HEAD", check=True).stdout.strip() if _fetch_records(TRIES)[0] == 0 else None
 
 
 def _pages_dirty(pages_dir, tip):

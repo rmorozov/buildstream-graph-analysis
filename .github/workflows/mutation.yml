@@ -39,7 +39,7 @@ jobs:
           pip install mutmut==3.10.0
 
       - name: Read the ledger, which says what was read longest ago
-        run: python tools/dev_records.py fetch || true
+        run: python tools/dev_records.py fetch
 
       - name: Weekly mutation run over the modules touched since last week
         env:

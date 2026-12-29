@@ -320,14 +320,22 @@ class TestReport:
             helptext = _bga_help(words[0]) if words[0] != "capture" else _bga_help(*words[:2])
             assert [w for w in words if w.startswith("--") and not _names(helptext, w)] == []
 
-    def test_enforcing_reapplies_the_gate(self, pilot):
-        pilot.keep("20260901T000000Z", 100)
-        pilot.keep("20260902T000000Z", 100)
+    @pytest.mark.parametrize("enforce", ["on", "off"])
+    @pytest.mark.parametrize("prior, judged", [(2, "rule"), (3, "rule"), (4, "band")])
+    def test_enforcing_fails_a_job_by_the_band_alone(self, pilot, prior, judged, enforce):
+        """UX-4141: a slower build that the 1% rule alone judged passes, and its comment says so."""
+        for day in range(1, prior + 1):
+            pilot.keep(f"202609{day:02d}T000000Z", 99 + day % 3)
         assert pilot.run("capture").returncode == 0
 
-        done = pilot.run("report", PILOT_ENFORCE="on")
+        done = pilot.run("report", PILOT_ENFORCE=enforce)
 
-        assert done.returncode == 4, done.stderr
+        by_band, enforced = judged == "band", enforce == "on"
+        assert done.returncode == (4 if by_band and enforced else 0), done.stderr
+        assert "REGRESSED" in done.stdout
+        assert f"\t{judged}\t4\n" in (pilot.kept / "verdicts.tsv").read_text()
+        assert ("fixed 1% rule" in done.stdout) == (not by_band)
+        assert ("This does not fail the job" in done.stdout) == (enforced and not by_band)
 
     def test_five_kept_runs_judge_against_the_band(self, pilot):
         for day, seconds in enumerate((98, 99, 100, 101, 102), 1):

@@ -695,6 +695,10 @@ A citation is closed or marked (open).
                                              docs/design/capture-workflow.md
 .github/workflows/dependabot-lock.yml       dependabot pip PR - commits
                                              the bump's lock (UX-1383)
+.github/workflows/pilot-rehearsal.yml       push of round-344/run.txt -
+                                             the pilot kit on real
+                                             freedesktop-sdk changes
+                                             (UX-4140)
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width

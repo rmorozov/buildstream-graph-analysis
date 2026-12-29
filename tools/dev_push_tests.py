@@ -4,9 +4,10 @@
     python tools/dev_push_tests.py --base "$(git merge-base HEAD origin/main)" --budget 600
     python tools/dev_push_tests.py --base origin/main --budget 600 --list
 
-The diff's own test files and the census run whatever they cost. The rest of
-`dev_touching`'s selection joins cheapest first until the budget is spent, and
-what is left is named: the pull request runs every file whatever is selected
+The diff's own test files and the census run whatever they cost. Then, until
+the budget is spent, `REPEAT_REDS`, then `dev_touching`'s selection by aim per
+second: a changed path that few test files name weighs more than one that many
+name (`UX-4200`). What is left is named: the pull request runs every file whatever is selected
 here. So a shared-harness path (`conftest.py`, the `Makefile`) selects the
 tests that name it, then the suite's cheapest files, not the suite. Seconds
 are `tests/ci_reference.json`'s; 600 is about five minutes on a four-core
@@ -15,6 +16,7 @@ container, which ran 1,200 in 9.3 min.
 """
 
 import argparse
+import collections
 import os
 import pathlib
 import subprocess
@@ -25,6 +27,23 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import dev_shard
 import dev_touching
+
+#: UX-4200: red on pull requests of two or more branches, at most 30 s on CI: `round-355/repeat_reds.py` lists them.
+REPEAT_REDS = tuple(
+    f"tests/unit/test_{name}.py"
+    for name in (
+        "a_generated_project_builds",
+        "a_key_path_stays_where_it_is_copied",
+        "a_reader_sees_labels_not_keys",
+        "a_record_cites_reachable_commits",
+        "a_run_is_priced",
+        "a_run_row_carries_its_model_and_cost",
+        "an_interrupt_in_any_stop_leaves_a_final_row_naming_a_row_that_exists",
+        "the_capability_census_discriminates",
+        "the_loop_stays_fast",
+        "the_review_has_a_cadence",
+    )
+)
 
 
 def _is_harness(path):
@@ -43,15 +62,29 @@ def seconds_of(files):
     return {name: costs.get(name, dev_shard.DEFAULT_S) for name in files}
 
 
+def _aims(reasons):
+    """`{file: aim}`: a reason that chose N files gives each of them 1/N."""
+    width = collections.Counter(reason for chosen in reasons.values() for reason in chosen)
+    return {name: sum(1 / width[reason] for reason in chosen) for name, chosen in reasons.items()}
+
+
 def within(changed, budget):
     """`(files to run, {file left out: seconds})`."""
     harness = [path for path in changed if _is_harness(path)]
     selected, why = dev_touching.select([path for path in changed if path not in harness])
     first = {name for name in selected if {"changed", "census"} & set(why[name])}
-    asked = set(selected) | (_naming(harness) if harness else set())
-    costs = seconds_of(asked | set(dev_shard.test_files() if harness else ()))
+    reasons = {name: set(why[name]) for name in selected}
+    for name in _naming(harness) if harness else ():
+        reasons.setdefault(name, set()).add("harness")
+    repeat = {name for name in REPEAT_REDS if (REPO / name).exists()}
+    costs = seconds_of({*reasons, *repeat, *(dev_shard.test_files() if harness else ())})
+    aims = _aims(reasons)
     kept, spent = set(first), sum(costs[name] for name in first)
-    for name in sorted(set(costs) - first, key=lambda f: (f not in asked, costs[f], f)):
+
+    def turn(name):
+        return name not in repeat, -aims.get(name, 0) / max(costs[name], 0.1), costs[name], name
+
+    for name in sorted(set(costs) - first, key=turn):
         if spent + costs[name] > budget:
             continue
         kept.add(name)

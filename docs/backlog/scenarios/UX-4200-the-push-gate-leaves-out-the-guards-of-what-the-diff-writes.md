@@ -1,8 +1,8 @@
 # UX-4200: the push gate leaves out cheap guards of the very files a diff changes
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** CI on PR 598 (`58051a883`, job 162598135109, `suite (2)`), 2026-12-29 | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** CI on PR 598 (`58051a883`, job 162598135109, `suite (2)`), 2026-12-29 | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_push_waits_a_bounded_time_for_its_selection.py`
 
 ## Motivation
 
@@ -31,6 +31,26 @@ surfaces: `tools/dev_push_tests.py`, `tests/unit/test_a_push_waits_a_bounded_tim
 inputs: a diff of a document, of the schemas, of a module that many tests name; a selection over the budget
 track: judgement: the order in which the budget is spent
 
+## Decision
+
+The order was chosen on what CI caught and not on the one example. Of the last 300 red pull request runs, 117 name failing test files (182 of them). Each was replayed on its own tree and diff:
+how many of its failing files does the push gate run, and how many runs does it see whole? 66 of the runs are later than the budget (`UX-2692`).
+
+```text
+order inside the budget of 600 s            files of 182   runs of 117   files of 117   runs of 66   PR 598
+                                            all, since 5 September       since the budget
+cheapest first (before)                         50            36             21            13          0 of 2
+aim per second, no list                         55            36             25            13          1 of 2
+repeat reds, then cheapest first                73            46             41            22          1 of 2
+repeat reds, then most changed paths named      76            47             44            23          1 of 2
+repeat reds, then aim per second (taken)        77            48             44            24          2 of 2
+```
+
+- **Aim**: a changed path that chose N test files gives each 1/N. `bga/schemas.py` chooses 129 files and says little of each; `docs/design/architecture.md` chooses 22.
+- **Repeat reds**: ten files that reddened pull requests of two or more branches before and cost 86 s together, some of which no diff names (`test_a_run_row_carries_its_model_and_cost.py`: 10 branches, 0.03 s).
+  In the replay the list at each run holds only what other branches had reddened earlier.
+- **What no order reaches**: 57 of the 117 later failing files are named by no changed path, and the costly ones do not fit. They stay with CI.
+
 ## Required Fix
 
 The budget is spent first on the tests that guard the changed files themselves, and only then on the cheapest of the rest.
@@ -42,3 +62,41 @@ The size of the budget (`UX-2692`).
 ## Acceptance Test
 
 For the diff of PR 598 the selection holds both files and stays inside the budget. Mutation: the order by cost alone (red).
+
+## Outcome (round 355, 2026-12-29)
+
+The gap, on the tree of PR 598's red commit (`58051a883` against `a4f2cbab5`, 77 changed files): neither file is selected. The close, on the same tree and budget:
+
+```text
+before   558 files, 600 s   neither
+after    434 files, 600 s   test_a_key_path_stays_where_it_is_copied.py, test_the_verification_log_is_true.py
+```
+
+The push gate runs fewer of the many files under a second for it, and sees 24 of the 66 later red runs whole instead of 13: about one repeated CI run in six is saved.
+
+The list, by `python3 docs/audits/data/round-355/repeat_reds.py`:
+
+```text
+300 red runs, 2026-09-05 to 2026-12-29
+ 16 branches  13.13 s  tests/unit/test_a_run_is_priced.py
+ 10 branches   0.03 s  tests/unit/test_a_run_row_carries_its_model_and_cost.py
+ 10 branches   0.08 s  tests/unit/test_the_review_has_a_cadence.py
+  6 branches   5.78 s  tests/unit/test_a_key_path_stays_where_it_is_copied.py
+  4 branches  25.15 s  tests/unit/test_a_record_cites_reachable_commits.py
+  3 branches   0.18 s  tests/unit/test_a_generated_project_builds.py
+  2 branches   4.62 s  tests/unit/test_a_reader_sees_labels_not_keys.py
+  2 branches   0.05 s  tests/unit/test_an_interrupt_in_any_stop_leaves_a_final_row_naming_a_row_that_exists.py
+  2 branches   9.64 s  tests/unit/test_the_capability_census_discriminates.py
+  2 branches  27.83 s  tests/unit/test_the_loop_stays_fast.py
+```
+
+**Mutations**, each red on the guard:
+
+```text
+the order by cost alone       1   aim without the cost          1   repeat reds not first     1
+a listed file renamed         1   every reason weighs the same  1
+```
+
+"Aim without the cost" was green at first: the one dear file did not fit the budget in any order. The second budget of the cell was added.
+
+**Deviation:** the Required Fix names only the tests of the changed files. The replay showed that this alone gains little (25 files for 21), and that the files that redden again and again gain most, so both are in.

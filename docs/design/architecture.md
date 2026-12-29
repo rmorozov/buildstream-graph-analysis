@@ -342,7 +342,7 @@ renderers are built against, so nothing here is a second copy to drift.
 | `sources/v1` | every element's source resources and how each is keyed - the on-disk shape `bga blast` reads | inside `sources.json` |
 | `plane2/v4` | Plane 2's report about one build: **run-level measurements, with the per-element reductions among them** - 21 of its 24 top-level blocks answer for the whole run and 3 are keyed by element uid, which is the ratio `bga correlate`'s join and every "what did this build cost" question read from opposite ends of (`UX-386`). `UX-297` retired the per-process record list, which is a statement about what was removed rather than about the shape of what is left | at `plane2.json` beside a run |
 | `capture-layout/v1` | the capture directory itself (`UX-381`): every path `.bga/` holds, what writes it, what reads it, whether it is required, conditional or derived, and what an absence means. Specification 32.6, declared as `run_store.CAPTURE_LAYOUT` beside the constants it names | the directory a capture writes |
-| `host-samples/v1` | the host's own memory and swap while the build ran, one JSON object per line (`UX-378`) - the series that says whether a slow build was an OOM. Written by `tools/bst_native_build_tracer.py`, which `bga.contracts`' package walk cannot see, so `run_store.OWNED` names it (`UX-381`) | at `host-samples.jsonl` beside a run |
+| `host-samples/v1` | the host's memory, swap, CPU, network and disks while the build ran, one JSON object per line (`UX-378`) - the series that says whether a slow build was an OOM. Written by `tools/bst_native_build_tracer.py`, which `bga.contracts`' package walk cannot see, so `run_store.OWNED` names it (`UX-381`) | at `host-samples.jsonl` beside a run |
 | `bundle-manifest/v1` | what is inside a run bundle (`UX-520`): each member's snapshot-relative path, its presence word and its contract version, plus the `bga` that packed it and anything `--no-plane2` left out. Derived from `capture-layout/v1` rather than restated, and the reason the receiving side can refuse a bundle from a newer `bga` instead of half-reading it | inside `bundle.json` in a `bga bundle --export` archive |
 | `plane2/v3` | the same report with the raw jobserver ledger embedded - the shape a capture before `UX-1524` wrote: a list as long as the night's ledger, which three reductions now replace. Read, never written | as above, in an older store |
 | `plane2/v2` | the same report with the element names of every redundancy finding embedded - the shape a capture before `UX-384` wrote. With the row cap in place that list was the one term still `O(elements)`: 78% of the section at 40 elements and 99% at 1,200. Read, never written | as above, in an older store |
@@ -440,6 +440,15 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-29 (after `UX-4163`), covering two changes to this
+document, the second this entry itself. The `host-samples/v1` row said
+memory and swap; the samples hold CPU, network and disks too (`UX-675`,
+`UX-3744`). The release moves no
+component and no contract. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**35 emitted ids**.
 
 Updated 2026-12-27 (after `UX-4040`), covering two changes to this
 document, the second this entry itself. The branches that added

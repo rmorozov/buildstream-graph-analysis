@@ -124,7 +124,7 @@ def _seconds(started: str, completed: str) -> int:
     return int((parse(completed.replace("Z", "+00:00")) - parse(started.replace("Z", "+00:00"))).total_seconds())
 
 
-def longest(jobs: list[dict]) -> dict | None:
+def longest(jobs: list[dict]):
     """The job of one run, or since `UX-2696` its longest runner; None unless every one of them succeeded."""
     mine = [job for job in jobs if job["name"] == JOB or job["name"].startswith(f"{JOB} (")]
     if not mine or any(job["conclusion"] != "success" for job in mine):

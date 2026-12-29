@@ -4,7 +4,9 @@
 
 **Lows:** `process` · ours
 
-**Guard:** none — not built yet; the row that builds it names one
+**Guard:** `tests/unit/test_every_example_step_runs_on_one_runner.py`
+
+**Raises:** `tools/dev_bst_examples_spread.py`: a run now has two spans, and the longer one is read.
 
 ## Motivation
 

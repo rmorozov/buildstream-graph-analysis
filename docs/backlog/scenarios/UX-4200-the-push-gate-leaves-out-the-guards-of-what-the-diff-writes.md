@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_push_waits_a_bounded_time_for_its_selection.py`
 
+**Raises:** `tools/dev_push_tests.py`: the order and its list are the tool.
+
 ## Motivation
 
 PR 598 changes `bga/schemas.py` and `docs/design/architecture.md`. `make push-check` passed on it (11,862 tests), and CI was red on two tests that read those two files:

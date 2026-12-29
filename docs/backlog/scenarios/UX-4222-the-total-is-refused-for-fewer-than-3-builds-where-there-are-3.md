@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the second rehearsal, `UX-4220`, 2026-12-29 | **Serves:** R4 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
 
+**Lows:** `report` · message
+
 **Guard:** none — open, no guard named yet
 
 ## Motivation

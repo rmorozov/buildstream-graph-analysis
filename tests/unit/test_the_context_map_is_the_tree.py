@@ -24,6 +24,7 @@ import functools
 import pathlib
 import re
 import subprocess
+import sys
 from typing import Optional
 
 import pytest
@@ -322,6 +323,19 @@ def _real_modules(tracked: Optional[tuple[str, ...]] = None):
     return modules
 
 
+def _records():
+    """`UX-4184`: the fetched records are on the map from the day they are declared, not from CI's first copy."""
+    sys.path.insert(0, str(REPO))
+    from tools import dev_records
+
+    return dev_records.RECORD_PATHS
+
+
+def _absent(paths, root=REPO):
+    """The paths that are neither in the tree nor a declared record."""
+    return sorted(path for path in paths if path not in _records() and not (root / path.rstrip("/")).exists())
+
+
 def _real_test_entries(root=REPO):
     """Everything directly under `tests/`, directories included.
 
@@ -329,7 +343,7 @@ def _real_test_entries(root=REPO):
     on purpose - one line per guard would make §6 a second backlog index
     - while a harness or a suite sitting at the top level is a place a
     session needs directing to."""
-    entries = set()
+    entries = {rel for rel in _records() if rel.startswith("tests/")}
     for path in sorted((root / "tests").iterdir()):
         rel = path.relative_to(root).as_posix()
         if rel in NOT_IN_TESTS or path.name in BUILD_ARTEFACTS or path.name.startswith("."):
@@ -465,9 +479,7 @@ class TestTheMapNamesTheTree:
         typed here."""
         text = _map_text()
         named = _map_paths(text)
-        stale = sorted(
-            path for path in named if not (REPO / path.rstrip("/")).exists() and not (REPO / path.rstrip("/")).is_dir()
-        )
+        stale = _absent(named)
         assert stale == [], f"the context map names path(s) that do not exist: {stale}"
 
     def test_the_helper_reads_any_top_level_name(self):
@@ -497,6 +509,13 @@ class TestTheMapNamesTheTree:
             f"entr(y/ies) directly under tests/ the context map does not "
             f"mention: {missing}. docs/contributing/fixing-guide.md §6."
         )
+
+    def test_a_record_is_on_the_map_before_its_first_copy(self, tmp_path):
+        """`UX-4184`: the red ledger was declared for 195 rounds, and its first copy turned every run red."""
+        (tmp_path / "tests").mkdir()
+        entries = _real_test_entries(tmp_path)
+        assert "tests/red_ledger.json" in entries, entries
+        assert _absent(entries | {"tests/no-such-thing"}, tmp_path) == ["tests/no-such-thing"]
 
     def test_the_exemption_list_names_only_real_paths(self):
         """An exemption for something that no longer exists silently

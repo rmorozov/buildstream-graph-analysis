@@ -82,6 +82,7 @@ next cut would be (`UX-1078`).
   reviews that 0.10.0 judged poorly, none of the 16 that nobody had slowed fails, and all 6 slowed by 50% or more do. One element far over its usual time is named even
   where they together pass. The total is then judged only beside builds that built the same elements. `compare/v2` gains `element_history`.
   On a second series 2 of 9 such reviews fail (`UX-4220`), because an element takes longer beside others: do not enforce on reviews until `UX-4221`. Nightlies are fine.
+- **The comment counts the builds that the total needs** (`UX-4222`): "3 earlier builds on this kind of machine built the same elements, 4 are needed".
 - **The efficiency gate no longer fails a build for building less** (`UX-4142`). `--fail-on-efficiency-regression` judges only two runs that built the same
   elements, and says `NOT APPLIED` for others, so it can exit `0` where it exited `5`.
 - **The comment says why a build over the band passed** (`UX-4144`): it names the earlier build that took as long, and no longer says "within the band".

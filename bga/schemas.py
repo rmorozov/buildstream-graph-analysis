@@ -7570,8 +7570,12 @@ _COMPARE_HINTS = {
                 "description": "Their summed time less what their history predicts.",
             },
             "total_withheld": {
-                "description": "Why the total is not judged beside them: `few-alike`, fewer than three earlier builds of the "
-                "same elements on this kind of machine, or `other-host`; else `null`."
+                "description": "Why the total is not judged beside them: `few-alike`, fewer than four earlier builds of the "
+                "same elements on this kind of machine, the baseline among them, or `other-host`; else `null`."
+            },
+            "total_alike_n": {
+                QUANTITY: "count",
+                "description": "With `few-alike`: how many earlier builds of the same elements there are, the baseline among them.",
             },
             "elements": {
                 "description": "Each judged element, by the time it added.",

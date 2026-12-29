@@ -258,7 +258,7 @@ class TestTheTotalBesideIt:
         code, output = _compare("@class", candidate, *BOTH, *COMMENT)
 
         assert code == EXIT_OK, output
-        why = "fewer than 3 earlier builds on this kind of machine built the same elements"
+        why = "0 earlier builds on this kind of machine built the same elements, 4 are needed"
         assert _row(output, "Wall-clock regression") == ("not applied", why)
         assert "REGRESSED" not in output and "fixed 1% rule" not in output
 

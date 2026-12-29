@@ -58,6 +58,7 @@ from .compare import (
     DEFAULT_BAND_K,
     DEFAULT_BAND_WINDOW,
     DEFAULT_MAX_ADDITION_STRETCH,
+    FEW_ALIKE,
     MIN_BASELINE_RUNS,
     RunsNotComparableError,
     as_slow_before_line,
@@ -1548,7 +1549,8 @@ def _produce_compare_output(args: argparse.Namespace):
     if (runs := getattr(args, 'element_runs', None)) is not None:
         found = by_element.read(args.candidate, runs, getattr(args, 'regression_threshold', None))
         withheld = total_withheld(comparison, getattr(args, 'allow_cross_host', False))
-        comparison.element_history = {**found, 'total_withheld': withheld}
+        alike = getattr(args, 'total_alike_n', None) if withheld == FEW_ALIKE else None
+        comparison.element_history = {**found, 'total_withheld': withheld, 'total_alike_n': alike}
     # UX-87: stamped before serialization so `--format json` carries it -
     # a CI consumer must be able to tell "the efficiency gate passed"
     # from "the efficiency gate did not run".
@@ -1876,6 +1878,9 @@ def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
         own = by_element.times_of(candidate)
         selected = [run for run in selected if by_element.did_one_work(own, by_element.times_of(run))]
         args.baseline_run = selected if len(selected) >= MIN_BASELINE_RUNS else None
+        # `UX-4222`: the baseline is one of the builds that a reader counts.
+        baseline = by_element.did_one_work(own, by_element.times_of(str(Path(args.baseline).resolve())))
+        args.total_alike_n = len(selected) + baseline
         return None
     if len(selected) < MIN_BASELINE_RUNS:
         holds = f"the bundles under {args.bundles} hold" if band_store else "this store holds"

@@ -1,10 +1,12 @@
 # UX-4222: the total is not judged "for fewer than 3 earlier builds" where there are exactly 3
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the second rehearsal, `UX-4220`, 2026-12-29 | **Serves:** R4 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the second rehearsal, `UX-4220`, 2026-12-29 | **Serves:** R4 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Lows:** `report` · message
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_total_says_how_many_builds_it_needs.py`
+
+**Raises:** `bga/compare.py`, `bga/cli.py`, `bga/schemas.py`: the sentence, its count and the published key.
 
 ## Motivation
 
@@ -33,3 +35,10 @@ How many builds the band needs.
 ## Acceptance Test
 
 With 3 earlier builds the comment says 3 found and 4 needed; with 4 the total is judged. Mutation: the count without the baseline (red).
+
+## Outcome (round 351, 2026-12-29)
+
+The row now says, with 0, 2 or 3 such builds, "3 earlier builds on this kind of machine built the same elements, 4 are needed", and with 4 the total is judged. The count is published as `element_history.total_alike_n`.
+Two more cases had the same untrue sentence. Without `--band-from-class` nothing was looked for, and the row says that. Where 4 or more built the same elements and too few of them took the baseline's stored output, it says that.
+
+**Mutations**, each red: the baseline is not counted (2 failed); 3 are said to be enough (4 failed); a count is claimed where none was made (4 failed).

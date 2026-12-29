@@ -134,7 +134,7 @@ bga compare @class @last --elements-from-class --band-from-class \
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds
-fewer than 3 the total is not judged. `@class` prefers such a build as the baseline.
+fewer than 3 besides the baseline the total is not judged. `@class` prefers such a build as the baseline.
 
 It cannot tell a change that slows half of the elements or more from a slower machine;
 where the median element took longer than in every earlier build, a line says so.

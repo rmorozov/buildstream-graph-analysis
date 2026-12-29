@@ -176,6 +176,18 @@ one unless `PILOT_ENFORCE=on`:
 
 ## What two weeks measure
 
+One command reads both files (`UX-4240`):
+
+```bash
+bga pilot-results bga-pilot-kept
+```
+
+For each class it prints how many builds were judged, how many would have failed the job, what the capture cost against
+the uncaptured builds, and whether the class has the history to enforce ([an example](cli.md#bga-pilot-results)). It reads the
+files of any version of the kit, so a running pilot keeps its `PILOT_BGA_COMMIT`: run a newer `bga` on your own machine.
+
+What it reads:
+
 - **Overhead on your shape**: `builds.tsv` holds one line per build —
   stamp, type, variant, `captured`, `plain` or `unready` (setup failed, or
   the recording could not begin),
@@ -192,7 +204,17 @@ Both files sit in `PILOT_KEEP_DIR`. A pull request's cache is scoped to
 that pull request, so the workflow saves the cache off pull requests
 only, and every run, pull requests included, uploads both files as the
 `bga-pilot-lines` artifact. Each artifact repeats the cached lines
-before it: download them all and keep each line once (`sort -u`).
+before it, and `bga pilot-results` counts a line once. To read them all:
+
+```bash
+for run in $(gh run list --workflow bga-pilot.yml --limit 500 --json databaseId --jq '.[].databaseId'); do
+    gh run download "$run" --name bga-pilot-lines --dir "lines/$run"
+done
+bga pilot-results lines
+```
+
+The overhead is read from different builds, so on reviews of all sizes its range stays wide. For a figure of a few
+percent, build one commit twice on one machine, with `bga` and without.
 
 Five captures of one unchanged freedesktop-sdk commit spanned **33%**
 (`UX-899`) — the reason the gate judges a band, not the last build.
@@ -204,9 +226,8 @@ population is known and accepted. The kit then fails the job on exit 4
 or 5, after the comment is written, where the band judged. Nothing else changes.
 
 A build counts for the band only on its own kind of machine, so agents of
-several CPU models each need 4 kept builds of the class first. Count the
-`band` lines in `verdicts.tsv` before you enforce: a class whose lines say
-`rule` is not gated. `PILOT_CROSS_HOST=on` lets the other machines count.
+several CPU models each need 4 kept builds of the class first. Before you enforce, `bga pilot-results` says under `can enforce` whether the last
+10 builds of the class were judged that way: a build judged by the 1% rule is not gated. `PILOT_CROSS_HOST=on` lets the other machines count.
 
 Do not enforce on a class whose builds build different sets of elements, as
 reviews do that rebuild only what they changed. On 23 such reviews of

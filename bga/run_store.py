@@ -30,6 +30,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from . import progress, scratch
@@ -543,7 +544,6 @@ def write_resource_profile(destination: str, native_report: dict) -> dict:
     return profile
 
 
-_BUILT_ELEMENT = re.compile(rb'"task_key"\s*:\s*"([^"|]*)\|BUILD\|')
 _BUILD_TASK = re.compile(rb'"task_key"\s*:\s*"[^"]*\|BUILD\|')
 
 
@@ -582,17 +582,17 @@ def built_elements(run_dir: str) -> Optional[frozenset[str]]:
 
 
 @functools.lru_cache(maxsize=128)
-def _built_in(path: str, _written_ns: int, _size: int, chunk: int = 1 << 20) -> Optional[frozenset[str]]:
-    """Read in blocks and once for each run: a long trace decoded whole costs twice its size in memory (`UX-4160`)."""
-    names: set[bytes] = set()
-    tail = b""
-    with open(path, "rb") as handle:
-        while block := handle.read(chunk):
-            names.update(_BUILT_ELEMENT.findall(tail + block))
-            tail = (tail + block)[-4096:]
-    if not tail.rstrip().endswith(b"}") or not tail.strip(b"{} \n"):
+def _built_in(path: str, _written_ns: int, _size: int) -> Optional[frozenset[str]]:
+    """Once for each run, and by the analysis's own reader, so that every form of a trace means what it means there."""
+    from .cache_effectiveness import built_elements as built_by
+    from .exceptions import IngestionError
+    from .ingest.loader import load_trace
+
+    try:
+        spans = load_trace(Path(path)).spans
+    except (IngestionError, OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return frozenset(json.loads(b'"' + name + b'"') for name in names)
+    return frozenset(built_by(spans)) if spans else None
 
 
 def sibling_plane2(run_dir: str) -> Optional[str]:

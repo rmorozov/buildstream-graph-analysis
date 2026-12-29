@@ -398,21 +398,41 @@ class TestTheRuleItself:
         (run / "trace.json").write_text(whole.replace("BUILD", "FETCH"))
         assert run_store.built_nothing(str(run))
 
-    def test_what_a_run_built_is_read_in_blocks_and_once(self, home, monkeypatch):
-        """Codex on #588: a slow history decoded the same traces whole, again and again."""
+    def test_what_a_run_built_is_read_once(self, home, monkeypatch):
+        """Codex on #588: a slow history decoded the same traces again and again."""
         run = _built_too(_build(home, 1, 100), "sub.bst:llvm.bst", "caf\u00e9.bst")
-        spans = json.loads((run / "trace.json").read_text())["spans"]
-        built = {span["task_key"].split("|")[0] for span in spans if "|BUILD|" in span["task_key"]}
-        path, whole = str(run / "trace.json"), len((run / "trace.json").read_text())
-        for chunk in (64, 1 << 20):
-            assert run_store._built_in(path, 0, 0, chunk) == built, chunk
+        built = run_store.built_elements(str(run))
+        assert {"sub.bst:llvm.bst", "caf\u00e9.bst"} < built
 
-        monkeypatch.setattr(run_store.json, "load", lambda handle: pytest.fail("decoded whole"))
-        assert run_store.built_elements(str(run)) == built
         opened, real = [], open
         monkeypatch.setattr("builtins.open", lambda *args, **kwargs: opened.append(args[0]) or real(*args, **kwargs))
         assert run_store.built_elements(str(run)) == built and opened == []
-        (run / "trace.json").write_text((run / "trace.json").read_text()[: whole // 2])
+        _built_too(run, "later.bst")
+        assert run_store.built_elements(str(run)) == built | {"later.bst"}
+
+    def test_every_form_of_a_trace_says_what_was_built(self, home):
+        """Codex on #588: a Chrome trace read as a build of nothing, whose work any build had done."""
+        run = _build(home, 1, 100)
+        keys = ["llvm.bst|BUILD|BUILD|0", "glibc.bst|FETCH|FETCH|0"]
+        for whole in (
+            {"spans": [{"task_key": key, "ts_us": 0, "dur_us": 1} for key in keys]},
+            {"tasks": [{"key": key} for key in keys]},
+            {"traceEvents": [{"ph": "X", "name": key, "ts": 0, "dur": 1} for key in keys]},
+            {"traceEvents": [{"ph": "X", "name": "a", "args": {"task_key": key}} for key in keys]},
+        ):
+            (run / "trace.json").write_text(json.dumps(whole))
+            assert run_store.built_elements(str(run)) == {"llvm.bst"}, whole
+
+    def test_a_trace_cut_anywhere_says_nothing(self, home):
+        """Codex on #588: one cut behind a whole span passed for a whole trace."""
+        run = _built_too(_build(home, 1, 100), "llvm.bst")
+        whole = (run / "trace.json").read_text()
+        cuts = [index + 1 for index, letter in enumerate(whole) if letter in "}],"]
+        assert cuts[-1] == len(whole) and "llvm.bst|BUILD" in whole[: cuts[-2]]
+        for cut in (0, *cuts[:-1]):
+            (run / "trace.json").write_text(whole[:cut])
+            assert run_store.built_elements(str(run)) is None, whole[cut - 40 : cut]
+        (run / "trace.json").write_text("{}")
         assert run_store.built_elements(str(run)) is None
 
     def test_a_candidate_that_built_nothing_goes_beside_its_neighbours(self, home):

@@ -23,7 +23,7 @@ So an earlier slow build excuses the next one still, unless a build inside the b
 ## The release
 
 The Unreleased section stands under "In detail"; the head is new. The part of the walk that rounds 343 and 345 moved was repeated on real builds before the cut.
-`TestEveryVersionedReleaseIsTagged` is red until the tag `v0.10.0`, which is Ruslan's. It goes on the commit after the cut of `UX-4163`, which holds what Codex found in it.
+`TestEveryVersionedReleaseIsTagged` is red until the tag `v0.10.0`, which is Ruslan's. It goes on the branch's last commit, behind the cut of `UX-4163`, with what Codex found in it.
 
 ## Agents
 
@@ -33,4 +33,4 @@ The Unreleased section stands under "In detail"; the head is new. The part of th
 | researcher | sonnet-5-6 | low | UX-4163 | architecture review 74, reading half: four findings and two minor ones, all fixed | 131k | 18 | 1.5 m | $0.52 |
 | session | opus-5-6 | - | UX-4160, UX-4163 | the class gate repaired; the walk judged; the 0.10.0 cut | 1257k | 254 | 1116.8 m | $20.95 |
 
-No verifier ran: Codex read PR 588 and found two faults, both fixed and held by a test: a damaged old capture ended the comparison, and a slow history had its traces decoded whole again and again.
+No verifier ran: Codex read PR 588 and found four faults, each fixed and held by a test: a damaged old capture ended the comparison, a slow history had its traces decoded again and again, and the reader written against that believed a cut trace and saw no build in a Chrome trace. The analysis's own reader replaced it.

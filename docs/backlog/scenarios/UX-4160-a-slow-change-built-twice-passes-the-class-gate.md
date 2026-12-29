@@ -92,8 +92,8 @@ Real builds: published freedesktop-sdk captures, judged by the kit's command (`r
 
 So on reviews that build different sets it changes nothing: a review slowed by 100% (`0dfe9dce-slow100`) still passes, and unslowed ones still fail. The total is a poor judge there on either version.
 
-What a run built is read from its trace in blocks, and once for each run (Codex on PR 588): 0.08 s and no memory more for 41 MB of 100,000 tasks, where decoding took 0.27 s and 83 MiB.
-On 155 traces of real builds and fixtures both read the same names.
+What a run built is read by the analysis's own `load_trace`, once for each run (three Codex findings on PR 588: traces decoded again and again, then a private
+reader that believed one cut behind a whole span and saw no build in a Chrome trace). 1,500 tasks take 0.01 s and 1 MiB, 100,000 take 0.85 s and 101 MiB, one trace at a time.
 
 **Mutations:**
 
@@ -102,7 +102,7 @@ any work is the same work                 3 failed   a slow build of the band sh
 an unread trace built nothing             2 failed   the disputed region excuses always      10 failed
 improved over the band                    1 failed   the work is asked only in the region     1 failed
 @class passes over any slow build         1 failed   @class takes the newest                  6 failed
-a slow build shows @class the work        1 failed   blocks do not overlap                   12 failed
+a slow build shows @class the work        1 failed   a file written again keeps its answer     3 failed
 a trace cut short is believed             3 failed   a run is read each time                  1 failed
 ```
 

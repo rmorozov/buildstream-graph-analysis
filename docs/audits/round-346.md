@@ -3,8 +3,8 @@
 Run on 2026-12-28 on `claude/project-thread-s1ayql`, base main `acd1462e9`. Ruslan chose the four threads of the pilot batch; this is the bookkeeping one. One change reaches a user: a Ctrl-C is never a quarter of a second late.
 
 ```text
-closed        UX-2412, UX-4040, UX-4101; UX-4180, UX-4181 and UX-4183 (filed here, Medium)
-filed, open   UX-4182 (Medium); UX-4184 to UX-4199 unused
+closed        UX-2412, UX-4040, UX-4101; UX-4180, UX-4181 and UX-4183 (filed here, Medium); UX-4184 (filed here, High)
+filed, open   UX-4182 (Medium); UX-4185 to UX-4199 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -19,6 +19,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - **The red ledger recorded nothing**, since it read the pull request's last head, which is always green. It reads every head (`UX-4101`).
 - **A red on main that the same code did not have is filed as unstable**, with its run. Each report now names the tree it tested. An equal tree is not enough for that: the pull request runs one Python of four, so the same job must have been green,
   on the pull request or run again (`UX-4181`). The job that writes it still runs on a green main alone, and looks back. `python3 tools/dev_red_ledger.py --unstable` lists them, and which have no open row.
+
+- **The ledger's first copy turned every run red**: the context map had no line for it, and its test read the disk, where the file had never been. The test now reads the declared records (`UX-4184`).
 
 ## What a pull request runs
 
@@ -39,7 +41,7 @@ No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Forty-two mutations red over seven test files; two guards passed a mutation at first and were repaired (`UX-4101`, L1; `UX-4183`, the held vault).
+Forty-six mutations red over eight test files; two guards passed a mutation at first and were repaired (`UX-4101`, L1; `UX-4183`, the held vault).
 The outside review of `b72d657d8` found two faults, both in `dev_red_ledger.py` and both fixed: a fork's branch of the same name (`UX-4101`), and a green run of another tree (`UX-4181`).
 The review of `9e9dceb2b` found a third there, fixed: runs of the same branch after the merge (`UX-4101`).
 The review of `bd3b8afee` found a fourth in `ci.yml`, fixed: the pinned bst tier's report was written over (`UX-4181`).

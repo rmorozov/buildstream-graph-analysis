@@ -15,6 +15,9 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+import yaml
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 #: What `dev_records.py publish` needs to run for real, including one
@@ -218,6 +221,92 @@ class TestFetch:
         assert "::error::" in done.stdout + done.stderr
 
 
+#: A git that fails, or never answers, the first `$BAD` fetches; its sleep is a child that holds the pipes, as git's helper does.
+FLAKY = """#!/bin/sh
+case "$1" in fetch)
+    echo x >> "$TRIED"
+    if [ "$(wc -l < "$TRIED")" -le "$BAD" ]; then
+        [ "$HOW" = hangs ] && { sleep 300; exit 1; }
+        echo "fatal: unable to access" >&2; exit 128
+    fi;;
+esac
+exec REAL "$@"
+"""
+
+
+class TestFetchMeetsABadNetwork:
+    """`UX-4185`: a runner that could not reach GitHub waited 270 s, and then ran the suite without the records."""
+
+    def _published(self, tmp_path):
+        tmp_path_work, remote = _repo(tmp_path)
+        (tmp_path_work / "tests/flake_ledger.json").write_text(_ledger("t.py"), encoding="utf-8")
+        done = _dev_records(tmp_path_work, "publish")
+        assert done.returncode == 0, done.stdout + done.stderr
+        return remote, done.stdout.strip().rsplit(" ", 1)[-1]
+
+    def _fetch(self, tmp_path_job, tmp_path, bad, how, *args):
+        """(result, tries) of a fetch with short limits, the first `bad` of its tries failing `how`."""
+        stub = tmp_path / "bin"
+        stub.mkdir(exist_ok=True)
+        (stub / "git").write_text(FLAKY.replace("REAL", shutil.which("git")), encoding="utf-8")
+        (stub / "git").chmod(0o755)
+        tried = tmp_path / "tried"
+        tried.unlink(missing_ok=True)
+        code = (
+            "import sys; sys.path.insert(0, 'tools'); import dev_records as d; d.TRY_S, d.PAUSE_S = 2, 0; "
+            f"sys.exit(d.main(['fetch', *{list(args)!r}]))"
+        )
+        env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}
+        env.update(TRIED=str(tried), BAD=str(bad), HOW=how)
+        done = subprocess.run(
+            [sys.executable, "-c", code], cwd=tmp_path_job, env=env, capture_output=True, text=True, timeout=60
+        )
+        return done, len(tried.read_text().splitlines())
+
+    @pytest.mark.parametrize("how", ["fails", "hangs"])
+    def test_it_is_tried_again(self, tmp_path, how):
+        remote, tip = self._published(tmp_path)
+        tmp_path_job = _clone_job(tmp_path, remote, "job")
+        _git(tmp_path_job, "update-ref", "-d", "refs/remotes/origin/records")
+        done, tries = self._fetch(tmp_path_job, tmp_path, 2, how)
+        assert (done.returncode, done.stdout.strip(), tries) == (0, f"records @ {tip}", 3), done.stderr
+        assert ("no answer in 2 s" if how == "hangs" else "unable to access") in done.stderr, done.stderr
+
+    def test_the_checkouts_own_copy_is_read_when_nothing_answers(self, tmp_path):
+        remote, tip = self._published(tmp_path)
+        tmp_path_job = _clone_job(tmp_path, remote, "job")
+        assert _dev_records(tmp_path_job, "fetch").returncode == 0
+        (tmp_path_job / "tests/flake_ledger.json").write_text(_ledger("later.py"), encoding="utf-8")
+        later = _dev_records(tmp_path_job, "publish").stdout.strip().rsplit(" ", 1)[-1]
+        _git(tmp_path_job, "fetch", "-q", "origin")
+        for asked, sha, held in (([], later, "later.py"), (["--at", tip], tip, "t.py")):
+            (tmp_path_job / "tests/.records-sha").unlink()
+            done, tries = self._fetch(tmp_path_job, tmp_path, 9, "fails", *asked)
+            assert (done.returncode, done.stdout.strip(), tries) == (0, f"records @ {sha} (cloned)", 3), done.stderr
+            assert (tmp_path_job / "tests/flake_ledger.json").read_text() == _ledger(held)
+            assert _recorded_base(tmp_path_job) == sha
+
+    def test_a_copy_already_fetched_is_not_waited_for(self, tmp_path):
+        remote, tip = self._published(tmp_path)
+        tmp_path_job = _clone_job(tmp_path, remote, "job")
+        assert _dev_records(tmp_path_job, "fetch").returncode == 0
+        done, tries = self._fetch(tmp_path_job, tmp_path, 9, "fails")
+        assert (done.stdout.strip(), tries) == (f"{tip} (cached)", 1)
+
+    def test_a_job_that_tests_stops_where_the_records_are_missing(self):
+        """A job that publishes may go on: `publish` refuses a base it never read. One that tests may not."""
+        swallowed, strict = [], 0
+        for path in sorted((REPO / ".github/workflows").glob("*.yml")):
+            for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+                runs = [str(step.get("run", "")) for step in job.get("steps", [])]
+                publishes = any("dev_records.py publish" in run for run in runs)
+                for run in runs:
+                    if "dev_records.py fetch" in run and not publishes:
+                        swallowed += [f"{path.name}: {name}"] if "||" in run else []
+                        strict += "||" not in run
+        assert swallowed == [] and strict >= 7, (swallowed, strict)
+
+
 class TestPublishRefusesARejectedRecord:
     def test_a_ledger_its_guard_accepts_is_published(self, tmp_path):
         """The control: without it, the refusal below could be a broken fixture."""
@@ -263,8 +352,10 @@ class TestPublishRefusesAStaleBase:
         assert _git(remote, "show", f"{tip_b}:tests/flake_ledger.json").stdout == _ledger("b")
 
         # The victim job: a fresh checkout - `main`'s own tracked copy,
-        # never touched by either publish above - whose fetch fails.
+        # never touched by either publish above - whose fetch fails, and
+        # whose clone brought no records branch (`UX-4185`).
         tmp_path_victim = _clone_job(tmp_path, remote, "tmp_path_victim")
+        _git(tmp_path_victim, "update-ref", "-d", "refs/remotes/origin/records")
         _git(tmp_path_victim, "remote", "set-url", "origin", str(tmp_path / "no-such-remote.git"), check=True)
         failed = _dev_records(tmp_path_victim, "fetch")
         assert failed.returncode != 0, failed.stdout + failed.stderr
@@ -284,6 +375,25 @@ class TestPublishRefusesAStaleBase:
         after = _git(remote, "rev-parse", "refs/heads/records").stdout.strip()
         assert after == tip_b
         assert _git(remote, "show", f"{tip_b}:tests/flake_ledger.json").stdout == _ledger("b")
+
+    def test_a_cloned_copy_that_is_behind_refuses_too(self, tmp_path):
+        """`UX-4185`: the checkout's own copy is a base that `publish` compares, as it does a fetched one."""
+        tmp_path_work, remote = _repo(tmp_path)
+        (tmp_path_work / "tests/flake_ledger.json").write_text(_ledger("a"), encoding="utf-8")
+        assert _dev_records(tmp_path_work, "publish").returncode == 0
+        tmp_path_victim = _clone_job(tmp_path, remote, "victim")
+        assert _dev_records(tmp_path_work, "fetch").returncode == 0
+        (tmp_path_work / "tests/flake_ledger.json").write_text(_ledger("a", "b"), encoding="utf-8")
+        assert _dev_records(tmp_path_work, "publish").returncode == 0
+        tip = _git(remote, "rev-parse", "refs/heads/records").stdout
+
+        _git(tmp_path_victim, "remote", "set-url", "origin", str(tmp_path / "no-such-remote.git"))
+        assert "(cloned)" in _dev_records(tmp_path_victim, "fetch").stdout
+        (tmp_path_victim / "tests/flake_ledger.json").write_text(_ledger("a", "e"), encoding="utf-8")
+        _git(tmp_path_victim, "remote", "set-url", "origin", str(remote))
+        refused = _dev_records(tmp_path_victim, "publish")
+        assert refused.returncode != 0 and "moved since" in refused.stdout, refused.stdout
+        assert _git(remote, "rev-parse", "refs/heads/records").stdout == tip
 
 
 class TestDirtyOnceTheFourPathsAreGitignored:

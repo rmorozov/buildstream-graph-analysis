@@ -145,7 +145,11 @@ def test_the_workflow_states_one_count():
     assert shards == list(range(1, count + 1))
     (share,) = [s["run"] for s in JOBS["suite"]["steps"] if "make test-shard" in s.get("run", "")]
     (merge,) = [s["run"] for s in JOBS["test"]["steps"] if "dev_shard.py --merge" in s.get("run", "")]
-    assert f"SHARD=${{{{ matrix.shard }}}}/{count}" in share and f"--of {count}" in merge
+    assert "SHARD=${{ matrix.shard }}/${{ strategy.job-total }}" in share and JOBS["suite"]["strategy"].keys() == {
+        "fail-fast",
+        "matrix",
+    }
+    assert set(JOBS["suite"]["strategy"]["matrix"]) == {"shard"} and f"--of {count}" in merge
 
 
 def test_every_shard_reads_the_one_record_commit_or_fails(tmp_path):

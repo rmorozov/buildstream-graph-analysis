@@ -128,8 +128,8 @@ jobs:
       - name: Lint
         run: make lint
 
-  # `UX-2690`: a pull request's one run of the whole suite, over four runners. `dev_shard.py` puts every test
-  # file in exactly one share, and `test` below refuses the reports unless all four ran one plan.
+  # `UX-2690`: a pull request's one run of the whole suite, over six runners (`UX-4360`). `dev_shard.py` puts every test
+  # file in exactly one share, and `test` below refuses the reports unless all six ran one plan.
   suite:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -166,7 +166,7 @@ jobs:
 
       - name: This runner's share of the suite
         run: >-
-          tools/ci_lab_cgroup.sh make test-shard SHARD=${{ matrix.shard }}/4
+          tools/ci_lab_cgroup.sh make test-shard SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
           PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
 
       - name: Keep the junit whatever the share did
@@ -277,10 +277,10 @@ jobs:
           pattern: junit-shard-*
           path: ${{ runner.temp }}/shards
 
-      - name: One report, only if the four shares are the whole suite
+      - name: One report, only if the six shares are the whole suite
         if: github.event_name == 'pull_request'
         run: >-
-          python tools/dev_shard.py --merge "${{ runner.temp }}/junit.xml" --of 4
+          python tools/dev_shard.py --merge "${{ runner.temp }}/junit.xml" --of 6
           "${{ runner.temp }}"/shards/*/junit.xml
 
       # `UX-2275` v4.7: the lab's root-only cells, deselected from `make test`, serially as root; sudo's env_reset

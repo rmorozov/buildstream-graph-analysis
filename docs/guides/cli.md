@@ -1042,7 +1042,8 @@ never silently folded into an unestimated blast.
 | `disk-wait` | medium | 5% or more of the core time asked for was idle, waiting for a disk, and at least 0.05 of a core on average (`UX-3744`). It is the least the disk cost: a core with other work to run is not counted. Needs a capture whose host series holds the disks |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
-| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). Needs `--plane2` |
+| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). From 0.8 cores busy they are `jobs-serial`, unless other work held their cores. Needs `--plane2` |
+| `jobs-serial` | medium | elements that asked for more than one job and ran at 0.8 to 1.25 cores busy: they computed, about one core's work on average, and did not wait (`UX-4161`). Its step names the binary that took most of their CPU. Needs `--plane2` |
 | `jobs-on-files` | medium | elements as in `jobs-waiting` whose `buildbox-fuse` kept at least half of what they left of one core busy, and at least 0.25 cores: at work on their files, not idle (`UX-2630`). Needs `--plane2` from a capture that read the sandbox daemons |
 | `below-granted-width` | medium | critical-path elements whose whatif saving is at least 0.5% of the build and that kept under half their granted cores busy, each named with both readings — `bga correlate`'s `below-granted-width` line per element (`UX-1359`). Needs `--plane2` |
 | `native-finding-on-every-element` | info | a Plane 2 finding id that every traced element carries (work processes, scored against a graph width), said once and dropped from each `element_join` row; `evidence.finding_ids` names them (`UX-1366`). Needs `--plane2` |
@@ -1055,15 +1056,16 @@ never silently folded into an unestimated blast.
 | `remote-execution-whatif` | info | what remote execution would buy, priced two ways and never summed (`UX-680`): `bga sweep`'s own unbounded-builder row (BuildStream REAPI moves whole sandboxes, so it removes the builder cap) and Plane 2's compiler/linker CPU on the critical path (compiler-level RE like recc/reclient moves compiles out of the sandbox, so it removes compile seconds from the agent). `evidence.additive` is always `false` - both remove the same critical-path seconds. The compiler-offload half needs `--plane2` and a capture with `binary_cost`; without one, only the builder-cap half publishes |
 | `shared-source-blast` | medium | one repository's ref decides most of this build's rebuilds: any commit to it rebuilds N of M elements, because its direct elements key on its ref rather than on the files they stage (`UX-171`). When every dependent takes the direct elements through build dependencies only, the headline says so and nothing else changes: a static library has build-only dependents too, so it is no tool role (`UX-1366`; row key `resource_blast.rows[].build_only_reach`). Needs a run whose `sources.json` the extraction wrote |
 
-`bga correlate --format json` → `.actionable[].recommendations[].id` (18) and `.restructuring[].id` (1):
+`bga correlate --format json` → `.actionable[].recommendations[].id` (19) and `.restructuring[].id` (1):
 
 | id | severity | what it says |
 |---|---|---|
-| `pinned-to-one-job` | high | waiting rather than computing, with no wait for a core measured or sampled, and its native build asked for `-j1` |
-| `underachieved-requested-jobs` | high | waiting rather than computing despite asking for more jobs |
+| `pinned-to-one-job` | high | waiting, or from 0.8 cores busy computing serially, with no wait for a core measured or sampled, and its native build asked for `-j1` |
+| `underachieved-requested-jobs` | high | waiting, or from 0.8 cores busy computing serially, despite asking for more jobs |
 | `starved-for-a-core` | high | its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
 | `file-view-work` | high | few cores busy, but `buildbox-fuse`, which serves its sandbox's files, kept at least half of the rest of one core busy, and at least 0.25 cores: look for many small writes or files (`UX-2630`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
+| `computing-serially` | high | 0.8 to 1.25 cores busy: it computed on about one core on average, with the binary that took most of its CPU (`UX-4161`) |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
 | `serial-share-unknown` | high | the mean says busy but no serial share was measured — no CPU samples, under half the span sampled, or the host had no idle core beside the low windows — so it is not called compute-bound (`UX-1358`) |
@@ -1996,9 +1998,9 @@ Joined 9 element(s) on element UID (11 in Plane 1, 9 traced in Plane 2)
 What to do next (ranked by Plane 1 impact):
   core.bst:
     - holds 45% of the critical path and fixing it is worth 8.0s (20.2% of the build),
-      but runs at only 0.89 cores busy - it is waiting, not computing, and its native
-      build asked for -j1: remove `notparallel` / raise its job count before touching
-      its sources
+      but runs at only 0.89 cores busy - it computes serially, about one core on average,
+      82% of its CPU in `cc1plus`, and its native build asked for -j1: remove `notparallel`
+      / raise its job count before touching its sources
     - 82% of its measured CPU is one binary, `cc1plus` (10 process(es), 9 CPU s) -
       this element is a `cc1plus` problem, so look there before anywhere else
     (81% of this element's processes were measured)
@@ -2755,14 +2757,13 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   prints what it can answer, and when it is given no name at all; any other
   refusal, such as an element with no measured duration, exits `0`.
 - `3`: Analysis failure (e.g., graph cycles detected).
-- `4`: **not "slower" alone.** `bga compare` returns it for any of three things, and a CI job that triages it as a duration regression will mis-read two of them:
+- `4`: **not "slower" alone.** `bga compare` returns it for either of two things, and a CI job that triages it as a duration regression will mis-read one of them:
   - `--fail-on-regression` and the build's total duration really did regress beyond the threshold (`UX-3`) and beyond what unchanged elements show the machine did (`UX-3424`);
-  - the **build-failure gate** (`UX-54`) - either run describes a build in which an element FAILED, so no scheduling verdict is meaningful. This fires whenever *any* gate was requested, including when only the efficiency gates were;
   - `--fail-on-low-confidence` and the comparison is low-confidence: a run's confidence is below the "high" band, the hosts differ, or the build classes differ (`UX-1403`).
 
-  Read the stderr line, which names which of the three fired. All three are distinct from 1/2/3, which mean `bga` itself failed to run.
+  Read the stderr line, which names which of the two fired. Both are distinct from 1/2/3, which mean `bga` itself failed to run.
 - `5`: `bga compare --fail-on-efficiency-regression`/`--min-efficiency`/`--fail-on-inefficient-additions` only - the build became meaningfully *less efficient*, whether or not it also got slower. Deliberately distinct from `4`: "slower" and "less efficient" are different verdicts and often different teams' problems (`UX-39`).
-- `6`: **refused as not comparable** - not a verdict about the build at all, which is why it does not share a code with one. Two commands return it: `bga compare`, when the two runs share fewer than half their element UIDs or one is a caches-off run and the other incremental (`UX-78`; `--allow-mismatch` overrides); `bga cache-trend`, when the series is not all of one project and target set, in which case the per-run rows still print and only the band verdict is withheld (`UX-111`); and `bga baseline`, when the assembled set's captures are not comparable to each other (`UX-96`).
+- `6`: **refused as not comparable** - not a verdict about the build at all, which is why it does not share a code with one. Three commands return it: `bga compare`, when the two runs share fewer than half their element UIDs or one is a caches-off run and the other incremental (`UX-78`; `--allow-mismatch` overrides), or, with any gate asked for, when a run is of a build in which an element FAILED (the build-failure gate, `UX-54`, `UX-156`) or, unless it is allowed, of another host or build type (`--allow-cross-host`, `--blend`); `bga cache-trend`, when the series is not all of one project and target set, in which case the per-run rows still print and only the band verdict is withheld (`UX-111`); and `bga baseline`, when the assembled set's captures are not comparable to each other (`UX-96`).
 - `7`: `bga compare --require-efficiency-signal` only - an efficiency gate was requested but could not be evaluated, because a run has no `occupancy_share`. Like `6`, not a verdict about the build: `4` would say it got slower and `5` would say it got less efficient, and neither was determined (`UX-87`). Without `--require-efficiency-signal` the same situation exits `0`, prints an `Efficiency gate NOT APPLIED` line to stderr, and publishes `efficiency_gate_evaluated: false`.
 - `8`: `bga compare` with `--band-from-class` or `@class` only - `@class` found no earlier run that counts (`UX-4020`), or a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three finished runs of the candidate's own class and kind besides the two principals (`UX-898`, `UX-4000`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), are in it, or fewer than three of them reused the commands that the baseline reused (`UX-3621`). A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
 - `130`: **interrupted** (`UX-157`, `UX-163`). Ctrl-C during a capture is

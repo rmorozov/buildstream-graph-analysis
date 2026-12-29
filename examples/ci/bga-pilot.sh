@@ -219,7 +219,7 @@ left() {
 stop_plain() {
     local signal pid tries running
     for tries in 1 2 3 4 5 6 7 8 9 10; do # the mark is there from the command's own exec on
-        if marked | grep -qx "$CHILD" || ! kill -0 "$CHILD" 2>/dev/null; then break; fi
+        if grep -qx "$CHILD" < <(marked) || ! kill -0 "$CHILD" 2>/dev/null; then break; fi
         sleep 0.1
     done
     running="$(running_bst)"

@@ -169,6 +169,7 @@ class TestTheCensusCanBeToldAboutARunOutsideTheTree:
             "costliest-binary",
             "configure-share",
             "jobs-waiting",
+            "jobs-serial",
             "jobs-starved",
             "jobs-on-files",
             "slot-memory",

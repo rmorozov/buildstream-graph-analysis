@@ -88,6 +88,8 @@ rpds-py==2026.6.3
     #   referencing
 ruff==0.17.8
     # via bga (pyproject.toml)
+shellcheck-py==0.12.0.1
+    # via bga (pyproject.toml)
 sly==0.5
     # via py-walk
 sortedcontainers==2.4.0

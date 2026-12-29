@@ -92,7 +92,7 @@ def test_an_old_run_context_says_physical_unknown(tmp_path):
 
 def test_correlate_states_both_where_the_cores_busy_is_judged(tmp_path):
     out = _cli("correlate", str(_run(tmp_path, 2)))
-    assert f"0.90 cores busy of {BOTH} — it is waiting" in out
+    assert f"0.90 cores busy of {BOTH} — it computes serially" in out
     assert f"kept under half their granted cores busy of {BOTH}: lib-b.bst 1.86 of 4" in out
     assert " cores busy of " not in _cli("correlate", str(_run(tmp_path / "old", None)))
 

@@ -246,4 +246,4 @@ def test_nothing_to_prune_does_not_call_a_live_capture_referred_to(project, caps
     _prune(project, keep=1, older_than=None, dry_run=False)
 
     out = capsys.readouterr().out
-    assert "Nothing to prune: 2 snapshots, 1 of them still referred to by @last/@prev." in out
+    assert "Nothing to prune: 2 snapshots, 1 of them @last, @prev or the newest build that finished." in out

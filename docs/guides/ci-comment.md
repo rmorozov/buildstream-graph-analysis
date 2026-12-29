@@ -107,7 +107,37 @@ fail too until about half the window is as slow, five builds of ten.
 **Reviews that build different elements are judged poorly by their total
 time.** One that builds more than the others takes longer with nothing
 slowed. An earlier one as slow excuses it, but the first of its kind
-fails. Keep such a class report-only.
+fails. Judge such a class by its elements.
+
+### Judged by what it built
+
+`--elements-from-class [N]` (`UX-4143`) puts each element that the build
+built beside that element's own times in the last N builds of the class,
+15 by default, taken from the store or from `--bundles`:
+
+```bash
+bga compare @class @last --elements-from-class --band-from-class \
+    --fail-on-regression --format ci-comment
+```
+
+- **The time** is that of an element's successful build tasks, from 2 s up.
+  Its usual time is the median over the builds that built it.
+- **The machine** is taken out: its speed is the median, over the elements, of
+  time here over usual time. So builds from every kind of machine count.
+- **The gate** fails (exit `4`) when the elements together took over 1.15
+  times what that predicts; `--regression-threshold PCT` states another limit.
+- **It needs** 10 earlier builds that finished with the same settings, and 3
+  elements that one of them built. With fewer the row says `not applied`, and
+  stderr that this is not a pass.
+- **A single element** that took 1.75 times its usual time or more, at least 5 s
+  over it, and longer than in each of 3 or more earlier builds is named. That fails nothing.
+
+The total is then judged only beside builds that built the same elements, on this
+kind of machine: `--band-from-class` takes no others, and where it finds
+fewer than 3 the total is not judged. `@class` prefers such a build as the baseline.
+
+It cannot tell a change that slows every element alike from a slower machine;
+where the elements read slower than on every earlier build, a line says so.
 
 A review runner that holds only the candidate reads the band from the
 bundles CI kept instead (`UX-1286`) — no `project.conf`, no `.bga` left
@@ -121,7 +151,7 @@ bga compare "$BASELINE" "$CANDIDATE" --band-from-class \
 
 **Which gate to reach for.** `--fail-on-regression` asks "did the change
 make it slower" (what unchanged elements show the machine did is taken out, `UX-3424`, and the elements the change re-keyed are judged by themselves, `UX-3425`), which a growing project fails legitimately.
-`--fail-on-efficiency-regression` asks "did it get *worse*", and
+`--fail-on-efficiency-regression` asks "did it get *worse*" of two builds that built the same elements (`UX-4142`), and
 `--fail-on-inefficient-additions` asks it of the diff alone — the one
 that stays sensitive as the project grows, since dispatch occupancy is a
 whole-build average. Exit codes and thresholds:
@@ -186,6 +216,10 @@ edge that cost 2.0s of critical path is not carrying anything.
 
 ## Reading it
 
+- **"Element times"** is a gate row that is there only with `--elements-from-class`. Where the total is not judged the headline is
+  this row's answer, and the lines about the total are left out.
+- **Over the band and passing** (`UX-4144`): the wall-clock row names the earlier build that took as long, and does not say
+  "within the band".
 - **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`, `UX-2850`: the hosts differ and the total moved with them, or the total is not clear of what the elements that kept their cache key did on their own (`UX-3415`), so no direction is claimed; a line says which; the gate takes out what those elements did too, `UX-3424`; on two hosts the direction can be the [opposite of the total's](cli.md#the-verdict-can-differ-from-the-totals-sign)), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements; or one run took stored output for elements that the other built, and a line gives the [range](cli.md#elements-one-build-reused), `UX-3621`). With `--baseline-run` supplied
   three or more times (or via `bga baseline`, or selected by
   `--band-from-class`) the second line names the measured noise band

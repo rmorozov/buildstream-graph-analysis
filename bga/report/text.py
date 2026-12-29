@@ -2,8 +2,8 @@
 
 from typing import Optional
 
+from .. import by_element, provenance, reused, schemas, sources
 from .. import findings as findings_mod
-from .. import provenance, reused, schemas, sources
 from .. import shown as qty
 from ..consistency import verdict_violations
 from ..counted import passed_over
@@ -2051,7 +2051,14 @@ def format_compare_text(comparison) -> str:
     lines.append(f"           {_format_jobserver_mode(candidate_instance)}")
     lines.append("")
 
-    from ..compare import different_work_reason, host_adjusted_line, rekeyed_line, reused_line, shift_share_line
+    from ..compare import (
+        different_work_reason,
+        host_adjusted_line,
+        rekeyed_line,
+        reused_line,
+        shift_share_line,
+        total_unjudged_line,
+    )
 
     # `UX-3621`: the total the verdict read, or a regression would stand beside a shorter build.
     baseline_total, candidate_total, delta_total = reused.of(comparison)
@@ -2091,6 +2098,14 @@ def format_compare_text(comparison) -> str:
         for said in (reused_line(comparison), rekeyed_line(comparison), shift_share_line(comparison))
         if said
     )
+    if history := getattr(comparison, 'element_history', None):
+        said = (
+            by_element.line(history),
+            by_element.named_line(history),
+            by_element.machine_line(history),
+            total_unjudged_line(comparison),
+        )
+        lines.extend(f"  By element: {one}" for one in said if one)
     # UX-59: a gate that fires must state the band it fired against, or
     # it cannot be argued with.
     band = comparison.baseline_band

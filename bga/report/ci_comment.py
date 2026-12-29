@@ -21,17 +21,19 @@ time. If this file and the exit code ever disagree, that is a bug in this file.
 
 from typing import Optional
 
-from .. import reused
+from .. import by_element, reused
 from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     as_slow_before_line,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
+    efficiency_unread,
     gate_passed_by_shift,
     gate_rule_line,
     gate_stop,
     regression_gate_failed,
     reuse_hides_line,
+    total_unjudged_line,
 )
 from ..counted import passed_over
 from ..plural import plural
@@ -175,16 +177,11 @@ def _rows_read(comparison, args) -> list[dict]:
     elif signal.get('gates_not_applied') and not efficiency_below_floor(
         comparison, getattr(args, 'min_efficiency', None)
     ):
-        runs = ' and '.join(signal.get('missing_occupancy_in') or [])
         rows.append(
             {
                 'gate': 'Whole-build efficiency',
                 'status': 'not applied',
-                'why': "one run took stored output for elements that the other built, so their occupancy is not of the "
-                "same work — an unevaluated check, not a pass"
-                if signal.get('reused') and not runs
-                else f"the {runs} run has no `occupancy_share` signal, so there is "
-                f"nothing to gate on — an unevaluated check, not a pass",
+                'why': f"{efficiency_unread(signal)}, so there is nothing to gate on — an unevaluated check, not a pass",
             }
         )
     else:
@@ -218,8 +215,19 @@ def _rows_read(comparison, args) -> list[dict]:
                 }
             )
 
+    return rows + _time_rows(comparison, args)
+
+
+def _time_rows(comparison, args) -> list[dict]:
+    """The rows of `--fail-on-regression`: the elements' where they were asked for, and the total's."""
+    rows: list[dict] = []
     regression_on = getattr(args, 'fail_on_regression', False)
-    if not regression_on:
+    history = getattr(comparison, 'element_history', None)
+    if history:
+        rows.append(_element_row(history, regression_on))
+    if regression_on and (unjudged := total_unjudged_line(comparison)):
+        rows.append({'gate': 'Wall-clock regression', 'status': 'not applied', 'why': unjudged})
+    elif not regression_on:
         rows.append(
             {'gate': 'Wall-clock regression', 'status': 'not requested', 'why': '`--fail-on-regression` not passed'}
         )
@@ -250,6 +258,39 @@ def _rows_read(comparison, args) -> list[dict]:
     return rows
 
 
+def _element_row(history: dict, regression_on: bool) -> dict:
+    """`UX-4143`: the row of `--elements-from-class`, off the block that the exit code reads."""
+    if not regression_on:
+        status = 'not requested'
+    elif history['withheld']:
+        status = 'not applied'
+    else:
+        status = 'FAIL' if by_element.failed(history) else 'pass'
+    if not regression_on:
+        why = '`--fail-on-regression` not passed'
+    else:
+        why = (
+            by_element.why_not(history)
+            if history['withheld']
+            else f"x{history['ratio']:.2f} of the expected time, limit x{history['limit']:.2f}"
+        )
+    return {'gate': 'Element times', 'status': status, 'why': why}
+
+
+def _by_element_block(comparison) -> list[str]:
+    """`UX-4143`: what the elements say, first, where the total is not of the same work as the baseline's."""
+    history = comparison.element_history
+    baseline_total, candidate_total, _ = reused.of(comparison)
+    if history['withheld']:
+        verdict, why = 'NOT JUDGED', by_element.why_not(history)
+    else:
+        verdict = 'REGRESSED' if by_element.failed(history) else 'NO SIGNIFICANT CHANGE'
+        why = by_element.line(history)
+    lines = [f"**{verdict}** — {why}", ""]
+    said = f"Wall-clock {_s(candidate_total)}, baseline {_s(baseline_total)}"
+    return [*lines, f"{said}. The total is not judged: {total_unjudged_line(comparison)}.", ""]
+
+
 def _band_name(comparison) -> str:
     band = comparison.baseline_band
     if not band or band.get('widened_to_fixed_pct'):
@@ -277,6 +318,18 @@ def _band_reason(comparison) -> str:
     return (
         f"band from baseline {plural(band['n'], 'run')}: {_s(band['low_us'])} .. "
         f"{_s(band['high_us'])} (median ±{band['k']:g}× scaled MAD)" + _band_members(comparison)
+    )
+
+
+def _history_members(history: dict) -> str:
+    """Which builds the elements' times were read from, as `_band_members` says it of a band."""
+    if not history['builds']:
+        return ""
+    left_out = history['builds_left_out']
+    return (
+        f"The elements' times are from {plural(len(history['builds']), 'earlier build')} of the class, on any machine: "
+        + ", ".join(f"`{run}`" for run in history['builds'])
+        + (f"; {left_out} left out, with other settings, other stored output or no readable trace" if left_out else "")
     )
 
 
@@ -500,39 +553,48 @@ def _instance_stamp(comparison) -> str:
     return " · ".join(parts)
 
 
-def render_ci_comment(comparison, args, native_report: Optional[dict] = None) -> str:
-    """The markdown a CI job posts. Deterministic given its inputs."""
+def _total_block(comparison) -> list[str]:
+    """The verdict on the total, the rule it was judged by, and what the machine and stored output had to do with it."""
+    from ..compare import (
+        different_work_reason,
+        host_adjusted_line,
+        host_speed_line,
+        rekeyed_line,
+        reused_line,
+        shift_share_line,
+    )
+
     baseline_total, candidate_total, delta_total = reused.of(comparison)
     pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
-
-    # The blank line after the marker is load-bearing, not cosmetic:
-    # MD022 wants a heading surrounded by blank lines, and a CI owner who
-    # pastes this comment into a document should not import a lint error.
-    lines = [MARKER, "", "### Build efficiency", ""]
-
     headline = f"**{comparison.verdict.upper()}** — wall-clock {_s(baseline_total)} → {_s(candidate_total)}"
     if delta_total is not None:
         headline += f" ({_signed_s(delta_total)}"
         headline += f", {pct:+.1f}%)" if pct is not None else ")"
-    lines += [headline, "", _band_reason(comparison) + _band_selection(comparison), ""]
-    if comparison.verdict_kind == 'different_work':
-        from ..compare import different_work_reason
-
-        lines += [f"{different_work_reason(comparison)}.", ""]
-
-    if comparison.verdict_kind == 'host_speed':
-        from ..compare import host_speed_line
-
-        lines += [f"{host_speed_line(comparison)}.", ""]
-    from ..compare import host_adjusted_line, rekeyed_line, reused_line, shift_share_line
-
+    lines = [headline, "", _band_reason(comparison) + _band_selection(comparison), ""]
     for said in (
+        different_work_reason(comparison) if comparison.verdict_kind == 'different_work' else None,
+        host_speed_line(comparison) if comparison.verdict_kind == 'host_speed' else None,
         reused_line(comparison),
         host_adjusted_line(comparison) or shift_share_line(comparison),
         rekeyed_line(comparison),
     ):
         lines += [f"{said}.", ""] if said else []
+    return lines
 
+
+def render_ci_comment(comparison, args, native_report: Optional[dict] = None) -> str:
+    """The markdown a CI job posts. Deterministic given its inputs."""
+    # The blank line after the marker is load-bearing, not cosmetic:
+    # MD022 wants a heading surrounded by blank lines, and a CI owner who
+    # pastes this comment into a document should not import a lint error.
+    lines = [MARKER, "", "### Build efficiency", ""]
+
+    history = getattr(comparison, 'element_history', None)
+    unjudged = bool(total_unjudged_line(comparison)) and not comparison.failed_runs
+    lines += _by_element_block(comparison) if unjudged else _total_block(comparison)
+    if history:
+        said = filter(None, (by_element.named_line(history), by_element.machine_line(history)))
+        lines += [part for one in said for part in (f"{one}.", "")]
     if comparison.failed_runs:
         lines += [
             f"> **The {' and '.join(comparison.failed_runs)} run did not complete** — "
@@ -557,8 +619,10 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
 
     lines += _element_table(comparison, _never_read_by_element(native_report))
     lines.append("")
-    lines += _verdict_why_block(comparison)
+    lines += [] if unjudged else _verdict_why_block(comparison)
     lines += _why_block(comparison)
+    if history and (members := _history_members(history)):
+        lines += [f"{members}.", ""]
     lines += _cache_line(comparison)
     lines += ["", f"<sub>{_instance_stamp(comparison)}</sub>"]
 

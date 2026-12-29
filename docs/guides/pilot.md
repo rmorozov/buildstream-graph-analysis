@@ -61,24 +61,31 @@ CodSpeed Graviton, 16 cores, `examples/11-serial-giant`, n=3 per arm):
 Memory differences between arms sat under 50 MB, inside the uncaptured
 build's own spread. One shape on one host: your pilot's first number.
 
-**`report`** runs `bga compare @class CANDIDATE --band-from-class --bundles`
-against the kept tree with both regression gates and `--format ci-comment`
-(`UX-1286`). `@class` is the newest kept build that finished, of the same
-class, kind and host, passing over one slower than the band where a faster
-build built all that it did (`UX-4160`). The band takes its members by the
-same rule and keeps the slow ones
-([which builds count](ci-comment.md#which-earlier-builds-count)), so a
-review that failed is kept and judges nothing (`UX-4020`). It
+**`report`** runs `bga compare @class CANDIDATE --elements-from-class
+--band-from-class --bundles` against the kept tree with both regression
+gates and `--format ci-comment` (`UX-1286`). It judges a build twice:
+
+- **By what it built** (`UX-4143`). Each element's time is put beside that
+  element's own times in the last 15 kept builds of the class, on any
+  machine, after the machine's speed is taken out. The build fails when its
+  elements together took over 1.15 times what their history predicts. This
+  needs 10 earlier builds of the class that finished, and 3 elements
+  that one of them built.
+- **By its total**, against the kept builds of this kind of machine that
+  built the same elements. Below 4 kept runs of the class before
+  this build that did, the total is not judged: the band needs 3 runs
+  besides the two it compares, and the baseline is one of the kept.
+
+A reading that has too little to go by says `not applied` and why, and the
+fixed 1% rule is never used. One element far over its usual time is named in
+the comment even where the build passes. A build that failed is kept and judges nothing
+([which builds count](ci-comment.md#which-earlier-builds-count)). `report`
 prints the comment, appends one line to `PILOT_KEEP_DIR/verdicts.tsv`,
-and exits 0 whatever the verdict. Below 4 kept runs of the class before
-this build that count, the band refuses (exit 8): the band needs 3 runs
-besides the two it compares, and the baseline is one of the kept. The kit
-then comments against the fixed 1% rule, which the comment names, and that
-verdict never fails the job (`UX-4141`). With no
+and exits 0 whatever the verdict. With no
 kept build that counts, the comment says **NOT JUDGED** and why.
 
 The script and the pinned commit go together: when you copy a newer
-script, move `PILOT_BGA_COMMIT` too. An older `bga` does not know `@class`, and the comment then says NOT JUDGED.
+script, move `PILOT_BGA_COMMIT` too. An older `bga` does not know `--elements-from-class`, and the comment then says NOT JUDGED.
 
 ## Machines that run several jobs, or are kept between them
 
@@ -121,11 +128,12 @@ needed to find or turn off one.
 | `PILOT_TRACE_OPENS` | `off` | `off`, `on` | `--trace-opens`: the comment's "Declared, never read" column. +8.9% wall against +7.1% |
 | `PILOT_TRACE_SPINE` | `off` | `off`, `on`, `auto` | `--trace-spine`: the ptrace spine. No measured cost over the capture alone |
 | `PILOT_BAND_WINDOW` | `10` | 3-99 | `--band-from-class N`: how many kept runs of the class form the band |
+| `PILOT_ELEMENT_WINDOW` | `15` | 10-99 | `--elements-from-class N`: how many kept runs of the class give the elements' usual times |
 | `PILOT_CROSS_HOST` | `off` | `off`, `on` | `--allow-cross-host`: band members and baseline from other machines count. Only for a uniform fleet |
 | `PILOT_KEEP_DIR` | `bga-pilot-kept` | a directory | the kept bundle tree and its two `.tsv` files; the workflow restores it from a cache, saves it off pull requests, and uploads the `.tsv` files from every run |
 | `PILOT_KEEP_LAST` | `30` | a count | bundles kept per class; older ones are deleted at capture |
 | `PILOT_JOB` | (empty) | any text | a name that this job's three steps share and no other job that runs now has, such as your CI's job id. Needed where two jobs build in one project directory at the same time, or the steps have a checkout each |
-| `PILOT_ENFORCE` | `off` | `off`, `on` | `on` re-applies exit 4 or 5 to the job where the band judged: the switch from report-only to gating |
+| `PILOT_ENFORCE` | `off` | `off`, `on` | `on` re-applies exit 4 or 5 to the job where earlier builds of the class judged: the switch from report-only to gating |
 
 `capture run`'s own defaults are `--trace-opens` off and the spine off;
 `bga snapshot`'s are on and `auto`, sticky in `.bga/config`. The kit
@@ -169,10 +177,10 @@ one unless `PILOT_ENFORCE=on`:
 | `bga compare` | means | the kit |
 |---|---|---|
 | 0 | compared; no gate failed | comments |
-| 4 | slower than the band (or the 1% rule) and than the machine explains (`UX-3424`), or an element FAILED in either run — stderr names which | comments; fails the job only when enforcing and judged by the band |
-| 5 | less efficient | comments; fails the job only when enforcing and judged by the band |
+| 4 | its elements took over 1.15 times what their history predicts, or the total is over the band and more than the machine explains (`UX-3424`), or an element FAILED in either run — stderr names which | comments; fails the job only when enforcing and one of the two judged |
+| 5 | less efficient than a baseline that built the same elements (`UX-4142`) | comments; fails the job only when enforcing and one of the two judged |
 | 6 | refused: this build did not finish, or the pair is not comparable | comments, with the reason; the job passes |
-| 8 | fewer than 4 kept runs of the class before this build | comments against the 1% rule and the job passes; with none that counts, that nothing was judged |
+| 8 | no kept run of the class before this build counts | comments that nothing was judged; the job passes |
 
 ## What two weeks measure
 
@@ -181,12 +189,12 @@ one unless `PILOT_ENFORCE=on`:
   the recording could not begin),
   wall seconds, exit code. The `plain` `review` lines, which the sample
   rate supplies, are the control for the `captured` ones.
-- **The band's width and its false alarms**: `verdicts.tsv` holds one
-  line per report — stamp, type, variant, `band`, `rule` or `none`
-  (nothing was judged), exit code.
+- **What judged, and its false alarms**: `verdicts.tsv` holds one
+  line per report — stamp, type, variant, `elements`, `band` (the total
+  alone) or `none` (neither), exit code. Lines of older scripts can say `rule`.
   An exit 4 on a change your team judges inert is a false alarm.
-- **Whether 10 runs is the window**: `PILOT_BAND_WINDOW` against the
-  same tree, re-run on kept bundles.
+- **Whether the windows are right**: `PILOT_ELEMENT_WINDOW` and
+  `PILOT_BAND_WINDOW` against the same tree, re-run on kept bundles.
 
 Both files sit in `PILOT_KEEP_DIR`. A pull request's cache is scoped to
 that pull request, so the workflow saves the cache off pull requests
@@ -195,25 +203,33 @@ only, and every run, pull requests included, uploads both files as the
 before it: download them all and keep each line once (`sort -u`).
 
 Five captures of one unchanged freedesktop-sdk commit spanned **33%**
-(`UX-899`) — the reason the gate judges a band, not the last build.
+(`UX-899`) — the reason the gate judges by many builds, not the last one.
 
 ## From report-only to gating
 
 Set `PILOT_ENFORCE=on` once your false-alarm rate on your own
 population is known and accepted. The kit then fails the job on exit 4
-or 5, after the comment is written, where the band judged. Nothing else changes.
+or 5, after the comment is written, where earlier builds of the class judged
+it by its elements or by its total. Nothing else changes.
 
-A build counts for the band only on its own kind of machine, so agents of
-several CPU models each need 4 kept builds of the class first. Count the
-`band` lines in `verdicts.tsv` before you enforce: a class whose lines say
-`rule` is not gated. `PILOT_CROSS_HOST=on` lets the other machines count.
+Count the `none` lines in `verdicts.tsv` before you enforce: those builds
+are not gated. Agents of several CPU models share one history of element times,
+so a class needs 10 kept builds and not 10 on each. The total is judged only
+beside builds of its own kind of machine; `PILOT_CROSS_HOST=on` lets the others count.
 
-Do not enforce on a class whose builds build different sets of elements, as
-reviews do that rebuild only what they changed. On 23 such reviews of
-freedesktop-sdk the band failed 3 of 16 that nothing had slowed, and none of
-the 3 slowed by 50% or more that it judged (`UX-4140`): it knows totals, and
-the total follows how much was built. A class that builds the same set each
-time, such as a nightly from an empty cache, is the one to begin with.
+On 23 freedesktop-sdk reviews that rebuild only what they changed, none of the
+16 that nothing had slowed failed, one of them not judged, and all 6 slowed by 50% or more did
+(`UX-4143`). The limit was set by the 15 builds before them, and that is one
+series of one project: enforce on reviews after your own `verdicts.tsv` shows the same.
+
+What it does not see:
+
+- **A slowdown of every element at once**, such as a slower compiler, reads as
+  a slower machine. Only the total can show it, where the class builds the same
+  set each time, as a nightly from an empty cache does.
+- **One small element** in a large build moves the sum too little. The
+  comment names it where it took 1.75 times its usual time and 5 s more.
+- **A build of one or two elements** is not judged.
 
 ## Not in the kit
 

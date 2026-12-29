@@ -2279,6 +2279,8 @@ _COMPARE_OPTIONAL = {
     "reused": "object",
     # `UX-3622`: the elements only one run timed, and took stored output for; absent where there are none.
     "reused_alone": "object",
+    # `UX-4143`: the build judged by its elements' own earlier times; absent without `--elements-from-class`.
+    "element_history": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
     # `UX-3621`: baseline runs left out of the band, elements of which took stored output; absent where none was.
@@ -7522,6 +7524,72 @@ _COMPARE_HINTS = {
             "candidate_us": {
                 QUANTITY: "duration_us",
                 "description": "The summed time of those that the candidate has.",
+            },
+        },
+    },
+    "baseline_band_sources": {
+        "description": "The builds the band was drawn from: `run` names it, `manifest_hash` its run identity.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "duration_us": {QUANTITY: "duration_us", "description": "The wall clock it put into the band."}
+            },
+        },
+    },
+    "element_history": {
+        "description": "The build judged by the time of each element it built against that element's own earlier times, with "
+        "`--elements-from-class`. Absent without it.",
+        "properties": {
+            "verdict_kind": {"description": "`regressed` or `no_significant_change`; `null` where it was not judged."},
+            "withheld": {
+                "description": "Why it was not judged: `few-builds`, `few-elements` or `unreadable`; else `null`."
+            },
+            "builds": {"description": "The earlier builds the times are from, newest first."},
+            "builds_n": {QUANTITY: "count", "description": "How many earlier builds were read."},
+            "builds_required": {QUANTITY: "count", "description": "How many earlier builds it takes to judge."},
+            "builds_left_out": {
+                QUANTITY: "count",
+                "description": "Builds of the class not read: other settings, other stored output, or no readable trace.",
+            },
+            "built_n": {QUANTITY: "count", "description": "Elements that took 2 s or more here."},
+            "judged_n": {QUANTITY: "count", "description": "Those of them that an earlier build built."},
+            "judged_required": {QUANTITY: "count", "description": "How many of them it takes to judge."},
+            "judged_share": {QUANTITY: "share", "description": "Their share of the time that `built_n` took."},
+            "host_ratio": {
+                QUANTITY: "ratio",
+                "description": "The machine's speed: the median element's time over its usual one, taken out before judging.",
+            },
+            "slowest_host_ratio": {QUANTITY: "ratio", "description": "The slowest earlier build's, read the same way."},
+            "ratio": {
+                QUANTITY: "ratio",
+                "description": "Their summed time over what their history predicts on this machine.",
+            },
+            "limit": {QUANTITY: "ratio", "description": "The ratio over which the gate fails."},
+            "beyond_us": {
+                QUANTITY: "duration_us",
+                "description": "Their summed time less what their history predicts.",
+            },
+            "total_withheld": {
+                "description": "Why the total is not judged beside them: `few-alike`, fewer than three earlier builds of the "
+                "same elements on this kind of machine, or `other-host`; else `null`."
+            },
+            "elements": {
+                "description": "Each judged element, by the time it added.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "candidate_us": {QUANTITY: "duration_us", "description": "The time it took in this build."},
+                        "usual_us": {QUANTITY: "duration_us", "description": "Its usual time on this machine."},
+                        "ratio": {
+                            QUANTITY: "ratio",
+                            "description": "`candidate_us` over `usual_us`: how far it is from usual.",
+                        },
+                        "builds_n": {QUANTITY: "count", "description": "Earlier builds that built it."},
+                        "stands_out": {
+                            "description": "True where it is far over its usual time and over each earlier one. It fails no gate."
+                        },
+                    },
+                },
             },
         },
     },

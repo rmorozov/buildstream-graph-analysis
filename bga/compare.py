@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
-from . import buildclass, counted, hostinfo, producer, schemas
+from . import buildclass, by_element, counted, hostinfo, producer, schemas
 from . import reused as _reused
 from . import shift as _shift
 from . import shown as qty
@@ -401,6 +401,8 @@ class ComparisonResult:
     efficiency_gate_signal: Optional[dict] = None
     # `UX-1277`: which findings are new, persisting or resolved, keyed on finding id.
     findings_diff: Optional[dict] = None
+    # `UX-4143`: the build judged by its elements' own earlier times; set by the CLI from `--elements-from-class`.
+    element_history: Optional[dict] = None
 
     def to_dict(self) -> dict:
         document = {
@@ -456,6 +458,8 @@ class ComparisonResult:
             document['reused_alone'] = self.reused_alone
         if self.baseline_band_skipped_for_reuse:
             document['baseline_band_skipped_for_reuse'] = self.baseline_band_skipped_for_reuse
+        if self.element_history:
+            document['element_history'] = self.element_history
         # `UX-610`: the chain behind the *verdict*, at the top level
         # where the verdict is. Resolved against the document above and
         # then inserted into it, so every `evidence[].path` walks the
@@ -2374,7 +2378,7 @@ def compare_runs(
                 continue
             durations.append(duration)
             members.append(str(run_dir))
-            band_sources.append(_band_source(run_dir))
+            band_sources.append({**_band_source(run_dir), 'duration_us': duration})
         band = compute_band(durations, k=band_k)
         if band is None:
             # UX-81: name what is missing. The capture infrastructure
@@ -2436,6 +2440,8 @@ def gate_stop(comparison, allow_cross_host: bool = False, blend: bool = False) -
     `UX-3560`: a flag that accepts two hosts, or two build classes, accepts the low confidence that follows from them."""
     if comparison.failed_runs:
         return 'failed-build'
+    # `UX-4143`: an element's own times count on any machine; `total_withheld` holds back what the total says.
+    allow_cross_host = allow_cross_host or getattr(comparison, 'element_history', None) is not None
     if _hosts_differ(comparison) and not allow_cross_host:
         return 'cross-host'
     if (getattr(comparison, 'build_class_comparison', None) or {}).get('status') == 'different' and not blend:
@@ -2560,6 +2566,45 @@ def regression_gate_failed(
     return regression_exceeds_threshold(comparison, threshold_pct, totals)
 
 
+#: `UX-4143`: why `--elements-from-class` leaves the total unjudged.
+FEW_ALIKE, OTHER_HOST = 'few-alike', 'other-host'
+
+
+def total_withheld(comparison, allow_cross_host: bool = False) -> Optional[str]:
+    """`UX-4143`: why the total is not judged beside the elements, `None` where earlier builds that did the same work drew a band."""
+    if _hosts_differ(comparison) and not allow_cross_host:
+        return OTHER_HOST
+    return None if comparison.baseline_band else FEW_ALIKE
+
+
+def total_unjudged_line(comparison) -> str:
+    """Why the total is not judged, where `--elements-from-class` was passed; empty where it is judged."""
+    withheld = (getattr(comparison, 'element_history', None) or {}).get('total_withheld')
+    if withheld == OTHER_HOST:
+        return "the baseline was built on another machine"
+    if withheld == FEW_ALIKE:
+        return f"fewer than {MIN_BASELINE_RUNS} earlier builds on this kind of machine built the same elements"
+    return ""
+
+
+def total_place(comparison: ComparisonResult, against_band: bool) -> str:
+    """`UX-4144`: where a total that passed its gate lies, and which earlier build excuses one over the band."""
+    band = comparison.baseline_band
+    baseline_total, candidate_total = _gate_ends(comparison)[0]
+    if band is None or not baseline_total or candidate_total is None:
+        return "within"
+    ratio = (_gate_shift(comparison) or (None,))[0] or 1
+    if candidate_total / ratio < band['low_us']:
+        return "under"
+    if not above_band(candidate_total / ratio, band):
+        return "within"
+    timed = [source for source in comparison.baseline_band_sources or [] if source.get('duration_us') is not None]
+    longest = max(timed, key=lambda source: source['duration_us'], default=None)
+    if against_band and longest and longest['duration_us'] >= candidate_total / ratio:
+        return f"passes because the earlier build `{longest['run']}` took {longest['duration_us'] / US_PER_S:.1f}s; it is over"
+    return "passes, though it is over"
+
+
 def as_slow_before_line(comparison: ComparisonResult, against_band: bool) -> str:
     """`UX-4160`: why a class's gate fails where the verdict is withheld."""
     if not against_band or comparison.verdict_kind != "within_observed_range" or not comparison.band_did_this_work:
@@ -2637,7 +2682,8 @@ def efficiency_signal_status(
         not_applied.append('--min-efficiency')
     # `UX-3621`: an element answered from a cache keeps no builder busy, so the drop is not the build's.
     reused = drop_gate_on and bool(getattr(comparison, 'reused', None))
-    if reused or (drop_gate_on and (baseline is None or candidate is None)):
+    apart = drop_gate_on and not reused and _occupancy_apart(comparison)
+    if reused or apart or (drop_gate_on and (baseline is None or candidate is None)):
         not_applied.append('--fail-on-efficiency-regression')
 
     evaluated = None if not (drop_gate_on or floor_gate_on) else not not_applied
@@ -2646,7 +2692,35 @@ def efficiency_signal_status(
         'missing_occupancy_in': missing,
         'gates_not_applied': not_applied,
         **({'reused': True} if reused else {}),
+        **({'apart': apart} if apart else {}),
     }
+
+
+def _occupancy_apart(comparison) -> Optional[str]:
+    """`UX-4142`: why two occupancies are not of one work: one run did not build what the other did and its own graph still holds.
+
+    An element that joined or left the project is the change itself, so it counts against the build as before."""
+    if (getattr(comparison, 'element_history', None) or {}).get('total_withheld') == OTHER_HOST:
+        return OTHER_HOST
+    rows = (getattr(comparison, 'element_deltas', None) or {}).get('rows') or []
+    for side, presence in (('baseline_us', BASELINE_ONLY[1]), ('candidate_us', CANDIDATE_ONLY[1])):
+        alone = sum(row[side] or 0 for row in rows if row['presence'] == presence)
+        if alone * 100 > sum(row[side] or 0 for row in rows) * by_element.SAME_WORK_PCT:
+            return 'other-work'
+    return None
+
+
+def efficiency_unread(signal: dict) -> str:
+    """Why an efficiency gate had nothing to judge, for stderr and the comment."""
+    if runs := ' and '.join(signal.get('missing_occupancy_in') or []):
+        return f"the {runs} run has no `occupancy_share` signal"
+    if signal.get('reused'):
+        return (
+            "one run took stored output for elements that the other built, so their occupancy is not of the same work"
+        )
+    if signal.get('apart') == OTHER_HOST:
+        return "the baseline was built on another machine"
+    return "the two runs built different elements, and occupancy follows which ones are built"
 
 
 def efficiency_regression_exceeds_threshold(
@@ -2656,10 +2730,11 @@ def efficiency_regression_exceeds_threshold(
     """UX-39: "did this change make the build *less efficient*", as
     distinct from "did it make the build slower".
 
-    Gates on `occupancy_share` (UX-27) because that is the one published
-    metric invariant to how much work the build does: adding three
-    well-parallelized elements barely moves it, adding three serialized
-    ones moves it sharply. Wall-clock cannot express that - it moves for
+    Gates on `occupancy_share` (UX-27): adding three well-parallelized
+    elements barely moves it, adding three serialized ones moves it
+    sharply. It is not invariant to how much is built: a build of four
+    elements in a row keeps one builder busy, so a pair that built other
+    parts of one project is not judged (`UX-4142`). Wall-clock cannot express that - it moves for
     both - which is why the existing `--fail-on-regression` cannot say
     "new work is fine, new inefficiency is not".
 
@@ -2673,7 +2748,11 @@ def efficiency_regression_exceeds_threshold(
     """
     baseline = comparison.baseline_metrics.get('occupancy_share')
     candidate = comparison.candidate_metrics.get('occupancy_share')
-    if baseline is None or candidate is None or getattr(comparison, 'reused', None):  # not of the same work (`UX-3621`)
+    if baseline is None or candidate is None:
+        return False
+    if getattr(comparison, 'reused', None) or _occupancy_apart(
+        comparison
+    ):  # not of the same work (`UX-3621`, `UX-4142`)
         return False
     drop_pp = (baseline - candidate) * 100
     threshold = _EFFICIENCY_DROP_PP if max_drop_pp is None else max_drop_pp

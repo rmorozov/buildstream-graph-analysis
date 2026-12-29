@@ -18,7 +18,7 @@ file is the day-one summary, and
 | `make test-touching` | just the files naming the modules your diff touched — a spread over the tree, not a duration; the guide carries it |
 | `make test-small` \| `-medium` \| `-large` \| `-fast` | tiers, from measured duration in `tests/tiers.py` |
 | `make test-tiers` | the suite plus a tier-drift parse, in one run |
-| `make lint` | ruff + PyMarkdown; both must be clean |
+| `make lint` | ruff, PyMarkdown and, over the shipped shell, shellcheck (`UX-3747`); all must be clean |
 | `make check-clean` | fails if an ignored path is tracked |
 | `dev_close_task.py UX-NNN --move --note-file <path>` then `--counts` | the row move and both markers, then the derived counts printed, never committed (UX-996); `--note-file` keeps the note off the command line (UX-768) |
 

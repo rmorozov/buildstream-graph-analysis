@@ -77,7 +77,7 @@ class TestTheBandIsTheCandidatesHost:
         code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression")
 
         assert code == EXIT_BAND_UNAVAILABLE, output
-        assert "holds other 2 runs of that class" in output
+        assert "holds 2 other runs of that class" in output
         assert "4 skipped for host: cpu_model" in output
         assert "Verdict:" not in output
 

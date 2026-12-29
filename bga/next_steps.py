@@ -470,11 +470,30 @@ def _why_it_regressed(comparison, candidate: str, report) -> list:
         most = "grew the most" if ratio is None else f"grew the most beyond the median ratio x{ratio:.3f}"
         reason = f"{uid} {most}: what changing it rebuilds.{where}"
         steps.append(step('blast-the-largest-grower', reason, ['bga', 'blast', uid, run], 'element_deltas'))
-    argv = _correlate_argv(candidate, run, report)
-    if argv:
+    return steps + _look_inside(candidate, report)
+
+
+def _look_inside(candidate: str, report) -> list:
+    run, where = _spelled(candidate)
+    if argv := _correlate_argv(candidate, run, report):
         reason = f"Plane 2 of the candidate; it ranks elements by their impact on this run, not by what changed.{where}"
-        steps.append(step('look-inside-the-candidate', reason, argv, 'verdict_kind'))
-    return steps
+        return [step('look-inside-the-candidate', reason, argv, 'verdict_kind')]
+    return []
+
+
+def _why_its_elements_failed(history: dict, candidate: str, report) -> list:
+    """`UX-4143`: the total is no verdict there, so the element is the one that added most over its own usual time."""
+    from .by_element import failed
+
+    if not failed(history):
+        return []
+    run, where = _spelled(candidate)
+    uid = history['elements'][0]['element_uid']
+    reason = f"{uid} took the most time beyond its usual: what changing it rebuilds.{where}"
+    return [
+        step('blast-the-largest-grower', reason, ['bga', 'blast', uid, run], 'element_history'),
+        *_look_inside(candidate, report),
+    ]
 
 
 #: `cutoff` is suggested where the pair's avoidable rebuilds are at least this share of its re-keyed build work.
@@ -512,6 +531,10 @@ def cutoff_steps(sides, baseline: str, candidate: str) -> list:
 
 def compare_steps(comparison, candidate: str, report=None) -> list:
     """`UX-2905`: by verdict - why it regressed, or a pair that does the same work. Else nothing."""
+    from .compare import total_unjudged_line
+
+    if total_unjudged_line(comparison):
+        return _why_its_elements_failed(comparison.element_history, candidate, report)
     if comparison.verdict_kind == 'regressed':
         return _why_it_regressed(comparison, candidate, report)
     project, in_store = _store(candidate)

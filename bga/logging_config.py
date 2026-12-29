@@ -12,6 +12,9 @@ import logging
 import sys
 from typing import Optional
 
+#: `extra` of a record that the command prints itself: it goes to `--log-file` and not to stderr a second time (UX-4162).
+SAID = {"said": True}
+
 _FORMAT = "%(levelname)s %(name)s: %(message)s"
 
 
@@ -43,6 +46,7 @@ def configure_logging(
 
     console_handler = logging.StreamHandler(sys.stderr)
     console_handler.setFormatter(formatter)
+    console_handler.addFilter(lambda record: not getattr(record, 'said', False))
     logger.addHandler(console_handler)
 
     if log_file:

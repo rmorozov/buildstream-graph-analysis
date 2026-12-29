@@ -42,6 +42,8 @@ dev = [
     # catching - the closure guard's `zstd` clause has to really run.
     "zstandard>=0.22",
     "ruff==0.17.8",
+    # UX-3747: `make lint-shell`; pinned like ruff, so a release adds no finding by itself.
+    "shellcheck-py==0.12.0.1",
     # UX-697: the type ratchet reads pyright; pinned like ruff, so the
     # baseline's identities do not move with a release.
     "pyright==1.1.414",

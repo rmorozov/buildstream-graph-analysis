@@ -302,11 +302,11 @@ class TestCapture:
 
 
 class TestReport:
-    """Two kept bundles plus a candidate 30% slower: the comment prints, the job passes."""
+    """Four kept bundles plus a candidate 30% slower: the comment prints, the job passes."""
 
     def test_a_slower_candidate_comments_and_exits_0(self, pilot):
-        pilot.keep("20260901T000000Z", 100)
-        pilot.keep("20260902T000000Z", 100)
+        for day in range(1, 5):
+            pilot.keep(f"202609{day:02d}T000000Z", 100)
         assert pilot.run("capture").returncode == 0
 
         done = pilot.run("report")
@@ -321,9 +321,9 @@ class TestReport:
             assert [w for w in words if w.startswith("--") and not _names(helptext, w)] == []
 
     @pytest.mark.parametrize("enforce", ["on", "off"])
-    @pytest.mark.parametrize("prior, judged", [(2, "rule"), (3, "rule"), (4, "band")])
-    def test_enforcing_fails_a_job_by_the_band_alone(self, pilot, prior, judged, enforce):
-        """UX-4141: a slower build that the 1% rule alone judged passes, and its comment says so."""
+    @pytest.mark.parametrize("prior, judged", [(2, "none"), (3, "none"), (4, "band")])
+    def test_enforcing_fails_a_job_by_its_own_class_alone(self, pilot, prior, judged, enforce):
+        """UX-4141: with too few earlier builds a slower one passes, and its comment says that it was not judged."""
         for day in range(1, prior + 1):
             pilot.keep(f"202609{day:02d}T000000Z", 99 + day % 3)
         assert pilot.run("capture").returncode == 0
@@ -332,10 +332,10 @@ class TestReport:
 
         by_band, enforced = judged == "band", enforce == "on"
         assert done.returncode == (4 if by_band and enforced else 0), done.stderr
-        assert "REGRESSED" in done.stdout
-        assert f"\t{judged}\t4\n" in (pilot.kept / "verdicts.tsv").read_text()
-        assert ("fixed 1% rule" in done.stdout) == (not by_band)
-        assert ("This does not fail the job" in done.stdout) == (enforced and not by_band)
+        assert ("REGRESSED" in done.stdout) == by_band
+        assert ("NOT JUDGED" in done.stdout) == (not by_band)
+        assert f"\t{judged}\t{4 if by_band else 0}\n" in (pilot.kept / "verdicts.tsv").read_text()
+        assert "fixed 1% rule" not in done.stdout
 
     def test_five_kept_runs_judge_against_the_band(self, pilot):
         for day, seconds in enumerate((98, 99, 100, 101, 102), 1):
@@ -364,7 +364,7 @@ def _exit_row(code: str) -> list:
 class TestTheBandThreshold:
     """UX-1296: the band excludes both principals, and the kit's baseline is a kept run."""
 
-    @pytest.mark.parametrize("prior, judged", [(3, "rule"), (4, "band")])
+    @pytest.mark.parametrize("prior, judged", [(3, "none"), (4, "band")])
     def test_the_band_needs_four_kept_runs_before_the_candidate(self, pilot, prior, judged):
         for day in range(1, prior + 1):
             pilot.keep(f"202609{day:02d}T000000Z", 99 + day % 3)
@@ -380,20 +380,29 @@ class TestTheBandThreshold:
 
         prose = GUIDE.read_text(encoding="utf-8").split("**`report`**", 1)[1].split("\n## ", 1)[0]
         below = re.search(r"Below (\d+) kept runs of the class before\s+this build", prose)
-        row = re.fullmatch(r"fewer than (\d+) kept runs of the class before this build", _exit_row("8")[1])
-        assert below and row, "the guide's band threshold sentence or exit-8 row moved"
-        assert int(below.group(1)) == int(row.group(1)) == MIN_BASELINE_RUNS + 1
+        assert below, "the guide's band threshold sentence moved"
+        assert int(below.group(1)) == MIN_BASELINE_RUNS + 1
 
-    def test_a_build_with_no_baseline_on_its_host_comments_that_it_was_not_judged(self, pilot):
+    def test_builds_of_another_host_alone_judge_no_total(self, pilot):
         for day in range(1, 5):
             pilot.keep(f"202609{day:02d}T000000Z", 100, host=HOST_4)
+        assert pilot.run("capture", host=HOST_8).returncode == 0
+
+        done = pilot.run("report", PILOT_ENFORCE="on")
+
+        assert done.returncode == 0 and "**NOT JUDGED**" in done.stdout, done.stderr
+        assert "\tnone\t0" in (pilot.kept / "verdicts.tsv").read_text()
+
+    def test_a_build_that_no_kept_one_can_judge_comments_that_it_was_not_judged(self, pilot):
+        for day in range(1, 5):
+            pilot.keep(f"202609{day:02d}T000000Z", 100, failed=True)
         assert pilot.run("capture", host=HOST_8).returncode == 0
 
         done = pilot.run("report")
 
         assert done.returncode == 0, done.stderr
         assert done.stdout.startswith("<!-- bga-ci-comment -->"), done.stderr
-        assert "**NOT JUDGED** (exit 8)" in done.stdout and "4 from another host" in done.stdout
+        assert "**NOT JUDGED** (exit 8)" in done.stdout
         assert "\tnone\t8" in (pilot.kept / "verdicts.tsv").read_text()
         assert _exit_row("8")[2].startswith("comments"), "the guide's exit-8 row says the kit does not comment"
 
@@ -477,3 +486,29 @@ class TestEveryReadingIsKept:
 
         fields = (pilot.kept / "builds.tsv").read_text().rstrip("\n").split("\t")
         assert fields[1:4] == ["review", "default", arm] and fields[4].isdigit() and fields[5] == "0", fields
+
+
+class TestTheKitJudgesByElements:
+    """UX-4143: a review's total says how much it built, so the kit asks for its elements' own times."""
+
+    @pytest.mark.parametrize("enforce", ["on", "off"])
+    def test_a_slow_element_fails_an_enforcing_job(self, pilot, enforce):
+        from tests.unit.test_a_review_is_judged_by_its_elements import HOST_B, SPEEDS, _at, _run
+
+        def keep(day, speed):
+            run = _run(pilot.tmp / "history", day, _at(speed), HOST_B)
+            target = pilot.kept / "review/default" / f"{run.parent.name}.bga-bundle.tar.gz"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            command = [sys.executable, "-m", "bga.cli", "bundle", "--export", str(run.parent), "-o", str(target)]
+            subprocess.run(command, env=_env(), check=True, capture_output=True)
+
+        for day, speed in enumerate(SPEEDS, 1):
+            keep(day, speed)
+        slow = _run(pilot.tmp / "slow", 20, _at(1, ("c.bst", "d.bst", "e.bst"), c=2))
+        assert pilot.run("capture", FAKE_CAPTURE_SOURCE=str(slow)).returncode == 0
+
+        done = pilot.run("report", PILOT_ENFORCE=enforce)
+
+        assert done.returncode == (4 if enforce == "on" else 0), done.stderr
+        assert "Slower: `c.bst`" in done.stdout and "| Wall-clock regression | not applied |" in done.stdout
+        assert "\telements\t4\n" in (pilot.kept / "verdicts.tsv").read_text()

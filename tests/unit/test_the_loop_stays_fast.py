@@ -261,7 +261,10 @@ class TestTheSelectorStillSelects:
     # `UX-4008`'s guard joins it: max 313.
     # `UX-4021`'s guard joins it: max 314.
     # With rounds 338, 340 and 339 on one tree, and `UX-4001`'s and `UX-4005`'s guards: p90 90 over 1364.
-    CEILING = {"median": 49, "p90": 90, "max": 314}
+    # `UX-4240`'s guard names `bga.cli`: max 315 over 1369.
+    # `UX-4162`'s guard joins it: max 316 over 1372.
+    # `UX-4143`'s guard joins it: max 317 over 1373.
+    CEILING = {"median": 49, "p90": 90, "max": 317}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

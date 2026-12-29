@@ -49,6 +49,7 @@ from . import shown as qty
 from .findings import SEVERITY_HIGH, SEVERITY_INFO, SEVERITY_MEDIUM
 from .floors.capacity import compute_default_capacities
 from .floors.cpu import BST_MAX_JOBS_CEILING, compute_cpu_floor
+from .plural import named_some
 from .plural import plural as _count
 from .units import GIB, US_PER_S, kb_to_bytes, mb_to_bytes, s_to_us
 
@@ -58,6 +59,8 @@ from .units import GIB, US_PER_S, kb_to_bytes, mb_to_bytes, s_to_us
 # capture sit at 1.6-2.1, so the gap between the two populations is wide
 # and this sits in it rather than being tuned to either.
 _COMPUTE_BOUND_CORES = 1.25
+# UX-4161: from here to the line above an element kept about one core busy: as far under one core as that line is over it.
+_ONE_CORE_BUSY = 1 / _COMPUTE_BOUND_CORES
 
 # UX-1358: above this share of its sampled time at or under one core busy, an element is not "already
 # compute-bound" whatever its mean - on fdsdk `bootstrap/gcc.bst` spent 405.6 s of 40.2 min in one autoreconf loop.
@@ -869,6 +872,20 @@ def _grouped_file_view(finding_id: str, entries: list[dict], text: str) -> str:
     )
 
 
+#: The steps whose element ran at few cores busy, for no reason outside it.
+_FEW_CORES_IDS = ('waiting-not-computing', 'computing-serially', 'pinned-to-one-job', 'underachieved-requested-jobs')
+
+
+def _grouped_idle_or_serial(entries: list[dict]) -> str:
+    """UX-4161: a group may hold both, and then each element is on its own side."""
+    waiting = [e['element'] for e in entries if not on_one_core(e.get('cores_busy'))]
+    if len(waiting) == len(entries):
+        return "waiting, not computing"
+    if not waiting:
+        return "computing serially, about one core each on average"
+    return f"waiting, not computing: {named_some(waiting, 5)}; the others compute serially, about one core on average"
+
+
 def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """`_grouped_shared_line`, or a finding's own grouped line where one is registered."""
     return _GROUPED_LINES.get(finding_id, _grouped_shared_line)(finding_id, entries, text)
@@ -901,10 +918,10 @@ def _grouped_shared_line(finding_id: str, entries: list[dict], text: str) -> Opt
             f"({'; '.join(reasons)}), so this does not call them compute-bound"
         )
 
-    if finding_id in ('waiting-not-computing', 'pinned-to-one-job', 'underachieved-requested-jobs'):
+    if finding_id in _FEW_CORES_IDS:
         cores = _collapse_range([e.get('cores_busy') for e in entries], lambda v: f"{v:.2f}")
         return (
-            f"running at only {cores} cores busy{host_cores} — waiting, not computing; "
+            f"running at only {cores} cores busy{host_cores} — {_grouped_idle_or_serial(entries)}; "
             f"look at how they are built before what they build"
         )
 
@@ -1206,6 +1223,7 @@ def _width_unused_step(unused: bool, ranked: list, impact, joined: ElementJoin) 
 # UX-1364: the steps whose sentence quotes a cores-busy figure, which then names the host's denominators.
 _CORES_BUSY_STEPS = (
     'waiting-not-computing',
+    'computing-serially',
     'pinned-to-one-job',
     'underachieved-requested-jobs',
     'file-view-work',
@@ -1392,10 +1410,25 @@ def file_view_cores(row: dict) -> Optional[float]:
     return view if view >= max((1 - busy) / 2, _FILE_VIEW_FLOOR_CORES) else None
 
 
+def on_one_core(cores_busy: Optional[float]) -> bool:
+    """UX-4161: whether an element under the compute-bound line kept about one core busy, so it computed."""
+    return (cores_busy or 0.0) >= _ONE_CORE_BUSY
+
+
+def _idle_or_serial(joined: ElementJoin) -> str:
+    """What so few cores busy say: a wait, or about one core's work and the binary that took most of it."""
+    if not on_one_core(joined.cores_busy):
+        return "it is waiting, not computing"
+    top = joined.dominant_binary or {}
+    share = top.get("cpu_share") or 0
+    held = f", {qty.share(share)} of its CPU in `{top['binary']}`" if share >= _DOMINANT_BINARY_SHARE else ""
+    return f"it computes serially, about one core on average{held}"
+
+
 def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
-    """The step a low cores-busy element gets: starved, pinned, short of its jobs, or waiting."""
+    """The step a low cores-busy element gets: starved, pinned, short of its jobs, serial or waiting."""
     low = f"{impact}, but runs at only {joined.cores_busy:.2f} cores busy —"
-    detail = f"{low} it is waiting, not computing"
+    detail = f"{low} {_idle_or_serial(joined)}"
     if starved:  # before the pin: a wider -j on a full host only waits more
         return [_core_wait_step(joined, low)]
     sampled = _starved_summary(joined.starved, None)
@@ -1418,7 +1451,8 @@ def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -
             f"native build is not achieving the parallelism it requested",
         )
     else:
-        step = ('waiting-not-computing', f"{detail}: look at how it is built before what it builds")
+        found = 'computing-serially' if on_one_core(joined.cores_busy) else 'waiting-not-computing'
+        step = (found, f"{detail}: look at how it is built before what it builds")
     return [(_EVIDENCE_PARALLELISM, *step)]
 
 

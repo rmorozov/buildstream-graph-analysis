@@ -3,8 +3,8 @@
 Run on 2026-12-29 on `claude/project-thread-bk4eel`, base main `889c09d18`. The bookkeeping lane of a batch of four that the owner chose, with one row added for that day's red Timing run.
 
 ```text
-closed        UX-4182 (Medium); UX-3747, UX-4161 and UX-4162 (Low); UX-4260 (filed here)
-filed, open   none; UX-4261 to UX-4279 unused
+closed        UX-4182 (Medium); UX-3747, UX-4161 and UX-4162 (Low); UX-4260 and UX-4261 (filed here, Medium)
+filed, open   none; UX-4262 to UX-4279 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -18,6 +18,10 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **A dependency update's CI run takes the suite on four Pythons**, where it took three and left 3.13 out without saying so (`UX-4182`).
 - **`make lint` reads the shell bga ships.** It found two faults: the wrappers split `PATH` with patterns on, so a directory named `[ab]` was read as `a`; and the pilot kit's `marked | grep -q` under `pipefail` could read a match as none. Both are fixed (`UX-3747`).
+
+## After the merge
+
+One test was red on main, in one job of the matrix: it compared real sleeps for equality, and by its numbers one ended 50 ms late. It has its own clock now (`UX-4261`), in a second pull request.
 
 ## Agents
 

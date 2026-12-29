@@ -5975,6 +5975,29 @@ def _pair_key(ev: dict) -> tuple[str, int, str]:
     return (ev.get("invocation") or ev["element"], ev["pid"], ev.get("src", "hook"))
 
 
+class FirstStarts:
+    """UX-3770: when each element's first process began, by the kernel's start time and not by when its line was written.
+
+    `start=` counts ticks on another clock. In one element the two clocks differ by a constant, which is what a line
+    written at once shows: the least difference of all its STARTs."""
+
+    def __init__(self):
+        self._seen: dict[str, list] = {}  # element -> [the first start, the least ts - start], in seconds
+
+    def watch(self, events):
+        for ev in events:
+            if ev["event"] == "START" and "start" in ev:
+                start = ev["start"] / 100
+                seen = self._seen.setdefault(ev["element"], [start, ev["ts"] - start])
+                seen[0], seen[1] = min(seen[0], start), min(seen[1], ev["ts"] - start)
+            yield ev
+
+    def of(self, element: str, earliest: float) -> float:
+        """`earliest`, the first line's own instant, or the start where that is more than its 10 ms tick before it."""
+        start, apart = self._seen.get(element, (float("inf"), 0.0))
+        return start + apart if start + apart < earliest - 0.01 else earliest
+
+
 def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     """ENDs with no START to pair with, split by what they can support.
 
@@ -7129,6 +7152,7 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
         lambda i: records[i]["start_ts"],
         lambda i: records[i].get("src") == "spine",
         lambda i: (records[i].get("invocation"), records[i]["pid"]),
+        lambda i: records[i].get("exec_ts", records[i]["start_ts"]),
     )
     if plan is None:
         for record in records:
@@ -7141,12 +7165,13 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
 _HOOK_LEFT = -2
 
 
-def _merge_plan(count, start_of, is_spine, key_of):
+def _merge_plan(count, start_of, is_spine, key_of, last_of):
     """`merge_record_streams`' pairing over indices, so a packed store
     (`PackedRecords`) joins without a dict per record: `[(index,
     partner)]` in the merged order, partner `-1` for a spine record
     alone and `_HOOK_LEFT` for an unclaimed hook record, or `None` when
-    there is no spine record."""
+    there is no spine record. UX-3770: `last_of` is when the last image
+    began; the hook misses a static first image, and its START is that exec's."""
     spines = [i for i in range(count) if is_spine(i)]
     if not spines:
         return None
@@ -7169,7 +7194,7 @@ def _merge_plan(count, start_of, is_spine, key_of):
         for candidate in hook_by_key.get(key_of(i)) or []:
             if candidate in matched:
                 continue
-            distance = abs(start_of(candidate) - start_of(i))
+            distance = min(abs(start_of(candidate) - start_of(i)), abs(last_of(candidate) - last_of(i)))
             if distance <= MERGE_START_TOLERANCE_S and (best is None or distance < best):
                 partner, best = candidate, distance
         if partner >= 0:
@@ -7430,6 +7455,7 @@ class PackedRecords:
             lambda i: self._start[order[i]],
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
+            lambda i: (lambda r: r.get("exec_ts", r["start_ts"]))(self.record(order[i])),
         )
         seq = self._seq
         for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
@@ -12561,7 +12587,7 @@ def load_saved_report(path: str) -> Optional[dict]:
     return None
 
 
-def load_records(raw_log_path: str, merge: bool = True) -> list[dict]:
+def load_records(raw_log_path: str, merge: bool = True, firsts: Optional[FirstStarts] = None) -> list[dict]:
     """Every process record a raw trace log holds.
 
     `UX-297` took the record list out of the report, so the log it came
@@ -12585,10 +12611,13 @@ def load_records(raw_log_path: str, merge: bool = True) -> list[dict]:
 
     `UX-297`: streamed, so the events never exist as a list beside the
     records they became. The rows come back sorted by start, which is
-    what `pair_events` always returned and what every caller reads.
+    what `pair_events` always returned and what every caller reads. `firsts` watches the events (UX-3770).
     """
     with _open_maybe_gzipped(raw_log_path) as handle:
-        records = sorted(stream_records(stream_trace_events(handle)), key=lambda record: record["start_ts"])
+        events = stream_trace_events(handle)
+        records = sorted(
+            stream_records(events if firsts is None else firsts.watch(events)), key=lambda record: record["start_ts"]
+        )
     return merge_record_streams(records) if merge else records
 
 

@@ -11,6 +11,8 @@ import pathlib
 import re
 import sys
 
+import yaml
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from test_a_run_red_for_another_reason_adopts_nothing import (
@@ -22,6 +24,7 @@ from test_a_run_red_for_another_reason_adopts_nothing import (
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PYPROJECT = REPO / "pyproject.toml"
+CI = REPO / ".github" / "workflows" / "ci.yml"
 MAKE_TEST = re.compile(r"\bmake test(?!-)")
 
 
@@ -116,6 +119,28 @@ def test_one_make_test_step_holds_per_push_cell_and_none_on_a_pull_request():
             context = {"matrix": {"python-version": version}, "github": {"event_name": event}}
             holding = [s["name"] for s in variants if _holds(s.get("if"), context, _status(["success"]))]
             assert len(holding) == (1 if event == "push" else 0), (event, version, holding)
+
+
+def _events():
+    """The workflow's own triggers, a pull request apart."""
+    triggers = yaml.safe_load(CI.read_text(encoding="utf-8"))[True]
+    return [event for event in triggers if event != "pull_request"]
+
+
+def test_every_event_but_a_pull_request_runs_the_suite_once_on_each_python():
+    """`UX-4182`: a dispatched run's 3.13 cell had no suite step, and was green."""
+    jobs = _jobs()
+    variants = [s for s in jobs["test"]["steps"] if _is_make_test_variant(s)]
+    assert "workflow_dispatch" in _events(), _events()
+    for event in _events():
+        cells = _matrix_cells(jobs, {"event_name": event})
+        assert sorted(cells, key=_version_key) == _classifiers(), (event, cells)
+        for version in cells:
+            context = {"matrix": {"python-version": version}, "github": {"event_name": event}}
+            holding = [s["name"] for s in variants if _holds(s.get("if"), context, _status(["success"]))]
+            assert len(holding) == 1, (event, version, holding)
+            coverage = [n for n in holding if n in PUSH_ONLY_STEPS]
+            assert not coverage or event == "push", (event, version, holding)
 
 
 def test_every_pull_request_step_moves_to_the_cell_it_keeps():

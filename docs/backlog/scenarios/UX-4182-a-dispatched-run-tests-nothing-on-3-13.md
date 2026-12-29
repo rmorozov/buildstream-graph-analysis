@@ -1,8 +1,8 @@
 # UX-4182: a dispatched CI run tests nothing on Python 3.13, and says it passed
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the dispatched run 52314218013 on `bb0124fab`, for `UX-2412`'s last reading, 2026-12-28 | **Serves:** whoever merges a dependabot lock commit | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the dispatched run 52314218013 on `bb0124fab`, for `UX-2412`'s last reading, 2026-12-28 | **Serves:** whoever merges a dependabot lock commit | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_pull_request_runs_the_newest_python_only.py`
 
 ## Motivation
 
@@ -34,3 +34,22 @@ The touching map, which a push alone adopts.
 ## Acceptance Test
 
 For each event that is not a pull request, each Python of the matrix has exactly one step that runs `make test`, by the steps' own conditions. Mutation: the present ones.
+
+## Outcome
+
+The plain step now leaves 3.13 out on a push alone, where that cell has its own step. The test reads the workflow's own events, a pull request apart, and each Python of their matrix:
+
+```text
+before   ('workflow_dispatch', '3.13', [])      1 failed, 5 passed
+after    push and workflow_dispatch: one step for each of 3.11, 3.12, 3.13, 3.14; the coverage step on a push alone      6 passed
+```
+
+A dependency update's run now takes the suite on four Pythons, where it took three.
+
+| mutation | reddened |
+|---|---|
+| the conditions as they were | the new test |
+| the plain step takes 3.13 on a push too | the new test and the push cell's |
+| the coverage step on a dispatch too | the new test |
+
+**Not covered:** no dispatched run was started; the conditions are evaluated by the test's own reader of them.

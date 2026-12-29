@@ -245,7 +245,8 @@ jobs:
       # references to keep true.
       - name: Test
         run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
-        if: matrix.python-version != '3.13' && matrix.python-version != '3.12'
+        # `UX-4182`: 3.13 has its own step on a push alone, so a dispatch runs it here.
+        if: matrix.python-version != '3.12' && (matrix.python-version != '3.13' || github.event_name != 'push')
 
       # UX-524: the touching map, measured rather than grepped. Coverage
       # with `--cov-context=test` records which test files executed

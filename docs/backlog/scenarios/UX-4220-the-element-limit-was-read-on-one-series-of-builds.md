@@ -1,6 +1,6 @@
 # UX-4220: the per-element limit was read on one series of builds, so nothing says whether an enforcing pilot may use it
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-4143 | **Found by:** the batch of 2026-12-29 | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4143 | **Found by:** the batch of 2026-12-29 | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — a reading, not code
 
@@ -52,3 +52,25 @@ The rule and its limit (`UX-4143`). Overhead, read in `UX-4140`. A change to a c
 ## Acceptance Test
 
 `docs/audits/round-348.md` has every job with its verdict, the four sentences answered right or wrong, and whether to enforce on reviews and on nights. [`pilot.md`](../../guides/pilot.md) says the same.
+
+## Outcome
+
+[`docs/audits/round-348.md`](../../audits/round-348.md) has each job. The rule is main's at `b2c03797a`, unchanged:
+
+```text
+$ python3 docs/audits/data/round-348/verdicts.py OUT
+unslowed reviews     2 red of 9 judged (x1.19, x1.23)     series 1: 0 of 15      together 1 in 12, the bar is 1 in 20
+slowed by 50%+       3 red of 3 (x1.29, x1.27, x1.73)     series 1: 6 of 6
+unslowed nights      0 red of 4 (x0.98 to x1.00); each of 16 judged by the others in 5 orders: 0 of 80
+night slowed by 50%  red, by the efficiency gate; its elements read x0.93
+```
+
+**Enforce:** not on reviews. On nights yes, once 10 builds are kept and 4 of them on the same kind of machine; one slowed night is thin evidence.
+
+**The four sentences:** 1 wrong (2 of 10 red), 2 right (by another gate than the elements), 3 half right (none red, 2 of 4 named), 4 wrong for one review (the compiler flag is red at x1.16) and right for the nights.
+
+**Why:** the wall time of an element follows how many build beside it, and that differs between reviews. From CPU seconds the same 24 reviews read 0.98 to 1.03 and the 9 slowed ones 1.18 to 1.40 (`by_cpu.py`): filed as `UX-4221`.
+
+**Mutations:** none, no code of `bga` changed.
+
+**Deviation:** 11 of the 12 history reviews finished: `9bd310a8` fails by itself with its change undone. The class needs 10. The live jobs ran 0.10.0's kit, as planned.

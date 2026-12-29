@@ -239,10 +239,17 @@ the class were judged by its own history: a build that was not (`none` in `verdi
 CPU models share one history of element times, so a class needs 10 kept builds and not 10 on each. The total is judged
 only beside builds of its own kind of machine; `PILOT_CROSS_HOST=on` lets the others count.
 
-On 23 freedesktop-sdk reviews that rebuild only what they changed, none of the
-16 that nothing had slowed failed, one of them not judged, and all 6 slowed by 50% or more did
-(`UX-4143`). The limit was set by the 15 builds before them, and that is one
-series of one project: enforce on reviews after your own `verdicts.tsv` shows the same.
+Two series of real freedesktop-sdk builds say where that is reasonable today
+([round 348](../audits/round-348.md), `UX-4220`):
+
+| class | nothing slowed, yet red | slowed by 50% or more, and red | enforce? |
+|---|---|---|---|
+| **reviews**, each builds what its change re-keys | 2 of 24 | 9 of 9 | **not yet** |
+| **nightlies**, each builds the same set | 0 of 4, and 0 of 16 when each is judged by all others | 1 of 1 | yes, once 10 builds are kept, 4 of them on the same kind of machine |
+
+A review is called slow with nothing wrong when its elements build beside more
+others than usual: each then takes longer by the clock. Judging by CPU
+time removes that (`UX-4221`, open). Until then read a red review as a question, and leave the job green.
 
 What it does not see:
 

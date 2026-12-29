@@ -2587,6 +2587,24 @@ def total_unjudged_line(comparison) -> str:
     return ""
 
 
+def total_place(comparison: ComparisonResult, against_band: bool) -> str:
+    """`UX-4144`: where a total that passed its gate lies, and which earlier build excuses one over the band."""
+    band = comparison.baseline_band
+    baseline_total, candidate_total = _gate_ends(comparison)[0]
+    if band is None or not baseline_total or candidate_total is None:
+        return "within"
+    ratio = (_gate_shift(comparison) or (None,))[0] or 1
+    if candidate_total / ratio < band['low_us']:
+        return "under"
+    if not above_band(candidate_total / ratio, band):
+        return "within"
+    timed = [source for source in comparison.baseline_band_sources or [] if source.get('duration_us') is not None]
+    longest = max(timed, key=lambda source: source['duration_us'], default=None)
+    if against_band and longest and longest['duration_us'] >= candidate_total / ratio:
+        return f"passes because the earlier build `{longest['run']}` took {longest['duration_us'] / US_PER_S:.1f}s; it is over"
+    return "passes, though it is over"
+
+
 def as_slow_before_line(comparison: ComparisonResult, against_band: bool) -> str:
     """`UX-4160`: why a class's gate fails where the verdict is withheld."""
     if not against_band or comparison.verdict_kind != "within_observed_range" or not comparison.band_did_this_work:

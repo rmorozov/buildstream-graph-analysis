@@ -33,6 +33,7 @@ from ..compare import (
     gate_stop,
     regression_gate_failed,
     reuse_hides_line,
+    total_place,
     total_unjudged_line,
 )
 from ..counted import passed_over
@@ -248,7 +249,13 @@ def _time_rows(comparison, args) -> list[dict]:
                 'gate': 'Wall-clock regression',
                 'status': 'FAIL' if failed else 'pass',
                 'why': (f"{_signed_s(delta)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
-                + (" — outside " if failed else " — the total alone is outside " if excused else " — within ")
+                + (
+                    " — outside "
+                    if failed
+                    else " — the total alone is outside "
+                    if excused
+                    else f" — {total_place(comparison, against_band)} "
+                )
                 + _band_name(comparison)
                 + (f"; {hidden}" if hidden else "")
                 + (f"; {again}" if failed and (again := as_slow_before_line(comparison, against_band)) else "")

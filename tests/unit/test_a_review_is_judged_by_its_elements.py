@@ -266,6 +266,32 @@ class TestOccupancyIsOfOneSetOfElements:
         assert _compare(baseline, candidate, *EFFICIENCY)[0] == EXIT_EFFICIENCY_REGRESSION
 
 
+class TestTheRowSaysWhyItPassed:
+    """UX-4144."""
+
+    def _said(self, home, seconds):
+        """Four earlier builds near 100 s, one of 300 s that built another element, and a candidate."""
+        for day, took in enumerate((98, 100, 102, 101), 1):
+            _run(home, day, {"a.bst": took})
+        _run(home, 5, {"b.bst": 300})
+        baseline = _run(home, 6, {"a.bst": 100})
+        candidate = _run(home, 20, {"a.bst": 100, "c.bst": seconds - 100} if seconds > 100 else {"a.bst": seconds})
+        code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression", *COMMENT)
+        assert code == EXIT_OK, output
+        return _row(output, "Wall-clock regression")[1]
+
+    def test_over_the_band_it_names_the_build_that_took_as_long(self, home):
+        said = self._said(home, 250)
+        assert "passes because the earlier build `20260905T000000Z` took 300.0s; it is over the band" in said
+        assert "within" not in said
+
+    def test_inside_the_band_it_says_within(self, home):
+        assert "— within the band from baseline 5 runs" in self._said(home, 100)
+
+    def test_under_the_band_it_says_under(self, home):
+        assert "— under the band from baseline 5 runs" in self._said(home, 50)
+
+
 def test_the_guides_and_the_kit_state_the_numbers_the_code_has():
     for name in ("pilot.md", "ci-comment.md"):
         text = " ".join((Path(REPO) / "docs/guides" / name).read_text(encoding="utf-8").split())

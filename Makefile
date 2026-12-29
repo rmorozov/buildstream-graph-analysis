@@ -1,6 +1,6 @@
 # BuildStream Build Efficiency Analyzer - Makefile
 
-.PHONY: lint-code test test-shard push-check test-tiers test-small test-medium test-large test-fast test-touching test-e2e lint lint-docs sizes dev-run clean check-clean install dev help records
+.PHONY: lint-code lint-shell test test-shard push-check test-tiers test-small test-medium test-large test-fast test-touching test-e2e lint lint-docs sizes dev-run clean check-clean install dev help records
 
 # Default target
 help:
@@ -14,7 +14,7 @@ help:
 	@echo "  make test-large    - Scale fixtures and real process trees"
 	@echo "  make test-fast     - small + medium, everything that needs no real bst"
 	@echo "  make test-e2e    - Run end-to-end tests directly"
-	@echo "  make lint        - Run code linting (ruff)"
+	@echo "  make lint        - Run code linting (ruff, markdown, shellcheck)"
 	@echo "  make lint-docs   - Markdown correctness (UX-98); part of make lint"
 	@echo "  make sizes       - The size ratchet against the merge-base (UX-712); not part of make lint"
 	@echo "  make dev-run     - Analyze a sample fixture and print a real report (fast smoke check)"
@@ -77,7 +77,7 @@ test-shard:
 # (`make lint` and CI scan all of it); a `.pymarkdown.json` change scans all.
 # UX-2692: file-seconds on CI's clock, about five minutes on four cores; past it the pull request's suite answers.
 PUSH_BUDGET ?= 600
-push-check: records lint-code
+push-check: records lint-code lint-shell
 	base=$$(git merge-base HEAD origin/main) && python3 tools/dev_lint_docs.py --base "$$base" > .lint-docs.list && xargs -0 -r -a .lint-docs.list python3 -m pymarkdown --config .pymarkdown.json scan; status=$$?; rm -f .lint-docs.list; exit $$status
 	python3 tools/dev_sizes.py --check
 	python3 tools/dev_close_task.py --check
@@ -142,12 +142,20 @@ lock-sync:
 lock-check:
 	@python3 tools/dev_lock_check.py $(LOCK_COMPILE)
 
-lint: lint-docs lint-code
+lint: lint-docs lint-code lint-shell
 
 lint-code:
 	python3 -m ruff check bga/ tools/ tests/ .claude/hooks/
 	python3 -m ruff format --check bga/ tools/ tests/ .claude/hooks/
 	python3 tools/dev_baseline.py --check
+
+# UX-3747: the shell that runs in a user's sandbox or CI, and tools/'s own, found by its first line or its suffix.
+# The pinned binary by its path: a runner's image has an older one. `.shellcheckrc` gives each switched-off check its reason.
+SHELLCHECK = $$(python3 -c 'import sysconfig; print(sysconfig.get_path("scripts"))')/shellcheck
+lint-shell:
+	git ls-files -z -co --exclude-standard -- tools examples/ci \
+	  | xargs -0 awk 'FNR == 1 && FILENAME !~ /\.py$$/ && (/^#!.*[\/ ](ba|da)?sh( |$$)/ || FILENAME ~ /\.sh$$/) { printf "%s%c", FILENAME, 0 } { nextfile }' \
+	  | xargs -0 -r $(SHELLCHECK)
 
 # UX-98: markdown correctness. Only the class that changes how a document
 # renders is enabled - see .pymarkdown.json for why each disabled rule is

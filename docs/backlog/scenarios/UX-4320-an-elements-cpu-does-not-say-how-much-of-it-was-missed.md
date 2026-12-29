@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_the_cpu_a_capture_misses_is_said.py`
 
+**Raises:** `bga/disclosure.py`, `tools/bst_native_build_tracer.py`: two published keys, their sum in the CPU fold and their line in the text.
+
 ## Motivation
 
 `cpu_time.per_element` adds up the CPU of the processes that said theirs. A static program loads no hook, a threaded one that leaves by `_exit` says nothing, and neither does a shell's own fork. The report counts processes without a figure, but not their CPU, and

@@ -6,6 +6,8 @@
 
 **Guard:** `tests/unit/test_a_record_is_joined_by_its_start_not_its_order.py`
 
+**Raises:** `tools/bga_timeline.py`, `tools/bst_native_build_tracer.py`, `tools/native_trace_to_chrome_trace.py`: the first process by the kernel's start time is watched where the log is read, and handed to both timelines.
+
 ## Motivation
 
 The readers join a START, an END, opens and a sandbox by pid and by the order of the lines. A START that is printed late shifts the timeline, opens before a sandbox's first START go to the sandbox before it, and a process that leaves by `_exit`, as lld does, never says what it opened. The hook writes `start=` since `UX-1864`, and only some joins read it.

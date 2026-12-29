@@ -75,3 +75,5 @@ The replay is the check of the reading: on the 23 reviews, in the order they wer
 **Filed**: `UX-4142`, `UX-4143`, `UX-4144`. **Overhead**: 2.9% of the time of 38 pairs, about 30 s on a short build.
 
 **Deviation:** run on main at `78f1ffd4a`, for 0.10.0 was not released. Other widths of `PILOT_BAND_WINDOW` were not replayed. Two trial runs of four small jobs came first; they showed a missing package and two faults of the rehearsal's own steps.
+
+**Mutations:** none. A reading adds no guard; the one code change it asked for has its table in `UX-4141`.

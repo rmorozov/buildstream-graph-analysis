@@ -231,7 +231,11 @@ def named_line(found: dict) -> Optional[str]:
         f"`{row['element_uid']}` {_seconds(row['candidate_us'])}, usually {_seconds(row['usual_us'])} on this machine (x{row['ratio']:.2f})"
         for row in rows
     ]
-    lead = "Slower" if failed(found) else "Much slower than in each earlier build, though the build as a whole passes"
+    lead = (
+        "Slower"
+        if failed(found)
+        else "Much slower than in each earlier build, though the elements together are within the limit"
+    )
     return f"{lead}: {named_some(said, _NAMED)}"
 
 

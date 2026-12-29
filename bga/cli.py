@@ -1910,6 +1910,13 @@ def _resolve_elements_from_class(args: argparse.Namespace) -> Optional[int]:
     window = getattr(args, 'elements_from_class', None)
     if window is None:
         return None
+    if getattr(args, 'baseline_run', None):
+        print(
+            "Error: --elements-from-class and --baseline-run cannot be combined: beside the elements the total is judged only by builds "
+            "that built the same ones. Pass --band-from-class, which picks them.",
+            file=sys.stderr,
+        )
+        return EXIT_GENERAL
     if window < by_element.MIN_BUILDS:
         print(
             f"Error: --elements-from-class {window} reads fewer than the {by_element.MIN_BUILDS} builds it needs to judge one.",

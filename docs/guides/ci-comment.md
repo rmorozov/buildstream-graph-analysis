@@ -130,7 +130,7 @@ bga compare @class @last --elements-from-class --band-from-class \
   elements that one of them built. With fewer the row says `not applied`, and
   stderr that this is not a pass.
 - **A single element** that took 1.75 times its usual time or more, at least 5 s
-  over it, and longer than in each of 3 or more earlier builds is named. That fails nothing.
+  over it, and longer than in each of 3 or more earlier builds is named. That alone fails nothing.
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds

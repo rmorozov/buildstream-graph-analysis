@@ -41,4 +41,5 @@ No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Thirty-one mutations red over two test files; one was green at first and its guard gained a case (`UX-4143`).
+Thirty-three mutations red over two test files; one was green at first and its guard gained a case (`UX-4143`).
+The outside review of `3e3879185` found two faults, both fixed: a pass claimed for a build whose total failed, and a total judged by builds of other elements that the caller had picked (`UX-4143`).

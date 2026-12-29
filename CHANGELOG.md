@@ -77,7 +77,7 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 - **A review is judged by what it built** (`UX-4143`). `bga compare --elements-from-class` puts each element beside its own times in earlier builds of the class,
   with the machine's speed taken out, and `--fail-on-regression` fails the build when they together took over 1.15 times what that predicts. On the 23 freedesktop-sdk
   reviews that 0.10.0 judged poorly, none of the 16 that nobody had slowed fails, and all 6 slowed by 50% or more do. One element far over its usual time is named even
-  where the build passes. The total is then judged only beside builds that built the same elements. `compare/v2` gains `element_history`.
+  where they together pass. The total is then judged only beside builds that built the same elements. `compare/v2` gains `element_history`.
 - **The efficiency gate no longer fails a build for building less** (`UX-4142`). `--fail-on-efficiency-regression` judges only two runs that built the same
   elements, and says `NOT APPLIED` for others, so it can exit `0` where it exited `5`.
 - **The comment says why a build over the band passed** (`UX-4144`): it names the earlier build that took as long, and no longer says "within the band".

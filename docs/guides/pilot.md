@@ -78,7 +78,7 @@ gates and `--format ci-comment` (`UX-1286`). It judges a build twice:
 
 A reading that has too little to go by says `not applied` and why, and the
 fixed 1% rule is never used. One element far over its usual time is named in
-the comment even where the build passes. A build that failed is kept and judges nothing
+the comment even where its elements together pass. A build that failed is kept and judges nothing
 ([which builds count](ci-comment.md#which-earlier-builds-count)). `report`
 prints the comment, appends one line to `PILOT_KEEP_DIR/verdicts.tsv`,
 and exits 0 whatever the verdict. With no

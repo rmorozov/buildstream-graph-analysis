@@ -148,7 +148,10 @@ class TestTheGate:
         code, output = _compare("@class", _run(home, 20, _at(1, f=2.5)), *GATE, *COMMENT)
 
         assert code == EXIT_OK, output
-        assert "though the build as a whole passes: `f.bst` 25.0s, usually 10.0s on this machine (x2.50)" in output
+        assert (
+            "though the elements together are within the limit: `f.bst` 25.0s, usually 10.0s on this machine (x2.50)"
+            in output
+        )
 
     @pytest.mark.parametrize("builds, only, why", [
         (9, USUAL, "9 earlier builds of its class can be read, 10 are needed"),
@@ -209,6 +212,22 @@ class TestTheTotalBesideIt:
 
         assert code == EXIT_REGRESSION, output
         assert _row(output, "Element times")[0] == "pass" and _row(output, "Wall-clock regression")[0] == "FAIL"
+
+    def test_a_slow_element_is_named_and_not_called_a_pass_where_the_total_fails(self, home):
+        _history(home, (1.0,) * 10, HOST_A)
+        code, output = _compare("@class", _run(home, 20, _at(1.5, f=2.5)), *BOTH, *COMMENT)
+
+        assert code == EXIT_REGRESSION and "**REGRESSED**" in output, output
+        assert _row(output, "Element times")[0] == "pass" and "`f.bst` 37.5s, usually 15.0s" in output
+        assert "whole passes" not in output
+
+    def test_a_band_that_the_caller_picked_is_refused(self, home):
+        """Nothing says that its builds built these elements."""
+        _history(home, (1.0,) * 10, HOST_A)
+        picked = [f"--baseline-run={home / f'202609{day:02d}T000000Z' / 'run'}" for day in (1, 2, 3)]
+        code, output = _compare("@class", _run(home, 20, {**_at(1), "wide.bst": 500}), *GATE, *picked)
+
+        assert code == EXIT_GENERAL and "Pass --band-from-class" in output, output
 
     def test_builds_of_other_elements_draw_no_band(self, home):
         _history(home, (1.0,) * 10, HOST_A)

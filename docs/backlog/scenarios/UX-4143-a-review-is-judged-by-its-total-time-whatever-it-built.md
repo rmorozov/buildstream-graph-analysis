@@ -108,8 +108,10 @@ the band takes other work                 1 failed   the total is judged anyway 
 the baseline is of any work               1 failed   the baseline is of this host alone      10 failed
 a window of 9 is taken                    1 failed   the kit does not ask for elements        7 failed
 the kit calls it `band`                   2 failed   the kit enforces the band alone          1 failed
+a pass is claimed for the whole build     2 failed   `--baseline-run` is taken beside it      1 failed
 ```
 
+The outside review of `3e3879185` found the last two: an element was named "though the build as a whole passes" where the total failed, and builds picked by `--baseline-run` judged the total without being asked what they built.
 "Every slower element is named" was green at first; the guard gained a case.
 
 **Deviation:** the acceptance test's second series is not here. The limit was fixed and given to that series' thread before its verdicts were computed, and round 348 prints the count. Until then the guide says that this is one series.

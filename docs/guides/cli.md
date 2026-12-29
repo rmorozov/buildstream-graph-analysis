@@ -1763,7 +1763,7 @@ bga compare @class @last --band-from-class --fail-on-regression
 `--elements-from-class [N]` (`UX-4143`) judges the build by the time of each element it built, against that element's own times in the last N
 builds of the class (15 by default, 10 at least) with the machine's speed taken out. It is for a class whose builds build different elements, as reviews do. `--fail-on-regression` then
 exits `4` when they together took over 1.15 times what their history predicts (`--regression-threshold PCT` states another limit), and
-the total is judged only by a band of builds that built the same elements. [How it judges, and what it cannot see](ci-comment.md#judged-by-what-it-built).
+the total is judged only by a band of builds that built the same elements, so `--baseline-run` is refused beside it (exit `1`). [How it judges, and what it cannot see](ci-comment.md#judged-by-what-it-built).
 
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
 

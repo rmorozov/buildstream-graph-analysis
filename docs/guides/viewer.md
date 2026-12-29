@@ -78,8 +78,9 @@ The page carries three things a table could not say:
   themselves spanned — took a paragraph in prose and read like a
   paradox; drawn, the marker simply sits between the strip's edge and
   the dots' extent. `bga view RUN --compare BASELINE` draws it against
-  `BASELINE` (an alias, stamp prefix or path) instead of the run before
-  `RUN` in the same store.
+  `BASELINE` (an alias, stamp prefix or path) instead of the newest
+  earlier run of the same store that
+  [counts](ci-comment.md#which-earlier-builds-count) for `RUN`.
 - **The store trend.** `--list` made visual. Snapshots that are not
   measurements (failed, interrupted, suspended) are drawn as crosses
   rather than dropped — they are on the disk, so they are on the chart.

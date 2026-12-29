@@ -137,7 +137,7 @@ A snapshot scales with process count, so a big project's store grows
 quickly — `--list` shows a size per snapshot and a total, and
 
 ```bash
-bga snapshot prune --keep 5            # delete all but the newest five
+bga snapshot prune --keep 5            # delete all but the newest five and the last of each class, kind and host
 bga snapshot prune --older-than 30     # or by age, in days
 bga snapshot prune --keep 5 --dry-run  # say what would go, delete nothing
 ```

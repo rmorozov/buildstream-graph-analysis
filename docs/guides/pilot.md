@@ -64,7 +64,9 @@ build's own spread. One shape on one host: your pilot's first number.
 **`report`** runs `bga compare @class CANDIDATE --band-from-class --bundles`
 against the kept tree with both regression gates and `--format ci-comment`
 (`UX-1286`). `@class` is the newest kept build that finished, of the same
-class, kind and host, and the band takes its members by the same rule
+class, kind and host, passing over one slower than the band where a faster
+build built all that it did (`UX-4160`). The band takes its members by the
+same rule and keeps the slow ones
 ([which builds count](ci-comment.md#which-earlier-builds-count)), so a
 review that failed is kept and judges nothing (`UX-4020`). It
 prints the comment, appends one line to `PILOT_KEEP_DIR/verdicts.tsv`,

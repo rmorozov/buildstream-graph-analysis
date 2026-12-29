@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from bga.cli import main
-from bga.correlate import _COMPUTE_BOUND_CORES
+from bga.correlate import _COMPUTE_BOUND_CORES, _ONE_CORE_BUSY
 from bga.findings import FINDING_READERS, PLANE2_CONFIGURE_SHARE, _plane2_findings
 from tests import pages
 
@@ -51,7 +51,7 @@ def _waiting_rows(document):
         for row in document["element_join"]
         if (row.get("requested_jobs") or 0) > 1
         and row.get("cores_busy") is not None
-        and row["cores_busy"] < _COMPUTE_BOUND_CORES
+        and row["cores_busy"] < _ONE_CORE_BUSY
     ]
 
 
@@ -83,7 +83,7 @@ def _report(*elements):
 
 def test_the_line_is_correlates_and_a_one_job_element_is_not_waiting():
     report = _report(
-        ("under.bst", 4, _COMPUTE_BOUND_CORES - 0.01), ("at.bst", 4, _COMPUTE_BOUND_CORES), ("pinned.bst", 1, 0.5)
+        ("under.bst", 4, _ONE_CORE_BUSY - 0.01), ("at.bst", 4, _COMPUTE_BOUND_CORES), ("pinned.bst", 1, 0.5)
     )
     found = _plane2_findings(SimpleNamespace(plane2_report=report))
     assert [(f["id"], f["evidence"]["element_count"]) for f in found] == [("jobs-waiting", 1)]

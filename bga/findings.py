@@ -156,6 +156,7 @@ FINDING_READERS = {
     # UX-1255: Plane 2's binary, job and configure findings - each a recipe's to change.
     "costliest-binary": "recipe-author",
     "jobs-waiting": "recipe-author",
+    "jobs-serial": "recipe-author",
     "jobs-starved": "capacity-operator",
     "jobs-on-files": "recipe-author",
     "below-granted-width": "recipe-author",
@@ -2763,6 +2764,26 @@ def _waiting_step(report: dict, elements) -> str:
     )
 
 
+def _serial_step(report: dict, elements) -> str:
+    """UX-4161: the binary that took most of the serial elements' CPU, where Plane 2 measured it."""
+    spent: collections.Counter = collections.Counter()
+    for element in elements:
+        for entry in ((report.get('binary_cost') or {}).get(element) or {}).get('by_cpu') or []:
+            spent[entry['binary']] += entry.get('cpu_us') or 0
+    top = min(spent, key=lambda name: (-spent[name], name), default=None)
+    if not top or not spent[top]:
+        return "Find what these elements run one at a time before raising their job count."
+    return f"Find what these elements run one at a time, {top} first: it took the most of their CPU."
+
+
+def _wait_unread(rows: dict) -> list[str]:
+    from .correlate import core_starved
+
+    unread = sum(1 for row in rows.values() if core_starved(row) is None)
+    said = f"    {unread:,} of them: the wait for a free core was not measured, so a full host reads the same"
+    return [said] if unread else []
+
+
 def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
     """UX-2841: the elements worth most to shorten where the builders set the wall, each replayed at the run's own."""
     found = getattr(result, 'slot_savings', None) or {}
@@ -2880,7 +2901,14 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             | {'section': 'element_join'}
         )
     # Each element's own CPU over its own wall (the join's `cores_busy`), on correlate's compute-bound line.
-    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view, core_starved, file_view_cores, sampled_starved
+    from .correlate import (
+        _COMPUTE_BOUND_CORES,
+        _plane2_view,
+        core_starved,
+        file_view_cores,
+        on_one_core,
+        sampled_starved,
+    )
 
     waiting_by = {
         element: row
@@ -2913,10 +2941,24 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
     blocked_by = {
         element: row for element, row in waiting_by.items() if element not in starved_by and element not in file_by
     }
-    unread = sum(1 for row in blocked_by.values() if core_starved(row) is None)
+    # UX-4161: about one core busy is an element that computed, unless the samples say that it lacked cores.
+    serial_by = {
+        element: row
+        for element, row in blocked_by.items()
+        if on_one_core(row['cores_busy']) and not sampled_starved(row)
+    }
+    out.extend(
+        _low_cores_finding(
+            'jobs-serial',
+            serial_by,
+            "computing serially, not waiting",
+            _serial_step(report, serial_by),
+            _wait_unread(serial_by),
+        )
+    )
+    blocked_by = {element: row for element, row in blocked_by.items() if element not in serial_by}
     contended = sum(1 for row in blocked_by.values() if sampled_starved(row))
-    said = [f"    {unread:,} of them: the wait for a free core was not measured, so a full host reads the same"]
-    said = (said if unread else []) + (
+    said = _wait_unread(blocked_by) + (
         [f"    {contended:,} of them: other work held the cores they lacked, by CPU samples"] if contended else []
     )
     out.extend(

@@ -1041,7 +1041,8 @@ never silently folded into an unestimated blast.
 | `disk-wait` | medium | 5% or more of the core time asked for was idle, waiting for a disk, and at least 0.05 of a core on average (`UX-3744`). It is the least the disk cost: a core with other work to run is not counted. Needs a capture whose host series holds the disks |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
-| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). Needs `--plane2` |
+| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). From 0.8 cores busy they are `jobs-serial`, unless other work held their cores. Needs `--plane2` |
+| `jobs-serial` | medium | elements that asked for more than one job and ran at 0.8 to 1.25 cores busy: they computed, about one core's work on average, and did not wait (`UX-4161`). Its step names the binary that took most of their CPU. Needs `--plane2` |
 | `jobs-on-files` | medium | elements as in `jobs-waiting` whose `buildbox-fuse` kept at least half of what they left of one core busy, and at least 0.25 cores: at work on their files, not idle (`UX-2630`). Needs `--plane2` from a capture that read the sandbox daemons |
 | `below-granted-width` | medium | critical-path elements whose whatif saving is at least 0.5% of the build and that kept under half their granted cores busy, each named with both readings — `bga correlate`'s `below-granted-width` line per element (`UX-1359`). Needs `--plane2` |
 | `native-finding-on-every-element` | info | a Plane 2 finding id that every traced element carries (work processes, scored against a graph width), said once and dropped from each `element_join` row; `evidence.finding_ids` names them (`UX-1366`). Needs `--plane2` |
@@ -1054,15 +1055,16 @@ never silently folded into an unestimated blast.
 | `remote-execution-whatif` | info | what remote execution would buy, priced two ways and never summed (`UX-680`): `bga sweep`'s own unbounded-builder row (BuildStream REAPI moves whole sandboxes, so it removes the builder cap) and Plane 2's compiler/linker CPU on the critical path (compiler-level RE like recc/reclient moves compiles out of the sandbox, so it removes compile seconds from the agent). `evidence.additive` is always `false` - both remove the same critical-path seconds. The compiler-offload half needs `--plane2` and a capture with `binary_cost`; without one, only the builder-cap half publishes |
 | `shared-source-blast` | medium | one repository's ref decides most of this build's rebuilds: any commit to it rebuilds N of M elements, because its direct elements key on its ref rather than on the files they stage (`UX-171`). When every dependent takes the direct elements through build dependencies only, the headline says so and nothing else changes: a static library has build-only dependents too, so it is no tool role (`UX-1366`; row key `resource_blast.rows[].build_only_reach`). Needs a run whose `sources.json` the extraction wrote |
 
-`bga correlate --format json` → `.actionable[].recommendations[].id` (18) and `.restructuring[].id` (1):
+`bga correlate --format json` → `.actionable[].recommendations[].id` (19) and `.restructuring[].id` (1):
 
 | id | severity | what it says |
 |---|---|---|
-| `pinned-to-one-job` | high | waiting rather than computing, with no wait for a core measured or sampled, and its native build asked for `-j1` |
-| `underachieved-requested-jobs` | high | waiting rather than computing despite asking for more jobs |
+| `pinned-to-one-job` | high | waiting, or from 0.8 cores busy computing serially, with no wait for a core measured or sampled, and its native build asked for `-j1` |
+| `underachieved-requested-jobs` | high | waiting, or from 0.8 cores busy computing serially, despite asking for more jobs |
 | `starved-for-a-core` | high | its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
 | `file-view-work` | high | few cores busy, but `buildbox-fuse`, which serves its sandbox's files, kept at least half of the rest of one core busy, and at least 0.25 cores: look for many small writes or files (`UX-2630`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
+| `computing-serially` | high | 0.8 to 1.25 cores busy: it computed on about one core on average, with the binary that took most of its CPU (`UX-4161`) |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
 | `serial-share-unknown` | high | the mean says busy but no serial share was measured — no CPU samples, under half the span sampled, or the host had no idle core beside the low windows — so it is not called compute-bound (`UX-1358`) |
@@ -1995,9 +1997,9 @@ Joined 9 element(s) on element UID (11 in Plane 1, 9 traced in Plane 2)
 What to do next (ranked by Plane 1 impact):
   core.bst:
     - holds 45% of the critical path and fixing it is worth 8.0s (20.2% of the build),
-      but runs at only 0.89 cores busy - it is waiting, not computing, and its native
-      build asked for -j1: remove `notparallel` / raise its job count before touching
-      its sources
+      but runs at only 0.89 cores busy - it computes serially, about one core on average,
+      82% of its CPU in `cc1plus`, and its native build asked for -j1: remove `notparallel`
+      / raise its job count before touching its sources
     - 82% of its measured CPU is one binary, `cc1plus` (10 process(es), 9 CPU s) -
       this element is a `cc1plus` problem, so look there before anywhere else
     (81% of this element's processes were measured)

@@ -77,7 +77,7 @@ def test_it_is_the_cause_only_where_it_is_large(own, fuse, named):
     correlated = [step["id"] for step in _steps(report)]
     analyzed = [f["id"] for f in _plane2_findings(SimpleNamespace(plane2_report=report)) if f["id"].startswith("jobs-")]
     assert correlated == ["file-view-work" if named else "underachieved-requested-jobs"]
-    assert analyzed == ["jobs-on-files" if named else "jobs-waiting"]
+    assert analyzed == ["jobs-on-files" if named else "jobs-serial" if own >= 0.8 else "jobs-waiting"]
 
 
 def test_a_full_host_is_named_before_the_file_view():

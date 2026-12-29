@@ -57,14 +57,14 @@ def _cpu(cores_busy, coverage=1.0):
 
 
 def test_critical_path_element_that_is_waiting_is_told_to_fix_its_parallelism():
-    """The real `core.bst` case: 25% of the critical path at 0.85 cores
+    """The `core.bst` shape: 25% of the critical path at 0.55 cores
     busy with `-j1`. Plane 1 knows the first half, Plane 2 the second,
     and only the join can say what to do."""
     result = correlate(
         _analysis(critical_path=["core.bst"], opportunities=[("core.bst", 0.25, 25.0)]),
         _native(
             parallelism=[{"element": "core.bst", "requested_jobs": 1, "findings": ["pinned_to_one_job"]}],
-            cpu={"core.bst": _cpu(0.85)},
+            cpu={"core.bst": _cpu(0.55)},
         ),
     )
 
@@ -287,7 +287,7 @@ def test_the_headline_verdict_fires_on_the_real_capture():
     round and never mentioned."""
     result = correlate(_real_analysis(), _real_native())
 
-    assert any("waiting, not computing" in step for step in _steps(result, "components/bison.bst"))
+    assert any("computes serially, about one core" in step for step in _steps(result, "components/bison.bst"))
     # UX-1358: the capture predates sampled serial time, so cmake-stage1's 3.40 cores is not called compute-bound.
     assert any("serial share is unknown" in step for step in _steps(result, "components/_private/cmake-stage1.bst"))
 

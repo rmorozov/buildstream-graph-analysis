@@ -27,7 +27,7 @@ These are builds of one project in one week. A second series, which did not set 
 
 ## What it does not see
 
-- **Every element slower at once** reads as a slower machine: 0 of 16 fail at twice the time. The total sees it, where at least 3 earlier builds built the same elements on this kind of machine.
+- **Half the elements or more slower at once** reads as a slower machine: 0 of 16 fail with every element at twice the time. The total sees it, where at least 3 earlier builds built the same elements on this kind of machine.
 - **One small element** is named where it is far over its usual time, 170 of 284 planted at twice the time, and never fails the build: 3 of 15 history builds hold one with nothing wrong.
 - **A build of one or two known elements** is not judged, and the comment says so.
 
@@ -41,5 +41,6 @@ No verifier ran and `dev_breaker_due.py` says not due.
 
 ## Checks
 
-Thirty-three mutations red over two test files; one was green at first and its guard gained a case (`UX-4143`).
+Thirty-six mutations red over two test files; one was green at first and its guard gained a case (`UX-4143`).
 The outside review of `3e3879185` found two faults, both fixed: a pass claimed for a build whose total failed, and a total judged by builds of other elements that the caller had picked (`UX-4143`).
+The review of the joined `3f5c54695` found two more, both fixed: the text report kept the total's verdict where the total was not judged, and a line said of all elements what is true of their median (`UX-4143`).

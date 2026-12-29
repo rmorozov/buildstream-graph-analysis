@@ -1,7 +1,7 @@
 """`UX-4143`: a build judged by the time of each element it built, against that element's own earlier times.
 
 A total follows how much was built, and a review builds only what its change re-keyed. The machine's speed is the median ratio of the
-elements to their usual time, so builds of any machine count. That is also what this cannot see: every element slower at once reads as a
+elements to their usual time, so builds of any machine count. That is also what this cannot see: half of them slower at once reads as a
 slower machine. The limits were set on the history builds of `docs/audits/round-347.md`, not on the reviews they judge there.
 """
 
@@ -187,6 +187,13 @@ def _seconds(us: float) -> str:
     return f"{us / US_PER_S:.1f}s"
 
 
+def headline(found: dict) -> str:
+    """The verdict of a build whose total is not judged beside its elements."""
+    if found['withheld']:
+        return "NOT JUDGED"
+    return "REGRESSED" if failed(found) else "NO SIGNIFICANT CHANGE"
+
+
 def why_not(found: dict) -> str:
     """Why a build was not judged by its elements."""
     if found['withheld'] == UNREADABLE:
@@ -240,11 +247,11 @@ def named_line(found: dict) -> Optional[str]:
 
 
 def machine_line(found: dict) -> Optional[str]:
-    """Said where every earlier build ran its elements faster: a slower machine, or a change that reaches them all."""
+    """Said where every earlier build's median ratio was lower: a slower machine, or a change that reaches half the elements."""
     host, slowest = found['host_ratio'], found['slowest_host_ratio']
     if host is None or not slowest or host <= slowest * found['limit']:
         return None
     return (
-        f"All its elements ran slower than in every earlier build, x{host:.2f} the usual time, and that is not judged: "
-        "it is a slower machine or a change that reaches every element"
+        f"The median element took x{host:.2f} its usual time, more than in every earlier build. That was taken for the machine's speed "
+        "and is not judged: a change that slows half of the elements or more looks the same"
     )

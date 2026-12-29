@@ -136,8 +136,8 @@ The total is then judged only beside builds that built the same elements, on thi
 kind of machine: `--band-from-class` takes no others, and where it finds
 fewer than 3 the total is not judged. `@class` prefers such a build as the baseline.
 
-It cannot tell a change that slows every element alike from a slower machine;
-where the elements read slower than on every earlier build, a line says so.
+It cannot tell a change that slows half of the elements or more from a slower machine;
+where the median element took longer than in every earlier build, a line says so.
 
 A review runner that holds only the candidate reads the band from the
 bundles CI kept instead (`UX-1286`) — no `project.conf`, no `.bga` left

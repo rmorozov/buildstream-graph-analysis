@@ -506,7 +506,7 @@ judge() {
         if [ "$judged" != none ]; then
             fails=1
         else
-            printf '\nThis does not fail the job: too few earlier builds of this class to know its usual spread.\n' >>"$comment"
+            printf '\nThis does not fail the job: too little history of this class to know what is usual.\n' >>"$comment"
         fi
     fi
     cat "$comment"

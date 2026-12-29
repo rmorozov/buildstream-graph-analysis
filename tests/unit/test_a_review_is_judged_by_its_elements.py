@@ -141,7 +141,7 @@ class TestTheGate:
         code, output = _compare("@class", _run(home, 20, _at(speed)), *GATE, *COMMENT)
 
         assert code == EXIT_OK and _row(output, "Element times")[0] == "pass", output
-        assert ("it is a slower machine or a change that reaches every element" in output) == (speed == 2.0)
+        assert ("The median element took x" in output) == (speed == 2.0)
 
     def test_a_small_element_much_slower_is_named_and_passes(self, home):
         _history(home)
@@ -193,6 +193,29 @@ class TestTheGate:
         )
         text = _compare("@class", candidate, "--elements-from-class")[1]
         assert "By element: 6 of 6 built elements have earlier times" in text
+
+    @pytest.mark.parametrize("slow, only, verdict", [
+        (2, ("c.bst", "d.bst", "e.bst"), "REGRESSED"),
+        (1, ("c.bst", "d.bst", "e.bst"), "NO SIGNIFICANT CHANGE"),
+        (1, ("c.bst", "d.bst"), "NOT JUDGED"),
+    ])  # fmt: skip
+    def test_the_text_and_the_comment_give_one_verdict(self, home, slow, only, verdict):
+        """The total of each is far under the baseline's, and is no verdict."""
+        _history(home)
+        candidate = _run(home, 20, _at(0.8, only, c=slow))
+        text = _compare("@class", candidate, *GATE)[1]
+        assert f"Verdict: {verdict}\n" in text and "IMPROVED" not in text and "The total is not judged: " in text
+        assert f"**{verdict}** — " in _compare("@class", candidate, *GATE, *COMMENT)[1]
+
+    @pytest.mark.parametrize("slow, named", [(3, ["c.bst"]), (1.3, [])])
+    def test_the_next_step_is_of_the_elements_and_not_of_the_total(self, home, slow, named):
+        """Both totals are called slower than the baseline's, by an element that alone is not over the limit in the second."""
+        _history(home)
+        output = _compare("@class", _run(home, 20, _at(1.2, c=slow)), *GATE, "--format", "json")[1]
+        found = json.JSONDecoder().raw_decode(output[output.index("{") :])[0]
+        steps = [step for step in found["next_steps"] if step["argv"][1] == "blast"]
+        assert found["verdict_kind"] == "regressed" and [step["argv"][2] for step in steps] == named
+        assert {step["follows_from"] for step in steps} <= {"element_history"}
 
     def test_a_window_under_what_it_needs_is_a_usage_error(self, home):
         _history(home)

@@ -246,7 +246,7 @@ series of one project: enforce on reviews after your own `verdicts.tsv` shows th
 
 What it does not see:
 
-- **A slowdown of every element at once**, such as a slower compiler, reads as
+- **A slowdown of half the elements or more**, such as a slower compiler, reads as
   a slower machine. Only the total can show it, where the class builds the same
   set each time, as a nightly from an empty cache does.
 - **One small element** in a large build moves the sum too little. The

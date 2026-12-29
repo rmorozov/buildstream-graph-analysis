@@ -288,12 +288,8 @@ def _by_element_block(comparison) -> list[str]:
     """`UX-4143`: what the elements say, first, where the total is not of the same work as the baseline's."""
     history = comparison.element_history
     baseline_total, candidate_total, _ = reused.of(comparison)
-    if history['withheld']:
-        verdict, why = 'NOT JUDGED', by_element.why_not(history)
-    else:
-        verdict = 'REGRESSED' if by_element.failed(history) else 'NO SIGNIFICANT CHANGE'
-        why = by_element.line(history)
-    lines = [f"**{verdict}** — {why}", ""]
+    why = by_element.why_not(history) if history['withheld'] else by_element.line(history)
+    lines = [f"**{by_element.headline(history)}** — {why}", ""]
     said = f"Wall-clock {_s(candidate_total)}, baseline {_s(baseline_total)}"
     return [*lines, f"{said}. The total is not judged: {total_unjudged_line(comparison)}.", ""]
 

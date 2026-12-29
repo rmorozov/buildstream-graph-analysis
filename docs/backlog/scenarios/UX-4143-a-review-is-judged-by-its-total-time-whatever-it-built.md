@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the rehearsal of `UX-4140`, 2026-12-28 | **Serves:** R4, R6 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Raises:** `bga/cli.py`, `bga/compare.py`, `bga/report/ci_comment.py`, `bga/report/text.py`, `bga/schemas.py`
+**Raises:** `bga/cli.py`, `bga/compare.py`, `bga/report/ci_comment.py`, `bga/report/text.py`, `bga/schemas.py`, `bga/next_steps.py`
 
 **Guard:** `tests/unit/test_a_review_is_judged_by_its_elements.py`, `tests/unit/test_a_pilot_kit_runs_report_only.py`
 
@@ -90,7 +90,7 @@ Wall-clock 1456.3s, baseline 408.5s. The total is not judged: fewer than 3 earli
 Slower: `components/pygobject.bst` 732.7s, usually 55.5s on this machine (x13.20).
 ```
 
-**What it does not see**, by the same script: every element at twice its time fails 0 of 16, and a comment line says that the elements ran slower than in every earlier build. One element planted
+**What it does not see**, by the same script: every element at twice its time fails 0 of 16, and a comment line says that the median element took longer than in every earlier build. One element planted
 at twice its time is named in 170 of 284 cases; the others are under 5 s over, seen in fewer than 3 builds, or were as slow once.
 
 **Mutations**, each alone, red over the two guards:
@@ -109,10 +109,13 @@ the baseline is of any work               1 failed   the baseline is of this hos
 a window of 9 is taken                    1 failed   the kit does not ask for elements        7 failed
 the kit calls it `band`                   2 failed   the kit enforces the band alone          1 failed
 a pass is claimed for the whole build     2 failed   `--baseline-run` is taken beside it      1 failed
+the text keeps the total's verdict        3 failed   the median is said of all elements       1 failed
+the next step is of the total             2 failed
 ```
 
 The outside review of `3e3879185` found the last two: an element was named "though the build as a whole passes" where the total failed, and builds picked by `--baseline-run` judged the total without being asked what they built.
+The review of `3f5c54695` found that the text report said `IMPROVED` where the elements failed the build, and that the machine's line spoke of all elements where half of them can set the median. The next step had the first fault too.
 "Every slower element is named" was green at first; the guard gained a case.
 
 **Deviation:** the acceptance test's second series is not here. The limit was fixed and given to that series' thread before its verdicts were computed, and round 348 prints the count. Until then the guide says that this is one series.
-The judging is a module of its own; what the five files grew by is the flag, the reasons, the row, the two lines of text and the declared block.
+The judging is a module of its own; what the six files grew by is the flag, the reasons, the row, the lines of text, the next step and the declared block.

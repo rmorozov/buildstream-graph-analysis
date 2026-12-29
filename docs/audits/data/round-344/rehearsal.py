@@ -11,6 +11,10 @@
 
 A change after BASE is applied; one before it is undone, which re-keys the same elements. SERIES names the jobs.
 `slow` adds one command that burns CPU for a share of the plain arm's wall. `state.json` holds what one step leaves the next.
+
+UX-4220: a job may name several `shas`; a `night` also builds the series' `night_set` again, whatever its changes re-key. `slow` with `times` makes
+its element, or without one every element it builds, take that many times as long; `flags` has GCC collect its garbage far more often everywhere.
+What an element took is read from the arm before it on the same runner, captured under the build type `probe`.
 """
 
 import base64
@@ -30,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 SERIES = Path(os.environ.get("REHEARSAL_SERIES") or HERE / "series.json")
 STATE = Path("state.json")
 STRAGGLERS = 5
+BUILDS = ("autotools", "meson", "cmake", "make", "manual", "pyproject")  # the kinds that run build-commands
+SLOW_GCC = "--param ggc-min-expand=2 --param ggc-min-heapsize=16384"
 BURN = (
     'end=$(( $(date +%s) + {seconds} )); while [ "$(date +%s)" -lt "$end" ]; do '
     "head -c 200000000 /dev/zero | sha256sum > /dev/null; done"
@@ -107,10 +113,18 @@ def warm(project):
 
 
 def change(project, name):
-    state = json.loads(STATE.read_text())
-    state["how"] = apply_change(project, job(name)["sha"], series()["base"])
+    state, this = json.loads(STATE.read_text()), job(name)
+    state["how"] = " and ".join(
+        apply_change(project, sha, series()["base"]) for sha in this.get("shas") or [this["sha"]]
+    )
     now = shown(project, series()["target"])
     state["rekeyed"] = sorted(n for n, (key, _) in now.items() if state["base"].get(n) != key)
+    if this.get("type") == "night":
+        lost = [n for n in series()["night_set"] if n in now and n not in state["rekeyed"]]
+        if lost:
+            bst(project, "artifact", "delete", *lost)
+        print(f"{name}: {len(lost)} elements that its changes leave alone are built again")
+        state["rekeyed"] = sorted([*state["rekeyed"], *lost])
     print(f"{name}: {state['how']}, {len(state['rekeyed'])} elements re-keyed: {' '.join(state['rekeyed'])}")
     bst(project, "source", "fetch", "--deps", "none", *state["rekeyed"])
     STATE.write_text(json.dumps(state))
@@ -131,19 +145,51 @@ def add_command(path, command, end):
     path.write_text(yaml.safe_dump(node, sort_keys=False, width=10**6))
 
 
+def add_flags(path, flags):
+    node = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    own = node.setdefault("variables", {})
+    own["local_flags"] = f"{own.get('local_flags', '')} {flags}".strip()
+    path.write_text(yaml.safe_dump(node, sort_keys=False, width=10**6))
+
+
+def probed():
+    """`{element: seconds}` of the arm before this one, from its own trace."""
+    (path,) = Path(os.environ["PILOT_KEEP_DIR"], "probe").rglob("*.bga-bundle.tar.gz")
+    with tarfile.open(path) as bundle:
+        trace = json.load(bundle.extractfile(next(m for m in bundle if m.name.endswith("/run/trace.json"))))
+    out = {}
+    for span in trace["spans"]:
+        element, _, kind, _ = span["task_key"].rsplit("|", 3)
+        if kind == "BUILD" and span["status"] == "SUCCESS":
+            out[element] = out.get(element, 0) + span["dur_us"] / 1e6
+    return out
+
+
 def fault(project, name):
     this = job(name)
-    path = Path(project) / "elements" / this.get("element", "-")
     state = json.loads(STATE.read_text())
-    if this.get("fault") == "slow":
-        plain = [row for row in ledger() if row[3] == "plain"][-1]
-        state["added_s"] = round(this["share"] * int(plain[4]))
-        add_command(path, BURN.format(seconds=state["added_s"]), end=False)
-        print(
-            f"{name}: {this['element']} burns {state['added_s']} s more, {this['share']:.0%} of the plain {plain[4]} s"
-        )
+    where = lambda element: Path(project) / "elements" / element
+    kind = lambda element: yaml.load(where(element).read_text(), Loader=yaml.BaseLoader)["kind"]
+    burns = {}
+    if this.get("fault") == "slow" and "share" in this:
+        plain = [row for row in ledger() if row[3] == "plain" or row[1] == "probe"][-1]
+        burns[this["element"]] = round(this["share"] * int(plain[4]))
+    elif this.get("fault") == "slow":
+        took = probed()
+        asked = [this["element"]] if "element" in this else [e for e, s in took.items() if s >= 2 and kind(e) in BUILDS]
+        burns = {element: max(1, round((this["times"] - 1) * took[element])) for element in asked}
+    elif this.get("fault") == "flags":
+        state["flags"] = [e for e in state["rekeyed"] if kind(e) in BUILDS]
+        for element in state["flags"]:
+            add_flags(where(element), SLOW_GCC)
+        print(f"{name}: {SLOW_GCC} in {len(state['flags'])} elements")
     elif this.get("fault") == "fail":
-        add_command(path, "exit 1", end=True)
+        add_command(where(this["element"]), "exit 1", end=True)
+    for element, seconds in burns.items():
+        add_command(where(element), BURN.format(seconds=seconds), end=False)
+        print(f"{name}: {element} burns {seconds} s more")
+    if burns:
+        state["burns"], state["added_s"] = burns, sum(burns.values())
     STATE.write_text(json.dumps(state))
 
 
@@ -194,12 +240,13 @@ def pack(name, kept):
             tar.add(path, f"{name}/{path.name}")
         stamps = {row[0] for row in ledger() if row[3] == "captured"} if (Path(kept) / "builds.tsv").exists() else set()
         for path in Path(kept).rglob("*.tar.gz"):
-            if path.name.split(".")[0] not in stamps or path.stat().st_mtime < STATE.stat().st_mtime:
+            probe = "probe" in path.parts
+            if path.name.split(".")[0] not in stamps or not probe and path.stat().st_mtime < STATE.stat().st_mtime:
                 continue
             with tarfile.open(path) as bundle:
                 for member in bundle:
                     if re.fullmatch(r"[^/]+/run/[^/]+\.json", member.name):
-                        member.name = f"{name}/run/{member.name.rsplit('/', 1)[1]}"
+                        member.name = f"{name}/{'probe' if probe else 'run'}/{member.name.rsplit('/', 1)[1]}"
                         tar.addfile(member, bundle.extractfile(member))
     text = base64.b64encode(out.getvalue()).decode()
     for at in range(0, len(text), 3000):

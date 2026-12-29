@@ -7528,7 +7528,7 @@ _COMPARE_HINTS = {
         },
     },
     "baseline_band_sources": {
-        "description": "The builds the band was drawn from: `run` names it, `manifest_hash` its run identity.",
+        "description": "The builds the band was drawn from: `run` names it, beside its run identity.",
         "items": {
             "type": "object",
             "properties": {
@@ -7540,7 +7540,7 @@ _COMPARE_HINTS = {
         "description": "The build judged by the time of each element it built against that element's own earlier times, with "
         "`--elements-from-class`. Absent without it.",
         "properties": {
-            "verdict_kind": {"description": "`regressed` or `no_significant_change`; `null` where it was not judged."},
+            "verdict_kind": {"description": "The verdict over all judged elements; `null` where it was not judged."},
             "withheld": {
                 "description": "Why it was not judged: `few-builds`, `few-elements` or `unreadable`; else `null`."
             },
@@ -7554,7 +7554,7 @@ _COMPARE_HINTS = {
             "built_n": {QUANTITY: "count", "description": "Elements that took 2 s or more here."},
             "judged_n": {QUANTITY: "count", "description": "Those of them that an earlier build built."},
             "judged_required": {QUANTITY: "count", "description": "How many of them it takes to judge."},
-            "judged_share": {QUANTITY: "share", "description": "Their share of the time that `built_n` took."},
+            "judged_share": {QUANTITY: "share", "description": "Their share of the time of all of those."},
             "host_ratio": {
                 QUANTITY: "ratio",
                 "description": "The machine's speed: the median element's time over its usual one, taken out before judging.",
@@ -7582,7 +7582,7 @@ _COMPARE_HINTS = {
                         "usual_us": {QUANTITY: "duration_us", "description": "Its usual time on this machine."},
                         "ratio": {
                             QUANTITY: "ratio",
-                            "description": "`candidate_us` over `usual_us`: how far it is from usual.",
+                            "description": "Its time in this build over its usual time.",
                         },
                         "builds_n": {QUANTITY: "count", "description": "Earlier builds that built it."},
                         "stands_out": {

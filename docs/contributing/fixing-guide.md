@@ -696,7 +696,7 @@ A citation is closed or marked (open).
 .github/workflows/pilot-rehearsal.yml       push of round-344/run.txt -
                                              the pilot kit on real
                                              freedesktop-sdk changes
-                                             (UX-4140 (open))
+                                             (UX-4140)
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width
@@ -724,6 +724,8 @@ tests/ci_reference.json    one CI run's per-file seconds, so drift is CI against
 tests/touch_map.json       module -> the test files CI measured executing it; adopted by
                            the default branch's own run, never recorded locally (UX-524).
                            `refs/heads/records`, fetched the same way (UX-997)
+tests/red_ledger.json      every test file that failed a push run of main, with the commit;
+                           ignored, fetched by `dev_records.py fetch` (UX-1125)
 tests/flake_ledger.json    every unconfirmed excursion and confirmed drift the tier-drift
                            gate reported, one row each; appended by the default branch's
                            own run - `--adopt-flake` - and read by dev_flake_census.py (UX-691).

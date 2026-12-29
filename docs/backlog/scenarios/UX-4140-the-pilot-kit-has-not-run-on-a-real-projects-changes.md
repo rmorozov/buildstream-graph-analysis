@@ -1,6 +1,6 @@
 # UX-4140: the pilot kit has not run on a real project's changes, so nothing says when it may fail a job
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the pilot readiness reading, 2026-12-28 | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the pilot readiness reading, 2026-12-28 | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — a reading, not code
 
@@ -57,3 +57,21 @@ A fix to the gate or the kit: each fault found gets its row. Machines other than
 ## Acceptance Test
 
 `docs/audits/round-344.md` has the table of every job (what judged it, its exit code, its walls) and the answer to each of the four sentences above, right or wrong.
+
+## Outcome (round 344, 2026-12-29)
+
+**The answer: not for reviews.** 40 builds, every job in [`round-344.md`](../../audits/round-344.md):
+
+```text
+                                     unslowed, of 16    slowed by 50% or 100%, of 6
+red as the kit was                                 8                              3
+red by the band alone (UX-4141)                    3                              0
+```
+
+The band judges totals, and a review's total follows how much its change re-keys. Of the four sentences said before, three held, the first barely; the build slowed by 10% was red and not green.
+
+The replay is the check of the reading: on the 23 reviews, in the order they were built, `replay.py --orders 0` gives the live job's verdict for each.
+
+**Filed**: `UX-4142`, `UX-4143`, `UX-4144`. **Overhead**: 2.9% of the time of 38 pairs, about 30 s on a short build.
+
+**Deviation:** run on main at `78f1ffd4a`, for 0.10.0 was not released. Other widths of `PILOT_BAND_WINDOW` were not replayed. Two trial runs of four small jobs came first; they showed a missing package and two faults of the rehearsal's own steps.

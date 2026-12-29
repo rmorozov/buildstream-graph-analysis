@@ -206,6 +206,13 @@ several CPU models each need 4 kept builds of the class first. Count the
 `band` lines in `verdicts.tsv` before you enforce: a class whose lines say
 `rule` is not gated. `PILOT_CROSS_HOST=on` lets the other machines count.
 
+Do not enforce on a class whose builds build different sets of elements, as
+reviews do that rebuild only what they changed. On 23 such reviews of
+freedesktop-sdk the band failed 3 of 16 that nothing had slowed, and none of
+the 3 slowed by 50% or more that it judged (`UX-4140`): it knows totals, and
+the total follows how much was built. A class that builds the same set each
+time, such as a nightly from an empty cache, is the one to begin with.
+
 ## Not in the kit
 
 GitLab and other CI wrappers (the script is CI-agnostic; only the

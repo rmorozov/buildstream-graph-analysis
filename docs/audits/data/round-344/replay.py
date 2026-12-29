@@ -3,6 +3,7 @@
     replay.py RUNS --orders N [--history GLOB] [--reviews GLOB] [--last NAME] [-- BGA COMPARE FLAGS]
 
 RUNS holds NAME/run directories. Each review is judged after N random orders of the history, `--last` put newest; only the times are moved.
+`--orders 0` is the order in which they were built.
 One line for each judgement: review, seed, what judged it, exit code, the wall-clock gate's row, the efficiency gate's, the headline, the baseline.
 """
 
@@ -59,7 +60,10 @@ def bundled(path, manifest, files, by):
     members = [{**row, "bytes": len(bodies[row["path"]])} for row in manifest["members"]]
     whole = {**manifest, "members": members, "stamp": path.name.split(".")[0]}
     with tarfile.open(path, "w:gz", compresslevel=1) as tar:
-        for name, data in [("bundle.json", json.dumps(whole).encode()), *((f"capture/{n}", d) for n, d in bodies.items())]:
+        for name, data in [
+            ("bundle.json", json.dumps(whole).encode()),
+            *((f"capture/{n}", d) for n, d in bodies.items()),
+        ]:
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
@@ -67,7 +71,10 @@ def bundled(path, manifest, files, by):
 
 def judge(runs, manifests, name, history, seed, last, flags):
     order = [h for h in history if h not in (name, last)]
-    random.Random(seed).shuffle(order)
+    if seed == "landed":
+        order.sort(key=lambda h: start(runs[h]))
+    else:
+        random.Random(seed).shuffle(order)
     order += [last] if last and last != name else []
     with tempfile.TemporaryDirectory() as tmp:
         kept, own, out = Path(tmp) / "kept", Path(tmp) / "candidate/run", Path(tmp) / "comment.md"
@@ -92,7 +99,14 @@ def judge(runs, manifests, name, history, seed, last, flags):
     headline = re.search(r"^\*\*(.+?)\*\*", text, re.M)
     base = re.search(r"Baseline: ([^\s;]+)", done.stderr)
     said = headline.group(1) if headline else " ".join(done.stderr.split())[:160]
-    row = [name, seed, by if text else "none", done.returncode, *(m.group(1).strip() if m else "-" for m in gates), said]
+    row = [
+        name,
+        seed,
+        by if text else "none",
+        done.returncode,
+        *(m.group(1).strip() if m else "-" for m in gates),
+        said,
+    ]
     return "\t".join(map(str, [*row, landed.get(base.group(1), "?") if base else "-"]))
 
 
@@ -108,7 +122,11 @@ def main():
     flags = flags[flags.index("--") + 1 :] if "--" in flags else []
     runs = {path.parent.name: load(path) for path in sorted(args.runs.glob("*/run"))}
     history = fnmatch.filter(runs, args.history)
-    asked = [(name, seed) for name in fnmatch.filter(runs, args.reviews) for seed in range(args.orders)]
+    asked = [
+        (name, seed)
+        for name in fnmatch.filter(runs, args.reviews)
+        for seed in (range(args.orders) if args.orders else ['landed'])
+    ]
     with ThreadPoolExecutor(4) as pool:
         manifests = dict(zip(runs, pool.map(manifest_of, runs.values())))
         for line in pool.map(lambda a: judge(runs, manifests, a[0], history, a[1], args.last, flags), asked):

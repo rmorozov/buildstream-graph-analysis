@@ -88,9 +88,7 @@ def pick(project, base, churn):
             run(project, "git", "reset", "-q", "--hard", base)
         moved = sorted(name for name in after if before.get(name, ("",))[0] != after[name][0])
         print(
-            json.dumps(
-                {"sha": row["sha"], "at": row["at"], "subject": row["subject"], "how": how, "rekeyed": moved}
-            ),
+            json.dumps({"sha": row["sha"], "at": row["at"], "subject": row["subject"], "how": how, "rekeyed": moved}),
             flush=True,
         )
 
@@ -141,7 +139,9 @@ def fault(project, name):
         plain = [row for row in ledger() if row[3] == "plain"][-1]
         state["added_s"] = round(this["share"] * int(plain[4]))
         add_command(path, BURN.format(seconds=state["added_s"]), end=False)
-        print(f"{name}: {this['element']} burns {state['added_s']} s more, {this['share']:.0%} of the plain {plain[4]} s")
+        print(
+            f"{name}: {this['element']} burns {state['added_s']} s more, {this['share']:.0%} of the plain {plain[4]} s"
+        )
     elif this.get("fault") == "fail":
         add_command(path, "exit 1", end=True)
     STATE.write_text(json.dumps(state))

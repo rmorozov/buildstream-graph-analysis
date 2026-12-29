@@ -270,6 +270,7 @@ bga/reused.py          elements one run took from an action cache: set aside, th
 bga/junction_rollup.py one run rolled up by junction prefix
 bga/cache_trend.py     a series of runs, not a pair
 bga/release_trend.py   what each declared release costs to build, and the elements that moved
+bga/pilot_results.py   what the pilot kit's two files say: judged, failed, overhead, history enough to enforce
 bga/cache_effectiveness.py  the cache's own numbers
 bga/cache_capacity.py  what the cache was configured to hold (UX-896)
 bga/artifact_weight.py what one element's artifact weighs, walked from the CAS (UX-907)
@@ -334,6 +335,7 @@ jobserver       bga/cli.py         doctor: execs tools/jobserver/client/token.c'
 junction-cost   bga/junction_cost.py   the old name of variant-cost
 moves           bga/moves.py
 release-trend   bga/release_trend.py
+pilot-results   bga/pilot_results.py
 replay          bga/replay/
 sweep           bga/replay/        the capacity sweep, not a slice of one analysis
 utilisation     bga/utilisation/

@@ -115,6 +115,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga cutoff` | two finished captures |
 | `bga cache-trend` | two or more finished captures, oldest first |
 | `bga release-trend` | a store or a tree of bundles, three or more builds of each release |
+| `bga pilot-results` | the folder that `ci/bga-pilot.sh` keeps, or its CI artifacts |
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
 | `bga snapshot --capacity N,RATE` | three or more finished captures from one class of host |
@@ -2153,6 +2154,42 @@ night, builds on a cache, on AMD EPYC 9V74 80-Core Processor · 4 cores · 16 Gi
 - **Keep the nights.** A store is pruned long before a release ends. A bundle of each night without Plane 2 is about 0.1 MB ([how](ci-comment.md#comparing-like-with-like-ux-898-ux-903)); put them in a tree nobody prunes and read it with `--bundles`.
 
 `-f json` is [`release-trend/v1`](json-contracts.md#what-each-release-costs-to-build-ux-4008). Exit 0 on an answer, too few builds included; 2 where there is no store, no capture or no build of that type.
+
+## `bga pilot-results`
+
+What did the pilot's weeks show, and can it be enforced (`UX-4240`)? It reads the `builds.tsv` and `verdicts.tsv` that [the pilot kit](pilot.md) keeps, of any version of the kit. This is the rehearsal of `UX-4140`, 40 real builds and their uncaptured twins:
+
+```bash
+bga pilot-results bga-pilot-kept   # the kit's PILOT_KEEP_DIR, also the default
+bga pilot-results lines/           # downloaded bga-pilot-lines artifacts, one folder a run
+```
+
+```text
+The pilot: 78 builds, 2026-12-28 to 2026-12-28
+
+review, default: 78 builds
+  captured     40, 2 of them failed or cancelled and not counted below
+  uncaptured   38, left out by the sample
+  judged       23 of 38
+                 11 by the total time of earlier builds: 8 passed, 3 less efficient
+                 12 by the fixed 1% rule, which fails no job: 3 passed, 5 slower, 4 less efficient
+  not judged   15 with no report, as the first build of a class has none
+  would fail   3 with PILOT_ENFORCE=on
+                 20261228T205002Z  less efficient
+                 20261228T205729Z  less efficient
+                 20261228T213907Z  less efficient
+  overhead     a captured build took 10% longer (95% range: 23% less to 63% longer); too wide to tell an overhead from none, from 38 captured and 38 uncaptured builds
+  can enforce  no: 5 of the last 10 captured builds were judged by the class's own history
+               PILOT_ENFORCE=on would let the others pass, whatever they took
+               total times are a fair measure only where each build builds the same elements
+```
+
+- **`judged`** counts captured builds that finished and got a verdict, by what judged them. A build that failed or was cancelled is no slowdown, whatever its verdict says.
+- **`would fail`** is what `PILOT_ENFORCE=on` would have failed: slower or less efficient by the class's own history. A change that your team knows to be harmless is a false alarm there.
+- **`overhead`** is the middle ratio of all pairs of a captured and an uncaptured build that finished, with the range that holds the true one 95 times in 100. The two are not the same changes, so a class whose builds are unlike has a wide range. The same 31 pairs, compared build by build, differ by 2.9%.
+- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them. It says that the gate would work, not that its verdicts are right: read `would fail` for that.
+
+Any number of folders is one pilot, and a line that several hold counts once. Exit 0 on an answer; 2 where no folder holds a line of the kit.
 
 ## `bga bundle`
 

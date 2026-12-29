@@ -8,7 +8,7 @@ Start here: find the job, open the one page beside it.
 | **try it** in 30 seconds, no BuildStream needed | [the project README](../README.md#quick-start-30-seconds-no-buildstream-needed) |
 | **optimise a real project** — capture, read, fix, prove | [`guides/real-project.md`](guides/real-project.md) |
 | **build a junctioned target** — which name to type where, and what a remote junction cannot do | [`guides/real-project.md#working-with-junctions`](guides/real-project.md#working-with-junctions) |
-| **run a pilot in CI** — the script, and every switch in one table | [`guides/pilot.md`](guides/pilot.md) |
+| **run a pilot in CI** — the script, every switch in one table, and `bga pilot-results`, which reads its weeks | [`guides/pilot.md`](guides/pilot.md) |
 | **gate pull requests** — baselines, the noise band, the PR comment | [`guides/ci-comment.md`](guides/ci-comment.md) |
 | **have a coding agent use `bga`** on your project — a block to paste into its `AGENTS.md` | [`AGENTS.md`](../AGENTS.md#using-bga) |
 | **share a capture** with another machine, or a pseudonymised one with an outside reader | [`guides/sharing-a-capture.md`](guides/sharing-a-capture.md) |
@@ -18,7 +18,7 @@ Start here: find the job, open the one page beside it.
 | **share compiled objects between machines**, or keep them on one | [`guides/shared-recc-cache.md`](guides/shared-recc-cache.md) |
 | **skip a rebuild whose inputs came out identical** | [`guides/reuse.md`](guides/reuse.md) |
 | **see it change a real build** | [`cases/serial-giant-jobserver.md`](cases/serial-giant-jobserver.md) |
-| **look up a command** — `analyze`, `snapshot`, `bundle`, `jobserver`, `churn`, `moves`, `interface-churn`, `variant-cost`, `cutoff`, `cache-trend`, `release-trend`, the section-only `graph`, `floors`, `replay`, `sweep`, `utilisation` and `diagnostics` — its flags and exit codes | [`guides/cli.md`](guides/cli.md) |
+| **look up a command** — `analyze`, `snapshot`, `bundle`, `jobserver`, `churn`, `moves`, `interface-churn`, `variant-cost`, `cutoff`, `cache-trend`, `release-trend`, `pilot-results`, the section-only `graph`, `floors`, `replay`, `sweep`, `utilisation` and `diagnostics` — its flags and exit codes | [`guides/cli.md`](guides/cli.md) |
 | **look up a contract** — every schema id `bga` writes or reads | [`guides/json-contracts.md`](guides/json-contracts.md) |
 | know **what must be true** — the v9 specification, Parts 0-44, invariants `I1`-`I13` | [`spec/specification.md`](spec/specification.md) |
 | understand **why it works this way** — the three planes as one system | [`design/architecture.md`](design/architecture.md) |

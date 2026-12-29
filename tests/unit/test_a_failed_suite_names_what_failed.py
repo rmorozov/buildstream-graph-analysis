@@ -78,6 +78,19 @@ class TestTheRecordOutlivesTheRunner:
         assert named, "nothing prints the failing ids on the failure path"
         assert any("failure()" in str(s.get("if", "")) for s in named), "the naming step does not run on failure"
 
+    @pytest.mark.parametrize("root", [False, True])
+    def test_the_root_cells_report_is_read_only_where_they_ran(self, tmp_path, root):
+        """UX-4183: a red suite stops the job before them, and the log then ended on a report that could not be read."""
+        (step,) = [s for s in _steps() if "junit-root.xml" in str(s.get("run", "")) and "junit_tail" in s["run"]]
+        for name in ("junit", "junit-root")[: 1 + root]:
+            (tmp_path / f"{name}.xml").write_text(JUNIT, encoding="utf-8")
+        script = step["run"].replace("${{ runner.temp }}", str(tmp_path)).replace("python ", f"{sys.executable} ")
+        result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, cwd=REPO)
+        out = result.stdout + result.stderr
+        assert result.returncode == 0, out
+        assert out.count("2 test(s) failed") == 1 + root, out
+        assert "could not be read" not in out, out
+
 
 class TestTheTailNamesThem:
     def test_it_names_every_failure_and_error(self, tmp_path):

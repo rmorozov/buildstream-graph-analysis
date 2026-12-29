@@ -65,7 +65,7 @@ if __package__:
 else:  # run as a file
     from tools import capture_folder, capture_owner, process_tree, stdio_sink, stop_looks
 
-#: UX-1931: how long an OPEN wait may sleep: a signal another thread took is seen when it ends.
+#: UX-1931: how long an OPEN wait may sleep: with no `Owner.wake`, a signal another thread took is seen when it ends.
 POLL_S = 0.25
 _PIECE = select.PIPE_BUF  # a FIFO with room takes this much without blocking
 _POPEN = subprocess.Popen
@@ -270,14 +270,13 @@ def wait_open(proc, owner) -> int:
     """`proc.wait()` in sleeps of at most `POLL_S`, the only spans a signal raises in: none cuts the reap itself."""
     if not isinstance(getattr(proc, "pid", None), int) or not hasattr(proc, "poll"):
         return owner.opened(proc.wait)
-    fd, poller = None, select.poll()
+    fd = None
     with contextlib.suppress(AttributeError, OSError):
         fd = os.pidfd_open(proc.pid)
-        poller.register(fd, select.POLLIN)
     try:
         while True:
             if fd is not None:
-                owner.opened(poller.poll, POLL_S * 1000)
+                owner.polled({fd: select.POLLIN}, POLL_S)
             else:
                 owner.opened(time.sleep, 0.02)
             if (returncode := proc.poll()) is not None:
@@ -1430,7 +1429,7 @@ def _read_to_eof(stream, owner, emit, begun: bytearray, idle: Callable = lambda 
     poller = select.poll()
     poller.register(stream.fileno(), select.POLLIN)
     while True:
-        if not owner.opened(poller.poll, POLL_S * 1000):
+        if not owner.polled({stream.fileno(): select.POLLIN}, POLL_S):
             _ = begun or idle(poller)
             continue
         ready = stream.peek(1)  # the whole buffer, filled by one read when empty: a raise with no owner costs a line
@@ -1496,7 +1495,7 @@ class _Log:
                 time.sleep(0.05)
 
     def _waited(self) -> bool:
-        while not self.owner.opened(self.room.poll, POLL_S * 1000):
+        while not self.owner.polled({self.fd: select.POLLOUT}, POLL_S):
             pass
         return True
 

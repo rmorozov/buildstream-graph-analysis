@@ -4179,6 +4179,38 @@ def _add_release_trend_subcommand(subparsers) -> None:
     trend_parser.set_defaults(func=cmd_release_trend)
 
 
+def cmd_pilot_results(args: argparse.Namespace) -> int:
+    """Execute `bga pilot-results [DIR ...]` (UX-4240): what the pilot kit's two files say. A question: an answer exits 0."""
+    from .pilot_results import Unreadable, read, render
+
+    try:
+        pilot = read(args.folders)
+    except Unreadable as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    sys.stdout.write(render(pilot) + "\n")
+    return 0
+
+
+def _add_pilot_results_subcommand(subparsers) -> None:
+    pilot_parser = subparsers.add_parser(
+        'pilot-results',
+        help="What did the pilot's weeks show, and can it be enforced?",
+        description='For each class of build: how many were judged and how many would have failed, what the capture '
+        'cost against uncaptured builds, and whether the class has the history to enforce. Read from the builds.tsv '
+        'and verdicts.tsv that ci/bga-pilot.sh keeps, of any version of the kit.',
+    )
+    pilot_parser.add_argument(
+        'folders',
+        nargs='*',
+        default=['bga-pilot-kept'],
+        metavar='DIR',
+        help="The kit's PILOT_KEEP_DIR, or a folder of downloaded bga-pilot-lines artifacts; a line that several "
+        'hold counts once. Default: bga-pilot-kept.',
+    )
+    pilot_parser.set_defaults(func=cmd_pilot_results)
+
+
 def _add_compare_subcommand(subparsers) -> None:
     compare_parser = subparsers.add_parser(
         'compare',
@@ -4427,6 +4459,7 @@ _SUBCOMMAND_BUILDERS = [
     _add_cutoff_subcommand,
     _add_cache_trend_subcommand,
     _add_release_trend_subcommand,
+    _add_pilot_results_subcommand,
     _add_compare_subcommand,
     _add_bundle_subcommand,
     _add_jobserver_subcommand,

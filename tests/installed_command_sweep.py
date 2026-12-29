@@ -60,6 +60,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 ARCHITECTURE = REPO / "docs/design/architecture.md"
 FIXTURE_RUN = REPO / "tests/fixtures/macro_micro/run"
 SECOND_RUN = REPO / "tests/fixtures/host_cpu/run"  # same keys, another run id
+PILOT_KEPT = REPO / "tests/fixtures/pilot_kept"  # what a pilot kit kept (UX-4240)
 #: `UX-1807`: two real builds that recorded what each artifact holds.
 CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
 
@@ -222,6 +223,7 @@ def invocations(fx: Fixtures):
         "diagnostics": (OK, ["diagnostics", run]),
         "cache-trend": (OK, ["cache-trend", run]),
         "release-trend": (OK, ["release-trend", "--type", "night", "--bundles", str(fx.kept)]),
+        "pilot-results": (OK, ["pilot-results", str(PILOT_KEPT)]),
         "sweep": (OK, ["sweep", run]),
         "blast": (OK, ["blast", fx.element, run]),
         "churn": (OK, ["churn", str(fx.churn)]),

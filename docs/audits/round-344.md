@@ -21,7 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Why**: the gate knows totals, and a total follows how much was built, 4 to 93 elements here.
 - **What did separate them**: each element against its own earlier times (`UX-4143`). 15 of the unslowed reviews come to 0.76 to 1.08 of what the history predicts (one had too few known elements), the six slowed ones to 1.25 to 1.84, across all five CPU models. No limit was set before the reading.
-- **The rest of the kit held**: every build kept its own exit code, the failed build was kept and judged nothing, the cancelled one left no process, and 38 pairs of builds with and without `bga` differ by 2.9% of the time in all.
+- **The rest of the kit held**: every build kept its own exit code, the failed build was kept and judged nothing, the cancelled one left no process, and the 31 pairs with no added slowdown differ by 2.9% of the time in all (0.0% to 9.8% a pair).
 
 ## The four sentences said before any build
 

@@ -72,7 +72,7 @@ The band judges totals, and a review's total follows how much its change re-keys
 
 The replay is the check of the reading: on the 23 reviews, in the order they were built, `replay.py --orders 0` gives the live job's verdict for each.
 
-**Filed**: `UX-4142`, `UX-4143`, `UX-4144`. **Overhead**: 2.9% of the time of 38 pairs, about 30 s on a short build.
+**Filed**: `UX-4142`, `UX-4143`, `UX-4144`. **Overhead**: 2.9% of the time of the 31 pairs with no added slowdown, about 30 s on a short build.
 
 **Deviation:** run on main at `78f1ffd4a`, for 0.10.0 was not released. Other widths of `PILOT_BAND_WINDOW` were not replayed. Two trial runs of four small jobs came first; they showed a missing package and two faults of the rehearsal's own steps.
 

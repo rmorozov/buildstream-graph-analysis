@@ -24,6 +24,11 @@ import pytest
 from tests import pages
 import pages as bare
 
+# UX-4261: its own clock, which only a sleep moves; a late wake-up on a busy runner added 50 ms to a real one.
+now = [0.0]
+time.sleep = lambda s: now.append(now[-1] + s)
+time.perf_counter = lambda: now[-1]
+
 @pytest.fixture(scope="session")
 def everywhere():
     time.sleep(0.3)
@@ -64,7 +69,7 @@ def test_a_run_says_what_each_test_paid_for_others(tmp_path):
         case.get("name"): [(p.get("name"), *p.get("value").split()) for p in case.iter("property")]
         for case in ET.parse(tmp_path / "out.xml").iter("testcase")
     }
-    each = {name: [(kind, round(float(s), 1), *of) for kind, s, *of in paid] for name, paid in told.items()}
+    each = {name: [(kind, float(s), *of) for kind, s, *of in paid] for name, paid in told.items()}
     assert each == {
         "test_one": [(tiers.PAGE, 0.3, "::everywhere[0]"), (tiers.PAGE, 0.3)],
         "test_two[a]": [

@@ -1,33 +1,43 @@
 """UX-1405: an element with no known starved time replays at 1 builder less its processes' wait for a core."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.cli import _contention_note, _durations_held, _own_sweep, _starved_calibration
 from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
-from bga.replay.core_wait import waited_us
+from bga.replay.core_wait import outside_cores, waited_us
 from tests.fixtures.topologies import _build, _element, _span, write_run_dir
 
 S = 1_000_000
 
 
-def _sweep(tmp_path, spans, waits, builders=4, starved=()):
+def _run_and_report(tmp_path, spans, waits, builders=4, starved=()):
     """`waits`: `{uid: (cpu s, wait s, CPU s of the processes read)}` on 4 cores."""
     elements = [dict(_element(uid, requested_target=True), max_jobs=4) for uid in dict.fromkeys(s[0] for s in spans)]
     trace = [_span(uid, at * S, dur * S, attempt=rest[0] if rest else 0) for uid, at, dur, *rest in spans]
     context, graph, trace = _build(
         elements, [], trace, wall_end_us=max(at + dur for _, at, dur, *_ in spans) * S, max_jobs=builders
     )
-    analyzer = BuildEfficiencyAnalyzer()
-    analyzer.load(write_run_dir(tmp_path, (dict(context, host_cpu_count=4, native_max_jobs=4), graph, trace)))
-    analyzer.normalize()
+    run_dir = write_run_dir(tmp_path, (dict(context, host_cpu_count=4, native_max_jobs=4), graph, trace))
     rows = {
         uid: {"cpu_us": cpu * S, "runq_us": None if wait is None else wait * S, "runq_cpu_us": read * S}
         for uid, (cpu, wait, read) in waits.items()
     }
-    report = {"cpu_time": {"per_element": rows}, "per_element_parallelism": list(starved)}
-    calibration, contention = _starved_calibration(analyzer.replay_scheduler, report, builders, 4)
+    cpu = {"per_element": rows, "total_cpu_us": sum(row["cpu_us"] for row in rows.values())}
+    return run_dir, {"cpu_time": cpu, "per_element_parallelism": list(starved)}
+
+
+def _sweep(tmp_path, spans, waits, builders=4, starved=(), outside=0.0):
+    run_dir, report = _run_and_report(tmp_path, spans, waits, builders, starved)
+    analyzer = BuildEfficiencyAnalyzer()
+    analyzer.load(run_dir)
+    analyzer.normalize()
+    calibration, contention = _starved_calibration(analyzer.replay_scheduler, report, builders, (4, outside))
     walls, _knee = _own_sweep(analyzer.replay_scheduler, None, builders, 4, calibration) or (None, None)
     return walls, contention
 
@@ -93,6 +103,51 @@ def test_at_1_builder_or_with_no_wait_read_nothing_is_taken_off(tmp_path):
     assert walls[0] == 200 * S and "waited" not in contention, (walls, contention)
 
 
+def test_load_outside_the_build_keeps_its_share_of_the_wait(tmp_path):
+    # Review of PR 606: two builds of half a core each cannot fill 4 cores, so not all of their wait is each other's.
+    half = {"a.bst": (50, 50, 50), "b.bst": (50, 50, 50)}
+    # 3 cores of outside load beside a sibling's half core: a seventh of the wait goes, 100 / (1 + 1/7) = 87.5 s each.
+    walls, _ = _sweep(tmp_path, PAIR, half, outside=3.0)
+    assert abs(walls[0] - 175 * S) < 10, walls
+    # Not sampled: the 3 cores the build left are taken as such load.
+    walls, _ = _sweep(tmp_path, PAIR, half, outside=None)
+    assert abs(walls[0] - 175 * S) < 10, walls
+    # Load on more cores than the build left while the element ran was not there then.
+    walls, _ = _sweep(tmp_path, PAIR, {"a.bst": (100, 100, 100), "b.bst": (300, 0, 300)}, outside=2.0)
+    assert abs(walls[0] - 150 * S) < 10, walls
+
+
+def test_the_load_outside_is_the_hosts_busy_cores_less_the_builds():
+    def sample(at, busy, total):
+        return {"t": at, "affine_busy_jiffies": busy, "affine_total_jiffies": total, "affine_cores": 4}
+
+    # 100 s at 3.5 of 4 busy cores; the build's own figures hold 2.1, and a tenth of the cores is its overhead.
+    host = {"samples": [sample(0.0, 0, 0), sample(50.0, 9000, 20000), sample(100.0, 35000, 40000)]}
+    rows = {"a.bst": {"missed_cpu_us": 10 * S}, "b.bst": {"missed_cpu_us": None}}
+    cpu = {"total_cpu_us": 180 * S, "per_element": rows, "sandbox_daemons": {"cpu_us": 20 * S}}
+    assert abs(outside_cores(host, {"cpu_time": cpu}) - 1.0) < 1e-9
+    assert outside_cores(host, {"cpu_time": dict(cpu, total_cpu_us=350 * S)}) == 0.0
+    assert outside_cores(None, {"cpu_time": cpu}) is None and outside_cores(host, None) is None
+    assert outside_cores({"samples": [sample(0.0, 0, 0)]}, {"cpu_time": cpu}) is None
+
+
+@pytest.mark.parametrize("busy, wall_s", [(10000, 100.0), (40000, 2 * 100 / (1 + 0.5 / 3.1))])
+def test_bga_sweep_reads_that_load_from_the_captures_host_samples(tmp_path, busy, wall_s):
+    # The build used 1 of 4 cores for 100 s; the host was busy with that alone, or on all four: 2.6 cores outside.
+    run_dir, report = _run_and_report(tmp_path, PAIR, {"a.bst": (50, 50, 50), "b.bst": (50, 50, 50)})
+    plane2 = tmp_path / "plane2.json"
+    plane2.write_text(json.dumps(report))
+    ends = [
+        {"t": 100.0 * i, "affine_busy_jiffies": busy * i, "affine_total_jiffies": 40000 * i, "affine_cores": 4}
+        for i in range(2)
+    ]
+    lines = [{"schema": "host-samples/v1", "interval_s": 2.0, "available": True}, *ends]
+    (Path(run_dir).parent / "host-samples.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+    command = [sys.executable, "-m", "bga.cli", "sweep", str(run_dir), "--format", "json", "--plane2", str(plane2)]
+    swept = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)["sweeps"]
+    assert abs(swept[0]["makespan_us"] / S - wall_s) < 0.01, swept[0]
+
+
 def test_the_real_pairs_read_within_15_percent_of_the_clock():
     # freedesktop-sdk commits built with 1 and with 4 builders, one after another on one free runner (round 358).
     document = json.loads((Path(__file__).parents[1] / "fixtures/builders_1_and_4_on_one_runner.json").read_text())
@@ -102,7 +157,14 @@ def test_the_real_pairs_read_within_15_percent_of_the_clock():
         for capture in pair["crowded"]:
             builds = [_task(uid, start, dur, i) for i, (uid, start, dur) in enumerate(capture["spans"])]
             summed = sum(task.dur_us for task in builds) / S
-            lost = sum(waited_us(builds, {"cpu_time": {"per_element": capture["cpu"]}}, document["cores"]).values()) / S
+            lost = (
+                sum(
+                    waited_us(
+                        builds, {"cpu_time": {"per_element": capture["cpu"]}}, document["cores"], capture["outside"]
+                    ).values()
+                )
+                / S
+            )
             assert summed > 1.45 * measured, (name, summed, measured)
             assert abs(summed - lost - measured) <= 0.15 * measured, (name, summed - lost, measured)
             read += 1

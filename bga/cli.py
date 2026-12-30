@@ -666,8 +666,9 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
             f"({host_cpu_count})", f"({denominators})", 1
         )
     builders = getattr(context, 'max_jobs', None) or 1
+    native_report = getattr(result, 'plane2_report', None)
     calibration, contention = _starved_calibration(
-        scheduler, getattr(result, 'plane2_report', None), builders, host_cpu_count
+        scheduler, native_report, builders, _cores_and_load(analyzer, native_report)
     )
     recommendation = with_own_sweep(
         recommendation, _own_sweep(scheduler, result, builders, host_cpu_count, calibration)
@@ -700,6 +701,13 @@ def _host_cores(analyzer) -> Optional[int]:
     return getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
 
 
+def _cores_and_load(analyzer, native_report: Optional[dict]) -> tuple[Optional[int], Optional[float]]:
+    """UX-1405: the host's cores, and those that load outside the build kept busy, `None` where not sampled."""
+    from bga.replay.core_wait import outside_cores
+
+    return _host_cores(analyzer), outside_cores(analyzer.read_host_samples(), native_report)
+
+
 def _attempt_key(task) -> tuple:
     key = task.task_key
     return (key.element_uid, key.task_kind.value, key.phase, key.attempt)
@@ -709,13 +717,13 @@ def _points(task, builders: int, lost: int) -> list[tuple[int, int]]:
     return [(builders, task.dur_us), (1, task.dur_us - lost)]
 
 
-def _waits_off(builds: list, native_report: Optional[dict], builders: int, cores: Optional[int], known) -> dict:
+def _waits_off(builds: list, native_report: Optional[dict], builders: int, host: tuple, known) -> dict:
     """UX-1405: `{task key: us}` waited for a core, for the elements whose starved time is not in `known`."""
     from bga.replay.core_wait import waited_us
 
     if builders <= 1:
         return {}
-    waits = waited_us(builds, native_report, cores)
+    waits = waited_us(builds, native_report, *host)
     return {key: lost for key, lost in waits.items() if key.element_uid not in known}
 
 
@@ -727,7 +735,7 @@ def _waited_share(waits: dict, elements: int, task_us: int) -> dict:
 
 
 def _starved_calibration(
-    scheduler, native_report: Optional[dict], builders: int, cores: Optional[int] = None
+    scheduler, native_report: Optional[dict], builders: int, host: tuple = (None, None)
 ) -> tuple[Optional[dict], dict]:
     """UX-1405: per build task with Plane 2's `starved_sibling_lost_s`, else its wait for a core, UX-14 points
     (builders, dur) and (1, dur - lost), beside the contended share the line names, or why it is unmeasured."""
@@ -754,7 +762,7 @@ def _starved_calibration(
             attempts.setdefault(task.task_key.element_uid, []).append(task)
     measured = [uid for uid in attempts if uid in known_rows]
     builds = [task for theirs in attempts.values() for task in theirs]
-    waits = _waits_off(builds, native_report, builders, cores, known_rows)
+    waits = _waits_off(builds, native_report, builders, host, known_rows)
     calibration = {
         _attempt_key(task): _points(task, builders, waits[task.task_key]) for task in builds if task.task_key in waits
     }
@@ -1442,8 +1450,9 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         # UX-1405: without calibration runs, the analyze line's points from this run's starved time.
         if contention_calibration is None and args.resource == 'PROCESS':
             builders = getattr(analyzer.run_context, 'max_jobs', None) or 1
+            native_report = getattr(holder, 'plane2_report', None)
             contention_calibration, _ = _starved_calibration(
-                analyzer.replay_scheduler, getattr(holder, 'plane2_report', None), builders, _host_cores(analyzer)
+                analyzer.replay_scheduler, native_report, builders, _cores_and_load(analyzer, native_report)
             )
             caveat = _STARVED_SWEEP_NOTE.format(builders=builders) if contention_calibration else caveat
 

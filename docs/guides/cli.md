@@ -1332,6 +1332,7 @@ Capacity sweep for one resource. One of the section subcommands above.
 
 **Fewer builders than the run had, with `--plane2` (`UX-1405`).** Four builds that share four cores wait for each other, so each takes longer than it would alone. The sweep takes that wait off each element
 below the run's own builders: `runq_us` beside `runq_cpu_us` says how long its processes waited for a core. An element never goes under its CPU over the host's cores, or under the time it did build alone.
+Load outside the build keeps its share of the wait: the host's busy cores less the build's own, read from `host-samples.jsonl` beside the run. Without that file every core the build did not use counts as such load, so less comes off.
 At and above the run's builders the durations stay as measured. `bga analyze --plane2` prints the same figure on its `Builders:` line. How close it comes is in [round 358](../audits/round-358.md).
 
 The text prints the first 16 capacities, then only one that moves the makespan by 1% from the row above, and the last. `--format json` holds every row (`UX-2844`).

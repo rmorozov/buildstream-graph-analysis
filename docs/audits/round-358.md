@@ -59,6 +59,9 @@ Run [52741873387](https://github.com/rmorozov/buildstream-graph-analysis/actions
 - **Prediction 2 fails in two of four.** The figure called the lowest is above the clock by 4% for 4f056efc, and by 1% in one of 255c7c61's two captures. So it is an estimate and not a bound, and the replay does not call it one.
 - **Prediction 3 holds in all four**: the correction the replay already had changes nothing, because hardly any element builds alone for the 30 s it needs.
 
+**The outside review found one more case.** Load from outside the build also makes its processes wait, and fewer builders do not remove that. So only the siblings' share of the wait comes off, by CPU used.
+The six captures show 0.13 to 0.23 of 4 cores in use beyond the build's own figures, which is BuildStream and the kernel, so up to a tenth of the cores is not called outside load. The table is the same with and without this rule.
+
 ## A third prediction, for 2 and 3 builders
 
 Between 1 and the measured count the replay draws a straight line, and for efeb09ef it now says that 2 builders beat 4 by 13%. Two commits are built again, with 4, 3, 2 and 1 builders on one runner. Written before that push, from the first run's captures:

@@ -124,8 +124,11 @@ efeb09ef 1 builder 1655, 1660 s  replay 2997 s,        less the wait 1639 s
 The starved time changed none of them: hardly an element builds alone for its 30 s. So an element with none known is replayed less its wait for a core (`bga/replay/core_wait.py`), within 10% on all four.
 **Deviation:** the acceptance capture's raw trace is gone; these four pairs stand in for it, and one is held out.
 
-| mutation | red (of 9) |
+**Review (Codex, #606)**: wait beside outside load was taken off too. Now only the siblings' share by CPU is; the four pairs read as before, on runners with no such load.
+
+| mutation | red (of 13; the first seven of 9) |
 |---|---|
 | no wait taken off / no floor of CPU over cores / the time alone dropped | 7 / 2 / 2 |
+| all of the wait taken as the siblings' / load above the idle cores / unsampled read as quiet / host samples not read | 1 / 1 / 1 / 2 |
 | CPU not split over attempts / a sliver's ratio believed | 1 / 1 |
 | known starved time overridden / the 1-builder gate dropped | 1 / 1 |

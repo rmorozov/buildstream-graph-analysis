@@ -56,5 +56,52 @@
   "file": "tests/unit/test_a_dtlto_backend_runs_on_the_farm.py",
   "sha": "8d219587c568762525014b87574ff0c4008faa86",
   "round": 359
+ },
+ {
+  "file": "tests/unit/test_a_release_records_a_contract_state.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_back_after_a_reveal_re_folds.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_forward_returns_to_the_offset_it_left.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_no_two_fields_carry_the_same_elements.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_print_fits_the_sheet_and_prints_no_dead_apparatus.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_the_documents_keep_up_with_the_contracts.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_the_narrow_rail_jump_box_keeps_the_place_read.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_the_verification_log_is_true.py",
+  "sha": "fb5996d8a2a47165bcc312ff09329da54edd1c1b",
+  "round": 361
+ },
+ {
+  "file": "tests/unit/test_a_dead_cache_server_is_named_before_the_build.py",
+  "sha": "c4c7609e26161a2045c03e1378297f5872fb89f7",
+  "round": 361,
+  "run": 52777503205,
+  "unstable": "bst-ubuntu-24.04, run again"
  }
 ]

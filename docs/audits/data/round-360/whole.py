@@ -132,7 +132,7 @@ def pack(project, name):
         for path in sorted(stamps[-1].rglob("*")) if stamps else ():
             size = path.stat().st_size
             print(f"{size:12} {path}")
-            if path.is_file() and not path.name.endswith((".gz", ".log")):
+            if path.is_file() and path.suffix != ".gz":
                 tar.add(path, f"{name}/snapshot/{path.relative_to(stamps[-1])}")
     text = base64.b64encode(found.getvalue()).decode()
     for at in range(0, len(text), 3000):

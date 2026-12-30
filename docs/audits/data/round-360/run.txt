@@ -1,2 +1,7 @@
 # The runs to start, one name of series.json a line.
-smoke
+above-libxml2
+above-libxml2-pool
+giants-rust
+the-rest
+giants-llvm
+giants-mixed

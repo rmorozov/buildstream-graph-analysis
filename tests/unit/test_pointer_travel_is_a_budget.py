@@ -73,11 +73,13 @@ DX_ONLY = ("button.copy-rows", "select.top-n")
 #: `UX-1362` re-bases both_scale 1440 J3 (44120; `UX-1366` reads 44147): every chain element carries its saving, 2 runs, spread 0.
 #: `UX-1359` re-bases macro_micro 390 J2 (1729): the below-granted-width finding's card, 2 runs, spread 0.
 #: `UX-2923` re-bases it (2883): a 12% wait no longer opens the findings, so the first ? stands on the chain's longer card.
+#: Round 361 re-bases all four: a finding's ? costs the press that opens its row (`UX-4484`), and in one column the picture
+#: stands between the verdict and the first Copy (`UX-4482`; macro_micro 390 J1 466 -> 896). J3 and J4 wheel less.
 MEASURED = {
-    ("macro_micro", 1440): {"J1": (4.53, 0), "J2": (18.48, 0), "J3": (5.87, 35123), "J4": (12.31, 10794)},
-    ("macro_micro", 390): {"J1": (2.34, 466), "J2": (14.81, 2883), "J3": (3.56, 56293), "J4": (7.33, 16521)},
-    ("both_scale", 1440): {"J1": (4.45, 0), "J2": (18.33, 1982), "J3": (6.49, 44147), "J4": (12.16, 7622)},
-    ("both_scale", 390): {"J1": (2.07, 844), "J2": (15.15, 2426), "J3": (4.14, 65240), "J4": (8.93, 12255)},
+    ("macro_micro", 1440): {"J1": (4.58, 0), "J2": (21.4, 0), "J3": (5.9, 34036), "J4": (12.44, 7348)},
+    ("macro_micro", 390): {"J1": (2.11, 896), "J2": (16.31, 1604), "J3": (2.91, 54117), "J4": (7.69, 11622)},
+    ("both_scale", 1440): {"J1": (4.79, 0), "J2": (19.08, 1944), "J3": (6.51, 43443), "J4": (12.28, 6203)},
+    ("both_scale", 390): {"J1": (2.07, 965), "J2": (15.33, 2319), "J3": (3.5, 64728), "J4": (9.26, 8136)},
 }
 HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10
@@ -277,6 +279,9 @@ _RAIL = (
     await hop("rail section link", link);
     const sec = target(link);
     const own = (s) => owned(sec, s);
+    // `UX-4484`: a `?` in a shut row costs the press that opens the row.
+    const row = own("button.describe").closest("details:not([open])");
+    if (row) await hop("row", row.querySelector("summary"));
     await hop("?", own("button.describe"));
     await hop("JSON", own("button.json-toggle"));
     await hop("JSON (close)", own("button.json-toggle"));

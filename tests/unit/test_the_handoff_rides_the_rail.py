@@ -138,10 +138,10 @@ class TestItIsReachableFromTheLastScreen:
     def test_it_is_still_on_screen_at_the_bottom_of_the_report(self, at_the_bottom):
         """The Falsification, as written.
 
-        Nine thousand pixels down, the control that opens the trace is
+        Three screens down (nine thousand pixels before `UX-4484` folded the findings), the control that opens the trace is
         where it was at the top.
         """
-        assert at_the_bottom["pageHeight"] > 4 * at_the_bottom["height"], (
+        assert at_the_bottom["pageHeight"] > 3 * at_the_bottom["height"], (
             "the fixture's page is no longer long enough for this to mean anything"
         )
         assert at_the_bottom["scrolled"] > 0

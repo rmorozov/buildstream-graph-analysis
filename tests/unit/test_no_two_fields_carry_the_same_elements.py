@@ -190,6 +190,12 @@ def _is_a_two_hop_chain(path, members):
     return bool(re.search(r"serial_chains\[\d+\]\.members$", path)) and len(members) == 2
 
 
+def _is_the_chain_on_the_axis(path):
+    """`UX-4481`: `build_over_time.chain` says *when* each build of the critical path ran, a measure over
+    `critical_path_detail`'s population and no second selection."""
+    return path == "build_over_time.chain"
+
+
 def _clashes(payload):
     """Every pair of published fields carrying one element selection.
 
@@ -248,6 +254,8 @@ def _clashes(payload):
             if name in measures or other in measures:
                 continue
             if _is_a_fan_in_measure(name) or _is_a_fan_in_measure(other):
+                continue
+            if _is_the_chain_on_the_axis(name) or _is_the_chain_on_the_axis(other):
                 continue
             clashes.append(f"`{name}` and `{other}` ({len(members)} elements)")
     return clashes
@@ -319,6 +327,13 @@ class TestEachPopulationIsPublishedOnce:
         named = [name for name in _populations(payload) if _is_narrative(name)]
         assert named, "no finding names any element - the exclusion is dead"
         assert any(name.endswith(".elements") for name in named), named
+
+    def test_the_chain_on_the_axis_is_the_critical_path(self, payload):
+        """`UX-4481`: the exclusion holds only while the chain is a subset of the path and says when."""
+        chain = payload["build_over_time"]["chain"]
+        path = {row["element_uid"] for row in payload["critical_path_detail"]}
+        assert len(chain) >= 2 and {row["element_uid"] for row in chain} <= path, chain
+        assert all("start_offset_us" in row for row in chain), chain
 
     def test_the_per_element_exclusion_is_bounded(self, payload):
         """`UX-329`'s exclusion is derived, so this pins that it derives

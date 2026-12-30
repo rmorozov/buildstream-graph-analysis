@@ -41,13 +41,15 @@ _CARDS = r"""
     cards: [...section.querySelectorAll("article.finding")].map((card) => {
       const fold = card.parentElement.closest("details");
       const said = card.cloneNode(true);
-      said.querySelectorAll(".step, details, button, .investigate").forEach((n) => n.remove());
+      // `UX-4484`: a row's title is the control that opens the card; the card is what it opens.
+      said.querySelector(".finding-row > summary")?.remove();
+      said.querySelectorAll(".step, .step-line, details:not(.finding-row), button, .investigate").forEach((n) => n.remove());
       return {
         id: card.dataset.findingId,
         severity: card.dataset.severity,
         noteOf: card.dataset.noteOf ?? null,
         atRest: !fold || fold.open,
-        step: Boolean(card.querySelector(".step:not(.muted)")?.textContent.trim()),
+        step: Boolean(card.querySelector(".finding-row > summary > .step-line, .step:not(.muted)")?.textContent.trim()),
         text: said.textContent,
       };
     }),

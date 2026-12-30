@@ -31,7 +31,8 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 TOKEN = re.compile(r"var\(--(accent(?:-mark)?)\)")
-AT_REST = {1, 5, 7, 8}
+#: `UX-4483` took the accent off the decision's border; job 5 shows once a reader is picked.
+AT_REST = {1, 7, 8}
 MODES = ("dark", "light", "print")
 
 

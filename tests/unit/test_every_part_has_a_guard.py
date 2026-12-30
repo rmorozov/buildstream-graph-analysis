@@ -79,6 +79,7 @@ ANALYSIS_ADDITIONS = {
     "utilization_envelope",
     "underutilized_intervals",
     "overcommitted_intervals",
+    "build_over_time",
     # `UX-740`: which of this run's durations the epsilon grid could not
     # express. Additive for the same reason - 32.4 states the grid but
     # not what falls through it.

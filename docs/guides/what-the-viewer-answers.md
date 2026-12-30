@@ -7,10 +7,13 @@ this file is for, and it states a rule rather than a feeling.
 
 ## The rule
 
-> **The report has no time axis.** Every number in it is a total, a
-> per-element aggregate, or a ranking. The moment a question needs
-> *when*, or needs an individual **process**, its answer is not in the
-> report — and Perfetto is the instrument.
+> **The report has one time axis, and it is coarse.** The picture at the
+> top says when each build of the critical path ran, how many elements
+> were building and how many cores were busy, in 240 steps
+> (`build_over_time`, `UX-4481`). Every other number is a total, a
+> per-element aggregate, or a ranking. The moment a question needs *when*
+> for anything else, or needs an individual **process**, its answer is not
+> in the report — and Perfetto is the instrument.
 
 That is not a design preference; it is a property of the payload, and
 it is checked by
@@ -18,7 +21,7 @@ it is checked by
 Measured on `tests/fixtures/macro_micro/run`:
 
 ```text
-report.json                       58 top-level sections
+report.json                       59 top-level sections
   occupancy.peak_concurrency      2            one scalar
   occupancy.average_concurrency   1.162…       one scalar
   occupancy.resource_occupancy    {PROCESS: 1.162…}
@@ -60,8 +63,8 @@ against the rule above:
 |---|---|
 | `element-commands` | the page has `dominant_binary`, one name; this is every command |
 | `peak-rss` | the page has the element's peak; this finds the single process |
-| `concurrency-curve` | the page has two scalars; this is the shape over time |
-| `were-the-cores-busy` | `utilization_envelope` has p50/p95 summaries; this is the host's cores-busy, cores and load-average curves themselves |
+| `concurrency-curve` | the page has the average over 240 steps; this is every start and end |
+| `were-the-cores-busy` | `utilization_envelope` has p50/p95 summaries; and the first screen their average in 240 steps; this is the host's cores-busy, cores and load-average curves themselves |
 | `failed-processes` | the page reports that an element failed; this reports which command did |
 | `process-storm` | needs the per-process count *and* their durations together |
 | `cpu-versus-wall` | per-process `debug.cpu_us` against each slice's own wall time |
@@ -163,8 +166,9 @@ moves the same single-run report from one snapshot to another.
 ## What the page will not do, on purpose
 
 - **It will not become a trace viewer.** `UX-193`'s standing rule is
-  that the page renders the schema and computes nothing; a time axis
-  would mean carrying per-instant data, which is the trace's job.
+  that the page renders the schema and computes nothing; the
+  one time axis it has is a published series of 240 steps, and carrying
+  per-instant data is the trace's job.
 - **The export carries the trace with it.** `UX-314`: the attached
   report holds the trace as a file you can save and drag into
   `ui.perfetto.dev`, so the boundary above survives a report that

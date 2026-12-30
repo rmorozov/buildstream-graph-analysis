@@ -58,7 +58,7 @@ _READ = r"""
     headroom: document.querySelector('#overview [data-role="headroom-relation"]')?.textContent ?? '',
     wall: document.querySelector('#by_binary th[data-column="wall_us"]')?.getAttribute('title') ?? '',
     floors: [...document.querySelectorAll('#overview [data-field^="floors."]')].length,
-    split: [...document.querySelectorAll('dl.opportunity dt')].map((dt) => dt.textContent),
+    split: [...document.querySelectorAll('#headline dt')].map((dt) => dt.textContent),
     gloss: util?.querySelector('[data-describes="effective_cpus"]')?.textContent ?? '',
     source: util?.querySelector('dt[data-key="effective_cpus_source"] + dd [data-raw]')?.textContent ?? '',
   };
@@ -107,7 +107,7 @@ def test_each_wait_key_is_drawn_under_one_name(page):
 
 @needs_browser
 def test_the_time_chapter_states_the_waits_against_the_gaps(page):
-    """The waterfall and the floors drawn together say how the decision's gap relates to the waits."""
+    """The waterfall and the floors drawn together say how the headline's gap relates to the waits."""
     read, _doc = page
     assert "Scheduling gap" in read["split"] and read["floors"], read
     for term in ("Scheduling gap", "Waiting on resources", "Chain floor T∞"):

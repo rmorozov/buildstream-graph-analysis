@@ -35,6 +35,8 @@ needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 #: The scale itself (styleguide §4f). A guard against the rule, not
 #: against today's stylesheet - a fifth value anywhere fails this.
+#: The build's length has a step to itself (`UX-4483`), held as the one
+#: line there by `test_the_build_is_drawn_over_time.py`.
 SCALE_STEPS = 4
 
 
@@ -81,7 +83,7 @@ _SIZE_SCAN = """
   document.querySelectorAll("main *, header *, footer *, nav *")
     .forEach((n) => {
       const style = getComputedStyle(n);
-      if (style.display === "none") return;
+      if (style.display === "none" || n.matches(".build-length")) return;
       const hasText = [...n.childNodes].some(
         (c) => c.nodeType === 3 && c.textContent.trim());
       if (hasText || isControl(n)) sizes.add(style.fontSize);

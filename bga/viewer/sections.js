@@ -148,15 +148,9 @@ function mergeRows(lines, uids) {
   return out.map((row) => (row.names?.length > 1 ? row.rest.replace("\u0000", row.names.join(", ")) : row.line));
 }
 
-// UX-1256's `step`: what to do, or why there is nothing to.
-function renderStep(step, uids, named) {
-  if (step?.text) {
-    const sentence = ["Next: ", ...linkNames(step.text, uids, named)];
-    if (!step.command) return el("p", { class: "step" }, ...sentence);
-    // UX-1271 (§1d): the command is the shared control, on its own line under the sentence.
-    return el("div", { class: "step" }, el("p", {}, ...sentence),
-              el("p", { class: "step-command" }, ...commandLine(step.command, { copy })));
-  }
+// UX-1256's `step`, below its sentence on the row: the shared command control (UX-1271, §1d), or why there is none.
+function renderStep(step) {
+  if (step?.text) return step.command ? el("p", { class: "step step-command" }, ...commandLine(step.command, { copy })) : null;
   return step?.why_none ? el("p", { class: "step muted" }, `No step: ${step.why_none}`) : null;
 }
 
@@ -197,10 +191,17 @@ export function renderFindings(findings, investigate = null, node = undefined,
       .map((line) => String(line).replace(/^\s*->\s*/, ""));
     const article = el("article",
       { class: "finding", id: findingAnchor(finding.id), "data-severity": severity,
-        "data-finding-id": finding.id ?? "", "data-note-of": noteOf },
-      el("p", { class: "title" },
-        el("span", { class: "badge" }, title(severity)),
-        finding.title ?? finding.id ?? ""));
+        "data-finding-id": finding.id ?? "", "data-note-of": noteOf });
+    // UX-4484: a finding is a row, and its step is on it; the body opens. A noted one is behind a fold already.
+    const row = !folded.has(finding);
+    const head = el(row ? "span" : "p", { class: "title" },
+      el("span", { class: "badge" }, title(severity)), finding.title ?? finding.id ?? "");
+    const step = finding.step?.text;
+    const body = row
+      ? el("details", { class: "finding-row", "data-fold": "finding" },
+           el("summary", {}, head, step ? el("span", { class: "step-line muted" }, `Next: ${step}`) : null))
+      : article;
+    if (row) article.append(body); else article.append(head);
     // `UX-1143`: a section on this page draws the evidence, so the card links there instead.
     const drawnIn = finding.section && payload?.[finding.section]
       ? finding.section : null;
@@ -211,9 +212,9 @@ export function renderFindings(findings, investigate = null, node = undefined,
       const linkable = finding.elements?.length > bound ? [] : (finding.elements ?? []);
       const lines = mergeRows((drawnIn ? [] : detail).filter((line) => !advised.includes(line)), linkable)
         .map((line) => el("p", { class: "detail muted" }, ...linkNames(line, linkable, named)));
-      const step = renderStep(finding.step, linkable, named);
+      const step = renderStep(finding.step);
       const unnamed = linkable.filter((uid) => !named.has(uid));
-      article.append(...[
+      body.append(...[
         ...lines,
         drawnIn
           ? el("p", { class: "section-link" }, "The evidence: ",
@@ -435,6 +436,8 @@ export const DRAWN_ELSEWHERE = {
   // `UX-1194`: keyed like the share, so it is that table's Duration column.
   task_durations_us: "the Duration column of the task table (`wall_clock_share_us`, `pairs.js`'s "
     + "`taskSignalTable`), beside each task's share of the window",
+  build_over_time: "the decision panel's picture (`decision.js`'s `renderOverTime`), "
+    + "whose table holds the critical path's builds and both series' value as each began",
   next_steps: "the decision panel's numbered list under \"What should I "
     + "run next?\" (`decision.js`), which the rail links as the decision "
     + "entry's sub-entry - a section whose whole body was a link to it "

@@ -27,6 +27,8 @@ _MEASURE = (
     + r"""
 (() => {
   for (const fold of document.querySelectorAll("#decision details.why-ranked, #decision details.why-shared")) fold.open = true;
+  // `UX-4484`: a link reads as the finding it opens; that is its name, not a second saying.
+  for (const link of document.querySelectorAll("#decision .why-finding a")) link.textContent = "";
   const nav = document.querySelector("nav.toc");
   const saved = nav ? nav.style.display : null;
   if (nav) nav.style.display = "none";

@@ -406,7 +406,7 @@ export function toc(root, { document: doc, controls } = {}) {
     toggle.className = "toc-chapter-open";
     toggle.setAttribute("type", "button");
     toggle.setAttribute("data-toc-chapter", chapter.id);
-    toggle.textContent = `${chapter.title} · ${members.length}`;
+    toggle.textContent = `${chapter.title} ${members.length}`;
     // A plain reference: the rail is still detached here, so `labelFold`
     // could not find this button by query.
     if (box) box.__railToggle = toggle;
@@ -794,10 +794,9 @@ export function stepper(root, nav, { document: doc, window: win } = {}) {
     (event.key === "]" ? next : previous)();
   });
 
-  // After the title, before the chapters: the first thing in the rail
-  // after its name, which is where a reader looks for its controls.
-  const title = nav.querySelector?.(".toc-title");
-  if (title?.nextSibling) nav.insertBefore(bar, title.nextSibling);
+  // `UX-4485`: under the chapters, held at the rail's foot; the map leads.
+  const chapters = nav.querySelector?.("ul.chapters");
+  if (chapters?.nextSibling) nav.insertBefore(bar, chapters.nextSibling);
   else nav.append(bar);
   return { node: bar, next, previous, top };
 }

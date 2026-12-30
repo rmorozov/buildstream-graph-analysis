@@ -355,6 +355,8 @@ def _add_utilization_envelope(data, result, section, by_kind):
             rows = getattr(result, name, None)
             if rows:
                 data[name] = rows
+    if section is None and getattr(result, 'build_over_time', None):
+        data['build_over_time'] = result.build_over_time
 
 
 def _add_plane2_coverage(data, result, section, by_kind):

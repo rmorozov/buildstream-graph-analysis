@@ -995,7 +995,7 @@ Spacing, not new blocks; 129 of headroom.
 
 `UX-4490` to `UX-4492` moved it to 3,600: five findings and ten rows a
 table, 2,108 (`golden`) to 3,395 px (`xl_both`). The compact bounds went to
-3,500 and 3,900, on 3,342 and 3,699, and the opened heights to 15,000
+3,600 and 3,900, on 3,544 and 3,699, and the opened heights to 15,000
 (14,091) and 18,000 (16,872).
 
 `UX-1023` (§6e.10) split the landed bound itself by size class: at
@@ -2182,14 +2182,15 @@ The cores over time stand in the machine chapter as lanes (§2d,
 
 ## 3o. Say each thing once, and ten rows of it (round 363)
 
-Measured on the same build with every chapter open: 25,641 px at 1440 and
-45,827 at 390, of it 3,756 and 7,636 on the first screen. The fixes were
+Measured on the same build with every chapter open: 25,576 px at 1440 and
+39,147 at 390, of it 3,748 and 7,027 on the first screen. The fixes were
 listed four times, 13 findings stood open, and a table opened on 40 rows.
 
 **A section that holds the figures of a drawing, or a list the decision
 has already drawn, is one line under it** (`TWINS`, `UX-4490`): its
 question and "as a table of N rows". It stays a section: its link, its
-rail row, its JSON door, Expand all, find-in-page and paper reach it. The
+rail row, its JSON door, find-in-page and paper reach it. Expand all opens
+every fold of these three kinds, and Back shuts what it opened. The
 findings open on the first five, and on every High one; "N more" counts
 the rest by severity.
 

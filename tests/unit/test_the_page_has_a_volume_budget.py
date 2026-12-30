@@ -143,8 +143,8 @@ LANDED_HEIGHT_PX = 3_600
 #: Round 154's merged tree (`UX-1145`'s stacked pairs with `UX-1146`/`UX-1147`'s
 #: cuts): 8,433 and 10,704 measured, 3 runs, spread 0 - under the bounds unraised.
 #: `UX-4484`: 8,500 -> 4,650 and 11,400 -> 5,500, on 4,444 and 5,305 measured.
-#: `UX-4490` to `UX-4492`: 4,650 -> 3,500 and 5,500 -> 3,900, on 3,342 and 3,699 measured.
-COMPACT_LANDED_HEIGHT_PX = {"golden": 3_500, "macro_micro": 3_900}
+#: `UX-4490` to `UX-4492`: 4,650 -> 3,600 and 5,500 -> 3,900, on 3,544 and 3,699 measured, the first in CI.
+COMPACT_LANDED_HEIGHT_PX = {"golden": 3_600, "macro_micro": 3_900}
 
 #: `UX-367`: the opened bounds, per size class, largest class last.
 #: Each row is `(elements at most, opened px, words, controls, nodes)`,

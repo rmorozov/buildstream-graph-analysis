@@ -52,6 +52,12 @@ const foldKey = (node) => {
   return MANY.has(key) ? `${key}@${foldOwner(node)}` : key;
 };
 
+/** `UX-4490`: every open fold by name, and the page put back to no more than those. */
+export const openFolds = (root) => [...(root.querySelectorAll?.(FOLDS) ?? [])].filter((node) => node.open).map(foldKey);
+export function shutFolds(root, kept) {
+  for (const node of root.querySelectorAll?.(FOLDS) ?? []) if (node.open && !kept.includes(foldKey(node))) node.open = false;
+}
+
 export function splitHash(hash = "") {
   const text = String(hash).replace(/^#/, "");
   const at = text.indexOf(SEPARATOR);

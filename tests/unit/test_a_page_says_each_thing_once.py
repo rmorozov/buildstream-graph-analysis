@@ -70,7 +70,35 @@ _READ = r"""
   const box = door?.closest("section");
   const doored = door && { open: box.querySelector(":scope > details.rest").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
-  return { found, twins, linked, tables, opened, heads, doored };
+  const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
+  const all = (open) => later.open === open && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
+  const last = later.querySelector("article.finding[id]");
+  location.hash = `#${last.id}`;
+  await frames(20);
+  const met = later.open;
+  rail("Expand all").click();
+  await frames(3);
+  const expanded = all(true);
+  rail("Collapse all").click();
+  await frames(3);
+  const collapsed = all(false);
+  const step = async (go) => { history[go](); await new Promise((d) => setTimeout(d, 150)); await frames(3); };
+  await step("back");
+  const back = all(true);
+  await step("back");
+  const first = [...document.querySelectorAll("details:is(.twin-row, .rest)")].some((d) => !d.open);
+  await step("forward");
+  const forward = all(true);
+  const rowOf = (a) => document.querySelector(`#${a.dataset.where} tr[data-element="${CSS.escape(a.closest("[data-element]").dataset.element)}"]`);
+  const held = [...document.querySelectorAll('a[data-where="elements"], a[data-where="bottleneck"]')].filter((a) => !rowOf(a));
+  const reached = [];
+  for (const a of held.slice(0, 2)) {
+    a.click();
+    await new Promise((d) => setTimeout(d, 400));
+    const box = rowOf(a)?.getBoundingClientRect();
+    reached.push(Boolean(box?.height && box.top >= 0 && box.bottom <= innerHeight));
+  }
+  return { found, twins, linked, tables, opened, heads, doored, reached, ways: { met, expanded, collapsed, back, first, forward } };
 })()
 """.replace("__FULL__", pages.FULL_LAYOUT_JS)
 
@@ -112,6 +140,18 @@ def test_a_repeat_is_one_line_under_its_drawing_and_a_link_opens_it(got, width):
             order = [k for k in twin["order"] if k not in twins or k == key]
             assert order.index(key) == order.index(drawn[key]) + 1, (key, order)
     assert got[width]["linked"] is True
+
+
+@WIDTHS
+def test_every_way_in_reaches_what_a_line_holds(got, width):
+    """A link to a later finding, Expand all, Collapse all, and Back and Forward over them, on every fold."""
+    assert got[width]["ways"] == dict.fromkeys(("met", "expanded", "collapsed", "back", "first", "forward"), True)
+
+
+@WIDTHS
+def test_a_card_names_and_lands_a_row_its_table_holds_back(got, width):
+    """`Also in` on an element's card, for a row past the first ten."""
+    assert got[width]["reached"] == [True, True]
 
 
 @WIDTHS

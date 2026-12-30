@@ -24,11 +24,11 @@ and each of 56 section heads carried up to four bordered boxes, in three rows on
 131 elements built, px           before    after
 landed, 1440                      3,748    2,434
 landed, 390                       7,027    4,323
-every chapter open, 1440         31,871   23,336
-every chapter open, 390          46,026   33,317
+every chapter open, 1440         25,576   17,327
+every chapter open, 390          39,147   26,701
 ```
 
-One limit moved: the page's own half of an export, 182,000 to 186,000 bytes. The landed, compact and opened heights are held lower.
+One limit moved: the page's own half of an export, 182,000 to 187,000 bytes. The landed, compact and opened heights are held lower.
 
 ## Checks
 

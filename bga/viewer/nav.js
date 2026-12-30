@@ -338,7 +338,7 @@ export function collapsible(root, { document: doc, storage,
       // last when shutting, for the same reason in reverse.
       if (!shut) enclosing?.(true);
       restore(shut ? [...toggles.keys()] : []);
-      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row)") ?? []) card.open = !shut;
+      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row, .later-findings, .rest)") ?? []) card.open = !shut;
       if (shut) enclosing?.(false);
     },
   };

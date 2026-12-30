@@ -97,6 +97,8 @@ _FOLDS = (
   for (const row of document.querySelectorAll(".element-row:not([open]) > summary")) row.click();
   // `UX-4490`: a table whose figures are drawn above it opens by its own line.
   for (const row of document.querySelectorAll(".twin-row:not([open]) > summary")) row.click();
+  // Its figures and the findings past the first ones open by theirs.
+  for (const row of document.querySelectorAll(":is(.rest, .later-findings):not([open]) > summary")) row.click();
   const byHand = state();
 
   rail("Collapse all").click();

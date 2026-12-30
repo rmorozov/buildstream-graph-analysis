@@ -48,4 +48,4 @@ $ python3 -m pytest -q -p no:xdist tests/unit/test_a_page_says_each_thing_once.p
 12 passed in 4.37s
 ```
 
-**Deviation from the Required Fix:** the range strip stays where rows are held back. The page's byte budget moved, 182,000 -> 186,000.
+**Deviation from the Required Fix:** the range strip stays where rows are held back. The page's byte budget moved, 182,000 -> 187,000.

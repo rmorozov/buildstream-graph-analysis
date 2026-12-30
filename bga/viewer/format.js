@@ -176,7 +176,6 @@ const RAIL = "bga:rail";
 // producer. Absent is the common case and means no role, not none.
 const READERS_SERVED = "bga:readers";
 
-const ROLE = "bga:role";
 
 const INSTANT = "bga:instant";
 

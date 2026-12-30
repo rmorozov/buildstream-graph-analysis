@@ -247,6 +247,17 @@ export function everyRow(body) {
   return order;
 }
 
+/** `UX-4491`: each `[uid, its section's key, the section, its table's body]` under `root`, with the rows a bound holds out of the document. */
+export function elementsDrawn(root) {
+  const under = (selector) => [...(root?.querySelectorAll?.(selector) ?? [])];
+  return [...under("[data-element]").map((node) => [node]),
+    ...under("tbody").flatMap((body) => [...(HELD.get(body)?.out ?? [])].map((tr) => [tr, body]))].map(([node, body]) => {
+    let owner = body ?? node.parentNode;
+    while (owner && !owner.getAttribute?.("data-section")) owner = owner.parentNode;
+    return [node.getAttribute("data-element"), owner?.getAttribute("data-section"), owner, body];
+  }).filter(([uid, key]) => uid && key && !key.startsWith("element-"));
+}
+
 /** Attach exactly `shown`, in that order; the rest leave the document. */
 function showOnly(body, order, shown) {
   const wanted = new Set(shown);

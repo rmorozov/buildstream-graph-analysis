@@ -5,6 +5,8 @@ unkeyed bucket sum to the compiler-proper CPU, which is `binary_cost`'s compiler
 `clang -cc1`, an in-driver clang). The shard half is `test_the_records_parse_in_pid_shards.py`'s.
 """
 
+import pytest
+
 from bga.correlate import _split_candidates
 from tools import bst_native_build_tracer as tracer
 from tools.native_trace import source_subtree
@@ -199,6 +201,36 @@ def test_an_input_at_the_root_is_the_top_level_row(tmp_path):
     _check(block, report)
     assert [(r["subtree"], r["cpu_us"]) for r in block["depth_1"]] == [("llvm", 3_000_000), (".", 1_000_000)]
     assert _line(report)["title"].endswith("llvm 3.0 s (75.0%), (top level) 1.0 s (25.0%)")
+
+
+@pytest.mark.parametrize(
+    "scratch",
+    [
+        "/b/_builddir/meson-private/tmpfj9kb1nk/testfile.c",
+        "/b/_builddir/meson-private/sanitycheckc.c",
+        "/b/_builddir/tmp-introspectu3xheg46/Fwupd-2.0.c",
+        "/b/_builddir/CMakeFiles/CMakeScratch/TryCompile-q1/src.c",
+        "/b/_builddir/CMakeFiles/3.31.2/CompilerIdC/CMakeCCompilerId.c",
+        "/tmp/ffconf.ycRv8Gx9/test.c",
+    ],
+)
+def test_a_build_systems_probe_is_no_source_subtree(tmp_path, scratch):
+    """UX-4466: a probe is compiled by a full path, so alone it set the root and gave the row its names."""
+    alone = _report(tmp_path, [(_proper(scratch), 1.0), (_proper("../src/a.c"), 9.0)])
+    block = alone["compile_cost_by_subtree"][EL]
+    _check(block, alone)
+    assert block["depth_1"] == [] and block["unkeyed"]["cpu_us"] == 10_000_000
+    assert _line(alone)["title"].endswith("by source subtree: 100.0% unattributed")
+
+    beside = _report(tmp_path, [(_proper(scratch), 1.0), (_proper("/b/lib/a.c"), 2.0), (_proper("/b/app/a.c"), 1.0)])
+    block = beside["compile_cost_by_subtree"][EL]
+    _check(block, beside)
+    assert [(r["subtree"], r["cpu_us"]) for r in block["depth_1"]] == [("lib", 2_000_000), ("app", 1_000_000)]
+
+
+@pytest.mark.parametrize("source", ["/b/tmp/a.c", "/b/build/CMakeFiles/app.dir/cmake_pch.hxx.cxx", "/tmpl/a.c"])
+def test_a_folder_that_only_looks_like_a_probes_is_kept(source):
+    assert not source_subtree.is_scratch(source_subtree.directory_key(source))
 
 
 def test_the_line_names_three_subtrees_with_cpu(tmp_path):

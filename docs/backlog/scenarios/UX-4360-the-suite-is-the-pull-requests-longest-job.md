@@ -1,6 +1,6 @@
 # UX-4360: the test suite is the pull request's longest job
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 355, the job times of 10 pull request runs, 2026-12-29 | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 355, the job times of 10 pull request runs, 2026-12-29 | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_sharded_suite_runs_every_file_once.py`
 
@@ -32,3 +32,22 @@ Which tests run; the runs on `main`, which have no shares.
 ## Acceptance Test
 
 `dev_shard.py --merge` accepts the six reports on this row's own pull request, and the wall of the longest share is pasted before and after. Mutation: a merge that expects another count (red).
+
+## Outcome (round 355, 2026-12-30)
+
+Run 52644965936 of this round's pull request (`ce081c552`); `test (3.12)` merged the six reports and passed:
+
+```text
+              before, median (longest) of 10 runs   after
+the shares    12.7 to 14.3 (16.3) min               8.3 to 11.1 min
+their sum     54.1 min                              57.9 min
+changes + the longest share + test + gate           13.4 min
+the whole run 19.0 min                              18.0 min
+```
+
+**The run gained 1 minute and not 5, because it queued.** GitHub gives this account 20 runners at once. From 00:22 to 00:37 between 19 and 22 jobs ran, with three pull requests in CI, and the shares started 1.8 to 3.1 min after the run began, where 0.6 was usual.
+The 13.4 min is what the same jobs take with no wait; it was not measured as a run. Work grew by about 4 min of runner time a run, so the split costs a full queue little.
+
+**Mutations**, each red: the merge expects four; the count of a share typed apart from the matrix.
+
+**Deviation:** none.

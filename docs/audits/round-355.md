@@ -3,8 +3,7 @@
 Run on 2026-12-29 on `claude/project-thread-z8cpei`, base main `79eccb311`. The bookkeeping lane of a batch of five that the owner chose.
 
 ```text
-closed        UX-4200 (Medium)
-worked        UX-2696 (Low), UX-4360 (Medium, filed here); they close with the times of this round's own CI run
+closed        UX-4200 (Medium), UX-2696 (Low), UX-4360 (Medium, filed here)
 unused        UX-4361 to UX-4379
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -20,8 +19,15 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 **Most repeated CI runs come from tests that no changed file names.** 57 of the 117 failing files of those 66 runs are such, and three of them cost a hundredth to thirteen seconds and reddened 10 to 16 branches each: the tests of the round's own ledger, of its prices and of the review log.
 
+**The runner limit is the next bound.** The first run of this round took 18.0 min where its jobs need 13.4: three pull requests shared 20 runners. Shorter jobs help most when few pull requests are open.
+
+## Checks
+
+- **15 mutations red**; one was green at first and its cell was added.
+- `make push-check`: 6,529 passed in 5 min. CI on `ce081c552`: green.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-4200, UX-2696, UX-4360 | one row filed, three worked | 250k | 47 | 19 m | $4.10 |
+| session | opus-5-6 | - | UX-4200, UX-2696, UX-4360 | one row filed, three closed | 284k | 77 | 63.3 m | $5.68 |

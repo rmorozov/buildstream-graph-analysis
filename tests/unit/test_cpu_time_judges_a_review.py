@@ -348,8 +348,23 @@ class TestAHookThatReadsThreadedLeavers:
         read = by_element.judge_both(self.CLOCK, [self.CLOCK] * 15, own, past)
         assert [row["element_uid"] for row in read["elements"] if row["ratio"] > 1.9] == ["e01.bst", "e15.bst"]
 
-    def test_an_element_that_was_mostly_its_linker_leaves_the_reading_across_the_two(self, tmp_path):
-        row = {"measured": 1, "cpu_us": 95, "kernel_cpu_us": 100, "missed_cpu_us": 5, "left_cpu_us": 90}
-        (tmp_path / "r.json").write_text(json.dumps({"cpu_time": {"per_element": {"lld.bst": row}}}))
-        read = by_element.cpu_of(str(tmp_path), str(tmp_path / "r.json"))
-        assert (read.us, read.without) == ({"lld.bst": 95}, {})
+    def test_an_element_that_no_older_build_has_keeps_its_linker(self):
+        new = by_element.Cpu({"old.bst": 9, "new.bst": 9}, "off", {"old.bst": 2, "new.bst": 2})
+        read, past = by_element._alike(new, [by_element.Cpu({"old.bst": 2}, "off", None), new])
+        assert read == past[1] == {"old.bst": 2, "new.bst": 9} and past[0] == {"old.bst": 2}
+
+    def test_a_linker_that_is_its_sandboxs_first_process_hides_no_slowdown(self, tmp_path):
+        """An older hook gave that process no figure, so its report could not say what it missed: null, and it was judged."""
+
+        def capture(name, new, own):
+            rows = {uid: {"measured": 3, "cpu_us": 40 * SECOND, "kernel_cpu_us": None} for uid in list(self.CLOCK)[1:6]}
+            whole = (own + 100) * SECOND
+            told = {"kernel_cpu_us": whole, "missed_cpu_us": 0, "left_cpu_us": 100 * SECOND, "cpu_us": whole}
+            rows["e00.bst"] = {"measured": 3, "cpu_us": own * SECOND, "missed_cpu_us": None, **(told if new else {})}
+            (tmp_path / name).write_text(json.dumps({"cpu_time": {"per_element": rows}}))
+            return by_element.cpu_of(str(tmp_path), str(tmp_path / name))
+
+        past = [capture(f"p{at}", False, 40) for at in range(15)]
+        clock = dict(list(self.CLOCK.items())[:6])
+        read = by_element.judge_both(clock, [clock] * 15, capture("own", True, 80), past)
+        assert by_element.failed(read) and read["elements"][0]["element_uid"] == "e00.bst"

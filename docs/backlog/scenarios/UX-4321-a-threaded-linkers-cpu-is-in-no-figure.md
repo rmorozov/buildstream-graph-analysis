@@ -1,6 +1,6 @@
 # UX-4321: the CPU of a threaded linker that leaves by _exit is in no figure
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4320`'s reading of real programs, 2026-12-29 | **Serves:** R1, R2, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-4320`'s reading of real programs, 2026-12-29 | **Serves:** R1, R2, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_threaded_process_that_leaves_by_exit_says_its_cpu.py`, `tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py`, `tests/unit/test_an_end_closes_only_the_process_it_names.py`, `tests/unit/test_cpu_time_judges_a_review.py`
 
@@ -72,6 +72,12 @@ A breaker's pass over the design, 2026-12-30, before any code but a throwaway ho
 - Low, kept: `exit()` beside a live thread writes a plain END, and an exec outlived it in 4 of 600 forced races, as before this row; a handler's `_exit` on a stack under 8 KiB, a filter that kills on `openat` or `write` set after START, a log whose reader left, a `siglongjmp` out of `_exit`: `UX-1860`'s, now for a process with threads too
 - Low: 5% holds for links of some size. Each `ld.lld` spends about 3 ms before the hook starts and after it ends; 40 links of one tiny object lack 8%
 
+A second pass, over the code: 0 High, 1 Medium, 2 Low.
+
+- **Medium** - the gate left out an element that is mostly its linker once the reading is off. Where the linker is its sandbox's first process, an older report says `missed_cpu_us` null and the element was judged, so own work twice as slow went from `regressed` to not judged - changed: the element is judged without the reading, never left out for it
+- Low, kept: with the spine on, its ticks stand before a better reading: 12 small links, 0.084-0.094 s of the kernel's 0.21-0.23
+- Low, kept: 100,000 leavers whose pid no process takes again hold 240 MiB for 130; the time is a plain END's
+
 ## Required Fix
 
 A threaded process that leaves by `_exit` has its CPU in its element's `cpu_us` and in its program's row, or its program is named among those without a figure.
@@ -83,3 +89,26 @@ A static program, which loads no hook.
 ## Acceptance Test
 
 The links above (`docs/audits/data/round-353/missed_by_program.py`): `cpu_us` within 5% of the kernel's count. `UX-1860`'s walk with live threads still gives at most one END for an image. Mutation: the figure left out.
+
+## Outcome
+
+**Gap**, `docs/audits/data/round-353/missed_by_program.py` over 12 links by `ld.lld --threads=4`, 4 cores, main `9f097c90c`: the kernel's count 1.08 s, `cpu_us` 0.00 s.
+
+**Close**, the same script and machine:
+
+```text
+                    getrusage   kernel_cpu_us   cpu_us   missed
+ld.lld, 12 links       0.99 s          0.99 s   0.95 s       4%
+```
+
+The other lines of the script stand: gcc 0%, a Python with threads 0%, dash's subshells 70%, a Go build 96%. Single programs, the kernel's count and `cpu_us`: clang with lld 0.142 and 0.132 s, a ThinLTO link 11.93 and 11.88, `mold --no-fork` 0.249 and 0.238, rustc 0.122 and 0.118.
+
+- **The way out costs 24 us more a process** with threads alive: 1,551 to 1,575 us, the median of 1,200 runs each.
+- **No exit status moves**: 600 to 1,000 forced races of a thread's `_exit(3)`, `exit(0)` and exec against the leader's way out, each share inside what recording the opens moves already.
+- **The review gate**: no mix of old, new and spine captures moves an unchanged build's verdict. Among captures that all have `left_cpu_us` a linker is judged like any other program; beside an older one the element is judged without that part.
+
+**Mutations**, 24, each red: the reading left out; a plain END; any thread writes it; stat's count not asked; pid 1's namespace not asked (green until a cell had threads in one); a START keeps it; it closes at once; the log's end, the pid's next holder or a reaper's END drops it; it wins over a reaper's END; no `start=` read as an exec; it stands before the spine's; its own pairing key; counted as an unmatched END; it vouches for the opens; 0 in a log without one; a shard's part lost; a job sized by it; the gate across the key, on one side alone, with every build old, off for each element, and leaving out an element that is mostly its linker.
+
+**Not reached**: `mold` links in a forked child whose parent does not wait for it (`UX-4400`). Not tried: musl, an ASan build, a real `bst` build.
+
+**Deviation:** the gate's rule for an element that is mostly its linker was dropped after the second attack; the Decision never had it.

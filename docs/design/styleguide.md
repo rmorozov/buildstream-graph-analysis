@@ -57,6 +57,7 @@ listed under its topic as `§6e.N`; since round 142 every one is binding.
 | | §3h | the rail leads with its jump box, then every chapter with its count at the right edge, and only the sections of the chapter the reader is in; its tools stand under the map | binding |
 | | §3m | a finding opens as one row: severity, title, next step; its body opens under it | binding |
 | | §3n | an element opens as one row, and a block of figures folds under the sentence that answers its question | binding |
+| | §3o | a repeat is one line under what it repeats, a table opens on ten rows with the sorted column drawn, and a section's head is one quiet row | binding |
 | | §3l | pointer travel is a budget — a control class sits at one place, a journey's travel is bounded | binding |
 | | §6e.11 | find-in-page reaches folded content | binding |
 | | §6e.10 | two size classes, regular (≥ 60rem) and compact; budgets measured in both; compact stacks pairs and sticks only the header | binding |
@@ -400,7 +401,7 @@ the measurements:
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
    | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -785,7 +786,7 @@ column re-read in round 73:
                  elements   landed   opened    words   controls    nodes
 golden                  4    3,800   15,618    7,144        427    2,498
 macro_micro            11    5,965   31,804   12,002        750    5,686
-budget, to 50 elts             5,300   39,188   14,400        908    7,900
+budget, to 50 elts             3,600   15,000   14,400        908    7,900
 
 scale               1,202    4,763   26,242   36,542      1,941   24,294
 budget, to 4,000 elts          7,000   32,000   41,000      2,300   27,500
@@ -812,7 +813,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          5,300   46,822   15,050      1,235    8,750
+budget, to 4,100 elts          3,600   18,000   15,050      1,235    8,750
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -929,7 +930,7 @@ Re-measured on the round's merged tree: macro_micro 37,743 px and
 831, 144, 215 of headroom.
 
 `UX-1185` (D1) moved the small class's height bound 38,200 -> 38,400:
-a table of 80 rows or fewer opens whole, and `macro_micro`'s 71-row
+a table of 80 rows or fewer opened whole until `UX-4491`, and `macro_micro`'s 71-row
 `binary_cost` unrolls - measured 38,226 px opened.
 
 Round 158 moved the 4,100 class's height 43,500 -> 44,629, exactly
@@ -991,6 +992,11 @@ Spacing, not new blocks; 129 of headroom.
 2,670 (`golden`) to 5,098 px (`xl_both`). The compact bounds below went to
 4,650 and 5,500 with it, on 4,444 and 5,305. Nodes of the 4,100 class went
 8,450 -> 8,750 for the picture and a row round each finding (8,592).
+
+`UX-4490` to `UX-4492` moved it to 3,600: five findings and ten rows a
+table, 2,108 (`golden`) to 3,395 px (`xl_both`). The compact bounds went to
+3,500 and 3,900, on 3,342 and 3,699, and the opened heights to 15,000
+(14,091) and 18,000 (16,872).
 
 `UX-1023` (§6e.10) split the landed bound itself by size class: at
 390x844 the compact class measures 8,308 px (`golden`) and 11,193
@@ -2174,6 +2180,30 @@ under no answer hides the only thing there.
 The cores over time stand in the machine chapter as lanes (§2d,
 `UX-4487`), on the decision's own axis.
 
+## 3o. Say each thing once, and ten rows of it (round 363)
+
+Measured on the same build with every chapter open: 25,641 px at 1440 and
+45,827 at 390, of it 3,756 and 7,636 on the first screen. The fixes were
+listed four times, 13 findings stood open, and a table opened on 40 rows.
+
+**A section that holds the figures of a drawing, or a list the decision
+has already drawn, is one line under it** (`TWINS`, `UX-4490`): its
+question and "as a table of N rows". It stays a section: its link, its
+rail row, its JSON door, Expand all, find-in-page and paper reach it. The
+findings open on the first five, and on every High one; "N more" counts
+the rest by severity.
+
+**A table opens on ten rows, and at twelve or fewer it opens whole**
+(`UX-4491`). "Show N more rows" under it is the next step where the table has
+200 or fewer. The column it is sorted by carries a bar in each row, the
+row's figure against the column's largest. The tools stand in one line,
+and the range strip only where rows are held back. The critical path
+keeps its own bound: whole at 80, folded in its middle past that.
+
+**A section's head is one row** (`UX-4492`): arrow, question, readers, then
+`?` and `{ }` at its right edge, with no border until they are pointed at
+or focused. A section with nothing to say is one line.
+
 ## 3i. The header budget (round 115)
 
 Measured at 1440×900 on the walk capture and the synthetic export:
@@ -2573,6 +2603,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3k | `test_a_findings_element_list_is_bounded.py`, `test_every_step_past_a_bound_is_bounded.py`, `test_a_pager_continues_the_view.py`, `test_a_population_key_is_declared.py`, `test_a_fold_label_reads_as_its_cell.py`, `test_a_blast_answer_opens_one_page_of_elements.py` | `UX-1032`'s census, at the 4,002-element run; `UX-1028`/`UX-1029`/`UX-1030` closed the three violations it found |
 | §3m | `test_a_finding_is_a_row.py` | `UX-4484` |
 | §3n | `test_an_element_card_is_a_row.py` | `UX-4486`, `UX-4488` |
+| §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py` | `UX-4490`, `UX-4491`, `UX-4492` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

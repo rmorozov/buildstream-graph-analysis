@@ -136,7 +136,7 @@ def test_the_more_link_lands_on_binary_cost_filtered_to_the_element(heavy):
         fresh = browser.measure(f"{heavy['uri']}?fresh{pressed['href']}", _TABLE, 1440, 900)
     for seen in (pressed, fresh):
         assert seen["filter"] == f"element:{widest}" and seen["elements"] == [widest], seen
-        assert seen["badge"].startswith(f"25 of {held:,} matched"), (seen["badge"], held)
+        assert seen["badge"].startswith(f"10 of {held:,} matched"), (seen["badge"], held)
     assert pressed["hash"].startswith("#binary_cost") and abs(pressed["top"] - 60) <= 8, pressed
 
 

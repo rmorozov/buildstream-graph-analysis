@@ -192,9 +192,10 @@ export function headingLabel(section) {
   // promotes it - a selector list reads either, so this runs the same before
   // or after that pass.
   const head = section?.querySelector?.("h2, h3");
-  const parent = head?.parentElement ?? head?.parentNode;
-  if (!head || (parent !== section
-                && (parent?.parentElement ?? parent?.parentNode) !== section)) return null;
+  // `UX-4490`: a twin's heading is in its fold's summary, two levels further in than a plain section's.
+  let holder = head?.parentElement ?? head?.parentNode;
+  for (let step = 0; step < 3 && holder && holder !== section; step += 1) holder = holder.parentElement ?? holder.parentNode;
+  if (!head || holder !== section) return null;
   const own = [...(head.childNodes ?? [])]
     .filter((node) => node.nodeType === 3)
     .map((node) => node.textContent ?? "").join("").trim();
@@ -278,21 +279,22 @@ export function collapsible(root, { document: doc, storage,
   for (const section of sections(root)) {
     const key = section.getAttribute("data-section");
     const heading = section.querySelector?.("h2, h3");  // UX-1018
-    // `UX-4486`: an element's card is a row, which folds itself.
-    if (!heading || heading.parentElement?.tagName === "SUMMARY") continue;
-
-    const button = doc.createElement("button");
-    button.className = "collapse";
-    // UX-536, UX-1155: named for the heading it folds, and its own `?` doors for what they describe.
-    button.setAttribute("type", "button");
+    if (!heading) continue;
     const named = (heading.textContent || key).trim();
-    button.setAttribute("aria-label", `Fold ${named}`);
     // A finding card names its own; a nested section comes later and names its own over these.
     for (const door of section.querySelectorAll?.(".describe") ?? []) {
       // A record's door inside a pair also names the term it sits under.
       const term = door.closest?.("dd")?.previousElementSibling?.textContent?.trim();
       if (!door.closest("article")) door.setAttribute("aria-label", `What these mean: ${named}${term ? ` › ${term}` : ""}`);
     }
+    // `UX-4486`: an element's card is a row, which folds itself.
+    if (heading.parentElement?.tagName === "SUMMARY") continue;
+
+    const button = doc.createElement("button");
+    button.className = "collapse";
+    // UX-536, UX-1155: named for the heading it folds, and its own `?` doors for what they describe.
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", `Fold ${named}`);
     button.setAttribute("aria-expanded", String(!collapsed.has(key)));
     button.setAttribute("data-collapse", key);
     button.textContent = collapsed.has(key) ? "▸" : "▾";
@@ -336,7 +338,7 @@ export function collapsible(root, { document: doc, storage,
       // last when shutting, for the same reason in reverse.
       if (!shut) enclosing?.(true);
       restore(shut ? [...toggles.keys()] : []);
-      for (const card of root.querySelectorAll?.("details.element-row") ?? []) card.open = !shut;
+      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row)") ?? []) card.open = !shut;
       if (shut) enclosing?.(false);
     },
   };
@@ -856,6 +858,11 @@ export function scrollspy(root, nav, { observer } = {}) {
   const READING_LINE = 0.15;
   const here = (on, height) => {
     const line = height * READING_LINE;
+    // `UX-4490`: one-line sections end above the line, so the one a link landed on is here by its place under the header.
+    const view = root.ownerDocument?.defaultView;
+    const landed = Math.min(line, parseFloat(view?.getComputedStyle?.(on[0]).scrollMarginTop) || line);
+    const at = on.find((section) => Math.abs((section.getBoundingClientRect?.().top ?? Infinity) - landed) <= 2);
+    if (at && landed < line) return at;
     let started = null;
     for (const section of on) {
       if ((section.getBoundingClientRect?.().top ?? 0) <= line) started = section;
@@ -864,7 +871,7 @@ export function scrollspy(root, nav, { observer } = {}) {
     // between it and the next) is not "here"; the next one on screen is.
     const next = on[on.indexOf(started) + 1];
     if (started && next
-        && (started.getBoundingClientRect?.().bottom ?? Infinity) <= line) {
+        && (started.getBoundingClientRect?.().bottom ?? Infinity) <= landed) {
       return next;
     }
     return started ?? on[0];

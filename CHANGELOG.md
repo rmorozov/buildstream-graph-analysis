@@ -82,6 +82,8 @@ next cut would be (`UX-1078`).
   Findings are rows that open (`UX-4484`), so the page of a build of 131 elements lands at 3,748 px where it was 8,083. The diagnosis sentence is shorter, in the terminal too.
 - **`bga view`'s other chapters are shorter** (`UX-4486`, `UX-4488`): an element's card is a row that opens, and a block of figures folds under one sentence that answers its question.
   The machine chapter draws the busy cores and the stretches with a core idle or too much work over the build (`UX-4487`).
+- **`bga view` says each thing once** (`UX-4490`, `UX-4492`): a section that repeats a drawing is one line under it, five findings stand open and the rest are counted, and a section's head is one quiet row.
+  **A table opens on ten rows** (`UX-4491`), with a bar in the column it is sorted by, where it opened on 40.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.

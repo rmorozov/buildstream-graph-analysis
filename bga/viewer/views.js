@@ -805,7 +805,7 @@ export function renderOverview(payload) {
     fold.setAttribute("data-folded", String(tail.length));
     fold.setAttribute("data-fold", "overview-tail");
     const summary = document.createElement("summary");
-    summary.textContent = `${tail.length} smaller categories`;
+    summary.textContent = `${tail.length} smaller categor${tail.length === 1 ? "y" : "ies"}`;
     fold.append(summary);
     for (const row of tail) fold.append(segment(row));
     section.append(fold);

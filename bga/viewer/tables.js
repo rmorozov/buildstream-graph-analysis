@@ -420,19 +420,33 @@ export function applyFilters(table, options = {}) {
  */
 export const ALL_ROWS_CEILING = 200;
 
-// `UX-1185` (D1): two pages or fewer open whole.
-export const UNROLL_AT = 80;
+// `UX-4491`: a table opens on ten rows; two more than that are not worth a control.
+export const TABLE_OPENS_AT = 10;
+export const UNROLL_AT = 12;
 
-// `UX-2853`: a row holding a fold measures 87-110 px against a plain row's 30.
-export const FOLD_ROW_WEIGHT = 3;
+// `UX-2853`: a chain folds its middle in place, so it opens whole up to here.
+const CHAIN_WHOLE = 80;
 
-export function openingBound(presets, total, bound, folds = false) {
-  const whole = folds ? Math.floor(UNROLL_AT / FOLD_ROW_WEIGHT) : Math.max(bound, UNROLL_AT);
-  if (total <= whole) return null;
-  const [column] = presets;
-  return column
-    ? { value: `25:${column}`, top: { n: 25, column } }
-    : { value: `${bound}:`, top: { n: bound, column: null } };
+export function openingBound(presets, total, chain = false) {
+  if (total <= (chain ? CHAIN_WHOLE : UNROLL_AT)) return null;
+  const column = presets[0] ?? null;
+  return { value: `${TABLE_OPENS_AT}:${column ?? ""}`, top: { n: TABLE_OPENS_AT, column } };
+}
+
+/** `UX-4491`: a bar in each shown cell of the column the rows are ranked by, against the largest of all `rows`; none where a value is negative. */
+const BARS_ABOVE = 3;
+export function drawBars(table, column, rows) {
+  const cells = column && rows.length > BARS_ABOVE ? columnCells(table, column, rows) : [];
+  const values = cells.map((td) => Number(td.getAttribute("data-raw") || NaN));
+  const most = Math.max(...values.filter(Number.isFinite));
+  const drawn = new Map(most > 0 && !values.some((v) => v < 0)
+    ? cells.map((td, i) => [td, values[i]]).filter(([, value]) => Number.isFinite(value)) : []);
+  // A cell that keeps its bar is not cleared first, so a focus and its undo leave the same markup.
+  for (const td of table.querySelectorAll?.("td[data-bar]") ?? []) if (!drawn.has(td)) { td.removeAttribute("data-bar"); td.style?.removeProperty?.("--bar"); }
+  for (const [td, value] of drawn) {
+    td.setAttribute("data-bar", "");
+    td.style?.setProperty?.("--bar", (value / most).toFixed(3));
+  }
 }
 
 /**

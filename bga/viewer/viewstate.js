@@ -44,8 +44,8 @@ import { applyFolds, foldSnapshot } from "./chapters.js";
 const FOLDS = "details[data-fold],details[data-fold-path]";
 
 // `UX-4486`: a row and a block's figures are folds the page has many of, so each is named by what it opens.
-const MANY = new Set(["element", "finding", "rest"]);
-const ROWS = new Set(["element", "finding"]);
+const MANY = new Set(["element", "finding", "rest", "twin"]);
+const ROWS = new Set(["element", "finding", "twin"]);
 const foldOwner = (node) => node.closest?.("[id]")?.getAttribute("id") ?? "";
 const foldKey = (node) => {
   const key = node.getAttribute("data-fold") ?? node.getAttribute("data-fold-path");

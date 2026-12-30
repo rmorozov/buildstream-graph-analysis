@@ -131,7 +131,9 @@ LOOKS = (
     else b.setAttribute(name, "false");
   }
   const s = getComputedStyle(b);
-  const look = [s.backgroundColor, s.borderTopStyle, s.borderRadius, s.padding,
+  // `UX-4491`: a header's button has no padding of its own, so its text lines up with the column; every grade is on one page now.
+  const padding = b.matches("th > .th-sort") && s.padding === "0px" ? "0px 8px" : s.padding;
+  const look = [s.backgroundColor, s.borderTopStyle, s.borderRadius, padding,
                 s.fontSize, s.color, s.transitionDuration, s.boxShadow,
                 declaredWeight(b) || "inherited"];
   for (const [name, value] of Object.entries(held)) b.setAttribute(name, value);

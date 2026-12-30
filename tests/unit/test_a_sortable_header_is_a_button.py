@@ -59,6 +59,8 @@ _READ = r"""
     if (!th) continue;
     const pressed = th.getAttribute("data-column");
     th.querySelector("button.th-sort").click();
+    const more = table.nextElementSibling;  // `UX-4491`: the rest of a table of 200 rows or fewer
+    if (more?.matches?.("button.more-rows")) more.click();
     const values = rows(table).map((tr) => raw(tr, pressed));
     const next = tools?.querySelector(".page-next");
     for (let guard = 0; next && !next.disabled && guard < 400; guard += 1) {
@@ -94,8 +96,9 @@ def test_every_sortable_header_of_a_long_table_takes_focus(read):
 
 @needs_browser
 def test_the_opening_ranking_shows_at_rest(read):
-    keys = sorted(o["key"] for o in read["big"]["openings"])
-    assert keys == ["binary_cost", "element_deltas", "elements", "wall_clock_share_us"], keys
+    # `UX-4491`: any table past twelve rows opens on a ranking; these four page it.
+    keys = {o["key"] for o in read["big"]["openings"]}
+    assert keys >= {"binary_cost", "element_deltas", "elements", "levels", "wall_clock_share_us"}, keys
     for label, got in read.items():
         for opening in got["openings"]:
             assert opening["sort"] == "descending" and "▼" in opening["glyph"], (label, opening)

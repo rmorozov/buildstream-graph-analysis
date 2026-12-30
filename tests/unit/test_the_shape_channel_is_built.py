@@ -200,14 +200,11 @@ class TestEveryPublishedDistributionIsDrawn:
 @pytest.mark.medium
 @pytest.mark.parametrize("label", sorted(FIXTURES))
 class TestTheTablesWearTheirShape:
-    def test_the_element_table_carries_one(self, browser, pages, label):
-        """§2's own requirement, and the one the row cap withheld from
-        the table it was written about."""
+    def test_a_table_carries_one_where_it_holds_rows_back(self, browser, pages, label):
+        """`UX-4491`: the bars draw what is seen, so the strip is for a table past its opening bound."""
         out = browser.measure(pages[label], _LOOK, 1440, 900)
-        beside = [strip for strip in out["strips"] if strip["self"] and strip["section"] == "elements"]
-        assert beside, (
-            f"{label}: the element table has no strip; the page draws {[s['section'] for s in out['strips']]}"
-        )
+        beside = {strip["section"] for strip in out["strips"] if strip["self"]}
+        assert beside == {"golden": set(), "macro_micro": {"binary_cost"}}[label], (label, beside)
 
     def test_the_page_draws_more_than_a_handful(self, browser, pages, label):
         """The census, as a bound. One drawing in twenty screens was
@@ -215,7 +212,9 @@ class TestTheTablesWearTheirShape:
         redden here rather than in a reader's eye."""
         out = browser.measure(pages[label], _LOOK, 1440, 900)
         assert out["sparklines"] >= 1, out["sparklines"]
-        assert len(out["strips"]) >= 5, f"{label}: {len(out['strips'])} strips over {out['tables']} tables"
+        # `UX-4491`: golden's tables are all seen whole.
+        least = {"golden": 0, "macro_micro": 4}[label]
+        assert len(out["strips"]) >= least, f"{label}: {len(out['strips'])} strips over {out['tables']} tables"
 
     def test_a_strip_below_the_sample_floor_states_it(self, browser, pages, label):
         """`UX-226`'s rule reaches every strip. A table too short to

@@ -69,9 +69,13 @@ export function clearFocus(root) {
 
 /** Dim every node in `scope` that is not `uid`'s; `null` undims them all. */
 function dimTo(scope, uid) {
-  for (const node of scope.querySelectorAll?.("[data-element], [data-elements]") ?? []) {
+  const named = "[data-element], [data-elements]", within = (node) => [...(node.querySelectorAll?.(named) ?? [])];
+  // `UX-4491`: the rows a bound holds out of the document too, so the ones "more" brings back are dimmed already.
+  const held = [...(scope.querySelectorAll?.("table") ?? [])].flatMap((table) => ownRows(table)).filter((tr) => tr.isConnected === false);
+  for (const node of [...within(scope), ...held.flatMap((tr) => [tr, ...within(tr)])]) {
     const one = node.getAttribute("data-element");
     // `UX-1199`: a row keyed by a list of elements is the uid's when the list holds it.
+    if (one === null && !node.hasAttribute?.("data-elements")) continue;
     const mine = !uid || (one ? one === uid : String(node.getAttribute("data-elements")).split(" ").includes(uid));
     if (mine) node.removeAttribute?.("data-dimmed");
     else node.setAttribute("data-dimmed", "true");

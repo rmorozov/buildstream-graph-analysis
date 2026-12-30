@@ -354,10 +354,10 @@ class TestTheCellIsBounded:
     def test_a_cell_the_row_bound_already_reached_is_left_alone(self):
         """The threshold is `TABLE_OPENS_BOUNDED_ABOVE`'s, so this
         *replaces* the row bound where it applied rather than adding a
-        second one. At 40 and below the cell shows every member, which
-        is what `producer.contracts` (25 ids) and
-        `optimization_horizon[].entering` (12) do today and keep doing.
+        second one. At 40 and below the cell keeps the table's own
+        opening (`UX-4491`): every member at twelve, ten of them past it.
         """
-        [cell] = _cells(self._members(40))
-        assert cell["published"] is None and cell["control"] is None, cell
-        assert cell["tables"] == 1 and cell["shown"] == 40, cell
+        for members, shown in ((12, 12), (40, 10)):
+            [cell] = _cells(self._members(members))
+            assert cell["published"] is None and cell["control"] is None, cell
+            assert cell["tables"] == 1 and cell["shown"] == shown, cell

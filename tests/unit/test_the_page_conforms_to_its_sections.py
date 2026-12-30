@@ -73,6 +73,8 @@ LAYOUT_FOLDS = {
     "long-text": "`UX-269`'s truncation: it shows the string it cut, and the rest is the same string",
     "question-group": "counted already, in its own summary - `scheduling (3)`",
     "also-noted": "counted already, in its own summary - `Also noted · 4`, one level of cards (`UX-1249`)",
+    "later-findings": "counted already, in its own summary - `More findings \u00b7 21: 6 medium, 6 info, 9 also noted` (`UX-4490`)",
+    "twin-row": "counted already, in its own summary - `as a table of 5 rows` (`UX-4490`)",
     "finding-row": "one finding behind its severity, title and next step (`UX-4484`). No depth to announce",
     "element-row": "one element behind its name, time and worth (`UX-4486`). No depth to announce",
     "rest": "counted already, in its own summary - `All 8 figures`, `4 stretches` (`UX-4488`)",
@@ -374,7 +376,7 @@ class TestTheDepthWalk:
     def test_a_counting_fold_says_in_prose_what_it_says_in_attributes(self, pages):
         for name, page in pages.items():
             for fold in page["folds"]:
-                if not fold["levels"]:
+                if not fold["levels"] or fold["rows"] == "0":  # a claim that rests on no figure (`UX-4490`)
                     continue
                 levels, rows = int(fold["levels"]), int(fold["rows"])
                 want = f"{levels} level{'' if levels == 1 else 's'}, {rows} row{'' if rows == 1 else 's'}"

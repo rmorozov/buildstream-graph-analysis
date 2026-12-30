@@ -136,7 +136,7 @@ class TestNothingIsCalledObject:
         assert drawn["tables"] == 1, drawn
         # `UX-526`: the table holds 44 and shows what the bound shows.
         assert drawn["published"] == [44], drawn
-        assert drawn["rows"] >= 26, drawn
+        assert drawn["rows"] == 11, drawn
         assert drawn["bounded"] == 1, "the table is not height-bounded"
 
 

@@ -18,7 +18,7 @@
 // `import` lines, and a re-export is a module it would never inline
 // (`UX-199`).
 import { elementAnchor, served, safeStorage } from "./primitives.js";
-import { bytes, el, heading, quantity, title, typesetAlways } from "./format.js";
+import { bytes, el, headDoors, heading, quantity, title, typesetAlways } from "./format.js";
 import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
          PERFETTO_FRIENDLY_URL } from "./perfetto.js";
 // `renderBlastTree` is *not* imported here: `views.js` draws the tree
@@ -37,7 +37,7 @@ import { renderCulprits, renderElementHistory, renderHorizon,
 import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
 import { anchor, collapsible, toc, scrollspy, stepper, runSelector,
          jumpTargets, matches, paletteResults } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldSnapshot, markSince,
+import { applyFolds, applyRole, chapters, fileInChapter, foldSnapshot, foldTwins, markSince,
          revealAndLand, setAllOpen } from "./chapters.js";
 // UX-302: the second of §1's two deliberate raw-JSON sites - the one
 // the reader asks for, per section, because pasting a section into an
@@ -1020,6 +1020,8 @@ async function boot() {
     // UX-302: before `collapsible`, so the collapse caret ends up first
     // in the heading - `collapsible` prepends and this appends.
     jsonToggles(root, { document });
+    headDoors(root);
+    foldTwins(root, el);
     // `UX-355`: the rail's pair drives both fold layers. It used to
     // drive only the sections, which are default-open - so "Expand all"
     // did nothing at all from a fresh load, and "Collapse all" shut the

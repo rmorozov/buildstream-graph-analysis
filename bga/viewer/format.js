@@ -605,6 +605,21 @@ export function attachBlockDoor(block, descriptions) {
   return marker;
 }
 
+/** `UX-4492`: a section's own `?` stands in its head, before the JSON button, and opens the fold its sentences are in. */
+export function headDoors(root) {
+  for (const section of root.querySelectorAll?.("section[data-section]") ?? []) {
+    const kids = [...section.children];
+    const named = (nodes, name) => nodes.find((node) => String(node.className ?? "").split(" ").includes(name));
+    const head = named(kids, "section-head");
+    const fold = named(kids, "rest");
+    const own = named(kids, "describe");
+    const door = own ?? named([...(fold?.children ?? [])], "describe");
+    if (!head || !door) continue;
+    head.insertBefore(door, named([...head.children], "json-toggle") ?? null);
+    if (!own) door.addEventListener?.("click", () => { if (door.getAttribute("aria-expanded") === "true") fold.open = true; });
+  }
+}
+
 export function elementColumn(specs = []) {
   const found = specs.find((spec) => spec.role === "element");
   return found ? found.key : null;

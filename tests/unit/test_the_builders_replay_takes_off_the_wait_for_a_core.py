@@ -1,7 +1,12 @@
 """UX-1405: an element with no known starved time replays at 1 builder less its processes' wait for a core."""
 
+import json
+from pathlib import Path
+
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.cli import _contention_note, _durations_held, _own_sweep, _starved_calibration
+from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
+from bga.replay.core_wait import waited_us
 from tests.fixtures.topologies import _build, _element, _span, write_run_dir
 
 S = 1_000_000
@@ -86,3 +91,24 @@ def test_at_1_builder_or_with_no_wait_read_nothing_is_taken_off(tmp_path):
     assert "waited" not in contention, contention
     walls, contention = _sweep(tmp_path, PAIR, {"a.bst": (100, None, 0), "b.bst": (100, None, 0)})
     assert walls[0] == 200 * S and "waited" not in contention, (walls, contention)
+
+
+def test_the_real_pairs_read_within_15_percent_of_the_clock():
+    # freedesktop-sdk commits built with 1 and with 4 builders, one after another on one free runner (round 358).
+    document = json.loads((Path(__file__).parents[1] / "fixtures/builders_1_and_4_on_one_runner.json").read_text())
+    read = 0
+    for name, pair in document["pairs"].items():
+        measured = sum(pair["walls_s"]["1"]) / len(pair["walls_s"]["1"])
+        for capture in pair["crowded"]:
+            builds = [_task(uid, start, dur, i) for i, (uid, start, dur) in enumerate(capture["spans"])]
+            summed = sum(task.dur_us for task in builds) / S
+            lost = sum(waited_us(builds, {"cpu_time": {"per_element": capture["cpu"]}}, document["cores"]).values()) / S
+            assert summed > 1.45 * measured, (name, summed, measured)
+            assert abs(summed - lost - measured) <= 0.15 * measured, (name, summed - lost, measured)
+            read += 1
+    assert read >= 5, read
+
+
+def _task(uid, start, dur, attempt):
+    key = TaskKey(uid, TaskKind.BUILD, "BUILD", attempt)
+    return NormalizedTask(task_key=key, ready_us=start, start_us=start, finish_us=start + dur)

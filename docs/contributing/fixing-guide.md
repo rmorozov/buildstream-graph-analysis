@@ -213,7 +213,7 @@ bga/normalize/         timestamps.py - quantization and ordering validation
 bga/occupancy/         sweep.py - sweep-line occupancy, task horizon
 bga/graph/             edg.py, fan_in.py - EDG: depth · reachability · dominators · critical path; what an element pulls in, ranked (UX-681)
 bga/attribution/       blame_chain.py - blame chain, dependency gate, resource/scheduler wait
-bga/replay/            scheduler.py - deterministic replay and the capacity sweep
+bga/replay/            scheduler.py, core_wait.py - deterministic replay and the capacity sweep; an element's time with the cores to itself (UX-1405)
 bga/utilisation/       detection.py, envelope.py - CPU buckets and oversubscription; cores busy against the caps (UX-676)
 bga/diagnostics/       analyzer.py - wall-clock share · blast radius · criticality · leaf analysis
 bga/structural/        analyzer.py, batching.py, consolidation.py, models.py, serialization_points.py - networkx-based cold/structural analysis

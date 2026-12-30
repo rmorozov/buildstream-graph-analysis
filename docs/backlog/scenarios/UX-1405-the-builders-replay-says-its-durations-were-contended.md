@@ -2,7 +2,9 @@
 
 **Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_builders_replay_takes_off_the_wait_for_a_core.py`, `tests/unit/test_the_builders_replay_says_its_durations_were_contended.py`
+
+**Raises:** `bga/cli.py`
 
 ## Motivation
 

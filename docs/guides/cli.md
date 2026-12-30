@@ -1330,6 +1330,10 @@ Capacity sweep for one resource. One of the section subcommands above.
 
 `sweep` has its own `--resource`/`--min-capacity`/`--max-capacity`/`--step` flags and isn't a slice of `analyze`'s output at all - it runs a series of replay simulations across a capacity range and reports predicted `T_C`, normalized improvement, and the diminishing-returns "knee" point per capacity value. Every replay/task duration in that sweep is fixed to what was actually observed - the model does not account for real CPU contention as concurrent `PROCESS` usage rises (`docs/backlog/scenarios/UX-0009-builders-max-jobs-joint-optimization.md`'s own real evidence: raising `--builders` can make a real build *slower*, not just plateau, once cores are oversubscribed), so `bga sweep`'s own text/JSON output always carries an explicit caveat to this effect (`docs/backlog/scenarios/UX-0014-sweep-replay-blind-to-contention-slowdown.md`) - treat the predicted curve as a shape, not an exact runtime prediction (Part 19).
 
+**Fewer builders than the run had, with `--plane2` (`UX-1405`).** Four builds that share four cores wait for each other, so each takes longer than it would alone. The sweep takes that wait off each element
+below the run's own builders: `runq_us` beside `runq_cpu_us` says how long its processes waited for a core. An element never goes under its CPU over the host's cores, or under the time it did build alone.
+At and above the run's builders the durations stay as measured. `bga analyze --plane2` prints the same figure on its `Builders:` line. How close it comes is in [round 358](../audits/round-358.md).
+
 The text prints the first 16 capacities, then only one that moves the makespan by 1% from the row above, and the last. `--format json` holds every row (`UX-2844`).
 
 ## `bga utilisation`

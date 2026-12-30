@@ -37,7 +37,7 @@ The replay (`bga sweep RUN --max-capacity 4 --plane2 plane2.json`) adds up the e
 
 ## A second prediction, for the last pair
 
-Written at 14:15 UTC, with three pairs read and 4f056efc still building. The three pairs gave the rule: each element's time less its processes' wait for a core, never under its CPU over the cores, never under the time it built alone, and with the run's own ratio where the wait was read for under half of the CPU.
+Written at 14:14 UTC, with three pairs read and 4f056efc still building. The three pairs gave the rule: each element's time less its processes' wait for a core, never under its CPU over the cores, never under the time it built alone, and with the run's own ratio where the wait was read for under half of the CPU.
 
 On round 352's capture of 4f056efc the rule says 2,877 s with 1 builder where today's replay says 6,045 s. **The rule holds if, taken from the pair's own capture with 4 builders, it is within 15% of the measured time.**
 

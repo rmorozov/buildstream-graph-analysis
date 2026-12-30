@@ -7031,11 +7031,10 @@ def _at_the_logs_end(open_by_key: dict, readings: dict, positions: Optional[arra
             if positions is not None:
                 positions.append(_OPEN_AT + pending[0]["_at"])  # said last, as the open ones
             yield _closed_record(pending, left, left)
-            continue
-        for start_ev in pending:
+        elif pending:
             if positions is not None:
-                positions.append(_OPEN_AT + start_ev["_at"])
-            yield _open_record(start_ev, start_ev, 1)
+                positions.append(_OPEN_AT + pending[0]["_at"])
+            yield _open_record(pending[0], pending[-1], len(pending))  # UX-4440: one process, whatever it execed
 
 
 def _closed_record(pending: list[dict], ev: dict, left: Optional[dict] = None) -> dict:

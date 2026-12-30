@@ -4,7 +4,7 @@
 
 **Lows:** `tracer` · wrong-figure
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_trace_reader_holds_its_properties.py`
 
 ## Motivation
 
@@ -28,6 +28,20 @@ Medium by the group's rule, not by its own harm: `tracer` · wrong-figure is see
 surfaces: the last loop of `stream_records` in `tools/bst_native_build_tracer.py`, and the place it says for each record; `_ranked`, which orders the open ones
 inputs: one START, a chain, a chain whose ppid changed under one start, the spine's own chain, one shard and several
 gap: `_processes` in `tests/unit/test_the_trace_reader_holds_its_properties.py` models today's answer and names this row
+
+## Decision
+
+```text
+Route:     as Required Fix has it. STARTs of one key with no END are one process: the key holds its `start=`, so a pid used again is another key
+Rejected:  a mark on each extra record: every count would have to skip them
+Files:     tools/bst_native_build_tracer.py
+Size:      -1 line
+Guard:     the generated-log test without its exception
+Mutation:  the loop over each START put back
+Class:     product
+Invariant: every START is in one record, and a process is one record
+Proof:     two STARTs under one key are one process: the hook writes both with its own `start=`. A log without `start=` pairs by pid as before
+```
 
 ## Required Fix
 

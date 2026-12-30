@@ -95,7 +95,8 @@ Next:
     bga whatif tests/fixtures/macro_micro/run --element core.bst
 ```
 
-Touching `core.bst` rebuilds 9 of 11 elements. `bga whatif` prices the
+Touching `core.bst` rebuilds 9 of 11 elements. How often that set is right was
+checked on [73 real commits](../cases/what-a-change-rebuilds.md). `bga whatif` prices the
 other direction, an element made instant, and says when two fixes
 interact:
 

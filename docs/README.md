@@ -18,6 +18,7 @@ Start here: find the job, open the one page beside it.
 | **share compiled objects between machines**, or keep them on one | [`guides/shared-recc-cache.md`](guides/shared-recc-cache.md) |
 | **skip a rebuild whose inputs came out identical** | [`guides/reuse.md`](guides/reuse.md) |
 | **see it change a real build** | [`cases/serial-giant-jobserver.md`](cases/serial-giant-jobserver.md) |
+| **see it predict a real rebuild** — 73 commits, and what BuildStream then did | [`cases/what-a-change-rebuilds.md`](cases/what-a-change-rebuilds.md) |
 | **look up a command** — `analyze`, `snapshot`, `bundle`, `jobserver`, `churn`, `moves`, `interface-churn`, `variant-cost`, `cutoff`, `cache-trend`, `release-trend`, `pilot-results`, the section-only `graph`, `floors`, `replay`, `sweep`, `utilisation` and `diagnostics` — its flags and exit codes | [`guides/cli.md`](guides/cli.md) |
 | **look up a contract** — every schema id `bga` writes or reads | [`guides/json-contracts.md`](guides/json-contracts.md) |
 | know **what must be true** — the v9 specification, Parts 0-44, invariants `I1`-`I13` | [`spec/specification.md`](spec/specification.md) |

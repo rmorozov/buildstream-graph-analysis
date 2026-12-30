@@ -108,7 +108,7 @@ def test_every_block_reads_as_with_a_pid_each(tmp_path, monkeypatch, count, shar
     assert set(apart["by_element"]) == names, "the oracle must name them all"
     assert set(apart["opens_captured"]) == set(apart["cpu_time"]["per_element"]) == names
     assert set(apart["cpu_time"]["sandbox_daemons"]["per_element"]) == names
-    assert apart["cpu_time"]["per_element_series"]
+    assert set(apart["cpu_time"]["per_element_series"]) == names
     assert _with_ids_apart(shared) == apart
 
 

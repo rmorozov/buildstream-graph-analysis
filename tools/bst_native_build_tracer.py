@@ -2167,7 +2167,7 @@ def read_element_cpu_samples(path: str) -> list:
     return rows
 
 
-def attach_element_cpu_series(report: dict, samples: list) -> None:
+def attach_element_cpu_series(report: dict, samples: list, resolved: Optional[dict] = None) -> None:
     """`UX-893`: the curve beside the total, when the sampler wrote one.
 
     `cpu_time.total_cpu_us` and every per-element total stay the
@@ -2176,7 +2176,10 @@ def attach_element_cpu_series(report: dict, samples: list) -> None:
     could not be told apart by. Nothing published when no sampler ran,
     which is every re-render of a saved report.
     """
-    series = element_cpu_series(samples)
+    named = resolved or {}  # UX-4462: a sample's root is its sandbox, whose tag may be a shared build root
+    series = element_cpu_series(
+        [{**row, "element": named.get(str(row.get("root")), row.get("element"))} for row in samples]
+    )
     if series:
         report.setdefault("cpu_time", {})["per_element_series"] = series
 
@@ -12709,7 +12712,17 @@ def load_saved_report(path: str) -> Optional[dict]:
     return None
 
 
-def load_records(raw_log_path: str, merge: bool = True, firsts: Optional[FirstStarts] = None) -> list[dict]:
+def named_events(events, names: Optional[dict]):
+    """The events, each under the element its sandbox was resolved to (UX-4461); its own tag where none was."""
+    for event in events:
+        if names:
+            event["element"] = names.get(str(event.get("invocation"))) or event["element"]
+        yield event
+
+
+def load_records(
+    raw_log_path: str, merge: bool = True, firsts: Optional[FirstStarts] = None, names: Optional[dict] = None
+) -> list[dict]:
     """Every process record a raw trace log holds.
 
     `UX-297` took the record list out of the report, so the log it came
@@ -12736,7 +12749,7 @@ def load_records(raw_log_path: str, merge: bool = True, firsts: Optional[FirstSt
     what `pair_events` always returned and what every caller reads. `firsts` watches the events (UX-3770).
     """
     with _open_maybe_gzipped(raw_log_path) as handle:
-        events = stream_trace_events(handle)
+        events = named_events(stream_trace_events(handle), names)
         records = sorted(
             stream_records(events if firsts is None else firsts.watch(events)), key=lambda record: record["start_ts"]
         )
@@ -13101,7 +13114,7 @@ def _summarize_records(
             "analysis needs the BuildStream project directory to read "
             "each dependency's artifact contents - pass --project-dir.",
         }
-    attach_element_cpu_series(report, samples)
+    attach_element_cpu_series(report, samples, resolved)
     sandbox_daemons.attach(report, cpu_samples_path, rows, resolved)
     report["opens_captured"] = {
         element: {

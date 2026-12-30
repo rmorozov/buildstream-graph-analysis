@@ -1,0 +1,81 @@
+# UX-4460: every element of freedesktop-sdk above its toolchain, built under `bga snapshot` in runs of up to six hours.
+# Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-360/ holds the steps and the sets.
+name: Whole project
+
+on:
+  push:
+    branches: [claude/project-thread-o8xshp]
+    paths: [docs/audits/data/round-360/run.txt]
+
+permissions:
+  contents: read
+
+env:
+  STEPS: ${{ github.workspace }}/docs/audits/data/round-360/whole.py
+  SERIES: ${{ github.workspace }}/docs/audits/data/round-360/series.json
+
+jobs:
+  runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      names: ${{ steps.read.outputs.names }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: echo "names=$(grep -v '^#' docs/audits/data/round-360/run.txt | jq -Rnc '[inputs | select(. != "")]')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: runs
+    name: ${{ matrix.run }}
+    strategy:
+      fail-fast: false
+      max-parallel: 5  # the account's 20 runners are shared with the pull requests' CI
+      matrix:
+        run: ${{ fromJSON(needs.runs.outputs.names) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      # The build is asked to stop here, so that its report and the reading of it fit in what is left.
+      - run: echo "STOP_AT=$(($(date +%s) + 318 * 60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Prepare the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          tools/ci_apt.sh bubblewrap lzip
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
+          pip install -q -e . 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
+          mkdir -p out
+          { grep -m1 'model name' /proc/cpuinfo; uname -r; free -m; df -h . | tail -1; } | tee out/host.txt
+      - name: Clone freedesktop-sdk
+        run: |
+          git init -q fdsdk
+          git -C fdsdk fetch -q --depth 1 https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git "$(jq -r .commit "$SERIES")"
+          git -C fdsdk checkout -q FETCH_HEAD
+      - name: Pull what the set needs
+        timeout-minutes: 90
+        run: python3 "$STEPS" prepare fdsdk "${{ matrix.run }}"
+      - name: Build it under bga
+        run: python3 "$STEPS" build fdsdk "${{ matrix.run }}"
+      - name: Read the capture
+        if: ${{ !cancelled() }}
+        run: |
+          df -h . | tail -1 >> out/host.txt
+          python3 "$STEPS" read fdsdk
+      # Sessions read a run by its log; artifacts are out of their reach.
+      - name: Print the readings
+        if: ${{ !cancelled() }}
+        run: python3 "$STEPS" pack fdsdk "${{ matrix.run }}"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: whole-${{ matrix.run }}
+          path: |
+            out
+            fdsdk/.bga/runs
+          include-hidden-files: true
+          retention-days: 14

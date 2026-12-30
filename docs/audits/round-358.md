@@ -11,7 +11,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## What was found
 
 **Four builders save about a fifth here, not two thirds.** Four commits were built with 1 and with 4 builders on the same free 4-core runner. The second to fourth builder save 13% to 23% of the time.
-`bga` said 41% to 65%, because it added up the times of elements that had to share the cores. It now takes the wait for a core off each element and comes within 10% of the clock in all four (`UX-1405`).
+`bga` said 41% to 65%, because it added up the times of elements that had to share the cores. It now takes the wait for a core off each element and comes within 10% of the clock in all four (`UX-1405`). Two of them were built with 2 and 3 builders as well: 2 builders are as fast as 4.
 
 **`bga blast` names what BuildStream rebuilds.** For 69 of 73 real commits of freedesktop-sdk the two sets are the same, from 4 elements to 131. The other four have a cause each, all on the page:
 [`cases/what-a-change-rebuilds.md`](../cases/what-a-change-rebuilds.md).
@@ -73,10 +73,23 @@ Between 1 and the measured count the replay draws a straight line, and for efeb0
 
 **The straight line holds if, taken from the new run's own capture with 4 builders, 2 and 3 builders are each within 15% of the clock, and the best count by the replay is within 5% of the fastest build.**
 
+**It holds.** Run [52773074684](https://github.com/rmorozov/buildstream-graph-analysis/actions/runs/52773074684), on an EPYC 9V45 and an EPYC 7763, each beside the replay of its own capture with 4 builders:
+
+| commit | | 1 builder | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| 255c7c61 | clock | 2,598 s | 2,048 s | 2,029 s | 2,039 s |
+| | replay | 2,785 s | 2,238 s | 2,117 s | 2,050 s |
+| efeb09ef | clock | 2,592 s | 2,171 s | 2,221 s | 2,227 s |
+| | replay | 2,740 s | 2,095 s | 1,954 s | 2,220 s |
+
+- 2 and 3 builders are 4% to 12% off the clock, and the count the replay calls fastest is 0.5% and 2.3% behind the fastest build.
+- **Two builders are as fast as four here**: the three counts are within 3% of each other in both. These runners have 2 real cores with two threads each.
+- So the page's curve and the recommended count now use the same corrected times. On these captures the advice moves from "keep 4" or "lower to 3" to 3 or 2.
+
 What is not shown: more than 4 cores, and elements with more jobs than cores.
 
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-2282, UX-4420, UX-1405 | one row filed, three closed | 610k | 157 | 217.6 m | $11.89 |
+| session | opus-5-6 | - | UX-2282, UX-4420, UX-1405, UX-4421 | two rows filed, four closed | 1043k | 232 | 408.6 m | $19.21 |

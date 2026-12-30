@@ -87,7 +87,7 @@ next cut would be (`UX-1078`).
   program's row: 12 short links lack 4% to 5% of the kernel's count where they lacked all of it. So `cpu_us` of an element that links with lld grows in a new capture; `cpu_time.per_element` gains
   `left_cpu_us`, the part that came so, and, where the count of the kernel needed one, `kernel_by_reading`. A review beside builds of an older `bga` is judged without the part, so the update fails no review. `mold`, which links in a forked child, is still missed (`UX-4400`).
 - **The time with fewer builders is no longer the sum of crowded builds** (`UX-1405`). `bga analyze --plane2` and `bga sweep --plane2` replayed a build with 4 builders at 1 builder with the times measured
-  beside three others, which came out 45% to 131% too long on four real pairs. They now take off the time each element's processes waited for a core, and come within 10%. The `Builders:` line, its walls and the proposed count can change; no field or flag does.
+  beside three others, which came out 45% to 131% too long on four real pairs. They now take off the time each element's processes waited for a core, and come within 10%. The `Builders:` line, the curve under the recommendation on the page and the recommended count can change: "keep 4" can become "lower to 3" or "to 2", which took the same time where it was measured. No field or flag changes.
 - **An element that shares its cache key with another is no longer dropped from a capture** (`UX-4420`), when both build in the same second.
 
 ```text state

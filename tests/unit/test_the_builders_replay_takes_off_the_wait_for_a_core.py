@@ -148,6 +148,23 @@ def test_bga_sweep_reads_that_load_from_the_captures_host_samples(tmp_path, busy
     assert abs(swept[0]["makespan_us"] / S - wall_s) < 0.01, swept[0]
 
 
+def test_the_pages_curve_and_the_builders_line_say_one_time(tmp_path):
+    run_dir, report = _run_and_report(tmp_path, PAIR, {"a.bst": (100, 100, 100), "b.bst": (100, 100, 100)})
+    report["cpu_time"]["available"] = True
+    report["wall_span_s"] = 100.0
+    plane2 = tmp_path / "plane2.json"
+    plane2.write_text(json.dumps(report))
+    command = [sys.executable, "-m", "bga.cli", "analyze", str(run_dir), "--plane2", str(plane2)]
+    published = json.loads(
+        subprocess.run([*command, "--format", "json"], capture_output=True, text=True, check=True).stdout
+    )["capacity_recommendation"]
+    # Not sampled: a sibling's 1 core beside the 2 cores nobody accounts for, so a third of each wait goes: 75 s each.
+    assert abs(published["sweep"][0] / S - 150) < 0.01, published["sweep"][:4]
+    assert "less its processes' wait for a core" in published["caveat"], published["caveat"]
+    said = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    assert "at 2.5 min" in said or "against 2.5 min at 1" in said, said
+
+
 def test_the_real_pairs_read_within_15_percent_of_the_clock():
     # freedesktop-sdk commits built with 1 and with 4 builders, one after another on one free runner (round 358).
     document = json.loads((Path(__file__).parents[1] / "fixtures/builders_1_and_4_on_one_runner.json").read_text())
@@ -168,7 +185,7 @@ def test_the_real_pairs_read_within_15_percent_of_the_clock():
             assert summed > 1.45 * measured, (name, summed, measured)
             assert abs(summed - lost - measured) <= 0.15 * measured, (name, summed - lost, measured)
             read += 1
-    assert read == 6, read
+    assert read == 8, read
 
 
 def _task(uid, start, dur, attempt):

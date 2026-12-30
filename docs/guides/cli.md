@@ -2428,7 +2428,8 @@ elements than its builders measured no bound at that count, so
 
 **How it is derived, and what it will not do.** One capture in, one
 recommendation out: no configuration is tried. The sweep replays the
-durations it observed and does not model contention, and
+durations it observed and does not model contention, except that below the
+run's own builders each element loses its wait for a core (`UX-1405`), and
 cores-busy is an average over the whole run rather than over the
 contended window — both stated in the payload's own `caveat`, because a
 recommendation that hides its shape is worse than none.

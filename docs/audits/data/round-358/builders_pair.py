@@ -29,11 +29,11 @@ def arm(path: Path) -> tuple[float, list, dict, float]:
 def main(folder: Path, out: Path) -> None:
     pairs = {}
     for pair in sorted(folder.glob("*/arms")):
-        walls, crowded = {1: [], 4: []}, []
+        walls, crowded = {}, []
         for path in sorted(pair.glob("[0-9]-builders-*")):
             builders = int(path.name[-1])
             wall, builds, rows, outside = arm(path)
-            walls[builders].append(round(wall))
+            walls.setdefault(builders, []).append(round(wall))
             if builders == 4:
                 crowded.append(
                     {
@@ -47,7 +47,8 @@ def main(folder: Path, out: Path) -> None:
                 print(
                     f"{pair.parent.name} {path.name}: {len(builds)} elements, summed {measured:.0f} s, less the wait {less:.0f} s, load outside {outside:.2f} cores"
                 )
-        print(f"{pair.parent.name} measured: 1 builder {walls[1]} s, 4 builders {walls[4]} s")
+        measured = ", ".join(f"{count} builders {walls[count]} s" for count in sorted(walls))
+        print(f"{pair.parent.name} measured: {measured}")
         pairs[pair.parent.name] = {"walls_s": walls, "crowded": crowded}
     out.write_text(json.dumps({"cores": 4, "pairs": pairs}, separators=(",", ":")) + "\n")
 

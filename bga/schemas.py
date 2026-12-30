@@ -5298,7 +5298,7 @@ _ANALYZE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "The replayed wall at 1, 2, … builders, up to the larger of twice the "
                 "builders, twice the host's cores and the graph's widest stage, capped at 32. A replay of "
-                "observed durations with no contention: what the schedule could do, not this host.",
+                "observed durations, less the wait for a core below the run's builders; no other contention is in it.",
             },
             "sweep_binding": {
                 "description": "Which of the sweep's own two "

@@ -64,16 +64,7 @@ x/native-report.json`.
 this run's replay puts 2 at 59.8 min against 1.8 h at 1, its knee at 2; more builders buy 0.5% on the replay, ...
 ```
 
-**Close measured.** Neither capture's report carries `starved_wall_s` (both predate UX-1397), so the replay is
-unchanged and the line says so; the `within 15% of 1.04 h` bar is **not measured** (the raw trace is omitted, so the
-fields cannot be re-derived) and needs a fresh builders-4 capture:
-
-```text
-b4: puts 2 at 59.8 min against 1.8 h at 1 (contention unmeasured: the Plane 2 report carries no starved time, so it
-    assumes durations do not change with builders), its knee at 2; ...
-b1: puts 1 at 62.7 min (contention unmeasured: the Plane 2 report carries no starved time, ...), its knee at 2; ...
-bga sweep (b4, --plane2, --max-capacity 4): 6317.30 / 3585.95 / 3567.80 / 3567.80 s, the fixed-duration caveat
-```
+**Close measured.** Neither capture's report carries `starved_wall_s` (both predate UX-1397), so the replay stays at 6317 s for 1 builder and the line says so. The `within 15% of 1.04 h` bar was **not measured** then: the raw trace is omitted.
 
 Synthetic runs at builders 4 on 4 cores are the guard's cells (`tests/unit/test_the_builders_replay_says_its_durations_were_contended.py`).
 
@@ -122,12 +113,21 @@ efeb09ef 1 builder 1655, 1660 s  replay 2997 s,        less the wait 1639 s
 ```
 
 The starved time changed none of them: hardly an element builds alone for its 30 s. So an element with none known is replayed less its wait for a core (`bga/replay/core_wait.py`), within 10% on all four.
+The straight line for 2 and 3 builders, run 52773074684, two commits with 4, 3, 2 and 1 builders:
+
+```text
+255c7c61  clock 2598 / 2048 / 2029 / 2039 s at 1 / 2 / 3 / 4;  replay of its 4: 2785 / 2238 / 2117 / 2050
+efeb09ef  clock 2592 / 2171 / 2221 / 2227 s;                   replay of its 4: 2740 / 2095 / 1954 / 2220
+```
+
+`capacity_recommendation.sweep` and its knee take the same points, so the page and the terminal say one time.
 **Deviation:** the acceptance capture's raw trace is gone; these four pairs stand in for it, and one is held out.
 
 **Review (Codex, #606)**: wait beside outside load was taken off too. Now only the siblings' share by CPU is; the four pairs read as before, on runners with no such load.
 
 | mutation | red (of 13; the first seven of 9) |
 |---|---|
+| page's curve left uncorrected | 1 |
 | no wait taken off / no floor of CPU over cores / the time alone dropped | 7 / 2 / 2 |
 | all of the wait taken as the siblings' / load above the idle cores / unsampled read as quiet / host samples not read | 1 / 1 / 1 / 2 |
 | CPU not split over attempts / a sliver's ratio believed | 1 / 1 |

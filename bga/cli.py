@@ -561,12 +561,17 @@ def _capacity_recommendation(analyzer, result, context, native_report: Optional[
     # reads, so the sweep can check its own replayed concurrency against
     # memory rather than leave that to `_memory_allows`'s top-N sum.
     peak_rss_bytes, host_memory_bytes = _peak_rss_and_host_memory(analyzer.read_host_samples(), native_report)
+    # UX-1405: the same points as the `Builders:` line, so the page's curve and the terminal say one time.
+    calibration, _ = _starved_calibration(
+        analyzer.replay_scheduler, native_report, builders, _cores_and_load(analyzer, native_report)
+    )
     try:
         sweep = analyzer.replay_scheduler.capacity_sweep(
             resource='PROCESS',
             min_capacity=1,
             max_capacity=top,
             step=1,
+            contention_calibration=calibration,
             peak_rss_bytes=peak_rss_bytes,
             host_memory_bytes=host_memory_bytes,
         )
@@ -587,6 +592,10 @@ def _capacity_recommendation(analyzer, result, context, native_report: Optional[
         return recommendation
     # UX-1274: the curve the knee was read off, replayed wall per builder count from 1.
     recommendation['sweep'] = sweep_curve.curve(sweep.sweeps)
+    if calibration:
+        recommendation['caveat'] = (
+            _STARVED_SWEEP_NOTE.format(builders=builders) + " One capture in, one recommendation out."
+        )
     # UX-678: additive - the sweep's own memory-feasible ceiling (summed
     # over its replay's real concurrent set at each step, not the
     # envelope's top-N peaks) and which of the two capacities is

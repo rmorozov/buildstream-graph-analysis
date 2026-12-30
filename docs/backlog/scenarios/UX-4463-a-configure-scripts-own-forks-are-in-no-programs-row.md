@@ -126,7 +126,9 @@ hook would have written them (`forked_bundles.py`: 60% of what was missed, and a
 
 **The page's queries** (`bga timeline`) sum a slice's CPU: it holds the forks too, so they agree with the report.
 
-**Mutations**, 23, each red: the shell's name read from the constructor's `argv`; a recorded child counted a second time; a slice without its forks; any program's fork writes it; `g_fork` not compared with the pid; a fork with threads too; a refused line marks the opens;
+**Codex** found one division by 0: an element whose CPU is all forks, beside a process that read none, ended the builders sweep. It takes the run's ratio now.
+
+**Mutations**, 24, each red: that ratio of its own again; the shell's name read from the constructor's `argv`; a recorded child counted a second time; a slice without its forks; any program's fork writes it; `g_fork` not compared with the pid; a fork with threads too; a refused line marks the opens;
 the lines age a pool escape; the owner by pid alone; the part left out of the element, the phase, a shard's sum or the spine's join; put twice on the
 program; taken off its blocked time; left in what the replay calls unread; counted as an END without a START; the shim silent, or not read; the gate with the part in the element or the program,
 with what is missed not raised, or raised from the figure cut at 0.

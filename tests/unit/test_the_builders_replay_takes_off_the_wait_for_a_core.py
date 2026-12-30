@@ -88,6 +88,15 @@ def test_a_shells_forks_hide_no_wait_that_was_read(tmp_path):
     assert waited_us(tasks, report, 4)[tasks[0].task_key] > unread[tasks[0].task_key]
 
 
+def test_an_element_of_forks_alone_takes_the_runs_ratio(tmp_path):
+    """UX-4463: its shell's END is lost and another process read 0 s of CPU, so its own ratio would divide by 0."""
+    tasks = [_task(uid, 0, 100 * S, 0) for uid in ("a.bst", "b.bst")]
+    _run_dir, report = _run_and_report(tmp_path, PAIR, {"a.bst": (100, 0, 0), "b.bst": (100, 100, 100)})
+    report["cpu_time"]["per_element"]["a.bst"]["forks_cpu_us"] = 100 * S
+    lost = waited_us(tasks, report, 4)
+    assert lost[tasks[0].task_key] == lost[tasks[1].task_key]
+
+
 def test_an_element_with_known_starved_time_keeps_that_reading(tmp_path):
     row = {"element": "a.bst", "starved_lost_s": 10.0, "starved_unknown": None, "starved_sibling_lost_s": 10.0}
     walls, contention = _sweep(tmp_path, PAIR, {"a.bst": (100, 100, 100), "b.bst": (100, 100, 100)}, starved=[row])

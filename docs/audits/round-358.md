@@ -59,7 +59,18 @@ Run [52741873387](https://github.com/rmorozov/buildstream-graph-analysis/actions
 - **Prediction 2 fails in two of four.** The figure called the lowest is above the clock by 4% for 4f056efc, and by 1% in one of 255c7c61's two captures. So it is an estimate and not a bound, and the replay does not call it one.
 - **Prediction 3 holds in all four**: the correction the replay already had changes nothing, because hardly any element builds alone for the 30 s it needs.
 
-What is not shown: more than 4 cores, elements with more jobs than cores, and 2 or 3 builders, where the replay draws a straight line between the two ends.
+## A third prediction, for 2 and 3 builders
+
+Between 1 and the measured count the replay draws a straight line, and for efeb09ef it now says that 2 builders beat 4 by 13%. Two commits are built again, with 4, 3, 2 and 1 builders on one runner. Written before that push, from the first run's captures:
+
+| commit | 1 builder | 2 | 3 | 4 |
+|---|---|---|---|---|
+| 255c7c61 | 2,845 s | 2,319 s | 2,141 s | 2,118 s |
+| efeb09ef | 1,639 s | 1,149 s | 1,150 s | 1,316 s |
+
+**The straight line holds if, taken from the new run's own capture with 4 builders, 2 and 3 builders are each within 15% of the clock, and the best count by the replay is within 5% of the fastest build.**
+
+What is not shown: more than 4 cores, and elements with more jobs than cores.
 
 ## Agents
 

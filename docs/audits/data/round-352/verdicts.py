@@ -20,6 +20,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KIT = ["--band-from-class", "10", "--elements-from-class", "15", "--format", "ci-comment"]
 KIT += ["--fail-on-regression", "--fail-on-efficiency-regression"]
+#: How the comment's sentences on single elements begin, and what each goes by. The last is on the machine.
+SAYS = {
+    "Slower": "red",
+    "Much more CPU time": "CPU",
+    "By the clock alone": "clock",
+    "The median element took": "machine",
+}
 
 
 def inside(path, name):
@@ -68,7 +75,9 @@ def judge(build, past, flags=()):
             context = Path(tmp) / "capture/run/run-context.json"
             context.write_text(context.read_text().replace('"probe"', json.dumps(build.type)))
         ask = ["compare", "@class", f"{tmp}/capture/run", "--bundles", str(kept), "-o", str(comment), *KIT, *flags]
-        done = subprocess.run([sys.executable, "-m", "bga.cli", *ask], capture_output=True, text=True)
+        done = subprocess.run(
+            [sys.executable, "-m", "bga.cli", *ask], capture_output=True, text=True, cwd=tmp
+        )  # -m reads the folder it is in first
         return done.returncode, comment.read_text() if comment.exists() else done.stderr
 
 
@@ -81,14 +90,17 @@ def line(build, past, before):
     code, text = judge(build, past)
     gates = {g: re.search(rf"\| {g}[^|]*\| ([^|]+) \|", text) for g in ("Element", "Wall-clock", "Whole-build")}
     ratio = re.search(r"x([\d.]+) of the expected", text)
-    said = re.findall(r"^((?:Slower|Much slower)[^:]*: .*)$", text, re.M)
+    said = []
+    for start, by in SAYS.items():
+        for told in re.findall(rf"^{start}(.*)$", text, re.M):
+            named = re.findall(r"`components/(?:_private/)?([^`]+)\.bst`[^(]*\((x[\d.]+)\)", told)
+            said.append(f"{by}: {', '.join(map(' '.join, named))}" if named else by)
     clock = build.context["wall_clock"]
     real = f"{build.work() / before.work():.2f}" if before and build.slowed else "-"
     row = [build.round, build.name, build.slowed or "normal", build.type, len(build.spans), cpu(build)]
     row += [round((clock["end_us"] - clock["start_us"]) / 1e6), real, ratio.group(1) if ratio else "-"]
     row += [m.group(1).strip() if m else "-" for m in gates.values()]
-    names = re.sub(r"`components/(?:_private/)?([^`]+)\.bst`", r"\1", " / ".join(said))
-    return "\t".join(map(str, [*row, code, names or "-"]))
+    return "\t".join(map(str, [*row, code, " / ".join(said) or "-"]))
 
 
 def main(bundles, *rounds):

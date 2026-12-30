@@ -1,6 +1,6 @@
 # UX-4461: `bga view --export` writes no page for a project whose elements share one build root
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 360's first real build, three elements of freedesktop-sdk (Actions run 52774285022) | **Serves:** R1, R2 | **Topic:** viewer | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 360's first real build, three elements of freedesktop-sdk (Actions run 52774285022) | **Serves:** R1, R2 | **Topic:** viewer | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_shared_build_root_still_draws_both_planes.py`
 
@@ -35,3 +35,25 @@ track: judgement: which name wins where two are known
 ## Acceptance Test
 
 The page and both formats are written for a snapshot whose log has one tag, each sandbox under its element; and the same three elements built again export a page.
+
+## Outcome (round 360, 2026-12-30) — 🟢 Done
+
+**Premise:** held: the log's tags are folders under a shared build root, and only the report has the elements.
+
+Three real elements of freedesktop-sdk, before and after, on GitHub's runner:
+
+```text
+Actions run 52774285022   bga view --export   exit 2, no file
+Actions run 52782862075   bga view --export   exit 0, 459 KiB with the timeline; both planes meet at components/lz4.bst
+```
+
+The six long builds started before the repair, and each `--export` failed with this error. Mutations, each red:
+
+| mutation | in |
+|---|---|
+| the names left out of the merged Chrome trace | `tools/bga_timeline.py` |
+| left out of its spans | `tools/bga_timeline.py` |
+| left out of the TrackEvent pass | `tools/bga_timeline.py` |
+| planes that share no name joined at the longest | `tools/bga_timeline.py` |
+
+A page or trace that was written before is the same where each tag names its element.

@@ -6,7 +6,7 @@
 
 ## Motivation
 
-A shell forks for each `$( )` and each side of a pipe that is its own builtin. Such a child runs no program, so it writes no record, and its CPU is only in `missed_cpu_us` (`UX-4320`). A `configure` script does little else:
+A shell forks for each `$( )` and each side of a pipe that is its own builtin. Such a child runs no program, so it writes no record, and its CPU is only in `missed_cpu_us` (`UX-4320`). A `configure` script is full of them:
 
 ```text
 the-rest of docs/audits/data/round-360, per_element of plane2.json    kernel_cpu_us   missed_cpu_us

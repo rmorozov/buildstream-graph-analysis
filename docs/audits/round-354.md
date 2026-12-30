@@ -1,9 +1,9 @@
-# Round 354 - before the 0.11.0 release: a gate for reviews, and one build that could switch it off
+# Round 354 - the 0.11.0 release: a gate for reviews, and one build that could switch it off
 
-Run on 2026-12-30 on `claude/project-thread-5dykd3`, base main `9f097c90c`. The last lane of the batch of five that the owner chose the evening before; `UX-4340` is the release, still to come.
+Run on 2026-12-30 on `claude/project-thread-5dykd3`, base main `9f097c90c`. The last lane of the batch of five that the owner chose the evening before.
 
 ```text
-closed        UX-4341 (filed here, High)
+closed        UX-4341 (filed here, High), UX-4340 (0.11.0 extending, 2251 → 2275)
 filed, open   UX-4342 and UX-4344 (Medium), UX-4343 (Low); UX-4345 to UX-4359 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -21,6 +21,10 @@ so after one build of 4.7 s a review at 1.84 times its CPU time passed, under a 
 ## The review
 
 Review 75: the new gate had reached the pages of the comment and of the pilot, and not those that list the gates. Eleven sentences are put right, nothing filed.
+
+## The release
+
+The Unreleased section stands under "In detail"; the head is new. `TestEveryVersionedReleaseIsTagged` is red until the tag `v0.11.0`, which is the owner's. It goes on the branch's last commit.
 
 ## Checks
 

@@ -138,7 +138,8 @@ def cut_elements(events: Sequence[dict]) -> list[str]:
     last = {}
     for ev in events:
         args = ev.get("args") or {}
-        if ev.get("cat") == "bst-builder" and ev.get("ph") == "E" and args.get("element"):
+        built = args.get("action") == "build"  # a fetch after the stop builds nothing
+        if built and ev.get("cat") == "bst-builder" and ev.get("ph") == "E" and args.get("element"):
             last[args["element"].strip()] = bool(args.get("Cut"))
     return sorted({element for element, cut in last.items() if cut} - _ended_in_failure(events, cut=False))
 

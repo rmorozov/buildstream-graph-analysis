@@ -1,6 +1,6 @@
 # UX-4469: a build stopped by Ctrl-C is reported as one whose elements failed
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 383 freedesktop-sdk elements, stopped at its time, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-4460`'s build of 383 freedesktop-sdk elements, stopped at its time, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Lows:** `report` · message
 
@@ -70,14 +70,14 @@ round 360's above-libxml2                      4 failed            0 failed, 4 c
 
 A build after a stop in the same log answers for itself: the first version carried the stop into it.
 
-### Mutations verified red and reverted (14)
+### Mutations verified red and reverted (15)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | the return code not read; the stop line not read | 2, 3 |
 | A2 | the stop kept over a new try, over a new command; `Terminated` kept over it | 1, 1, 3 |
 | A3 | `Terminated` not read; a cut with no last line not taken for a stop | 1, 2 |
-| A4 | a cut element counted as failed; its time counted as failed; cut, then built, still cut | 6, 1, 1 |
+| A4 | a cut element counted as failed; its time counted as failed; cut, then built, still cut; cut, then only fetched, not cut | 6, 1, 1, 1 |
 | A5 | the cut ones not said by the report, by the extraction, by the gate | 1 each |
 | A6 | an element with no task called cached after a stop | 1 |
 

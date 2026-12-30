@@ -94,9 +94,16 @@ BUILT = f"{RUNNING}\n{ENDED.format('Build')}".replace("FAILURE", "SUCCESS")
         ((*CUT, STOPPED, *AGAIN, BUILT), ([], [], False)),
         ((STOPPED, *AGAIN, BUILT), ([], [], False)),
         ((*CUT, STOPPED, *AGAIN), ([], ["long.bst"], True)),
+        ((*CUT, STOPPED, *AGAIN, BUILT.replace("build:", "fetch:"), STOPPED), ([], ["long.bst"], True)),
         ((RUNNING, ASKED, STOPPED, *AGAIN, RUNNING, ENDED.format(CODE.format(137)), BROKEN), (["long.bst"], [], False)),
     ),
-    ids=("built by the second", "nothing ran in the first", "not built by the second", "killed in the second"),
+    ids=(
+        "built by the second",
+        "nothing ran in the first",
+        "not built by the second",
+        "only fetched by the second",
+        "killed in the second",
+    ),
 )
 def test_a_second_build_in_one_log_answers_for_itself(tmp_path, monkeypatch, said, told):
     assert _told(_outcome(tmp_path, monkeypatch, *said, code="Return code: 0")) == told

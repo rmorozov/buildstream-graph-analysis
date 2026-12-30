@@ -110,6 +110,17 @@ def test_a_wait_behind_an_edge_that_stays_is_kept():
     assert (said["replayed_baseline_us"], said["projected_us"]) == (90_000_000, 90_000_000)
 
 
+def test_a_wait_that_the_dropped_edge_covered_is_held():
+    """`app` waits for `lib` through `mid`, and through its cached `tool` too: without `mid` it still starts after `lib`."""
+    ran = {"lib.bst": (BUILD, 0, 60), "mid.bst": (BUILD, 60, 70), "app.bst": (BUILD, 70, 100)}
+    edges = [("lib.bst", "tool.bst", "build", True), APP, ("lib.bst", "mid.bst", "build", False)]
+    graph = _graph([*edges, ("mid.bst", "app.bst", "build", False)], ran)
+    said = project_without_edges(_tasks(graph, ran), CONTEXT, [("mid.bst", "app.bst")], graph.dependencies)
+    assert (said["replayed_baseline_us"], said["projected_us"]) == (100_000_000, 90_000_000)
+    dropped = edge_whatif.project(graph, ReplayScheduler(_tasks(graph, ran), CONTEXT), [("mid.bst", "app.bst")])
+    assert (dropped["baseline_makespan_us"], dropped["makespan_after_us"]) == (100_000_000, 90_000_000)
+
+
 @pytest.mark.parametrize("ran", ({}, {**TOGETHER, "tool.bst": (BUILD, 60, 70)}), ids=("no trace", "nothing cached"))
 def test_with_nothing_cached_every_build_edge_gates(ran):
     edges = [OLD, APP, ("lib.bst", "app.bst", "runtime", None)]

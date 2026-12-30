@@ -907,7 +907,11 @@ def _compiler_offload_projection(result, graph) -> dict:
     compiler_us = {uid: _compiler_cpu_us(cost) for uid, cost in binary_cost.items()}
     if not any(compiler_us.get(entry.get('element_uid')) for entry in path):
         return {}
-    durations = signals.get('element_durations') or {}
+    # of the path, each element's fetch or missed pull too, as `wall_us_before` counts them
+    durations = {
+        **(signals.get('element_durations') or {}),
+        **{d['element_uid']: d.get('duration_us') or 0 for d in path},
+    }
     left = {uid: max(0, us - compiler_us.get(uid, 0)) for uid, us in durations.items()}
     return {
         'wall_us_before': path_us,

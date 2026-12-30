@@ -20,6 +20,8 @@ No element of round 360's six builds or of the committed fixtures has both a pul
 
 Medium by the group's rule, not by its own harm: `report` · wrong-figure is seen a second time here (`UX-3777`).
 
+`bga whatif --drop-edge` has the same cause behind it: the edges of an element are held by its missed pull too, so a drop saves too little there, 15 of 21,526 dropped edges.
+
 ## Decomposition
 
 surfaces: `compute_element_stage_durations`, `compute_element_durations`, and the readers of both

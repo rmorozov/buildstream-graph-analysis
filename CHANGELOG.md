@@ -80,7 +80,7 @@ next cut would be (`UX-1078`).
 
 - **The critical path no longer runs through cached elements** (`UX-4468`). A build that finds an element in the cache does not wait for what that element was made from, and `bga` counted it as
   a wait. On a build of six large elements the path was 121.6% of the time tasks ran, and is 71.3%. The path, the floors, the slack and the "fixing it saves" figures of a partly cached build can change;
-  a build with nothing cached reads as before.
+  a build with nothing cached reads as before, but for what a remote compiler would save: another chain than the critical path can now be what is left.
 - **A stopped build is called stopped** (`UX-4469`): the elements that a Ctrl-C or `--on-error terminate` cut short are no longer told as failures to look into. `build_outcome` names them in `cut_elements`,
   and `failed_elements` holds only what failed by itself. A log extracted before still counts them as failed.
 - **The last elements of a stopped or failed build keep their processes** (`UX-4467`), where all elements share one `build-root`. A sandbox that nothing names is `unknown` in the Plane 2 report, no longer

@@ -100,11 +100,15 @@ def gating_pairs(dependencies) -> set[tuple[str, str]]:
     return pairs
 
 
+def _waits(tasks, dependencies) -> set[tuple[str, str]]:
+    """`gating_pairs`, and what `tasks` waited for behind an element that the cache had (UX-4468)."""
+    return gating_pairs(dependencies) | waited_pairs(dependencies, tasks)
+
+
 def _no_longer_waited(tasks, before, after, dropped=(), added=()) -> list[tuple[str, str]]:
     """The pairs that `tasks` wait on by the dependencies `before` and would not by `after`: a pair that another
     dependency still needs stays, and one that a dropped edge brought, behind a cached element, goes (UX-4468)."""
-    waited = gating_pairs(before) | waited_pairs(before, tasks) | set(dropped)
-    return sorted(waited - gating_pairs(after) - waited_pairs(after, [*tasks, *added]))
+    return sorted((_waits(tasks, before) | set(dropped)) - _waits([*tasks, *added], after))
 
 
 def _gated(tasks, pairs, fixed):
@@ -154,7 +158,7 @@ def gated_between(tasks, before, after, fixed=(), added=()) -> tuple[list, list]
     """The run's tasks as the dependencies `before` gate them, and as `after` do, there with the tasks `added`."""
     from .correlate import without_edges
 
-    held, pairs = gating_pairs(before), gating_pairs(after)
+    held, pairs = gating_pairs(before), _waits([*tasks, *added], after)
     lost = _no_longer_waited(tasks, before, after, {(d.predecessor, d.successor) for d in before}, added)
     return _gated(tasks, held, set(fixed)), without_edges(_gated([*tasks, *added], pairs, set(fixed)), lost)
 
@@ -180,7 +184,7 @@ def gated_before_and_after(tasks, dependencies, edges, fixed=()) -> tuple[list, 
     moved = [
         replace(d, dependency_type="runtime") if (d.predecessor, d.successor) in removed else d for d in dependencies
     ]
-    pairs = gating_pairs(moved)
+    pairs = _waits(tasks, moved)
     return (
         _gated(tasks, gating_pairs(dependencies), set(fixed)),
         without_edges(_gated(tasks, pairs, set(fixed)), _no_longer_waited(tasks, dependencies, moved, removed)),
@@ -453,7 +457,8 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
     roots = targets(graph)
     before_set, after_set = closure(graph.dependencies, roots), closure(after_deps, roots)
     pruned = frozenset(before_set - after_set)
-    before_pairs = gating_pairs(graph.dependencies)
+    # a wait that the dropped edge covered is one of both graphs, and is held once that edge is gone
+    before_pairs = gating_pairs(graph.dependencies) | _waits(scheduler.tasks, after_deps)
     lost = _no_longer_waited(scheduler.tasks, graph.dependencies, after_deps, removed)
     run_context = scheduler.run_context
     gated = _gated(scheduler.tasks, before_pairs, set(fixed))

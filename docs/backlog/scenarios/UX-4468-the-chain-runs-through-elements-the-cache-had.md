@@ -1,6 +1,6 @@
 # UX-4468: the critical path runs through cached elements and is longer than the build
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of six large elements, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-4460`'s build of six large elements, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_critical_path_waits_for_what_the_build_waited_for.py`
 
@@ -77,9 +77,9 @@ giants-rust         1.000   1.000   1.000  1.000       6     6  -
 
 After, no two neighbours ran together in any. A simulation of BuildStream's own rule over 294,997 random graphs, 4,752 with nothing cached, found no wait that is not one. Edges do not grow on real graphs (4,666 to 4,320; 1,676 to 1,662; 2,152 to 2,124). The worst made-up one, a cached stack over 1,000 libraries with 1,000 elements on it, gives 1,001,000 edges in 0.9 s.
 
-An independent check of the first version found three more places. What a compiler service would save was summed over the old path, and said "71.8 min -> 0 ms" of `giants-mixed`; the longest path is found again now, 13.9 min. `bga whatif --drop-edge` kept the waits that went through the dropped edge. The heaviest unbranched chain could be longer than the longest path.
+An independent check of the first version found three more places. What a compiler service would save was summed over the old path, and said "71.8 min -> 0 ms" of `giants-mixed`; the longest path is found again now, 13.9 min, and an element's fetch stays in it. `bga whatif --drop-edge` kept the waits that went through the dropped edge, and lost one that the dropped edge had covered. The heaviest unbranched chain could be longer than the longest path.
 
-### Mutations verified red and reverted (19)
+### Mutations verified red and reverted (22)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -89,8 +89,8 @@ An independent check of the first version found three more places. What a compil
 | A4 | a chain of pulls cut; a runtime need behind one lost | 1, 1 |
 | A5 | every edge again in the path, the ready times, the clamp, the wait attribution, the Monte-Carlo runs, the structural figures, the serial chains | 1 to 3 each |
 | A6 | the answer of an earlier trace kept | 1 |
-| A7 | `--drop-edge` keeps the derived waits; forgets those that stay | 2, 1 |
-| A8 | the compiler's saving summed over the old path | 1 |
+| A7 | `--drop-edge` keeps the derived waits; forgets those that stay; loses a covered one, in each of two places | 2, 1, 1, 1 |
+| A8 | the compiler's saving summed over the old path; a fetch taken for the compiler | 1, 1 |
 
 ### Deviation from the Required Fix
 

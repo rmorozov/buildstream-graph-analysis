@@ -700,13 +700,38 @@ def _host_cores(analyzer) -> Optional[int]:
     return getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
 
 
+def _attempt_key(task) -> tuple:
+    key = task.task_key
+    return (key.element_uid, key.task_kind.value, key.phase, key.attempt)
+
+
+def _points(task, builders: int, lost: int) -> list[tuple[int, int]]:
+    return [(builders, task.dur_us), (1, task.dur_us - lost)]
+
+
+def _waits_off(builds: list, native_report: Optional[dict], builders: int, cores: Optional[int], known) -> dict:
+    """UX-1405: `{task key: us}` waited for a core, for the elements whose starved time is not in `known`."""
+    from bga.replay.core_wait import waited_us
+
+    if builders <= 1:
+        return {}
+    waits = waited_us(builds, native_report, cores)
+    return {key: lost for key, lost in waits.items() if key.element_uid not in known}
+
+
+def _waited_share(waits: dict, elements: int, task_us: int) -> dict:
+    if not waits:
+        return {}
+    who = {key.element_uid for key in waits}
+    return {'waited': {'lost_us': sum(waits.values()), 'elements': len(who), 'of': elements, 'task_us': task_us}}
+
+
 def _starved_calibration(
     scheduler, native_report: Optional[dict], builders: int, cores: Optional[int] = None
 ) -> tuple[Optional[dict], dict]:
     """UX-1405: per build task with Plane 2's `starved_sibling_lost_s`, else its wait for a core, UX-14 points
     (builders, dur) and (1, dur - lost), beside the contended share the line names, or why it is unmeasured."""
     from bga.ingest.models import TaskKind
-    from bga.replay.core_wait import waited_us
     from bga.units import s_to_us
 
     rows = [row for row in (native_report or {}).get('per_element_parallelism') or [] if row.get('element')]
@@ -728,29 +753,12 @@ def _starved_calibration(
         if task.task_key.task_kind == TaskKind.BUILD:
             attempts.setdefault(task.task_key.element_uid, []).append(task)
     measured = [uid for uid in attempts if uid in known_rows]
-    calibration: dict = {}
-
-    def take_off(task, lost: int) -> None:
-        key = task.task_key
-        calibration[(key.element_uid, key.task_kind.value, key.phase, key.attempt)] = [
-            (builders, task.dur_us),
-            (1, task.dur_us - lost),
-        ]
-
     builds = [task for theirs in attempts.values() for task in theirs]
-    waits = waited_us(builds, native_report, cores) if builders > 1 else {}
-    waits = {key: lost for key, lost in waits.items() if key.element_uid not in known_rows}
-    for task in builds:
-        if task.task_key in waits:
-            take_off(task, waits[task.task_key])
-    waited = {}
-    if waits:
-        waited['waited'] = {
-            'lost_us': sum(waits.values()),
-            'elements': len({key.element_uid for key in waits}),
-            'of': len(attempts),
-            'task_us': task_us,
-        }
+    waits = _waits_off(builds, native_report, builders, cores, known_rows)
+    calibration = {
+        _attempt_key(task): _points(task, builders, waits[task.task_key]) for task in builds if task.task_key in waits
+    }
+    waited = _waited_share(waits, len(attempts), task_us)
     if not measured:
         if native_report is None:
             reason = "no Plane 2 report"
@@ -770,7 +778,7 @@ def _starved_calibration(
             if lost <= 0:
                 continue
             lost_us += lost
-            take_off(task, lost)
+            calibration[_attempt_key(task)] = _points(task, builders, lost)
     contention = {
         'known': True,
         'lost_us': lost_us,
@@ -1208,10 +1216,9 @@ def _contention_note(contention: Optional[dict]) -> str:
     if not contention:
         return ""
     waited = _wait_note(contention)
-    if not contention['known'] and waited:
-        return f" ({waited})"
     if not contention['known']:
-        return f" (contention unmeasured: {contention['reason']}, so it assumes durations do not change with builders)"
+        assumed = f"contention unmeasured: {contention['reason']}, so it assumes durations do not change with builders"
+        return f" ({waited or assumed})"
     count, lost, starved = contention['builders'], contention['lost_us'], contention['starved_us']
     share = f"{starved / contention['task_us'] if contention['task_us'] else 0.0:.1%} of task time"
     attributed, measured, elements = contention['attributed'], contention['measured'], contention['elements']
@@ -1234,10 +1241,8 @@ def _contention_note(contention: Optional[dict]) -> str:
         parts.append(f"{qty.duration(contention['outside_us'])} lost to outside load, not recoverable by builders")
     if contention['unattributed_us']:
         parts.append(f"{qty.duration(contention['unattributed_us'])} with no cause attributed, replayed unchanged")
-    if waited:
-        parts.append(waited)
-    elif measured < elements:
-        parts.append("the rest replay unchanged")
+    rest = "the rest replay unchanged" if measured < elements else ""
+    parts += filter(None, [waited or rest])
     return f" ({head}: {'; '.join(parts)})"
 
 

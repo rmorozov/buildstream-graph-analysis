@@ -2692,7 +2692,7 @@ def read_jobserver_escapes(
                 line, _cut = _last_record(line)  # UX-1610: `stream_trace_events` counts it
                 if not line.startswith(("START ", "END ")) or line[-1:] != "\n":
                     continue  # UX-1564: a record without its newline was cut short
-                number += not _is_spines(line)
+                number += not _is_no_hooks_step(line)
                 line = line.rstrip("\r\n")
                 head = _parse_event_head_fast(line) or _parse_event_head(line)
                 if head is not None:
@@ -2710,9 +2710,9 @@ def escape_fold(ledger_path: Optional[str], ceiling: Optional[int], shard: int =
     return pool_escapes.Fold(pool_escapes.relay_bindings(rows), pool_escapes.SLACK, ceiling)
 
 
-def _is_spines(line: str) -> bool:
-    """Whether the spine wrote this START or END: such a line ages no sandbox of `pool_escapes.Fold`."""
-    return line.endswith(" src=spine", 0, line.find(" cmd="))
+def _is_no_hooks_step(line: str) -> bool:
+    """Whether the spine wrote this START or END, or a shell's fork did (UX-4463): such a line ages no sandbox of `pool_escapes.Fold`."""
+    return line.endswith((" src=spine", " src=fork"), 0, line.find(" cmd="))
 
 
 def feed_escapes(fold, head: tuple, number: int) -> None:
@@ -3340,7 +3340,7 @@ def read_sandbox_rows(path: str) -> tuple[list[dict], int]:
 
 
 def _is_shim_value(key: str, value) -> bool:
-    if key in ("spine_traced", "leavers_read"):
+    if key in ("spine_traced", "leavers_read", "forks_read"):
         return True
     if key not in _ROW_NUMBERS:
         return isinstance(value, str)
@@ -5234,7 +5234,7 @@ class OpensReader:
             if (raw[:10] == "START pid=" or raw[:8] == "END pid=") and raw[-1:] == "\n" and raw.find(" pid=", 6) < 0:
                 self._ended = True
                 text = _sandbox_text(raw)
-                if not _is_spines(raw) or " exit=signal:" in raw or text not in self._boxes:
+                if not _is_no_hooks_step(raw) or " exit=signal:" in raw or text not in self._boxes:
                     self._image(raw, text)  # else the kernel's own word on a process, which names no program
                 yield raw
                 continue
@@ -5678,6 +5678,10 @@ def _parse_event_head(line: str):
             fields["start"] = value
             remaining = candidate
             continue
+        if key == "of":  # UX-4463: whose program a fork child ran
+            fields["of"] = value
+            remaining = candidate
+            continue
         if key == "sched":  # UX-3084: why END carries no scheduler words
             remaining = candidate
             continue
@@ -5699,8 +5703,8 @@ def _parse_event_head(line: str):
 
 _NOT_FINITE = frozenset({"nan", "inf", "infinity"})
 #: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`, UX-1864's `start`,
-#: UX-3084's `sched`.
-_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start", "sched"})
+#: UX-3084's `sched`, UX-4463's `of`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start", "sched", "of"})
 
 
 def _parse_event_head_fast(line: str):
@@ -5728,7 +5732,7 @@ def _parse_event_head_fast(line: str):
         invocation = None if raw == "none" else raw
         at += 1
     rusage: dict[str, float] = {}
-    named = fields  # UX-1864: `start` stays in `fields`; the other words are popped
+    named = fields  # `start` (UX-1864) and `of` (UX-4463) stay in `fields`; the other words are popped
     for token in tokens[at:]:
         key, _, value = token.partition("=")
         if key in _HEAD_WORDS:
@@ -5878,6 +5882,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Option
                 **({"argv_words": argv_words} if argv_words else {}),
                 **_start_word(fields),
                 **_sched_fields(rusage),
+                **({"of": int(fields["of"])} if source == _FORK_SRC else {}),
             }
         except (KeyError, ValueError):
             unreadable += 1
@@ -5937,6 +5942,8 @@ _SELF_SRC = "self"
 _CLOSER_SRCS = (_REAP_SRC, _SELF_SRC)
 #: UX-4321: the hook's END of a process that leaves by `_exit` beside other threads: a reading, for one of them may exec yet.
 _LEAVE_SRC = "leave"
+#: UX-4463: the hook's END of a shell's fork that ran no program of its own; `of=` and `start=` name the process it was forked from.
+_FORK_SRC = "fork"
 
 
 def _end_fields(record: dict, ev: dict) -> None:
@@ -6034,6 +6041,8 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     open_now: dict = {}  # key -> its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
+        if ev.get("src") == _FORK_SRC:
+            continue  # UX-4463: it never had a START
         key = _pair_key(ev)
         if ev["event"] == "START":
             open_now[key] = ev
@@ -6217,7 +6226,7 @@ def shard_records(
                 continue  # UX-1564: a record without its newline was cut short
             if not line.startswith(("START ", "END ")):
                 continue
-            number[0] += not _is_spines(line)
+            number[0] += not _is_no_hooks_step(line)
             line = taken.name(line) if reads else line
             if shards > 1 and _route(line, shards) != shard:
                 continue
@@ -6915,6 +6924,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
     """
     open_by_key: dict[tuple[str, int, str], list[dict]] = {}
     readings: dict[tuple[str, int, str], dict] = {}  # UX-4321: the last START's, of a process that said it leaves
+    forks = _Forks()
     if counts is not None:
         counts.setdefault("fork_only", 0)
         counts.setdefault("unmatched", 0)
@@ -6948,7 +6958,13 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
         # crossing intact, which is why it has to be keyed out rather
         # than checked for.
         key = _pair_key(ev)
+        if key[2] == _FORK_SRC:
+            forks.ended(ev, open_by_key)
+            continue
         if ev["event"] == "START":
+            parent = (key[0], ev["ppid"], "hook")
+            if key[2] == "hook" and (parent not in open_by_key or not open_by_key[parent]):
+                forks.asked.add(parent)
             pending = open_by_key.setdefault(key, [])
             # UX-133: an exec chain and a reused pid look identical in the
             # record stream - both are "another START for a pid that
@@ -6977,9 +6993,10 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 if positions is not None:
                     positions.append(ev["_at"])
                 if left:
-                    yield _closed_record(pending, left, left)
+                    yield forks.onto(_closed_record(pending, left, left), key)
                 else:
-                    yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
+                    lost = _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
+                    yield forks.onto(lost, key)
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
@@ -7015,23 +7032,54 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             pending.clear()
             if positions is not None:
                 positions.append(ev["_at"])
-            yield record
-    yield from _at_the_logs_end(open_by_key, readings, positions)
+            yield forks.onto(record, key[:2] + ("hook",)) if forks.of and src != "spine" else record
+    yield from _at_the_logs_end(open_by_key, readings, positions, forks)
     pair_tick.done()
 
 
-def _at_the_logs_end(open_by_key: dict, readings: dict, positions: Optional[array.array]):
+class _Forks:
+    """UX-4463: the CPU of fork children that ran no program, kept for the open process whose program they ran.
+
+    UX-4540: of those that a START named as its parent, the pid too, or that START's chain ends at it."""
+
+    def __init__(self):
+        self.of: dict[tuple, tuple[int, list]] = {}  # the owner's key -> [us, the asked pids]
+        self.asked: set[tuple] = set()  # the parents that a START named and no open record is
+
+    def ended(self, ev: dict, open_by_key: dict) -> None:
+        sandbox = ev.get("invocation") or ev["element"]
+        key, own = (sandbox, ev["of"], "hook"), (sandbox, ev["pid"], "hook")
+        asked = own in self.asked
+        self.asked.discard(own)
+        pending = open_by_key.get(key)
+        if not pending or "cpu_us" not in ev or not _closes(pending[-1], ev):
+            return  # its owner ended first, as mold's does (UX-4400)
+        us, pids = self.of.setdefault(key, (0, []))
+        if asked and ev["pid"] > 1:  # a pid namespace inside has a 1 of its own
+            pids.append(ev["pid"])
+        self.of[key] = (us + ev["cpu_us"], pids)
+
+    def onto(self, record: dict, key: tuple) -> dict:
+        found = self.of.pop(key, None)
+        if found is not None:
+            record["forks_cpu_us"] = found[0]
+            if found[1]:
+                record["fork_pids"] = tuple(found[1])
+        return record
+
+
+def _at_the_logs_end(open_by_key: dict, readings: dict, positions: Optional[array.array], forks: _Forks):
     """The records no END closed: `UX-4321`, a reading does it now, and any other START stays open."""
     for key, pending in open_by_key.items():
         if readings and (left := readings.get(key)):
             if positions is not None:
                 positions.append(_OPEN_AT + pending[0]["_at"])  # said last, as the open ones
-            yield _closed_record(pending, left, left)
+            yield forks.onto(_closed_record(pending, left, left), key)
             continue
         for start_ev in pending:
             if positions is not None:
                 positions.append(_OPEN_AT + start_ev["_at"])
-            yield _open_record(start_ev, start_ev, 1)
+            yield forks.onto(_open_record(start_ev, start_ev, 1), key)
 
 
 def _closed_record(pending: list[dict], ev: dict, left: Optional[dict] = None) -> dict:
@@ -7327,7 +7375,7 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
         # never a second copy of a quantity the spine already
         # carries, which is the whole defect this function exists to
         # prevent.
-        for field in ("children_cpu_us", "children_max_rss_kb", *_SCHED_FIELDS):
+        for field in ("children_cpu_us", "children_max_rss_kb", "forks_cpu_us", "fork_pids", *_SCHED_FIELDS):
             if field in partner:
                 entry[field] = partner[field]
         if "max_rss_kb" in partner:
@@ -11112,12 +11160,15 @@ class _BinaryCost:
         stat = entry.get(binary)
         if stat is None:
             # UX-1439: wall in integer nanoseconds, so shards sum it exactly.
-            stat = entry[binary] = {"count": 0, "cpu_us": 0, "wall_ns": 0, "measured": 0}
+            stat = entry[binary] = {"count": 0, "cpu_us": 0, "wall_ns": 0, "measured": 0, "forks_cpu_us": 0}
             self.first_binary[(element, binary)] = self.clock[0]
         stat["count"] += 1
         if record.get("cpu_us") is not None:
             stat["cpu_us"] += record["cpu_us"]
             stat["measured"] += 1
+        if "forks_cpu_us" in record:
+            stat["cpu_us"] += record["forks_cpu_us"]
+            stat["forks_cpu_us"] += record["forks_cpu_us"]
         if record.get("duration_s") is not None:
             stat["wall_ns"] += _ns(record["duration_s"])
 
@@ -11204,6 +11255,7 @@ class _BinaryCost:
                     {"binary": b, "count": v["count"], "cpu_us": v["cpu_us"], "wall_s": round(v["wall_s"], 3)}
                     # UX-1275: additive; absent when no process of the pair had CPU and an exit.
                     | ({"blocked_us": waits[b]} if b in waits else {})
+                    | ({"forks_cpu_us": v["forks_cpu_us"]} if v["forks_cpu_us"] else {})  # UX-4463: the part
                     for b, v in by_cpu
                 ],
             }
@@ -11350,7 +11402,8 @@ class _BlockedTime:
             if pair < 0 or end == self._NONE or cpu == self.rows._NO_CPU:
                 continue
             life_us = (end - self.start[index]) * 1_000_000
-            blocked = max(0, round(life_us - cpu - covered.get(index, 0.0) * 1_000_000))
+            own = cpu + self.rows.forks.get(index, 0)
+            blocked = max(0, round(life_us - own - covered.get(index, 0.0) * 1_000_000))
             element, binary = self.pair_names[pair]
             per = result.setdefault(element, {})
             per[binary] = per.get(binary, 0) + blocked
@@ -11758,6 +11811,7 @@ class _CpuTime:
         #: UX-4321: per element, the part of `cpu_us` read as a process with threads left by `_exit`.
         self.left: dict[str, int] = {}
         self.first_left: set[str] = set()  # a sandbox's first process is such a one
+        self.forks: dict[str, int] = {}  # UX-4463: per element, the part of `cpu_us` its programs' own forks used
 
     def _tree(self, record, element: str, sandbox: str, ppid: int) -> None:
         """Every sandbox is whole in one shard, its records by start, so the first one read is its first process.
@@ -11804,6 +11858,9 @@ class _CpuTime:
                 self.left[element] = self.left.get(element, 0) + record["cpu_us"]
         else:
             entry["unmeasured"] += 1
+        if "forks_cpu_us" in record:
+            entry["cpu_us"] += record["forks_cpu_us"]
+            self.forks[element] = self.forks.get(element, 0) + record["forks_cpu_us"]
         if record.get("cpu_source") == "spine":
             self.spine_sourced += 1
         if "life_runq_ns" in record and "cpu_us" in record:
@@ -11839,6 +11896,8 @@ class _CpuTime:
             self.trees[element] = [a + b for a, b in zip(self.trees.get(element, (0, 0)), theirs)]
         for element, theirs in other.left.items():
             self.left[element] = self.left.get(element, 0) + theirs
+        for element, theirs in other.forks.items():
+            self.forks[element] = self.forks.get(element, 0) + theirs
         self.first_left |= other.first_left
         self.spine_sourced += other.spine_sourced
         _absorb_first(self.first, other.first)
@@ -11871,6 +11930,7 @@ class _CpuTime:
             entry["left_cpu_us"] = (
                 self.left.get(element, 0) if self.left else None
             )  # an older hook wrote no such reading
+            entry["forks_cpu_us"] = self.forks.get(element, 0) if self.forks else None  # nor this one
             if element in self.first_left:  # and could not say what it missed here
                 entry["kernel_by_reading"] = True
 
@@ -12083,6 +12143,8 @@ class _ConfigurePhase:
         self.rows_root = bytearray()
         self.elements: list[str] = []
         self.cpu = array.array("q")
+        self.forks: dict[int, int] = {}  # UX-4463: a row's own forks' CPU, where it had any
+        self.links: list[tuple[int, int, tuple]] = []  # UX-4540: sandbox, pid, forks
 
     _NO_PARENT = -1
     _PID_BITS = 32
@@ -12102,6 +12164,10 @@ class _ConfigurePhase:
         self.rows_pid.append(pid)
         self.rows_ppid.append(self._NO_PARENT if ppid is None else ppid)
         self.rows_root.append(1 if root else 0)
+        if "forks_cpu_us" in record:
+            self.forks[len(self.elements)] = record["forks_cpu_us"]
+            if "fork_pids" in record:
+                self.links.append((sandbox_id, pid, record["fork_pids"]))
         self.elements.append(record["element"])
         self.cpu.append(record.get("cpu_us", self._NO_CPU))
 
@@ -12140,6 +12206,9 @@ class _ConfigurePhase:
                 self.roots.add(key)
             else:
                 self.roots.discard(key)
+        for sandbox, pid, forked in self.links:
+            for child in forked:
+                self.parent.setdefault(self._key(sandbox, child), pid)
 
         per_element: dict[str, dict] = {}
         first: dict[str, int] = {}
@@ -12165,6 +12234,8 @@ class _ConfigurePhase:
                 entry["configure_cpu_us" if configure else "build_cpu_us"] += cpu
             else:
                 entry["unmeasured"] += 1
+            if index in self.forks:
+                entry["configure_cpu_us" if configure else "build_cpu_us"] += self.forks[index]
         return _ConfigureTotals(per_element, first)
 
 
@@ -12862,11 +12933,12 @@ def load_and_summarize(
             pool.close()
 
 
-def _say_no_leaver(report: dict, rows: list) -> None:
-    """UX-4321: a hook that reads threaded leavers and met none says 0; null is an older one's, which could not."""
-    if rows and all(row.get("leavers_read") is True for row in rows):
-        for entry in report["cpu_time"]["per_element"].values():
-            entry["left_cpu_us"] = entry["left_cpu_us"] or 0
+def _say_none_met(report: dict, rows: list) -> None:
+    """A hook that reads threaded leavers (UX-4321) or forks (UX-4463) and met none says 0; null is an older one's."""
+    for word, key in (("leavers_read", "left_cpu_us"), ("forks_read", "forks_cpu_us")):
+        if rows and all(row.get(word) is True for row in rows):
+            for entry in report["cpu_time"]["per_element"].values():
+                entry[key] = entry[key] or 0
 
 
 def _summarize_records(
@@ -13014,7 +13086,7 @@ def _summarize_records(
         del fold  # UX-3782: gone before the opens arrive
     if spine_policy:
         report["spine_policy"] = spine_policy
-    _say_no_leaver(report, rows)
+    _say_none_met(report, rows)
     report["junction_names"] = junction_names
 
     # UX-46: only attempted when a project directory is available, since
@@ -13197,11 +13269,16 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
         if entry["coverage"] < 1.0:
             detail += f"  [{entry['coverage'] * 100:.0f}% of processes measured]"
         lines.append(detail)
+        if (forked := entry.get("forks_cpu_us") or 0) >= MISSED_CPU_SAID * entry["cpu_us"] > 0:
+            lines.append(
+                f"  {'':30s} {forked / 1e6:7.2f}s of it ({forked / entry['cpu_us']:.0%}) in forks that ran no program of their "
+                "own, as a shell's `$( )` does"
+            )
         missed, whole = entry.get("missed_cpu_us") or 0, entry.get("kernel_cpu_us") or 0
         if missed >= MISSED_CPU_SAID * whole > 0:
             lines.append(
                 f"  {'':30s} {missed / 1e6:7.2f}s more by the kernel's count ({missed / whole:.0%} of the whole): spent "
-                "where the hook writes no figure, as in a static program or a shell's own forks"
+                "where the hook writes no figure, as in a static program"
             )
         lines.extend(_format_element_runq(entry, cpu_time))
     lines.append(f"  ({cpu_time['note']})")

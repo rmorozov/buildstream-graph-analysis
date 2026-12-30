@@ -112,10 +112,19 @@ def cpu_of(run_dir: str, report: Optional[str] = None) -> Optional[Cpu]:
     return _cpu_in(path, stat.st_mtime_ns, stat.st_size)
 
 
+def _forks(row: dict) -> int:
+    """`UX-4463`: the part of `cpu_us` that no hook before it recorded. Off in every build, so a verdict reads one figure whichever hook took it."""
+    return int(row.get('forks_cpu_us') or 0)
+
+
 def _mostly_missed(row: dict, less: int = 0) -> bool:
     """The kernel charged the element over twice what its processes reported, `less` of it aside, as a Go build does; no reports before 0.11 say it."""
     missed, whole = row.get('missed_cpu_us'), row.get('kernel_cpu_us')
-    return missed is not None and bool(whole) and (missed + less) * 2 > whole
+    if missed is None or not whole:
+        return False
+    if _forks(row):  # anew: `missed_cpu_us` stops at 0, so it may hold less than the part taken off
+        missed = max(0, whole - row['cpu_us'] + _forks(row))
+    return (missed + less) * 2 > whole
 
 
 def _alike(own: Cpu, past: Sequence[Cpu]) -> tuple[Times, list[Times]]:
@@ -148,7 +157,7 @@ def _read_as(at: Cpu, us: Times) -> Cpu:
 def _programs_in(report: dict) -> Programs:
     try:
         return {
-            uid: {row['binary']: (int(row['cpu_us']), int(row['count'])) for row in cost['binaries']}
+            uid: {row['binary']: (int(row['cpu_us']) - _forks(row), int(row['count'])) for row in cost['binaries']}
             for uid, cost in (report.get('binary_cost') or {}).items()
             if cost.get('available') and cost.get('binaries')
         }
@@ -164,7 +173,7 @@ def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
             return None
         rows = (report.get('cpu_time') or {}).get('per_element') or {}
         rows = {uid: row for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
-        took = {uid: int(row['cpu_us']) for uid, row in rows.items()}
+        took = {uid: int(row['cpu_us']) - _forks(row) for uid, row in rows.items()}
         left = {uid: int(row['left_cpu_us']) for uid, row in rows.items() if row.get('left_cpu_us') is not None}
         # An older hook's report leaves out what was mostly its linker, but where the kernel's count needed the linker's own.
         without = {

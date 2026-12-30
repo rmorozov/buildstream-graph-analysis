@@ -23,7 +23,7 @@ from tests.unit.test_a_review_is_judged_by_its_elements import (
 )
 from tests.unit.test_the_band_comes_from_the_class import REPO, SECOND, _compare
 from tests.unit.test_the_band_is_drawn_on_the_candidates_host import HOST_B
-from tools.bst_native_build_tracer import compute_cpu_time
+from tools.bst_native_build_tracer import compute_cpu_time, load_and_summarize
 
 REAL = json.loads((REPO / "docs/audits/data/round-348/element_times.json").read_text(encoding="utf-8"))
 REVIEWS = [build for build in REAL if build["type"] == "review"]
@@ -409,3 +409,66 @@ class TestAHookThatReadsThreadedLeavers:
         own = capture("own", True, now)
         read = by_element.judge_both({**clock, "lld.bst": (now + 100) * SECOND}, history, own, past)
         assert by_element.failed(read) and (read["judged_by"], read["judged_n"]) == ("cpu", 6)
+
+
+class TestAHookThatReadsAShellsForks:
+    """`UX-4463`: a report holds the CPU of a shell's own forks, and the review is judged as one that lacks it."""
+
+    CLOCK = {f"e{at}.bst": 60 * SECOND for at in range(6)}
+    HEAD = "{word} pid={pid} ppid={ppid} ts={ts:.9f} element={uid} inv={uid} "
+
+    def _capture(self, tmp_path, name, forks, burn=30, slowed=()):
+        """Each element is a shell with its forks and a compiler. `forks`: `read`, `lost` as an older hook's log, or `none` ran."""
+        lines = []
+        for uid in self.CLOCK:
+            sh, slow = {"uid": uid, "pid": 5, "ppid": 1}, 2 if uid in slowed else 1
+            waited = 40 * slow + (burn if forks != "none" else 0)
+            said = "utime={} stime=0 cutime={} cstime=0 maxrss_kb=5 start={} argv=whole cmd={}\n"
+            fork = self.HEAD.format(word="END", ts=9, **{**sh, "pid": 6, "ppid": 5})
+            lines += [
+                self.HEAD.format(word="START", ts=1, **sh) + "start=1 argv=whole cmd=sh\n",
+                self.HEAD.format(word="START", ts=2, uid=uid, pid=7, ppid=5) + "start=2 argv=whole cmd=cc1\n",
+                self.HEAD.format(word="END", ts=8, uid=uid, pid=7, ppid=5) + said.format(40 * slow, 0, 2, "cc1"),
+                *([fork + f"utime={burn} stime=0 src=fork of=5 start=1 cmd=\n"] if forks == "read" else []),
+                self.HEAD.format(word="END", ts=10, **sh) + said.format(20, waited, 1, "sh"),
+            ]
+        (tmp_path / f"{name}.log").write_text("".join(lines))
+        report = load_and_summarize(str(tmp_path / f"{name}.log"))
+        assert report["cpu_time"]["per_element"]["e0.bst"]["forks_cpu_us"] == (
+            burn * SECOND if forks == "read" else None
+        )
+        (tmp_path / f"{name}.json").write_text(json.dumps(report))
+        return by_element.cpu_of(str(tmp_path), str(tmp_path / f"{name}.json"))
+
+    @pytest.mark.parametrize("slowed", [(), ("e1.bst",)], ids=["unchanged", "one slower"])
+    @pytest.mark.parametrize("burn", [30, 90], ids=["a part", "most of it"])
+    @pytest.mark.parametrize("news", [0, 1, 8, 14, 15])
+    def test_no_mix_of_hooks_moves_a_verdict(self, tmp_path, news, burn, slowed):
+        clock = {uid: took * (2 if uid in slowed else 1) for uid, took in self.CLOCK.items()}
+        reads = []
+        for own, mix in (("lost", 0), ("lost", news), ("read", news)):
+            past = [self._capture(tmp_path, f"p{at}", "read" if at < mix else "lost", burn) for at in range(15)]
+            reads.append(
+                by_element.judge_both(clock, [self.CLOCK] * 15, self._capture(tmp_path, "own", own, burn, slowed), past)
+            )
+        assert reads[0] == reads[1] == reads[2]
+        assert reads[0]["judged_by"] == ("cpu" if burn == 30 else "clock") and by_element.failed(reads[0]) is bool(
+            slowed
+        )
+
+    def test_a_programs_own_cpu_is_read_without_them(self, tmp_path):
+        old, new = (self._capture(tmp_path, how, how) for how in ("lost", "read"))
+        assert old.programs == new.programs and new.programs["e0.bst"] == {
+            "sh": (20 * SECOND, 1),
+            "cc1": (40 * SECOND, 1),
+        }
+
+    def test_forks_that_nobody_waited_for_leave_the_element_judged(self, tmp_path):
+        """`( burn & )`: `cpu_us` is over the kernel's count and `missed_cpu_us` stops at 0, which is less than the part."""
+        old = {"measured": 3, "cpu_us": 82, "kernel_cpu_us": 109, "missed_cpu_us": 27}
+        new = {**old, "cpu_us": 82 + 60, "missed_cpu_us": 0, "forks_cpu_us": 60}
+        read = []
+        for name, row in (("old", old), ("new", new)):
+            (tmp_path / name).write_text(json.dumps({"cpu_time": {"per_element": {"e.bst": row}}}))
+            read.append(by_element.cpu_of(str(tmp_path), str(tmp_path / name)))
+        assert read[0].us == read[1].us == {"e.bst": 82}

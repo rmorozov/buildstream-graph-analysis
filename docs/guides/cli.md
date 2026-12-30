@@ -1042,7 +1042,7 @@ never silently folded into an unestimated blast.
 | `disk-wait` | medium | 5% or more of the core time asked for was idle, waiting for a disk, and at least 0.05 of a core on average (`UX-3744`). It is the least the disk cost: a core with other work to run is not counted. Needs a capture whose host series holds the disks |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
-| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). From 0.8 cores busy they are `jobs-serial`, unless other work held their cores. Needs `--plane2` |
+| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). From 0.8 cores busy, the wait for a free core counted in (`UX-4464`), they are `jobs-serial`, unless other work held their cores. Needs `--plane2` |
 | `jobs-serial` | medium | elements that asked for more than one job and ran at 0.8 to 1.25 cores busy: they computed, about one core's work on average, and did not wait (`UX-4161`). Its step names the binary that took most of their CPU. Needs `--plane2` |
 | `jobs-on-files` | medium | elements as in `jobs-waiting` whose `buildbox-fuse` kept at least half of what they left of one core busy, and at least 0.25 cores: at work on their files, not idle (`UX-2630`). Needs `--plane2` from a capture that read the sandbox daemons |
 | `below-granted-width` | medium | critical-path elements whose whatif saving is at least 0.5% of the build and that kept under half their granted cores busy, each named with both readings — `bga correlate`'s `below-granted-width` line per element (`UX-1359`). Needs `--plane2` |
@@ -1243,8 +1243,8 @@ number rests on are printed under it in the text report, as
 
 #### The CPU a capture misses (`UX-4320`, needs Plane 2)
 
-An element's `cpu_us` adds up the processes that said their CPU. A static program (Go), a shell's own fork and a
-`mold` that links in one (`UX-4400`) do not. In the native report each `cpu_time.per_element` entry also carries
+An element's `cpu_us` adds up the processes that said their CPU. A static program (Go) and a
+`mold` that links in a forked child (`UX-4400`) do not. In the native report each `cpu_time.per_element` entry also carries
 `kernel_cpu_us`, the kernel's count for the first process of each sandbox and all it waited for, and `missed_cpu_us`,
 what `cpu_us` lacks of it. Both are null where that first process was killed or is itself static, where the element
 starts a pid namespace of its own, or in a log of an old hook that names no sandbox. The capture's text names the
@@ -1257,6 +1257,12 @@ links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that a
 older bga. A review with such an earlier build of an element judges it without that part on both sides, until those builds have
 left the window; an element that is mostly such a program was in no CPU verdict then, and stays out until that.
 `kernel_by_reading` is there, and true, where `kernel_cpu_us` needed such a figure, because the sandbox's first process left so.
+
+A shell runs `$( )`, `( )` and each side of a pipe in a copy of itself, and a `configure` starts thousands. What such a fork used is
+in `cpu_us`, in the shell's row and in the configure phase (`UX-4463`), and `forks_cpu_us` is that part of it: 0 where none ran, null in
+a capture of an older bga. A `configure` and `make` that missed 13% miss 5%; what is left is about 0.1 ms for each process, as it ends
+after its last line. A review is judged without that part, by the figures an older version has. A program that such a fork started counts
+as configure work where the shell was a `configure` (`UX-4540`).
 
 #### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
 
@@ -1274,6 +1280,9 @@ the invocation record: a `capture run` with no `--wrapped-log`, `--run-dir` or `
 Each `element_join` row and `bga correlate` element carries `runq_us`, the time its processes were ready to run with no
 core free, beside `runq_cpu_us`, the CPU of the same processes. `runq_measured` and `runq_unmeasured` count the
 processes read and not read. A wait at least as long as the CPU, over at least half of them, reads as a full host.
+
+A shorter one still counts for whether an element waited: one that ran or was ready to run for at least 0.8 of its span computes
+serially, and is not called waiting (`UX-4464`). What it ran is the kernel's count where that is more than its processes said.
 
 ## Advanced Commands
 

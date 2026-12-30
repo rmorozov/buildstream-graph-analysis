@@ -1447,6 +1447,23 @@ static const char *g_end_src = ""; /* write_end: ` src=leave` where the END is a
 
 static int refused_file(int make);
 
+/* Under the caller's block; `counted`: a line refused is said as lost (UX-2632). */
+static void append_line(struct held_signals *h, const char *line, size_t len, int counted) {
+    if (len == 0 || !hold_block(h, SYS_write)) {
+        return;
+    }
+    int fd = open_log();
+    long written = 0;
+    if (fd >= 0) {
+        written = write_log(h, fd, &(struct iovec){(char *)line, len}, 1);
+        syscall(SYS_close, fd);
+    }
+    if (written <= 0 && counted) { /* UX-3001: a short one is a cut the reader sees */
+        refused_file(1);
+    }
+    release_signals(h);
+}
+
 static void write_trace_line(const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
@@ -1535,21 +1552,48 @@ static void write_trace_line(const char *event, int with_rusage) {
             len += sizeof(cut) - 1;
         }
     }
-    int held = len > 0 && hold_block(&h, SYS_write);
-    if (held) {
-        int fd = open_log();
-        long written = 0;
-        if (fd >= 0) {
-            written = write_log(&h, fd, &(struct iovec){line, len}, 1);
-            syscall(SYS_close, fd);
+    append_line(&h, line, len, 1);
+    set_block(&h.outer);
+    errno = saved;
+}
+
+/* UX-4463: only a shell's forks say their CPU, for a shell sets no seccomp filter and no alternate stack that the calls would die of. */
+static int is_shell(const char *name) {
+    static const char *const shells[] = {"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "busybox"};
+    for (size_t i = 0; i < sizeof(shells) / sizeof(*shells); i++) {
+        if (strcmp(name + (*name == '-'), shells[i]) == 0) {
+            return 1;
         }
-        if (written <= 0) { /* UX-3001: a short one is a cut the reader sees */
-            refused_file(1);
-        }
-        release_signals(&h);
+    }
+    return 0;
+}
+
+static int g_shell = 0;
+static pid_t g_fork = 0; /* a child of the fork wrapper: neither its vfork child nor a raw clone reads its own pid here */
+
+/* A shell's fork that leaves without exec says its CPU, and in `of=` the process whose program it ran. A line refused is said by
+ * no file: no open is lost, and the CPU stays missed. */
+static void write_fork_end(void) {
+    struct held_signals h;
+    int saved = errno;
+    enter_block(&h, NULL);
+    static struct rusage self; /* off a small signal stack, as write_trace_line's */
+    static char line[8192];
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (syscall(SYS_getrusage, RUSAGE_SELF, &self) == 0) {
+        int n = put(line, sizeof(line), "END pid=%d ppid=%d ts=%ld.%09ld element=%s inv=%s utime=" TV " stime=" TV
+                    " of=%d%s src=fork cmd=\n", (int)g_fork, (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec,
+                    g_element ? g_element : "unknown", g_invocation ? g_invocation : "none", TV_ARGS(self.ru_utime),
+                    TV_ARGS(self.ru_stime), (int)g_pid, g_start);
+        append_line(&h, line, n > 0 && (size_t)n < sizeof(line) ? (size_t)n : 0, 0);
     }
     set_block(&h.outer);
     errno = saved;
+}
+
+static int is_fork(void) {
+    return g_fork != 0 && syscall(SYS_getpid) == g_fork;
 }
 
 /* UX-1241: a path another process of this sandbox already wrote is not
@@ -2124,6 +2168,14 @@ static int own_pidns(void) {
     return g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns);
 }
 
+/* Beside threads of its own it stays unsaid: one of them may exec yet, and that process's END says it all. */
+static void leave_fork(void) {
+    if (is_fork() && !__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) &&
+        !__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
+        write_fork_end();
+    }
+}
+
 typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 static pthread_create_fn g_real_pthread_create = NULL;
 
@@ -2158,6 +2210,8 @@ void _exit(int status) {
         } else {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
+    } else {
+        leave_fork();
     }
     leave_window(1);
     for (;;) {
@@ -2182,8 +2236,10 @@ pid_t fork(void) {
     if (child == 0) {
         g_patience = 0; /* else a child born with the flag taken waits for nobody */
     }
-    if (child == 0 && g_record_opens) { /* an inert preload asks the kernel nothing */
-        g_forked = (pid_t)syscall(SYS_getpid);
+    if (child == 0 && (g_record_opens || g_shell)) { /* an inert preload asks the kernel nothing */
+        pid_t self = (pid_t)syscall(SYS_getpid);
+        g_forked = g_record_opens ? self : g_forked;
+        g_fork = g_shell ? self : 0;
     }
     return child;
 }
@@ -2380,6 +2436,7 @@ __attribute__((constructor)) static void bst_trace_start(int argc, char **argv, 
     read_jobserver_auth();
     if (g_trace_log != NULL) {
         read_start();
+        g_shell = is_shell(program_invocation_short_name);
     }
     write_trace_line("START", 0);
     if (g_trace_log != NULL) {
@@ -2393,6 +2450,8 @@ __attribute__((destructor)) static void bst_trace_end(void) {
     if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
         /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
         write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && own_threads() == 1, "");
+    } else {
+        leave_fork();
     }
     leave_window(1);
 }

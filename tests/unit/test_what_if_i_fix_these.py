@@ -193,7 +193,7 @@ class TestTheTotalIsPublishedValuesOnly:
     def test_the_share_is_that_over_the_total(self, report, drawn):
         last = report["optimization_horizon"][-1]
         share = last["cumulative_saving_us"] / report["total_duration_us"] * 100
-        assert f"{share:.0f}% faster" in drawn["total"]["text"], drawn["total"]
+        assert f"up to {share:.0f}% faster" in drawn["total"]["text"], drawn["total"]
 
     def test_the_count_is_the_number_of_published_steps(self, report, drawn):
         steps = report["optimization_horizon"]
@@ -253,7 +253,7 @@ class TestTheTotalIsPublishedValuesOnly:
         assert result.returncode == 0, result.stderr
         out = json.loads(result.stdout)
         assert out["cumulative"] == "15", out
-        assert "15% faster" in out["text"], out
+        assert "up to 15% faster" in out["text"], out
 
 
 @needs_node

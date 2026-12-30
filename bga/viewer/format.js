@@ -25,6 +25,8 @@ import { ABSENT, duration, elementAnchor, findingAnchor, headRow } from "./primi
 export const QUANTITY = "bga:quantity";
 
 export const SEVERITY = "bga:severity";
+/** What every "saves up to" rests on (`UX-4486`). */
+export const CEILING = "What the replay loses if this element took no time: the most a fix can save.";
 
 export const COLUMNS = "bga:columns";
 

@@ -353,7 +353,7 @@ export function wireJumpBox(nav, root, payload, context = {}) {
               entry.facts.share_of_path !== null
                 ? `${(entry.facts.share_of_path * 100).toFixed(1)}% path` : null,
               entry.facts.saving_us !== null
-                ? `saves ${quantity(entry.facts.saving_us, "duration_us")}` : null,
+                ? `saves up to ${quantity(entry.facts.saving_us, "duration_us")}` : null,
             ].filter(Boolean).join(" · ");
             button.append(facts);
           }

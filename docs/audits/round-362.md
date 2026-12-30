@@ -5,7 +5,8 @@ build, and chose all of it.
 
 ```text
 closed        UX-4486, UX-4487, UX-4488 (filed here, Medium); UX-4489 (filed here, Low)
-unused        UX-4490 to UX-4499
+filed         UX-4493 (Low): the analysis's own sentences say a ceiling as a saving
+unused        UX-4490 to UX-4492, UX-4494 to UX-4499
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -34,7 +35,7 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 
 ## Checks
 
-- **26 of 26 mutations red**, in the tasks' Outcomes.
+- **32 of 32 mutations red**, in the tasks' Outcomes.
 - The page was looked at on real builds of 43, 131 and 389 elements, on a phone, in dark and in light. The 389-element capture carries an
   analysis from before this round. Its rows are samples, and the page called one the longest stretch; it no longer does.
 - The 356 test files that read the page ran before the pull request, and 158 tests failed. One fault stood behind most of them. They also
@@ -45,6 +46,23 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 - CI read the foot of one page a pixel from its end: its height is a fraction and `scrollHeight` is not. A pixel now counts as the end.
 - The outside review of `33af73810` left three findings, all fixed: a projected saving said as a promise, a longest stretch read off a cut
   table, and four closed tasks without their acceptance run. The other answers were read again for the first two faults, and two more were reworded.
+- The review of `98d6eff2f` left one: a row said "saves 5.9 min" of a replay with the element at no time. Every place that says a saving was read:
+
+```text
+where                                  said                                     now
+an element's row                       saves X                                  saves up to X, its basis on the figure
+What to fix first, each action         saves X                                  the same
+Jump, an element's hint                saves X                                  saves up to X
+What if I fix these, the total         5 fixes → 34% faster                     up to 34% faster
+Choose the fixes, the answer           The build drops to X, saving Y           If these took no time, the build would drop to X, saving Y
+The chain, drawn, a box's hint         fixing it shortens the path by X         by up to X
+What is fixing these together worth?   a projection, and says so                unchanged
+How much faster could this graph go?   a projection, and says so                unchanged
+How much faster could this run be?     no schedule finishes more than X sooner  unchanged: a proven bound
+Worth asking, an edge                  the replayed build is X shorter          unchanged: a replay, and says so
+A next step, "would save"              conditional                              unchanged
+Findings, Why #1, an element's advice  fixing it saves X; is worth X            on main before; the terminal's words too: UX-4493
+```
 
 ## Agents
 

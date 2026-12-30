@@ -50,12 +50,13 @@ A row is a `details`, as a finding's is. It takes the place of the card's own fo
 | every row kept under one name in a link | `test_a_link_opens_the_rows_that_were_open_and_no_other`, `test_focus_is_one_step_back` |
 | a table in a row named by the section's head alone | `test_no_table_has_an_empty_name` |
 | Expand all passes the rows by | `test_expand_all_and_collapse_all_reach_it` |
+| "saves" for "saves up to" on the row, on an action, in the plan's total, in a picked plan or in a box's hint, or the row without its basis | `test_a_saving_is_said_as_a_ceiling`, six of six |
 
 The acceptance test, on the pages of `tests/pages.py`:
 
 ```text
 $ python3 -m pytest -q -p no:xdist tests/unit/test_an_element_card_is_a_row.py
-13 passed in 4.57s
+14 passed in 5.85s
 ```
 
 CI ran 91 test files the round had not, and found two faults. Every row had one name in a link, so Back or a pasted link opened them all, the

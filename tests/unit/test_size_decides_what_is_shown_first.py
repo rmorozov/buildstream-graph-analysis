@@ -182,5 +182,5 @@ console.log(JSON.stringify({json.dumps(list(_SPELLED))}.map((us) => [duration(us
 @needs_node
 def test_the_first_action_says_its_saving_as_the_findings_do():
     source = (REPO / "bga" / "viewer" / "decision.js").read_text(encoding="utf-8")
-    assert "saves ${duration(action.saving_us)}" in source
+    assert "saves up to ${duration(action.saving_us)}" in source
     assert not [p.name for p in (REPO / "bga" / "viewer").glob("*.js") if "function seconds(" in p.read_text("utf-8")]

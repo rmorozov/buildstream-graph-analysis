@@ -21,7 +21,7 @@ import {
 // to take this import unaliased - the export concatenates the modules
 // into one scope and drops the `import` line, so an alias resolves to
 // a name nothing declares.
-import { READER_LABELS, TERMS, childNode, el, findingLink, heading, hintsOf, pathLabel, quantity, quantityAt, tally, title } from "./format.js";
+import { CEILING, READER_LABELS, TERMS, childNode, el, findingLink, heading, hintsOf, pathLabel, quantity, quantityAt, tally, title } from "./format.js";
 import {
   resolvePath, elementFacts, elementHistory, renderElementHistory,
 } from "./element.js";
@@ -962,14 +962,14 @@ function actionRow(action, investigate, whyBlock = null, rate = null, cores = nu
   }
 
   // UX-1274: a replayed gain is said as a replay and priced a day as a saving is; a reach is not priced.
-  const [field, text] = typeof action.saving_us === "number" ? ["saving_us", `saves ${duration(action.saving_us)}`]
+  const [field, text] = typeof action.saving_us === "number" ? ["saving_us", `saves up to ${duration(action.saving_us)}`]
     : typeof action.replayed_delta_us === "number"
       ? ["replayed_delta_us", `replays ${duration(action.replayed_delta_us)} shorter`]
       : typeof action.downstream_count === "number"
         ? ["downstream_count", `${tally(action.downstream_count)} downstream`] : [];
   if (!field && action.element_uid) row.append(el("span", { class: "worth" }, "no saving on its own"));
   if (field) {
-    row.append(el("span", { class: "worth num", "data-field": field, "data-raw": String(action[field]) }, text));
+    row.append(el("span", { class: "worth num", title: field === "saving_us" ? CEILING : null, "data-field": field, "data-raw": String(action[field]) }, text));
     const share = (us) => `${us / longest * 100}%`;
     if (field === "saving_us" && took > 0 && action[field] <= took) {
       // The saving inside what the element took; the words beside it say both.

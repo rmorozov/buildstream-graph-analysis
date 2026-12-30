@@ -180,3 +180,28 @@ def test_a_link_opens_the_rows_that_were_open_and_no_other():
     )
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == [False, True, True, False, False, True]
+
+
+_SAVINGS = r"""
+(async () => {
+  for (let i = 0; i < 10; i += 1) await new Promise((d) => requestAnimationFrame(d));
+  const said = (css) => [...document.querySelectorAll(css)].map((n) => n.textContent.trim()).filter(Boolean);
+  document.querySelector("#whatif input[type=checkbox]").click();
+  return { rows: said("details.element-row > summary > .worth"), fixes: said('.actions [data-field="saving_us"].worth'), total: said(".horizon-total"),
+    picked: said("#whatif [data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
+    basis: [...document.querySelectorAll('details.element-row > summary > .worth, .actions [data-field="saving_us"].worth')].filter((n) => n.textContent).map((n) => n.title) };
+})()
+"""
+
+
+def test_a_saving_is_said_as_a_ceiling(tmp_path):
+    """Every saving is a replay with the element at no time at all, which no fix delivers."""
+    uri = pages.export_uri(HOST_CPU, tmp_path)
+    with Browser(chrome) as browser:
+        got = browser.measure(uri, _SAVINGS, 1440, 900)
+    assert all(got.values()), got
+    assert [t for t in got["rows"] + got["fixes"] if not t.startswith("saves up to ")] == []
+    assert [t for t in got["total"] if " up to " not in t] == []
+    assert [t for t in got["picked"] if not t.startswith("If these took no time, the build would ")] == []
+    assert [t for t in got["drawn"] if "shortens the path by up to " not in t] == []
+    assert all("took no time" in t for t in got["basis"]), got["basis"]

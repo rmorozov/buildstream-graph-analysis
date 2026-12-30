@@ -15,7 +15,7 @@
  */
 import { identify, labelFor, shellLine } from "./controls.js";
 import { plural } from "./tables.js";
-import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
+import { CEILING, COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
          title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
 import { joinHash } from "./viewstate.js";
@@ -836,7 +836,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
   const [, ...body] = [...section.children];
   const card = el("details", { class: "element-row", "data-fold": "element" }, el("summary", {}, heading,
     el("span", { class: "took num" }, took ? shown(took, format) : null),
-    el("span", { class: "worth muted" }, worth ? `saves ${shown(worth, format)}` : null),
+    el("span", { class: "worth muted", title: worth ? CEILING : null }, worth ? `saves up to ${shown(worth, format)}` : null),
     first ? el("span", { class: "why muted", "data-severity": first.severity }, first.text.split(" \u2014 ")[0].replace(/^And (.)/, (_, c) => c.toUpperCase())) : null), ...body);
   section.append(card);
   return section;
@@ -1005,7 +1005,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `The build drops to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
+        `If these took no time, the build would drop to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
         + `${plural(selected.length, "step")} of the plan.`;
       return;
     }
@@ -1034,7 +1034,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         const priced = projected.at_builders ?? projected;
         const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+        answer.textContent = `If these took no time, the build would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1182,7 +1182,7 @@ export function renderHorizon(payload, bounded = null) {
     const share = (cumulative / total) * 100;
     summary.textContent =
       `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → ${share.toFixed(0)}% faster (${duration(cumulative)} off ${duration(total)})`;
+      + ` → up to ${share.toFixed(0)}% faster (${duration(cumulative)} off ${duration(total)})`;
     section.append(summary);
   }
   return section;

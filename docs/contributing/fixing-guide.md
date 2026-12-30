@@ -704,6 +704,10 @@ A citation is closed or marked (open).
                                              the pilot kit on real
                                              freedesktop-sdk changes
                                              (UX-4140, UX-4220)
+.github/workflows/whole-project.yml         push of round-360/run.txt -
+                                             freedesktop-sdk above its
+                                             toolchain, built in runs of
+                                             up to 6 h (UX-4460)
 .github/workflows/builders-pair.yml         push of round-358/run.txt -
                                              one freedesktop-sdk change
                                              built with 1 and with 4

@@ -35,6 +35,12 @@ The replay (`bga sweep RUN --max-capacity 4 --plane2 plane2.json`) adds up the e
 2. Every build ends between the two figures. A new runner may have another CPU, so both are taken again from the pair's own capture with 4 builders before they are held to this.
 3. The replay's correction for lost time moves none of the four, as it moved none of 42 stored captures over 900 s.
 
+## A second prediction, for the last pair
+
+Written at 14:15 UTC, with three pairs read and 4f056efc still building. The three pairs gave the rule: each element's time less its processes' wait for a core, never under its CPU over the cores, never under the time it built alone, and with the run's own ratio where the wait was read for under half of the CPU.
+
+On round 352's capture of 4f056efc the rule says 2,877 s with 1 builder where today's replay says 6,045 s. **The rule holds if, taken from the pair's own capture with 4 builders, it is within 15% of the measured time.**
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |

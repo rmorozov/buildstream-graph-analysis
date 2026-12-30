@@ -630,7 +630,7 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
 
     scheduler = getattr(analyzer, 'replay_scheduler', None)
     context = getattr(analyzer, 'run_context', None)
-    host_cpu_count = getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
+    host_cpu_count = _host_cores(analyzer)
     if scheduler is None or not host_cpu_count:
         return {}
     ready_set_width = compute_ready_set_width(scheduler)
@@ -666,7 +666,9 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
             f"({host_cpu_count})", f"({denominators})", 1
         )
     builders = getattr(context, 'max_jobs', None) or 1
-    calibration, contention = _starved_calibration(scheduler, getattr(result, 'plane2_report', None), builders)
+    calibration, contention = _starved_calibration(
+        scheduler, getattr(result, 'plane2_report', None), builders, host_cpu_count
+    )
     recommendation = with_own_sweep(
         recommendation, _own_sweep(scheduler, result, builders, host_cpu_count, calibration)
     )
@@ -693,10 +695,18 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
     return dict(sized, sweep_contention=contention, starved_by_builders=starved) if sized else sized
 
 
-def _starved_calibration(scheduler, native_report: Optional[dict], builders: int) -> tuple[Optional[dict], dict]:
-    """UX-1405: per build task with Plane 2's `starved_sibling_lost_s`, UX-14 points (builders, dur) and
-    (1, dur - lost), beside the contended share the line names, or why it is unmeasured."""
+def _host_cores(analyzer) -> Optional[int]:
+    context = getattr(analyzer, 'run_context', None)
+    return getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
+
+
+def _starved_calibration(
+    scheduler, native_report: Optional[dict], builders: int, cores: Optional[int] = None
+) -> tuple[Optional[dict], dict]:
+    """UX-1405: per build task with Plane 2's `starved_sibling_lost_s`, else its wait for a core, UX-14 points
+    (builders, dur) and (1, dur - lost), beside the contended share the line names, or why it is unmeasured."""
     from bga.ingest.models import TaskKind
+    from bga.replay.core_wait import waited_us
     from bga.units import s_to_us
 
     rows = [row for row in (native_report or {}).get('per_element_parallelism') or [] if row.get('element')]
@@ -718,6 +728,29 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
         if task.task_key.task_kind == TaskKind.BUILD:
             attempts.setdefault(task.task_key.element_uid, []).append(task)
     measured = [uid for uid in attempts if uid in known_rows]
+    calibration: dict = {}
+
+    def take_off(task, lost: int) -> None:
+        key = task.task_key
+        calibration[(key.element_uid, key.task_kind.value, key.phase, key.attempt)] = [
+            (builders, task.dur_us),
+            (1, task.dur_us - lost),
+        ]
+
+    builds = [task for theirs in attempts.values() for task in theirs]
+    waits = waited_us(builds, native_report, cores) if builders > 1 else {}
+    waits = {key: lost for key, lost in waits.items() if key.element_uid not in known_rows}
+    for task in builds:
+        if task.task_key in waits:
+            take_off(task, waits[task.task_key])
+    waited = {}
+    if waits:
+        waited['waited'] = {
+            'lost_us': sum(waits.values()),
+            'elements': len({key.element_uid for key in waits}),
+            'of': len(attempts),
+            'task_us': task_us,
+        }
     if not measured:
         if native_report is None:
             reason = "no Plane 2 report"
@@ -725,8 +758,7 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
             reason = "the Plane 2 report carries no starved time"
         else:
             reason = "no element's starved time is known"
-        return None, {'known': False, 'reason': reason, 'builders': builders}
-    calibration: dict = {}
+        return calibration or None, {'known': False, 'reason': reason, 'builders': builders, **waited}
     lost_us = 0
     attributed = [uid for uid in measured if uid in lost_by_uid]
     starved_us = {uid: s_to_us(known_rows[uid]['starved_lost_s']) or 0 for uid in measured}
@@ -734,15 +766,11 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
         # A retried element's starved time splits over its BUILD attempts by duration, counted once.
         spent = sum(task.dur_us for task in attempts[uid])
         for task in attempts[uid]:
-            key = task.task_key
             lost = min(round(lost_by_uid[uid] * task.dur_us / spent), task.dur_us) if spent else 0
             if lost <= 0:
                 continue
             lost_us += lost
-            calibration[(key.element_uid, key.task_kind.value, key.phase, key.attempt)] = [
-                (builders, task.dur_us),
-                (1, task.dur_us - lost),
-            ]
+            take_off(task, lost)
     contention = {
         'known': True,
         'lost_us': lost_us,
@@ -755,6 +783,7 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
         'attributed': len(attributed),
         'measured': len(measured),
         'elements': len(attempts),
+        **waited,
     }
     return (calibration if builders > 1 and calibration else None), contention
 
@@ -1079,7 +1108,7 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
     elif builders is None:
         lines = [f"Builders (ready-set width): {wide}"]
         contention, walls = recommendation.get('sweep_contention'), recommendation.get('sweep_walls_us')
-        if walls and contention and contention['known']:
+        if walls and contention and (contention['known'] or contention.get('waited')):
             from bga.replay.scheduler import _KNEE_IMPROVEMENT_THRESHOLD as knee_gain
 
             lines.append(
@@ -1162,10 +1191,25 @@ def _replay_reading(walls: list, count: int, contention: Optional[dict] = None) 
     )
 
 
+def _wait_note(contention: dict) -> str:
+    """UX-1405: the elements corrected by their processes' wait for a core, '' for none."""
+    waited = contention.get('waited')
+    if not waited:
+        return ""
+    who = "each element" if waited['elements'] == waited['of'] else f"{waited['elements']} of {waited['of']} elements"
+    return (
+        f"{waited['lost_us'] / waited['task_us']:.1%} of task time, {qty.duration(waited['lost_us'])}, went to waiting "
+        f"for a core at {contention['builders']}, taken off {who} below {contention['builders']} builders"
+    )
+
+
 def _contention_note(contention: Optional[dict]) -> str:
     """UX-1405: what the replay's durations stand on - less starved time below the measured builders, or as measured."""
     if not contention:
         return ""
+    waited = _wait_note(contention)
+    if not contention['known'] and waited:
+        return f" ({waited})"
     if not contention['known']:
         return f" (contention unmeasured: {contention['reason']}, so it assumes durations do not change with builders)"
     count, lost, starved = contention['builders'], contention['lost_us'], contention['starved_us']
@@ -1174,7 +1218,7 @@ def _contention_note(contention: Optional[dict]) -> str:
     if not attributed:
         return (
             f" (contention measured, cause not attributed: {share} at {count}, {qty.duration(starved)} starved; "
-            "the replay holds durations as measured)"
+            f"{waited or 'the replay holds durations as measured'})"
         )
     head = f"{share} measured contended at {count}"
     if measured < elements:
@@ -1190,7 +1234,9 @@ def _contention_note(contention: Optional[dict]) -> str:
         parts.append(f"{qty.duration(contention['outside_us'])} lost to outside load, not recoverable by builders")
     if contention['unattributed_us']:
         parts.append(f"{qty.duration(contention['unattributed_us'])} with no cause attributed, replayed unchanged")
-    if measured < elements:
+    if waited:
+        parts.append(waited)
+    elif measured < elements:
         parts.append("the rest replay unchanged")
     return f" ({head}: {'; '.join(parts)})"
 
@@ -1198,6 +1244,8 @@ def _contention_note(contention: Optional[dict]) -> str:
 def _durations_held(recommendation: dict) -> str:
     """UX-1405: the approaches header's account of the replay's durations."""
     contention = recommendation.get('sweep_contention') or {}
+    if contention.get('waited'):
+        return f"durations less the wait for a core below {contention['builders']} builders"
     if contention.get('lost_us') and contention['builders'] > 1:
         return f"durations less sibling-starved time below {contention['builders']} builders"
     return "durations held fixed"
@@ -1274,7 +1322,7 @@ def _full_sections(args: argparse.Namespace) -> frozenset:
 #: UX-1405: `bga sweep --plane2`'s model note when this capture's starved time is applied.
 _STARVED_SWEEP_NOTE = (
     "Below {builders} builders each task starved beside a sibling build (Plane 2) replays its measured duration less "
-    "that starved time - derived from this one capture at {builders} builders, not calibrated from captured runs; "
+    "that starved time, or less its processes' wait for a core where no starved time is known - derived from this one capture at {builders} builders, not calibrated from captured runs; "
     "time lost to outside load or with no cause attributed stays in; "
     "at and above {builders} durations are as observed, so contention there is not modelled, and a makespan that "
     "rises with builders is that model's shape."
@@ -1390,7 +1438,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         if contention_calibration is None and args.resource == 'PROCESS':
             builders = getattr(analyzer.run_context, 'max_jobs', None) or 1
             contention_calibration, _ = _starved_calibration(
-                analyzer.replay_scheduler, getattr(holder, 'plane2_report', None), builders
+                analyzer.replay_scheduler, getattr(holder, 'plane2_report', None), builders, _host_cores(analyzer)
             )
             caveat = _STARVED_SWEEP_NOTE.format(builders=builders) if contention_calibration else caveat
 

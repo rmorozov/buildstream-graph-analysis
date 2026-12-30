@@ -14,7 +14,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 **One wrong join changed a CPU figure**, and only with the spine: a process whose first image is static counted twice (`UX-3770`). It occurs in none of the 127,632 processes of the one published capture with the spine.
 Three others changed a count of compiles, a link's memory bound and the timeline's start.
 
-**On real builds the capture misses about 2% of the CPU**, and nearly the same share of each element from build to build. So for C and C++ with GNU ld, two builds can be compared by `cpu_us`.
+**On real builds the capture misses about 2% of the CPU**, in four captures of August and in one with this tree's hook, and nearly the same share of each element from build to build. So for C and C++ with GNU ld, two builds can be compared by `cpu_us`.
 
 **A Go build and a threaded `ld.lld` are nearly invisible to it**: 96% or more of their CPU is in no record. The report now says for each element how much is missed (`UX-4320`), and `UX-4321` is to record the linker's.
 

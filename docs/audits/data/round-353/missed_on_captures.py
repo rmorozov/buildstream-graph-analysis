@@ -6,7 +6,8 @@ import sys
 from tools.bst_native_build_tracer import compute_cpu_time
 
 for path in sys.argv[1:]:
-    per = compute_cpu_time(json.load(open(path))["processes"])["per_element"]
+    report = json.load(open(path))  # one of before UX-4320 has the processes, and not the figures
+    per = (compute_cpu_time(report["processes"]) if "processes" in report else report["cpu_time"])["per_element"]
     known = {k: (e["missed_cpu_us"], e["kernel_cpu_us"]) for k, e in per.items() if e["kernel_cpu_us"]}
     row = {"all known": tuple(map(sum, zip(*known.values()))), **{k.split("/")[-1]: v for k, v in known.items()}}
     said = [

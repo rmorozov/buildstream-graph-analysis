@@ -132,7 +132,10 @@ class TestTheGate:
         assert code == EXIT_REGRESSION, output
         assert output.count("**REGRESSED** — 3 of 3 built elements have earlier times, and took x1.44") == 1, output
         assert "Slower: `c.bst` 64.0s, usually 32.0s on this machine (x2.00)" in output
-        assert _row(output, "Element times") == ("FAIL", "x1.44 of the expected time, limit x1.15")
+        assert _row(output, "Element times") == (
+            "FAIL",
+            "x1.44 of the expected time, limit x1.15; by the clock, for this build has no CPU times",
+        )
         assert _row(output, "Wall-clock regression")[0] == "not applied"
 
     @pytest.mark.parametrize("speed", [0.5, 1.0, 2.0])
@@ -258,7 +261,7 @@ class TestTheTotalBesideIt:
         code, output = _compare("@class", candidate, *BOTH, *COMMENT)
 
         assert code == EXIT_OK, output
-        why = "fewer than 3 earlier builds on this kind of machine built the same elements"
+        why = "0 earlier builds on this kind of machine built the same elements, 4 are needed"
         assert _row(output, "Wall-clock regression") == ("not applied", why)
         assert "REGRESSED" not in output and "fixed 1% rule" not in output
 

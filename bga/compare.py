@@ -2579,12 +2579,23 @@ def total_withheld(comparison, allow_cross_host: bool = False) -> Optional[str]:
 
 def total_unjudged_line(comparison) -> str:
     """Why the total is not judged, where `--elements-from-class` was passed; empty where it is judged."""
-    withheld = (getattr(comparison, 'element_history', None) or {}).get('total_withheld')
-    if withheld == OTHER_HOST:
+    history = getattr(comparison, 'element_history', None) or {}
+    if history.get('total_withheld') == OTHER_HOST:
         return "the baseline was built on another machine"
-    if withheld == FEW_ALIKE:
-        return f"fewer than {MIN_BASELINE_RUNS} earlier builds on this kind of machine built the same elements"
+    if history.get('total_withheld') == FEW_ALIKE:
+        return _few_alike_line(history.get('total_alike_n'))
     return ""
+
+
+def _few_alike_line(found: Optional[int]) -> str:
+    """`UX-4222`: how many builds of the same elements there are and how many it takes, the baseline counted in both."""
+    needed = MIN_BASELINE_RUNS + 1
+    if found is None:
+        return "`--band-from-class` was not passed, so no earlier builds of the same elements were looked for"
+    said = f"{plural(found, 'earlier build')} on this kind of machine built the same elements"
+    if found >= needed:
+        return f"{said}, and too few of them took the stored output that the baseline took"
+    return f"{said}, {needed} are needed"
 
 
 def total_place(comparison: ComparisonResult, against_band: bool) -> str:

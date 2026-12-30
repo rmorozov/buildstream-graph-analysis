@@ -48,8 +48,8 @@ bga_within_a_second() {
     bga_from= bga_n=0
     while jobs && kill -0 "$1"; do  # `jobs` collects a child that has ended, so its pid is no one else's before
         bga_n=$((bga_n + 1))
-        if read -r bga_up bga_rest </proc/uptime; then
-            bga_up=1${bga_up%.*}${bga_up#*.}
+        if read -r bga_up bga_rest </proc/uptime && case $bga_up in [0-9]*.[0-9][0-9]) ;; *) false ;; esac; then
+            bga_up=$((${bga_up%.*} * 100 + 1${bga_up#*.} - 100))  # hundredths; the 1 keeps a `08` from being octal
             [ -n "$bga_from" ] || bga_from=$bga_up
         else
             bga_n=$((bga_n + 19)) bga_up=0 bga_from=0

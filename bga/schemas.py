@@ -7541,6 +7541,40 @@ _COMPARE_HINTS = {
         "`--elements-from-class`. Absent without it.",
         "properties": {
             "verdict_kind": {"description": "The verdict over all judged elements; `null` where it was not judged."},
+            "judged_by": {
+                "description": "The time that the verdict and the figures beside it are of: `cpu`, the elements' CPU time, or "
+                "`clock`, their time in build tasks. `null` where it was not judged."
+            },
+            "cpu_withheld": {
+                "description": "Why the clock judged: `no-cpu`, this build has no CPU times; `few-cpu-builds`, too few earlier "
+                "ones have; `few-cpu-elements`; or `little-cpu`, those with CPU times took under half of the time. Else `null`."
+            },
+            "cpu_builds_n": {
+                QUANTITY: "count",
+                "description": "Earlier builds with CPU times that were measured as this build's were; `null` where not counted.",
+            },
+            "by_clock": {
+                "description": "What the clock says beside a verdict by CPU time. It fails no gate; `null` where the clock judged.",
+                "properties": {
+                    "ratio": {
+                        QUANTITY: "ratio",
+                        "description": "The elements' summed time over what their history predicts.",
+                    },
+                    "limit": {
+                        QUANTITY: "ratio",
+                        "description": "The ratio over which the gate fails where the clock judges.",
+                    },
+                    "host_ratio": {QUANTITY: "ratio", "description": "The machine's speed, by the clock."},
+                    "slowest_host_ratio": {
+                        QUANTITY: "ratio",
+                        "description": "The slowest earlier build's, by the clock.",
+                    },
+                    "elements": {
+                        "description": "The elements far over their usual time by the clock: they waited, had fewer cores or "
+                        "were built beside more others, or used more CPU too. Keyed as the judged ones are."
+                    },
+                },
+            },
             "withheld": {
                 "description": "Why it was not judged: `few-builds`, `few-elements` or `unreadable`; else `null`."
             },
@@ -7554,7 +7588,7 @@ _COMPARE_HINTS = {
             "built_n": {QUANTITY: "count", "description": "Elements that took 2 s or more here."},
             "judged_n": {QUANTITY: "count", "description": "Those of them that an earlier build built."},
             "judged_required": {QUANTITY: "count", "description": "How many of them it takes to judge."},
-            "judged_share": {QUANTITY: "share", "description": "Their share of the time of all of those."},
+            "judged_share": {QUANTITY: "share", "description": "Their share of the clock time of all of those."},
             "host_ratio": {
                 QUANTITY: "ratio",
                 "description": "The machine's speed: the median element's time over its usual one, taken out before judging.",
@@ -7570,11 +7604,15 @@ _COMPARE_HINTS = {
                 "description": "Their summed time less what their history predicts.",
             },
             "total_withheld": {
-                "description": "Why the total is not judged beside them: `few-alike`, fewer than three earlier builds of the "
-                "same elements on this kind of machine, or `other-host`; else `null`."
+                "description": "Why the total is not judged beside them: `few-alike`, fewer than four earlier builds of the "
+                "same elements on this kind of machine, the baseline among them, or `other-host`; else `null`."
+            },
+            "total_alike_n": {
+                QUANTITY: "count",
+                "description": "With `few-alike`: how many earlier builds of the same elements there are, the baseline among them.",
             },
             "elements": {
-                "description": "Each judged element, by the time it added.",
+                "description": "Each judged element, by the time it added; the time is the one that judged.",
                 "items": {
                     "type": "object",
                     "properties": {

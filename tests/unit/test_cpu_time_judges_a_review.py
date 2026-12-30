@@ -1,0 +1,302 @@
+"""UX-4221: CPU time fails a review, the clock names an element, and the comment says which of them judged.
+
+The first class reads the element times of rounds 344 and 348. The others build the store of `UX-4143`'s guard, with a Plane 2 report
+beside each run, its CPU block written by the tracer's own fold.
+"""
+
+import json
+import math
+import re
+
+import pytest
+
+from bga import by_element
+from bga.exceptions import EXIT_OK, EXIT_REGRESSION
+from tests.unit.test_a_review_is_judged_by_its_elements import (
+    COMMENT,
+    GATE,
+    SPEEDS,
+    USUAL,
+    _at,
+    _row,
+    _run,
+)
+from tests.unit.test_the_band_comes_from_the_class import REPO, SECOND, _compare
+from tests.unit.test_the_band_is_drawn_on_the_candidates_host import HOST_B
+from tools.bst_native_build_tracer import compute_cpu_time
+
+REAL = json.loads((REPO / "docs/audits/data/round-348/element_times.json").read_text(encoding="utf-8"))
+REVIEWS = [build for build in REAL if build["type"] == "review"]
+
+
+def _of(build, column):
+    return {uid: int(took[column] * SECOND) for uid, took in build["run"].items() if took[column] is not None}
+
+
+def _judged(build, past):
+    return by_element.judge_both(
+        _of(build, 0),
+        [_of(other, 0) for other in past],
+        by_element.Cpu(_of(build, 1), "off"),
+        [by_element.Cpu(_of(other, 1), "off") for other in past],
+    )
+
+
+def _history_of(series):
+    return [build for build in REVIEWS if build["series"] == series and build["wave"] == "history"]
+
+
+@pytest.fixture(scope="module")
+def judged():
+    asked = [build for build in REVIEWS if build["wave"] != "history"]
+    return {(b["series"], b["name"]): (b, _judged(b, _history_of(b["series"]))) for b in asked}
+
+
+class TestTheTwoSeries:
+    def test_no_review_that_nothing_slowed_fails(self, judged):
+        found = [read for build, read in judged.values() if not build["slowed"] and not read["withheld"]]
+        assert len(found) == 24 and {read["judged_by"] for read in found} == {"cpu"}
+        assert not any(by_element.failed(read) for read in found)
+
+    def test_each_one_slowed_by_half_or_more_fails(self, judged):
+        found = [read for build, read in judged.values() if re.search("slow(50|100)", build["name"])]
+        assert len(found) == 9 and all(by_element.failed(read) for read in found)
+
+    def test_the_limits_are_the_first_step_over_series_one(self):
+        """Read off its history builds, each judged by the others, and not off a review."""
+        past = _history_of(1)
+        found = [_judged(build, [other for other in past if other is not build]) for build in past]
+        worst = max(read["ratio"] for read in found)
+        element = max(
+            row["ratio"]
+            for read in found
+            for row in read["elements"]
+            if row["builds_n"] >= by_element.STANDS_OUT_SEEN
+            and row["candidate_us"] - row["usual_us"] >= by_element.STANDS_OUT_US
+        )
+        assert math.ceil(worst * 20) / 20 == pytest.approx(1 + by_element.CPU_LIMIT_PCT / 100)
+        assert math.ceil(element * 20) / 20 == by_element.CPU_STANDS_OUT_RATIO
+
+    def test_a_review_that_only_its_company_slowed_is_named_and_passes(self, judged):
+        found = judged[2, "58cdabf4"][1]
+        assert found["by_clock"]["ratio"] > found["by_clock"]["limit"] and found["ratio"] < 1.05
+        assert "`components/gstreamer-plugins-base.bst` 210" in by_element.clock_line(found)
+
+    def test_every_element_slower_is_said(self, judged):
+        said = {name: by_element.machine_line(read) for (_, name), (_, read) in judged.items()}
+        assert [name for name, line in said.items() if line] == ["094beccb-all-x2"]
+
+
+CPU_USUAL = {uid: 3 * seconds for uid, seconds in USUAL.items()}
+
+
+def _plane2(run, took, spine=None, **more):
+    """The Plane 2 report of a sandbox for each element, one process each; `None` is a process that said nothing."""
+    records = [
+        {
+            "element": uid,
+            "start_ts": 0.0,
+            "end_ts": 1.0,
+            **({} if seconds is None else {"cpu_us": int(seconds * SECOND)}),
+        }
+        for uid, seconds in took.items()
+    ]
+    report = {"cpu_time": compute_cpu_time(records), **more}
+    if spine:
+        report["spine_policy"] = {"policy": spine, "sandboxes": len(took), "spine_traced": len(took)}
+    (run.parent / "plane2.json").write_text(json.dumps(report))
+    return run
+
+
+def _cpu(speed, only=USUAL, **slowed):
+    return {uid: CPU_USUAL[uid] * speed * slowed.get(uid[0], 1) for uid in only}
+
+
+@pytest.fixture
+def home(tmp_path):
+    (tmp_path / "project.conf").write_text("name: ux4221\n", encoding="utf-8")
+    return tmp_path / ".bga" / "runs"
+
+
+def _history(home, host=HOST_B, measured=10, **more):
+    for day, speed in enumerate(SPEEDS, 1):
+        run = _run(home, day, _at(speed), host)
+        if day <= measured:
+            _plane2(run, _cpu(speed), **more)
+
+
+def _comment(candidate, *flags):
+    return _compare("@class", candidate, *GATE, *COMMENT, *flags)
+
+
+class TestWhichOfTheTwoJudges:
+    def test_more_cpu_time_fails(self, home):
+        _history(home)
+        code, output = _comment(_plane2(_run(home, 20, _at(1)), _cpu(1, b=1.5)))
+
+        assert code == EXIT_REGRESSION, output
+        assert (
+            "**REGRESSED** — 6 of 6 built elements have earlier times, and took x1.12 the CPU time that those" in output
+        )
+        assert "Slower, in CPU time: `b.bst` 225.0s, usually 150.0s on this machine (x1.50)" in output
+        assert _row(output, "Element times") == ("FAIL", "x1.12 of the expected CPU time, limit x1.10")
+        assert "Regression gate FAILED: 6 of 6 built elements" in output and "by the clock" not in output.lower()
+
+    def test_more_time_for_the_same_cpu_time_is_named_and_passes(self, home):
+        """A wait, a lost `-j`, or more company."""
+        _history(home)
+        code, output = _comment(_plane2(_run(home, 20, _at(1, a=2)), _cpu(1)))
+
+        assert code == EXIT_OK, output
+        assert _row(output, "Element times") == ("pass", "x1.00 of the expected CPU time, limit x1.10")
+        assert (
+            "By the clock alone, much slower than in each earlier build: `a.bst` 120.0s, usually 60.0s on this machine (x2.00)"
+            in output
+        )
+        assert "That fails no gate" in output
+
+    def test_an_element_that_cpu_time_names_is_not_named_again_by_the_clock(self, home):
+        _history(home)
+        code, output = _comment(_plane2(_run(home, 20, _at(1, f=3)), _cpu(1, f=1.3)))
+
+        assert code == EXIT_OK, output
+        assert (
+            "Much more CPU time than in each earlier build, though" in output
+            and "`f.bst` 39.0s, usually 30.0s" in output
+        )
+        assert "By the clock alone" not in output
+
+    @pytest.mark.parametrize("took, code", [({}, EXIT_OK), ({"a": 2}, EXIT_REGRESSION)])
+    def test_a_build_without_cpu_times_is_judged_by_the_clock(self, home, took, code):
+        _history(home)
+        found, output = _comment(_run(home, 20, _at(1, **took)))
+
+        assert found == code and "the limit is x1.15; judged by the clock, for this build has no CPU times" in output, (
+            output
+        )
+        assert _row(output, "Element times")[1].endswith("limit x1.15; by the clock, for this build has no CPU times")
+
+    @pytest.mark.parametrize("measured, said", [(9, "9 earlier builds have"), (1, "1 earlier build has")])
+    def test_a_history_with_too_few_cpu_times_is_read_by_the_clock(self, home, measured, said):
+        _history(home, measured=measured)
+        code, output = _comment(_plane2(_run(home, 20, _at(1)), _cpu(1, a=5)))
+
+        assert code == EXIT_OK, output
+        assert f"judged by the clock, for {said} CPU times measured as this one's, 10 are needed" in output
+
+    @pytest.mark.parametrize(
+        "before, now, judged_by", [("on", "on", "cpu"), (None, "off", "cpu"), (None, "on", "clock")]
+    )
+    def test_builds_measured_in_another_way_give_no_cpu_times(self, home, before, now, judged_by):
+        _history(home, spine=before)
+        found = _document(_plane2(_run(home, 20, _at(1)), _cpu(1, a=5), spine=now))
+        assert found["judged_by"] == judged_by
+        assert (found["cpu_withheld"], found["cpu_builds_n"]) == (
+            (None, 10) if judged_by == "cpu" else ("few-cpu-builds", 0)
+        )
+
+    @pytest.mark.parametrize("took, why", [
+        (_cpu(1, ("a.bst", "b.bst")), "few-cpu-elements"),
+        ({**_cpu(1, ("d.bst", "e.bst", "f.bst")), "a.bst": None}, "little-cpu"),
+        (dict.fromkeys(USUAL), "no-cpu"),
+    ])  # fmt: skip
+    def test_what_the_hook_saw_in_part_does_not_judge_the_whole(self, home, took, why):
+        _history(home)
+        found = _document(_plane2(_run(home, 20, _at(1)), took))
+        assert (found["judged_by"], found["cpu_withheld"], found["by_clock"]) == ("clock", why, None)
+        assert found["limit"] == pytest.approx(1.15)
+
+    def test_an_element_that_mostly_waits_counts_as_measured(self, home):
+        """Its CPU time is under 2 s, so it is not judged; the hook did see it."""
+        for day, speed in enumerate(SPEEDS, 1):
+            _plane2(
+                _run(home, day, _at(speed)),
+                {**_cpu(speed, ("d.bst", "e.bst", "f.bst")), "a.bst": 1, "b.bst": 1, "c.bst": 1},
+            )
+        took = {**_cpu(1, ("d.bst", "e.bst", "f.bst")), "a.bst": 1, "b.bst": 1, "c.bst": 1}
+        found = _document(_plane2(_run(home, 20, _at(1)), took))
+        assert (found["judged_by"], found["judged_n"], found["built_n"]) == ("cpu", 3, 6)
+        assert found["judged_share"] == pytest.approx(60 / 210)
+
+    @pytest.mark.parametrize("missed, judged", [(None, 6), (0.4, 6), (0.6, 5)])
+    def test_an_element_whose_cpu_time_was_mostly_missed_is_left_to_the_clock(self, home, missed, judged):
+        """Its little CPU time is as usual whatever it did, so it would only make the build look better."""
+        _history(home)
+        run = _plane2(_run(home, 20, _at(1, c=2)), _cpu(1))
+        path = run.parent / "plane2.json"
+        report = json.loads(path.read_text())
+        if missed is not None:
+            report["cpu_time"]["per_element"]["c.bst"].update(kernel_cpu_us=1000, missed_cpu_us=int(1000 * missed))
+        path.write_text(json.dumps(report))
+        found = _document(run)
+        assert (found["judged_by"], found["judged_n"], found["built_n"]) == ("cpu", judged, 6)
+        assert [row["element_uid"] for row in found["by_clock"]["elements"]] == ["c.bst"]
+
+    def test_the_report_that_is_named_is_the_one_read(self, home, tmp_path):
+        _history(home)
+        run = _plane2(_run(home, 20, _at(1)), _cpu(1, a=5))
+        named = (run.parent / "plane2.json").rename(tmp_path / "elsewhere.json")
+        assert _document(run)["judged_by"] == "clock"
+        assert _document(run, "--candidate-plane2", str(named))["verdict_kind"] == "regressed"
+
+    def test_names_that_are_no_elements_are_not_read(self, home):
+        _history(home)
+        run = _plane2(_run(home, 20, _at(1)), _cpu(1), element_attribution={"reliable": False})
+        assert _document(run)["cpu_withheld"] == "no-cpu"
+
+    def test_a_report_that_cannot_be_read_is_none(self, home):
+        _history(home)
+        run = _run(home, 20, _at(1))
+        (run.parent / "plane2.json").write_text("[1]")
+        assert _document(run)["cpu_withheld"] == "no-cpu"
+
+    def test_too_few_earlier_builds_are_said_as_before(self, home):
+        for day in (1, 2):
+            _plane2(_run(home, day, _at(1)), _cpu(1))
+        found = _document(_plane2(_run(home, 20, _at(1)), _cpu(1)))
+        assert (found["withheld"], found["judged_by"], found["cpu_withheld"]) == ("few-builds", None, None)
+
+    def test_the_threshold_moves_the_limit(self, home):
+        _history(home)
+        run = _plane2(_run(home, 20, _at(1)), _cpu(1, b=1.5))
+        assert _compare("@class", run, *GATE, "--regression-threshold", "20")[0] == EXIT_OK
+
+    def test_a_slower_machine_is_said_by_either_time(self, home):
+        _history(home)
+        for day, clock, cpu, said in ((20, 1, 2, "x2.00 its usual CPU time"), (21, 2, 1, "x2.00 its usual time")):
+            code, output = _comment(_plane2(_run(home, day, _at(clock)), _cpu(cpu)))
+            assert code == EXIT_OK and output.count(f"The median element took {said}, more than in every") == 1, output
+
+    def test_the_text_report_says_the_same(self, home):
+        _history(home)
+        text = _compare("@class", _plane2(_run(home, 20, _at(1, a=2)), _cpu(1)), *GATE)[1]
+        assert "By element: By the clock alone, much slower" in text and "x1.00 the CPU time that those predict" in text
+
+
+def _document(candidate, *flags):
+    output = _compare("@class", candidate, "--elements-from-class", *flags, "--format", "json")[1]
+    return json.JSONDecoder().raw_decode(output[output.index("{") :])[0]["element_history"]
+
+
+class TestKeptBundles:
+    def test_their_cpu_times_judge(self, home, tmp_path):
+        """`bga bundle --export` as the pilot kit calls it; 0.10.0's is the same code."""
+        from bga import bundle
+
+        _history(home)
+        kept = tmp_path / "kept"
+        kept.mkdir()
+        for snapshot in sorted(home.iterdir()):
+            bundle.export(str(snapshot), str(kept / f"{snapshot.name}.bga-bundle.tar.gz"))
+        elsewhere = tmp_path / "job" / "runs"
+        run = _plane2(_run(elsewhere, 20, _at(1)), _cpu(1, b=1.5))
+        found = _document(run, "--bundles", str(kept))
+        assert (found["judged_by"], found["cpu_builds_n"], found["verdict_kind"]) == ("cpu", 10, "regressed")
+
+
+def test_the_guides_state_the_numbers_the_code_has():
+    for name in ("pilot.md", "ci-comment.md", "cli.md"):
+        text = " ".join((REPO / "docs/guides" / name).read_text(encoding="utf-8").split())
+        assert f"over {1 + by_element.CPU_LIMIT_PCT / 100:.2f} times the CPU time" in text, name
+        named = f"{by_element.CPU_STANDS_OUT_RATIO} times its usual CPU time"
+        assert named in text or name == "cli.md", name

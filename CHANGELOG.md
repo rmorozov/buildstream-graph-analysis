@@ -81,7 +81,10 @@ next cut would be (`UX-1078`).
   with the machine's speed taken out, and `--fail-on-regression` fails the build when they together took over 1.15 times what that predicts. On the 23 freedesktop-sdk
   reviews that 0.10.0 judged poorly, none of the 16 that nobody had slowed fails, and all 6 slowed by 50% or more do. One element far over its usual time is named even
   where they together pass. The total is then judged only beside builds that built the same elements. `compare/v2` gains `element_history`.
-  On a second series 2 of 9 such reviews fail (`UX-4220`), because an element takes longer beside others: do not enforce on reviews until `UX-4221`. Nightlies are fine.
+- **CPU time decides, and the clock only names an element** (`UX-4221`). By the clock an element takes longer beside others, so 2 of 24 reviews of two series failed with nothing
+  wrong. `--elements-from-class` now judges by the CPU times in the Plane 2 reports, limit x1.10: 0 of those 24 fail and all 9 slowed by 50% or more do. Without CPU times in this
+  build or in 10 earlier ones it judges by the clock as before, and says so. An element slower by the clock alone is named and fails nothing. Bundles kept by 0.10.0 count.
+- **The comment counts the builds that the total needs** (`UX-4222`): "3 earlier builds on this kind of machine built the same elements, 4 are needed".
 - **An element says how much CPU its capture missed** (`UX-4320`). `cpu_time.per_element` gains `kernel_cpu_us` and `missed_cpu_us`: about 2% on freedesktop-sdk, 96% or more for a Go build or a
   threaded `ld.lld`. `cpu_us` keeps its meaning. With the spine, a process whose first image is static no longer counts twice (`UX-3770`), and a late first line no longer moves the timeline.
 - **The efficiency gate no longer fails a build for building less** (`UX-4142`). `--fail-on-efficiency-regression` judges only two runs that built the same
@@ -91,6 +94,7 @@ next cut would be (`UX-1078`).
   `elements`, `band` or `none`, and `PILOT_ELEMENT_WINDOW` is a new switch. Copy `bga-pilot.sh` and `bga-pilot.yml` together with `PILOT_BGA_COMMIT`.
 - **One command reads the pilot's files** (`UX-4240`). `bga pilot-results` reads the `builds.tsv` and `verdicts.tsv` that the pilot kit keeps and says, for each class of build, how many were judged,
   how many would have failed the job, the overhead against uncaptured builds, and whether the class has the history to enforce.
+- **A wrapper's line waits its whole second for room on stderr** (`UX-4282`), also when the machine's uptime goes from 999.99 to 1000.00 s.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

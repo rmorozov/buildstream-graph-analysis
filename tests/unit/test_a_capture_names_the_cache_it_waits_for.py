@@ -300,6 +300,29 @@ def test_the_cache_is_the_one_buildstream_would_use(tmp_path, text, want):
     assert got == os.path.realpath(os.path.expanduser(want))
 
 
+@pytest.fixture(params=["alone", "a busy child", "a collection in a look"])
+def worker(request, monkeypatch):
+    """This process as a test worker, with what other tests leave in one (UX-4444)."""
+    if request.param == "a busy child":
+        child = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        yield
+        child.kill()
+        child.wait()
+        return
+    if request.param == "a collection in a look":
+        read, costly = cache_watch.processes, [0.45]  # s of CPU, once; 50 times it is past the end of the test
+
+        def processes():
+            end = time.thread_time() + (costly.pop() if costly else 0)
+            while time.thread_time() < end:
+                pass
+            return read()
+
+        monkeypatch.setattr(cache_watch, "processes", processes)
+    yield
+
+
+@pytest.mark.usefixtures("worker")
 def test_a_real_recc_that_waits_is_told_on_stderr(tmp_path, monkeypatch, capfd):
     """A process named recc, with no child, under this one: what `/proc` shows of a lookup nobody answers."""
     monkeypatch.setattr(cache_watch, "STALL_S", 0.4)

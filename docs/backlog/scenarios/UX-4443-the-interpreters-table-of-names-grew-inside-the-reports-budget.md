@@ -40,12 +40,37 @@ With the table brought to six names short of doubling, the slopes are those of a
 
 **Premise:** held, and it names `UX-3980`'s cause as well.
 
-The names a log holds are interned before its measurement and kept until its end, so the measured parse adds none. The table was filled by hand, 87,375 names after a doubling, as one log begins:
+The names a log holds are interned before its measurement and kept until its end, so the measured parse adds none. The table filled by hand as the large log begins, on Python 3.13:
 
 ```text
-bytes a process, worker's store      before    after    never near a doubling
-large log, no planted cost          1,956.2    247.4    247.4
-small log, 400 bytes planted       -4,534.2    805.7    805.8
+$ cat > /tmp/full.py <<'PY'
+import pathlib, sys, tempfile, tracemalloc
+from tests.unit import test_the_report_fits_a_budget_per_process as t
+kept, real, mode = [], t.costs, sys.argv[1]
+def fill():  # one doubling, then 87,375 of the 87,381 names that fit before the next
+    grew = 0
+    tracemalloc.start()
+    while grew < 1_900_000 or len(kept) < 10_000:
+        kept.append(f"probe-{len(kept)}")
+        was = tracemalloc.get_traced_memory()[0]
+        sys.intern(kept[-1])
+        grew = tracemalloc.get_traced_memory()[0] - was
+    tracemalloc.stop()
+    kept.extend(sys.intern(f"more-{n}") for n in range(87_375))
+def costs(tmp, processes, *rest, **asked):
+    if processes == t.LARGE and mode != "new":
+        fill()
+    return real(tmp, processes, *rest, **asked)
+t.costs = costs
+if mode == "before":
+    t.interned = lambda log: []
+slope = t.slopes(pathlib.Path(tempfile.mkdtemp()), False)[0]
+print(mode, {part: round(cost, 1) for part, cost in slope.items()})
+PY
+for mode in new before after; do PYTHONPATH=. python3 /tmp/full.py $mode; done
+new {'worker': 1100.1, "worker's store": 247.4, 'parent': 210.1, 'opens': 30.1}
+before {'worker': 2808.9, "worker's store": 1956.2, 'parent': 210.2, 'opens': 30.0}
+after {'worker': 1100.1, "worker's store": 247.4, 'parent': 210.2, 'opens': 30.4}
 ```
 
 The doubling made here is the next one, twice the size of CI's.

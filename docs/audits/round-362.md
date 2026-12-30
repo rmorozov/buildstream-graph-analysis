@@ -35,7 +35,7 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 
 ## Checks
 
-- **32 of 32 mutations red**, in the tasks' Outcomes.
+- **33 of 33 mutations red**, in the tasks' Outcomes.
 - The page was looked at on real builds of 43, 131 and 389 elements, on a phone, in dark and in light. The 389-element capture carries an
   analysis from before this round. Its rows are samples, and the page called one the longest stretch; it no longer does.
 - The 356 test files that read the page ran before the pull request, and 158 tests failed. One fault stood behind most of them. They also
@@ -44,6 +44,9 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 - The list of files that read the page was 91 short, and CI's first run failed 20 tests in ten of them. Two faults were the page's own:
   Back or a link opened every row at once, and tables inside a row had no name. The rest were limits and places the rows moved.
 - CI read the foot of one page a pixel from its end: its height is a fraction and `scrollHeight` is not. A pixel now counts as the end.
+- CI's second run failed three tests that pass on the machine the round was built on. CI draws in DejaVu Sans and that machine in Inter; run
+  with CI's font, all three failed there too. One was the page's fault: a link pressed while another still settled was landed on, and then the
+  page went back to the first. A later landing now ends an earlier one. The other two were readings taken through that fault.
 - The outside review of `33af73810` left three findings, all fixed: a projected saving said as a promise, a longest stretch read off a cut
   table, and four closed tasks without their acceptance run. The other answers were read again for the first two faults, and two more were reworded.
 - The review of `98d6eff2f` left one: a row said "saves 5.9 min" of a replay with the element at no time. Every place that says a saving was read:

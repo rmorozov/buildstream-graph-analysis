@@ -366,3 +366,27 @@ class TestARailClickLandsUnderATallerHeader:
             f"their own scroll-margin-top by more than {SLACK_PX}px under "
             f"a header 4rem taller: {missed}"
         )
+
+
+#: A second link pressed while the first landing still settles; it opens a chapter above the first, which moves down.
+_TWICE = r"""
+(async () => {
+  const wait = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((r) => requestAnimationFrame(r)); };
+  const press = (id) => document.querySelector(`nav.toc a[href="#${id}"]`).click();
+  await wait(20);
+  press(document.querySelector("section[data-element]").id);
+  await wait(__GAP__);
+  press("binary_cost");
+  await wait(60);
+  const at = document.getElementById("binary_cost");
+  return Math.round(at.getBoundingClientRect().top - parseFloat(getComputedStyle(at).scrollMarginTop)) || 0;
+})()
+"""
+
+
+@needs_browser
+def test_a_second_link_ends_the_first_landing(browser, tmp_path):
+    """`UX-4486`: the first landing settled again after the second and took the page back."""
+    uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path)
+    off = {gap: browser.measure(uri, _TWICE.replace("__GAP__", str(gap)), 1440, 900) for gap in (0, 1, 2, 3)}
+    assert {gap: px for gap, px in off.items() if abs(px) > 2} == {}

@@ -1,6 +1,8 @@
 # UX-4493: the findings say what a fix saves, and it is a ceiling
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-4486 | **Found by:** the review of pull request 613, 2026-12-30 | **Serves:** R1, R3 | **Topic:** report | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-4486 | **Found by:** the review of pull request 613, 2026-12-30 | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+
+**Lows:** `report` · message
 
 **Guard:** none — open, no guard named yet
 
@@ -19,7 +21,7 @@ bga/correlate.py    "fixing it is worth 4.6 min (4.5% of the build)", "fixing it
 
 surfaces: `bga/findings.py`, `bga/correlate.py`, `bga/schemas.py`, the pasted blocks of `docs/guides/`, `tests/fixtures/golden/`
 inputs: a chain-bound run, one priced at its builders, one with a CPU floor that caps the saving, a joint saving that compounds
-track: mechanical
+track: judgement
 
 ## Required Fix
 

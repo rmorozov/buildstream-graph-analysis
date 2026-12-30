@@ -49,6 +49,7 @@ A row is a `details`, as a finding's is. It takes the place of the card's own fo
 | the first advice, not the gravest, on the row | `test_a_row_says_the_gravest_advice_its_card_has` |
 | every row kept under one name in a link | `test_a_link_opens_the_rows_that_were_open_and_no_other`, `test_focus_is_one_step_back` |
 | a table in a row named by the section's head alone | `test_no_table_has_an_empty_name` |
+| a second link leaves the first landing running | `test_a_second_link_ends_the_first_landing`: the page is 9,229 px off, back at the first |
 | Expand all passes the rows by | `test_expand_all_and_collapse_all_reach_it` |
 | "saves" for "saves up to" on the row, on an action, in the plan's total, in a picked plan or in a box's hint, or the row without its basis | `test_a_saving_is_said_as_a_ceiling`, six of six |
 

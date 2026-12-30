@@ -442,6 +442,13 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-30 (after `UX-4381`), covering one change to this
+document, this entry. `element_history` in `compare/v2` gains the
+`programs` of a named element and the `queue_us` of one that the clock
+names (`UX-4301`); no id moves. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **35 emitted ids**.
+
 Updated 2026-12-30 (after `UX-4340`), covering two changes to this
 document, the second this entry itself. The row of `bga compare` names
 `--elements-from-class` and `bga/by_element.py`, which judge a review

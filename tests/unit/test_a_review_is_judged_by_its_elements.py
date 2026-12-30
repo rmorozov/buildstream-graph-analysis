@@ -158,7 +158,7 @@ class TestTheGate:
 
     @pytest.mark.parametrize("builds, only, why", [
         (9, USUAL, "9 earlier builds of its class can be read, 10 are needed"),
-        (10, ("a.bst", "b.bst"), "2 of its 2 elements of 2 s or more were built before, 3 are needed"),
+        (10, ("a.bst", "b.bst"), "2 of its 2 elements of 2 s or more took that long before, 3 are needed"),
     ])  # fmt: skip
     def test_with_too_little_to_go_by_it_says_so_and_passes(self, home, builds, only, why):
         _history(home, SPEEDS[:builds])

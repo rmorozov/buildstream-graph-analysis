@@ -149,7 +149,7 @@ class TestNamingRatherThanCounting:
 
         comment = render_ci_comment(comparison, _args())
 
-        assert "added none and moved none onto the critical path" in comment
+        assert "none was added to the project since the baseline. None moved onto the critical path" in comment
 
 
 class TestGatesCannotLookLikePasses:
@@ -254,7 +254,7 @@ class TestWhatWasNotMeasured:
         comment = render_ci_comment(comparison, _args())
 
         assert "Declared, never read" not in comment
-        assert "absent — not empty" in comment
+        assert "given no record of the files that the candidate opened" in comment
 
     def test_with_plane_2_the_column_names_the_unread_dependency(self, tmp_path):
         comparison = _compare(_base(tmp_path), _grown(tmp_path, "bad", serialized=True))
@@ -277,7 +277,7 @@ class TestWhatWasNotMeasured:
 
         assert "Declared, never read" in comment
         assert "| `lib-h.bst` | 4.0s | yes — new on the path | `lib-g.bst` |" in comment
-        assert "absent — not empty" not in comment
+        assert "given no record of the files that the candidate opened" not in comment
 
     def test_a_plane_2_report_that_could_not_run_the_analysis_is_not_data(self, tmp_path):
         """`available: false` is what a capture with no `--project-dir`
@@ -288,7 +288,7 @@ class TestWhatWasNotMeasured:
 
         comment = render_ci_comment(comparison, _args(), native_report=native)
 
-        assert "absent — not empty" in comment
+        assert "given no record of the files that the candidate opened" in comment
 
 
 # UX-229 added a folded "why" block, and the budget above measures the

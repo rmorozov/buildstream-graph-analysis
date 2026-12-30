@@ -268,6 +268,14 @@ class TestTheComparison:
         *_, said = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, flags=flags)
         assert "their occupancy is not of the same work" in said.out
 
+    @pytest.mark.parametrize("answered", [True, False])
+    def test_the_comment_does_not_say_what_moved_onto_the_path_of_other_work(self, compared, answered):
+        """`UX-4380`: `b.bst` is the longer of the two beside each other, once `a.bst` came from the store."""
+        times = {**BASE, "a.bst": 2 * S, "b.bst": 5 * S}
+        reused, how = ({"a.bst": TOOK} if answered else {}), {"new": ["a.bst"], "beside": "b.bst"}
+        *_, said = compared(times, reused, {"b.bst": 5 * S}, flags=("--format", "ci-comment"), **how)
+        assert ("critical paths are not compared" in said.out) is answered
+
     def test_the_machines_ratio_is_read_without_them(self, compared):
         """The unchanged elements ran x1.2, and the answered one would have too."""
         times = {uid: round(us * 1.2) for uid, us in BASE.items()} | {"a.bst": 2 * S}

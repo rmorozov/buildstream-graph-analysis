@@ -124,21 +124,27 @@ bga compare @class @last --elements-from-class --band-from-class \
   Plane 2 report. The clock runs on while an element shares the machine, so it also counts what was built beside it.
 - **The clock decides** where this build has no CPU times, or fewer than 10 earlier ones have, as with Plane 2
   off, or where the elements that have them are too few or took under half of the time. It is then the time of an element's successful build tasks. The headline and the row say which of the two judged.
-- **The usual time** is the median over the builds that built the element. Elements under 2 s are left out.
+- **The usual time** is the median over the builds that built the element, and counts as 2 s where it is less (`UX-4280`). An
+  element that takes under 2 s now is left out.
 - **The machine** is taken out: its speed is the median, over the elements, of
   time here over usual time. So builds from every kind of machine count.
 - **The gate** fails (exit `4`) when the elements together took over 1.10 times the CPU time that this
   predicts, or by the clock over 1.15 times the time; `--regression-threshold PCT` states another limit for both.
 - **It needs** 10 earlier builds that finished with the same settings, and 3
-  elements that one of them built. With fewer the row says `not applied`, and
+  elements that usually take 2 s or more. With fewer the row says `not applied`, and
   stderr that this is not a pass.
 - **Low confidence** in the baseline alone, as after a build of seconds, stops the gates on the total and on efficiency and not this one, which does not read
   the baseline (`UX-4341`). In the candidate it stops all of them.
 - **A single element** is named that took at least 5 s over its usual time, more than in each of 3 or more earlier
   builds, and 1.25 times its usual CPU time or 1.75 times its usual time by the clock. That alone fails nothing.
-- **By the clock alone** is said of an element that CPU time does not name: it waited, ran on fewer cores
-  because it lost its `-j`, or was built beside more others, or the capture misses most of its CPU time, as Go's
-  compiler makes it do. Only the third is harmless, so look at such an element.
+- **What used the added CPU time** (`UX-4381`) names the program behind each named element, for example ``in `libcamera.bst` `cc1plus`
+  +883.9s (244 runs, usually 244)``. As many runs as usual mean that each does more, as with a new compiler flag or a larger header; more runs
+  mean more work, as with a new test. It names the programs that hold half of the added time, three at most, and says so where it is
+  spread wider than that. An element that links with `lld` gets no such line beside builds of an older `bga`, which did not count the linker (`UX-4321`).
+- **By the clock alone** is said of an element that CPU time does not name: it waited, or ran on fewer cores
+  because it lost its `-j`. One that only queued for a CPU beside more others than usual is not named (`UX-4301`). Where the captures do
+  not hold its queue, or miss most of its CPU time, as with Go's compiler, the line gives every cause.
+  Where its CPU time grew as well, by too little to be named or by no more than in an earlier build, the line says that it may have done more work.
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds
@@ -207,7 +213,7 @@ judged against the fixed 1% rule (no baseline set supplied)
 | Whole-build efficiency | pass | occupancy 65% (-0.8pp) |
 | Wall-clock regression | FAIL | +2.9s (+16.7%) — outside the fixed 1% rule |
 
-**Elements this change added or moved**
+**Elements added or moved since the baseline**
 
 | Element | Duration | Critical path | Declared, never read |
 | --- | ---: | --- | --- |
@@ -242,10 +248,14 @@ edge that cost 2.0s of critical path is not carrying anything.
   reads `not applied`, with the reason. Neither is a pass. A comment
   that showed only the gates which fired would read as a clean bill of
   health from a pipeline that checked nothing.
-- **The element table** lists what the change added and what it pushed
-  onto the critical path, capped at eight rows with the rest collapsed.
+- **The element table** lists the elements that are new in the project since
+  the baseline, and those that moved onto the critical path, capped at eight
+  rows with the rest collapsed. Where the two runs did not build the same
+  elements the paths are not compared (`UX-4380`): what is on them follows what
+  was built, and `@class` often names a baseline that built other elements.
 - **The `Declared, never read` column only exists with Plane 2 data.**
-  Without `--native-report` it is absent and the comment says so —
+  Without `--native-report`, or where the capture recorded no opened files,
+  it is absent and the comment says so —
   "nothing was staged and never read" and "nobody looked" are different
   claims, and an empty column would assert the first.
 - **"Why the candidate looks like this"** (`UX-229`) is the candidate

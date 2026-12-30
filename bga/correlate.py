@@ -517,8 +517,8 @@ _RUNQ_FIELDS = ("runq_us", "runq_cpu_us", "runq_measured", "runq_unmeasured")
 
 def core_starved(row: dict) -> Optional[bool]:
     """Whether its measured processes waited for a core at least as long as they ran; `None` when most were unmeasured."""
-    measured, waited = row.get("runq_measured") or 0, row.get("runq_us")
-    if waited is None or measured < (row.get("runq_unmeasured") or 0):
+    waited = row.get("runq_us")
+    if waited is None or not plane2_shape.queue_is_known(row):
         return None
     return waited > 0 and waited >= (row.get("runq_cpu_us") or 0)
 

@@ -866,6 +866,7 @@ POLICIES = {
                 "cpu_per_wall_second",
                 "cpu_us",
                 "kernel_cpu_us",
+                "left_cpu_us",
                 "measured",
                 "missed_cpu_us",
                 "runq_cpu_us",

@@ -62,6 +62,8 @@ class Cpu(NamedTuple):
 
     us: Times
     spine: str
+    #: `UX-4321`: the same less what threaded processes said as they left, which no hook before it recorded; `None` where none did.
+    without: Optional[Times] = None
 
 
 def times_of(run_dir: str) -> Optional[Times]:
@@ -103,10 +105,27 @@ def cpu_of(run_dir: str, report: Optional[str] = None) -> Optional[Cpu]:
     return _cpu_in(path, stat.st_mtime_ns, stat.st_size)
 
 
-def _mostly_missed(row: dict) -> bool:
-    """The kernel charged the element over twice what its processes reported, as a Go or an lld build does; no reports before 0.11 say it."""
+def _mostly_missed(row: dict, less: int = 0) -> bool:
+    """The kernel charged the element over twice what its processes reported, `less` of it aside, as a Go build does; no reports before 0.11 say it."""
     missed, whole = row.get('missed_cpu_us'), row.get('kernel_cpu_us')
-    return missed is not None and bool(whole) and missed * 2 > whole
+    return missed is not None and bool(whole) and (missed + less) * 2 > whole
+
+
+def _alike(own: Cpu, past: Sequence[Cpu]) -> tuple[Times, list[Times]]:
+    """`UX-4321`: each build's CPU times. Where one that built an element recorded no threaded leaver, all are read without them."""
+    every = (own, *past)
+    old = {uid for at in every if at.without is None for uid in at.us}
+    bare = {
+        uid for at in every if at.without is not None for uid in old & at.us.keys() if at.without.get(uid) != at.us[uid]
+    }
+
+    def times(at: Cpu) -> Times:
+        if at.without is None or not bare:
+            return at.us
+        kept = {uid: us for uid, us in at.us.items() if uid not in bare}
+        return {**kept, **{uid: us for uid, us in at.without.items() if uid in bare}}
+
+    return times(own), [times(at) for at in past]
 
 
 @functools.lru_cache(maxsize=128)
@@ -116,8 +135,14 @@ def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
         if (report.get('element_attribution') or {}).get('reliable') is False:
             return None
         rows = (report.get('cpu_time') or {}).get('per_element') or {}
-        took = {uid: int(row['cpu_us']) for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
-        return Cpu(took, (report.get('spine_policy') or {}).get('policy') or 'off') if took else None
+        rows = {uid: row for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
+        took = {uid: int(row['cpu_us']) for uid, row in rows.items()}
+        left = {uid: int(row['left_cpu_us']) for uid, row in rows.items() if row.get('left_cpu_us') is not None}
+        without = {
+            uid: took[uid] - left.get(uid, 0) for uid, row in rows.items() if not _mostly_missed(row, left.get(uid, 0))
+        }
+        policy = (report.get('spine_policy') or {}).get('policy') or 'off'
+        return Cpu(took, policy, without if left else None) if took else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         return None
 
@@ -236,16 +261,14 @@ def judge_both(
     if own_cpu is None:
         return {**clock, 'cpu_withheld': NO_CPU}
     # Only of elements that the clock judges too: what a sandbox used outside a build task is no element's build.
-    past = [
-        {uid: at.us[uid] for uid in _long(times) if uid in at.us}
-        for times, at in zip(history, cpu)
-        if at is not None and at.spine == own_cpu.spine
-    ]
+    kept = [(times, at) for times, at in zip(history, cpu) if at is not None and at.spine == own_cpu.spine]
+    own_us, each = _alike(own_cpu, [at for _, at in kept])
+    past = [{uid: us[uid] for uid in _long(times) if uid in us} for (times, _), us in zip(kept, each)]
     found = {**clock, 'cpu_builds_n': len(past)}
     if len(past) < MIN_BUILDS:
         return {**found, 'cpu_withheld': FEW_CPU_BUILDS}
     took = {row['element_uid']: row['candidate_us'] for row in clock['elements']}
-    measured = {uid: own_cpu.us[uid] for uid in took if uid in own_cpu.us}
+    measured = {uid: own_us[uid] for uid in took if uid in own_us}
     by_cpu = judge(measured, past, limit_pct, BY_CPU)
     if by_cpu['withheld']:
         return {**found, 'cpu_withheld': FEW_CPU_ELEMENTS}

@@ -5384,6 +5384,8 @@ class OpensReader:
         started = -1 if spine else raw.find(" start=", past, command)
         # an exec keeps its start, a reused pid does not
         process = (pid, raw[started + 7 : raw.find(" ", started + 7)] if started >= 0 else None)
+        if at == 8 and raw.find(" src=leave", past, command) >= 0:
+            return  # UX-4321: said before its last block, whose `left=` is the word on that
         if at == 8 and not spine:
             running.discard(process)
             return
@@ -5930,6 +5932,8 @@ _REAP_SRC = "reap"
 #: UX-1861: `bga-token`'s END for its own pid, the wrapper whose START exec'd into it.
 _SELF_SRC = "self"
 _CLOSER_SRCS = (_REAP_SRC, _SELF_SRC)
+#: UX-4321: the hook's END of a process that leaves by `_exit` beside other threads: a reading, for one of them may exec yet.
+_LEAVE_SRC = "leave"
 
 
 def _end_fields(record: dict, ev: dict) -> None:
@@ -5972,7 +5976,8 @@ def _pair_key(ev: dict) -> tuple[str, int, str]:
     spine running each process writes a START and an END from *each*
     stream and a shared key pops one stream's START for the other's END.
     """
-    return (ev.get("invocation") or ev["element"], ev["pid"], ev.get("src", "hook"))
+    src = ev.get("src", "hook")
+    return (ev.get("invocation") or ev["element"], ev["pid"], "hook" if src == _LEAVE_SRC else src)
 
 
 class FirstStarts:
@@ -6035,7 +6040,8 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
                 if hooked in open_now and _closes(open_now[hooked], ev):
                     del open_now[hooked]  # UX-1658: closes its own child's START, never unmatched
             elif key in open_now and _closes(open_now[key], ev):
-                del open_now[key]
+                if ev.get("src") != _LEAVE_SRC:  # a reaper's END may follow, or the START of a thread's exec
+                    del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
             else:
@@ -6905,6 +6911,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
     because the open-set it needs is the one this loop already keeps.
     """
     open_by_key: dict[tuple[str, int, str], list[dict]] = {}
+    readings: dict[tuple[str, int, str], dict] = {}  # UX-4321: the last START's, of a process that said it leaves
     if counts is not None:
         counts.setdefault("fork_only", 0)
         counts.setdefault("unmatched", 0)
@@ -6961,10 +6968,14 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # that separates those two populations would be picked to fit
             # this corpus, which is the kind of threshold this codebase
             # does not add.
-            if pending and _splits(pending[-1], ev):
+            left = readings.pop(key, None)  # void where this START is the same process's: its count goes on
+            if pending and (_splits(pending[-1], ev) or (left and not ("start" in pending[-1] and "start" in ev))):
                 if positions is not None:
                     positions.append(ev["_at"])
-                yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
+                if left:
+                    yield _closed_record(pending, left, left)
+                else:
+                    yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
@@ -6990,81 +7001,100 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                     else:
                         counts["unmatched"] += 1
                 continue
-            # UX-123: one pid, one record, even when it exec'd several
-            # times.
-            #
-            # `sh -c "gcc …"` execs in place: N STARTs, one END. Pairing
-            # the END with the *first* START billed the pid's whole CPU,
-            # peak RSS and exit status to the pre-exec image and left the
-            # rest as "no observed exit". Measured on freedesktop-sdk:
-            # **7,384 records** misfiled that way, including
-            # `sh -c -e python -P -mbuild …` carrying 195,219us that
-            # `python` spent.
-            #
-            # The chain is collapsed instead. `/proc/<pid>/stat` and
-            # `getrusage` are both per-*pid* and cumulative across execs,
-            # so the figures describe the whole lifetime and belong to
-            # the process, not to one of its images; the span runs from
-            # the first exec to the exit, and the name is the last image,
-            # which is what a profiler means by "the process".
-            start_ev = pending[0]
-            final_ev = pending[-1]
-            exec_chain = len(pending)
+            if ev.get("src") == _LEAVE_SRC:
+                readings[key] = ev  # UX-4321: a later END, the pid's next holder or the log's end decides
+                continue
+            record = _closed_record(pending, ev, readings.pop(key[:2] + ("hook",), None) if key[2] != "spine" else None)
             pending.clear()
-            record = {
-                "pid": ev["pid"],
-                "ppid": final_ev["ppid"],
-                "element": start_ev["element"],
-                # UX-56: the sandbox this process ran in, so a correlation
-                # can relabel a whole sandbox at once.
-                "invocation": start_ev.get("invocation"),
-                "cmd": final_ev["cmd"],
-                "start_ts": start_ev["ts"],
-                "end_ts": ev["ts"],
-                "duration_s": ev["ts"] - start_ev["ts"],
-                "open": False,
-                # How many images this pid ran. 1 for the ordinary case;
-                # published so a reader can see that a collapsed chain is
-                # a collapse rather than a lost record.
-                "exec_chain": exec_chain,
-                # UX-106/UX-107: which mechanism produced this record.
-                # Carried through pairing because the merge below joins
-                # on it, and every consumer that reports coverage needs
-                # to know which stream a process came from.
-                "src": start_ev.get("src", "hook"),
-                # UX-1988: when the last image began, where it was not the first.
-                **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
-                **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
-                **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
-            }
-            # UX-45: real CPU time, from the END event's own getrusage.
-            # Absent for a trace captured with a pre-UX-45 hook, and the
-            # key is then omitted rather than set to 0.
-            if "cpu_us" in ev:
-                record["cpu_us"] = ev["cpu_us"]
-            if "children_cpu_us" in ev:
-                record["children_cpu_us"] = ev["children_cpu_us"]
-            # UX-63: peak RSS, from the same END event's getrusage. Same
-            # rule - omitted rather than zeroed when the hook predates it.
-            if "max_rss_kb" in ev:
-                record["max_rss_kb"] = ev["max_rss_kb"]
-            if "children_max_rss_kb" in ev:
-                record["children_max_rss_kb"] = ev["children_max_rss_kb"]
-            # `UX-379`: the rest of the same struct, carried through
-            # pairing on the same rule - omitted rather than zeroed when
-            # the hook predates them, because a build that touched no
-            # disk and a capture that could not look are different
-            # claims.
-            _end_fields(record, ev)
             if positions is not None:
                 positions.append(ev["_at"])
             yield record
-    for pending in open_by_key.values():
+    for key, pending in open_by_key.items():
+        if left := readings.get(key):
+            if positions is not None:
+                positions.append(_OPEN_AT + pending[0]["_at"])  # said last, as the open ones
+            yield _closed_record(pending, left, left)
+            continue
         for start_ev in pending:
             if positions is not None:
                 positions.append(_OPEN_AT + start_ev["_at"])
             yield _open_record(start_ev, start_ev, 1)
     pair_tick.done()
+
+
+def _closed_record(pending: list[dict], ev: dict, left: Optional[dict] = None) -> dict:
+    """The record of `pending`'s images, closed by the END `ev`; `left`, a reading of the last image, fills what `ev` lacks."""
+    # UX-123: one pid, one record, even when it exec'd several
+    # times.
+    #
+    # `sh -c "gcc …"` execs in place: N STARTs, one END. Pairing
+    # the END with the *first* START billed the pid's whole CPU,
+    # peak RSS and exit status to the pre-exec image and left the
+    # rest as "no observed exit". Measured on freedesktop-sdk:
+    # **7,384 records** misfiled that way, including
+    # `sh -c -e python -P -mbuild …` carrying 195,219us that
+    # `python` spent.
+    #
+    # The chain is collapsed instead. `/proc/<pid>/stat` and
+    # `getrusage` are both per-*pid* and cumulative across execs,
+    # so the figures describe the whole lifetime and belong to
+    # the process, not to one of its images; the span runs from
+    # the first exec to the exit, and the name is the last image,
+    # which is what a profiler means by "the process".
+    by_reading = left is not None and "cpu_us" in left and (ev is left or "cpu_us" not in ev)
+    if left is not None:
+        ev = {**left, **ev}
+    start_ev = pending[0]
+    final_ev = pending[-1]
+    exec_chain = len(pending)
+    record = {
+        "pid": ev["pid"],
+        "ppid": final_ev["ppid"],
+        "element": start_ev["element"],
+        # UX-56: the sandbox this process ran in, so a correlation
+        # can relabel a whole sandbox at once.
+        "invocation": start_ev.get("invocation"),
+        "cmd": final_ev["cmd"],
+        "start_ts": start_ev["ts"],
+        "end_ts": ev["ts"],
+        "duration_s": ev["ts"] - start_ev["ts"],
+        "open": False,
+        # How many images this pid ran. 1 for the ordinary case;
+        # published so a reader can see that a collapsed chain is
+        # a collapse rather than a lost record.
+        "exec_chain": exec_chain,
+        # UX-106/UX-107: which mechanism produced this record.
+        # Carried through pairing because the merge below joins
+        # on it, and every consumer that reports coverage needs
+        # to know which stream a process came from.
+        "src": start_ev.get("src", "hook"),
+        # UX-1988: when the last image began, where it was not the first.
+        **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
+        **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+        **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
+    }
+    # UX-45: real CPU time, from the END event's own getrusage.
+    # Absent for a trace captured with a pre-UX-45 hook, and the
+    # key is then omitted rather than set to 0.
+    if "cpu_us" in ev:
+        record["cpu_us"] = ev["cpu_us"]
+    if "children_cpu_us" in ev:
+        record["children_cpu_us"] = ev["children_cpu_us"]
+    # UX-63: peak RSS, from the same END event's getrusage. Same
+    # rule - omitted rather than zeroed when the hook predates it.
+    if "max_rss_kb" in ev:
+        record["max_rss_kb"] = ev["max_rss_kb"]
+    if "children_max_rss_kb" in ev:
+        record["children_max_rss_kb"] = ev["children_max_rss_kb"]
+    # `UX-379`: the rest of the same struct, carried through
+    # pairing on the same rule - omitted rather than zeroed when
+    # the hook predates them, because a build that touched no
+    # disk and a capture that could not look are different
+    # claims.
+    _end_fields(record, ev)
+    if by_reading:
+        record["cpu_left"] = True
+    return record
 
 
 def _open_record(
@@ -7277,12 +7307,16 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
         # used wherever it exists; the spine's stands alone only for
         # a static process, where it is the only measurement there
         # is and its truncation is stated rather than hidden.
-        if "cpu_us" in partner:
+        if "cpu_us" in partner and not (
+            partner.get("cpu_left") and "cpu_us" in entry
+        ):  # UX-4321: the spine's is the last word
             if "cpu_us" in entry:
                 entry["spine_cpu_us"] = entry["cpu_us"]
             entry["hook_cpu_us"] = partner["cpu_us"]
             entry["cpu_us"] = partner["cpu_us"]
             entry["cpu_source"] = "hook"
+            if "cpu_left" in partner:
+                entry["cpu_left"] = True
         elif "cpu_us" in entry:
             entry["cpu_source"] = "spine"
     return entry
@@ -11706,6 +11740,8 @@ class _CpuTime:
         #: how many of those first processes gave no figure; and each sandbox's first ppid, which only they have.
         self.trees: dict[str, list] = {}
         self.outside: dict[str, int] = {}
+        #: UX-4321: per element, the part of `cpu_us` read as a process with threads left by `_exit`.
+        self.left: dict[str, int] = {}
 
     def _tree(self, record, element: str, sandbox: str, ppid: int) -> None:
         """Every sandbox is whole in one shard, its records by start, so the first one read is its first process.
@@ -11746,6 +11782,8 @@ class _CpuTime:
             entry["cpu_us"] += record["cpu_us"]
             entry["children_cpu_us"] += record.get("children_cpu_us", 0)
             entry["measured"] += 1
+            if "cpu_left" in record:
+                self.left[element] = self.left.get(element, 0) + record["cpu_us"]
         else:
             entry["unmeasured"] += 1
         if record.get("cpu_source") == "spine":
@@ -11781,6 +11819,8 @@ class _CpuTime:
             self.runq[element] = [a + b for a, b in zip(self.runq.get(element, (0, 0, 0)), theirs)]
         for element, theirs in other.trees.items():
             self.trees[element] = [a + b for a, b in zip(self.trees.get(element, (0, 0)), theirs)]
+        for element, theirs in other.left.items():
+            self.left[element] = self.left.get(element, 0) + theirs
         self.spine_sourced += other.spine_sourced
         _absorb_first(self.first, other.first)
 
@@ -11809,6 +11849,9 @@ class _CpuTime:
             charged, unread = self.trees.get(element, (0, 1))
             entry["kernel_cpu_us"] = None if unread else charged
             entry["missed_cpu_us"] = None if unread else max(0, charged - entry["cpu_us"])
+            entry["left_cpu_us"] = (
+                self.left.get(element, 0) if self.left else None
+            )  # an older hook wrote no such reading
 
         measured_total = sum(e["measured"] for e in per_element.values())
         unmeasured_total = sum(e["unmeasured"] for e in per_element.values())

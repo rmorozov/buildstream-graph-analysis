@@ -879,20 +879,21 @@ function sandboxDaemonsSentence(daemons, more = " more") {
       : left ? `, and up to ${left} more was not read.` : ".");
 }
 
-//: `envelope.INTERVALS_MAX`: a table this long may have been cut, so its rows are the ones listed and not all there were.
-const STRETCHES_LISTED = 40;
+/** `UX-4487`: how many stretches there were, or `null` where the table lists samples: an analysis from before it
+ * published the count. The table is cut at `envelope.INTERVALS_MAX`, so the count can be more than its rows. */
+const stretchCount = (payload, key) => payload?.utilization_envelope?.[key.replace("_share", "_stretches")] ?? null;
 
-/** `UX-4487`: how much of the build the stretches cover and the longest. An analysis from before
- * `build_over_time` lists samples, not stretches, so it has no longest to name. */
+/** `UX-4487`: how much of the sampled build the stretches cover, and the longest. */
 function stretchesSentence(rows, payload, key, what) {
-  const share = payload?.utilization_envelope?.[key];
+  const share = payload?.utilization_envelope?.[key], count = stretchCount(payload, key);
   if (!Array.isArray(rows) || !rows.length || typeof share !== "number") return null;
-  const covered = `${what} for ${quantity(share, "share")} of the build.`;
-  if (!payload.build_over_time) return covered;
+  const covered = what(quantity(share, "share"));
+  if (count === null) return covered;
   const longest = rows.reduce((a, b) => (b.duration_us > a.duration_us ? b : a));
-  const on = longest.building?.length === 1 ? `, with only ${longest.building[0].element} building` : "";
-  const which = rows.length < STRETCHES_LISTED ? "The longest stretch" : `The longest of the ${rows.length} listed`;
-  return `${covered} ${which} took `
+  const tied = rows.filter((row) => row.duration_us === longest.duration_us).length > 1;
+  const on = longest.building?.length === 1 ? `, and only ${longest.building[0].element} had a task in it` : "";
+  const among = count > rows.length ? ` of the ${rows.length} listed` : "";
+  return `${covered} ${tied ? `One of the longest${among || " stretches"}` : `The longest${among || " stretch"}`} took `
     + `${quantity(longest.duration_us, "duration_us")}, from ${quantity(longest.start_offset_us, "duration_us")} on${on}.`;
 }
 
@@ -902,7 +903,7 @@ function coresOverTime(payload) {
   const from = occupancy?.horizon_start_us, span = ran?.span_us;
   if (!ran?.busy_cores?.length || typeof from !== "number" || !read?.available) return null;
   const took = (us) => quantity(us, "duration_us");
-  const lane = (label, rows, share) => (rows?.length ? { label, note: quantity(share, "share") + (rows.length < STRETCHES_LISTED ? "" : `, ${rows.length} drawn`), marks: rows.map((row) => {
+  const lane = (label, rows, key) => (rows?.length ? { label, note: quantity(read[key], "share") + ((stretchCount(payload, key) ?? rows.length) > rows.length ? `, ${rows.length} drawn` : ""), marks: rows.map((row) => {
     const at = Math.max(0, (row.start_us - from) / span);
     return { at, wide: Math.max(0, Math.min(1, (row.end_us - from) / span) - at), name: `from ${took(row.start_offset_us)}`,
              text: took(row.duration_us) };
@@ -910,12 +911,12 @@ function coresOverTime(payload) {
   const { underutilized_intervals: idle = [], overcommitted_intervals: over = [] } = payload;
   const used = ran.cores ? `${ran.busy_cores_mean.toFixed(1)} of ${plural(ran.cores, "core")}` : `${ran.busy_cores_mean.toFixed(1)} on average`;
   const drawn = [{ label: "Cores busy", note: used, values: ran.busy_cores, top: ran.cores },
-    lane("A core idle", idle, read.underutilized_share), lane("More work than cores", over, read.overcommitted_share)].filter(Boolean);
+    lane("A core idle", idle, "underutilized_share"), lane("Overcommitted", over, "overcommitted_share")].filter(Boolean);
   if (drawn.length < 2) return null;
   const listed = (what, rows) => rows.map((row) => [what, took(row.start_offset_us), took(row.duration_us)]);
   return lanes(drawn, { ticks: ["0", took(span / 2), took(span)],
-    sentence: `The cores over ${took(span)}: ${drawn.map((row) => `${row.label.toLowerCase()} ${row.note}`).join(", ")}.`,
-    twin: [["Stretch", "From", "Took"], [...listed("A core idle", idle), ...listed("More work than cores", over)]] });
+    sentence: `The cores over ${took(span)}: ${drawn.map((row) => `${row.label.toLowerCase()} ${row.note}`).join(", ")}. The shares are of the sampled build.`,
+    twin: [["Stretch", "From", "Took"], [...listed("A core idle", idle), ...listed("Overcommitted", over)]] });
 }
 
 /** `UX-4488`: a block's figures under its answer, one press away; paper and the browser's find open it. */
@@ -927,11 +928,14 @@ function foldRest(section, kids, label) {
 }
 function foldFigures(section, key, value, payload) {
   const kids = [...(section?.children ?? [])];
-  const first = { underutilized_intervals: "costliest", overcommitted_intervals: "longest" }[key];
+  const [first, share] = { underutilized_intervals: ["costliest", "underutilized_share"],
+                           overcommitted_intervals: ["longest", "overcommitted_share"] }[key] ?? [];
   if (first) {
     const from = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
-    if (from && kids.length > from) foldRest(section, kids.slice(from), payload?.build_over_time ? value.length < STRETCHES_LISTED
-      ? `${many(value.length, "stretch", "stretches")}${value.length > 1 ? `, the ${first} first` : ""}` : `The ${value.length} ${first} stretches` : many(value.length, "sample"));
+    const count = stretchCount(payload, share), rows = value.length;
+    if (from && kids.length > from) foldRest(section, kids.slice(from), count === null ? many(rows, "sample")
+      : count > rows ? `The ${rows} ${first} of ${many(count, "stretch", "stretches")}`
+        : `${many(rows, "stretch", "stretches")}${rows > 1 ? `, the ${first} first` : ""}`);
     return;
   }
   const said = kids.some((node) => /section-(answer|lead)|exhibit/.test(String(node.className ?? "")));
@@ -962,9 +966,9 @@ export const SECTION_ANSWERS = {
   // `UX-4488`: one for every block of figures that has something to say.
   utilization_envelope: (value) => (value?.available ? value.headline : value?.absence) ?? null,
   underutilized_intervals: (rows, payload) => stretchesSentence(rows, payload, "underutilized_share",
-    "A core stood idle with work to run"),
+    (share) => `At least one core stood idle for ${share} of the sampled build while a task ran or was ready.`),
   overcommitted_intervals: (rows, payload) => stretchesSentence(rows, payload, "overcommitted_share",
-    "There was more work than cores"),
+    (share) => `The host was overcommitted for ${share} of the sampled build: load above its cores, or pages written to swap.`),
   occupancy(value) {
     const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
     return typeof mean === "number" && typeof peak === "number"
@@ -973,33 +977,35 @@ export const SECTION_ANSWERS = {
   utilisation(value) {
     const { useful_share: useful, idle_share: idle, wasted_share: wasted } = value ?? {};
     if (typeof useful !== "number" || typeof idle !== "number") return null;
-    return `The builders worked for ${quantity(useful, "share")} of their time and stood idle for ${quantity(idle, "share")}`
-      + (wasted > 0 ? `; ${quantity(wasted, "share")} went on work that was thrown away.` : ".");
+    // The shares are of capacity, and a running task counts as one core however much CPU it used.
+    return `Counting a running task as one core, ${quantity(useful, "share")} of the capacity went on work that was kept`
+      + (wasted > 0 ? `, ${quantity(wasted, "share")} on work that was thrown away` : "") + `, and ${quantity(idle, "share")} had no task.`;
   },
   floors(value) {
     const spare = value?.certified_headroom;
     if (typeof spare !== "number") return null;
-    return spare > 0 ? `No schedule of the same work on the same resources finishes more than ${quantity(spare, "duration_us")} sooner.`
-      : "No schedule of the same work on the same resources finishes sooner.";
+    return "With every task as long as it was, no schedule on the same resources finishes "
+      + (spare > 0 ? `more than ${quantity(spare, "duration_us")} sooner.` : "sooner.");
   },
   ready_queue(value, payload) {
     const { nonzero_fraction: share, peak_depth: peak } = value ?? {};
     if (typeof share !== "number" || payload?.ready_queue?.counts !== "builder_free") return null;
-    return share > 0 ? `Ready work waited beside a free builder for ${quantity(share, "share")} of the build, `
-      + `${many(peak, "element")} at most.` : "Ready work never waited beside a free builder.";
+    return share > 0 ? `Ready work waited beside a free slot for ${quantity(share, "share")} of the build, `
+      + `${many(peak, "task")} at once at most.` : "Ready work never waited beside a free slot.";
   },
   graph_metrics(value) {
     const { num_elements: n, num_edges: edges, max_depth: depth, max_parallelism: wide } = value ?? {};
     return [n, edges, depth, wide].every((v) => typeof v === "number")
-      ? `${many(n, "element")} and ${many(edges, "dependency", "dependencies")}, up to ${tally(depth)} deep; `
+      ? `${many(n, "element")} and ${many(edges, "dependency", "dependencies")}, ${tally(depth)} on the longest chain; `
         + `${tally(wide)} in the widest level.` : null;
   },
   bottleneck(value) {
     const top = value?.serial_chains?.[0];
     const waists = Array.isArray(value?.choke_points) ? value.choke_points.length : null;
     if (!top || waists === null) return null;
-    return `${waists ? `${many(waists, "element")} every other one waits on or is waited on by` : "No one element holds up all the others"}; `
-      + `the heaviest run in series is ${top.members?.length > 2 ? many(top.members.length, "element") : (top.members ?? []).join(" then ")}, `
+    const tied = value.serial_chains[1]?.weighted_duration_us === top.weighted_duration_us;
+    return `${waists ? `${many(waists, "element")} upstream or downstream of all the others` : "No one element is upstream or downstream of all the others"}; `
+      + `${tied ? "one of the heaviest unbranched chains" : "the heaviest unbranched chain"} is ${top.members?.length > 2 ? many(top.members.length, "element") : (top.members ?? []).join(" then ")}, `
       + `${quantity(top.weighted_duration_us, "duration_us")}.`;
   },
   parallelism(value) {
@@ -1010,18 +1016,18 @@ export const SECTION_ANSWERS = {
   sensitivity(value) {
     const { critical_path_us: chain, total_improvable_time_us: could } = value ?? {};
     return typeof chain === "number" && typeof could === "number"
-      ? `A projection: if every element on the ${quantity(chain, "duration_us")} critical path took no time, the longest path would be ${quantity(could, "duration_us")} shorter.` : null;
+      ? `A projection: the critical path takes ${quantity(chain, "duration_us")}; if every element on it, and on any path as long, took no time, the longest path left would be ${quantity(could, "duration_us")} shorter.` : null;
   },
   joint_saving(value) {
     const { elements, joint_saving_us: joint, sum_of_individual_us: apart } = value ?? {};
     if (!elements?.length || typeof joint !== "number" || typeof apart !== "number") return null;
     return `A projection: if ${elements.length === 1 ? "this element" : `these ${tally(elements.length)} elements`} took no time, the critical path would be `
-      + `${quantity(joint, "duration_us")} shorter; priced one by one they come to ${quantity(apart, "duration_us")}.`;
+      + `${quantity(joint, "duration_us")} shorter${elements.length === 1 ? "." : `; priced one at a time, their savings add up to ${quantity(apart, "duration_us")}.`}`;
   },
   cache(value) {
     const { built_elements: built, cached_elements: had, hit_share: share } = value ?? {};
     return [built, had, share].every((v) => typeof v === "number")
-      ? `${many(built, "element")} built and ${tally(had)} restored from the cache, ${quantity(share, "share")}.` : null;
+      ? `${many(built, "element")} built and ${tally(had)} restored from the cache, ${quantity(share, "share")} of the two together.` : null;
   },
   resource_blast: (value) => value?.headline ?? null,
   plane2_coverage(value) {

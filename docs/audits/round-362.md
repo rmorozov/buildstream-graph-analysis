@@ -35,7 +35,7 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 
 ## Checks
 
-- **33 of 33 mutations red**, in the tasks' Outcomes.
+- **41 of 41 mutations red**, in the tasks' Outcomes.
 - The page was looked at on real builds of 43, 131 and 389 elements, on a phone, in dark and in light. The 389-element capture carries an
   analysis from before this round. Its rows are samples, and the page called one the longest stretch; it no longer does.
 - The 356 test files that read the page ran before the pull request, and 158 tests failed. One fault stood behind most of them. They also
@@ -56,8 +56,8 @@ where                                  said                                     
 an element's row                       saves X                                  saves up to X, its basis on the figure
 What to fix first, each action         saves X                                  the same
 Jump, an element's hint                saves X                                  saves up to X
-What if I fix these, the total         5 fixes → 34% faster                     up to 34% faster
-Choose the fixes, the answer           The build drops to X, saving Y           If these took no time, the build would drop to X, saving Y
+What if I fix these, the total         5 fixes → 34% faster                     up to X off the critical path, 34% of the run's Y
+Choose the fixes, the answer           The build drops to X, saving Y           If these took no time, the critical path would drop to X, saving Y
 The chain, drawn, a box's hint         fixing it shortens the path by X         by up to X
 What is fixing these together worth?   a projection, and says so                unchanged
 How much faster could this graph go?   a projection, and says so                unchanged
@@ -65,6 +65,28 @@ How much faster could this run be?     no schedule finishes more than X sooner  
 Worth asking, an edge                  the replayed build is X shorter          unchanged: a replay, and says so
 A next step, "would save"              conditional                              unchanged
 Findings, Why #1, an element's advice  fixing it saves X; is worth X            on main before; the terminal's words too: UX-4493
+```
+
+- The review of `7112c5b65` left three, again answers that said something other than their field. Each answer this round added was then read
+  against the field's definition in `bga/schemas.py` and the code that computes it, and for a figure that is missing, cut or tied. None was dropped:
+
+```text
+section                   what the field is                                                   what the answer said wrong, and says now
+idle cores, overcommitted share of the sampled time; load over the cores counts, or swap      "of the build", "more work than cores"; both now as the field has it
+  the longest stretch     off a table cut at 40; an analysis from before lists samples        told apart by a key that analysis has too; now by the count of stretches,
+                                                                                              published with this round, which also says when the table is cut; a tie is said
+occupancy                 tasks at once, mean and peak over the run                           right
+utilisation               shares of core capacity, a running task counted as one core         "the builders' time"; now the capacity, and how a task counts
+floors                    the measured run less a bound that keeps each task's duration       "the same work"; now "every task as long as it was"
+ready queue               time with ready work whose own slot was free; the peak is tasks     "free builder", "elements"; now "free slot", "tasks". No answer without slots
+graph metrics             depth counts dependencies on the longest chain                      "up to N deep"; now "N on the longest chain"
+bottleneck                every other element is upstream or downstream; unbranched chains    "holds up", "run in series"; now both as the field has them; a tie is said
+parallelism               elements in a level of the graph                                    right
+sensitivity               every element without slack at no time, on every path as long       "every element on the critical path"; now also on any path as long
+joint saving              the critical path with these at no time; each alone, added up       right; one element alone no longer has a sum
+cache                     restored over built plus restored                                   a share of what was not said; now "of the two together"
+envelope, resource blast  the analysis's own headline                                         not the page's words
+the basis of "saves up to" the critical path with the element at no time                      "the replay"; now the critical path
 ```
 
 ## Agents

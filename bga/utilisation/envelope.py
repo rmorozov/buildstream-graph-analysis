@@ -233,6 +233,9 @@ def compute(samples: dict, run: dict) -> dict:
         "overcommitted_share": round(sum(window["duration_us"] for window in over) / spent, 3),
         **host_loss.losses(samples.get("samples") or [], windows),
     }
+    # Before the tables' cap: a reader of a cut table needs to know it is one.
+    envelope["underutilized_stretches"] = len(stretches(under, binding))
+    envelope["overcommitted_stretches"] = len(stretches(over, binding))
     envelope["verdict"] = _verdict(envelope)
     envelope["headline"] = _headline(envelope) + host_loss.said(envelope)
     return {

@@ -168,6 +168,7 @@ class TestTheRulesAreWhatTheyClaim:
         # `UX-4487`: two windows that touch are one stretch.
         assert [row["duration_us"] for row in out["underutilized_intervals"]] == [4_000_000]
         assert out["envelope"]["underutilized_share"] == 1.0
+        assert (out["envelope"]["underutilized_stretches"], out["envelope"]["overcommitted_stretches"]) == (1, 0)
 
     def test_less_than_one_idle_core_is_not_enough(self):
         """The floor is a whole core because BuildStream dispatches
@@ -223,6 +224,7 @@ class TestTheRulesAreWhatTheyClaim:
         out = envelope.compute(self._samples(busy), self._run(self._building()))
         rows = out["underutilized_intervals"]
         assert len(rows) == envelope.INTERVALS_MAX
+        assert out["envelope"]["underutilized_stretches"] == envelope.INTERVALS_MAX + 11
         assert min(row["lost_core_seconds"] for row in rows) == pytest.approx(
             2 * (4 - (envelope.INTERVALS_MAX - 1) / 100)
         )

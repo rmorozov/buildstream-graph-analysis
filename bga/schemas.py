@@ -5033,6 +5033,15 @@ _ANALYZE_HINTS = {
                 QUANTITY: "share",
                 "description": "Share of it with load above the core count or a page written to swap.",
             },
+            "underutilized_stretches": {
+                QUANTITY: "count",
+                "description": "How many stretches that idle time falls in. The table of them lists 40 at most. "
+                "Absent on an analysis whose table lists single samples.",
+            },
+            "overcommitted_stretches": {
+                QUANTITY: "count",
+                "description": "The same count for the overcommitted time and its table.",
+            },
             "stolen_cores": {
                 QUANTITY: "ratio",
                 "description": "Cores the hypervisor withheld, on average, while the host had work for them. They are inside "

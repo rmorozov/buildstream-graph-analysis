@@ -1005,7 +1005,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `If these took no time, the build would drop to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
+        `If these took no time, the critical path would drop to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
         + `${plural(selected.length, "step")} of the plan.`;
       return;
     }
@@ -1034,7 +1034,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         const priced = projected.at_builders ?? projected;
         const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `If these took no time, the build would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+        answer.textContent = `If these took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1182,7 +1182,7 @@ export function renderHorizon(payload, bounded = null) {
     const share = (cumulative / total) * 100;
     summary.textContent =
       `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → up to ${share.toFixed(0)}% faster (${duration(cumulative)} off ${duration(total)})`;
+      + ` → up to ${duration(cumulative)} off the critical path, ${share.toFixed(0)}% of the run's ${duration(total)}`;
     section.append(summary);
   }
   return section;

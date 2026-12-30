@@ -202,6 +202,6 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
     assert all(got.values()), got
     assert [t for t in got["rows"] + got["fixes"] if not t.startswith("saves up to ")] == []
     assert [t for t in got["total"] if " up to " not in t] == []
-    assert [t for t in got["picked"] if not t.startswith("If these took no time, the build would ")] == []
+    assert [t for t in got["picked"] if not t.startswith("If these took no time, the critical path would ")] == []
     assert [t for t in got["drawn"] if "shortens the path by up to " not in t] == []
-    assert all("took no time" in t for t in got["basis"]), got["basis"]
+    assert all("takes no time" in t for t in got["basis"]), got["basis"]

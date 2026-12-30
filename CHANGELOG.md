@@ -84,6 +84,7 @@ next cut would be (`UX-1078`).
   The machine chapter draws the busy cores and the stretches with a core idle or too much work over the build (`UX-4487`).
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` counts stretches too.
+  `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.
 - **`analyze/v7` says what ran when** (`UX-4481`): `build_over_time`, an optional key with elements building and cores busy in 240 equal steps, and the start of each build on the critical path.
 - **The comment says which program used the added CPU time** (`UX-4381`): "in `libcamera.bst` `cc1plus` +883.9s (244 runs, usually 244)".
 - **The comment lists only what the pair shows** (`UX-4380`). Elements that the baseline had only not built are no longer called added or moved by the change, and a build

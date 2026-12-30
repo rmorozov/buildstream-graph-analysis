@@ -45,8 +45,10 @@ What counts as idle or overcommitted. The names of the two keys.
 | a stretch that swapped joined to one that did not | `test_a_stretch_that_swapped_is_apart` |
 | the smallest kept under the cap | `test_the_table_is_capped_and_the_cap_is_the_worst_rows` |
 | marks placed from the start of the run | `test_the_machine_chapter_draws_when_a_core_was_idle` |
-| an older analysis read as stretches | `test_an_older_analysis_names_no_longest_stretch` |
+| an older analysis read as stretches | `test_a_stretch_is_named_only_where_the_analysis_counts_them` |
 | the longest of a cut table called the longest | the same |
+| one of two longest called the longest | the same |
+| the stretches counted as samples; counted after the cap | `test_the_same_window_with_work_in_it_is`; `test_the_table_is_capped_and_the_cap_is_the_worst_rows` |
 
 The acceptance test, and the drawing's own file beside it:
 
@@ -55,7 +57,10 @@ $ python3 -m pytest -q -p no:xdist tests/unit/test_the_cores_were_or_were_not_bi
 45 passed in 4.04s
 ```
 
-The review found the longest stretch read off a table cut at 40 rows and ranked by lost core-seconds. At 40 rows the sentence now says "the
-longest of the 40 listed", the drawing "40 drawn" and the fold "the 40 costliest stretches".
+The review found the longest stretch read off a table cut at 40 rows and ranked by lost core-seconds. A cut table now says "the
+longest of the 40 listed", the drawing "40 drawn" and the fold "the 40 costliest of 57 stretches".
 
-**Deviation from the Required Fix:** none. The keys and their columns are the same; their rows are fewer and longer, and a row can name every element of a long stretch.
+A second review found `build_over_time` the wrong mark: round 361's analyses have it and list samples. The envelope publishes
+`underutilized_stretches` and `overcommitted_stretches`, counted before the cap, and the page names a stretch only where they are.
+
+**Deviation from the Required Fix:** two counts are published that it did not ask for. The keys and their columns are the same; their rows are fewer and longer, and a row can name every element of a long stretch.

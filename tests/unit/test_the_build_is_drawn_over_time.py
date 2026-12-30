@@ -17,11 +17,11 @@ sys.path.insert(0, str(REPO))
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
 from bga.utilisation import over_time
-from bga.utilisation.envelope import INTERVALS_MAX
 from tests import pages
 from tests.browser import NO_BROWSER, Browser, find_chrome
 
 chrome = find_chrome()
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 HOST_CPU = REPO / "tests/fixtures/host_cpu/run"
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
@@ -198,56 +198,140 @@ def test_the_picture_stands_above_the_fixes_whatever_is_over_it(tmp_path):
     assert plain["beside"] < 1 and folded["beside"] < 1, (plain, folded)
 
 
-_STRETCH = r"""
+_SAID = r"""
 const { installDocument } = await import(process.env.BGA_DOM_SHIM);
 installDocument();
 const { SECTION_ANSWERS } = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
-const rows = [{ start_offset_us: 4e6, duration_us: 2e6 }, { start_offset_us: 6e6, duration_us: 3e6 }];
-const read = { utilization_envelope: { overcommitted_share: 0.5 } };
-const said = (payload) => SECTION_ANSWERS.overcommitted_intervals(rows, payload);
-const cut = Array.from({ length: Number(process.env.BGA_CAP) }, () => rows[1]);
-process.stdout.write(JSON.stringify([said(read), said({ ...read, build_over_time: {} }),
-  SECTION_ANSWERS.overcommitted_intervals(cut, { ...read, build_over_time: {} }),
-  SECTION_ANSWERS.overcommitted_intervals(cut.slice(1), { ...read, build_over_time: {} })]));
+process.stdout.write(JSON.stringify(JSON.parse(process.env.BGA_ASK).map(([key, value, payload]) => SECTION_ANSWERS[key](value, payload))));
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_an_older_analysis_names_no_longest_stretch():
-    """`UX-4487`: before `build_over_time` its rows are samples, so each is as long as the sampler's step."""
-    env = dict(
-        os.environ, BGA_REPO=str(REPO), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"), BGA_CAP=str(INTERVALS_MAX)
-    )
+def _said(*asked):
+    """What each `(section, value, payload)` opens with."""
+    env = dict(os.environ, BGA_REPO=str(REPO), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"), BGA_ASK=json.dumps(asked))
     done = subprocess.run(
-        ["node", "--input-type=module", "-e", _STRETCH], capture_output=True, text=True, env=env, timeout=60
+        ["node", "--input-type=module", "-e", _SAID], capture_output=True, text=True, env=env, timeout=60
     )
     assert done.returncode == 0, done.stderr
-    covered = "There was more work than cores for 50.0% of the build."
-    whole = f"{covered} The longest stretch took 3.0 s, from 6.0 s on."
-    # A table at its cap may have lost the longest one, so the sentence speaks of the rows it has.
-    cut = f"{covered} The longest of the {INTERVALS_MAX} listed took 3.0 s, from 6.0 s on."
-    assert json.loads(done.stdout) == [covered, whole, cut, whole]
+    return json.loads(done.stdout)
 
 
-_PROJECTED = r"""
-const { installDocument } = await import(process.env.BGA_DOM_SHIM);
-installDocument();
-const { SECTION_ANSWERS: said } = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
-const joint = (n) => said.joint_saving({ elements: Array(n).fill("a.bst"), joint_saving_us: 3e6, sum_of_individual_us: 4e6 });
-process.stdout.write(JSON.stringify([joint(1), joint(2), said.sensitivity({ critical_path_us: 9e6, total_improvable_time_us: 5e6 })]));
-"""
+def _stretch(at, took, *building):
+    return {
+        "start_offset_us": at * 10**6,
+        "duration_us": took * 10**6,
+        "building": [{"element": uid} for uid in building],
+    }
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_a_projected_saving_is_said_as_one():
-    """`UX-4488`: both figures come from a graph with the elements at no time at all, which no fix delivers."""
-    env = dict(os.environ, BGA_REPO=str(REPO), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"))
-    done = subprocess.run(
-        ["node", "--input-type=module", "-e", _PROJECTED], capture_output=True, text=True, env=env, timeout=60
+@needs_node
+def test_a_stretch_is_named_only_where_the_analysis_counts_them():
+    """`UX-4487`: a table without the count lists samples, `build_over_time` or not; one that is cut names the longest it lists."""
+    rows = [_stretch(4, 2), _stretch(6, 3, "a.bst")]
+    old = {"build_over_time": {}, "utilization_envelope": {"overcommitted_share": 0.5}}
+    new = {"utilization_envelope": {"overcommitted_share": 0.5, "overcommitted_stretches": 2}}
+    cut = {"utilization_envelope": {"overcommitted_share": 0.5, "overcommitted_stretches": 57}}
+    tied = [*rows, _stretch(20, 3)]
+    key = "overcommitted_intervals"
+    covered = (
+        "The host was overcommitted for 50.0% of the sampled build: load above its cores, or pages written to swap."
     )
-    assert done.returncode == 0, done.stderr
-    for said in json.loads(done.stdout):
-        assert said.startswith("A projection: if ") and " took no time, " in said, said
+    assert _said([key, rows, old], [key, rows, new], [key, rows, cut], [key, tied, new], [key, [], new]) == [
+        covered,
+        f"{covered} The longest stretch took 3.0 s, from 6.0 s on, and only a.bst had a task in it.",
+        f"{covered} The longest of the 2 listed took 3.0 s, from 6.0 s on, and only a.bst had a task in it.",
+        f"{covered} One of the longest stretches took 3.0 s, from 6.0 s on, and only a.bst had a task in it.",
+        None,
+    ]
+
+
+_CHAIN = {"members": ["a.bst", "b.bst"], "weighted_duration_us": 5_000_000}
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("key", "value", "sentence"),
+    [
+        # A share of capacity with a task counted as a core, never of the builders' time.
+        (
+            "utilisation",
+            {"useful_share": 0.25, "idle_share": 0.7, "wasted_share": 0},
+            "Counting a running task as one core, 25.0% of the capacity went on work that was kept, and 70.0% had no task.",
+        ),
+        (
+            "utilisation",
+            {"useful_share": 0.25, "idle_share": 0.7, "wasted_share": 0.05},
+            "Counting a running task as one core, 25.0% of the capacity went on work that was kept, "
+            "5.0% on work that was thrown away, and 70.0% had no task.",
+        ),
+        ("utilisation", {"useful_share": None, "idle_share": None, "wasted_share": None}, None),
+        # The projection zeroes every element without slack: every path as long, not only the one shown.
+        (
+            "sensitivity",
+            {"critical_path_us": 9_000_000, "total_improvable_time_us": 5_000_000},
+            "A projection: the critical path takes 9.0 s; if every element on it, and on any path as long, took no time, "
+            "the longest path left would be 5.0 s shorter.",
+        ),
+        (
+            "joint_saving",
+            {"elements": ["a.bst"], "joint_saving_us": 3_000_000, "sum_of_individual_us": 3_000_000},
+            "A projection: if this element took no time, the critical path would be 3.0 s shorter.",
+        ),
+        (
+            "joint_saving",
+            {"elements": ["a.bst", "b.bst"], "joint_saving_us": 3_000_000, "sum_of_individual_us": 4_000_000},
+            "A projection: if these 2 elements took no time, the critical path would be 3.0 s shorter; "
+            "priced one at a time, their savings add up to 4.0 s.",
+        ),
+        # The bound holds the durations as they were.
+        (
+            "floors",
+            {"certified_headroom": 0},
+            "With every task as long as it was, no schedule on the same resources finishes sooner.",
+        ),
+        (
+            "floors",
+            {"certified_headroom": 2_000_000},
+            "With every task as long as it was, no schedule on the same resources finishes more than 2.0 s sooner.",
+        ),
+        ("floors", {"certified_headroom": None}, None),
+        # The depth counts dependencies, not elements.
+        (
+            "graph_metrics",
+            {"num_elements": 9, "num_edges": 12, "max_depth": 4, "max_parallelism": 3},
+            "9 elements and 12 dependencies, 4 on the longest chain; 3 in the widest level.",
+        ),
+        (
+            "bottleneck",
+            {"choke_points": [], "serial_chains": [_CHAIN]},
+            "No one element is upstream or downstream of all the others; the heaviest unbranched chain is a.bst then b.bst, 5.0 s.",
+        ),
+        (
+            "bottleneck",
+            {"choke_points": ["a.bst"], "serial_chains": [_CHAIN, {**_CHAIN, "members": ["c.bst", "d.bst"]}]},
+            "1 element upstream or downstream of all the others; one of the heaviest unbranched chains is a.bst then b.bst, 5.0 s.",
+        ),
+        (
+            "cache",
+            {"built_elements": 6, "cached_elements": 2, "hit_share": 0.25},
+            "6 elements built and 2 restored from the cache, 25.0% of the two together.",
+        ),
+        ("cache", {"built_elements": 6, "cached_elements": None, "hit_share": None}, None),
+    ],
+)
+def test_an_answer_says_what_its_field_measures(key, value, sentence):
+    """`UX-4488`: the unit, the denominator and the assumption are the field's own; a tie is said, a missing figure is no answer."""
+    assert _said([key, value, {}]) == [sentence]
+
+
+@needs_node
+def test_the_ready_queue_answers_only_where_it_counts_free_builders():
+    value = {"nonzero_fraction": 0.1, "peak_depth": 3}
+    free, all_ready = ({"ready_queue": {"counts": counts}} for counts in ("builder_free", "dependency_ready"))
+    assert _said(["ready_queue", value, free], ["ready_queue", value, all_ready]) == [
+        "Ready work waited beside a free slot for 10.0% of the build, 3 tasks at once at most.",
+        None,
+    ]
 
 
 _DOTS = r"""

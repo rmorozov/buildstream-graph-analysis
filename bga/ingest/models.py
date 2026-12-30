@@ -526,6 +526,9 @@ class Graph:
     # cached here so `compute_reachability`'s five call sites share it -
     # never serialized (excluded from repr/eq).
     reachability_closure_cache: Optional[Any] = field(default=None, repr=False, compare=False)
+    # UX-4468: `bga.graph.waits.what_ran` of the run; None where no trace is known, and every build edge gates.
+    ran: Optional[Any] = field(default=None, repr=False, compare=False)
+    gating_cache: Optional[list] = field(default=None, repr=False, compare=False)
 
 
 @dataclass

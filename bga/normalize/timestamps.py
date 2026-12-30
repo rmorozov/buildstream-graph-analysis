@@ -13,6 +13,7 @@ import dataclasses
 import logging
 from typing import Optional
 
+from ..graph.waits import gating_dependencies
 from ..ingest.models import (
     DependencyEdge,
     Graph,
@@ -437,9 +438,7 @@ def clamp_task_starts(
     # loop below used to scan every edge per task - 4,002 x 11,800 on the
     # seeded run - and the filter and the order are the ones it applied.
     build_gating_predecessors: dict[str, list[str]] = {}
-    for dep_edge in graph.dependencies:
-        if dep_edge.dependency_type == "runtime":
-            continue
+    for dep_edge in gating_dependencies(graph):
         build_gating_predecessors.setdefault(dep_edge.successor, []).append(dep_edge.predecessor)
 
     result = []
@@ -558,7 +557,7 @@ def normalize_trace(
     normalized_spans = normalize_timestamps(spans, epsilon_us)
 
     # Step 2: Compute ready times
-    ready_times = compute_ready_times(normalized_spans, graph.dependencies)
+    ready_times = compute_ready_times(normalized_spans, gating_dependencies(graph))
 
     # Step 3: Validate ordering
     violations = validate_ordering(normalized_spans, graph.dependencies, ready_times)

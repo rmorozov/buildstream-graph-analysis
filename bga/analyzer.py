@@ -37,6 +37,7 @@ from .graph.edg import (
     element_order,
     price_joint_saving,
 )
+from .graph.waits import gating_dependencies, what_ran
 from .ingest.loader import load_all
 from .ingest.models import STRUCTURAL_ELEMENT_KINDS, AnalysisResult, Graph, Resource, RunContext, TaskKind, Trace
 from .junction_rollup import compute_by_junction
@@ -579,6 +580,7 @@ class BuildEfficiencyAnalyzer:
             raise ValueError("Must load data before normalizing")
 
         epsilon_us = self.run_context.trace_epsilon_us if self.run_context else 50000
+        self.graph.ran, self.graph.gating_cache = what_ran(self.trace), None
 
         self.normalized_tasks, self.violations = normalize_trace(
             self.trace,
@@ -958,9 +960,7 @@ class BuildEfficiencyAnalyzer:
                 build_task_by_element[task.task_key.element_uid] = key_str
 
         explicit_predecessors: dict[str, list[str]] = {}
-        for dep in self.graph.dependencies:
-            if dep.dependency_type == "runtime":
-                continue
+        for dep in gating_dependencies(self.graph):
             pred_key = build_task_by_element.get(dep.predecessor)
             if not pred_key:
                 continue

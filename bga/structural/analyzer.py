@@ -30,7 +30,7 @@ class ElementDependencyGraph:
     in bga.graph.edg module.
     """
 
-    def __init__(self, G=None, predecessors=None, successors=None, G_full=None):
+    def __init__(self, G=None, predecessors=None, successors=None, G_full=None, G_waits=None):
         # UX-52: `G` is the *gating* graph - `runtime`-only edges removed,
         # because they do not constrain build scheduling. `G_full` keeps
         # every edge, for the reachability questions that must count a
@@ -39,6 +39,7 @@ class ElementDependencyGraph:
         self.predecessors = predecessors or {}
         self.successors = successors or {}
         self.G_full = G_full if G_full is not None else G
+        self.G_waits = G_waits if G_waits is not None else G  # UX-4468: what this run waited for, for the durations
 
 
 def build_edg(graph):
@@ -65,7 +66,7 @@ def build_edg(graph):
     """
     import networkx as nx
 
-    from bga.graph.edg import build_element_graph
+    from bga.graph.edg import build_element_graph, build_waiting_graph
 
     def _nx_graph(successors_map):
         G = nx.DiGraph()
@@ -85,6 +86,7 @@ def build_edg(graph):
         predecessors=predecessors,
         successors=successors,
         G_full=_nx_graph(successors_full),
+        G_waits=_nx_graph(build_waiting_graph(graph)[1]),
     )
 
 
@@ -167,6 +169,7 @@ class StructuralAnalyzer:
         # UX-1377: elements with a positive BUILD span; None reads any duration as built.
         self.built_elements = built_elements
         self._graph = edg.G  # NetworkX DiGraph
+        self._waits = edg.G_waits
 
     def compute_structural_metrics(self) -> StructuralMetrics:
         """Compute cold structural metrics (Part 31).
@@ -723,7 +726,7 @@ class StructuralAnalyzer:
 
             elements = [Element(uid=node) for node in self._graph.nodes()]
             dependencies = []
-            for pred, succ in self._graph.edges():
+            for pred, succ in self._waits.edges():
                 dependencies.append(DependencyEdge(predecessor=pred, successor=succ))
 
             graph_obj = Graph(elements=elements, dependencies=dependencies)
@@ -892,7 +895,7 @@ class StructuralAnalyzer:
         heads = self.element_head_durations
         finish: dict[str, int] = {}
         longest = 0
-        for node in nx.topological_sort(self._graph):
+        for node in nx.topological_sort(self._waits):
             duration = 0 if node in zeroed else durations[node]
             # UX-60: an element's work cannot start before its own
             # sources arrive *or* before its dependencies finish. A
@@ -901,7 +904,7 @@ class StructuralAnalyzer:
             # its own sources - so the head stays.
             start = max(
                 heads.get(node, 0),
-                max((finish[p] for p in self._graph.predecessors(node)), default=0),
+                max((finish[p] for p in self._waits.predecessors(node)), default=0),
             )
             finish[node] = start + duration
             longest = max(longest, finish[node])
@@ -926,7 +929,7 @@ class StructuralAnalyzer:
 
         O(V+E). Keyed by graph node, and every task key is a graph node.
         """
-        G = self._graph
+        G = self._waits
         durations = self._durations()
         order = list(nx.topological_sort(G))
 

@@ -177,6 +177,8 @@ class _Edge:
 
 
 class _Graph:
+    ran = gating_cache = None
+
     def __init__(self, dependencies):
         self.dependencies = dependencies
 

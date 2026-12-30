@@ -21,8 +21,7 @@ from typing import Optional
 
 from bga.graph.edg import (
     ReachabilitySets,
-    build_element_graph,
-    compute_in_out_degree,
+    build_waiting_graph,
     element_order,
 )
 from bga.ingest.models import Graph, NormalizedTask, TaskKind
@@ -826,8 +825,7 @@ class DiagnosticsAnalyzer:
         # it here would make this Monte-Carlo path disagree with the
         # analyzer's own single observed critical path over what "the
         # critical path" even means.
-        predecessors, successors = build_element_graph(self.graph, exclude_dependency_types={"runtime"})
-        in_degree, _ = compute_in_out_degree(self.graph, exclude_dependency_types={"runtime"})
+        predecessors, successors, in_degree = build_waiting_graph(self.graph)
 
         # Part 41.2's other half - "only durations and dynamic
         # programming values vary" - so the task->element mapping, the

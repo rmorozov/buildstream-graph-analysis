@@ -170,6 +170,24 @@ class TestEnoughHistory:
     def test_nine_are_too_few_to_say(self, said, tmp_path):
         assert self._of(said, tmp_path / "a", *["elements"] * 9).startswith("not known yet: 9 captured builds")
 
+    @pytest.mark.parametrize(
+        "walls, ready",
+        [
+            ([8] * 10, False),
+            ([29] * 10, False),
+            ([30] * 10, True),
+            ([8] * 4 + [40] * 6, True),
+            ([8] * 6 + [40] * 4, False),
+        ],
+    )
+    def test_a_class_of_short_builds_is_not_ready(self, said, tmp_path, walls, ready):
+        """UX-4342: 2 of 17 judged builds of 8 s were red with nothing slowed, by the total and by the efficiency gate."""
+        verdicts = [_verdict(at) for at in range(10)]
+        text = said(_folder(tmp_path / "a", [_build(at, wall=wall) for at, wall in enumerate(walls)], verdicts))
+        assert ("can enforce yes: " in text) is ready, text
+        if not ready:
+            assert "s, and under 30 s a second that comes and goes fails the total or the efficiency gate" in text
+
     def test_totals_are_said_to_be_totals(self, said, tmp_path):
         assert "yes: " in (text := self._of(said, tmp_path / "a", *["band"] * 10)) and "the same elements" in text
 

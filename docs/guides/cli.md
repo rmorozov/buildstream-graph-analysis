@@ -2221,7 +2221,7 @@ review, default: 78 builds
 - **`judged`** counts captured builds that finished and got a verdict, by what judged them. A build that failed or was cancelled is no slowdown, whatever its verdict says.
 - **`would fail`** is what `PILOT_ENFORCE=on` would have failed: slower or less efficient by the class's own history. A change that your team knows to be harmless is a false alarm there.
 - **`overhead`** is the middle ratio of all pairs of a captured and an uncaptured build that finished, with the range that holds the true one 95 times in 100. The two are not the same changes, so a class whose builds are unlike has a wide range. The same 31 pairs, compared build by build, differ by 2.9%.
-- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them. It says that the gate would work, not that its verdicts are right: read `would fail` for that.
+- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them, and `no` where their middle time is under 30 s ([why](pilot.md#from-report-only-to-gating), `UX-4342`). It says that the gate would work, not that its verdicts are right: read `would fail` for that.
 
 Any number of folders is one pilot, and a line that several hold counts once. Exit 0 on an answer; 2 where no folder holds a line of the kit.
 

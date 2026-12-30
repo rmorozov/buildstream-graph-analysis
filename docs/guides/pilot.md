@@ -268,6 +268,10 @@ What it does not see:
   comment names it where it took 1.25 times its usual CPU time and 5 s more.
 - **A build of one or two elements** is not judged.
 
+**A class whose builds take under 30 s is not one to enforce** (`UX-4342`). The efficiency gate's limit of 5 points was read on builds
+of 24 s and more, and there and in the total a second that comes and goes is over the limit of a build of 8 s: 2 of 17 such
+builds were red with nothing slowed. `bga pilot-results` says so under `can enforce`.
+
 ## Not in the kit
 
 GitLab and other CI wrappers (the script is CI-agnostic; only the

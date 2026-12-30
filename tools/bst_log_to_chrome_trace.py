@@ -15,7 +15,7 @@ detected per line):
       file's mtime.
 
 Emits a Chrome Trace Event array (chrome://tracing / ui.perfetto.dev
-compatible) with one swimlane per distinct BuildStream task hash.
+compatible) with one swimlane per element and BuildStream task hash.
 
 Used by tests/fixtures/synthetic_multi_subproject/ as the real, unmodified
 conversion path (wrapped mode) from a BuildStream run log to the trace
@@ -209,21 +209,17 @@ class WrapperTraceConverter:
         # Summary. Empty when the log has none (a truncated capture,
         # or a bst subcommand that prints no summary) - absent must
         # stay distinguishable from "nothing was skipped".
-        self.hash_to_tid = {}  # Maps BST task hash (e.g. a59d6897) to a stable thread ID
+        self.lane_of = {}  # (hash, element) -> a stable thread ID; two elements can share a hash (UX-4420)
         self.next_tid = 100
-        # task_hash -> {"tid": int, "element": str, "phase": str, "action": str, "depth": int}
+        # (task_hash, action, element) -> {"tid": int, "element": str, "phase": str, "action": str, "depth": int}
         # "depth" tracks nested START/terminal-status pairs sharing the same
-        # (hash, action) - BuildStream emits an outer START/terminal bracket
+        # key - BuildStream emits an outer START/terminal bracket
         # per real task plus one or more *nested* START/terminal pairs for
         # internal sub-phases (e.g. "Staging sources", "Caching artifact"),
-        # all under the identical hash+action key (confirmed against a real
+        # all under the identical key (confirmed against a real
         # build - see docs/spec/ingestion-pipeline.md). Only the depth 0->1 START
         # opens a trace span and only the matching depth 1->0 terminal
-        # closes it; without this, every nested sub-phase would be
-        # mistaken for a new phase and force-close/reopen a spurious span,
-        # producing several short spurious spans per real task instead of
-        # one correct one. The synthetic fixture never nests (one START per
-        # task), so this is a no-op there - verified byte-identical.
+        # closes it; without this, one task would read as several short spans.
         self.active_tasks = {}
 
         # UX-110: the wrapper's read-lag, measured rather than assumed.
@@ -289,8 +285,8 @@ class WrapperTraceConverter:
         # and docs/backlog/scenarios/UX-0006-raw-log-timestamp-corruption.md for
         # the full evidence.
         self._raw_watermark_us = None
-        self._raw_task_depth = {}  # hash -> current nesting depth
-        self._raw_task_anchor_us = {}  # hash -> that task's OUTER start ts
+        self._raw_task_depth = {}  # (hash, action, element) -> current nesting depth
+        self._raw_task_anchor_us = {}  # the same key -> that task's OUTER start ts
         self._raw_main_anchor_stack = []  # parallel to _main_activity_stack
 
     def get_scheduler_config(self):
@@ -326,12 +322,13 @@ class WrapperTraceConverter:
         except ValueError:
             return None
 
-    def get_tid_for_hash(self, hash_val):
-        """Assigns a distinct swimlane (tid) for each BST task hash."""
-        if hash_val not in self.hash_to_tid:
-            self.hash_to_tid[hash_val] = self.next_tid
+    def get_tid(self, hash_val, element):
+        """Assigns a distinct swimlane (tid) for each element's task hash."""
+        lane = (hash_val, element)
+        if lane not in self.lane_of:
+            self.lane_of[lane] = self.next_tid
             self.next_tid += 1
-        return self.hash_to_tid[hash_val]
+        return self.lane_of[lane]
 
     def end_current_command(self, end_ts, return_code=None):
         if not self.current_cmd:
@@ -458,16 +455,17 @@ class WrapperTraceConverter:
             self._handle_main_activity(ts, status, msg)
             return
 
+        key = (hash_val, action, element)
         if status == "START":
-            if hash_val in self.active_tasks:
-                # Nested sub-phase of an already-open task (same hash+action) -
+            if key in self.active_tasks:
+                # Nested sub-phase of an already-open task (same key) -
                 # just track depth, don't touch the open span.
-                self.active_tasks[hash_val]["depth"] += 1
+                self.active_tasks[key]["depth"] += 1
                 return
 
             phase = msg.strip()
-            tid = self.get_tid_for_hash(hash_val)
-            self.active_tasks[hash_val] = {
+            tid = self.get_tid(hash_val, element)
+            self.active_tasks[key] = {
                 "tid": tid,
                 "element": element,
                 "phase": phase,
@@ -489,14 +487,14 @@ class WrapperTraceConverter:
                 }
             )
         else:  # SUCCESS, FAILURE, etc.
-            task = self.active_tasks.get(hash_val)
+            task = self.active_tasks.get(key)
             if task is None:
                 return
             task["depth"] -= 1
             if task["depth"] > 0:
                 # Closes a nested sub-phase only - the outer span stays open.
                 return
-            self.active_tasks.pop(hash_val)
+            self.active_tasks.pop(key)
             self._check_span_against_bst_elapsed(task, ts, elapsed_s)
             self.trace_events.append(
                 {
@@ -799,25 +797,26 @@ class WrapperTraceConverter:
                 self._raw_watermark_us = max(self._raw_watermark_us, ts)
         else:
             # Per-element task - outer/nested depth-collapsing, mirroring
-            # handle_bst_event's own (hash_val in self.active_tasks)
+            # handle_bst_event's own (key in self.active_tasks)
             # check exactly, so this stays in lockstep with which START/
             # terminal it will actually treat as the outer bracket.
-            depth = self._raw_task_depth.get(h, 0)
+            key = (h, action, element.strip())
+            depth = self._raw_task_depth.get(key, 0)
             if status == "START":
                 if depth == 0:
                     ts = self._raw_watermark_us
-                    self._raw_task_anchor_us[h] = ts
+                    self._raw_task_anchor_us[key] = ts
                 else:
-                    ts = self._raw_task_anchor_us.get(h, self._raw_watermark_us) + elapsed_us
-                self._raw_task_depth[h] = depth + 1
+                    ts = self._raw_task_anchor_us.get(key, self._raw_watermark_us) + elapsed_us
+                self._raw_task_depth[key] = depth + 1
             else:
                 depth = max(0, depth - 1)
-                self._raw_task_depth[h] = depth
-                anchor = self._raw_task_anchor_us.get(h, self._raw_watermark_us)
+                self._raw_task_depth[key] = depth
+                anchor = self._raw_task_anchor_us.get(key, self._raw_watermark_us)
                 ts = anchor + elapsed_us
                 if depth == 0:
                     self._raw_watermark_us = max(self._raw_watermark_us, ts)
-                    self._raw_task_anchor_us.pop(h, None)
+                    self._raw_task_anchor_us.pop(key, None)
 
         self.last_known_ts = ts
 
@@ -851,7 +850,7 @@ class WrapperTraceConverter:
         ]
 
         # Add metadata for all the distinct builder threads we discovered
-        for h, tid in self.hash_to_tid.items():
+        for (h, _element), tid in self.lane_of.items():
             meta_events.append(
                 {
                     "name": "thread_name",

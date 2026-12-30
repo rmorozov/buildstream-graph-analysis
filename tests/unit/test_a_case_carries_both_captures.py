@@ -3,6 +3,7 @@ a **Before:** (arm `off`) and an **After:** (arm `auto`), each with a
 bga-bench run id, the same leg and reproducer paths that exist - and a
 **Delta:** with its band, agreeing with the two means to 0.1 pp.
 A case with one capture is a projection, and `whatif` holds those.
+UX-2282: a case about a prediction has none; it carries a **Predicted:** and a **Built:** line and says in how many of how many.
 """
 
 import re
@@ -67,7 +68,21 @@ def _capture_problems(capture, label):
     return problems
 
 
+_COUNTED = re.compile(r"\b\d+ of \d+\b")
+
+
+def _prediction_problems(text):
+    """What a prediction's page lacks: what was said, what was built, and how often the two agreed."""
+    said = {label: _paragraph(text.splitlines(), label) for label in ("Predicted", "Built", "Result")}
+    problems = [f"no **{label}:** line" for label, paragraph in said.items() if not paragraph]
+    if said["Result"] and not _COUNTED.search(said["Result"]):
+        problems.append("**Result:** says no `N of M`")
+    return problems
+
+
 def _problems(text):
+    if "**Predicted:**" in text and "**Before:**" not in text:
+        return _prediction_problems(text)
     cases = _cases(text)
     if not cases:
         return ["no case with a **Before:** line"]
@@ -103,3 +118,10 @@ def test_there_is_a_case():
 def test_every_case_carries_both_captures_and_a_banded_delta(path):
     problems = _problems(path.read_text(encoding="utf-8"))
     assert not problems, f"{path.relative_to(REPO)}: " + "; ".join(problems)
+
+
+def test_a_prediction_with_no_build_beside_it_is_refused():
+    page = "**Predicted:** 3 elements\n\n**Built:** 3 elements\n\n**Result:** the same in 2 of 3 commits\n"
+    assert _problems(page) == []
+    assert _problems(page.replace("**Built:**", "Built:")) == ["no **Built:** line"]
+    assert _problems(page.replace("2 of 3", "most")) == ["**Result:** says no `N of M`"]

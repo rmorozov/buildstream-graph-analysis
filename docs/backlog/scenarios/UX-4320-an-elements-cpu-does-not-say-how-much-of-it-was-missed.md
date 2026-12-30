@@ -42,12 +42,14 @@ Proof:     which process is first: a sandbox's records are in one shard, by star
 
 ## Attacks
 
-A breaker's pass over the code, 2026-12-30, with the real hook and spine: no High.
+A breaker's two passes over the code, 2026-12-30, with the real hook and spine: no High.
 
 - a static first process, spine off: the figure covered its hooked children only and said 0 missed, with 45% missing - failed, changed: null
 - `unshare -p -f ./burn` in an element: its CPU counted twice, 0.61 s for 0.31 s - failed, changed: null
+- a nested `bwrap`, whose own pid 1 has no hook: counted twice with the spine - failed, changed: null; without the spine and with a static command there - failed, kept: rare
+- a static first process that leaves a hooked one behind before it runs any other: half missing, 0 said - failed, kept: rarer still
 - a log without `inv=` and a static first process: a second sandbox's children counted twice - failed, changed by the first
-- 711 random trees with orphans, double forks, subreapers, threaded `_exit`, SIGKILL, static and dynamic exec chains: never above the kernel's own count - held
+- 1,485 random trees with orphans, double forks, subreapers, threaded `_exit`, SIGKILL, static and dynamic exec chains: never above the kernel's own count - held
 - a background process still alive at the end: null, for the first one leaves no figure - held
 
 ## Required Fix
@@ -85,6 +87,6 @@ One element's share moves by about a point or less between builds, so it barely 
 
 **What it means for `UX-4221`.** In C and C++ builds with GNU ld, `cpu_us` holds. An element that builds Go or links with threaded lld can slow down and `cpu_us` will not show it. `missed_cpu_us` beside `kernel_cpu_us` tells those elements.
 
-**Mutations**, 11, each red: an unseen first process known; a namespace inside counted; pid 1's own children counted beside it; only pid 1's children are first; one first ppid for all sandboxes of an element; every process counted; its own CPU left out; a killed first process read as zero; a negative difference said; a shard's sum lost; the text's bound at a fifth.
+**Mutations**, 12, each red: a process that the spine knows by another pid counted; an unseen first process known; a namespace inside counted; pid 1's own children counted beside it; only pid 1's children are first; one first ppid for all sandboxes of an element; every process counted; its own CPU left out; a killed first process read as zero; a negative difference said; a shard's sum lost; the text's bound at a fifth.
 
 **Deviation:** none.

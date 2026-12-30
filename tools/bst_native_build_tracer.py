@@ -7155,8 +7155,7 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
         lambda i: records[i]["start_ts"],
         lambda i: records[i].get("src") == "spine",
         lambda i: (records[i].get("invocation"), records[i]["pid"]),
-        lambda i: records[i].get("exec_ts", records[i]["start_ts"]),
-        lambda i: _ended(records[i]),
+        lambda i: _images(records[i]),
     )
     if plan is None:
         for record in records:
@@ -7169,18 +7168,30 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
 _HOOK_LEFT = -2
 
 
-def _ended(record) -> float:
-    return record["end_ts"] if record.get("end_ts") is not None else float("inf")
+def _images(record) -> tuple[float, float]:
+    """When a record's last image began, and when it ended."""
+    end = record.get("end_ts")
+    if end is None:
+        end = record.get("end_bound_ts", float("inf"))
+    return record.get("exec_ts", record["start_ts"]), end
 
 
-def _merge_plan(count, start_of, is_spine, key_of, last_of, end_of):
+def _apart(spine, hook, start_of, images_of) -> float:
+    """Seconds between a spine record and a hook record, by their starts or, where those are far apart, by their last
+    images: UX-3770, the hook misses a static first image, and its START is that exec's, before the spine's end."""
+    distance = abs(start_of(hook) - start_of(spine))
+    if distance <= MERGE_START_TOLERANCE_S:
+        return distance
+    last, end = images_of(spine)
+    return abs(images_of(hook)[0] - last) if start_of(hook) <= end else distance
+
+
+def _merge_plan(count, start_of, is_spine, key_of, images_of):
     """`merge_record_streams`' pairing over indices, so a packed store
     (`PackedRecords`) joins without a dict per record: `[(index,
     partner)]` in the merged order, partner `-1` for a spine record
     alone and `_HOOK_LEFT` for an unclaimed hook record, or `None` when
-    there is no spine record. UX-3770: `last_of` is when the last image
-    began; the hook misses a static first image, and its START is that exec's,
-    before the spine's `end_of`."""
+    there is no spine record."""
     spines = [i for i in range(count) if is_spine(i)]
     if not spines:
         return None
@@ -7203,9 +7214,7 @@ def _merge_plan(count, start_of, is_spine, key_of, last_of, end_of):
         for candidate in hook_by_key.get(key_of(i)) or []:
             if candidate in matched:
                 continue
-            distance = abs(start_of(candidate) - start_of(i))
-            if distance > MERGE_START_TOLERANCE_S and start_of(candidate) <= end_of(i):
-                distance = abs(last_of(candidate) - last_of(i))
+            distance = _apart(i, candidate, start_of, images_of)
             if distance <= MERGE_START_TOLERANCE_S and (best is None or distance < best):
                 partner, best = candidate, distance
         if partner >= 0:
@@ -7466,8 +7475,7 @@ class PackedRecords:
             lambda i: self._start[order[i]],
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
-            lambda i: (lambda r: r.get("exec_ts", r["start_ts"]))(self.record(order[i])),
-            lambda i: _ended(self.record(order[i])),
+            lambda i: _images(self.record(order[i])),
         )
         seq = self._seq
         for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
@@ -11707,7 +11715,8 @@ class _CpuTime:
         elif ppid == 1 and self.outside[sandbox] == 0:  # the first one is pid 1 itself, and waits for these
             return
         else:
-            known = ppid > 0  # 0 again: a pid namespace inside the sandbox, whose CPU is in the first's too
+            # A pid namespace inside, whose CPU is in the first's too: 0 again, or pids that the spine knows by others.
+            known = ppid > 0 and not (ppid < self.outside[sandbox] and record.get("coverage") == COVERAGE_HOOK_ONLY)
         if known and "cpu_us" in record and "children_cpu_us" in record:
             tree[0] += record["cpu_us"] + record["children_cpu_us"]
         else:

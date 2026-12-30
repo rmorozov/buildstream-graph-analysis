@@ -67,13 +67,15 @@ def test_another_holder_of_the_pid_is_not_joined_to_the_spines_record():
     assert sorted(r["coverage"] for r in merge_record_streams(_records(text))) == ["hook-only", "spine-only"]
 
 
-def test_the_next_holder_at_once_is_not_joined_to_the_one_that_ended():
+@pytest.mark.parametrize("killed", [False, True])
+def test_the_next_holder_at_once_is_not_joined_to_the_one_that_ended(killed):
     text = _start(7, 2, 1.0, None, "./static a", SPINE) + _start(7, 2, 3.5, None, "./static b", SPINE)
-    text += _end(7, 2, 3.6, None, 9.0, SPINE) + _start(7, 2, 3.8, None, "cc", SPINE) + _start(7, 2, 3.8001, 380, "cc")
-    text += _end(7, 2, 5.0, 380, 1.0) + _end(7, 2, 5.001, None, 1.0, SPINE)
+    text += "" if killed else _end(7, 2, 3.6, None, 9.0, SPINE)
+    text += _start(7, 9, 3.8, None, "cc", SPINE) + _start(7, 9, 3.8001, 380, "cc")
+    text += _end(7, 9, 5.0, 380, 1.0) + _end(7, 9, 5.001, None, 1.0, SPINE)
     records = merge_record_streams(_records(text))
     assert [record["coverage"] for record in records] == ["spine-only", "spine+hook"]
-    assert compute_cpu_time(records)["total_cpu_us"] == 10_000_000
+    assert compute_cpu_time(records)["total_cpu_us"] == (1_000_000 if killed else 10_000_000)
 
 
 @pytest.mark.parametrize("holder", ["clang -c /s/b.c", "make"])

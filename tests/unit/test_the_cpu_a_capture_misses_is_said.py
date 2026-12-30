@@ -61,6 +61,10 @@ CASES = {
     ),
     "the first is static, and only its child is seen": ([_record(3, 2, 5, 0), _record(4, 2, 25, 0)], (30, None, None)),
     "a pid namespace inside": ([_record(2, 1, 5, 95), _record(1, 0, 90, 0)], (95, None, None)),
+    "one that the spine knows by other pids": (
+        [_record(3, 2, 5, 95, **SPINE), _record(4, 3, 90, 0, **SPINE), _record(2, 1, 90, 0, coverage="hook-only")],
+        (185, None, None),
+    ),
     "the first is pid 1": ([_record(1, 0, 5, 95), _record(2, 1, 25, 70)], (30, 100, 70)),
 }
 

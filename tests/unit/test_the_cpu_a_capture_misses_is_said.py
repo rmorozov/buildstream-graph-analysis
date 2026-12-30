@@ -1,9 +1,9 @@
 """UX-4320: beside each element's CPU, what the kernel charged its sandboxes and how much of that no record holds.
 
 holds: `kernel_cpu_us` is the first process's own CPU and its children's, for each sandbox, with the spine or not; no
-figure where a first process has none; a process nobody waited for makes no negative; shards add up to the whole; the
-text says it from 10% on. Live: a static child, a threaded `_exit` and a shell's fork are missed, and the kernel's
-count, read from outside, is the published one.
+figure where a first process has none or was not seen, or where a pid namespace inside would count twice; a process
+nobody waited for makes no negative; shards add up to the whole; the text says it from 10% on. Live: a static child, a
+threaded `_exit` and a shell's fork are missed, and the kernel's count, read from outside, is the published one.
 """
 
 import os
@@ -38,20 +38,30 @@ def _figures(records, element="e.bst"):
     return entry["cpu_us"], entry["kernel_cpu_us"], entry["missed_cpu_us"]
 
 
+SPINE = {"coverage": "spine+hook"}
 CASES = {
     # sh waited for a make that waited for 70 of static work
     "a static child": ([_record(2, 1, 5, 95), _record(3, 2, 25, 70)], (30, 100, 70)),
     "all recorded": ([_record(2, 1, 5, 95), _record(3, 2, 95, 0)], (100, 100, 0)),
-    "under the spine": ([_record(3, 2, 5, 95), _record(4, 3, 25, 70), _record(5, 3, 0, 0)], (30, 100, 70)),
+    "under the spine": ([_record(3, 2, 5, 95, **SPINE), _record(4, 3, 25, 70), _record(5, 3, 0, 0)], (30, 100, 70)),
     "two sandboxes": (
         [_record(2, 1, 5, 95), _record(3, 1, 0, 10, inv="2"), _record(4, 3, 10, 0, inv="2")],
         (15, 110, 95),
     ),
-    "two sandboxes with other parents": ([_record(3, 2, 5, 95), _record(8, 7, 0, 10, inv="2")], (5, 110, 105)),
+    "two sandboxes with other parents": (
+        [_record(3, 2, 5, 95, **SPINE), _record(8, 7, 0, 10, inv="2", **SPINE)],
+        (5, 110, 105),
+    ),
     "nobody waited for it": ([_record(2, 1, 5, 0), _record(3, 2, 95, 0)], (100, 5, 0)),
     "left to pid 1": ([_record(2, 1, 5, 0), _record(3, 1, 40, 50)], (45, 95, 50)),
     "the first was killed": ([_record(2, 1, None, None), _record(3, 2, 25, 70)], (25, None, None)),
-    "the first is the spine's alone": ([_record(3, 2, None, None, cpu_us=5), _record(4, 3, 25, 70)], (30, None, None)),
+    "the first is the spine's alone": (
+        [_record(3, 2, None, None, cpu_us=5, **SPINE), _record(4, 3, 25, 70)],
+        (30, None, None),
+    ),
+    "the first is static, and only its child is seen": ([_record(3, 2, 5, 0), _record(4, 2, 25, 0)], (30, None, None)),
+    "a pid namespace inside": ([_record(2, 1, 5, 95), _record(1, 0, 90, 0)], (95, None, None)),
+    "the first is pid 1": ([_record(1, 0, 5, 95), _record(2, 1, 25, 70)], (30, 100, 70)),
 }
 
 
@@ -134,6 +144,7 @@ def test_what_the_hook_cannot_see_is_missed_and_said(built, command, missed):
     subprocess.run(["/bin/sh", "-c", command], env=env, cwd=built, check=True)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     outside = (after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime) * 1e6
+    log.write_text(log.read_text().replace(f" ppid={os.getpid()} ", " ppid=1 "))  # as in a sandbox
     recorded, kernel, lacking = _figures(tracer.load_records(str(log)))
     assert kernel == pytest.approx(outside, abs=20_000)  # the shell's own way out is past its END
     assert lacking == kernel - recorded

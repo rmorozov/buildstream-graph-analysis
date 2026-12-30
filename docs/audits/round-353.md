@@ -20,5 +20,6 @@ Three others changed a count of compiles, a link's memory bound and the timeline
 
 ## Checks
 
-- **13 mutations red.** One survived after a rewrite of the code it breaks: no cell had two sandboxes with different outside parents. It has one now.
+- **18 mutations red.** One survived after a rewrite of the code it breaks: no cell had two sandboxes with different outside parents. It has one now.
 - The reports of two real logs, before and after: the same but for the two new keys.
+- **A breaker's pass**: no High, seven smaller ones. Five are fixed: a static first process read as nothing missed, a nested pid namespace counted twice, a pid used again at once, a suspend, a log without sandbox names. Two are kept, and said in `UX-3770`.

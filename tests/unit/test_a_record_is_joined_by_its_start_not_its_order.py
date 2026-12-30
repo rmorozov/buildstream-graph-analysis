@@ -67,6 +67,15 @@ def test_another_holder_of_the_pid_is_not_joined_to_the_spines_record():
     assert sorted(r["coverage"] for r in merge_record_streams(_records(text))) == ["hook-only", "spine-only"]
 
 
+def test_the_next_holder_at_once_is_not_joined_to_the_one_that_ended():
+    text = _start(7, 2, 1.0, None, "./static a", SPINE) + _start(7, 2, 3.5, None, "./static b", SPINE)
+    text += _end(7, 2, 3.6, None, 9.0, SPINE) + _start(7, 2, 3.8, None, "cc", SPINE) + _start(7, 2, 3.8001, 380, "cc")
+    text += _end(7, 2, 5.0, 380, 1.0) + _end(7, 2, 5.001, None, 1.0, SPINE)
+    records = merge_record_streams(_records(text))
+    assert [record["coverage"] for record in records] == ["spine-only", "spine+hook"]
+    assert compute_cpu_time(records)["total_cpu_us"] == 10_000_000
+
+
 @pytest.mark.parametrize("holder", ["clang -c /s/b.c", "make"])
 def test_a_killed_driver_is_counted_when_its_pid_is_used_again(holder):
     text = _start(50, 2, 1.0, 100, "clang -c /s/a.c") + _start(50, 2, 3.0, 300, holder)
@@ -118,3 +127,9 @@ def test_a_start_line_written_late_moves_no_timeline(tmp_path, lag, start, moved
     compiled = next(event for event in json.loads(out.read_text()) if event.get("name") == "cc")
     assert compiled["ts"] == pytest.approx(5e6 + (3.0 - moved) * 1e6)
     assert len(load_records(str(raw), merge=False)) == 2
+
+
+def test_a_suspend_moves_no_start(tmp_path):
+    raw = tmp_path / "raw.log"  # an hour asleep: `start=` counts it, `ts` does not
+    raw.write_text(_late(0.0) + "START pid=4 ppid=2 ts=110.0 element=e.bst inv=1 start=371000 cmd=ld\n")
+    assert bga_timeline.element_spans(str(raw))["e.bst"]["earliest"] == 100.0

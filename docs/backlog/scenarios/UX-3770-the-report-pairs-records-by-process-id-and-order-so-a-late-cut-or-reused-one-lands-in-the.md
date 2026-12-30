@@ -44,12 +44,22 @@ Files:     tools/bst_native_build_tracer.py
            tests/unit/test_a_record_is_joined_by_its_start_not_its_order.py (new)
 Size:      about 50 lines, 110 of tests
 Guard:     the new file: one cell for each wrong join, and one beside it that must stay apart
-Mutation:  the second image not compared; any distance joins; each bound dropped; the line's own instant kept
+Mutation:  the second image not compared; any distance joins; joined past its end; each bound dropped; the line's own instant kept; a suspend read
 Class:     product
 Invariant: one process is one record, and its CPU counts once
 Proof:     may two processes of one pid be joined: only with their starts or their last images within a second, as before for the starts;
-           a pid comes back after the whole range is used, and the cell with another holder stays two
+           a record that began after the other ended is not joined by its last image
 ```
+
+## Attacks
+
+A breaker's pass over the code, 2026-12-30: no High. "Changed" is the design's answer above.
+
+- a pid used again within a second of a static image's exec: the next process's CPU went to the one before - failed, changed
+- a suspend in the anchor element: its first start moved by the time asleep - failed, changed: only the first 5 s of lines are read
+- a second process of a pid in a nested pid namespace, beside a clang that runs `-cc1` as a child: one compile counts twice - failed, kept: it takes both at once
+- the 10 ms tick: the first start up to 8.5 ms before the fork, in 11 of 150 runs - failed, kept: no reader sees it
+- serial beside 2, 3 and 7 shards on 793 sandboxes, and packed beside plain records: equal - held
 
 ## Required Fix
 
@@ -78,7 +88,7 @@ The gap, each case run on `79eccb311` and on this tree:
 
 The reports of two real logs are the same before and after, except for the two keys that `UX-4320` adds.
 
-**Mutations**, 5, each red: the second image not compared; any distance joins; the driver's bound dropped; the link's bound dropped; the line's own instant kept.
+**Mutations**, 7, each red: the second image not compared; any distance joins; joined past its end; a suspend read; the driver's bound dropped; the link's bound dropped; the line's own instant kept.
 
 **The other lines of the group** ended in [round 353's list](../low-ends/round-353.md): one was fixed by `UX-3292` already, five are dropped with their reasons, and four have another cause and wait on.
 

@@ -5978,23 +5978,26 @@ def _pair_key(ev: dict) -> tuple[str, int, str]:
 class FirstStarts:
     """UX-3770: when each element's first process began, by the kernel's start time and not by when its line was written.
 
-    `start=` counts ticks on another clock. In one element the two clocks differ by a constant, which is what a line
-    written at once shows: the least difference of all its STARTs."""
+    `start=` counts ticks on another clock. The two differ by a constant, which is what a line written at once shows:
+    the least difference of its first STARTs. Only the first, for a suspend stops one clock and not the other."""
+
+    FIRST_S = 5.0
 
     def __init__(self):
-        self._seen: dict[str, list] = {}  # element -> [the first start, the least ts - start], in seconds
+        self._seen: dict[str, list] = {}  # element -> [the first start, the least ts - start, its first line's ts], s
 
     def watch(self, events):
         for ev in events:
             if ev["event"] == "START" and "start" in ev:
                 start = ev["start"] / 100
-                seen = self._seen.setdefault(ev["element"], [start, ev["ts"] - start])
-                seen[0], seen[1] = min(seen[0], start), min(seen[1], ev["ts"] - start)
+                seen = self._seen.setdefault(ev["element"], [start, ev["ts"] - start, ev["ts"]])
+                if ev["ts"] <= seen[2] + self.FIRST_S:
+                    seen[0], seen[1] = min(seen[0], start), min(seen[1], ev["ts"] - start)
             yield ev
 
     def of(self, element: str, earliest: float) -> float:
         """`earliest`, the first line's own instant, or the start where that is more than its 10 ms tick before it."""
-        start, apart = self._seen.get(element, (float("inf"), 0.0))
+        start, apart, _ = self._seen.get(element, (float("inf"), 0.0, 0.0))
         return start + apart if start + apart < earliest - 0.01 else earliest
 
 
@@ -7153,6 +7156,7 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
         lambda i: records[i].get("src") == "spine",
         lambda i: (records[i].get("invocation"), records[i]["pid"]),
         lambda i: records[i].get("exec_ts", records[i]["start_ts"]),
+        lambda i: _ended(records[i]),
     )
     if plan is None:
         for record in records:
@@ -7165,13 +7169,18 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
 _HOOK_LEFT = -2
 
 
-def _merge_plan(count, start_of, is_spine, key_of, last_of):
+def _ended(record) -> float:
+    return record["end_ts"] if record.get("end_ts") is not None else float("inf")
+
+
+def _merge_plan(count, start_of, is_spine, key_of, last_of, end_of):
     """`merge_record_streams`' pairing over indices, so a packed store
     (`PackedRecords`) joins without a dict per record: `[(index,
     partner)]` in the merged order, partner `-1` for a spine record
     alone and `_HOOK_LEFT` for an unclaimed hook record, or `None` when
     there is no spine record. UX-3770: `last_of` is when the last image
-    began; the hook misses a static first image, and its START is that exec's."""
+    began; the hook misses a static first image, and its START is that exec's,
+    before the spine's `end_of`."""
     spines = [i for i in range(count) if is_spine(i)]
     if not spines:
         return None
@@ -7194,7 +7203,9 @@ def _merge_plan(count, start_of, is_spine, key_of, last_of):
         for candidate in hook_by_key.get(key_of(i)) or []:
             if candidate in matched:
                 continue
-            distance = min(abs(start_of(candidate) - start_of(i)), abs(last_of(candidate) - last_of(i)))
+            distance = abs(start_of(candidate) - start_of(i))
+            if distance > MERGE_START_TOLERANCE_S and start_of(candidate) <= end_of(i):
+                distance = abs(last_of(candidate) - last_of(i))
             if distance <= MERGE_START_TOLERANCE_S and (best is None or distance < best):
                 partner, best = candidate, distance
         if partner >= 0:
@@ -7456,6 +7467,7 @@ class PackedRecords:
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
             lambda i: (lambda r: r.get("exec_ts", r["start_ts"]))(self.record(order[i])),
+            lambda i: _ended(self.record(order[i])),
         )
         seq = self._seq
         for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
@@ -11685,10 +11697,18 @@ class _CpuTime:
         self.outside: dict[str, int] = {}
 
     def _tree(self, record, element: str, sandbox: str, ppid: int) -> None:
-        """Every sandbox is whole in one shard, its records by start, so the first one read is its first process."""
-        self.outside.setdefault(sandbox, ppid)
+        """Every sandbox is whole in one shard, its records by start, so the first one read is its first process.
+
+        Its parent is pid 1 or outside; the spine's own is another. Any other says that the first was not seen."""
         tree = self.trees.setdefault(element, [0, 0])
-        if "cpu_us" in record and "children_cpu_us" in record:
+        if sandbox not in self.outside:
+            self.outside[sandbox] = ppid
+            known = ppid < 2 or record.get("coverage") in (COVERAGE_BOTH, COVERAGE_SPINE_ONLY)
+        elif ppid == 1 and self.outside[sandbox] == 0:  # the first one is pid 1 itself, and waits for these
+            return
+        else:
+            known = ppid > 0  # 0 again: a pid namespace inside the sandbox, whose CPU is in the first's too
+        if known and "cpu_us" in record and "children_cpu_us" in record:
             tree[0] += record["cpu_us"] + record["children_cpu_us"]
         else:
             tree[1] += 1

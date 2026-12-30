@@ -136,3 +136,15 @@ class TestTheComment:
         (run.parent / "plane2.json").write_text(json.dumps(report))
         said = _says(run)
         assert "`a.bst` 120.0s" in said and "or been built beside more others" in said
+
+    @pytest.mark.parametrize(("cpu", "grew"), [(1.3, True), (1.2, False)])
+    @pytest.mark.parametrize("known", [True, False])
+    def test_more_cpu_time_than_usual_is_not_said_to_be_a_wait(self, home, cpu, grew, known):
+        """Codex on PR 608: one earlier build used as much, so CPU time does not name it, and it may still be what took the time."""
+        for day, speed in enumerate(SPEEDS, 1):
+            took = _cpu(speed, a=1.5 if day == 1 else 1)
+            _queued(_plane2(_run(home, day, _at(speed)), took), {}, () if known else ("a.bst",))
+        said = _says(_queued(_plane2(_run(home, 20, _at(1, a=2)), _cpu(1, a=cpu)), {}))
+        assert "`a.bst` 120.0s" in said
+        assert ("done more work, waited" in said, "it used no more CPU time" in said) == (grew, known and not grew)
+        assert ("built beside more others" in said) == (not known)

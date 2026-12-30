@@ -144,6 +144,7 @@ bga compare @class @last --elements-from-class --band-from-class \
 - **By the clock alone** is said of an element that CPU time does not name: it waited, or ran on fewer cores
   because it lost its `-j`. One that only queued for a CPU beside more others than usual is not named (`UX-4301`). Where the captures do
   not hold its queue, or miss most of its CPU time, as with Go's compiler, the line gives every cause.
+  Where its CPU time grew as well, by too little to be named or by no more than in an earlier build, the line says that it may have done more work.
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds

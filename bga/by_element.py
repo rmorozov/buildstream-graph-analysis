@@ -539,8 +539,19 @@ def clock_line(found: dict) -> Optional[str]:
     rows = [row for row in clock['elements'] if row['element_uid'] not in said]
     if not rows:
         return None
-    if any(row['queue_us'] is None for row in rows):
-        why = "it may have waited, run on fewer cores or been built beside more others, or its CPU time could not be measured"
+    took = {row['element_uid']: row['ratio'] for row in found['elements']}
+    grew = any(took.get(row['element_uid'], 0) >= CPU_STANDS_OUT_RATIO for row in rows)
+    unknown = any(row['queue_us'] is None for row in rows)
+    if grew or unknown:
+        causes = [
+            *(['done more work'] if grew else []),
+            'waited',
+            'run on fewer cores',
+            *(['been built beside more others'] if unknown else []),
+        ]
+        why = f"it may have {', '.join(causes[:-1])} or {causes[-1]}" + (
+            ", or its CPU time could not be measured" if unknown else ""
+        )
     else:
         why = "it used no more CPU time to match and did not queue for a CPU that long, so it waited or ran fewer processes at once"
     return f"By the clock alone, much slower than in each earlier build: {_named(rows)}. That fails no gate: {why}"

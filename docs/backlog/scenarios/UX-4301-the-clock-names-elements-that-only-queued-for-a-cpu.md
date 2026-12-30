@@ -92,4 +92,6 @@ a wait is always said                      2 failed
 
 **Codex on PR 608:** one measured process made a partial sum the element's queue, so a wait was claimed though nine others' queue was unknown. The queue is now known only where no more processes are unmeasured than measured, the rule `core_starved` had, in one place (`plane2.queue_is_known`), for this build and each earlier one. Mutations: the unmeasured ones not counted, 2 failed; half of them not enough, 1 failed.
 
+A second finding, on the join: the line denied more CPU time for an element whose CPU time doubled too, where one earlier build had used as much and so kept it unnamed. From x1.25 of its usual CPU time on, the line says that it may have done more work. Mutations: the growth not asked, 2 failed; asked from x1.1, 2; not asked where the queue is known, 1; every cause always, 3.
+
 **Deviation:** the clock's verdict in a build without CPU times still counts the queue; those captures have no queue times either.

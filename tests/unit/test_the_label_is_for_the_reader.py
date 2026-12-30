@@ -259,7 +259,8 @@ class TestNoLabelPrintsWhatItsValueCarries:
         # sentence. A floor is a floor, not a claim that no section
         # ever merges; what it is here for is the rule above silently
         # dropping terms, and 190 still catches that.
-        assert len(drawn) >= 190, f"{label}: only {len(drawn)} labelled terms on the page"
+        # `UX-4488`: 188 on `golden`, a pair an answer says is no longer a row under it.
+        assert len(drawn) >= 185, f"{label}: only {len(drawn)} labelled terms on the page"
 
 
 @needs_node

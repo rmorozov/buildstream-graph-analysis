@@ -15,7 +15,7 @@
  */
 import { identify, labelFor, shellLine } from "./controls.js";
 import { plural } from "./tables.js";
-import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
+import { CEILING, COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
          title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
 import { joinHash } from "./viewstate.js";
@@ -463,8 +463,9 @@ export function ensureElementSection(payload, root, uid, options = {}) {
     note.setAttribute("data-empty-element", uid);
     note.textContent =
       "This run names this element but records no measurements for it.";
-    section.append(note);
+    cardBody(section).append(note);
   }
+  cardBody(section).open = true;
   root.append(section);
   return section;
 }
@@ -827,8 +828,22 @@ function elementSection(record, places, investigate, format, bounded = null) {
     const button = investigate(uid);
     if (button) section.append(button);
   }
+  // `UX-4486` (§3n): a card is a row - what the element took, what fixing it is worth, its gravest advice - and its body opens.
+  const row = (field) => record.rows.find((one) => one.field === field);
+  const took = row("duration_us"), worth = row("saving_us");
+  // The gravest it has, the first of its grade.
+  const first = ["high", "medium"].map((grade) => record.advice?.find((one) => one.severity === grade)).find(Boolean) ?? record.advice?.[0];
+  const [, ...body] = [...section.children];
+  const card = el("details", { class: "element-row", "data-fold": "element" }, el("summary", {}, heading,
+    el("span", { class: "took num" }, took ? shown(took, format) : null),
+    el("span", { class: "worth muted", title: worth ? CEILING : null }, worth ? `saves up to ${shown(worth, format)}` : null),
+    first ? el("span", { class: "why muted", "data-severity": first.severity }, first.text.split(" \u2014 ")[0].replace(/^And (.)/, (_, c) => c.toUpperCase())) : null), ...body);
+  section.append(card);
   return section;
 }
+
+/** `UX-4486`: where a card's own content goes. */
+export const cardBody = (section) => [...(section?.children ?? [])].find((node) => node.className === "element-row") ?? section;
 
 // UX-225's vocabulary, spelled here so `views.js` keeps importing
 // nothing. A guard asserts it is the same closed set `focus.js`
@@ -990,7 +1005,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `The build drops to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
+        `If these took no time, the critical path would drop to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
         + `${plural(selected.length, "step")} of the plan.`;
       return;
     }
@@ -1019,7 +1034,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         const priced = projected.at_builders ?? projected;
         const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+        answer.textContent = `If these took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1167,7 +1182,7 @@ export function renderHorizon(payload, bounded = null) {
     const share = (cumulative / total) * 100;
     summary.textContent =
       `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → ${share.toFixed(0)}% faster (${duration(cumulative)} off ${duration(total)})`;
+      + ` → up to ${duration(cumulative)} off the critical path, ${share.toFixed(0)}% of the run's ${duration(total)}`;
     section.append(summary);
   }
   return section;

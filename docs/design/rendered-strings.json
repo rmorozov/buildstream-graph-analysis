@@ -597,6 +597,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "All # figures"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Buckets \u00b7 # level, # rows"
   },
   {
@@ -1682,6 +1687,11 @@
   {
     "exception": null,
     "role": "th",
+    "text": "Builder"
+  },
+  {
+    "exception": null,
+    "role": "th",
     "text": "Constraint"
   },
   {
@@ -1698,11 +1708,6 @@
     "exception": null,
     "role": "th",
     "text": "Before clamping"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Builder"
   },
   {
     "exception": null,

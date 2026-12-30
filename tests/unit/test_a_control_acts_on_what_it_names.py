@@ -73,7 +73,7 @@ _FOLDS = (
       .filter((s) => s.getBoundingClientRect().height > 0).length,
     sections: document.querySelectorAll("section[data-section]").length,
     collapsed: document.querySelectorAll(
-      'section[data-section][data-collapsed="true"]').length,
+      'section[data-section][data-collapsed="true"], section > .element-row:not([open])').length,
     decisionOpen: document.querySelector('section.chapter[data-chapter="decide"]')
       ?.getAttribute("data-open") !== "false",
   });
@@ -93,6 +93,8 @@ _FOLDS = (
   for (const b of document.querySelectorAll("button.collapse")) {
     if (b.getAttribute("aria-expanded") !== "true") b.click();
   }
+  // `UX-4486`: a card's fold is its own row.
+  for (const row of document.querySelectorAll(".element-row:not([open]) > summary")) row.click();
   const byHand = state();
 
   rail("Collapse all").click();

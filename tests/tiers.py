@@ -749,6 +749,7 @@ LARGE = (
     "tests/unit/test_the_builder_sweep_is_drawn.py",  #   33.3s
     "tests/unit/test_the_build_is_drawn_over_time.py",  #   20.0s
     "tests/unit/test_a_finding_is_a_row.py",  #   20.0s
+    "tests/unit/test_an_element_card_is_a_row.py",  #   20.0s
     "tests/unit/test_the_ready_queue_asks_what_it_counts.py",  #   26.1s
     "tests/unit/test_the_page_checks_its_verdicts_agree.py",  #   23.1s
     # Round 169's merged tree, alone in one process: 16.92 / 16.97s.

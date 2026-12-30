@@ -1687,14 +1687,13 @@ def _swap_observed_finding(result: AnalysisResult) -> list[dict]:
     swap"); this is the sentence that owns it when it happened.
 
     Present only where a window actually swapped, not wherever the
-    table has a row - `overcommitted_intervals` also holds windows that
+    table has a row (`UX-4487`: nor off the table, which is cut at forty) -
+    `overcommitted_intervals` also holds windows that
     qualified on load alone (`utilisation.envelope`'s own
     `test_load_above_the_cores_is_overcommit`), and reporting those as
     swap would be the word this item was filed to retire, restated.
     """
-    rows = [
-        row for row in (getattr(result, 'overcommitted_intervals', None) or []) if (row.get('swapped_out') or 0) > 0
-    ]
+    rows = [row for row in (getattr(result, 'swapped_windows', None) or []) if (row.get('swapped_out') or 0) > 0]
     if not rows:
         return []
     total_pages = sum(row['swapped_out'] for row in rows)

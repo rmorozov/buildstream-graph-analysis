@@ -516,7 +516,7 @@ export function sparkline(values, {
  * `UX-4482` (§2d): lanes, the fifth instrument - published series on one time axis.
  *
  * A lane is `{label, note, values, top}`, a level per step, or `{label, note, marks}`, where a mark
- * is `{at, wide, name, short, text}` in shares of the axis. `ticks` are its evenly spaced labels, `twin` is `[headers, rows]`.
+ * is `{at, wide, name, short, text}` in shares of the axis, `short` where the mark has a name to draw. `ticks` are its evenly spaced labels, `twin` is `[headers, rows]`.
  */
 export function lanes(rows, { ticks, sentence, twin, doc = document } = {}) {
   const wrap = box(doc, "div", { class: "lanes", "data-role": "lanes", "data-grade": GRADE_EXHIBIT });
@@ -531,7 +531,7 @@ export function lanes(rows, { ticks, sentence, twin, doc = document } = {}) {
         const node = box(doc, "span", { class: "lane-mark", title: `${mark.name}, ${mark.text}`,
                                         "data-at": String(mark.at), "data-wide": String(mark.wide) },
                          // Under a sixteenth of the lane neither line fits at any width the page has.
-                         ...(mark.wide < 1 / 16 ? [] : [box(doc, "span", {}, mark.short), box(doc, "span", {}, mark.text)]));
+                         ...(mark.wide < 1 / 16 ? [] : [mark.short, mark.text].filter(Boolean).map((line) => box(doc, "span", {}, line))));
         if (node.style) {
           node.style.left = `${mark.at * 100}%`;
           node.style.width = `${mark.wide * 100}%`;

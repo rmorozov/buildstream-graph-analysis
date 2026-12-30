@@ -903,14 +903,17 @@ export function revealChapter(node) {
 // frames, so a rect that never agrees still lands rather than hanging.
 const LAND_SETTLE_FRAME_CAP = 12;
 const LAND_AGAIN_CAP = 4;
+// `UX-4486`: a later landing ends an earlier one that has not settled, or the page goes back to where the reader left.
+let landing = 0;
 
 // `at` (`UX-1171`): the viewport top to land `node` on, in place of its scroll margin.
 export function revealAndLand(node, behavior, at) {
   const box = revealChapter(node);
+  const mine = landing += 1;
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
-  // `UX-4484`: a link to a finding opens its row.
-  const row = node?.className === "finding" && node.querySelector?.(":scope > details");
+  // `UX-4484`, `UX-4486`: a link to a finding or an element opens its row.
+  const row = (node?.className === "finding" || node?.hasAttribute?.("data-element")) && node.querySelector?.(":scope > details");
   if (row) row.open = true;
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");
@@ -957,7 +960,7 @@ export function revealAndLand(node, behavior, at) {
       const cur = node.getBoundingClientRect().top;
       const y = view.scrollY ?? 0;
       // A reader's scroll leaves the node where it was in the document; a fold opening above moves it.
-      if (moved || (landed !== null && Math.abs(y - landed) > 1 && Math.abs(y + cur - landedAt) <= 1)) {
+      if (moved || mine !== landing || (landed !== null && Math.abs(y - landed) > 1 && Math.abs(y + cur - landedAt) <= 1)) {
         release();
         return;
       }

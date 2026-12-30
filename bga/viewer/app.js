@@ -32,7 +32,7 @@ import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch,
 // the export's `_module_order` walks `import` lines and a re-export is
 // a module it would never inline (`UX-199`).
 import { renderCulprits, renderElementHistory, renderHorizon,
-         renderElementSections, ensureElementSection, uidForAnchor,
+         renderElementSections, cardBody, ensureElementSection, uidForAnchor,
          renderEdgeWhatIf, renderWhatIf, elementUids } from "./element.js";
 import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
 import { anchor, collapsible, toc, scrollspy, stepper, runSelector,
@@ -353,7 +353,7 @@ export function wireJumpBox(nav, root, payload, context = {}) {
               entry.facts.share_of_path !== null
                 ? `${(entry.facts.share_of_path * 100).toFixed(1)}% path` : null,
               entry.facts.saving_us !== null
-                ? `saves ${quantity(entry.facts.saving_us, "duration_us")}` : null,
+                ? `saves up to ${quantity(entry.facts.saving_us, "duration_us")}` : null,
             ].filter(Boolean).join(" · ");
             button.append(facts);
           }
@@ -916,7 +916,7 @@ async function boot() {
         if (uid) {
           // Per element, so one element's malformed history costs that
           // element's line rather than every element's section.
-          node.append(contained(
+          cardBody(node).append(contained(
             document, `element_history:${uid}`, "store.json",
             () => renderElementHistory(store, uid, schemas[store.schema])));
         }

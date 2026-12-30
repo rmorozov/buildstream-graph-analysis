@@ -24,6 +24,9 @@ const elementNodes = (root) => [...(root.querySelectorAll?.("[data-element]") ??
 
 // ------------------------------------------------------------- focus
 
+/** `UX-4486`: the rows focus opened, which it shuts again. */
+const OPENED = new Set();
+
 /**
  * Focus one element: dim every occurrence of any other, and collapse
  * the sections that mention none.
@@ -42,6 +45,8 @@ export function applyFocus(root, uid) {
       || Boolean(section.querySelector?.("table[data-keyed-by]"))
       || [...(section.querySelectorAll?.("[data-element]") ?? [])]
            .some((n) => n.getAttribute("data-element") === uid);
+    const card = section.getAttribute("data-element") === uid && section.querySelector?.("details.element-row");
+    if (card && !card.open) { card.open = true; OPENED.add(card); }
     if (mentions) section.removeAttribute?.("data-unfocused");
     else section.setAttribute("data-unfocused", "true");
   }
@@ -55,6 +60,8 @@ export function clearFocus(root) {
   dimTo(root, null);
   for (const section of root.querySelectorAll?.("section[data-section]") ?? []) {
     section.removeAttribute?.("data-unfocused");
+    const card = section.querySelector?.("details.element-row");
+    if (OPENED.delete(card)) card.open = false;
   }
   root.dispatchEvent?.(new Event("bga:focus"));
   return null;

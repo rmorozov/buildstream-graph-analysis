@@ -431,6 +431,31 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
   .finding-row > summary > .step-line { margin-left: 0; }
   .finding > .finding-row > :not(summary) { margin-left: var(--space-4); }
 }
+/* `UX-4486`: an element's card is a row - its name, what it took, what fixing it is worth, its gravest advice. */
+section.chapter > section[data-element] { margin: 0; }
+.element-row { margin: 0; border-top: 1px solid var(--line); }
+.element-row > summary {
+  display: grid; grid-template-columns: 1rem minmax(0, 18rem) 5rem 11rem minmax(0, 1fr); gap: 0 var(--space-3);
+  align-items: baseline; padding: var(--space-2) 0;
+}
+.element-row > summary > h3 { margin: 0; font-size: var(--font-body); color: var(--fg); overflow-wrap: anywhere; }
+.element-row > summary > .took { color: var(--fg); text-align: right; }
+.element-row > summary > .why { font-size: var(--font-small); }
+.element-row > :not(summary) { margin-left: var(--space-5); }
+.element-row > :last-child:not(summary) { margin-bottom: var(--space-4); }
+@media screen and (min-width: 80rem) {
+  .element-row dl.pairs { grid-template-columns: repeat(3, max-content minmax(0, 1fr)); max-width: none; }
+}
+@media (max-width: 60rem) {
+  .element-row > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; }
+  .element-row > summary > :is(.worth, .why) { grid-column: 2 / -1; font-size: var(--font-small); }
+  .element-row > summary > span:empty { display: none; }
+  .element-row > :not(summary) { margin-left: var(--space-4); }
+}
+/* `UX-4488`: what an answer rests on, one press under it. */
+.rest > summary { font-size: var(--font-small); }
+.curve { margin: var(--space-3) 0; }
+.curve > figcaption { font-size: var(--font-small); }
 /* UX-356: the join's own advice, at the grade of a finding because
    that is what it is - a written recommendation with a severity. Tone
    on the rule, never on the words (§4.4). */
@@ -447,7 +472,7 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
   border-left-color: var(--accent);
 }
 /* A card's two Plane 2 folds share one line while closed. */
-.join-evidence, details[data-fold="binaries"] { display: inline-block; vertical-align: top; margin: 0 var(--space-4) 0 0; }
+.join-evidence, details[data-fold="binaries"] { display: inline-block; vertical-align: top; margin-block: 0; margin-right: var(--space-4); }
 /* `UX-1203`: an opened one sits under its sibling. */
 .join-evidence[open], details[data-fold="binaries"][open] { display: block; }
 .join-evidence > p { margin: var(--space-2) 0 var(--space-1); }
@@ -710,7 +735,7 @@ section.chapter > section > h3, section.chapter > section > .section-head { marg
    this rule would override that back to `auto` (visible, just deferred)
    if it matched a hidden one too - the one case §6c's own rule must
    step around rather than compete with. */
-section.chapter > section[data-section]:not([hidden]) {
+section.chapter > section[data-section]:not([hidden], [data-element]) {
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
 }
@@ -770,7 +795,8 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   section[data-print="held"] { display: none !important; }
   /* `UX-4482`: a mark made of a background is a mark on paper too. */
   .lane-mark, .saving-bar > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
-  .finding-row > summary { display: block; }
+  .finding-row > summary, .element-row > summary { display: block; }
+  .element-row > summary > span { margin-left: var(--space-3); }
   /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
   .lanes > .draw-twin { display: none; }
 }
@@ -779,7 +805,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
 /* Collapsed sections keep their heading; everything below it goes.
    Scoped to a section that names itself, so a chapter - which is also a
    `section` - never hides the sections inside it. */
-section[data-section]:is([data-collapsed="true"], [data-unfocused="true"]) > *:not(h3):not(.section-head) { display: none; }
+section[data-section]:is([data-collapsed="true"], [data-unfocused="true"]) > *:not(h3):not(.section-head, .element-row) { display: none; }
 section[data-jumped="true"], [data-jumped="true"] {
   outline: 2px solid var(--accent); outline-offset: 3px;
 }
@@ -1110,7 +1136,7 @@ ol.horizon { list-style: none; margin: 0; padding: 0; }
    what they are not looking at, and the document underneath stays
    byte-identical so Ctrl-F and the export remain honest. */
 [data-dimmed="true"] { opacity: 0.32; }
-section[data-section][data-unfocused="true"] > :is(h3, .section-head) { opacity: 0.32; }
+section[data-section][data-unfocused="true"] > :is(h3, .section-head, .element-row) { opacity: 0.32; }
 .focus-bar, .mark-summary {
   margin: 0 0 var(--space-2);
   padding: var(--space-1) var(--space-2);

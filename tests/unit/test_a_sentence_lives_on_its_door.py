@@ -63,8 +63,8 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 MAX_NOTE_SHARE = 0.25
 
 
-def _declared_inline():
-    """`{key: reason}` for every `bga:inline` in every published schema."""
+def _declared_inline(sentences=False):
+    """`{key: reason}` for every `bga:inline` in every published schema; with `sentences`, `(key, description)` pairs."""
     from bga import schemas
 
     found = {}
@@ -72,7 +72,7 @@ def _declared_inline():
     def walk(node, key=None):
         if isinstance(node, dict):
             if schemas.INLINE in node:
-                found.setdefault(key, node[schemas.INLINE])
+                found.setdefault((key, node.get("description")) if sentences else key, node[schemas.INLINE])
             for name, sub in node.items():
                 walk(sub, name if name not in ("properties", "items", "additionalProperties") else key)
         elif isinstance(node, list):
@@ -124,6 +124,7 @@ class TestTheContractSaysWhichSentencesStayInline:
 
 _PAGE = r"""
 (() => {
+  for (const fold of document.querySelectorAll("details.rest")) fold.open = true;  // `UX-4488`
   // UX-347: every chapter but the first folds now, and a folded
   // chapter draws nothing at all. These clauses are about what the
   // page says *when it is read* - a note share measured over hidden
@@ -150,6 +151,7 @@ _PAGE = r"""
     inlineKeys: all.filter((el) => el.getAttribute("data-inline"))
                    .map((el) => el.getAttribute("data-describes")),
     describedKeys: all.map((el) => el.getAttribute("data-describes")),
+    keySentences: all.map((el) => [el.getAttribute("data-describes"), el.textContent.trim()]),
     // `UX-1021`: one door per block now, never one per sentence - so
     // "no door on an inline value" reads as "no door whose block has
     // only inline sentences", the shape `attachBlockDoor` refuses to
@@ -164,6 +166,7 @@ _PAGE = r"""
 
 _EVERY_DOOR = r"""
 (() => {
+  for (const fold of document.querySelectorAll("details.rest")) fold.open = true;  // `UX-4488`
   // UX-347: every chapter but the first folds now, and a folded
   // chapter draws nothing at all. These clauses are about what the
   // page says *when it is read* - a note share measured over hidden
@@ -261,7 +264,9 @@ class TestThePageIsThisRunsNumbers:
         actually draws has its sentence on screen."""
         declared = _declared_inline()
         out = browser.measure(pages[label], _PAGE, width=1440, height=900)
-        drawn = {key for key in out["describedKeys"] if key in declared}
+        # By sentence too: two blocks can carry one key, and only one of them declares it.
+        pairs = _declared_inline(sentences=True)
+        drawn = {key for key, said in out["keySentences"] if (key, said) in pairs}
         assert drawn, (
             f"{label}: none of the {len(declared)} declared exceptions is on "
             f"this page - the clause below is measuring nothing"

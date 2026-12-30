@@ -115,12 +115,19 @@ export function subsections(section, doc) {
     }
     return list;
   }
-  const folds = [...(section?.querySelectorAll?.("details.map > summary") ?? [])];
+  const all = [...(section?.querySelectorAll?.("details.map > summary") ?? [])];
+  const bare = (fold) => fold.querySelector?.(".map-name")?.textContent ?? fold.textContent;
+  const names = all.map(bare);
+  // `UX-4489`: a fold in a table's cell is on the map only where its row has a name - a time is not one.
+  const folds = all.filter((fold) => {
+    const row = fold.closest?.("td")?.parentElement;
+    if (!row) return true;
+    if (/_us$/.test(row.querySelector("td").getAttribute("data-column") ?? "")) return false;
+    return names.filter((n) => n === bare(fold)).length < 2 || rowOf(fold) !== "";
+  });
   if (folds.length < 2) return null;
   const list = doc.createElement("ul");
   list.className = "toc-sub";
-  const bare = (fold) => fold.querySelector?.(".map-name")?.textContent ?? fold.textContent;
-  const names = folds.map(bare);
   const taken = new Set();
   for (const fold of folds.slice(0, SUBSECTIONS_SHOWN)) {
     const target = fold.parentElement ?? fold;
@@ -158,7 +165,7 @@ export function subsections(section, doc) {
 function rowOf(fold) {
   const cell = fold.closest?.("td")?.parentElement?.querySelector?.("td");
   const head = cell?.closest?.("table")?.querySelector?.("th");
-  return cell && !cell.contains(fold) && cell.getAttribute("data-column") !== "key"
+  return cell && fold.closest("td") !== cell && cell.getAttribute("data-column") !== "key"
     ? ` · ${head?.textContent ?? ""} ${cell.textContent}` : "";
 }
 
@@ -271,7 +278,8 @@ export function collapsible(root, { document: doc, storage,
   for (const section of sections(root)) {
     const key = section.getAttribute("data-section");
     const heading = section.querySelector?.("h2, h3");  // UX-1018
-    if (!heading) continue;
+    // `UX-4486`: an element's card is a row, which folds itself.
+    if (!heading || heading.parentElement?.tagName === "SUMMARY") continue;
 
     const button = doc.createElement("button");
     button.className = "collapse";
@@ -328,6 +336,7 @@ export function collapsible(root, { document: doc, storage,
       // last when shutting, for the same reason in reverse.
       if (!shut) enclosing?.(true);
       restore(shut ? [...toggles.keys()] : []);
+      for (const card of root.querySelectorAll?.("details.element-row") ?? []) card.open = !shut;
       if (shut) enclosing?.(false);
     },
   };

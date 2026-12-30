@@ -91,7 +91,8 @@ _CLICK = r"""
   const max = document.documentElement.scrollHeight - window.innerHeight;
   return {id: "__ID__", head,
           top: Math.round(target.getBoundingClientRect().top),
-          fromEnd: Math.round(max - window.scrollY)};
+          // `scrollHeight` is a whole number and the page's height is not: a pixel from the end is the end.
+          fromEnd: max - window.scrollY <= 1 ? 0 : Math.round(max - window.scrollY)};
 })()
 """
 
@@ -263,12 +264,15 @@ class TestARailClickLandsUnderTheHeader:
         Round 155: `UX-1156`'s dropped repeats shorten the foot; `cpu_time`
         lands at 89 again, 56/5 (3 runs alike). `UX-1254`'s `agent_sizing` adds
         one link that lands under the header: 62, 57/5. `UX-2440`'s longer `cpu_time` lead lands it: 58/4.
-        `UX-4483` folds `overview` into the time chapter, one more link that lands: 63, 59/4."""
+        `UX-4483` folds `overview` into the time chapter, one more link that lands: 63, 59/4.
+        `UX-4486`: the cards are rows, so the last two of them now stand where the page ends: 63, 57/6."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (63, 59, 4)
+        assert (len(landings), len(under), len(at_end)) == (63, 57, 6)
         assert sorted(row["id"] for row in at_end) == [
             "document_shape",
+            "element-all-bst",
+            "element-codegen-bst",
             "peak_memory",
             "producer",
             "utilization_envelope",
@@ -362,3 +366,27 @@ class TestARailClickLandsUnderATallerHeader:
             f"their own scroll-margin-top by more than {SLACK_PX}px under "
             f"a header 4rem taller: {missed}"
         )
+
+
+#: A second link pressed while the first landing still settles; it opens a chapter above the first, which moves down.
+_TWICE = r"""
+(async () => {
+  const wait = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((r) => requestAnimationFrame(r)); };
+  const press = (id) => document.querySelector(`nav.toc a[href="#${id}"]`).click();
+  await wait(20);
+  press(document.querySelector("section[data-element]").id);
+  await wait(__GAP__);
+  press("binary_cost");
+  await wait(60);
+  const at = document.getElementById("binary_cost");
+  return Math.round(at.getBoundingClientRect().top - parseFloat(getComputedStyle(at).scrollMarginTop)) || 0;
+})()
+"""
+
+
+@needs_browser
+def test_a_second_link_ends_the_first_landing(browser, tmp_path):
+    """`UX-4486`: the first landing settled again after the second and took the page back."""
+    uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path)
+    off = {gap: browser.measure(uri, _TWICE.replace("__GAP__", str(gap)), 1440, 900) for gap in (0, 1, 2, 3)}
+    assert {gap: px for gap, px in off.items() if abs(px) > 2} == {}

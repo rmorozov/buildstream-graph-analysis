@@ -1809,6 +1809,7 @@ class BuildEfficiencyAnalyzer:
             }
             result.underutilized_intervals = envelope.get("underutilized_intervals") or []
             result.overcommitted_intervals = envelope.get("overcommitted_intervals") or []
+            result.swapped_windows = envelope.get("swapped_windows") or []
             from .utilisation import over_time
 
             result.build_over_time = over_time.compute(

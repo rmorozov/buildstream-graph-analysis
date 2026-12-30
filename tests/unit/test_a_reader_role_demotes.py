@@ -134,7 +134,7 @@ _DRIVE = r"""
       promoted: sections.filter((s) => s.hasAttribute("data-promoted"))
         .map((s) => s.getAttribute("data-section")),
       folded: sections.filter(
-        (s) => s.getAttribute("data-collapsed") === "true"
+        (s) => s.getAttribute("data-collapsed") === "true" || s.querySelector(":scope > .element-row:not([open])")
                || s.closest('section.chapter[data-open="false"]'))
         .map((s) => s.getAttribute("data-section")),
       tagged: sections.filter(

@@ -29,7 +29,8 @@ NO_PLANE_2 = "this page carries no Plane 2 report"
 ONE_CONCURRENCY = "this page draws fewer than two concurrencies"
 NO_BINARY_COST = "this page has no binary_cost section"
 
-ABSENT_WHEN_NONE = {"duration_resolution"}  # published only when a span rounded to zero
+# `duration_resolution` is published only when a span rounded to zero, `cache` only where the log says what it did.
+ABSENT_WHEN_NONE = {"macro_micro": {"duration_resolution"}, "two_plane": {"cache"}}
 # Read off the module, so a section given an answer is held to it with no hand list.
 _ANSWERS = (REPO / "bga/viewer/sections.js").read_text().split("export const SECTION_ANSWERS = {")[1]
 PLANE2 = tuple(re.findall(r"^  (\w+)\(", _ANSWERS.split("\n};")[0], re.M))
@@ -59,7 +60,7 @@ _MEASURE = (
       (child) => child.tagName !== "H3" && !child.classList.contains("section-head"));
     const text = first ? first.textContent.trim() : "";
     out.sections[id] = { first: first ? first.tagName + "." + first.className : null, text };
-    const pairs = [...section.querySelectorAll(":scope > dl.pairs > dt")].map(
+    const pairs = [...section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")].map(
       (dt) => ({ label: dt.textContent.trim(), value: value(dt) }));
     for (let i = 0; i < pairs.length; i++) {
       for (let j = i + 1; j < pairs.length; j++) {
@@ -113,7 +114,7 @@ class TestThePlane2SectionsLeadWithTheirAnswer:
     def test_the_two_plane_pages_carry_every_plane_2_section(self, measured):
         if measured["label"] == "golden":
             pytest.skip(NO_PLANE_2)
-        want = set(PLANE2) - (ABSENT_WHEN_NONE if measured["label"] == "macro_micro" else set())
+        want = set(PLANE2) - ABSENT_WHEN_NONE.get(measured["label"], set())
         assert set(measured["sections"]) == want, measured["sections"]
 
     def test_each_plane_2_section_opens_with_a_sentence(self, measured):

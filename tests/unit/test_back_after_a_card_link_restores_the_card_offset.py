@@ -35,8 +35,9 @@ _CARD = r"""
 })()
 """
 
+#: `UX-4486`: the cards after a card are rows, so the page ends before the last one can stand at -320; the first can.
 CASES = {
-    "dependency": ("element-layer12-mod030-bst", -320, "a[href^='#element-']"),
+    "dependency": ("element-toolchain-bst", -320, "a[href^='#element-']"),
     "more": ("element-toolchain-bst", -516, "a[href^='#elements~']"),
 }
 

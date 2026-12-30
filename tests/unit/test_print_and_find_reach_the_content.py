@@ -104,6 +104,7 @@ _JUMP = r"""
     const at = document.querySelector(`section[data-section^="element-"][data-element="${uid}"]`);
     const box = at?.getBoundingClientRect();
     return { uid, height: Math.round(box?.height ?? 0), top: Math.round(box?.top ?? -1),
+             fromEnd: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY), bottom: Math.round(box?.bottom ?? -1),
              margin: Math.round(parseFloat(at ? getComputedStyle(at).scrollMarginTop : "0")),
              chapter: at?.closest("section.chapter")?.getAttribute("data-open") ?? null };
   };
@@ -338,7 +339,8 @@ class TestPrintAndFindReachTheContent:
         # Both a built card and a ranked one in a shut chapter: open, and landed at the anchor margin.
         for card in (jump["built"], jump["ranked"]):
             assert card and card["height"] > 100 and card["chapter"] == "true", jump
-            assert abs(card["top"] - card["margin"]) <= 8, card
+            # `UX-4486`: a card is short, so one near the foot is whole on the screen where the page ends.
+            assert abs(card["top"] - card["margin"]) <= 8 or card["fromEnd"] == 0 and card["bottom"] <= 900, card
 
     def test_print_holds_every_folded_row_and_no_stub(self, seen):
         for media in ("print", "narrow"):

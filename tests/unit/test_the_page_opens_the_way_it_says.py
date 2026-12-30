@@ -54,6 +54,10 @@ OPEN_BY_DEFAULT = {
         "claim a reader is most likely to challenge, and the one whose "
         "evidence is worth the vertical space"
     ),
+    "ensureElementSection": (
+        "UX-4486: a card built because a reader asked for that one element, by a link or by its name; "
+        "nothing of it is on the page as it lands"
+    ),
 }
 
 
@@ -102,8 +106,9 @@ class TestTheOpenSetIsNamed:
     def test_exactly_one_thing_opens_by_default(self):
         """The measurement, pinned. Three `<details>` are open on the
         real page and all three come from this one site - the top
-        action's chain, rendered once per top action."""
-        assert len(set(_opening_sites(VIEWS))) == 1, _opening_sites(VIEWS)
+        action's chain, rendered once per top action. A card built on
+        demand (`UX-4486`) opens on the reader's own press."""
+        assert set(_opening_sites(VIEWS)) == {"renderWhyRanked", "ensureElementSection"}, _opening_sites(VIEWS)
 
     def test_each_exemption_carries_a_reason_and_its_item(self):
         for name, reason in OPEN_BY_DEFAULT.items():

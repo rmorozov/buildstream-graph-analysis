@@ -65,7 +65,7 @@ class TestTheMechanismIsThreePlaces:
     def test_content_visibility_excludes_a_hidden_section(self):
         css = STYLE.read_text(encoding="utf-8")
         assert re.search(
-            r"section\.chapter > section\[data-section\]:not\(\[hidden\]\)"
+            r"section\.chapter > section\[data-section\]:not\(\[hidden\][^)]*\)"
             r"\s*\{[^}]*content-visibility:\s*auto",
             css,
         ), (

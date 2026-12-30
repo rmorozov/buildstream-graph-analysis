@@ -793,7 +793,8 @@ export function nameTable(table) {
   const child = (node, test) => [...(node?.children ?? [])].find(test) ?? null;
   const tag = (name) => (node) => String(node.tagName).toLowerCase() === name;
   const section = table.closest("section[data-section]");
-  const head = child(section, (node) => String(node.className).split(" ").includes("section-head")) ?? section;
+  const head = child(section, (node) => String(node.className).split(" ").includes("section-head"))
+    ?? child(child(section, (node) => node.className === "element-row"), tag("summary")) ?? section;
   const dd = table.closest("dd");
   const fold = table.closest("details");
   const summary = child(fold, tag("summary"));

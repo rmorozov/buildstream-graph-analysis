@@ -35,13 +35,13 @@ _READ = r"""
   const card = document.getElementById("finding-capacity-recommendation");
   card?._hydrate?.();
   const label = (dt) => { const c = dt.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); };
-  const own = section ? [...section.querySelectorAll(":scope > dl.pairs > dt")].map(label) : [];
+  const own = section ? [...section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")].map(label) : [];
   const links = [...document.querySelectorAll("a[data-section-link]")].map((a) => ({
     href: a.getAttribute("href"), resolves: Boolean(document.getElementById(a.getAttribute("href").slice(1))) }));
   return {
     section: Boolean(section),
     lead: section?.children[1]?.matches("p.section-lead") ? section.children[1].textContent : null,
-    pairs: section ? [...section.querySelectorAll(":scope > dl.pairs > dt")].map(
+    pairs: section ? [...section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")].map(
       (dt) => [label(dt), dt.nextElementSibling?.querySelector("[data-raw]")?.dataset.raw ?? null]) : [],
     own,
     card: Boolean(card),

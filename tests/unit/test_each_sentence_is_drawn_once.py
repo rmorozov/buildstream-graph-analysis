@@ -38,8 +38,8 @@ _MEASURE = (
   for (const fold of document.querySelectorAll("details")) fold.open = true;
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const flat = (t) => t.replace(/\s+/g, " ").trim();
-  // A link or control names a place or an act, code is a command; the stock lines name an absence.
-  const STOCK = "a, button, code, pre, script, style, svg, .empty-population, [data-drawn='false'] > .density-sentence";
+  // A link or control names a place or an act, code is a command; the stock lines name an absence; two fixes may be worth the same.
+  const STOCK = "a, button, code, pre, script, style, svg, .empty-population, .action > .worth, [data-drawn='false'] > .density-sentence";
   const BLOCK ="p, li, dd, dt, td, th, summary, h1, h2, h3, h4, h5, h6, figcaption, caption, pre, div, section, article";
   const blocks = new Map();
   const walker = document.createTreeWalker(document.querySelector("main") ?? document.body, NodeFilter.SHOW_TEXT);
@@ -72,7 +72,7 @@ _MEASURE = (
     keys += said.length;
     const producer = lead.classList.contains("section-lead");
     const section = lead.closest("[data-section]");
-    for (const dt of section.querySelectorAll(":scope > dl.pairs > dt")) {
+    for (const dt of section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")) {
       const dd = dt.nextElementSibling;
       const value = flat((dd?.querySelector(":scope > span") ?? dd)?.textContent ?? "");
       const empty = dd?.querySelector(":scope > span.muted:not([data-raw])")?.textContent === "none";

@@ -90,7 +90,7 @@ class SlotMemory:
         size, name = record.get("max_rss_kb"), binary.rpartition("/")[2]
         sandbox = zlib.crc32(str(record.get("invocation")).encode()) << 22  # above any pid
         process = sandbox | record["pid"]
-        start, end = record.get("start_ts"), record.get("end_ts")
+        start, end = record.get("start_ts"), record.get("end_ts") or record.get("end_bound_ts")
         start, end = 0.0 if start is None else start, math.inf if end is None else end
         if size is None:
             # `src=self` is bga-token's own END: a small helper, though the link it ran is its child

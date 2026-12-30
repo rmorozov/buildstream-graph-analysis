@@ -523,7 +523,7 @@ def _step(workflow, name):
 def test_ci_reads_the_arms_on_push_and_the_mutation_leg_must_exit_one():
     step = _step("ci.yml", "Build + capture 20-forced-width")
     run = step["run"]
-    assert step["if"] == "github.event_name == 'push'"
+    assert step["if"] == "github.event_name == 'push' && matrix.group == 'graphs'"
     assert run.index("arms.sh") < run.index("check_gate.py") < run.index("--gated off")
     assert re.search(r'test "\$rc" -eq 1', run) and "tee \"$OUT/check.txt\"" in run
     grep = re.search(r"grep -Eq '([^']+)' \"\$OUT/mutation.txt\"", run)

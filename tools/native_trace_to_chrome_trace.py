@@ -158,7 +158,9 @@ def build_standalone_chrome_trace(records: list[dict]) -> list[dict]:
     return _process_name_events(element_pids) + _plane2_trace_events(records, element_pids, offset_us)
 
 
-def compute_clock_offset_us(plane1_trace_events: list[dict], plane2_records: list[dict], anchor_element: str) -> float:
+def compute_clock_offset_us(
+    plane1_trace_events: list[dict], plane2_records: list[dict], anchor_element: str, firsts=None
+) -> float:
     """The one real, global additive offset (microseconds) to convert
     every Plane 2 `CLOCK_MONOTONIC`-seconds timestamp into Plane 1's own
     real wall-clock-microseconds coordinate system - computed from
@@ -189,6 +191,8 @@ def compute_clock_offset_us(plane1_trace_events: list[dict], plane2_records: lis
     Falls back to the first B event when the element has no `build` task
     at all, rather than raising: an anchor from the only task there is
     beats refusing to correlate.
+
+    `firsts` (UX-3770, `FirstStarts`) dates the first process by its start, for a START line written late.
     """
 
     def _anchor_ts(action: Optional[str]) -> Optional[int]:
@@ -213,6 +217,8 @@ def compute_clock_offset_us(plane1_trace_events: list[dict], plane2_records: lis
     if not plane2_starts:
         raise ValueError(f"no Plane 2 traced process found for element {anchor_element!r}")
     plane2_earliest_s = min(plane2_starts)
+    if firsts is not None:
+        plane2_earliest_s = firsts.of(anchor_element, plane2_earliest_s)
 
     return plane1_ts_us - (plane2_earliest_s * 1e6)
 
@@ -221,6 +227,7 @@ def build_combined_chrome_trace(
     plane1_trace_events: list[dict],
     plane2_records: list[dict],
     anchor_element: str,
+    firsts=None,
 ) -> list[dict]:
     """Merges Plane 1's own real trace events (unmodified - its own
     `pid: 1`/per-task `tid` convention is untouched) with Plane 2's own
@@ -230,7 +237,7 @@ def build_combined_chrome_trace(
     (already parsed from its own real output file). Plane 2 elements get
     synthetic `pid`s starting at 2 (`assign_element_pids`' own default),
     never colliding with Plane 1's `pid: 1`."""
-    offset_us = compute_clock_offset_us(plane1_trace_events, plane2_records, anchor_element)
+    offset_us = compute_clock_offset_us(plane1_trace_events, plane2_records, anchor_element, firsts)
     element_pids = assign_element_pids([r["element"] for r in plane2_records])
     return (
         list(plane1_trace_events)
@@ -281,7 +288,7 @@ def main(argv=None, quiet=False) -> int:
     # purpose per this module's own docstring; avoids importing
     # bst_native_build_tracer's argparse/subprocess-heavy CLI machinery
     # just to reuse its two pure parsing functions.
-    from .bst_native_build_tracer import load_records
+    from .bst_native_build_tracer import FirstStarts, load_records
 
     # UX-297: the handle, not `handle.read()`. `UX-168` streamed the
     # tracer's own parse and this converter kept the whole-file read it
@@ -291,7 +298,8 @@ def main(argv=None, quiet=False) -> int:
     # `merge=False`: the rows this converter has always drawn. The
     # two-stream join is a change to what the timeline *shows*,
     # which belongs to `UX-298` and not to a memory item.
-    records = load_records(args.raw_log, merge=False)
+    firsts = FirstStarts()
+    records = load_records(args.raw_log, merge=False, firsts=firsts)
 
     # UX-188: "Wrote 0 trace events", exit 0, from a non-empty file is a
     # refusal wearing a success. The usual cause is the right *idea* and
@@ -315,7 +323,7 @@ def main(argv=None, quiet=False) -> int:
     else:
         with open(args.plane1_json, encoding="utf-8") as f:
             plane1_trace_events = json.load(f)
-        output = build_combined_chrome_trace(plane1_trace_events, records, args.anchor_element)
+        output = build_combined_chrome_trace(plane1_trace_events, records, args.anchor_element, firsts)
 
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2)

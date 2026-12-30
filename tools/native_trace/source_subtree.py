@@ -95,7 +95,7 @@ class SubtreeCost:
                 self.parents.setdefault((sandbox, record.get("ppid")), []).append(record["start_ts"])
             self._count(element, _keyed(record, words, False), record.get("cpu_us") or 0)
         elif is_compiling_driver(words):
-            end = record.get("end_ts")
+            end = record.get("end_ts") or record.get("end_bound_ts")  # UX-1687: a killed one was gone by then
             key = _keyed(record, words, True)
             self.drivers.append(
                 (sandbox, record.get("pid"), record["start_ts"], end, element, key, record.get("cpu_us") or 0)

@@ -116,7 +116,7 @@ int main(int argc, char **argv) {
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     if CC is None:
-        pytest.skip("no C compiler")
+        pytest.skip("no C compiler on PATH")
     where = tmp_path_factory.mktemp("missed")
     (where / "burn.c").write_text("#define _GNU_SOURCE\n" + BURN)
     hook = [CC, "-shared", "-fPIC", "-O2", "-o", str(where / "hook.so"), tracer._HOOK_C, "-ldl"]
@@ -139,7 +139,7 @@ def built(tmp_path_factory):
 )
 def test_what_the_hook_cannot_see_is_missed_and_said(built, command, missed):
     if "./static" in command and not (built / "static").exists():
-        pytest.skip("no static libc")
+        pytest.skip("no libc.a to link a static program with")
     log = built / "t.log"
     log.write_text("")
     env = {**os.environ, "LD_PRELOAD": str(built / "hook.so"), "BST_TRACE_LOG": str(log)}

@@ -89,6 +89,8 @@ The gap, each case run on `79eccb311` and on this tree:
 
 The reports of two real logs are the same before and after, except for the two keys that `UX-4320` adds.
 
+**One written log changes too.** In `test_the_records_parse_in_pid_shards`' log, with no `start=`, a killed process's pid is used again and the hook's record spans both. The spine's record of the second one stood beside it, so its CPU counted twice; now it is joined. The killed one stays unseen, as `start=` alone can tell it.
+
 **Mutations**, 8, each red: a killed process's end not read; the second image not compared; any distance joins; joined past its end; a suspend read; the driver's bound dropped; the link's bound dropped; the line's own instant kept.
 
 **The other lines of the group** ended in [round 353's list](../low-ends/round-353.md): one was fixed by `UX-3292` already, five are dropped with their reasons, and four have another cause and wait on.

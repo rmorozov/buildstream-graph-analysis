@@ -749,6 +749,10 @@ KNOWN_SKIP_REASONS = {
         "the DT_RELR floor guard needs glibc 2.36+ headers on the build host",
         0,
     ),
+    "no libc.a to link a static program with": (
+        "UX-4320: a program that loads no hook, with the C library's own archive",
+        0,
+    ),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
     # `UX-1856`: the gated escape cell's 4.3 is the host's: the 4.3 pin's glibc 2.34 refuses a hook built on 2.38.
     "the host's make is not 4.3": ("CI's runner carries make 4.4.1 as /usr/bin/make", 1),

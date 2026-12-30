@@ -7155,7 +7155,7 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
         lambda i: records[i]["start_ts"],
         lambda i: records[i].get("src") == "spine",
         lambda i: (records[i].get("invocation"), records[i]["pid"]),
-        lambda i: _images(records[i]),
+        records.__getitem__,
     )
     if plan is None:
         for record in records:
@@ -7168,25 +7168,28 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
 _HOOK_LEFT = -2
 
 
-def _images(record) -> tuple[float, float]:
-    """When a record's last image began, and when it ended."""
+def _last_image(record) -> float:
+    return record.get("exec_ts", record["start_ts"])
+
+
+def _ended_before(record, instant) -> bool:
+    """It ended, or its pid was used again, before `instant`."""
     end = record.get("end_ts")
-    if end is None:
-        end = record.get("end_bound_ts", float("inf"))
-    return record.get("exec_ts", record["start_ts"]), end
+    return (record.get("end_bound_ts", instant) if end is None else end) < instant
 
 
-def _apart(spine, hook, start_of, images_of) -> float:
+def _apart(spine, hook, start_of, record_of) -> float:
     """Seconds between a spine record and a hook record, by their starts or, where those are far apart, by their last
     images: UX-3770, the hook misses a static first image, and its START is that exec's, before the spine's end."""
     distance = abs(start_of(hook) - start_of(spine))
     if distance <= MERGE_START_TOLERANCE_S:
         return distance
-    last, end = images_of(spine)
-    return abs(images_of(hook)[0] - last) if start_of(hook) <= end else distance
+    ours, theirs = record_of(spine), record_of(hook)
+    last = abs(_last_image(theirs) - _last_image(ours))
+    return distance if last > MERGE_START_TOLERANCE_S or _ended_before(ours, start_of(hook)) else last
 
 
-def _merge_plan(count, start_of, is_spine, key_of, images_of):
+def _merge_plan(count, start_of, is_spine, key_of, record_of):
     """`merge_record_streams`' pairing over indices, so a packed store
     (`PackedRecords`) joins without a dict per record: `[(index,
     partner)]` in the merged order, partner `-1` for a spine record
@@ -7214,7 +7217,7 @@ def _merge_plan(count, start_of, is_spine, key_of, images_of):
         for candidate in hook_by_key.get(key_of(i)) or []:
             if candidate in matched:
                 continue
-            distance = _apart(i, candidate, start_of, images_of)
+            distance = _apart(i, candidate, start_of, record_of)
             if distance <= MERGE_START_TOLERANCE_S and (best is None or distance < best):
                 partner, best = candidate, distance
         if partner >= 0:
@@ -7475,7 +7478,7 @@ class PackedRecords:
             lambda i: self._start[order[i]],
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
-            lambda i: _images(self.record(order[i])),
+            lambda i: self.record(order[i]),
         )
         seq = self._seq
         for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):

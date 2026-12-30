@@ -10397,6 +10397,34 @@ class _ElementOpensCoverage:
         return self.coverage
 
 
+#: UX-4344: from here on the CPU that no record holds may be a static program's. The elements of 37 pairs that real captures
+#: call never read miss at most 3.9% and 0.12 s, a shell's own forks; under both, a static program goes unnoticed.
+UNSEEN_CPU_SHARE = 0.05
+UNSEEN_CPU_US = 250_000
+
+
+def _why_unseen(element: str, cpu: Optional[dict]) -> Optional[str]:
+    """UX-4344: why some process of `element` ran that nobody saw, by the kernel's count of its CPU; None where none is known of."""
+    if not cpu or not cpu["measured"]:
+        return None
+    missed, whole = cpu.get("missed_cpu_us"), cpu.get("kernel_cpu_us") or 0
+    if missed is None:
+        return f"how much CPU of {element} no record holds is not known, so a static program may have run"
+    if missed >= UNSEEN_CPU_US or missed >= UNSEEN_CPU_SHARE * whole > 0:
+        return (
+            f"{missed / 1000:,.0f} of the {whole / 1000:,.0f} ms of CPU of {element} went to processes that left no record, as a "
+            "static program does"
+        )
+    return None
+
+
+def _doubt_the_unseen(opens_by_element: dict, cpu_by_element: dict, spine_saw: Mapping) -> None:
+    """Mark each element of which a program ran that nobody saw; the spine sees every one, so not those in `spine_saw`."""
+    for element, observed in opens_by_element.items():
+        if element not in spine_saw and (why := _why_unseen(element, cpu_by_element.get(element))):
+            observed["unseen"] = why
+
+
 def _why_perhaps_read(element: str, dep: str, staged: set, observed: dict) -> Optional[str]:
     """Why `element`, whose recorded opens touch nothing of `dep`, may have read it all the same; None when nothing says so."""
     if not staged.isdisjoint(observed.get("beside") or ()):  # UX-3430
@@ -10406,6 +10434,8 @@ def _why_perhaps_read(element: str, dep: str, staged: set, observed: dict) -> Op
             f"{plural(lost, 'process', 'processes')} of {element} ended without saying what "
             f"{'it' if lost == 1 else 'they'} opened, and may have read {dep}"
         )
+    if unseen := observed.get("unseen"):
+        return f"{unseen}, and may have read {dep}; a capture with `--trace-spine=on` sees them"
     return None
 
 
@@ -10449,6 +10479,8 @@ def compute_declared_vs_used(
     - UX-1360: a run binary is a read (the hook records `/proc/self/exe`);
       a dependency staging executables nobody opened or ran is skipped, as
       a `stat`/`access` probe of one is not recorded.
+    - UX-4344: where the kernel charged an element more CPU than its records hold (`_doubt_the_unseen`), an unread
+      dependency is skipped.
     """
     unused: list[dict] = []
     used: list[dict] = []
@@ -13077,6 +13109,9 @@ def _summarize_records(
             ]
             _doubt_the_opens(opens_by_element, nameless + lost, owners, reused_pids, element_coverage)
             _doubt_the_silent(opens_by_element, silent, owners)
+            _doubt_the_unseen(
+                opens_by_element, (report.get("cpu_time") or {}).get("per_element") or {}, element_coverage
+            )
             report["declared_vs_used"] = compute_declared_vs_used(
                 opens_by_element,
                 declared,

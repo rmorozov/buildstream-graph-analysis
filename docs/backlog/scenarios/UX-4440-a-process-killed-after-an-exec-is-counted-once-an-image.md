@@ -1,0 +1,38 @@
+# UX-4440: a process killed after an exec is counted once for each program it ran
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — open, no guard named yet
+
+## Motivation
+
+`sh -c 'ld x'` execs in place: two STARTs of one pid and one `start=`. With its END, `stream_records` makes one record of them, `exec_chain` 2. Without it (killed, left by `_exit`, or the END was cut), it yields one open record for each START. The log needs no damage for this:
+
+```text
+START pid=5 .. start=77 cmd=sh -c x, START pid=5 .. start=77 cmd=ld x, END    process_count 1, open_count 0
+the same two STARTs, no END                                                   process_count 2, open_count 2
+```
+
+Where the pid is used again before the log ends, the same two STARTs are one record already (`end-lost-pid-reused`).
+
+With the real hook, `sh -c "exec python3 -c 'import os; os.kill(os.getpid(), 9)'"` gives `process_count` 2 and `open_count` 2; the same with `pass` for the kill gives 1 and 0.
+
+How often a finished build meets it is not known. A whole freedesktop-sdk capture has 1,035 open records of 120,254, which bounds it. A capture that is cut off meets it at once: in the first 4 MB of three published ones (`native-trace.head.log`) 10 of 4,410, 5 of 2,856 and 4 of 3,607 records are such extras, every one a process still running there.
+
+## Decomposition
+
+surfaces: the last loop of `stream_records` in `tools/bst_native_build_tracer.py`, and the place it says for each record; `_ranked`, which orders the open ones
+inputs: one START, a chain, a chain whose ppid changed under one start, the spine's own chain, one shard and several
+gap: `_processes` in `tests/unit/test_the_trace_reader_holds_its_properties.py` models today's answer and names this row
+
+## Required Fix
+
+One process without an END is one open record: its first image's start, its last image's command, `exec_chain` the count.
+
+## Out of Scope
+
+A pid the spine saw twice under one parent, which its log cannot tell from an exec (`UX-133`).
+
+## Acceptance Test
+
+The generated-log test with that exception taken out of its model. Mutation: the loop over each START put back.

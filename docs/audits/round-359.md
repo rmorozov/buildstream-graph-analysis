@@ -4,7 +4,7 @@ Run on 2026-12-30 on `claude/project-thread-k16nr9`, base main `9f097c90c`. The 
 
 ```text
 closed        UX-3748 (Medium)
-filed, open   UX-4440, UX-4441, UX-4442 (Low)
+filed, open   UX-4440, UX-4441 (Medium), UX-4442 (Low)
 unused        UX-4443 to UX-4459
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```

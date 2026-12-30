@@ -1,6 +1,8 @@
 # UX-4441: a record that runs on into a cut command is lost and not counted
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30; a residual of `UX-2632` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30; a residual of `UX-2632` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Lows:** `tracer` · lost-data
 
 **Guard:** none — open, no guard named yet
 
@@ -20,6 +22,8 @@ Two of its cases can be told apart. The hook writes a backslash only as `\xNN`, 
 A third shape hides behind a quoted head: in `cc END pid=7 .. element=x.bEND pid=8 ..` the search takes `x.bEND` for the quoted head's element and does not see the second.
 
 A fourth: two cuts of up to six bytes in a row that end the log (`O`, then `S`) match no record's start, so a block lost there is not said.
+
+Medium by the group's rule, not by its own harm: `tracer` · lost-data is seen a second time here, and its line of round 327 (an element that left no record is not named) waits with this row.
 
 ## Decomposition
 

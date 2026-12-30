@@ -1,6 +1,8 @@
 # UX-4440: a process killed after an exec is counted once for each program it ran
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Lows:** `tracer` · wrong-figure
 
 **Guard:** none — open, no guard named yet
 
@@ -18,6 +20,8 @@ Where the pid is used again before the log ends, the same two STARTs are one rec
 With the real hook, `sh -c "exec python3 -c 'import os; os.kill(os.getpid(), 9)'"` gives `process_count` 2 and `open_count` 2; the same with `pass` for the kill gives 1 and 0.
 
 How often a finished build meets it is not known. A whole freedesktop-sdk capture has 1,035 open records of 120,254, which bounds it. A capture that is cut off meets it at once: in the first 4 MB of three published ones (`native-trace.head.log`) 10 of 4,410, 5 of 2,856 and 4 of 3,607 records are such extras, every one a process still running there.
+
+Medium by the group's rule, not by its own harm: `tracer` · wrong-figure is seen a second time here, and its line of round 261 waits with this row.
 
 ## Decomposition
 

@@ -143,11 +143,13 @@ def read_build_memory(
 
 
 def _end_fields(line: str) -> Optional[tuple[str, int]]:
-    """`(element, maxrss_bytes)` from one hook END line, else `None`."""
+    """`(element, maxrss_bytes)` from one hook END line, else `None`; `src=leave` sizes no job here (UX-4321)."""
     if not line.startswith("END "):
         return None
     head = line.split(" cmd=", 1)[0]
     fields = dict(token.split("=", 1) for token in head.split(" ")[1:] if "=" in token)
+    if fields.get("src") == "leave":
+        return None
     try:
         peak = int(fields["maxrss_kb"]) * 1024
         return (fields["element"], peak) if peak < 2**62 else None  # a sandbox can write the line

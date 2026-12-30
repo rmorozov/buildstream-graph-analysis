@@ -1,9 +1,9 @@
-"""UX-1860: a process alone at `_exit` or `_Exit` writes its END, with its rusage; any other leaves it to its reaper.
+"""UX-1860: a process alone at `_exit` or `_Exit` writes its END, with its rusage; beside a thread, a reading (UX-4321).
 
-holds: a dash loop closes with its CPU in `binary_cost`; a live thread, a timer's or one ever made through the PLT,
-writes none; a joined one past the PLT, one; a vfork child and a CLONE_VM pid-1 child none of their parent's; a
-SIGSYS or alternate-stack handler's `_exit` keeps its status; a storm, an exec race and a seeded walk never give two
-ENDs to one image, an END beside a live thread, or a hang.
+holds: a dash loop closes with its CPU in `binary_cost`; a leader beside a live thread, a timer's or one ever made through
+the PLT, writes ` src=leave`, any other thread nothing; a joined one past the PLT, a plain END; a vfork child and a
+CLONE_VM child none of their parent's; a SIGSYS or alternate-stack handler's `_exit` keeps its status; a storm, an exec
+race and a seeded walk never give two ENDs to one image, a plain END beside a live thread, or a hang.
 """
 
 import contextlib
@@ -95,13 +95,14 @@ int main(int argc, char **argv) {
     const char *m = argv[1];
     pthread_t t;
     if (!strcmp(m, "timer")) { timer(); _exit(3); }
-    if (!strcmp(m, "thread_exit")) { spawn(0, leave3, &t); for (;;) pause(); }
+    if (!strncmp(m, "thread_exit", 11)) { spawn(m[11] != 0, leave3, &t); for (;;) pause(); }
     if (!strncmp(m, "joined_", 7)) { spawn(!strcmp(m, "joined_plt"), ret, &t); pthread_join(t, 0); settle(1); _exit(3); }
     if (!strncmp(m, "race", 4)) { spawn(!strcmp(m, "race"), leave3, &t); exit(0); }
     if (!strcmp(m, "execrace")) { memset(big, 'x', sizeof big - 1); spawn(0, execs, &t); while (!go); _exit(5); }
     if (!strcmp(m, "vfork")) { pid_t p = vfork(); if (p == 0) _exit(2); waitpid(p, 0, 0); printf("child=%d\n", p); fflush(stdout); _exit(3); }
     if (!strncmp(m, "vmns", 4) || !strcmp(m, "forkns")) { /* cloned in the parent's start tick */
         int ns = strcmp(m, "vmns") != 0;
+        if (!strcmp(m, "vmnsthreads")) { spawn(1, ret, &t); pthread_join(t, 0); }
         int flags = CLONE_NEWPID | (ns ? CLONE_NEWNS : 0) | (strcmp(m, "forkns") ? CLONE_VM : 0) |
                     (!strcmp(m, "vmnsvfork") ? CLONE_VFORK : 0);
         pid_t p = clone(nschild, stack + sizeof stack, flags | SIGCHLD, ns ? (void *)stack : 0);
@@ -226,6 +227,10 @@ def _ends(events, pid=None):
     return [ev for ev in events if ev["event"] == "END" and (pid is None or ev["pid"] == pid)]
 
 
+def _sources(events):
+    return [ev["src"] for ev in _ends(events)]
+
+
 def _images(events):
     """Each image's events, split at its pid's every START."""
     images, current = [], {}
@@ -257,11 +262,13 @@ def test_a_lone_process_leaving_by_exit_writes_one_end(built, tmp_path, how):
     assert done.returncode == 3 and end["cpu_us"] is not None, events
 
 
-@pytest.mark.parametrize("mode", ["timer", "thread_exit", "joined_plt"])
-def test_a_thread_that_lives_or_came_through_the_plt_leaves_the_end_to_the_reaper(built, tmp_path, mode):
-    """A SIGEV_THREAD timer's thread, a live thread's own `_exit`, a joined thread made by the PLT: no END."""
+@pytest.mark.parametrize(
+    ("mode", "sources"), [("timer", ["leave"]), ("joined_plt", ["leave"]), ("thread_exit", []), ("thread_exit_plt", [])]
+)
+def test_beside_a_thread_the_leader_writes_a_reading_and_any_other_none(built, tmp_path, mode, sources):
+    """A SIGEV_THREAD timer's thread, a joined thread made by the PLT; a live thread's own `_exit`."""
     done, events = _run(built, tmp_path, [built[1], mode])
-    assert (done.returncode, _ends(events)) == (3, []), events
+    assert (done.returncode, _sources(events)) == (3, sources), events
 
 
 def test_a_pthread_create_rtld_next_misses_is_made_through_the_loaded_libpthread(built, tmp_path):
@@ -269,13 +276,13 @@ def test_a_pthread_create_rtld_next_misses_is_made_through_the_loaded_libpthread
     if not built[5]:
         pytest.skip("no glibc on this host")
     done, events = _run((built[4],), tmp_path, [built[1], "joined_plt"])
-    assert (done.returncode, _ends(events)) == (3, []), (done, events)
+    assert (done.returncode, _sources(events)) == (3, ["leave"]), (done, events)
 
 
 def test_a_thread_joined_past_the_plt_then_exit_writes_one_end(built, tmp_path):
     """The fixture polls stat to one thread first: `pthread_join` returns before num_threads drops."""
     done, events = _run(built, tmp_path, [built[1], "joined_direct"])
-    assert (done.returncode, len(_ends(events))) == (3, 1), events
+    assert (done.returncode, _sources(events)) == (3, ["hook"]), events
 
 
 @pytest.mark.parametrize("mode", ["race", "race_direct"], ids=["plt", "past-plt"])
@@ -295,12 +302,15 @@ def test_an_end_written_by_a_thread_that_left_is_the_only_one(built, tmp_path):
     assert (done.returncode, len(_ends(events))) == (3, 1), (done, events)
 
 
-def test_an_exec_racing_exit_never_gives_an_end_then_a_start_of_one_start(built, tmp_path):
+def test_an_exec_racing_exit_follows_no_end_but_a_reading(built, tmp_path):
     for _ in range(60):
         done, events = _run(built, tmp_path, [built[1], "execrace"])
         heads = [(ev["event"], ev.get("start")) for ev in events]
-        bad = [i for i in range(1, len(heads)) if heads[i - 1][0] == "END" and heads[i] == ("START", heads[i - 1][1])]
-        assert done.returncode in (0, 5) and not bad, events
+        after = [i for i in range(1, len(heads)) if heads[i - 1][0] == "END" and heads[i] == ("START", heads[i - 1][1])]
+        assert done.returncode in (0, 5) and all(events[i - 1]["src"] == "leave" for i in after), events
+        assert len(records := load_records(str(tmp_path / "trace.log"))) == 1 or all(r["open"] for r in records), (
+            records
+        )
 
 
 def test_a_vfork_childs_exit_writes_none_of_its_parents_end(built, tmp_path):
@@ -319,8 +329,15 @@ def _pid_one():
 
 @pytest.mark.parametrize(
     ("mode", "hook", "trials"),
-    [("vmns", 0, 15), ("vmnsproc", 0, 50), ("vmnsvfork", 0, 50), ("forkns", 0, 15), ("forkns", 3, 25)],
-    ids=["host-proc", "own-proc", "own-proc-vfork", "fork-own-proc", "fork-own-proc-pid-only"],
+    [
+        ("vmns", 0, 15),
+        ("vmnsproc", 0, 50),
+        ("vmnsvfork", 0, 50),
+        ("vmnsthreads", 0, 15),
+        ("forkns", 0, 15),
+        ("forkns", 3, 25),
+    ],
+    ids=["host-proc", "own-proc", "own-proc-vfork", "threads", "fork-own-proc", "fork-own-proc-pid-only"],
 )
 def test_a_pid_namespace_child_of_pid_1_writes_none_of_its_parents_end(built, tmp_path, mode, hook, trials):
     """A hooked pid 1's CLONE_NEWPID child, cloned in its start tick, `_exit`s: one END, the parent's, later."""
@@ -408,7 +425,7 @@ def _walk(seed):
 
 
 @pytest.mark.parametrize("seed", range(40))
-def test_the_seeded_walk_gives_one_end_per_image_and_none_beside_a_live_thread(built, tmp_path, seed):
+def test_the_seeded_walk_gives_one_end_per_image_and_only_a_reading_beside_a_live_thread(built, tmp_path, seed):
     threads, timer, handler, leave, storm = _walk(seed)
     log = tmp_path / "trace.log"
     argv = [built[1], "walk", threads, timer, handler, leave]
@@ -417,10 +434,10 @@ def test_the_seeded_walk_gives_one_end_per_image_and_none_beside_a_live_thread(b
     else:
         code = subprocess.run(argv, env=_env(built[0], log), capture_output=True, timeout=10).returncode
     images = _images(parse_trace_log(log.read_text()))
-    first = len(_ends(images[0]))
+    first = _sources(images[0])
     live = "l" in threads or timer == "1"
     legal = {3} | ({4} if handler == "exit" and storm else set()) | ({0} if handler == "exec" and storm else set())
     assert code in legal and all(len(_ends(image)) <= 1 for image in images), (code, images)
-    assert not (live and leave != "exit" and first), ("an `_exit` END beside a live thread", images)
+    assert not (live and leave != "exit" and "hook" in first), ("an `_exit` END beside a live thread", images)
     if threads == "-" and timer == "0" and handler == "none":
-        assert first == 1, images
+        assert first == ["hook"], images

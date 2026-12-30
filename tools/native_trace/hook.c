@@ -955,7 +955,7 @@ static long own_peak(long maxrss, char *status, size_t cap) {
  * are different claims, and conflating them is exactly the failure mode
  * UX-36 was written about). */
 static int format_rusage(char *buf, size_t size, char *scratch, size_t cap) {
-    struct rusage self, children;
+    static struct rusage self, children; /* off a small signal stack, as write_trace_line's line */
     if (syscall(SYS_getrusage, RUSAGE_SELF, &self) != 0) {
         return 0;
     }
@@ -1443,6 +1443,7 @@ static int open_log(void) {
 }
 
 static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
+static const char *g_end_src = ""; /* write_end: ` src=leave` where the END is a reading and not the last word */
 
 static int refused_file(int make);
 
@@ -1484,7 +1485,7 @@ static void write_trace_line(const char *event, int with_rusage) {
      * or cut. Anything appended after `cmd=` would be unparseable. */
     int head = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec, g_element ? g_element : "unknown",
-                        g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
+                        g_invocation ? g_invocation : "none", rusage, with_rusage ? g_end_src : g_jsauth, g_start);
     size_t len = 0;
     if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
         size_t framed;
@@ -1508,10 +1509,11 @@ static void write_trace_line(const char *event, int with_rusage) {
         const char *element = g_element ? g_element : "unknown";
         const char *inv = g_invocation ? g_invocation : "none";
         const char *words = with_rusage ? rusage : g_jsauth;
-        size_t words_len = strlen(words), start_len = strlen(g_start);
+        const char *src = with_rusage ? g_end_src : "";
+        size_t words_len = strlen(words), src_len = strlen(src), start_len = strlen(g_start);
         int fixed = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=", event, (int)g_pid,
                              (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec);
-        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + start_len + (sizeof(cut) - 1);
+        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + src_len + start_len + (sizeof(cut) - 1);
         if (fixed > 0 && need < sizeof(line)) {
             size_t room = sizeof(line) - 1 - need;
             size_t inv_kept = strnlen(inv, room);
@@ -1525,6 +1527,8 @@ static void write_trace_line(const char *event, int with_rusage) {
             len += inv_kept;
             copy(line + len, words, words_len);
             len += words_len;
+            copy(line + len, src, src_len);
+            len += src_len;
             copy(line + len, g_start, start_len);
             len += start_len;
             copy(line + len, cut, sizeof(cut) - 1);
@@ -2095,32 +2099,35 @@ static void write_opens_before_exec(void) {
 static int g_end_taken = 0;
 static int g_threaded = 0;
 static __thread int t_exiting = 0;
+static const int *g_leaders = NULL; /* the leader's t_exiting: an address no other thread has, and no call to ask it */
 
 /* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
-static void write_end(int single) {
+static void write_end(int single, const char *src) {
     if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
         g_single = single;
+        g_end_src = src;
         write_trace_line("END", 1);
     }
 }
 
-/* The caller is its group's only thread, so its leader: stat's pid and num_threads (a dead leader still counts). */
-static int one_thread(void) {
+/* My group's threads by stat, a dead leader's among them; 0 when unread, or when stat's pid is another. At 1 the caller is the
+ * leader. */
+static long own_threads(void) {
     char stat[512];
     const char *threads;
     return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
-           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1;
+                   (threads = stat_field(stat, 20)) != NULL ? strtol(threads, NULL, 10) : 0;
 }
 
-/* ... and, for pid 1 alone, in the constructor's pid namespace (a CLONE_NEWPID child reads pid 1 in its own). */
-static int alone(void) {
-    return one_thread() && (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
+/* For pid 1 alone, whether I am in the constructor's pid namespace (a CLONE_NEWPID child reads pid 1 in its own). */
+static int own_pidns(void) {
+    return g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns);
 }
 
 typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 static pthread_create_fn g_real_pthread_create = NULL;
 
-/* A process that ever made a thread through the PLT leaves `_exit`'s END to its reaper, unread. */
+/* A process that ever made a thread through the PLT writes `_exit`'s END as a reading, its stat unread. */
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg) {
     __atomic_store_n(&g_threaded, 1, __ATOMIC_RELEASE);
     if (g_real_pthread_create == NULL) {
@@ -2138,12 +2145,16 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
     return g_real_pthread_create(thread, attr, start, arg);
 }
 
-/* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
- * parent's other threads may hold. */
+/* UX-4321: beside other threads the leader's END is a reading, for one of them may exec yet; any other thread writes none. A
+ * vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the parent's
+ * other threads may hold. */
 void _exit(int status) {
     if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
-        if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
-            write_end(1);
+        long threads = __atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) ? 2 : own_threads();
+        if (threads == 1 && own_pidns()) {
+            write_end(1, "");
+        } else if (threads > 1 && &t_exiting == g_leaders && own_pidns()) {
+            write_end(0, " src=leave");
         } else {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
@@ -2339,6 +2350,7 @@ __attribute__((constructor)) static void bst_trace_start(int argc, char **argv, 
         errno = saved;
     }
     g_pid = getpid();
+    g_leaders = &t_exiting;
     g_first.pid = g_pid;
     g_first.img = fresh_img();
     g_first.pidns = my_pidns();
@@ -2380,7 +2392,7 @@ __attribute__((constructor)) static void bst_trace_start(int argc, char **argv, 
 __attribute__((destructor)) static void bst_trace_end(void) {
     if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
         /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
-        write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
+        write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && own_threads() == 1, "");
     }
     leave_window(1);
 }

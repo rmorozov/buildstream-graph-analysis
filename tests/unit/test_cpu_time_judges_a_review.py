@@ -300,3 +300,112 @@ def test_the_guides_state_the_numbers_the_code_has():
         assert f"over {1 + by_element.CPU_LIMIT_PCT / 100:.2f} times the CPU time" in text, name
         named = f"{by_element.CPU_STANDS_OUT_RATIO} times its usual CPU time"
         assert named in text or name == "cli.md", name
+
+
+class TestAHookThatReadsThreadedLeavers:
+    """`UX-4321`: `new` counts the CPU of a threaded linker, `old` does not, and no mix of the two moves a verdict."""
+
+    CLOCK = {f"e{at:02}.bst": 60 * SECOND for at in range(20)}
+
+    def _capture(self, tmp_path, name, new, linked=6, spine="off", slowed=()):
+        rows = {}
+        for at, uid in enumerate(self.CLOCK):
+            took, left = 50 * SECOND * (2 if uid in slowed else 1), 40 * SECOND if at < linked else 0
+            seen = left if new or spine == "on" else 0
+            rows[uid] = {
+                "measured": 3,
+                "cpu_us": took + seen,
+                "kernel_cpu_us": took + left,
+                "missed_cpu_us": left - seen,
+            }
+            if new:
+                rows[uid]["left_cpu_us"] = left if spine == "off" else 0
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps({"cpu_time": {"per_element": rows}, "spine_policy": {"policy": spine}}))
+        return by_element.cpu_of(str(tmp_path), str(path))
+
+    @pytest.mark.parametrize("spine", ["off", "on"])
+    @pytest.mark.parametrize("linked", [6, 12])
+    @pytest.mark.parametrize("news", [0, 1, 7, 14, 15])
+    @pytest.mark.parametrize("new", [True, False], ids=["new", "old"])
+    def test_no_mix_of_captures_moves_an_unchanged_build(self, tmp_path, new, news, linked, spine):
+        past = [self._capture(tmp_path, f"p{at}", at < news, linked, spine) for at in range(15)]
+        own = self._capture(tmp_path, "own", new, linked, spine)
+        read = by_element.judge_both(self.CLOCK, [self.CLOCK] * 15, own, past)
+        assert (read["judged_by"], read["ratio"]) == ("cpu", 1.0) and {row["ratio"] for row in read["elements"]} == {
+            1.0
+        }
+
+    def test_among_new_captures_the_linker_is_judged(self, tmp_path):
+        past = [self._capture(tmp_path, f"p{at}", True) for at in range(15)]
+        own = self._capture(tmp_path, "own", True)
+        read = by_element.judge_both(self.CLOCK, [self.CLOCK] * 15, own, past)
+        assert {row["usual_us"] for row in read["elements"]} == {50 * SECOND, 90 * SECOND}
+
+    def test_a_slower_element_is_named_across_the_two(self, tmp_path):
+        past = [self._capture(tmp_path, f"p{at}", False) for at in range(15)]
+        own = self._capture(tmp_path, "own", True, slowed=("e01.bst", "e15.bst"))
+        read = by_element.judge_both(self.CLOCK, [self.CLOCK] * 15, own, past)
+        assert [row["element_uid"] for row in read["elements"] if row["ratio"] > 1.9] == ["e01.bst", "e15.bst"]
+
+    def test_an_element_that_no_older_build_has_keeps_its_linker(self):
+        new = by_element.Cpu({"old.bst": 9, "new.bst": 9}, "off", {"old.bst": 2, "new.bst": 2})
+        read, past = by_element._alike(new, [by_element.Cpu({"old.bst": 2}, "off", None), new])
+        assert read == past[1] == {"old.bst": 2, "new.bst": 9} and past[0] == {"old.bst": 2}
+
+    def test_an_element_that_was_mostly_its_linker_leaves_the_reading_across_the_two(self, tmp_path):
+        row = {"measured": 1, "cpu_us": 95, "kernel_cpu_us": 100, "missed_cpu_us": 5, "left_cpu_us": 90}
+        (tmp_path / "r.json").write_text(json.dumps({"cpu_time": {"per_element": {"lld.bst": row}}}))
+        read = by_element.cpu_of(str(tmp_path), str(tmp_path / "r.json"))
+        assert (read.us, read.without) == ({"lld.bst": 95}, {})
+
+    @staticmethod
+    def _linker(tmp_path, name, link, how):
+        """Four elements, one of them 10 s and a link of `link` s that said its CPU as `how`; before 0.11 none said what it missed."""
+        rows = {f"c{at}.bst": {"measured": 3, "cpu_us": 20 * SECOND, "left_cpu_us": 0} for at in range(3)}
+        whole = (10 + link) * SECOND
+        rows["lld.bst"] = {"measured": 3, "cpu_us": whole, "kernel_cpu_us": whole, "missed_cpu_us": 0}
+        rows["lld.bst"]["left_cpu_us"] = link * SECOND if how == "threaded" else 0
+        if how == "before 0.11":
+            rows = {uid: {"measured": 3, "cpu_us": 20 * SECOND} for uid in rows}
+            rows["lld.bst"]["cpu_us"] = 10 * SECOND
+        (tmp_path / name).write_text(json.dumps({"cpu_time": {"per_element": rows}}))
+        return by_element.cpu_of(str(tmp_path), str(tmp_path / name))
+
+    @pytest.mark.parametrize(
+        ("before", "now", "link", "judged_by", "fails"),
+        [
+            ("before 0.11", "threaded", 120, "clock", True),
+            ("plain", "threaded", 60, "cpu", False),
+            ("threaded", "plain", 60, "cpu", False),
+            ("plain", "threaded", 120, "cpu", True),
+        ],
+    )
+    def test_how_a_linker_leaves_hides_no_slowdown_and_makes_none(self, tmp_path, before, now, link, judged_by, fails):
+        clock = dict.fromkeys(("c0.bst", "c1.bst", "c2.bst"), 20 * SECOND)
+        past = [self._linker(tmp_path, f"p{at}", 60, before) for at in range(15)]
+        own = self._linker(tmp_path, "own", link, now)
+        read = by_element.judge_both(
+            {**clock, "lld.bst": (10 + link) * SECOND}, [{**clock, "lld.bst": 70 * SECOND}] * 15, own, past
+        )
+        assert (read["judged_by"], by_element.failed(read)) == (judged_by, fails)
+
+    @pytest.mark.parametrize(("was", "now"), [(40, 80), (20, 90), (20, 99)])
+    def test_a_linker_that_is_its_sandboxs_first_process_hides_no_slowdown(self, tmp_path, was, now):
+        """An older hook's report could not say what it missed there: null, and the rest was judged."""
+
+        def capture(name, new, own):
+            rows = {f"e{at}.bst": {"measured": 3, "cpu_us": 60 * SECOND} for at in range(5)}
+            whole = (own + 100) * SECOND
+            told = {"kernel_cpu_us": whole, "missed_cpu_us": 0, "left_cpu_us": 100 * SECOND, "cpu_us": whole}
+            told["kernel_by_reading"] = True
+            rows["lld.bst"] = {"measured": 3, "cpu_us": own * SECOND, "missed_cpu_us": None, **(told if new else {})}
+            (tmp_path / name).write_text(json.dumps({"cpu_time": {"per_element": rows}}))
+            return by_element.cpu_of(str(tmp_path), str(tmp_path / name))
+
+        clock = {f"e{at}.bst": 60 * SECOND for at in range(5)}
+        past = [capture(f"p{at}", False, was) for at in range(15)]
+        history = [{**clock, "lld.bst": (was + 100) * SECOND}] * 15
+        own = capture("own", True, now)
+        read = by_element.judge_both({**clock, "lld.bst": (now + 100) * SECOND}, history, own, past)
+        assert by_element.failed(read) and (read["judged_by"], read["judged_n"]) == ("cpu", 6)

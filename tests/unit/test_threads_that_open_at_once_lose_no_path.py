@@ -78,6 +78,11 @@ static void opens_relative(int sig) {
     (void)sig;
 }
 
+static void *sleeps(void *arg) {
+    pause();
+    return arg;
+}
+
 static void leaves_at_once(int sig) { _exit(sig == SIGUSR1 ? 0 : 1); }
 
 static void *relative(void *arg) {
@@ -157,7 +162,9 @@ int main(int argc, char **argv) {
         stack_t small = {.ss_sp = low + page, .ss_size = size};
         struct sigaction act = {.sa_handler = opens_then_leaves, .sa_flags = SA_ONSTACK};
         if (!strcmp(argv[1], "small-stack-relative")) act.sa_handler = opens_relative;
-        if (!strcmp(argv[1], "small-stack-leave")) act.sa_handler = leaves_at_once;
+        if (!strncmp(argv[1], "small-stack-leave", 17)) act.sa_handler = leaves_at_once;
+        pthread_t beside;
+        if (!strcmp(argv[1], "small-stack-leave-beside")) pthread_create(&beside, NULL, sleeps, NULL);
         if (sigaltstack(&small, NULL)) return 3;
         sigaction(SIGUSR1, &act, NULL);
         raise(SIGUSR1);
@@ -365,6 +372,8 @@ def test_a_relative_path_and_a_leave_need_no_more_stack_than_an_absolute_path(bu
     log = log_of(built, tmp_path, "linked", built / "actor", "small-stack-relative", 1536, opens=opens)
     assert any(line.endswith("/relative") for line in log.splitlines()) == bool(opens)
     log_of(built, tmp_path, "linked", built / "actor", "small-stack-leave", 2048, opens=opens)
+    log = log_of(built, tmp_path, "linked", built / "actor", "small-stack-leave-beside", 2048, opens=opens)
+    assert " src=leave" in log  # UX-4321: and no more beside a live thread
     log_of(built, tmp_path, "linked", built / "actor", "small-stack-relative", opens=opens)  # 8,192 bytes
 
 

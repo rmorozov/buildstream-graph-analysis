@@ -1243,13 +1243,20 @@ number rests on are printed under it in the text report, as
 
 #### The CPU a capture misses (`UX-4320`, needs Plane 2)
 
-An element's `cpu_us` adds up the processes that said their CPU. A static program (Go), a threaded one that leaves by
-`_exit` (`ld.lld`) and a shell's own fork do not. In the native report each `cpu_time.per_element` entry also carries
+An element's `cpu_us` adds up the processes that said their CPU. A static program (Go), a shell's own fork and a
+`mold` that links in one (`UX-4400`) do not. In the native report each `cpu_time.per_element` entry also carries
 `kernel_cpu_us`, the kernel's count for the first process of each sandbox and all it waited for, and `missed_cpu_us`,
 what `cpu_us` lacks of it. Both are null where that first process was killed or is itself static, where the element
 starts a pid namespace of its own, or in a log of an old hook that names no sandbox. The capture's text names the
-missed part from a tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build` or a
-threaded `ld.lld` misses 96% or more, so compare such an element by its time, or capture it with `--trace-spine=on`.
+missed part from a tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build`
+misses 96%, so compare such an element by its time, or capture it with `--trace-spine=on`.
+
+A program with threads whose main thread leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 short
+links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that another thread ends so, or that calls
+`quick_exit`, is still missed. `left_cpu_us` is the part of `cpu_us` that came so: 0 where no program did, null in a capture of an
+older bga. A review with such an earlier build of an element judges it without that part on both sides, until those builds have
+left the window; an element that is mostly such a program was in no CPU verdict then, and stays out until that.
+`kernel_by_reading` is there, and true, where `kernel_cpu_us` needed such a figure, because the sandbox's first process left so.
 
 #### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
 

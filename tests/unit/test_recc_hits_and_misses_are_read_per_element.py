@@ -361,6 +361,7 @@ def test_the_record_row_of_a_sandbox_without_recc_is_unchanged(tmp_path):
         "dir_tag",
         "spine_traced",
         "leavers_read",
+        "forks_read",
     }
 
 

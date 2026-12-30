@@ -250,11 +250,11 @@ x=$(burn); burn | cat; x=$( (burn; burn); burn ); burn & wait
 @pytest.mark.parametrize("shell", ["bash", "dash", "busybox"])
 def test_a_shells_forks_are_in_its_figure_by_the_kernels_count(hook, tmp_path, shell):
     if shutil.which(shell) is None:
-        pytest.skip(f"no {shell} on PATH")
+        pytest.skip("the shell this case needs is not on PATH")
     command = [shell, "sh", "-c", FORKS] if shell == "busybox" else [shell, "-c", FORKS]
     log, outside = _run(hook, tmp_path, *command)
     if not log.read_text():
-        pytest.skip(f"{shell} is static here, so no hook is in it")
+        pytest.skip("the shell this case needs is static here, so no hook is in it")
     cpu, forked, kernel, missed = _figures(tracer.load_records(str(log)))
     assert cpu == pytest.approx(outside, rel=0.05), (cpu, forked, kernel, outside)
     assert forked > 0.8 * cpu and kernel - 0.1 * kernel < cpu <= kernel, (cpu, kernel, missed)

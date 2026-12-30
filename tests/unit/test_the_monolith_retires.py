@@ -95,7 +95,7 @@ class TestTheReportIsTheReductions:
             assert report.get(key), key
         assert report["cpu_time"]["per_element"], "no per-element CPU"
 
-    def test_the_document_is_smaller_than_what_it_dropped(self, report, tmp_path):
+    def test_the_document_is_smaller_than_what_it_dropped(self, tmp_path):
         """The item's measurement, reproduced at this file's scale
         rather than quoted: the record list was the document.
 
@@ -103,12 +103,12 @@ class TestTheReportIsTheReductions:
         carries against the records it used to carry beside them. On
         the 200,000-process trace the item measured, that ratio is
         1,587x; here it only has to be decisive, because a bound that
-        held at four hundred processes and failed at a million would be
+        held at eight hundred processes and failed at a million would be
         measuring the fixture."""
         log = tmp_path / "priced.log"
-        _trace(str(log))
+        _trace(str(log), processes=800)
         records = len(json.dumps(tracer.load_records(str(log)), default=str))
-        reductions = len(json.dumps(report))
+        reductions = len(json.dumps(tracer.load_and_summarize(str(log))))
         assert records > reductions * 5, (
             f"records {records} B against reductions {reductions} B - the "
             "list was not the bulk of the document, so this fixture is not "

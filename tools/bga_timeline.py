@@ -1322,12 +1322,19 @@ def element_spans(raw_log: str) -> dict:
     read twice rather than three times, and nothing is held but one
     entry per element.
     """
-    from .bst_native_build_tracer import stream_records, stream_trace_events
+    from .bst_native_build_tracer import FirstStarts, stream_records, stream_trace_events
 
-    spans = {}
+    spans, firsts = {}, FirstStarts()
     with _open_raw(raw_log) as handle:
-        for _record in _folding_spans(stream_records(stream_trace_events(handle)), spans):
+        for _record in _folding_spans(stream_records(firsts.watch(stream_trace_events(handle))), spans):
             pass
+    return _by_the_kernel(spans, firsts)
+
+
+def _by_the_kernel(spans: dict, firsts) -> dict:
+    """UX-3770: a START line written late dates no element."""
+    for element, entry in spans.items():
+        entry["earliest"] = firsts.of(element, entry["earliest"])
     return spans
 
 
@@ -1353,14 +1360,15 @@ def _plane2_pass(raw_log: str):
     `_write_trackevent` for why the sort stays. `UX-1081`'s review: the
     spans and the records were two reads of the same log per render.
     """
-    from .bst_native_build_tracer import merge_record_streams, stream_records, stream_trace_events
+    from .bst_native_build_tracer import FirstStarts, merge_record_streams, stream_records, stream_trace_events
 
-    spans = {}
+    spans, firsts = {}, FirstStarts()
     with _open_raw(raw_log) as handle:
         ordered = sorted(
-            _folding_spans(stream_records(stream_trace_events(handle)), spans), key=lambda record: record["start_ts"]
+            _folding_spans(stream_records(firsts.watch(stream_trace_events(handle))), spans),
+            key=lambda record: record["start_ts"],
         )
-    return spans, merge_record_streams(ordered)
+    return _by_the_kernel(spans, firsts), merge_record_streams(ordered)
 
 
 #: `UX-1081`'s review: inside `shared_inputs()`, what `render` derives

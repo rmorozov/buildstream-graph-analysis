@@ -25,6 +25,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **15 mutations red**; one was green at first and its cell was added.
 - `make push-check`: 6,529 passed in 5 min. CI on `ce081c552`: green.
+- **The outside review** of `e76a46282` found one: the figures of `UX-4200` came with neither their command nor their runs. Both are now in [`data/round-355`](data/round-355/replay.py), and the replay calls the shipped function itself.
 
 ## Agents
 

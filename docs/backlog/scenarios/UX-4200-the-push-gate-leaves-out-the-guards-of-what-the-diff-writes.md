@@ -35,22 +35,27 @@ track: judgement: the order in which the budget is spent
 
 ## Decision
 
-The order was chosen on what CI caught and not on the one example. Of the last 300 red pull request runs, 117 name failing test files (182 of them). Each was replayed on its own tree and diff:
-how many of its failing files does the push gate run, and how many runs does it see whole? 66 of the runs are later than the budget (`UX-2692`).
+The order was chosen on what CI caught and not on the one example. Of the last 300 red pull request runs, 117 name failing test files (182 of them), the first of 3 October.
+[`red_runs.tsv`](../../audits/data/round-355/red_runs.tsv) holds each run's id, head, base and failing files, and `replay.py` beside it replays them on their own trees and diffs, with the records at `89841a789`:
+how many failing files does the push gate run, and how many runs does it see whole? 66 of the runs are later than the budget (`UX-2692`).
 
 ```text
-order inside the budget of 600 s            files of 182   runs of 117   files of 117   runs of 66   PR 598
-                                            all, since 5 September       since the budget
-cheapest first (before)                         50            36             21            13          0 of 2
-aim per second, no list                         55            36             25            13          1 of 2
-repeat reds, then cheapest first                73            46             41            22          1 of 2
-repeat reds, then most changed paths named      76            47             44            23          1 of 2
-repeat reds, then aim per second (taken)        77            48             44            24          2 of 2
+$ python3 docs/audits/data/round-355/replay.py
+order inside 600 s                     all runs: files, whole     since the budget  PR 598
+cheapest first                                 50/182, 36/117        21/117, 13/66  0/2
+aim per second, no list                        55/182, 36/117        25/117, 13/66  1/2
+repeat reds, then cheapest                     74/182, 47/117        42/117, 23/66  1/2
+repeat reds, then most paths named             76/182, 47/117        44/117, 23/66  1/2
+repeat reds, then aim per second               78/182, 48/117        45/117, 24/66  2/2
+dev_push_tests.within, as shipped              78/182, 48/117        45/117, 24/66  2/2
+named by no changed path, since the budget: 57 files
 ```
+
+"Cheapest first" is the order before, "repeat reds, then aim per second" the one taken. The order was chosen on these same runs, so the next ones may gain a little less.
 
 - **Aim**: a changed path that chose N test files gives each 1/N. `bga/schemas.py` chooses 129 files and says little of each; `docs/design/architecture.md` chooses 22.
 - **Repeat reds**: ten files that reddened pull requests of two or more branches before and cost 86 s together, some of which no diff names (`test_a_run_row_carries_its_model_and_cost.py`: 10 branches, 0.03 s).
-  In the replay the list at each run holds only what other branches had reddened earlier.
+  In the replay the list at each run holds only what runs of other branches, created earlier, had reddened: no run sees its own or a later failure.
 - **What no order reaches**: 57 of the 117 later failing files are named by no changed path, and the costly ones do not fit. They stay with CI.
 
 ## Required Fix

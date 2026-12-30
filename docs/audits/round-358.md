@@ -3,8 +3,8 @@
 Run on 2026-12-30 on `claude/project-thread-qrqg39`, base main `9f097c90c`. The third lane of the batch the owner chose that morning.
 
 ```text
-closed        UX-1405 (High), UX-2282 (Medium), UX-4420 (Medium, filed here)
-unused        UX-4421 to UX-4439
+closed        UX-1405 (High), UX-2282 (Medium), UX-4420 and UX-4421 (Medium, filed here)
+unused        UX-4422 to UX-4439
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

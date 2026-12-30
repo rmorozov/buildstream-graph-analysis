@@ -48,9 +48,10 @@ def server(says=SETTINGS, wrap=None, pause=0.0):
 
 @pytest.fixture
 def refused():
-    with socket.create_server(("127.0.0.1", 0)) as sock:
-        port = sock.getsockname()[1]
-    return f"127.0.0.1:{port}"
+    # Bound and not listening: a connection is refused, and `server()` cannot be given the port.
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        yield f"127.0.0.1:{sock.getsockname()[1]}"
 
 
 @pytest.fixture
@@ -65,6 +66,14 @@ def project(tmp_path, monkeypatch):
         return str(tmp_path)
 
     return configured
+
+
+def test_the_dead_servers_port_goes_to_no_live_one(refused):
+    host, port = refused.split(":")
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection((host, int(port)), timeout=5)
+    with pytest.raises(OSError, match="in use"):
+        socket.create_server((host, int(port)))
 
 
 def block(storage, cache, indent=""):

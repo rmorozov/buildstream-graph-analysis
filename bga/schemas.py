@@ -5096,6 +5096,7 @@ _ANALYZE_HINTS = {
         "and work to run, ranked by lost core-seconds and "
         "capped at 40 — more rows than a reader will act on. "
         "Samples that touch are one stretch, its busy cores and load their average. "
+        "An element is listed where any sample of the stretch had it there. "
         "The row names what was building and each element's "
         "own `max-jobs`, and what was ready and not "
         "dispatched; deciding between those two is what the per-element max-jobs advice does.",

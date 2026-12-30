@@ -170,6 +170,25 @@ class TestTheRulesAreWhatTheyClaim:
         assert out["envelope"]["underutilized_share"] == 1.0
         assert (out["envelope"]["underutilized_stretches"], out["envelope"]["overcommitted_stretches"]) == (1, 0)
 
+    def test_a_wait_in_part_of_a_stretch_is_kept(self):
+        """`UX-4487`: `late.bst` was ready through the first of three samples only, `next.bst` waited behind the task
+        that ended in it and started in the second."""
+        wall = 1_700_000_002_000_000  # where the first window opens
+
+        def task(uid, start, finish, ready):
+            return {"element": uid, "start_us": wall + start, "finish_us": wall + finish, "ready_us": wall + ready}
+
+        tasks = [
+            task("a.bst", 0, 1_000_000, 0),
+            task("long.bst", 0, 9_000_000, 0),
+            task("late.bst", 2_000_000, 9_000_000, 0),
+            task("next.bst", 3_000_000, 9_000_000, 1_000_000),
+        ]
+        out = envelope.compute(self._samples([1.0, 1.0, 1.0, 1.0]), self._run(tasks, {"a.bst": ["next.bst"]}))
+        [row] = [row for row in out["underutilized_intervals"] if row["duration_us"] == 6_000_000]
+        assert row["ready_not_dispatched"] == ["late.bst"]
+        assert row["just_finished"] == ["a.bst"] and row["successors_waiting"] == ["next.bst"]
+
     def test_less_than_one_idle_core_is_not_enough(self):
         """The floor is a whole core because BuildStream dispatches
         whole jobs: 0.4 of a core spare could not have started
@@ -264,8 +283,8 @@ class TestSwapIsAFinding:
     def _task(self, element):
         return {"element": element, "start_us": 0, "finish_us": 1_800_000_000_000_000, "ready_us": 0}
 
-    def _finding_for(self, rows):
-        result = type("_R", (), {"overcommitted_intervals": rows})()
+    def _finding_for(self, out):
+        result = type("_R", (), {key: out[key] for key in ("overcommitted_intervals", "swapped_windows")})()
         return findings._swap_observed_finding(result)
 
     def test_a_swapping_window_names_its_span_and_elements(self):
@@ -280,7 +299,7 @@ class TestSwapIsAFinding:
         rows = out["overcommitted_intervals"]
         assert len(rows) == 1 and rows[0]["swapped_out"] == 9
 
-        finding = self._finding_for(rows)
+        finding = self._finding_for(out)
         assert len(finding) == 1
         f = finding[0]
         assert f["id"] == "swap-observed"
@@ -296,8 +315,32 @@ class TestSwapIsAFinding:
         )
 
     def test_no_swap_is_no_finding(self):
-        assert self._finding_for([]) == []
-        assert self._finding_for([{"swapped_out": 0, "start_offset_us": 0, "duration_us": 1000, "building": []}]) == []
+        rows = [{"t": 100.0 + 2.0 * i, "cores": 4, "load1": 9.0, "pswpout": 0, "cpu_busy_cores": 4.0} for i in range(3)]
+        out = envelope.compute(self._samples(rows), self._run([self._task("a.bst")]))
+        assert out["overcommitted_intervals"]
+        assert self._finding_for(out) == []
+
+    def test_a_short_swap_is_a_finding_beside_forty_longer_stretches(self):
+        """`UX-4487`: the table ranks by length and is cut at forty; the finding reads every sample that swapped."""
+        rows, at = [{"t": 100.0, "cores": 4, "load1": 0.0, "pswpout": 0}], 100.0
+
+        def sample(took, load, pages=0):
+            nonlocal at
+            at += took
+            rows.append(
+                {"t": at, "cores": 4, "load1": load, "pswpout": rows[-1]["pswpout"] + pages, "cpu_busy_cores": 1.0}
+            )
+
+        for _stretch in range(envelope.INTERVALS_MAX + 1):  # the first sample opens a window and closes none
+            sample(2.0, 9.0)
+            sample(2.0, 1.0)
+        sample(1.0, 1.0, pages=9)
+        sample(2.0, 1.0)
+        sample(1.0, 1.0, pages=4)
+        out = envelope.compute(self._samples(rows), self._run([self._task("a.bst")]))
+        assert not any(row["swapped_out"] for row in out["overcommitted_intervals"])
+        [finding] = self._finding_for(out)
+        assert finding["evidence"]["swapped_out_pages"] == 13 and finding["evidence"]["swap_window_count"] == 2
 
     def test_many_windows_span_first_start_to_last_end(self):
         rows = [
@@ -320,7 +363,7 @@ class TestSwapIsAFinding:
                 "building": [{"element": "b.bst"}],
             },
         ]
-        finding = self._finding_for(rows)[0]
+        finding = self._finding_for({"overcommitted_intervals": [], "swapped_windows": rows})[0]
         assert finding["evidence"]["swap_start_offset_us"] == 0
         assert finding["evidence"]["swap_end_offset_us"] == 11_000_000
         assert finding["evidence"]["swap_window_count"] == 2

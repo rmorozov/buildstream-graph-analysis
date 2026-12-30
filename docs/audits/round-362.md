@@ -35,7 +35,7 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 
 ## Checks
 
-- **41 of 41 mutations red**, in the tasks' Outcomes.
+- **46 of 46 mutations red**, in the tasks' Outcomes.
 - The page was looked at on real builds of 43, 131 and 389 elements, on a phone, in dark and in light. The 389-element capture carries an
   analysis from before this round. Its rows are samples, and the page called one the longest stretch; it no longer does.
 - The 356 test files that read the page ran before the pull request, and 158 tests failed. One fault stood behind most of them. They also
@@ -87,6 +87,25 @@ joint saving              the critical path with these at no time; each alone, a
 cache                     restored over built plus restored                                   a share of what was not said; now "of the two together"
 envelope, resource blast  the analysis's own headline                                         not the page's words
 the basis of "saves up to" the critical path with the element at no time                      "the replay"; now the critical path
+```
+
+- The review of `38ecf2e4a` left two, in the analysis: the ranking by length could push a stretch that swapped off the table, and
+  `swap-observed` read the table; and a stretch asked as a whole lost a task that was ready through part of it. The finding now reads every sample
+  that swapped, and a stretch asks each of its samples. Everything that reads the two tables, against `main` at `fb5996d8a`:
+
+```text
+reader                                what it takes                       against main
+swap-observed: finding, terminal,     the samples that swapped, now all   the same, but where main's own cut at 40 lost them: one real capture
+  page, provenance, readers           of them                             wrote 16 pages to swap and main said nothing
+the tables in analyze's JSON          the rows                            intended: a stretch a row, ranked by length
+document_shape                        the document's own leaf counts      follows the rows
+the page: tables, lanes, sentences    the rows and the counts             intended
+bounds for Perfetto, a row's          start_us, end_us                    intended: the stretch's own
+compare, gate, correlate, whatif      nothing: they read neither table    the same
+the terminal report                   only the finding                    the same but for the capture above
+
+analyze, text and JSON, on every run under tests/fixtures (18) and 12 real captures: 30 analysed, 13 with a host series;
+no other key differs but the two new counts
 ```
 
 ## Agents

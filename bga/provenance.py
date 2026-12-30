@@ -770,7 +770,7 @@ _CLAIMS = {
         (),
     ),
     # `UX-860`: **no evidence path**, `graph-width`'s reason again - the
-    # span and page count are read from `overcommitted_intervals`' rows
+    # span and page count are read from the analysis's `swapped_windows`
     # and summed into the finding's own `evidence`, and no document
     # field names that sum directly.
     # UX-3041: the job sizes are Plane 2's own rows, so the evidence carries every figure.

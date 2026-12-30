@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-4481, UX-4482 | **Found by:** the review of the new two-plane page, 2026-12-30, chosen by the owner | **Serves:** R1, R3, R5 | **Topic:** viewer | **Area:** bga/utilisation | **Shape:** mechanical | **Reading:** container
 
-**Raises:** `bga/schemas.py`, `bga/utilisation/envelope.py` - the published row becomes a stretch: joining samples that touch is new code.
+**Raises:** `bga/analyzer.py`, `bga/ingest/models.py`, `bga/schemas.py`, `bga/utilisation/envelope.py` - the published row becomes a stretch: joining samples that touch is new code.
 **Guard:** `tests/unit/test_the_cores_were_or_were_not_binding.py`, `tests/unit/test_the_build_is_drawn_over_time.py`
 
 ## Motivation
@@ -48,6 +48,7 @@ What counts as idle or overcommitted. The names of the two keys.
 | an older analysis read as stretches | `test_a_stretch_is_named_only_where_the_analysis_counts_them` |
 | the longest of a cut table called the longest | the same |
 | one of two longest called the longest | the same |
+| the swap finding read off the cut table; a stretch asked as one window, for the ready and for the waiting; the swapped samples cut at forty, and at four pages | `test_a_short_swap_is_a_finding_beside_forty_longer_stretches`; `test_a_wait_in_part_of_a_stretch_is_kept` |
 | the stretches counted as samples; counted after the cap | `test_the_same_window_with_work_in_it_is`; `test_the_table_is_capped_and_the_cap_is_the_worst_rows` |
 
 The acceptance test, and the drawing's own file beside it:
@@ -62,5 +63,8 @@ longest of the 40 listed", the drawing "40 drawn" and the fold "the 40 costliest
 
 A second review found `build_over_time` the wrong mark: round 361's analyses have it and list samples. The envelope publishes
 `underutilized_stretches` and `overcommitted_stretches`, counted before the cap, and the page names a stretch only where they are.
+
+A third review found the merge losing facts: a swapped stretch cut from the table took `swap-observed` with it, and a task ready through part of
+a stretch was gone from `ready_not_dispatched`. The comparison with `main` on 30 runs is in `docs/audits/round-362.md`.
 
 **Deviation from the Required Fix:** two counts are published that it did not ask for. The keys and their columns are the same; their rows are fewer and longer, and a row can name every element of a long stretch.

@@ -136,10 +136,13 @@ def _row(window: dict, run: dict, binding: float) -> dict:
     """One stretch, as the reader's row. `run` is the capture's own
     context - `{tasks, max_jobs, successors, ...}` - passed whole
     rather than unpacked into six parameters."""
-    who = _ready_and_waiting(window, run["tasks"])
-    waiting = sorted(
-        {name for element in who["finished"] for name in run["successors"].get(element, ())} - set(who["building"])
-    )
+    # Each sample is asked on its own: a task that waited through one of them did not wait through the whole stretch.
+    who: dict[str, set] = {"building": set(), "ready": set(), "finished": set(), "waiting": set()}
+    for sample in window["windows"]:
+        there = _ready_and_waiting(sample, run["tasks"])
+        after = {name for element in there["finished"] for name in run["successors"].get(element, ())}
+        for kind, names in {**there, "waiting": after - set(there["building"])}.items():
+            who[kind].update(names)
     row = {
         "start_us": window["start_us"],
         "end_us": window["end_us"],
@@ -161,10 +164,10 @@ def _row(window: dict, run: dict, binding: float) -> dict:
         # builder ran them - there is no lane id in `trace/v9` - so the
         # column is the concurrent set against `builders`, and each
         # element's own `max-jobs` beside it (`UX-377`).
-        "building": [{"element": name, "max_jobs": run["max_jobs"].get(name)} for name in who["building"]],
-        "ready_not_dispatched": who["ready"],
-        "just_finished": who["finished"],
-        "successors_waiting": waiting,
+        "building": [{"element": name, "max_jobs": run["max_jobs"].get(name)} for name in sorted(who["building"])],
+        "ready_not_dispatched": sorted(who["ready"]),
+        "just_finished": sorted(who["finished"]),
+        "successors_waiting": sorted(who["waiting"]),
         "trace_query": ROW_QUERY,
         "trace_bounds": {"start_ns": window["start_us"] * 1000, "end_ns": window["end_us"] * 1000},
     }
@@ -242,6 +245,13 @@ def compute(samples: dict, run: dict) -> dict:
         "envelope": envelope,
         "underutilized_intervals": _table(under, run, binding, "lost_core_seconds"),
         "overcommitted_intervals": _table(over, run, binding, "duration_us"),
+        # The swap finding's own: a sample each, and none cut, or forty longer stretches would silence it.
+        "swapped_windows": [
+            _row(stretch, run, binding)
+            for window in over
+            if window["swapped_out"] > 0
+            for stretch in stretches([window], binding)
+        ],
     }
 
 
@@ -271,6 +281,7 @@ def stretches(windows: list[dict], binding: float) -> list[dict]:
                 "busy_cores": mean("busy_cores"),
                 "load1": mean("load1"),
                 "swapped_out": sum(window["swapped_out"] for window in group),
+                "windows": group,
                 "idle_us": sum(max(0.0, binding - window["busy_cores"]) * window["duration_us"] for window in group),
             }
         )

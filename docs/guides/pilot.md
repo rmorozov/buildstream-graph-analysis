@@ -241,22 +241,25 @@ the class were judged by its own history: a build that was not (`none` in `verdi
 CPU models share one history of element times, so a class needs 10 kept builds and not 10 on each. The total is judged
 only beside builds of its own kind of machine; `PILOT_CROSS_HOST=on` lets the others count.
 
-Two series of real freedesktop-sdk builds say where that is reasonable today, judged by CPU time
-([round 351](../audits/round-351.md), `UX-4221`; by the clock in [round 348](../audits/round-348.md)):
+Three series of real freedesktop-sdk builds say where that is reasonable, judged by CPU time
+([round 352](../audits/round-352.md), `UX-4300`):
 
 | class | nothing slowed, yet red | slowed by 50% or more, and red | enforce? |
 |---|---|---|---|
-| **reviews**, each builds what its change re-keys | 0 of 24, and 2 of 24 by the clock | 9 of 9 | **not yet**: 24 builds are too few |
-| **nightlies**, each builds the same set | 0 of 4, and 0 of 16 when each is judged by all others | 1 of 1 | yes, once 10 builds are kept, 4 of them on the same kind of machine |
+| **reviews**, each builds what its change re-keys | 0 of 60, and 6 of 60 by the clock | 9 of 9 | yes, once 10 builds are kept |
+| **nightlies**, each builds the same set | 0 of 15 | 2 of 3 | yes, once 10 builds are kept, 4 of them on the same kind of machine |
 
 By the clock a review is called slow with nothing wrong when its elements build beside more
-others than usual. CPU time does not have that fault, but no false alarm in 24 builds does not yet show
-that there is under one in 20: that takes about 60. Until your own pilot has them, read a red review as a question, and leave the job green.
+others than usual. CPU time does not have that fault: no false alarm in 60 builds means under one in 20. That is one
+project on one kind of runner, so keep your own class report-only for its first 10 builds and read its comments before you turn this on.
+The third night was slowed in an element that builds beside others, and took only 9% longer.
 
 What it does not see:
 
 - **An element that waits**, on a network, a lock or a `sleep`, or that lost its `-j` and builds on one core: it
-  uses the same CPU time. The comment names it by the clock, where it took 1.75 times its usual time and 5 s more, and no job fails.
+  uses the same CPU time. The comment names it by the clock, where it took 1.75 times its usual time and 5 s more, and no review fails;
+  it did in 8 of 8 such reviews. In a review of 75 elements or more it often names one that only queued for a CPU, too (`UX-4301`).
+  In a nightly the efficiency gate sees the idle machine.
   The same holds for an element whose CPU time the capture mostly misses, as one that builds with Go or links with `lld`.
 - **A slowdown of half the elements or more**, such as a slower compiler, reads as
   a slower machine. Only the total can show it, where the class builds the same

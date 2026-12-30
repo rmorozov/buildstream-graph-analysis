@@ -1,6 +1,6 @@
 # UX-4466: meson's probe folders are reported as the source subtrees of an element
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `tracer` · wrong-figure
 
@@ -17,6 +17,8 @@ root: /buildstream-build/_builddir/meson-private    relative: 235 of 238 unkeyed
 ```
 
 `openssl`, `python3`, `gdb` and `linux` are 100% unattributed for the same reason: their makefiles name sources by relative paths, and the working folder is not in the record.
+
+Medium by the group's rule: `tracer` · wrong-figure has no other row above Low since `UX-4440` closed.
 
 ## Decomposition
 

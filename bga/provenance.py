@@ -862,7 +862,7 @@ _CLAIMS = {
             ">=",
             None,
             "An element that asked for more than one job kept at least this many cores busy and fewer than 1.25, its "
-            "own CPU over its own wall: about one core's work, so it computed and did not wait.",
+            "own CPU and its wait for a free core over its own wall: about one process ran or was ready to all along.",
             module="bga/correlate.py",
         ),
         (),

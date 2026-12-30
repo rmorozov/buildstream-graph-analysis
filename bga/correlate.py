@@ -541,19 +541,27 @@ def core_wait_text(runq_us: int, runq_cpu_us: int) -> str:
     )
 
 
+def _cores_busy(entry: dict) -> Optional[float]:
+    """An element's CPU over its span: the report's own ratio, or by the kernel's count where that is more (UX-4464)."""
+    ratio, span, ran = entry.get("cpu_per_wall_second"), entry.get("wall_span_s"), entry.get("cpu_us") or 0
+    spent = plane2_shape.cpu_spent_us(entry)
+    return spent / 1e6 / span if ratio is not None and span and spent > ran else ratio
+
+
 def _add_cpu_view(view: dict[str, dict], cpu_time: dict) -> None:
     """Each element's CPU from `cpu_time`, its own processes' and its sandbox view's fuse."""
     for element, entry in (cpu_time.get("per_element") or {}).items():
         record = view.setdefault(element, {})
         # A ratio over a span shorter than the page's 1 ms resolution is not a measurement.
         span = entry.get("wall_span_s")
-        record["cores_busy"] = entry.get("cpu_per_wall_second") if span is None or span >= _MIN_RATIO_SPAN_S else None
+        long = span is None or span >= _MIN_RATIO_SPAN_S
+        record["cores_busy"] = _cores_busy(entry) if long else None
         record.update(cpu_coverage=entry.get("coverage"), wall_span_us=s_to_us(span))
         # `UX-383`: the ratio reached the join and the quantity did not,
         # so "this element was CPU-bound" was answerable on the page and
         # "and it burned four minutes doing it" was not.
         if entry.get("cpu_us") is not None:
-            record["cpu_us"] = entry["cpu_us"]
+            record["cpu_us"] = plane2_shape.cpu_spent_us(entry)
         if entry.get("runq_measured"):
             record.update({name: entry.get(name) for name in _RUNQ_FIELDS})
     # UX-2440: its own map - an element with only static processes has no `per_element` entry above.
@@ -878,7 +886,7 @@ _FEW_CORES_IDS = ('waiting-not-computing', 'computing-serially', 'pinned-to-one-
 
 def _grouped_idle_or_serial(entries: list[dict]) -> str:
     """UX-4161: a group may hold both, and then each element is on its own side."""
-    waiting = [e['element'] for e in entries if not on_one_core(e.get('cores_busy'))]
+    waiting = [e['element'] for e in entries if not on_one_core(e)]
     if len(waiting) == len(entries):
         return "waiting, not computing"
     if not waiting:
@@ -1410,18 +1418,35 @@ def file_view_cores(row: dict) -> Optional[float]:
     return view if view >= max((1 - busy) / 2, _FILE_VIEW_FLOOR_CORES) else None
 
 
-def on_one_core(cores_busy: Optional[float]) -> bool:
-    """UX-4161: whether an element under the compute-bound line kept about one core busy, so it computed."""
-    return (cores_busy or 0.0) >= _ONE_CORE_BUSY
+def queued_cores(row: dict) -> float:
+    """UX-4464: how many of its processes stood ready to run with no core free, on average; 0 where that is not known."""
+    waited, own, busy = row.get("runq_us"), row.get("cpu_us"), row.get("cores_busy")
+    if not waited or not own or not busy or not plane2_shape.queue_is_known(row):
+        return 0.0
+    return busy * waited / own  # both over the element's one wall
+
+
+def on_one_core(row: dict) -> bool:
+    """UX-4161, UX-4464: whether an element under the compute-bound line ran, or queued for a core, about all along."""
+    return (row.get("cores_busy") or 0.0) + queued_cores(row) >= _ONE_CORE_BUSY
+
+
+def queued_for_one_core(row: dict) -> bool:
+    """`on_one_core` by its queue: by its CPU alone it would read as waiting."""
+    return on_one_core(row) and (row.get("cores_busy") or 0.0) < _ONE_CORE_BUSY
 
 
 def _idle_or_serial(joined: ElementJoin) -> str:
     """What so few cores busy say: a wait, or about one core's work and the binary that took most of it."""
-    if not on_one_core(joined.cores_busy):
+    row = vars(joined)
+    if not on_one_core(row):
         return "it is waiting, not computing"
     top = joined.dominant_binary or {}
     share = top.get("cpu_share") or 0
     held = f", {qty.share(share)} of its CPU in `{top['binary']}`" if share >= _DOMINANT_BINARY_SHARE else ""
+    if queued_for_one_core(row):
+        waited = qty.duration(joined.runq_us or 0)
+        return f"it runs about one process at a time, and that waited {waited} for a free core{held}"
     return f"it computes serially, about one core on average{held}"
 
 
@@ -1451,7 +1476,7 @@ def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -
             f"native build is not achieving the parallelism it requested",
         )
     else:
-        found = 'computing-serially' if on_one_core(joined.cores_busy) else 'waiting-not-computing'
+        found = 'computing-serially' if on_one_core(vars(joined)) else 'waiting-not-computing'
         step = (found, f"{detail}: look at how it is built before what it builds")
     return [(_EVIDENCE_PARALLELISM, *step)]
 
@@ -1746,7 +1771,7 @@ def summarize_plane2_capacity(
     cpu_time = native_report.get("cpu_time") or {}
     per_element = cpu_time.get("per_element") or {}
     wall_span = native_report.get("wall_span_s")
-    measured_cpu_us = sum((entry.get("cpu_us") or 0) for entry in per_element.values())
+    measured_cpu_us = sum(plane2_shape.cpu_spent_us(entry) for entry in per_element.values())
     cores_busy = (measured_cpu_us / 1e6) / wall_span if wall_span and measured_cpu_us else None
     # UX-1139: costliest first, so the sentence's first three are the ones worth fixing.
     pinned = [

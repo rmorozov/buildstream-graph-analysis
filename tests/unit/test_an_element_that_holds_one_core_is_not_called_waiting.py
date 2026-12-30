@@ -139,3 +139,62 @@ def test_the_published_report_carries_the_rule():
     from bga.provenance import _CLAIMS
 
     assert "_ONE_CORE_BUSY" in json.dumps(_CLAIMS["jobs-serial"], default=str)
+
+
+#: bison in UX-4460's build of 389 elements: its span, what its processes said, and what they stood ready to run with no core free.
+BISON = {"cpu_us": 188 * US, "cpu_per_wall_second": 188 / 367, "wall_span_s": 367.0, "coverage": 1.0}
+QUEUE = {"runq_us": 133 * US, "runq_cpu_us": 188 * US, "runq_measured": 900, "runq_unmeasured": 10}
+
+
+def _queued(jobs=4, **row):
+    report = _report(("e.bst", 0.5, NO_MAJORITY), jobs=jobs)
+    report["cpu_time"]["per_element"]["e.bst"] = {**BISON, **QUEUE, "kernel_cpu_us": 263 * US, **row}
+    return report
+
+
+def _both(report):
+    """Whether each report calls it serial; one that says neither raises."""
+    step = _parallelism_step(report)
+    return "waiting, not computing" not in step["text"], {"jobs-serial": True, "jobs-waiting": False}[
+        next(iter(_found(report)))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("row", "serial"),
+    [
+        ({}, True),
+        ({"runq_us": 0}, False),
+        ({"runq_us": 80 * US}, True),
+        ({"runq_us": 80 * US, "kernel_cpu_us": None}, False),
+        ({"kernel_cpu_us": 300 * US, "runq_us": None, "runq_measured": 0}, True),
+        ({"runq_us": None, "runq_measured": 0, "runq_unmeasured": 910}, False),
+        ({"runq_measured": 10, "runq_unmeasured": 900}, False),
+        ({"cpu_us": 19 * US, "cpu_per_wall_second": 0.05, "kernel_cpu_us": 20 * US}, False),
+    ],
+    ids=[
+        "as bison",
+        "nothing queued",
+        "a shorter queue",
+        "that with no kernel's count",
+        "by the kernel's count alone",
+        "a capture without the queue",
+        "a queue mostly unmeasured",
+        "a sleeper on the same host",
+    ],
+)
+def test_one_that_ran_or_queued_for_a_core_all_along_is_not_called_waiting(row, serial):
+    assert _both(_queued(**row)) == (serial, serial)
+
+
+def test_both_reports_say_that_it_queued():
+    step, found = _parallelism_step(_queued()), _found(_queued())["jobs-serial"]
+    assert "it runs about one process at a time, and that waited" in step["text"] and "for a free core" in step["text"]
+    assert "1 of them kept under 0.8 cores busy, for they waited for a free core too" in "".join(found["detail"])
+    assert "for they waited" not in "".join(_found(_report(("e.bst", 1.0, ONE_LOOP)))["jobs-serial"]["detail"])
+
+
+def test_a_queue_is_no_work():
+    """The cores busy that the advice on builders reads hold what ran alone."""
+    (row,) = [r for r in _joined(_queued())["elements"] if r["element"] == "e.bst"]
+    assert (row["cores_busy"], row["cpu_us"]) == (pytest.approx(263 / 367), 263 * US)

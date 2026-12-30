@@ -293,6 +293,11 @@ def measured(coverage: Optional[dict]) -> bool:
     return bool(coverage) and 0 not in (coverage.get("processes"), coverage.get("process_count"))
 
 
+def cpu_spent_us(row: dict) -> int:
+    """What an element ran, in microseconds: the kernel's count where the report has one, for `cpu_us` lacks what left no record."""
+    return max(row.get("cpu_us") or 0, row.get("kernel_cpu_us") or 0)
+
+
 def queue_is_known(row: dict) -> bool:
     """Whether `runq_us` speaks for the element: a process was measured, and no more of them were not."""
     measured = row.get("runq_measured") or 0

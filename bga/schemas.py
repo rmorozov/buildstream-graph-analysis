@@ -2652,7 +2652,8 @@ _JOIN_ITEM_PROPERTIES = {
     # reader to guess from the name.
     "cpu_us": {
         QUANTITY: "duration_us",
-        "description": "CPU this element's own processes burned. "
+        "description": "CPU this element's own processes burned, "
+        "by the kernel's count where that is more. "
         "Cores busy is the rate and this is the "
         "quantity: an element can be CPU-bound and "
         "cheap, or idle and enormous, and a reader "

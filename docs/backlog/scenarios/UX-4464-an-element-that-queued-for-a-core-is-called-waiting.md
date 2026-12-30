@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_an_element_that_holds_one_core_is_not_called_waiting.py`
 
 ## Motivation
 
@@ -21,6 +21,23 @@ surfaces: `bga/correlate.py` (`on_one_core`, `_idle_or_serial`), `bga/findings.p
 inputs: run-queue wait under the CPU's; a true sleeper on a full host; a wide element that queues; a capture without `runq_us`
 track: judgement: which of `cpu_us`, `kernel_cpu_us` and `runq_us` says that an element was runnable
 
+## Decision
+
+```text
+Route:     two figures. What an element ran is the kernel's count where the report has one and it is the larger, else `cpu_us`: `cores_busy` and
+           `cpu_us` of the join read it, so a shell's forks and a static program count in an old capture too. What it was ready to run is
+           that and `runq_us`, where that is known (`queue_is_known`), over its span: from 0.8 on it is not called waiting
+Rejected:  `runq_us` added to `cores_busy`: a queue is no work, and the capacity advice reads it
+           a lower line for the core-wait step: it says "the host was full" of an element that mostly ran
+Files:     bga/plane2.py bga/correlate.py bga/findings.py docs/guides/cli.md
+           tests/unit/test_an_element_that_holds_one_core_is_not_called_waiting.py
+Size:      about 25 lines, 80 of tests
+Guard:     the named file: bison's figures in both reports; one that sleeps as long; a queue mostly unmeasured; a capture without `runq_us`
+Mutation:  `runq_us` left out; the kernel's count left out; an unknown queue counted
+Class:     product
+Invariant: none
+```
+
 ## Required Fix
 
 An element of which about one process ran or queued for a core all along is not called waiting, in both reports.
@@ -32,3 +49,21 @@ Splitting the wait per process. Declined: `binary_cost` has it, because `UX-2283
 ## Acceptance Test
 
 A report with bison's figures reads serial on a full host, and one that sleeps for the same time still reads waiting. Mutation: `runq_us` left out.
+
+## Outcome
+
+`bga analyze --plane2` and `bga correlate --plane2` on the stored capture of round 360's 389 elements, before and after:
+
+```text
+                                       main f3c564b37      this row
+analyze, called computing serially                  7            13
+analyze, called waiting                             6             0
+bison in correlate                   0.51 cores, waiting   0.71 cores, one process at a time, waited for a free core
+```
+
+`bga analyze` says how many of them read so by the queue: 5 of the 13.
+
+**Mutations**, 3, each red: `runq_us` left out; the kernel's count left out; an unknown queue counted.
+
+**Deviation:** `cores_busy` and `cpu_us` of `element_join` are now by the kernel's count where that is more, so they also grow in a report of an old
+capture. Nothing in the review gate reads them.

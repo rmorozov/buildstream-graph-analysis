@@ -2718,12 +2718,17 @@ def _occupancy_apart(comparison) -> Optional[str]:
     An element that joined or left the project is the change itself, so it counts against the build as before."""
     if (getattr(comparison, 'element_history', None) or {}).get('total_withheld') == OTHER_HOST:
         return OTHER_HOST
+    return 'other-work' if built_apart(comparison) else None
+
+
+def built_apart(comparison) -> bool:
+    """One run built what the other did not, though its own graph still holds it, by over `SAME_WORK_PCT` of its time."""
     rows = (getattr(comparison, 'element_deltas', None) or {}).get('rows') or []
     for side, presence in (('baseline_us', BASELINE_ONLY[1]), ('candidate_us', CANDIDATE_ONLY[1])):
         alone = sum(row[side] or 0 for row in rows if row['presence'] == presence)
         if alone * 100 > sum(row[side] or 0 for row in rows) * by_element.SAME_WORK_PCT:
-            return 'other-work'
-    return None
+            return True
+    return False
 
 
 def efficiency_unread(signal: dict) -> str:

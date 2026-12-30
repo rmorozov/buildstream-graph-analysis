@@ -293,6 +293,12 @@ def measured(coverage: Optional[dict]) -> bool:
     return bool(coverage) and 0 not in (coverage.get("processes"), coverage.get("process_count"))
 
 
+def queue_is_known(row: dict) -> bool:
+    """Whether `runq_us` speaks for the element: a process was measured, and no more of them were not."""
+    measured = row.get("runq_measured") or 0
+    return measured > 0 and measured >= (row.get("runq_unmeasured") or 0)
+
+
 def coverage_additions(report: Optional[dict]) -> dict:
     """The capture's own identity, for `plane2_coverage` to carry.
 

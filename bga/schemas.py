@@ -7570,8 +7570,18 @@ _COMPARE_HINTS = {
                         "description": "The slowest earlier build's, by the clock.",
                     },
                     "elements": {
-                        "description": "The elements far over their usual time by the clock: they waited, had fewer cores or "
-                        "were built beside more others, or used more CPU too. Keyed as the judged ones are."
+                        "description": "The elements far over their usual time by the clock, without what their queue for a CPU "
+                        "added: they waited or had fewer cores, or used more CPU too. Keyed as the judged ones are.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "queue_us": {
+                                    QUANTITY: "duration_us",
+                                    "description": "How much of its time its queue for a CPU added over the usual; `null` where "
+                                    "the captures do not say, and it may then have been built beside more others.",
+                                },
+                            },
+                        },
                     },
                 },
             },
@@ -7586,7 +7596,10 @@ _COMPARE_HINTS = {
                 "description": "Builds of the class not read: other settings, other stored output, or no readable trace.",
             },
             "built_n": {QUANTITY: "count", "description": "Elements that took 2 s or more here."},
-            "judged_n": {QUANTITY: "count", "description": "Those of them that an earlier build built."},
+            "judged_n": {
+                QUANTITY: "count",
+                "description": "Those of them that an earlier build built; with `few-elements`, that usually took 2 s or more.",
+            },
             "judged_required": {QUANTITY: "count", "description": "How many of them it takes to judge."},
             "judged_share": {QUANTITY: "share", "description": "Their share of the clock time of all of those."},
             "host_ratio": {
@@ -7617,10 +7630,35 @@ _COMPARE_HINTS = {
                     "type": "object",
                     "properties": {
                         "candidate_us": {QUANTITY: "duration_us", "description": "The time it took in this build."},
-                        "usual_us": {QUANTITY: "duration_us", "description": "Its usual time on this machine."},
+                        "usual_us": {
+                            QUANTITY: "duration_us",
+                            "description": "Its usual time on this machine; 2 s where it was less.",
+                        },
                         "ratio": {
                             QUANTITY: "ratio",
                             "description": "Its time in this build over its usual time.",
+                        },
+                        "programs": {
+                            "description": "Of an element that the comment names by its CPU time: the programs that hold half of "
+                            "what it added, or the first three; `null` where the captures do not say. Absent of the others.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "binary": {
+                                        "description": "The program, all its processes in the element together."
+                                    },
+                                    "candidate_us": {
+                                        QUANTITY: "duration_us",
+                                        "description": "Its CPU time in this build.",
+                                    },
+                                    "usual_us": {
+                                        QUANTITY: "duration_us",
+                                        "description": "Its usual CPU time on this machine; 0 where it did not run before.",
+                                    },
+                                    "runs_n": {QUANTITY: "count", "description": "How many processes ran it."},
+                                    "usual_runs_n": {QUANTITY: "count", "description": "How many usually do."},
+                                },
+                            },
                         },
                         "builds_n": {QUANTITY: "count", "description": "Earlier builds that built it."},
                         "stands_out": {

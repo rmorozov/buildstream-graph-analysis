@@ -259,6 +259,7 @@ def test_a_sandbox_that_writes_its_own_invocation_rows_ends_no_report(tmp_path, 
         "dir_tag",
         "commands_digest",
         "spine_traced",
+        "leavers_read",
     )
     fields += ("recc_nonce", "recc_metrics", "recc_keys")
     good = {"invocation_id": 7, "started_at": 1.0, "started_monotonic": 0.5, "dir_tag": EL}

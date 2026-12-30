@@ -360,6 +360,7 @@ def test_the_record_row_of_a_sandbox_without_recc_is_unchanged(tmp_path):
         "started_monotonic",
         "dir_tag",
         "spine_traced",
+        "leavers_read",
     }
 
 

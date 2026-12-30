@@ -704,6 +704,11 @@ A citation is closed or marked (open).
                                              the pilot kit on real
                                              freedesktop-sdk changes
                                              (UX-4140, UX-4220)
+.github/workflows/builders-pair.yml         push of round-358/run.txt -
+                                             one freedesktop-sdk change
+                                             built with 1 and with 4
+                                             builders on one runner
+                                             (UX-1405)
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width

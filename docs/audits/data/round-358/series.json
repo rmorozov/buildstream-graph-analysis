@@ -1,0 +1,11 @@
+{
+  "target": "components/xdg-desktop-portal.bst",
+  "base": "b32a44c3931928ea293ce27b410da73395ee2825",
+  "history": [],
+  "reviews": [
+    {"name": "255c7c61", "sha": "255c7c612e0167df24a8db39ce186aae7889f34c", "rekeyed": 86, "arms": "4 1 4"},
+    {"name": "4f056efc", "sha": "4f056efc9d80e0fe27b9393eac19699d35e55d34", "rekeyed": 84, "arms": "1 4 1"},
+    {"name": "2a2675bb", "sha": "2a2675bb598de6f69dacbdec42490f4ed9d319d4", "rekeyed": 58, "arms": "4 1 4"},
+    {"name": "efeb09ef", "sha": "efeb09ef325260b6447c4354d67a9479ef2aa517", "rekeyed": 39, "arms": "1 4 1"}
+  ]
+}

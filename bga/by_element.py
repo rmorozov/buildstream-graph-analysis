@@ -138,8 +138,11 @@ def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
         rows = {uid: row for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
         took = {uid: int(row['cpu_us']) for uid, row in rows.items()}
         left = {uid: int(row['left_cpu_us']) for uid, row in rows.items() if row.get('left_cpu_us') is not None}
+        # An older hook's report leaves out what was mostly its linker, but where the kernel's count needed the linker's own.
         without = {
-            uid: took[uid] - left.get(uid, 0) for uid, row in rows.items() if not _mostly_missed(row, left.get(uid, 0))
+            uid: took[uid] - left.get(uid, 0)
+            for uid, row in rows.items()
+            if row.get('kernel_by_reading') or not _mostly_missed(row, left.get(uid, 0))
         }
         policy = (report.get('spine_policy') or {}).get('policy') or 'off'
         return Cpu(took, policy, without if left else None) if took else None

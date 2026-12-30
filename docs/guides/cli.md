@@ -1254,8 +1254,9 @@ misses 96%, so compare such an element by its time, or capture it with `--trace-
 A program with threads whose main thread leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 short
 links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that another thread ends so, or that calls
 `quick_exit`, is still missed. `left_cpu_us` is the part of `cpu_us` that came so: 0 where no program did, null in a capture of an
-older bga. A review with such an earlier build of an element judges it without that part on both sides, and by the clock where the
-part is most of it, until those builds have left the window.
+older bga. A review with such an earlier build of an element judges it without that part on both sides, until those builds have
+left the window; an element that is mostly such a program was in no CPU verdict then, and stays out until that.
+`kernel_by_reading` is there, and true, where `kernel_cpu_us` needed such a figure, because the sandbox's first process left so.
 
 #### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
 

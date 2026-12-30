@@ -106,6 +106,16 @@ def test_a_capture_that_read_none_says_0_and_one_that_could_not_says_null(tmp_pa
     assert report["cpu_time"]["per_element"]["e.bst"]["left_cpu_us"] == said
 
 
+@pytest.mark.parametrize("first", [True, False])
+def test_the_kernels_count_says_when_it_needed_a_reading(tmp_path, first):
+    """An older hook had no count of an element whose sandbox began with its linker, and the review gate must know."""
+    shell = [] if first else [_line(START, 0, "sh", pid=2, start=1).replace("ppid=1", "ppid=0")]
+    link = [_line(START, 1), _line(END, 3, cpu=2.0, src=LEAVE)]
+    done = [] if first else [_line(END, 4, "sh", pid=2, start=1).replace("ppid=1", "ppid=0")]
+    row = tracer.compute_cpu_time(_read(tmp_path, *shell, *link, *done))["per_element"]["e.bst"]
+    assert row.get("kernel_by_reading") == (True if first else None) and row["kernel_cpu_us"] is not None
+
+
 def test_sandboxes_read_apart_give_the_records_of_one_pass(tmp_path):
     lines = []
     for at in range(40):
@@ -123,7 +133,9 @@ def test_sandboxes_read_apart_give_the_records_of_one_pass(tmp_path):
             part.add(record)
     for part in parts[1:]:
         parts[0].absorb(part)
-    assert parts[0].finish() == whole.finish() and whole.finish()["per_element"]["e.bst"]["left_cpu_us"]
+    assert parts[0].finish() == whole.finish() and all(
+        whole.finish()["per_element"]["e.bst"][key] for key in ("left_cpu_us", "kernel_by_reading")
+    )
 
 
 def test_a_reading_does_not_vouch_for_the_block_after_it():

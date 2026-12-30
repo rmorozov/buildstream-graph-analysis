@@ -11750,6 +11750,7 @@ class _CpuTime:
         self.outside: dict[str, int] = {}
         #: UX-4321: per element, the part of `cpu_us` read as a process with threads left by `_exit`.
         self.left: dict[str, int] = {}
+        self.first_left: set[str] = set()  # a sandbox's first process is such a one
 
     def _tree(self, record, element: str, sandbox: str, ppid: int) -> None:
         """Every sandbox is whole in one shard, its records by start, so the first one read is its first process.
@@ -11766,6 +11767,8 @@ class _CpuTime:
             known = ppid > 0 and not (ppid < self.outside[sandbox] and record.get("coverage") == COVERAGE_HOOK_ONLY)
         if known and "cpu_us" in record and "children_cpu_us" in record:
             tree[0] += record["cpu_us"] + record["children_cpu_us"]
+            if "cpu_left" in record:
+                self.first_left.add(element)
         else:
             tree[1] += 1
 
@@ -11829,6 +11832,7 @@ class _CpuTime:
             self.trees[element] = [a + b for a, b in zip(self.trees.get(element, (0, 0)), theirs)]
         for element, theirs in other.left.items():
             self.left[element] = self.left.get(element, 0) + theirs
+        self.first_left |= other.first_left
         self.spine_sourced += other.spine_sourced
         _absorb_first(self.first, other.first)
 
@@ -11860,6 +11864,8 @@ class _CpuTime:
             entry["left_cpu_us"] = (
                 self.left.get(element, 0) if self.left else None
             )  # an older hook wrote no such reading
+            if element in self.first_left:  # and could not say what it missed here
+                entry["kernel_by_reading"] = True
 
         measured_total = sum(e["measured"] for e in per_element.values())
         unmeasured_total = sum(e["unmeasured"] for e in per_element.values())
@@ -12839,6 +12845,13 @@ def load_and_summarize(
             pool.close()
 
 
+def _say_no_leaver(report: dict, rows: list) -> None:
+    """UX-4321: a hook that reads threaded leavers and met none says 0; null is an older one's, which could not."""
+    if rows and all(row.get("leavers_read") is True for row in rows):
+        for entry in report["cpu_time"]["per_element"].values():
+            entry["left_cpu_us"] = entry["left_cpu_us"] or 0
+
+
 def _summarize_records(
     raw_log_path: str,
     parsed_records: list,
@@ -12984,11 +12997,7 @@ def _summarize_records(
         del fold  # UX-3782: gone before the opens arrive
     if spine_policy:
         report["spine_policy"] = spine_policy
-    if rows and all(
-        entry.get("leavers_read") is True for entry in rows
-    ):  # UX-4321: none left so, and not: none was read
-        for entry in report["cpu_time"]["per_element"].values():
-            entry["left_cpu_us"] = entry["left_cpu_us"] or 0
+    _say_no_leaver(report, rows)
     report["junction_names"] = junction_names
 
     # UX-46: only attempted when a project directory is available, since

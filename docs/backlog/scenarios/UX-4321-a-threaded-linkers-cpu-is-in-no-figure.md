@@ -34,7 +34,8 @@ Route:     the hook writes the END of a process that leaves by `_exit` beside li
            With the spine on its figure stands, for it reads the process at its end. Where no `start=` ties the next START to it, that START
            is the pid's next holder and the reading closes the record.
            The report says per element how much of `cpu_us` came so, `left_cpu_us`, null where the hook wrote no such reading: the shim says in each
-           sandbox's row that its hook does (`leavers_read`), so a capture without a threaded leaver says 0. An element is judged
+           sandbox's row that its hook does (`leavers_read`), so a capture without a threaded leaver says 0;
+           and `kernel_by_reading` where the kernel's count needed a reading, which an older report did not have. An element is judged
            without that part in every build, the candidate too, where one of them lacks the key (`bga/by_element.py`), or each such element
            would look slower on the day bga is updated.
            What the reading does not say: that the process's last block of opens arrived, and a job's size for the pool's memory gate.
@@ -77,14 +78,16 @@ A breaker's pass over the design, 2026-12-30, before any code but a throwaway ho
 
 A second pass, over the code: 0 High, 1 Medium, 2 Low.
 
-- **Medium**, kept - an element that is mostly its linker is left out once the reading is off, as an older hook's report leaves it out, and the clock judges. Where the linker is its sandbox's first process, an older report could not say what it missed and judged the rest: own work twice as slow is then the clock's to find, until the older builds have left the window
+- **Medium** - where the linker is its sandbox's first process, an older report could not say what it missed and judged the element's rest; the gate left the element out as mostly its linker, so own work of 20 s become 99 s passed by CPU, with the clock's ratio at 1.19 - changed: `kernel_by_reading` says so, and the rest is judged
 - Low, kept: with the spine on, its ticks stand before a better reading: 12 small links, 0.084-0.094 s of the kernel's 0.21-0.23
 - Low, kept: 100,000 leavers whose pid no process takes again hold 240 MiB for 130; the time is a plain END's
 
-A third pass, over the change that first answered that Medium by never leaving an element out, and a verifier's reading: 2 Medium.
+Two more passes, over the first answers to that Medium (never leave such an element out; leave it out and call it the clock's), and a verifier's reading: 2 Medium, 2 Low.
 
 - **Medium** - a link twice as slow beside a history from before 0.11 read `no_significant_change`: only the element's small rest was compared, and by CPU - changed: that answer is taken back, the clock judges
 - **Medium** - a capture with no threaded leaver said null and was taken for an older bga's. A switch from `--threads=4` to `--threads=1` at the same CPU was `regressed` at x1.86, and one to a threaded link of twice the CPU passed - changed: such a capture says 0, by the shim's word
+- Low, kept: while older builds are in the window, a linker that changes how it leaves gave 4 of 1,051 random mixes a false `regressed`, where the gate before this row gave 10 others
+- Low, kept: sandboxes of an old and a new `bga` in one log, with a leaver in a new one: the old one's element says 0. No capture mixes the two
 
 ## Required Fix
 
@@ -109,7 +112,7 @@ The links above (`docs/audits/data/round-353/missed_by_program.py`): `cpu_us` wi
 ld.lld, 12 links       0.99 s          0.99 s   0.95 s       4%
 ```
 
-Twelve repeats lacked 4.4% to 5.1%, 4 of them over the Acceptance Test's 5%: about 3 ms of each link pass before the hook starts and after it wrote, and these links are 80 ms. A longer link lacks less.
+Fifteen repeats lacked 4.4% to 5.1%, 4 of them over the Acceptance Test's 5%: about 3 ms of each link pass before the hook starts and after it wrote, and these links are 80 ms. A longer link lacks less.
 
 The other lines of the script stand: gcc 0%, a Python with threads 0%, dash's subshells 70%, a Go build 96%. Single programs, the kernel's count and `cpu_us`: clang with lld 0.142 and 0.132 s, a ThinLTO link 11.93 and 11.88, `mold --no-fork` 0.249 and 0.238, rustc 0.122 and 0.118.
 
@@ -117,8 +120,8 @@ The other lines of the script stand: gcc 0%, a Python with threads 0%, dash's su
 - **No exit status moves**: 600 to 1,000 forced races of a thread's `_exit(3)`, `exit(0)` and exec against the leader's way out, each share inside what recording the opens moves already.
 - **The review gate**: no mix of old, new and spine captures moves an unchanged build's verdict. Among captures that all have `left_cpu_us` a linker is judged like any other program; beside an older one the element is judged without that part.
 
-**Mutations**, 29, each red: the reading left out; a plain END; any thread writes it; stat's count not asked; pid 1's namespace not asked (green until a cell had threads in one); a START keeps it; it closes at once; the log's end, the pid's next holder or a reaper's END drops it; it wins over a reaper's END; no `start=` read as an exec; it stands before the spine's; its own pairing key; counted as an unmatched END; it vouches for the opens; 0 in a log without one; a shard's part lost; a job sized by it; the gate across the key, on one side alone, with every build old, off for each element, and with an element left in that is mostly its linker; a capture without a leaver says null, or says 0 with no row, with one row's word for all, or by a sandbox's own; the shim says nothing.
+**Mutations**, 33, each red: the reading left out; a plain END; any thread writes it; stat's count not asked; pid 1's namespace not asked (green until a cell had threads in one); a START keeps it; it closes at once; the log's end, the pid's next holder or a reaper's END drops it; it wins over a reaper's END; no `start=` read as an exec; it stands before the spine's; its own pairing key; counted as an unmatched END; it vouches for the opens; 0 in a log without one; a shard's part lost; a job sized by it; the gate across the key, on one side alone, with every build old, off for each element, and with an element left in that is mostly its linker; a capture without a leaver says null, or says 0 with no row, with one row's word for all, or by a sandbox's own; the shim says nothing; `kernel_by_reading` not read by the gate, never said, said of any element with a leaver, and lost with a shard.
 
 **Not reached**: `mold` links in a forked child whose parent does not wait for it (`UX-4400`). A program that a thread other than its leader ends by `_exit`, or that calls `quick_exit`, is still in no figure, and its program's row does not say so; its element's `missed_cpu_us` does. Not tried: musl, an ASan build, a real `bst` build.
 
-**Deviation:** the Acceptance Test's 5% holds on 8 of 12 repeats. The guard asks it of a longer program, for a test on 80 ms links would be red one time in three.
+**Deviation:** the Acceptance Test's 5% holds on 11 of 15 repeats. The guard asks it of a longer program, for a test on 80 ms links would be red one time in three.

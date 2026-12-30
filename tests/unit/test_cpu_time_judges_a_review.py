@@ -389,3 +389,23 @@ class TestAHookThatReadsThreadedLeavers:
             {**clock, "lld.bst": (10 + link) * SECOND}, [{**clock, "lld.bst": 70 * SECOND}] * 15, own, past
         )
         assert (read["judged_by"], by_element.failed(read)) == (judged_by, fails)
+
+    @pytest.mark.parametrize(("was", "now"), [(40, 80), (20, 90), (20, 99)])
+    def test_a_linker_that_is_its_sandboxs_first_process_hides_no_slowdown(self, tmp_path, was, now):
+        """An older hook's report could not say what it missed there: null, and the rest was judged."""
+
+        def capture(name, new, own):
+            rows = {f"e{at}.bst": {"measured": 3, "cpu_us": 60 * SECOND} for at in range(5)}
+            whole = (own + 100) * SECOND
+            told = {"kernel_cpu_us": whole, "missed_cpu_us": 0, "left_cpu_us": 100 * SECOND, "cpu_us": whole}
+            told["kernel_by_reading"] = True
+            rows["lld.bst"] = {"measured": 3, "cpu_us": own * SECOND, "missed_cpu_us": None, **(told if new else {})}
+            (tmp_path / name).write_text(json.dumps({"cpu_time": {"per_element": rows}}))
+            return by_element.cpu_of(str(tmp_path), str(tmp_path / name))
+
+        clock = {f"e{at}.bst": 60 * SECOND for at in range(5)}
+        past = [capture(f"p{at}", False, was) for at in range(15)]
+        history = [{**clock, "lld.bst": (was + 100) * SECOND}] * 15
+        own = capture("own", True, now)
+        read = by_element.judge_both({**clock, "lld.bst": (now + 100) * SECOND}, history, own, past)
+        assert by_element.failed(read) and (read["judged_by"], read["judged_n"]) == ("cpu", 6)

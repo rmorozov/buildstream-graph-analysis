@@ -1,0 +1,3 @@
+# the pairs to build, one name a line; none named: all
+255c7c61-each
+efeb09ef-each

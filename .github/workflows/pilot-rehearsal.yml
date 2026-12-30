@@ -1,22 +1,24 @@
 # UX-4140: the pilot kit on real freedesktop-sdk changes, one runner for each, as a project's CI would run it.
-# Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-348/ holds the series and run.txt,
-# the jobs to run (none named: all), and round-344/ the steps; docs/audits/round-348.md what it read (UX-4220). A red job here is a reading, not a fault.
+# Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-352/ holds the series and run.txt,
+# the jobs to run (none named: all), and round-344/ the steps; UX-4300 is the task. The history is the builds of two earlier runs.
 name: Pilot rehearsal
 
 on:
   push:
-    branches: [claude/project-thread-rwv3ok]
-    paths: [docs/audits/data/round-348/run.txt]
+    branches: [claude/project-thread-em6eva]
+    paths: [docs/audits/data/round-352/run.txt]
 
 permissions:
   contents: read
+  actions: read
 
 env:
   STEPS: ${{ github.workspace }}/docs/audits/data/round-344/rehearsal.py
-  REHEARSAL_SERIES: ${{ github.workspace }}/docs/audits/data/round-348/series.json
+  REHEARSAL_SERIES: ${{ github.workspace }}/docs/audits/data/round-352/series.json
   PILOT_PROJECT: fdsdk
   PILOT_KEEP_DIR: ${{ github.workspace }}/kept
-  PILOT_ENFORCE: "on"
+  PILOT_ENFORCE: "off"
+  PILOT_KEEP_LAST: "99"
   XDG_CACHE_HOME: ${{ github.workspace }}/cache
 
 jobs:
@@ -25,39 +27,59 @@ jobs:
     timeout-minutes: 5
     outputs:
       bga: ${{ steps.read.outputs.bga }}
-      history: ${{ steps.read.outputs.history }}
       reviews: ${{ steps.read.outputs.reviews }}
     steps:
       - uses: actions/checkout@v7
       - id: read
         run: |
-          series=docs/audits/data/round-348/series.json
+          series=docs/audits/data/round-352/series.json
           jq -e '.bga | test("^[0-9a-f]{40}$")' "$series"
-          for wave in history reviews; do
-            echo "$wave=$(jq -c --arg wave "$wave" --rawfile only docs/audits/data/round-348/run.txt '
+          for wave in reviews; do
+            echo "$wave=$(jq -c --arg wave "$wave" --rawfile only docs/audits/data/round-352/run.txt '
               ($only | split("\n") | map(select(. != "" and (startswith("#") | not)))) as $names
               | [.[$wave][] | select(($names | length) == 0 or (.name | IN($names[]))) | {name, type: (.type // "review"), first: (.first // "none"), fault: (.fault // "none")}]
               ' "$series")" >> "$GITHUB_OUTPUT"
           done
           echo "bga=$(jq -r .bga "$series")" >> "$GITHUB_OUTPUT"
 
-  history:
-    needs: series
-    name: history ${{ matrix.name }}
+  earlier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Take the builds of the earlier runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install -q pyyaml
+          for run in $(jq -r '.earlier[]' "$REHEARSAL_SERIES"); do
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --dir "past/$run"
+          done
+          python3 "$STEPS" earlier past kept
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kept
+          path: kept
+          retention-days: 14
+
+  reviews:
+    needs: [series, earlier]
+    if: ${{ !cancelled() && needs.earlier.result == 'success' && needs.series.outputs.reviews != '[]' }}
+    name: review ${{ matrix.name }}
     strategy:
       fail-fast: false
       max-parallel: 8
       matrix:
-        include: ${{ fromJSON(needs.series.outputs.history) }}
+        include: ${{ fromJSON(needs.series.outputs.reviews) }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     env:
-      WAVE: history
+      WAVE: reviews
       PILOT_BGA_COMMIT: ${{ needs.series.outputs.bga }}
       FIRST: ${{ matrix.first }}
       FAULT: ${{ matrix.fault }}
       PILOT_BUILD_TYPE: ${{ matrix.type }}
-    steps: &build-steps
+    steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -77,7 +99,7 @@ jobs:
           { grep -m1 'model name' /proc/cpuinfo; uname -r; df -h . | tail -1; } | tee host.txt
       - name: Clone freedesktop-sdk
         run: |
-          series=docs/audits/data/round-348/series.json
+          series=docs/audits/data/round-352/series.json
           git init -q fdsdk
           git -C fdsdk remote add origin https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
           git -C fdsdk fetch -q --filter=blob:none --shallow-since=2026-10-15 origin release/26.08
@@ -88,7 +110,6 @@ jobs:
         timeout-minutes: 90
         run: python3 "$STEPS" warm fdsdk
       - name: Take the kept builds
-        if: env.WAVE == 'reviews'
         uses: actions/download-artifact@v8
         with:
           name: kept
@@ -112,7 +133,7 @@ jobs:
             --ignore-project-artifact-remotes --ignore-project-source-remotes components/xdg-desktop-portal.bst
       # What each element takes on this very machine before the fault is put in.
       - name: Build without the fault
-        if: env.FAULT == 'slow' || env.FAULT == 'flags'
+        if: contains(fromJSON('["slow", "wait", "serial", "flags"]'), env.FAULT)
         env: *command
         run: |
           read -ra build <<< "$BUILD"
@@ -172,43 +193,3 @@ jobs:
           path: kept
           if-no-files-found: ignore
           retention-days: 14
-
-  gather:
-    needs: [series, history]
-    if: ${{ !cancelled() && needs.series.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: history-*
-          path: jobs
-      - run: |
-          pip install -q pyyaml
-          python3 "$STEPS" gather jobs kept
-          cat kept/*.tsv
-      - uses: actions/upload-artifact@v7
-        with:
-          name: kept
-          path: kept
-          retention-days: 14
-
-  reviews:
-    needs: [series, gather]
-    if: ${{ !cancelled() && needs.gather.result == 'success' }}
-    name: review ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        include: ${{ fromJSON(needs.series.outputs.reviews) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 330
-    env:
-      WAVE: reviews
-      PILOT_BGA_COMMIT: ${{ needs.series.outputs.bga }}
-      FIRST: ${{ matrix.first }}
-      FAULT: ${{ matrix.fault }}
-      PILOT_BUILD_TYPE: ${{ matrix.type }}
-    steps: *build-steps

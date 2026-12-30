@@ -75,7 +75,7 @@ The whole suite locally is optional, and slow beside other tracks:
 make test    # 3m45s-8m52s at -n auto across rounds 74-81 on the same
              # 4 cores - the spread is the machine (UX-551); the
              # fixing guide carries every reading
-make lint    # ruff + PyMarkdown; both must be clean
+make lint    # ruff, PyMarkdown, shellcheck; all must be clean
 ```
 
 And when your change moved what a file does rather than only what it

@@ -1249,7 +1249,7 @@ bga compare runs/baseline runs/candidate --fail-on-regression            # exit 
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression # exit 5: less efficient
 ```
 
-The efficiency gate is the one worth reaching for on a growing project.
+The efficiency gate is the one worth reaching for on a growing project. It judges only two builds of the same elements (`UX-4142`).
 Adding three well-parallelized elements makes the build slower, and a
 wall-clock gate cannot tell that apart from a regression — so the only
 remedy is raising the threshold, which blinds it to everything else.

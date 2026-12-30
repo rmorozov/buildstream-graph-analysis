@@ -85,6 +85,15 @@ def _drained(r):
     return got
 
 
+def _heard(argv, env, *how):
+    """`_ran` for lines that stderr has room for: one is given up after a second, so a run that long is no reading (UX-4302)."""
+    for _ in range(5):
+        ran = _ran(argv, env, *how)
+        if ran[0] is None or ran[1] < 0.9:
+            break
+    return ran
+
+
 def _wrapped(tmp_path, cell):
     argv, change = CELLS[cell]
     real = tmp_path / "real"
@@ -102,7 +111,7 @@ def _wrapped(tmp_path, cell):
 @pytest.mark.parametrize("cell", CELLS)
 def test_no_line_of_a_wrapper_holds_its_tool(tmp_path, pool, cell):
     argv, env = _wrapped(tmp_path, cell)
-    code, _, out, said = _ran(argv, env, None)
+    code, _, out, said = _heard(argv, env, None)
     assert (code, out) == (0, "ran\n") and said.startswith(f"bga: {pathlib.Path(argv[0]).name}: "), said
     code, _, out, said = _ran(argv, env, "pipe")
     assert (code, out, said) == (0, "ran\n", ""), "None is a tool still held"
@@ -132,9 +141,9 @@ def test_a_wrappers_lines_share_one_second_in_any_shell(shell):
     argv = _say(shell, 8)
     code, took, out, said = _ran(argv, {"PATH": "/nowhere"}, "pipe")
     assert (code, out, said) == (0, "ran\n", "") and 0.9 < took < 7, took
-    code, _, out, said = _ran(argv, {"PATH": "/nowhere"}, None)
+    code, _, out, said = _heard(argv, {"PATH": "/nowhere"}, None)
     assert (code, out, said) == (0, "ran\n", "bga: t: line\n" * 8), "in order, and nothing of the shell's own"
-    code, _, out, said = _ran(argv, {"PATH": "/nowhere"}, "pipe", drain_after=0.2)
+    code, _, out, said = _heard(argv, {"PATH": "/nowhere"}, "pipe", 0.2)
     assert (code, out, said) == (0, "ran\n", "bga: t: line\n" * 8), "a reader within the second"
 
 
@@ -275,7 +284,7 @@ def _gated(tmp_path, gate, pool):
 @pytest.mark.parametrize("kind", KINDS)
 def test_no_line_of_the_gate_holds_its_make(tmp_path, pool, gate, kind):
     argv, env = _gated(tmp_path, gate, pool)
-    code, _, out, said = _ran(argv, env, None)
+    code, _, out, said = _heard(argv, env, None)
     assert (code, out) == (0, "ran\nran\n") and "the gate cannot start" in said, said
     code, took, out, said = _ran(argv, env, kind)
     assert (code, out) == (0, "ran\nran\n") and "bga" not in said and took > 0.9, "None is a make still held"

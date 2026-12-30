@@ -3,8 +3,8 @@
 Run on 2026-12-30 (the builds began the evening before) on `claude/project-thread-em6eva`, base main `79eccb311`, judged by the rule of `UX-4221` as pull request 601 has it at `3e9f61d38`. The second thread of the batch the owner chose that evening: 37 jobs on GitHub's free runners, Actions runs 52640527202 and 52663987760.
 
 ```text
-closed        UX-4300 (High)
-filed, open   UX-4301 (Medium); UX-4302 to UX-4319 unused
+closed        UX-4300 (High), UX-4302 (Medium)
+filed, open   UX-4301 (Medium); UX-4303 to UX-4319 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

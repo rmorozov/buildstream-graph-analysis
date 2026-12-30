@@ -6,7 +6,7 @@
 
 **Guard:** `tests/unit/test_a_stopped_build_is_not_a_failed_one.py`
 
-**Raises:** `bga/disclosure.py`, `bga/plural.py`, `bga/report/text.py`, `bga/validation/invariants.py`, `tools/bst_extract_run.py`, `tools/bst_log_to_chrome_trace.py`, `tools/chrome_trace_to_bga_trace.py` - one published key and its sentence
+**Raises:** `bga/analyzer.py`, `bga/findings.py`, `bga/ingest/models.py`, `bga/disclosure.py`, `bga/plural.py`, `bga/report/text.py`, `bga/validation/invariants.py`, `tools/bst_extract_run.py`, `tools/bst_log_to_chrome_trace.py`, `tools/chrome_trace_to_bga_trace.py` - one published key and its sentence
 
 ## Motivation
 
@@ -55,3 +55,32 @@ The figures of a partial build. Declined: they already say that they are partial
 ## Acceptance Test
 
 A log with `Build Terminated` and return code 130 reads as stopped; one real failure before it is still named. Mutation: the return code not read.
+
+## Outcome (round 366, 2026-12-30) — 🟢 Done
+
+**Premise:** held. Real builds of BuildStream 2.8.2, by `docs/audits/data/round-366/stop_a_build.py`, and round 360's build of 383 elements stopped at its time:
+
+```text
+                                               before              after
+int             one SIGINT                     failed long, long2  failed -     cut long, long2   interrupted
+fail-int        a real failure, then SIGINT    failed all three    failed bad   cut long, long2   interrupted
+fail-terminate  `--on-error terminate`         failed all three    failed bad   cut long, long2   not interrupted
+round 360's above-libxml2                      4 failed            0 failed, 4 cut                interrupted
+```
+
+A build after a stop in the same log answers for itself: the first version carried the stop into it.
+
+### Mutations verified red and reverted (14)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the return code not read; the stop line not read | 2, 3 |
+| A2 | the stop kept over a new try, over a new command; `Terminated` kept over it | 1, 1, 3 |
+| A3 | `Terminated` not read; a cut with no last line not taken for a stop | 1, 2 |
+| A4 | a cut element counted as failed; its time counted as failed; cut, then built, still cut | 6, 1, 1 |
+| A5 | the cut ones not said by the report, by the extraction, by the gate | 1 each |
+| A6 | an element with no task called cached after a stop | 1 |
+
+### Deviation from the Required Fix
+
+None. A sandbox killed for memory in the same second as a stop reads as cut: the log says the same of both.

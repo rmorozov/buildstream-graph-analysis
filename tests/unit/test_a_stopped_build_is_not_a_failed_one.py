@@ -7,6 +7,7 @@ import shutil
 import pytest
 
 from bga.analyzer import analyze_run
+from bga.cli import main
 from bga.compare import compare_runs
 from bga.findings import compute_findings
 from bga.report.text import format_text
@@ -53,6 +54,10 @@ def test_a_stop_with_nothing_running_is_a_stop(tmp_path, monkeypatch):
     assert _told(_outcome(tmp_path, monkeypatch, STOPPED)) == ([], [], True)
 
 
+def test_a_log_that_ends_before_the_last_line_is_a_stop(tmp_path, monkeypatch):
+    assert _told(_outcome(tmp_path, monkeypatch, *CUT)) == ([], ["long.bst"], True)
+
+
 @pytest.mark.parametrize("interrupted", (True, False), ids=("Ctrl-C after it", "--on-error terminate"))
 def test_a_real_failure_before_the_stop_is_named_alone(tmp_path, monkeypatch, interrupted):
     outcome = _outcome(tmp_path, monkeypatch, FAILED, *CUT, BROKEN, code="" if interrupted else "Return code: 255")
@@ -79,7 +84,25 @@ def test_what_the_stop_did_not_end_is_a_failure(tmp_path, monkeypatch, said):
     assert (outcome["failed_elements"], outcome["cut_elements"]) == (["long.bst"], [])
 
 
-def _run(tmp_path, name, **outcome):
+AGAIN = ("Return code: 255", HEAD)
+BUILT = f"{RUNNING}\n{ENDED.format('Build')}".replace("FAILURE", "SUCCESS")
+
+
+@pytest.mark.parametrize(
+    "said, told",
+    (
+        ((*CUT, STOPPED, *AGAIN, BUILT), ([], [], False)),
+        ((STOPPED, *AGAIN, BUILT), ([], [], False)),
+        ((*CUT, STOPPED, *AGAIN), ([], ["long.bst"], True)),
+        ((RUNNING, ASKED, STOPPED, *AGAIN, RUNNING, ENDED.format(CODE.format(137)), BROKEN), (["long.bst"], [], False)),
+    ),
+    ids=("built by the second", "nothing ran in the first", "not built by the second", "killed in the second"),
+)
+def test_a_second_build_in_one_log_answers_for_itself(tmp_path, monkeypatch, said, told):
+    assert _told(_outcome(tmp_path, monkeypatch, *said, code="Return code: 0")) == told
+
+
+def _run(tmp_path, name, queues=None, **outcome):
     """A run whose one failed attempt is `outcome`'s element."""
     run = tmp_path / name
     shutil.copytree(GOLDEN, run)
@@ -92,6 +115,11 @@ def _run(tmp_path, name, **outcome):
     context = json.loads((run / "run-context.json").read_text())
     outcome = {key: [uid] if value == "it" else value for key, value in outcome.items()}
     context["build_outcome"] = {"failed_elements": [], "cut_elements": [], "interrupted": True, **outcome}
+    if queues:  # and one element that the cache had
+        context["queue_summary"], graph = queues, json.loads((run / "graph.json").read_text())
+        graph["elements"].append({"uid": "seed.bst"})
+        graph["dependencies"].append({"predecessor": "seed.bst", "successor": "base.bst", "dependency_type": "build"})
+        (run / "graph.json").write_text(json.dumps(graph))
     context["build_outcome"]["failed_count"] = len(context["build_outcome"]["failed_elements"])
     (run / "run-context.json").write_text(json.dumps(context))
     return uid, analyze_run(run)
@@ -110,7 +138,27 @@ def test_no_reader_is_sent_to_find_why_a_cut_element_failed(tmp_path):
     assert "1 element was cut short by the stop and did not fail (other.bst)" in findings["build-failed"]["title"]
 
 
-def test_a_comparison_says_that_the_build_was_interrupted(tmp_path):
-    _run(tmp_path, "cut", cut_elements="it")
-    said = compare_runs(tmp_path / "cut", tmp_path / "cut").failed_run_details
+def test_the_extraction_says_that_none_of_them_failed(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mod, "extract_graph", lambda *a, **k: {"elements": [], "dependencies": []})
+    log = tmp_path / "build.log"
+    lines = "\n".join((HEAD, *CUT, STOPPED, "Return code: 255")).splitlines()
+    log.write_text("".join(f"[wrapper][2026-12-30 22:10:{n:02d},000] INFO: {line}\n" for n, line in enumerate(lines)))
+    warned = " ".join(mod.extract_run(str(tmp_path), str(log), str(tmp_path / "run"))["warnings"])
+    assert "1 element(s) were cut short when the build stopped (long.bst); none of them failed by itself" in warned
+    assert "FAILED" not in warned
+
+
+def test_a_comparison_says_that_the_build_was_interrupted(tmp_path, capsys):
+    runs = [tmp_path / name for name in ("before", "after") if _run(tmp_path, name, cut_elements="it")]
+    said = compare_runs(*runs).failed_run_details
     assert [detail["failed_elements"] for detail in said] == [[], []] and all(detail["interrupted"] for detail in said)
+    assert main(["compare", *map(str, runs), "--fail-on-regression"]) == 6
+    assert "FAILED: baseline: interrupted" in capsys.readouterr().err
+
+
+def test_an_element_with_no_task_is_not_called_cached_after_a_stop(tmp_path):
+    """`UX-55` calls the path's elements without a task cached where the build ran to its end."""
+    queues = {"build": {"processed": 4, "skipped": 1}}
+    ended = _run(tmp_path, "ended", queues, interrupted=False)[1]
+    stopped = _run(tmp_path, "stopped", queues, cut_elements="it")[1]
+    assert [r.confidence["critical_path_cached"] for r in (ended, stopped)] == [["seed.bst"], []]

@@ -311,7 +311,7 @@ class RunContext:
 
     @property
     def cut_elements(self) -> list[str]:
-        """`UX-4469`: elements running when the build was stopped; `[]` also where an older capture counts them failed."""
+        """`UX-4469`: elements whose task the stop ended; `[]` also where an older capture counts them failed."""
         return list((self.build_outcome or {}).get("cut_elements") or [])
 
     @property

@@ -10,7 +10,7 @@ from ..counted import passed_over
 from ..findings import READERS, compute_findings, compute_headline, compute_next_steps, reader_index, render_findings
 from ..floors.cpu import ASSUMPTIONS as cpu_floor_assumptions
 from ..ingest.models import AnalysisResult
-from ..plural import cut_sentence, named_some, plural
+from ..plural import cut_clause, named_some, plural
 from ..replayed_failure import replayed_failure_sentence
 from ..units import GIB, US_PER_S
 from . import rate
@@ -733,8 +733,7 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
                 violation.get('failed_elements') or [], violation.get('replayed_failures')
             ):
                 lines.append(lead)
-        if cut := cut_sentence(violation.get('cut_elements')):
-            what += f"; {cut}"
+        what += cut_clause(violation.get('cut_elements'))
         lines.append(f"THIS BUILD DID NOT FINISH: {what}{counts}. Every figure below describes a partial build.")
     lines.append("")
     return lines

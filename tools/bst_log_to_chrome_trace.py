@@ -692,6 +692,8 @@ class WrapperTraceConverter:
             )
             self.building = self.is_bst and _may_build(self.current_cmd)
             self.cut_builds += self.building
+            self._stopping.clear()
+            self.stopped = self.stopped and not self.building  # UX-4469: a later build answers for itself
 
             self.trace_events.append(
                 {

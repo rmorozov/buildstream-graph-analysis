@@ -20,12 +20,12 @@ def plural(count, noun: str, plural_noun: Optional[str] = None, shown: Optional[
     return f"{shown} {word}"
 
 
-def cut_sentence(cut) -> str:
-    """`UX-4469`: what the stop did to the elements still running, or `""`."""
+def cut_clause(cut) -> str:
+    """`UX-4469`: `; ` and what the stop did to the elements still running, or `""`."""
     if not cut:
         return ""
     was = "was" if len(cut) == 1 else "were"
-    return f"{plural(len(cut), 'element')} {was} cut short by the stop and did not fail ({named_some(cut, 3)})"
+    return f"; {plural(len(cut), 'element')} {was} cut short by the stop and did not fail ({named_some(cut, 3)})"
 
 
 def named_some(names, most: int) -> str:

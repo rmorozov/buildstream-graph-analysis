@@ -134,8 +134,13 @@ def chrome_events_to_bga_spans(events: Sequence[dict]) -> tuple[list[dict], list
 
 
 def cut_elements(events: Sequence[dict]) -> list[str]:
-    """`UX-4469`: elements the build's stop cut short, none of which failed by itself."""
-    return sorted(_ended_in_failure(events, cut=True) - _ended_in_failure(events, cut=False))
+    """`UX-4469`: elements the build's stop cut short; not one that failed by itself, or that was built after."""
+    last = {}
+    for ev in events:
+        args = ev.get("args") or {}
+        if ev.get("cat") == "bst-builder" and ev.get("ph") == "E" and args.get("element"):
+            last[args["element"].strip()] = bool(args.get("Cut"))
+    return sorted({element for element, cut in last.items() if cut} - _ended_in_failure(events, cut=False))
 
 
 def _ended_in_failure(events: Sequence[dict], cut: bool) -> set[str]:

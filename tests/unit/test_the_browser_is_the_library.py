@@ -49,8 +49,8 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 #: save on the `macro_micro` export. `UX-422`: an absolute quantity,
 #: because the ratio this replaced was swamped by a fixed additive term
 #: on a loaded runner. Sized at a third of the smallest saving measured
-#: on two machines (13.2 ms on CI, 13.5 ms here) - see the clause that
-#: uses it for the table and the reasoning.
+#: on two machines (13.2 ms on CI, 13.5 ms here); the table is in
+#: `UX-422`'s task file.
 LAYOUT_SAVING_FLOOR_MS = 4.5
 
 STYLE = REPO / "bga/viewer/style.css"
@@ -192,59 +192,30 @@ class TestInARealBrowser:
           for (const b of document.querySelectorAll('[data-all="false"]')) b.click();
           for (const d of document.querySelectorAll("details")) d.open = true;
           void document.documentElement.offsetHeight;
-          const reflow = () => {
-            const t = [];
-            for (let i = 0; i < 25; i++) {
-              document.body.style.setProperty("--probe", String(i));
-              const t0 = performance.now();
-              void document.documentElement.offsetHeight;
-              t.push(performance.now() - t0);
-            }
-            t.sort((a, b) => a - b);
-            return t[Math.floor(t.length / 2)];
-          };
-          const on = reflow();
           """
             + pages.FULL_LAYOUT_JS
             + r"""
-          void document.documentElement.offsetHeight;
-          return { on, off: reflow(),
-                   nodes: document.querySelectorAll("*").length };
+          const full = document.head.lastElementChild;
+          const best = { on: Infinity, off: Infinity };
+          for (let i = 0; i < 25; i++) {
+            for (const state of ["on", "off"]) {
+              full.disabled = state === "on";
+              void document.documentElement.offsetHeight;
+              document.body.style.setProperty("--probe", `${state}${i}`);
+              const t0 = performance.now();
+              void document.documentElement.offsetHeight;
+              best[state] = Math.min(best[state], performance.now() - t0);
+            }
+          }
+          return { ...best, nodes: document.querySelectorAll("*").length };
         })()"""
         )
         with Browser(find_chrome()) as browser:
             seen = browser.measure(page, look, 1440, 900)
 
         assert seen["nodes"] > 2000, seen
-        # `UX-422`. This was `on < off / 2` - a ratio, on the argument
-        # that "the number is the machine's, the property is the
-        # page's". It went red on CI at 15.4 against 28.6 with nothing
-        # about the page changed, and the reason is that the two
-        # operands did not move together: `on` was 5x its local value
-        # and `off` only 1.6x, the signature of a *fixed additive* term
-        # on each measurement rather than of a slower machine.
-        #
-        # A ratio is invariant under a multiplicative change and not
-        # under an additive one, and the smaller operand is the one an
-        # additive term swamps - so the guard whose job is to prove
-        # `on` is small failed exactly when the harness made small
-        # things unmeasurable.
-        #
-        # **The saving is the quantity that survives**, because an
-        # additive term cancels in a difference. Three measurements of
-        # it, and the ratio beside it for contrast:
-        #
-        #     on     off    ratio   off - on
-        #     15.4   28.6   1.86     13.2     CI, the red run
-        #      3.0   16.5   5.50     13.5     here, idle
-        #      2.9   16.6   5.72     13.7     here, 8 spinners on 4 CPUs
-        #
-        # The ratio spans 1.86 to 5.72 across those rows; the saving
-        # spans 13.2 to 13.7. The floor below is a third of the
-        # smallest of them, which is margin for a machine slower than
-        # either - and it is an absolute quantity in milliseconds, so
-        # `UX-420`'s rule applies to it and not the noise-floor ratio
-        # that `UX-422` and this clause were both filed about.
+        # The saving, not the ratio (`UX-422`): a term added to both cancels. The two are timed in turn and the
+        # fastest of each is kept (`UX-4602`), so a load that comes for part of the probe falls on neither alone.
         saving = seen["off"] - seen["on"]
         assert saving >= LAYOUT_SAVING_FLOOR_MS, (
             f"content-visibility bought {saving:.1f} ms, under the "

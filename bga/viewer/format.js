@@ -2,7 +2,7 @@
  * UX-337: the vocabulary every renderer speaks, in one module below them.
  *
  * `app.js`'s own first seam was called `format`, and this is that
- * chapter lifted out whole: the 22 `bga:` hint keys this module
+ * chapter lifted out whole: the 21 `bga:` hint keys this module
  * declares (of the 25 `bga/schemas.py` emits), the readers that pull
  * them off a schema node (`hintsOf`, `childNode`, `quantityFor`), the
  * formatters that turn a number into a printed value under them, and

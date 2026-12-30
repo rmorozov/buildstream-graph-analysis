@@ -1,7 +1,8 @@
 """`UX-2692`: `push-check` runs the selection inside a budget of CI's own file-seconds.
 
-The diff's own tests and the census run whatever they cost; the rest join cheapest first and what is left is
-named, not silent; a shared-harness path selects what names it, then the suite's cheapest files.
+The diff's own tests and the census run whatever they cost; what is left is named, not silent; a
+shared-harness path selects what names it, then the suite's cheapest files. `UX-4200`: the rest join by how few
+other files name the changed path they name, per second, after the files that reddened pull requests before.
 """
 
 import pathlib
@@ -25,6 +26,7 @@ def selection(monkeypatch):
     costs = {"changed.py": 500, "census.py": 100, "big.py": 90, "mid.py": 30, "small.py": 5}
     monkeypatch.setattr(dev_push_tests.dev_touching, "select", lambda changed: (sorted(why), why))
     monkeypatch.setattr(dev_shard, "seconds", lambda: costs)
+    monkeypatch.setattr(dev_push_tests, "REPEAT_REDS", ())
 
 
 @pytest.mark.parametrize(
@@ -43,6 +45,7 @@ def test_a_shared_harness_path_runs_what_names_it_then_fills_the_budget_with_the
         name: 1 + at * 37 % 101 / 10 for at, name in enumerate(files)
     }  # CI's record is absent in a fresh checkout
     monkeypatch.setattr(dev_shard, "seconds", lambda: spread)
+    monkeypatch.setattr(dev_push_tests, "REPEAT_REDS", ())
     kept, left = dev_push_tests.within(["tests/tiers.py"], budget)
     assert sorted([*kept, *left]) == files
     named = dev_push_tests._naming(["tests/tiers.py"])
@@ -53,6 +56,27 @@ def test_a_shared_harness_path_runs_what_names_it_then_fills_the_budget_with_the
     fill, costs = set(kept) - named - set(selected), dev_push_tests.seconds_of(files)
     dearest = max(costs[f] for f in fill)
     assert len(fill) > 100 and all(costs[f] >= dearest for f in set(left) - named)
+
+
+def test_a_few_seconds_that_guard_a_changed_file_run_before_the_cheap_files_that_mention_a_wide_one(monkeypatch):
+    """PR 598's shape: a schema module that 60 files name, a page that 2 name, and a guard CI reddens again and again."""
+    wide = {f"wide_{n}.py": ["bga/schemas.py"] for n in range(60)}
+    why = {**wide, "page.py": ["docs/page.md", "bga/schemas.py"], "slow_page.py": ["docs/page.md"]}
+    costs = {**dict.fromkeys(wide, 1), "page.py": 4, "slow_page.py": 200}
+    monkeypatch.setattr(dev_push_tests.dev_touching, "select", lambda changed: (sorted(why), why))
+    monkeypatch.setattr(dev_shard, "seconds", lambda: costs)
+    monkeypatch.setattr(dev_push_tests, "REPEAT_REDS", (U + "test_a_push_waits_a_bounded_time_for_its_selection.py",))
+    costs[dev_push_tests.REPEAT_REDS[0]] = 6
+    kept, left = dev_push_tests.within(["bga/schemas.py", "docs/page.md"], 20)
+    assert {"page.py", *dev_push_tests.REPEAT_REDS} < set(kept)
+    assert "slow_page.py" in left and sum(costs[f] for f in kept) == 20
+    kept, left = dev_push_tests.within(["bga/schemas.py", "docs/page.md"], 210)
+    assert set(left) == {"slow_page.py"}, "200 s of one guard displace 60 files of a second each"
+
+
+def test_the_files_that_reddened_before_are_files_of_the_suite():
+    """A renamed file would leave the list without a word."""
+    assert dev_push_tests.REPEAT_REDS and set(dev_push_tests.REPEAT_REDS) <= set(dev_shard.test_files())
 
 
 def test_a_harness_path_beside_a_module_keeps_the_modules_tests():

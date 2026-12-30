@@ -181,7 +181,7 @@ def test_the_ci_step_stages_captures_and_checks_what_it_claims():
 
 def test_the_ci_notice_prints_what_was_observed_and_warns_when_nothing_was():
     step = _step("18's leak check")
-    assert step["if"] == "always()"
+    assert step["if"] == "always() && " + _step("Build + capture 18-jobserver-leak")["if"]
     assert "::notice" in step["run"] and "::warning" in step["run"]
 
 

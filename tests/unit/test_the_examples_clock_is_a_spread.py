@@ -143,6 +143,21 @@ class TestAPopulationOfOneHasNoMedian:
         assert "median" not in out.out, out.out
         assert "fewer than" in out.err, out.err
 
+    @pytest.mark.parametrize(
+        "jobs, ends",
+        [
+            ([("bst-examples", "success", 9)], 9),
+            ([("bst-examples (a)", "success", 5), ("bst-examples (b)", "success", 7), ("suite (1)", "success", 9)], 7),
+            ([("bst-examples (a)", "success", 5), ("bst-examples (b)", "failure", 7)], None),
+            ([("bst-tests", "success", 9)], None),
+        ],
+    )
+    def test_a_run_is_read_by_its_longest_runner(self, jobs, ends):
+        stamp = "2026-12-29T00:00:0{}Z".format
+        rows = [{"name": n, "conclusion": c, "started_at": stamp(0), "completed_at": stamp(e)} for n, c, e in jobs]
+        got = spread_tool.longest(rows)
+        assert (got and got["completed_at"]) == (ends and stamp(ends))
+
     def test_the_median_is_exact(self):
         assert spread_tool.spread([3, 1, 2])["twice_median"] == 4
         got = spread_tool.spread([620, 700, 815, 964])
@@ -159,10 +174,10 @@ class TestTheNoticeStep:
         """After every step that can write a figure; only `always()`
         steps, such as the upload or another row's notice, may follow."""
         step = self.step()
-        assert step.get("if") == "always()", step.get("if")
+        assert step.get("if", "").startswith("always() && matrix.group == "), step.get("if")
         after = steps()[steps().index(step) + 1 :]
-        assert all(s.get("if") == "always()" for s in after), [
-            s.get("name") for s in after if s.get("if") != "always()"
+        assert all(s.get("if", "").startswith("always()") for s in after), [
+            s.get("name") for s in after if not s.get("if", "").startswith("always()")
         ]
         assert steps().index(step) > max(
             n for n, s in enumerate(steps()) if "bga analyze -f json" in str(s.get("run", ""))

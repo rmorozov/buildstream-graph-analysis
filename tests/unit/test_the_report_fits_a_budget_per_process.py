@@ -7,6 +7,7 @@ import pathlib
 import pickle
 import queue
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -133,6 +134,12 @@ def by_line(lines):
         lines[at] = lines.get(at, 0) + stat.size
 
 
+def interned(log):
+    """The names a parse interns, held already: a new one may double the interpreter's table of them, 3.8 MB in a full worker (UX-4443)."""
+    with open(log, encoding="utf-8") as handle:
+        return [sys.intern(word) for word in set(re.findall(r" (?:element|inv|src|exit)=(\S+)", handle.read()))]
+
+
 def peak_of(lines, call, *args):
     """The most bytes `call` had at once, and what a worker held once its log was parsed. `lines`: `by_line`, then."""
     held, peaks = [], []
@@ -178,6 +185,7 @@ def costs(tmp_path, processes, lines=None, calls=True):
     scratch = tmp_path / str(processes)
     scratch.mkdir()
     log = write_log(scratch / "plane2.log", processes)
+    names = interned(log)
     outs = [os.path.join(scratch, f"fold-{shard}.pickle") for shard in range(SHARDS)]
     workers = [peak_of(at["worker"], worker, log, shard, str(scratch)) for shard in range(SHARDS)]
     held = {
@@ -186,6 +194,7 @@ def costs(tmp_path, processes, lines=None, calls=True):
         "parent": peak_of(at["parent"], parent, outs)[0],
         "opens": peak_of(at["opens"], opens, log)[0],
     }
+    del names
     if not calls:
         return held
     folds = sum(calls_of(worker, log, shard, str(scratch)) for shard in range(SHARDS))
@@ -286,6 +295,31 @@ def test_a_cost_in_the_fold_is_over_its_budget_alone_as_well(tmp_path, monkeypat
     slope, grown, _alive = slopes(tmp_path, False, *FEWER)
     assert slope["worker's store"] > STORE_BYTES
     assert "test_the_report_fits" in max(grown["worker"], key=grown["worker"].get)
+
+
+def test_a_measured_parse_interns_no_name_of_its_own(tmp_path, monkeypatch):
+    asked, new, written = [], [], write_log
+
+    class Sys:
+        def __getattr__(self, name):
+            return getattr(sys, name)
+
+        def intern(self, word):
+            copy = word[:1] + word[1:]
+            asked.append(word)
+            if sys.intern(copy) is copy and len(word) > 1:  # nothing equal was in the table
+                new.append(word)
+            return sys.intern(word)
+
+    def once(path, processes):  # names no other test of this process has used
+        log = written(path, processes)
+        path.write_text(path.read_text().replace("layer/mod", "once/held").replace("inv=inv", "inv=once"))
+        return log
+
+    monkeypatch.setitem(globals(), "write_log", once)
+    monkeypatch.setattr(tracer, "sys", Sys())
+    costs(tmp_path, FEWER[0], calls=False)
+    assert asked and not new
 
 
 def test_makes_inside_makes_hold_a_process_once(tmp_path):

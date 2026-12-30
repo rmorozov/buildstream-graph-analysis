@@ -6968,7 +6968,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # that separates those two populations would be picked to fit
             # this corpus, which is the kind of threshold this codebase
             # does not add.
-            left = readings.pop(key, None)  # void where this START is the same process's: its count goes on
+            # void where this START is the same process's: its count goes on
+            left = readings.pop(key, None) if readings else None
             if pending and (_splits(pending[-1], ev) or (left and not ("start" in pending[-1] and "start" in ev))):
                 if positions is not None:
                     positions.append(ev["_at"])
@@ -6979,7 +6980,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            reaped = ev.get("src") in _CLOSER_SRCS
+            src = ev.get("src")
+            reaped = src in _CLOSER_SRCS
             pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
             if reaped and not (pending and _closes(pending[-1], ev)):
                 continue  # UX-1658/1861: closed already, or another process's: dropped uncounted
@@ -6996,15 +6998,17 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # the spine can see a fork-only exit, so a hook END with
                 # no START is a truncated log and says so.
                 if counts is not None:
-                    if ev.get("src") == "spine":
+                    if src == "spine":
                         counts["fork_only"] += 1
                     else:
                         counts["unmatched"] += 1
                 continue
-            if ev.get("src") == _LEAVE_SRC:
+            if src == _LEAVE_SRC:
                 readings[key] = ev  # UX-4321: a later END, the pid's next holder or the log's end decides
                 continue
-            record = _closed_record(pending, ev, readings.pop(key[:2] + ("hook",), None) if key[2] != "spine" else None)
+            record = _closed_record(
+                pending, ev, readings.pop(key[:2] + ("hook",), None) if readings and key[2] != "spine" else None
+            )
             pending.clear()
             if positions is not None:
                 positions.append(ev["_at"])
@@ -7016,7 +7020,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
 def _at_the_logs_end(open_by_key: dict, readings: dict, positions: Optional[array.array]):
     """The records no END closed: `UX-4321`, a reading does it now, and any other START stays open."""
     for key, pending in open_by_key.items():
-        if left := readings.get(key):
+        if readings and (left := readings.get(key)):
             if positions is not None:
                 positions.append(_OPEN_AT + pending[0]["_at"])  # said last, as the open ones
             yield _closed_record(pending, left, left)

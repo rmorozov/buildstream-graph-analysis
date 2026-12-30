@@ -4,7 +4,9 @@
 
 **Lows:** `report` · message
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_stopped_build_is_not_a_failed_one.py`
+
+**Raises:** `bga/disclosure.py`, `bga/plural.py`, `bga/report/text.py`, `bga/validation/invariants.py`, `tools/bst_extract_run.py`, `tools/bst_log_to_chrome_trace.py`, `tools/chrome_trace_to_bga_trace.py` - one published key and its sentence
 
 ## Motivation
 
@@ -23,6 +25,24 @@ Nothing is wrong with the four. BuildStream's own log says `buildbox-run failed 
 surfaces: the run's outcome in `tools/bst_extract_run.py`, the failure findings in `bga/findings.py`
 inputs: a Ctrl-C; a real failure and then a Ctrl-C; `--on-error terminate`
 track: judgement: what tells a cut element from one that failed just before
+
+## Decision
+
+```text
+Route:     BuildStream writes `main:<element>] STATUS  Build terminating` for each job that it stops, then the job's own FAILURE. A sandbox that
+           it stopped ends by a signal: `buildbox-run failed with returncode 130`. Both together say cut. One alone does not: an element's own command may
+           fail in that second, and a sandbox killed with no stop asked for (137, out of memory) did fail
+           the cut ones go to `build_outcome.cut_elements`, and `failed_elements` holds the others, so each reader of a failure needs no change
+Rejected:  `WARNING Build Terminated` alone: with a real failure before the stop the line is `FAILURE Build`, for a Ctrl-C too
+           a status of its own in the trace: `rebuild_cost` and others ask whether an attempt gave an artifact, and a cut one did not
+Files:     tools/bst_log_to_chrome_trace.py tools/chrome_trace_to_bga_trace.py tools/bst_extract_run.py bga/ingest/models.py bga/analyzer.py
+           bga/validation/invariants.py bga/findings.py bga/report/text.py bga/plural.py bga/cli.py bga/disclosure.py
+Size:      about 80 lines, 120 of tests
+Guard:     the new file, on lines of three real builds
+Mutation:  the return code not read; the stop line not read; the stop kept over a new try; `Terminated` not read; the cut one's time counted as failed; not said
+Class:     product
+Invariant: an element is in one of the two lists; a build with a cut element is never read as finished
+```
 
 ## Required Fix
 

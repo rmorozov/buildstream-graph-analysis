@@ -80,6 +80,10 @@ BST_MAX_PUSH_RE = re.compile(r"Maximum Push Tasks:\s+(\d+)")
 # tools/bst_extract_run.py (P4-10), which uses this.
 TARGETS_RE = re.compile(r"^\s*Targets:\s+(.*)$")
 # The Pipeline header's `failed <cache key> <element>` entry: a failure bst cached earlier.
+# UX-4469: BuildStream names each element it stops, then the stopped sandbox ends by a signal (130 on 2.8.2).
+STOPPING_RE = re.compile(r"\[[^\]]*\]\[([^\]]+)\]\[\s*main:([^\]]+)\]\s+STATUS\s+\w+ terminating\s*$")
+STOPPED_RE = re.compile(r"\[\s*main:core activity\s*\]\s+WARNING\s+.*\bTerminated\s*$")
+CUT_RE = re.compile(r"buildbox-run failed with returncode (?:-\d+|130|137|143)\s*$")
 CACHED_FAILURE_RE = re.compile(r"^\s*failed\s+[0-9a-f]{64}\s+(\S+)\s*$")
 
 # `UX-612`: where the bst-invocation's opening timestamp came from -
@@ -203,6 +207,8 @@ class WrapperTraceConverter:
         self.bst_native_max_jobs = None
         self.queue_summary = {}
         self.targets = None  # from "Targets:" header, comma-separated string as seen
+        self.stopped = False  # UX-4469: the closing line says `Terminated`
+        self._stopping = set()
         self.cached_failures = set()  # elements the Pipeline header lists as `failed`
         # UX-55: {"build": {"processed": int, "skipped": int,
         # "failed": int}, "fetch": {...}} from the closing Pipeline
@@ -430,6 +436,10 @@ class WrapperTraceConverter:
         targets_match = TARGETS_RE.search(text)
         if targets_match:
             self.targets = targets_match.group(1).strip()
+        if "erminat" in text:
+            if stopping := STOPPING_RE.search(text):
+                self._stopping.add((stopping.group(1), stopping.group(2).strip()))
+            self.stopped = self.stopped or bool(STOPPED_RE.search(text))
         self.cached_failures.update(CACHED_FAILURE_RE.findall(text))
         # UX-55: BuildStream's own closing Pipeline Summary, which states
         # how many elements each queue actually processed versus skipped
@@ -495,6 +505,8 @@ class WrapperTraceConverter:
                 # Closes a nested sub-phase only - the outer span stays open.
                 return
             self.active_tasks.pop(key)
+            asked = (hash_val, element) in self._stopping
+            self._stopping.discard((hash_val, element))
             self._check_span_against_bst_elapsed(task, ts, elapsed_s)
             self.trace_events.append(
                 {
@@ -509,6 +521,7 @@ class WrapperTraceConverter:
                         "Message": msg,
                         "action": task["action"],
                         "element": task["element"],
+                        **({"Cut": True} if asked and status == "FAILURE" and CUT_RE.search(msg) else {}),
                     },
                 }
             )

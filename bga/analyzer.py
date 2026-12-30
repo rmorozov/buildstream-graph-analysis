@@ -619,6 +619,7 @@ class BuildEfficiencyAnalyzer:
                     'type': 'build_failed',
                     'failed_count': len(failed),
                     'failed_elements': failed,
+                    'cut_elements': self.run_context.cut_elements if self.run_context else [],
                     'replayed_failures': (getattr(self.run_context, 'build_outcome', None) or {}).get(
                         'replayed_failures', []
                     ),

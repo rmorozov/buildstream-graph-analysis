@@ -78,6 +78,14 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
 next cut would be (`UX-1078`).
 
+- **The critical path no longer runs through cached elements** (`UX-4468`). A build that finds an element in the cache does not wait for what that element was made from, and `bga` counted it as
+  a wait. On a build of six large elements the path was 121.6% of the time tasks ran, and is 71.3%. The path, the floors, the slack and the "fixing it saves" figures of a partly cached build can change;
+  a build with nothing cached reads as before.
+- **A stopped build is called stopped** (`UX-4469`): the elements that a Ctrl-C or `--on-error terminate` cut short are no longer told as failures to look into. `build_outcome` names them in `cut_elements`,
+  and `failed_elements` holds only what failed by itself. A log extracted before still counts them as failed.
+- **The last elements of a stopped or failed build keep their processes** (`UX-4467`), where all elements share one `build-root`. A sandbox that nothing names is `unknown` in the Plane 2 report, no longer
+  the name of a folder.
+- **A process killed after an `exec` is one process** (`UX-4440`), no longer one for each program it ran.
 - **`bga view` opens on the build itself** (`UX-4483`): how long it took, what limited it, and a picture of its critical path, its elements building and its busy cores over time (`UX-4482`).
   Findings are rows that open (`UX-4484`), so the page of a build of 131 elements lands at 3,748 px where it was 8,083. The diagnosis sentence is shorter, in the terminal too.
 - **`bga view`'s other chapters are shorter** (`UX-4486`, `UX-4488`): an element's card is a row that opens, and a block of figures folds under one sentence that answers its question.

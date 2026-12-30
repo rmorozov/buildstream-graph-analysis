@@ -133,6 +133,23 @@ def chrome_events_to_bga_spans(events: Sequence[dict]) -> tuple[list[dict], list
     return spans, dropped
 
 
+def cut_elements(events: Sequence[dict]) -> list[str]:
+    """`UX-4469`: elements the build's stop cut short, none of which failed by itself."""
+    return sorted(_ended_in_failure(events, cut=True) - _ended_in_failure(events, cut=False))
+
+
+def _ended_in_failure(events: Sequence[dict], cut: bool) -> set[str]:
+    return {
+        ev["args"]["element"].strip()
+        for ev in events
+        if ev.get("cat") == "bst-builder"
+        and ev.get("ph") == "E"
+        and (args := ev.get("args") or {}).get("Status") == "FAILURE"
+        and args.get("element")
+        and bool(args.get("Cut")) == cut
+    }
+
+
 def failed_elements(events: Sequence[dict]) -> list[str]:
     """Elements whose task ended in `FAILURE` (UX-54).
 
@@ -147,16 +164,10 @@ def failed_elements(events: Sequence[dict]) -> list[str]:
     report has to answer is "did this build succeed", and the per-element
     detail is what makes the answer actionable. A retried element that
     fails once and succeeds later still appears here, which is the safe
-    direction - it prompts a look rather than hiding one.
+    direction - it prompts a look rather than hiding one. One that the
+    build's stop cut is not here (`cut_elements`, `UX-4469`).
     """
-    failed = set()
-    for ev in events:
-        if ev.get("cat") != "bst-builder" or ev.get("ph") != "E":
-            continue
-        args = ev.get("args") or {}
-        if args.get("Status") == "FAILURE" and args.get("element"):
-            failed.add(args["element"].strip())
-    return sorted(failed)
+    return sorted(_ended_in_failure(events, cut=False))
 
 
 def invocation_wall_clock(events: Sequence[dict]):

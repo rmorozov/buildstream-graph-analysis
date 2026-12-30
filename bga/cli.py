@@ -2137,7 +2137,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         # wrong one.
         detail = comparison.failed_run_details or []
         named = "; ".join(
-            f"{d['run']}: {', '.join(d['failed_elements'][:3]) or 'unnamed element'}"
+            f"{d['run']}: {', '.join(d['failed_elements'][:3]) or ('interrupted' if d.get('interrupted') else 'unnamed element')}"
             + (f" ({d['built']} of {d['scheduled']} scheduled elements built)" if d['scheduled'] is not None else "")
             for d in detail
         ) or " and ".join(comparison.failed_runs)

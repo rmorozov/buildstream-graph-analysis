@@ -310,6 +310,11 @@ class RunContext:
         return list(self.build_outcome.get("failed_elements", []))
 
     @property
+    def cut_elements(self) -> list[str]:
+        """`UX-4469`: elements running when the build was stopped; `[]` also where an older capture counts them failed."""
+        return list((self.build_outcome or {}).get("cut_elements") or [])
+
+    @property
     def interrupted(self) -> bool:
         """Was this build stopped by the user before it finished?
 

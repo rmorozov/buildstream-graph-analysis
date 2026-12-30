@@ -2123,7 +2123,10 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_MISMATCHED_RUNS
 
-    if stop == 'low-confidence':
+    elements_read = stop == 'baseline-confidence' and getattr(args, 'fail_on_regression', False)
+    if elements_read and by_element.failed(comparison.element_history):
+        return _element_gate_failed(comparison.element_history)
+    if stop in ('low-confidence', 'baseline-confidence'):
         # UX-40: failing open is the right default (do not block a
         # pipeline on a signal you do not trust), but a gate that
         # silently stops gating reports green while checking nothing, so
@@ -2143,7 +2146,10 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         requested = [
             flag
             for flag, on in (
-                ('--fail-on-regression', getattr(args, 'fail_on_regression', False)),
+                (
+                    "--fail-on-regression's reading of the total" if elements_read else '--fail-on-regression',
+                    getattr(args, 'fail_on_regression', False),
+                ),
                 ('--fail-on-efficiency-regression', getattr(args, 'fail_on_efficiency_regression', False)),
                 ('--min-efficiency', getattr(args, 'min_efficiency', None) is not None),
                 ('--fail-on-inefficient-additions', marginal_gate_on),
@@ -2154,7 +2160,8 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             f"Warning: {'/'.join(requested)} not applied - "
             f"{low_confidence_sentence(comparison)}, so this comparison is not "
             "reliable enough to gate a pipeline on (failing open, exit 0). "
-            "Pass --fail-on-low-confidence to treat this as a failure instead.",
+            "Pass --fail-on-low-confidence to treat this as a failure instead."
+            + (" The elements passed against their own history." if elements_read else ""),
             file=sys.stderr,
         )
         return 0
@@ -2282,14 +2289,18 @@ def _say_what_passed(args: argparse.Namespace, comparison) -> int:
     return 0
 
 
+def _element_gate_failed(history: dict) -> int:
+    said = '. '.join(filter(None, (by_element.line(history), by_element.named_line(history))))
+    print(f"Regression gate FAILED: {said}.", file=sys.stderr)
+    return EXIT_CODE_REGRESSION
+
+
 def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
     """`--fail-on-regression`, last of the gates: its exit code, and the line that says what it read."""
     against_band = bool(getattr(args, 'band_from_class', None))
     if history := getattr(comparison, 'element_history', None):
         if by_element.failed(history):
-            said = '. '.join(filter(None, (by_element.line(history), by_element.named_line(history))))
-            print(f"Regression gate FAILED: {said}.", file=sys.stderr)
-            return EXIT_CODE_REGRESSION
+            return _element_gate_failed(history)
         if history['withheld']:
             print(f"Element gate NOT APPLIED: {by_element.why_not(history)}. This is not a pass.", file=sys.stderr)
         if unjudged := total_unjudged_line(comparison):

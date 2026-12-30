@@ -84,6 +84,7 @@ next cut would be (`UX-1078`).
 - **CPU time decides, and the clock only names an element** (`UX-4221`). By the clock an element takes longer beside others, so 2 of 24 reviews of two series failed with nothing
   wrong. `--elements-from-class` now judges by the CPU times in the Plane 2 reports, limit x1.10: 0 of those 24 fail and all 9 slowed by 50% or more do. Without CPU times in this
   build or in 10 earlier ones it judges by the clock as before, and says so. An element slower by the clock alone is named and fails nothing. Bundles kept by 0.10.0 count.
+- **One short earlier build no longer turns the element gate off** (`UX-4341`): the elements are judged by the class's builds, whatever the confidence of the one baseline.
 - **The comment counts the builds that the total needs** (`UX-4222`): "3 earlier builds on this kind of machine built the same elements, 4 are needed".
 - **An element says how much CPU its capture missed** (`UX-4320`). `cpu_time.per_element` gains `kernel_cpu_us` and `missed_cpu_us`: about 2% on freedesktop-sdk, 96% or more for a Go build or a
   threaded `ld.lld`. `cpu_us` keeps its meaning. With the spine, a process whose first image is static no longer counts twice (`UX-3770`), and a late first line no longer moves the timeline.

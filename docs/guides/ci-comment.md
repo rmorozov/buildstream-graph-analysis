@@ -132,6 +132,8 @@ bga compare @class @last --elements-from-class --band-from-class \
 - **It needs** 10 earlier builds that finished with the same settings, and 3
   elements that one of them built. With fewer the row says `not applied`, and
   stderr that this is not a pass.
+- **Low confidence** in the baseline alone, as after a build of seconds, stops the gates on the total and on efficiency and not this one, which does not read
+  the baseline (`UX-4341`). In the candidate it stops all of them.
 - **A single element** is named that took at least 5 s over its usual time, more than in each of 3 or more earlier
   builds, and 1.25 times its usual CPU time or 1.75 times its usual time by the clock. That alone fails nothing.
 - **By the clock alone** is said of an element that CPU time does not name: it waited, ran on fewer cores

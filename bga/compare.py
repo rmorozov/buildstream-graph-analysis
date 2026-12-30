@@ -2436,6 +2436,7 @@ def _same_key_judged(shift: dict) -> bool:
 
 def gate_stop(comparison, allow_cross_host: bool = False, blend: bool = False) -> Optional[str]:
     """Why no gate reads this pair, `None` where they all do; the exit code and the CI comment both ask it.
+    `baseline-confidence`: only the gate of `--elements-from-class` does.
 
     `UX-3560`: a flag that accepts two hosts, or two build classes, accepts the low confidence that follows from them."""
     if comparison.failed_runs:
@@ -2448,7 +2449,11 @@ def gate_stop(comparison, allow_cross_host: bool = False, blend: bool = False) -
         return 'build-class'
     accepted = {name for name, on in (('cross_host', allow_cross_host), ('build_class', blend)) if on}
     reasons = set(getattr(comparison, 'low_confidence_reasons', None) or [])
-    return 'low-confidence' if comparison.low_confidence and not (reasons and reasons <= accepted) else None
+    if not comparison.low_confidence or (reasons and reasons <= accepted):
+        return None
+    # `UX-4341`: the elements are judged by the class's builds, so a coarse baseline stops the other gates alone.
+    judged = (getattr(comparison, 'element_history', None) or {'withheld': True})['withheld'] is None
+    return 'baseline-confidence' if judged and reasons - accepted == {'baseline_confidence'} else 'low-confidence'
 
 
 def _project_unchanged(comparison) -> bool:

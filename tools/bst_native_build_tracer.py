@@ -11727,8 +11727,10 @@ class _CpuTime:
 
     def add(self, record):
         element = record["element"]
-        ppid, sandbox = record.get("ppid"), record.get("invocation") or element
-        if ppid is not None and (ppid < 2 or self.outside.get(sandbox, ppid) == ppid):
+        ppid, sandbox = record.get("ppid"), record.get("invocation")
+        if sandbox is None:  # an older log: which of the element's sandboxes it was, and so whose first, is not said
+            self.trees[element] = [0, 1]
+        elif ppid is not None and (ppid < 2 or self.outside.get(sandbox, ppid) == ppid):
             self._tree(record, element, sandbox, ppid)
         entry = self.per_element.get(element)
         if entry is None:

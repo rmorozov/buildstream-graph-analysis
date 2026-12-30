@@ -49,6 +49,7 @@ A breaker's two passes over the code, 2026-12-30, with the real hook and spine: 
 - a nested `bwrap`, whose own pid 1 has no hook: counted twice with the spine - failed, changed: null; without the spine and with a static command there - failed, kept: rare
 - a static first process that leaves a hooked one behind before it runs any other: half missing, 0 said - failed, kept: rarer still
 - a log without `inv=` and a static first process: a second sandbox's children counted twice - failed, changed by the first
+- the outside review of `85d69247f`: in a log without `inv=`, a later sandbox with a static first process was skipped and the whole read as known - failed, changed: null for every such log
 - 1,485 random trees with orphans, double forks, subreapers, threaded `_exit`, SIGKILL, static and dynamic exec chains: never above the kernel's own count - held
 - a background process still alive at the end: null, for the first one leaves no figure - held
 
@@ -66,27 +67,33 @@ Four real programs, one of them static and one with threads that leaves by `_exi
 
 ## Outcome (round 353, 2026-12-29)
 
-The gap: no figure. The close, on real programs with this tree's hook, beside `getrusage` read from outside:
+The gap: no figure. The close, on real programs with this tree's hook, beside `getrusage` read from outside. The script makes its own inputs (gcc 13.3.0, Go 1.27.5, LLD 18.1.3, 4 cores):
 
-| | the kernel's count | `kernel_cpu_us` | `cpu_us` | missed |
-|---|---|---|---|---|
-| `gcc -O2 -c`, three times | 31.98 s | 31.98 s | 31.97 s | 0% |
-| Python, 4 threads | 0.82 s | 0.82 s | 0.82 s | 0% |
-| dash, 3,000 subshells | 0.90 s | 0.90 s | 0.26 s | 71% |
-| `go build` | 27.34 s | 27.34 s | 1.00 s | 96% |
-| `ld.lld`, 4 threads | 0.80 s | 0.80 s | 0.03 s | 96% |
+```text
+$ cd "$(mktemp -d)" && PYTHONPATH=$TREE python3 $TREE/docs/audits/data/round-353/missed_by_program.py
+gcc -O2 -c big.c -o a.  getrusage  15.47  kernel  15.47  cpu  15.45  missed   0%
+python3 -c "import thr  getrusage   0.91  kernel   0.91  cpu   0.91  missed   0%
+i=0; while [ $i -lt 30  getrusage   1.24  kernel   1.24  cpu   0.37  missed  70%
+cd go; GOCACHE=$PWD/ca  getrusage  36.46  kernel  36.46  cpu   1.38  missed  96%
+for i in 1 2 3 4 5 6 7  getrusage   1.08  kernel   1.08  cpu   0.00  missed 100%
+```
 
-**On real builds it is about 2%.** From the published freedesktop-sdk captures of one commit, by the same sum over their reports:
+The third is 3,000 subshells of dash, the last 12 links by `ld.lld --threads=4`.
 
-| run | spine | all elements | bison | openssl | cmake-stage1 |
-|---|---|---|---|---|---|
-| 32064333551, 32177690506, 32615919649 | off | 1.9%, 2.1%, 1.9% | 30.7 to 32.1% | 5.6 to 6.0% | 0.3 to 0.6% |
-| 32223468993 | on | 1.5% | 30.7 to 32.1% | 2.2% | 0.3 to 0.6% |
+**On real builds it is about 2%.** The `native-report.json` of four published freedesktop-sdk captures of one commit, on the branches `captures/fdsdk/953683fb-incremental-b4j4-<run>`; the last has the spine:
+
+```text
+$ PYTHONPATH=. python3 docs/audits/data/round-353/missed_on_captures.py <run>/native-report.json ...
+32064333551 11 of 11 known: all known 1.9%, cmake-stage1.bst 0.5%, openssl.bst 5.6%, bison.bst 30.7%
+32177690506 11 of 11 known: all known 2.1%, cmake-stage1.bst 0.6%, openssl.bst 6.0%, bison.bst 32.1%
+32615919649 11 of 11 known: all known 1.9%, cmake-stage1.bst 0.5%, openssl.bst 5.7%, bison.bst 31.1%
+32223468993 11 of 11 known: all known 1.5%, cmake-stage1.bst 0.3%, openssl.bst 2.2%, bison.bst 31.9%
+```
 
 One element's share moves by about a point or less between builds, so it barely moves a ratio of two builds. These hooks are older than `UX-1860`, which records a dash that leaves, so the share should be lower today.
 
 **What it means for `UX-4221`.** In C and C++ builds with GNU ld, `cpu_us` holds. An element that builds Go or links with threaded lld can slow down and `cpu_us` will not show it. `missed_cpu_us` beside `kernel_cpu_us` tells those elements.
 
-**Mutations**, 12, each red: a process that the spine knows by another pid counted; an unseen first process known; a namespace inside counted; pid 1's own children counted beside it; only pid 1's children are first; one first ppid for all sandboxes of an element; every process counted; its own CPU left out; a killed first process read as zero; a negative difference said; a shard's sum lost; the text's bound at a fifth.
+**Mutations**, 13, each red: a log that names no sandbox known; a process that the spine knows by another pid counted; an unseen first process known; a namespace inside counted; pid 1's own children counted beside it; only pid 1's children are first; one first ppid for all sandboxes of an element; every process counted; its own CPU left out; a killed first process read as zero; a negative difference said; a shard's sum lost; the text's bound at a fifth.
 
 **Deviation:** none.

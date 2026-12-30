@@ -16,10 +16,10 @@ Three others changed a count of compiles, a link's memory bound and the timeline
 
 **On real builds the capture misses about 2% of the CPU**, and nearly the same share of each element from build to build. So for C and C++ with GNU ld, two builds can be compared by `cpu_us`.
 
-**A Go build and a threaded `ld.lld` are nearly invisible to it**: 96% of their CPU is in no record. The report now says for each element how much is missed (`UX-4320`), and `UX-4321` is to record the linker's.
+**A Go build and a threaded `ld.lld` are nearly invisible to it**: 96% or more of their CPU is in no record. The report now says for each element how much is missed (`UX-4320`), and `UX-4321` is to record the linker's.
 
 ## Checks
 
-- **20 mutations red.** One survived after a rewrite of the code it breaks: no cell had two sandboxes with different outside parents. It has one now.
+- **21 mutations red.** One survived after a rewrite of the code it breaks: no cell had two sandboxes with different outside parents. It has one now.
 - The reports of two real logs, before and after: the same but for the two new keys.
 - **A breaker's two passes**: no High. Seven smaller ones are fixed, among them a static first process read as nothing missed, a nested pid namespace counted twice, a pid used again at once, a suspend, a log without sandbox names. What is kept is rare and said in both tasks.

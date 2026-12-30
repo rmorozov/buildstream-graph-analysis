@@ -9,7 +9,7 @@
 `ld.lld` has threads and leaves by `_exit`. The hook writes an END there only where no other thread lives (`UX-1860`), so the linker's CPU is in neither `cpu_us` nor `binary_cost`:
 
 ```text
-12 links by ld.lld --threads=4    the kernel's count 0.80 s, cpu_us 0.03 s
+12 links by ld.lld --threads=4    the kernel's count 1.08 s, cpu_us 0.00 s
 ```
 
 In a large C++ project that links with lld, the links are what is asked about first. `UX-4320` says how much is missed, not by which program. The spine records it, at the cost of stopping every process twice.
@@ -30,4 +30,4 @@ A static program, which loads no hook.
 
 ## Acceptance Test
 
-The links above: `cpu_us` within 5% of the kernel's count. `UX-1860`'s walk with live threads still gives at most one END for an image. Mutation: the figure left out.
+The links above (`docs/audits/data/round-353/missed_by_program.py`): `cpu_us` within 5% of the kernel's count. `UX-1860`'s walk with live threads still gives at most one END for an image. Mutation: the figure left out.

@@ -79,6 +79,15 @@ def test_a_wait_read_for_a_sliver_of_the_cpu_takes_the_runs_ratio(tmp_path):
     assert abs(walls[0] - (50 + 100 / (1 + 100 / 102)) * S) < S / 10, walls
 
 
+def test_a_shells_forks_hide_no_wait_that_was_read(tmp_path):
+    """UX-4463: a fork's CPU is in `cpu_us` and its wait in none, so it is no process whose wait went unread."""
+    tasks = [_task(uid, 0, 100 * S, 0) for uid in ("a.bst", "b.bst")]
+    _run_dir, report = _run_and_report(tmp_path, PAIR, {"a.bst": (100, 80, 40), "b.bst": (100, 10, 100)})
+    unread = waited_us(tasks, report, 4)
+    report["cpu_time"]["per_element"]["a.bst"]["forks_cpu_us"] = 60 * S
+    assert waited_us(tasks, report, 4)[tasks[0].task_key] > unread[tasks[0].task_key]
+
+
 def test_an_element_with_known_starved_time_keeps_that_reading(tmp_path):
     row = {"element": "a.bst", "starved_lost_s": 10.0, "starved_unknown": None, "starved_sibling_lost_s": 10.0}
     walls, contention = _sweep(tmp_path, PAIR, {"a.bst": (100, 100, 100), "b.bst": (100, 100, 100)}, starved=[row])

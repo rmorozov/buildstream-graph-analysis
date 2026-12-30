@@ -26,7 +26,8 @@ track: judgement: which of `cpu_us`, `kernel_cpu_us` and `runq_us` says that an 
 ```text
 Route:     two figures. What an element ran is the kernel's count where the report has one and it is the larger, else `cpu_us`: `cores_busy` and
            `cpu_us` of the join read it, so a shell's forks and a static program count in an old capture too. What it was ready to run is
-           that and `runq_us`, where that is known (`queue_is_known`), over its span: from 0.8 on it is not called waiting
+           that and `runq_us`, where that is known (`queue_is_known`), over its span: from 0.8 on it is not called waiting. The queue counts only where half of the element's CPU samples saw a
+           full host, or none were taken
 Rejected:  `runq_us` added to `cores_busy`: a queue is no work, and the capacity advice reads it
            a lower line for the core-wait step: it says "the host was full" of an element that mostly ran
 Files:     bga/plane2.py bga/correlate.py bga/findings.py docs/guides/cli.md
@@ -37,6 +38,11 @@ Mutation:  `runq_us` left out; the kernel's count left out; an unknown queue cou
 Class:     product
 Invariant: none
 ```
+
+## Attacks
+
+- **Medium**, on the code - three processes that queued at once for 4 s and a sleep of 10 s read as one that queued all along: (8.1 + 4.0) / 14.1 = 0.86 - changed:
+  the host's samples must show a full host for half of them. A sleeper beside others that keep the host full still reads so; its own samples do not tell it
 
 ## Required Fix
 
@@ -58,12 +64,12 @@ A report with bison's figures reads serial on a full host, and one that sleeps f
                                        main f3c564b37      this row
 analyze, called computing serially                  7            13
 analyze, called waiting                             6             0
-bison in correlate                   0.51 cores, waiting   0.71 cores, one process at a time, waited for a free core
+bison in correlate                   0.51 cores, waiting   0.71 cores, computes serially, running or in a wait for a free core
 ```
 
 `bga analyze` says how many of them read so by the queue: 5 of the 13.
 
-**Mutations**, 3, each red: `runq_us` left out; the kernel's count left out; an unknown queue counted.
+**Mutations**, 5, each red: `runq_us` left out, of a group too; the kernel's count left out; an unknown queue counted; the host's samples not asked.
 
 **Deviation:** `cores_busy` and `cpu_us` of `element_join` are now by the kernel's count where that is more, so they also grow in a report of an old
 capture. Nothing in the review gate reads them.

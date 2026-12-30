@@ -1418,11 +1418,18 @@ def file_view_cores(row: dict) -> Optional[float]:
     return view if view >= max((1 - busy) / 2, _FILE_VIEW_FLOOR_CORES) else None
 
 
+#: The share of an element's CPU samples that saw a full host, from which its wait for a core speaks for all of its span.
+_QUEUED_ALONG = 0.5
+
+
 def queued_cores(row: dict) -> float:
     """UX-4464: how many of its processes stood ready to run with no core free, on average; 0 where that is not known."""
     waited, own, busy = row.get("runq_us"), row.get("cpu_us"), row.get("cores_busy")
     if not waited or not own or not busy or not plane2_shape.queue_is_known(row):
         return 0.0
+    host = row.get("serial_stretch") or {}
+    if 0 < (host.get("sampled_us") or 0) and (host.get("contended_us") or 0) < _QUEUED_ALONG * host["sampled_us"]:
+        return 0.0  # many queued for a short part of it, and the sum hides that the rest was a wait
     return busy * waited / own  # both over the element's one wall
 
 
@@ -1446,7 +1453,7 @@ def _idle_or_serial(joined: ElementJoin) -> str:
     held = f", {qty.share(share)} of its CPU in `{top['binary']}`" if share >= _DOMINANT_BINARY_SHARE else ""
     if queued_for_one_core(row):
         waited = qty.duration(joined.runq_us or 0)
-        return f"it runs about one process at a time, and that waited {waited} for a free core{held}"
+        return f"it computes serially, with one process on average running or in the {waited} of wait for a free core{held}"
     return f"it computes serially, about one core on average{held}"
 
 

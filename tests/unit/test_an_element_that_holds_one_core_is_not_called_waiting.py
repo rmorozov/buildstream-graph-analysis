@@ -189,7 +189,10 @@ def test_one_that_ran_or_queued_for_a_core_all_along_is_not_called_waiting(row, 
 
 def test_both_reports_say_that_it_queued():
     step, found = _parallelism_step(_queued()), _found(_queued())["jobs-serial"]
-    assert "it runs about one process at a time, and that waited" in step["text"] and "for a free core" in step["text"]
+    assert (
+        "it computes serially, with one process on average running or in the" in step["text"]
+        and "of wait for a free core" in step["text"]
+    )
     assert "1 of them kept under 0.8 cores busy, for they waited for a free core too" in "".join(found["detail"])
     assert "for they waited" not in "".join(_found(_report(("e.bst", 1.0, ONE_LOOP)))["jobs-serial"]["detail"])
 
@@ -198,3 +201,18 @@ def test_a_queue_is_no_work():
     """The cores busy that the advice on builders reads hold what ran alone."""
     (row,) = [r for r in _joined(_queued())["elements"] if r["element"] == "e.bst"]
     assert (row["cores_busy"], row["cpu_us"]) == (pytest.approx(263 / 367), 263 * US)
+
+
+@pytest.mark.parametrize(("contended", "serial"), [(342.0, True), (180.0, True), (179.0, False), (0.0, False)])
+def test_a_short_crowd_before_a_long_sleep_is_waiting(contended, serial):
+    """Three that queue at once for 4 s and a sleep of 10 s add up as one that queued all along: the host's samples tell."""
+    report = _queued()
+    report["per_element_parallelism"][0].update(cpu_sampled_s=360.0, cpu_contended_s=contended)
+    assert _both(report) == (serial, serial)
+
+
+def test_a_group_reads_the_queue_too():
+    report = _report(("a.bst", 0.1, NO_MAJORITY), ("b.bst", 0.5, NO_MAJORITY))
+    report["cpu_time"]["per_element"]["b.bst"] = {**BISON, **QUEUE, "kernel_cpu_us": 263 * US}
+    text = correlate.format_correlation(_joined(report))
+    assert "waiting, not computing: a.bst; the others compute serially" in text, text

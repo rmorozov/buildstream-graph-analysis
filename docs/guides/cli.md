@@ -1282,7 +1282,7 @@ core free, beside `runq_cpu_us`, the CPU of the same processes. `runq_measured` 
 processes read and not read. A wait at least as long as the CPU, over at least half of them, reads as a full host.
 
 A shorter one still counts for whether an element waited: one that ran or was ready to run for at least 0.8 of its span computes
-serially, and is not called waiting (`UX-4464`). What it ran is the kernel's count where that is more than its processes said.
+serially, and is not called waiting (`UX-4464`), unless the CPU samples saw a full host for less than half of its time. What it ran is the kernel's count where that is more than its processes said.
 
 ## Advanced Commands
 

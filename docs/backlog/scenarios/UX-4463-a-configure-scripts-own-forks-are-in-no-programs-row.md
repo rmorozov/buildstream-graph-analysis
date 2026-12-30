@@ -85,6 +85,13 @@ The `breaker` on the hook's first draft, which wrote for every program (`dev_bre
 
 Held: a fork of a fork, 150 forks under random TERM (150 lines, 5,668 of 5,725 ms), closed descriptors, setuid, `daemon`, a threaded parent.
 
+A second pass, over the code: 0 High, 1 Medium of this row, 4 Low (round 365's document).
+
+- **Medium** - `blocked_us` of a shell lost a fork's CPU beside a recorded child, as in `fn | cat`: 2.04 s for 4 - changed: the forks stay out of it, so it is an upper bound as before
+- Low, changed: `bga/replay/core_wait.py` read a shell whose forks used most of the CPU as one whose wait went unread
+
+50 real shell cases gave the same output and exit with no hook, the old one and this; 1,600 random old and new mixes moved no reading of the gate.
+
 ## Required Fix
 
 The CPU of a shell's own forks is in its element's figures and its phase, under a name that says what it is.
@@ -115,13 +122,13 @@ hook would have written them (`forked_bundles.py`: 60% of what was missed, and a
 
 **Cost**: a line of 125 bytes a fork, and 15 to 21 us; the log of the loop with `sed` goes from 0.8 to 1.4 MB. Nothing changes in a program that is no shell.
 
-**Mutations**, 19, each red: any program's fork writes it; `g_fork` not compared with the pid; a fork with threads too; a refused line marks the opens;
+**Mutations**, 20, each red: any program's fork writes it; `g_fork` not compared with the pid; a fork with threads too; a refused line marks the opens;
 the lines age a pool escape; the owner by pid alone; the part left out of the element, the phase, a shard's sum or the spine's join; put twice on the
-program; left in its blocked time; counted as an END without a START; the shim silent, or not read; the gate with the part in the element or the program,
+program; taken off its blocked time; left in what the replay calls unread; counted as an END without a START; the shim silent, or not read; the gate with the part in the element or the program,
 with what is missed not raised, or raised from the figure cut at 0.
 
 **Not reached**: forks of a program that is no shell (perl, python), of `mold` (`UX-4400`), and one that a signal ends. They stay in `missed_cpu_us`.
 
 **Deviation:** the Acceptance Test asks under 10% of the loop, and it is 13% to 14%. What is left is spent after a process's last line, as the kernel
 takes its memory down: `x=$(expr 1 + 1)`, which has no fork of its own, missed 5% to 9% before this row too. The guard asks 10% of forks that run some
-20 ms each, and a real `configure` is under it. The Decision's first route wrote for every program; its attack changed that.
+20 ms each, and a real `configure` is under it. The Decision's first route wrote for every program; its attack changed that. An existing guard caught a `strcmp` in the hook's constructor, which a program's own could end.

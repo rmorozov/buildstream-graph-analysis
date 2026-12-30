@@ -11402,8 +11402,7 @@ class _BlockedTime:
             if pair < 0 or end == self._NONE or cpu == self.rows._NO_CPU:
                 continue
             life_us = (end - self.start[index]) * 1_000_000
-            own = cpu + self.rows.forks.get(index, 0)
-            blocked = max(0, round(life_us - own - covered.get(index, 0.0) * 1_000_000))
+            blocked = max(0, round(life_us - cpu - covered.get(index, 0.0) * 1_000_000))
             element, binary = self.pair_names[pair]
             per = result.setdefault(element, {})
             per[binary] = per.get(binary, 0) + blocked

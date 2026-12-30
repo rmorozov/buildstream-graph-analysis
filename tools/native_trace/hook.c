@@ -1558,11 +1558,18 @@ static void write_trace_line(const char *event, int with_rusage) {
 }
 
 /* UX-4463: only a shell's forks say their CPU, for a shell sets no seccomp filter and no alternate stack that the calls would die of. */
-static int is_shell(const char *name) {
-    static const char *const shells[] = {"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "busybox"};
+static int is_shell(const char *word) {
+    static const char shells[][8] = {"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "busybox"};
+    const char *name = word + (*word == '-');
+    for (const char *at = word; *at != '\0'; at++) {
+        name = *at == '/' ? at + 1 : name;
+    }
     for (size_t i = 0; i < sizeof(shells) / sizeof(*shells); i++) {
-        if (strcmp(name + (*name == '-'), shells[i]) == 0) {
-            return 1;
+        size_t n = 0; /* no `strcmp`: the program's own may not be ready before its constructors ran */
+        while (n < sizeof(*shells) && name[n] == shells[i][n]) {
+            if (name[n++] == '\0') {
+                return 1;
+            }
         }
     }
     return 0;
@@ -2436,7 +2443,7 @@ __attribute__((constructor)) static void bst_trace_start(int argc, char **argv, 
     read_jobserver_auth();
     if (g_trace_log != NULL) {
         read_start();
-        g_shell = is_shell(program_invocation_short_name);
+        g_shell = argc > 0 && argv[0] != NULL && is_shell(argv[0]);
     }
     write_trace_line("START", 0);
     if (g_trace_log != NULL) {

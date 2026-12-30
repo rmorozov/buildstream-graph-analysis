@@ -59,7 +59,7 @@ main f3c564b37                              77.6%           25.8%
 this row                                    74.6%           73.7%
 ```
 
-**Mutations**, 2, each red: the links dropped; a link that replaces a record's own parent.
+**Mutations**, 3, each red: the links dropped; a link that replaces a record's own parent; a fork that is pid 1 of a namespace inside linked to every orphan.
 
 **Not reached**: `( cc & )`, whose shell is gone before `cc` starts, says `ppid=1` and stays build work; so does what a killed fork started.
 

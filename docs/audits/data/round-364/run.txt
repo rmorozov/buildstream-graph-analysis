@@ -1,2 +1,7 @@
 # the jobs to run, one name a line; none named: all
-smoke
+255c7c61
+255c7c61-turned
+2a2675bb
+2a2675bb-turned
+efeb09ef
+efeb09ef-turned

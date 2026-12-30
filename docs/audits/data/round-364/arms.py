@@ -1,7 +1,8 @@
 """UX-4520: one change built several ways on one runner, each build under `bga capture run`.
 
     arms.py build PROJECT NAME     the series' arms in their order, into arms/N-SPEC/; a SPEC is BUILDERSxJOBS[+pool]
-    arms.py units RAW.log OUT      a line for each compile: tool, element, unit, start, CPU, wait for a core, peak memory (for UX-2284)
+    arms.py units RAW.log OUT      a line for each compile: tool, sandbox, unit, start, CPU, wait for a core, peak memory
+                                   (for UX-2284); invocation_correlation of plane2.json names a sandbox's element
 
 STOP_AT (epoch seconds): an arm that may not fit before it and the last arm is left out; the last arm, the first again, is kept.
 """
@@ -69,7 +70,7 @@ def units(raw, out):
             same = " ".join(word for word in words if not word.startswith(("/tmp/", "@/tmp/", "-plugin-opt=")))
             unit = f"{zlib.crc32(same.encode()):08x}"
             wait = record.get("runq_ns")
-            cells = (tool, record["element"], unit, f"{record['start_ts']:.2f}", record.get("cpu_us"))
+            cells = (tool, record["invocation"], unit, f"{record['start_ts']:.2f}", record.get("cpu_us"))
             cells += ("" if wait is None else wait // 1000, record.get("max_rss_kb"))
             print(*cells, sep="\t", file=rows)
 

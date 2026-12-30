@@ -7,9 +7,12 @@ one job at a time beside three idle tokens; each names the ledger and errno 28 o
 import json
 import os
 import pty
+import select
 import socket
 import subprocess
 import tempfile
+import threading
+import time
 import tty
 
 import pytest
@@ -173,6 +176,28 @@ def test_a_pipe_another_writer_fills_first_holds_no_relay(tmp_path, pool, kernel
     assert sorted(os.read(fd, 999)) == sorted(b"abc")
 
 
+def said_until(fd, last):
+    """What `fd` gives up to `last`, or in 10 s: a terminal hands over what was written a moment after the write (UX-4446)."""
+    said, end = b"", time.monotonic() + 10
+    while last not in said and time.monotonic() < end:
+        if select.select([fd], [], [], 0.1)[0]:
+            said += os.read(fd, 9999)
+    return said
+
+
+def test_a_line_that_comes_after_the_first_read_is_read():
+    r, w = os.pipe()
+    os.write(w, b"first\n")
+    late = threading.Timer(0.3, os.write, (w, b"after\n"))
+    late.start()
+    try:
+        assert said_until(r, b"after\n") == b"first\nafter\n"
+    finally:
+        late.join()
+        os.close(r)
+        os.close(w)
+
+
 @pytest.mark.parametrize("kind", ["pipe", "socket", "file", "terminal", "a terminal's master"])
 def test_the_line_reaches_each_kind_of_stderr(tmp_path, pool, helper, kind):  # noqa: F811
     path, _ = pool
@@ -190,7 +215,7 @@ def test_the_line_reaches_each_kind_of_stderr(tmp_path, pool, helper, kind):  # 
     try:
         argv = [helper, "relay", "4", "--", "/bin/sh", "-c", "sleep 0.2; echo after >&2"]
         assert subprocess.run(argv, env=env, stderr=w, timeout=20).returncode == 0
-        said = os.read(r, 9999).decode().splitlines()
+        said = said_until(r, b"after").decode().splitlines()
         assert len(said) == 2 and "refuses rows (errno 2" in said[0] and said[1] == "after", said
         assert os.get_blocking(w)
     finally:
@@ -217,9 +242,8 @@ def test_the_line_goes_where_fd_2_goes_and_nowhere_else(helper, cell):  # noqa: 
         argv = [helper, "relay", "4", "--", "/bin/sleep", "0.3"]
         try:
             ran = subprocess.run(argv, env=env, stderr=w if other else r, timeout=20, **who)
-            os.set_blocking(r, False)
-            os.write(w, b".")
-            assert ran.returncode == 0 and os.read(r, 9999).count(b"refuses rows") == other
+            os.write(w, b"#end")
+            assert ran.returncode == 0 and said_until(r, b"#end").count(b"refuses rows") == other
             assert sorted(os.read(vault, 99)) == sorted(b"abc")
         finally:
             for fd in (r, w, vault):

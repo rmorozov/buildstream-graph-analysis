@@ -681,7 +681,7 @@ A citation is closed or marked (open).
 
 ```text
 .github/workflows/ci.yml                    push/PR - the gate: suite
-                                             (four shares on a PR, UX-2690),
+                                             (six shares on a PR, UX-4360),
                                              lint, one `gate` status, tier-drift parse, the
                                              ci-reference-candidate artefact
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,

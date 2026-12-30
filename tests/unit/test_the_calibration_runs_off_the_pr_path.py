@@ -46,4 +46,7 @@ PUSH = {"event_name": "push", "ref": "refs/heads/main", "event": {}}
 )
 def test_the_calibration_runs_where_it_is_read(github, runs):
     condition = _step().get("if")
-    assert _holds(condition, {"github": github}, _status(["success"])) is runs, (github["event_name"], condition)
+    assert _holds(condition, {"github": github, "matrix": {"group": "giants"}}, _status(["success"])) is runs, (
+        github["event_name"],
+        condition,
+    )

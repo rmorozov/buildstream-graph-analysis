@@ -5975,6 +5975,32 @@ def _pair_key(ev: dict) -> tuple[str, int, str]:
     return (ev.get("invocation") or ev["element"], ev["pid"], ev.get("src", "hook"))
 
 
+class FirstStarts:
+    """UX-3770: when each element's first process began, by the kernel's start time and not by when its line was written.
+
+    `start=` counts ticks on another clock. The two differ by a constant, which is what a line written at once shows:
+    the least difference of its first STARTs. Only the first, for a suspend stops one clock and not the other."""
+
+    FIRST_S = 5.0
+
+    def __init__(self):
+        self._seen: dict[str, list] = {}  # element -> [the first start, the least ts - start, its first line's ts], s
+
+    def watch(self, events):
+        for ev in events:
+            if ev["event"] == "START" and "start" in ev:
+                start = ev["start"] / 100
+                seen = self._seen.setdefault(ev["element"], [start, ev["ts"] - start, ev["ts"]])
+                if ev["ts"] <= seen[2] + self.FIRST_S:
+                    seen[0], seen[1] = min(seen[0], start), min(seen[1], ev["ts"] - start)
+            yield ev
+
+    def of(self, element: str, earliest: float) -> float:
+        """`earliest`, the first line's own instant, or the start where that is more than its 10 ms tick before it."""
+        start, apart, _ = self._seen.get(element, (float("inf"), 0.0, 0.0))
+        return start + apart if start + apart < earliest - 0.01 else earliest
+
+
 def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     """ENDs with no START to pair with, split by what they can support.
 
@@ -7129,6 +7155,7 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
         lambda i: records[i]["start_ts"],
         lambda i: records[i].get("src") == "spine",
         lambda i: (records[i].get("invocation"), records[i]["pid"]),
+        records.__getitem__,
     )
     if plan is None:
         for record in records:
@@ -7141,7 +7168,28 @@ def merge_record_streams(records: list[dict], consume: bool = False) -> list[dic
 _HOOK_LEFT = -2
 
 
-def _merge_plan(count, start_of, is_spine, key_of):
+def _last_image(record) -> float:
+    return record.get("exec_ts", record["start_ts"])
+
+
+def _ended_before(record, instant) -> bool:
+    """It ended, or its pid was used again, before `instant`."""
+    end = record.get("end_ts")
+    return (record.get("end_bound_ts", instant) if end is None else end) < instant
+
+
+def _apart(spine, hook, start_of, record_of) -> float:
+    """Seconds between a spine record and a hook record, by their starts or, where those are far apart, by their last
+    images: UX-3770, the hook misses a static first image, and its START is that exec's, before the spine's end."""
+    distance = abs(start_of(hook) - start_of(spine))
+    if distance <= MERGE_START_TOLERANCE_S:
+        return distance
+    ours, theirs = record_of(spine), record_of(hook)
+    last = abs(_last_image(theirs) - _last_image(ours))
+    return distance if last > MERGE_START_TOLERANCE_S or _ended_before(ours, start_of(hook)) else last
+
+
+def _merge_plan(count, start_of, is_spine, key_of, record_of):
     """`merge_record_streams`' pairing over indices, so a packed store
     (`PackedRecords`) joins without a dict per record: `[(index,
     partner)]` in the merged order, partner `-1` for a spine record
@@ -7169,7 +7217,7 @@ def _merge_plan(count, start_of, is_spine, key_of):
         for candidate in hook_by_key.get(key_of(i)) or []:
             if candidate in matched:
                 continue
-            distance = abs(start_of(candidate) - start_of(i))
+            distance = _apart(i, candidate, start_of, record_of)
             if distance <= MERGE_START_TOLERANCE_S and (best is None or distance < best):
                 partner, best = candidate, distance
         if partner >= 0:
@@ -7430,6 +7478,7 @@ class PackedRecords:
             lambda i: self._start[order[i]],
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
+            lambda i: self.record(order[i]),
         )
         seq = self._seq
         for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
@@ -11599,6 +11648,12 @@ def compute_cpu_time(records: list[dict]) -> dict:
     double-count. Self time is the additive quantity; children time is
     published for the wrappers (`make`, `sh`) whose own self time is
     near zero and whose subtree cost is the interesting figure.
+
+    `kernel_cpu_us` (UX-4320) is the same two figures of each sandbox's
+    first process alone, so all it waited for, recorded or not, and
+    `missed_cpu_us` what `cpu_us` lacks of it: at least, for a process
+    nobody waited for is in `cpu_us` only. Null where that first process
+    has no figure.
     """
     state = _CpuTime()
     for record in records:
@@ -11647,9 +11702,36 @@ class _CpuTime:
         self.first: dict[str, int] = {}
         #: UX-2283: per element, [wait ns since the fork, CPU us of the same records, how many carried it].
         self.runq: dict[str, list] = {}
+        #: UX-4320: per element, what the kernel charged its sandboxes' first processes and all they waited for, and
+        #: how many of those first processes gave no figure; and each sandbox's first ppid, which only they have.
+        self.trees: dict[str, list] = {}
+        self.outside: dict[str, int] = {}
+
+    def _tree(self, record, element: str, sandbox: str, ppid: int) -> None:
+        """Every sandbox is whole in one shard, its records by start, so the first one read is its first process.
+
+        Its parent is pid 1 or outside; the spine's own is another. Any other says that the first was not seen."""
+        tree = self.trees.setdefault(element, [0, 0])
+        if sandbox not in self.outside:
+            self.outside[sandbox] = ppid
+            known = ppid < 2 or record.get("coverage") in (COVERAGE_BOTH, COVERAGE_SPINE_ONLY)
+        elif ppid == 1 and self.outside[sandbox] == 0:  # the first one is pid 1 itself, and waits for these
+            return
+        else:
+            # A pid namespace inside, whose CPU is in the first's too: 0 again, or pids that the spine knows by others.
+            known = ppid > 0 and not (ppid < self.outside[sandbox] and record.get("coverage") == COVERAGE_HOOK_ONLY)
+        if known and "cpu_us" in record and "children_cpu_us" in record:
+            tree[0] += record["cpu_us"] + record["children_cpu_us"]
+        else:
+            tree[1] += 1
 
     def add(self, record):
         element = record["element"]
+        ppid, sandbox = record.get("ppid"), record.get("invocation")
+        if sandbox is None:  # an older log: which of the element's sandboxes it was, and so whose first, is not said
+            self.trees[element] = [0, 1]
+        elif ppid is not None and (ppid < 2 or self.outside.get(sandbox, ppid) == ppid):
+            self._tree(record, element, sandbox, ppid)
         entry = self.per_element.get(element)
         if entry is None:
             entry = self.per_element[element] = {
@@ -11697,6 +11779,8 @@ class _CpuTime:
             span[0], span[1] = min(span[0], low), max(span[1], high)
         for element, theirs in other.runq.items():
             self.runq[element] = [a + b for a, b in zip(self.runq.get(element, (0, 0, 0)), theirs)]
+        for element, theirs in other.trees.items():
+            self.trees[element] = [a + b for a, b in zip(self.trees.get(element, (0, 0)), theirs)]
         self.spine_sourced += other.spine_sourced
         _absorb_first(self.first, other.first)
 
@@ -11722,6 +11806,9 @@ class _CpuTime:
             entry["runq_us"] = wait_ns // 1000 if waited else None
             entry["runq_cpu_us"] = cpu_us if waited else None
             entry["runq_measured"], entry["runq_unmeasured"] = waited, total - waited
+            charged, unread = self.trees.get(element, (0, 1))
+            entry["kernel_cpu_us"] = None if unread else charged
+            entry["missed_cpu_us"] = None if unread else max(0, charged - entry["cpu_us"])
 
         measured_total = sum(e["measured"] for e in per_element.values())
         unmeasured_total = sum(e["unmeasured"] for e in per_element.values())
@@ -12561,7 +12648,7 @@ def load_saved_report(path: str) -> Optional[dict]:
     return None
 
 
-def load_records(raw_log_path: str, merge: bool = True) -> list[dict]:
+def load_records(raw_log_path: str, merge: bool = True, firsts: Optional[FirstStarts] = None) -> list[dict]:
     """Every process record a raw trace log holds.
 
     `UX-297` took the record list out of the report, so the log it came
@@ -12585,10 +12672,13 @@ def load_records(raw_log_path: str, merge: bool = True) -> list[dict]:
 
     `UX-297`: streamed, so the events never exist as a list beside the
     records they became. The rows come back sorted by start, which is
-    what `pair_events` always returned and what every caller reads.
+    what `pair_events` always returned and what every caller reads. `firsts` watches the events (UX-3770).
     """
     with _open_maybe_gzipped(raw_log_path) as handle:
-        records = sorted(stream_records(stream_trace_events(handle)), key=lambda record: record["start_ts"])
+        events = stream_trace_events(handle)
+        records = sorted(
+            stream_records(events if firsts is None else firsts.watch(events)), key=lambda record: record["start_ts"]
+        )
     return merge_record_streams(records) if merge else records
 
 
@@ -12988,6 +13078,10 @@ def _format_element_runq(entry: dict, cpu_time: dict) -> list[str]:
     ]
 
 
+#: UX-4320: the missed share from which the text report says it: four real builds missed 1.5% to 2.1%.
+MISSED_CPU_SAID = 0.10
+
+
 def _format_cpu_time(cpu_time: dict) -> list[str]:
     """Render UX-45's per-element CPU block, or say plainly that no CPU
     time was captured. Never renders a zero as if it were a measurement."""
@@ -13021,6 +13115,12 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
         if entry["coverage"] < 1.0:
             detail += f"  [{entry['coverage'] * 100:.0f}% of processes measured]"
         lines.append(detail)
+        missed, whole = entry.get("missed_cpu_us") or 0, entry.get("kernel_cpu_us") or 0
+        if missed >= MISSED_CPU_SAID * whole > 0:
+            lines.append(
+                f"  {'':30s} {missed / 1e6:7.2f}s more by the kernel's count ({missed / whole:.0%} of the whole): spent "
+                "where the hook writes no figure, as in a static program, a threaded linker or a shell's own forks"
+            )
         lines.extend(_format_element_runq(entry, cpu_time))
     lines.append(f"  ({cpu_time['note']})")
     lines.extend(_format_runq(cpu_time))

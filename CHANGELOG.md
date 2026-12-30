@@ -85,6 +85,8 @@ next cut would be (`UX-1078`).
   wrong. `--elements-from-class` now judges by the CPU times in the Plane 2 reports, limit x1.10: 0 of those 24 fail and all 9 slowed by 50% or more do. Without CPU times in this
   build or in 10 earlier ones it judges by the clock as before, and says so. An element slower by the clock alone is named and fails nothing. Bundles kept by 0.10.0 count.
 - **The comment counts the builds that the total needs** (`UX-4222`): "3 earlier builds on this kind of machine built the same elements, 4 are needed".
+- **An element says how much CPU its capture missed** (`UX-4320`). `cpu_time.per_element` gains `kernel_cpu_us` and `missed_cpu_us`: about 2% on freedesktop-sdk, 96% or more for a Go build or a
+  threaded `ld.lld`. `cpu_us` keeps its meaning. With the spine, a process whose first image is static no longer counts twice (`UX-3770`), and a late first line no longer moves the timeline.
 - **The efficiency gate no longer fails a build for building less** (`UX-4142`). `--fail-on-efficiency-regression` judges only two runs that built the same
   elements, and says `NOT APPLIED` for others, so it can exit `0` where it exited `5`.
 - **The comment says why a build over the band passed** (`UX-4144`): it names the earlier build that took as long, and no longer says "within the band".

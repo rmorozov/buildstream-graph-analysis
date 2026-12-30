@@ -191,7 +191,11 @@ class TestTheFarmsLoans:
         steps = ci["jobs"]["bst-examples"]["steps"]
         [step] = [s for s in steps if "check_shape_property.py farm-loans" in str(s.get("run", ""))]
         run = step["run"].replace("\\\n", " ")
-        assert "if" not in step and "continue-on-error" not in step and step["timeout-minutes"] <= 15, step
+        assert (
+            step["if"] == "matrix.group == 'graphs'"
+            and "continue-on-error" not in step
+            and step["timeout-minutes"] <= 15
+        ), step
         assert run.startswith("set -euo pipefail\n") and "||" not in run, "a FAIL is swallowed"
         assert re.search(r'^grep -q .\^stop \{"rc": 0,. "\$OUT/arm\.txt"', run, re.M), run
         assert re.search(r'19-recc-cache-only/farm\.py "\$WORK" stop \|', run), run
@@ -291,5 +295,5 @@ class TestTheWiring:
         assert len(runs) == 1, shape
         assert f"check_shape_property.py {SHAPES[shape][1]} " in runs[0]["run"]
         notices = [s for s in steps if "::notice title=UX-1132" in str(s.get("run", ""))]
-        assert notices and notices[0].get("if") == "always()" and shape in notices[0]["run"]
+        assert notices and notices[0].get("if") == f"always() && {runs[0]['if']}" and shape in notices[0]["run"]
         assert steps.index(notices[0]) > steps.index(runs[0])

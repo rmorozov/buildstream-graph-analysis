@@ -128,8 +128,8 @@ jobs:
       - name: Lint
         run: make lint
 
-  # `UX-2690`: a pull request's one run of the whole suite, over four runners. `dev_shard.py` puts every test
-  # file in exactly one share, and `test` below refuses the reports unless all four ran one plan.
+  # `UX-2690`: a pull request's one run of the whole suite, over six runners (`UX-4360`). `dev_shard.py` puts every test
+  # file in exactly one share, and `test` below refuses the reports unless all six ran one plan.
   suite:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -166,7 +166,7 @@ jobs:
 
       - name: This runner's share of the suite
         run: >-
-          tools/ci_lab_cgroup.sh make test-shard SHARD=${{ matrix.shard }}/4
+          tools/ci_lab_cgroup.sh make test-shard SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
           PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
 
       - name: Keep the junit whatever the share did
@@ -277,10 +277,10 @@ jobs:
           pattern: junit-shard-*
           path: ${{ runner.temp }}/shards
 
-      - name: One report, only if the four shares are the whole suite
+      - name: One report, only if the six shares are the whole suite
         if: github.event_name == 'pull_request'
         run: >-
-          python tools/dev_shard.py --merge "${{ runner.temp }}/junit.xml" --of 4
+          python tools/dev_shard.py --merge "${{ runner.temp }}/junit.xml" --of 6
           "${{ runner.temp }}"/shards/*/junit.xml
 
       # `UX-2275` v4.7: the lab's root-only cells, deselected from `make test`, serially as root; sudo's env_reset
@@ -1756,13 +1756,18 @@ jobs:
     # spans more than dev_tier_drift's CI_DRIFT_FACTOR of 1.5:
     #   clock: 26 runs of main, median 816s, 620-964s, max/min 1.55, read 2026-09-23
     # (`python3 tools/dev_bst_examples_spread.py --fetch`, jobs API
-    # started_at..completed_at). A change priced in this job's seconds
+    # started_at..completed_at, one runner then; since `UX-2696` the longest). A change priced in this job's seconds
     # names that range beside it. Its exact figures - store paths
     # staged, elements per report - leave as notices from the UX-941 step.
     runs-on: ubuntu-latest
     timeout-minutes: 75
     needs: [changes, bst-smoke]
     if: needs.changes.outputs.docs_only != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # `UX-2696`: each step below the setup names one group; a step that reads another's capture shares its group.
+        group: [graphs, giants]
     steps:
       - uses: actions/checkout@v7
 
@@ -1799,6 +1804,7 @@ jobs:
         run: examples/stage_cpp_toolchain.sh
 
       - name: Build + extract + analyze 01-resource-contention
+        if: matrix.group == 'graphs'
         run: |
           set -euo pipefail
           OUT=artifacts/01-resource-contention
@@ -1819,6 +1825,7 @@ jobs:
           fi
 
       - name: Build + extract + analyze 02-deep-chain-mixed-kinds
+        if: matrix.group == 'graphs'
         run: |
           set -euo pipefail
           OUT=artifacts/02-deep-chain-mixed-kinds
@@ -1837,6 +1844,7 @@ jobs:
           fi
 
       - name: Build + extract + analyze 03-project-refs-identity (v1)
+        if: matrix.group == 'graphs'
         run: |
           set -euo pipefail
           PROJ=examples/03-project-refs-identity
@@ -1863,6 +1871,7 @@ jobs:
             | tee -a "$OUT/strict-check.txt"
 
       - name: Touch, retrack, and rebuild 03-project-refs-identity (v2)
+        if: matrix.group == 'graphs'
         # Real retry/rebuild + a real negative --strict case (P1-37):
         # after this, project.refs differs from the local v1 commit made
         # in the previous step but hasn't been re-committed yet.
@@ -1899,6 +1908,7 @@ jobs:
             | tee -a "$OUT/strict-check.txt"
 
       - name: Build + extract + analyze + compare 04-critical-path-optimization
+        if: matrix.group == 'graphs'
         # Uses tools/bst_run_wrapped.py (live UTC-timestamped capture) and
         # --format wrapped throughout, not --format raw like 01-03 above -
         # --format raw was found, while building this example, to corrupt
@@ -1940,6 +1950,7 @@ jobs:
           bga compare "$OUT/run-baseline-b2" "$OUT/run-optimized-b4" | tee "$OUT/compare-combined.txt"
 
       - name: Build + extract + analyze + compare 05-cmake-cpp-toolchain
+        if: matrix.group == 'graphs'
         # Real CMake/C/C++ builds (docs/backlog/scenarios/UX-09) - exercises the
         # same builders/max-jobs joint-optimization question as
         # docs/backlog/scenarios/UX-0009-builders-max-jobs-joint-optimization.md, on
@@ -1966,6 +1977,7 @@ jobs:
           bga compare "$OUT/run-b1j1" "$OUT/run-b4j4" | tee "$OUT/compare-b1j1-vs-b4j4.txt"
 
       - name: Build + extract + analyze + compare 06-macro-micro-optimization
+        if: matrix.group == 'graphs'
         # The macro-then-micro walkthrough project (docs/optimization-
         # walkthrough-06.md, the UX-27..UX-40 backlog round): a baseline
         # that is deliberately mis-optimized in three independent ways
@@ -2023,6 +2035,7 @@ jobs:
             -- bst --builders 4 --max-jobs 4 build all.bst > "$OUT/native-baseline.txt" 2>&1
 
       - name: The cache key is equal with and without the jobserver (UX-844)
+        if: matrix.group == 'graphs'
         # Direction 20 argument 3: the shim's `MAKEFLAGS` splice lands in
         # `bwrap`'s argv after BuildStream composed the key, so it must
         # never move `bst show`'s own key - and a build made under the
@@ -2063,6 +2076,7 @@ jobs:
           echo "OK: all $TOTAL element(s) built under the jobserver mode came back cached without it"
 
       - name: Capture 01-resource-contention with the ptrace spine (UX-108)
+        if: matrix.group == 'graphs'
         # The value case for the spine, on the project that has never had
         # a Plane 2 capture at all: every command `examples/01` runs is
         # static busybox, which `LD_PRELOAD` structurally cannot reach.
@@ -2112,7 +2126,7 @@ jobs:
         # nobody has measured is `UX-458`'s open question one axis over.
         # A drop shows up in this log; turning it into a gate is a row of
         # its own when there is a spread to size it from.
-        if: always()
+        if: always() && matrix.group == 'graphs'
         run: |
           set -uo pipefail
           OUT=artifacts/generated-a-build-that-fails
@@ -2128,6 +2142,7 @@ jobs:
           python3 tools/dev_finding_coverage.py --also "$RUN"
 
       - name: Build + capture + compare 10-jobserver (UX-848)
+        if: matrix.group == 'giants'
         # The compile-bound evaluation Direction 20's `--jobserver auto`
         # needs: examples/06 is a declared chain (round 112 declined the
         # mode there - the wall never moved). This project is four
@@ -2163,6 +2178,7 @@ jobs:
           }
 
       - name: Capture 10-jobserver's pool escapes (UX-1542)
+        if: matrix.group == 'giants'
         # Two elements that set their own width under the injected auth, gate off
         # (an escape exists only without it, UX-1856), then gate on (held, no row);
         # the step above's auto capture holds the plain makes.
@@ -2188,6 +2204,7 @@ jobs:
             "$OUT/plane2-relayed.json" "$OUT/plane2-gated.json"
 
       - name: Build + capture + compare 11-serial-giant (UX-857)
+        if: matrix.group == 'giants'
         # The server's shape: a 40-core server caps one element's
         # `max-jobs` at 8 by default - an llvm-sized element alone on
         # the critical path idles 32 cores under `off`. `10-jobserver`
@@ -2243,7 +2260,7 @@ jobs:
 
       - name: Calibrate the runner's width and run the pinned 2x2 arm (UX-1004)
         # `UX-1110`: gates nothing, so a PR pays for it only under the `jobserver` label.
-        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'jobserver')
+        if: (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'jobserver')) && matrix.group == 'giants'
         run: |
           set -euo pipefail
           PROJ=examples/11-serial-giant
@@ -2260,7 +2277,7 @@ jobs:
 
       - name: The builder and pool recommendation, read from 11's auto run (UX-1005)
         # The knee, when the calibration above ran (`jobserver` label or a push), sizes the pool.
-        if: always()
+        if: always() && matrix.group == 'giants'
         run: |
           OUT=artifacts/11-serial-giant
           test -d "$OUT/run-auto" || { echo "::warning title=UX-1005::no $OUT/run-auto to analyze"; exit 0; }
@@ -2270,6 +2287,7 @@ jobs:
           echo "::notice title=UX-1012::$(grep -F giant.bst "$OUT/analyze-auto.txt" | head -6 | cut -c1-160 | paste -sd'|' -)"
 
       - name: Build + capture 12-junctioned (UX-872)
+        if: matrix.group == 'graphs'
         # UX-869/UX-871 were real first-day defects on the user's own
         # junctioned project, and no example had a junction, so neither
         # had a CI step to fail on. `sub/` is a real second BuildStream
@@ -2301,6 +2319,7 @@ jobs:
           python3 "$PROJ/check_jobserver_decision.py" "$OUT/plane2.json" "$JUNCTIONED_ELEMENT"
 
       - name: Build + capture 14-two-giants (UX-1132)
+        if: matrix.group == 'giants'
         # Two independent giants, each on its own chain: both must build
         # wider than one job at once. `giant_lines 1800` keeps the job's budget.
         run: |
@@ -2315,6 +2334,7 @@ jobs:
             "$OUT/run-off/trace.json" giant-a.bst giant-b.bst | tee "$OUT/property.txt"
 
       - name: Build + capture 13-mixed-graph through the patch (UX-2213)
+        if: matrix.group == 'giants'
         # `--bst-patch jobserver` on the pinned bst: builders past the first take vault tokens, and the books close.
         run: |
           set -euo pipefail
@@ -2333,6 +2353,7 @@ jobs:
           grep -q '"balanced":true' "$OUT/final.txt"
 
       - name: Kill -9 the patched bst mid-build (UX-2220)
+        if: matrix.group == 'giants'
         # Its keeper drains bst's sandboxes before the audit refunds: no cc1 past the ceiling or past bst's refund,
         # the books close and no buildbox-run is left.
         run: |
@@ -2380,12 +2401,13 @@ jobs:
       - name: The scenario lab on one small topology (UX-2286)
         # Real bst and the staged toolchain: C1-C6 per N and arm, refusals and unattributed records as one notice.
         # A checker failure reds the step; a refused run is named, never a pass. No wall time is read.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.group == 'giants' }}
         run: >-
           tools/ci_lab_cgroup.sh python3 -m tools.vcpu.smoke
           --source examples/05-cmake-cpp-toolchain/files/toolchain --work "${{ runner.temp }}/lab-smoke"
 
       - name: Build + capture 15-wide-chain (UX-1132)
+        if: matrix.group == 'giants'
         # A chain of wide elements: each link must build wider than one job.
         run: |
           set -euo pipefail
@@ -2399,6 +2421,7 @@ jobs:
             wide-1.bst wide-2.bst wide-3.bst wide-4.bst | tee "$OUT/property.txt"
 
       - name: Build + capture 16-memory-bound-giant (UX-1132)
+        if: matrix.group == 'giants'
         # Under `auto`, so the pool's PSI memory counter is live; the
         # property is the giant's peak RSS per job (80000 lines: ~549 MB
         # measured standalone, floored at 200).
@@ -2414,6 +2437,7 @@ jobs:
             giant.bst 200 | tee "$OUT/property.txt"
 
       - name: Build + capture 17-late-peak-giant (UX-1284)
+        if: matrix.group == 'giants'
         # The link's lto1 peak over the largest cc1, off the raw log's END
         # lines (late_k 2 at 20000 lines: 2.97x measured outside bst).
         run: |
@@ -2428,6 +2452,7 @@ jobs:
             giant.bst 2 | tee "$OUT/property.txt"
 
       - name: Build + capture 18-jobserver-leak (UX-1523)
+        if: matrix.group == 'graphs'
         # Two wrapped `mold`s in one real bwrap sandbox: one SIGKILLs its own wrapper after acquiring,
         # one outlives 3 audit intervals. `--jobserver 4` seeds 3 tokens on any runner (`auto` is its
         # core count) and `run.sh` pins each wrapper to 1. `check_leak.py` exits non-zero without two
@@ -2455,13 +2480,14 @@ jobs:
 
       - name: 18's leak check, as a notice (UX-1523)
         # What the check observed, or a warning that it never ran; reads, never gates.
-        if: always()
+        if: always() && matrix.group == 'graphs'
         run: |
           f=artifacts/18-jobserver-leak/check.txt
           if [ -s "$f" ]; then echo "::notice title=UX-1523 18-jobserver-leak::$(head -c 400 "$f")"
           else echo "::warning title=UX-1523 18-jobserver-leak::no check line - the build or its check did not run"; fi
 
       - name: A stand-in farm fails mid-build and every loan closes (UX-2278)
+        if: matrix.group == 'graphs'
         # Real recc lends its token, the farm fails from action 60 and the compiles fall back; `farm-loans` reads bga's
         # ledger beside the farm's own action file. No wall time is read; a missing recc or casd reds it.
         timeout-minutes: 10
@@ -2482,7 +2508,7 @@ jobs:
         # Three elements forcing -j<width> (8 on this runner's 4 vCPU) under a pool of nproc/2, the gate off then on x3,
         # cold caches. The check reads the jobs' own peak (this runner, compared with itself) and must exit 0; the
         # mutation leg reads the gate-off captures as the gated arm and must exit 1 with a FAIL line.
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.group == 'graphs'
         run: |
           set -euo pipefail
           PROJ=examples/20-forced-width
@@ -2503,7 +2529,7 @@ jobs:
 
       - name: UX-1132 shape properties as notices
         # Below the noisy builds, whatever they did: annotations are what a session reads.
-        if: always()
+        if: always() && matrix.group == 'giants'
         run: |
           for shape in 14-two-giants 15-wide-chain 16-memory-bound-giant 17-late-peak-giant; do
             f="artifacts/$shape/property.txt"
@@ -2515,14 +2541,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: bst-examples-run-data
+          name: bst-examples-run-data-${{ matrix.group }}
           path: artifacts/
           retention-days: 30
 
       - name: UX-941 structural figures as notices
         # Exact at n=1, unlike the clock above; read back from the check
         # run's annotations, the one channel a session can reach.
-        if: always()
+        if: always() && matrix.group == 'graphs'
         run: python3 tools/dev_bst_examples_spread.py --notices artifacts examples/05-cmake-cpp-toolchain/files/toolchain
 
   # `UX-2694`: one name for branch protection to require, whatever the matrix above is called. A job may be

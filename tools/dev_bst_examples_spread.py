@@ -124,6 +124,14 @@ def _seconds(started: str, completed: str) -> int:
     return int((parse(completed.replace("Z", "+00:00")) - parse(started.replace("Z", "+00:00"))).total_seconds())
 
 
+def longest(jobs: list[dict]):
+    """The job of one run, or since `UX-2696` its longest runner; None unless every one of them succeeded."""
+    mine = [job for job in jobs if job["name"] == JOB or job["name"].startswith(f"{JOB} (")]
+    if not mine or any(job["conclusion"] != "success" for job in mine):
+        return None
+    return max(mine, key=lambda job: _seconds(job["started_at"], job["completed_at"]))
+
+
 def fetch(repo: str, token: str, since: str, limit: int) -> list[dict]:
     """The job's successful runs on main pushes created on or after
     `since`, newest first, at most `limit`."""
@@ -140,17 +148,16 @@ def fetch(repo: str, token: str, since: str, limit: int) -> list[dict]:
             if run["created_at"][:10] < since or len(rows) >= limit:
                 return rows
             jobs = _get(f"{API}{repo}/actions/runs/{run['id']}/jobs?per_page=100", token)["jobs"]
-            for job in jobs:
-                if job["name"] == JOB and job["conclusion"] == "success":
-                    rows.append(
-                        {
-                            "run_id": run["id"],
-                            "head_sha": run["head_sha"][:8],
-                            "started_at": job["started_at"],
-                            "completed_at": job["completed_at"],
-                            "seconds": _seconds(job["started_at"], job["completed_at"]),
-                        }
-                    )
+            if job := longest(jobs):
+                rows.append(
+                    {
+                        "run_id": run["id"],
+                        "head_sha": run["head_sha"][:8],
+                        "started_at": job["started_at"],
+                        "completed_at": job["completed_at"],
+                        "seconds": _seconds(job["started_at"], job["completed_at"]),
+                    }
+                )
         page += 1
     return rows
 

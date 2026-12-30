@@ -32,5 +32,10 @@
   "file": "tests/unit/test_a_run_is_priced.py",
   "sha": "9e2058d0ce3ae0ba7bd8ab0e202c260bded885b4",
   "round": 355
+ },
+ {
+  "file": "tests/unit/test_a_line_of_a_wrapper_waits_a_second_at_most.py",
+  "sha": "9f097c90c5eb4ea869660f187875a83f859ed157",
+  "round": 355
  }
 ]

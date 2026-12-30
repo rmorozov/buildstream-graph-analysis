@@ -955,7 +955,7 @@ static long own_peak(long maxrss, char *status, size_t cap) {
  * are different claims, and conflating them is exactly the failure mode
  * UX-36 was written about). */
 static int format_rusage(char *buf, size_t size, char *scratch, size_t cap) {
-    struct rusage self, children;
+    static struct rusage self, children; /* off a small signal stack, as write_trace_line's line */
     if (syscall(SYS_getrusage, RUSAGE_SELF, &self) != 0) {
         return 0;
     }
@@ -1467,8 +1467,6 @@ static void write_trace_line(const char *event, int with_rusage) {
         if (g_single && used > 0) {
             format_sched(rusage + used, sizeof(rusage) - used);
         }
-        used = strlen(rusage);
-        put(rusage + used, sizeof(rusage) - used, "%s", g_end_src);
     }
 
     /* The whole line is composed into one buffer and written with a
@@ -1487,7 +1485,7 @@ static void write_trace_line(const char *event, int with_rusage) {
      * or cut. Anything appended after `cmd=` would be unparseable. */
     int head = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec, g_element ? g_element : "unknown",
-                        g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
+                        g_invocation ? g_invocation : "none", rusage, with_rusage ? g_end_src : g_jsauth, g_start);
     size_t len = 0;
     if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
         size_t framed;
@@ -1511,10 +1509,11 @@ static void write_trace_line(const char *event, int with_rusage) {
         const char *element = g_element ? g_element : "unknown";
         const char *inv = g_invocation ? g_invocation : "none";
         const char *words = with_rusage ? rusage : g_jsauth;
-        size_t words_len = strlen(words), start_len = strlen(g_start);
+        const char *src = with_rusage ? g_end_src : "";
+        size_t words_len = strlen(words), src_len = strlen(src), start_len = strlen(g_start);
         int fixed = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=", event, (int)g_pid,
                              (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec);
-        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + start_len + (sizeof(cut) - 1);
+        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + src_len + start_len + (sizeof(cut) - 1);
         if (fixed > 0 && need < sizeof(line)) {
             size_t room = sizeof(line) - 1 - need;
             size_t inv_kept = strnlen(inv, room);
@@ -1528,6 +1527,8 @@ static void write_trace_line(const char *event, int with_rusage) {
             len += inv_kept;
             copy(line + len, words, words_len);
             len += words_len;
+            copy(line + len, src, src_len);
+            len += src_len;
             copy(line + len, g_start, start_len);
             len += start_len;
             copy(line + len, cut, sizeof(cut) - 1);

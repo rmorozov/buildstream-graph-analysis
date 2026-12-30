@@ -25,8 +25,9 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## Checks
 
-- **35 mutations red**; one was green until its cell was added.
+- **36 mutations red**; one was green until its cell was added.
 - **Attacks**: the design 1 High, 4 Medium, 11 Low; the code no High and 5 Medium in five passes, each Medium fixed.
+- **CI caught what neither they nor the push gate did**: a crash where a program leaves from a small signal stack. Its test was among the 151 files that the gate leaves to CI; all files that build the hook were then run by hand, 2,165 tests.
 - **A verifier's reading**: the null above, five stale sentences and two gates that were red.
 - Forced races of a thread's exit and exec against the leader's way out, 600 to 1,000 each: no exit status moves.
 

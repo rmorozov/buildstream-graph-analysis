@@ -27,5 +27,10 @@
   "file": "tests/unit/test_a_run_is_priced.py",
   "sha": "52361ace5b9491ac13a1763d635989c51af072d2",
   "round": 346
+ },
+ {
+  "file": "tests/unit/test_a_run_is_priced.py",
+  "sha": "9e2058d0ce3ae0ba7bd8ab0e202c260bded885b4",
+  "round": 355
  }
 ]

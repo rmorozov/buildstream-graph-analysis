@@ -276,11 +276,7 @@ def _element_row(history: dict, regression_on: bool) -> dict:
     if not regression_on:
         why = '`--fail-on-regression` not passed'
     else:
-        why = (
-            by_element.why_not(history)
-            if history['withheld']
-            else f"x{history['ratio']:.2f} of the expected time, limit x{history['limit']:.2f}"
-        )
+        why = by_element.why_not(history) if history['withheld'] else by_element.gate_line(history)
     return {'gate': 'Element times', 'status': status, 'why': why}
 
 
@@ -596,8 +592,7 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
     unjudged = bool(total_unjudged_line(comparison)) and not comparison.failed_runs
     lines += _by_element_block(comparison) if unjudged else _total_block(comparison)
     if history:
-        said = filter(None, (by_element.named_line(history), by_element.machine_line(history)))
-        lines += [part for one in said for part in (f"{one}.", "")]
+        lines += [part for one in by_element.lines(history) for part in (f"{one}.", "")]
     if comparison.failed_runs:
         lines += [
             f"> **The {' and '.join(comparison.failed_runs)} run did not complete** — "

@@ -120,24 +120,33 @@ bga compare @class @last --elements-from-class --band-from-class \
     --fail-on-regression --format ci-comment
 ```
 
-- **The time** is that of an element's successful build tasks, from 2 s up.
-  Its usual time is the median over the builds that built it.
+- **CPU time decides** (`UX-4221`): what the processes in an element's sandbox computed, from its
+  Plane 2 report. The clock runs on while an element shares the machine, so it also counts what was built beside it.
+- **The clock decides** where this build has no CPU times, or fewer than 10 earlier ones have, as with Plane 2
+  off. It is then the time of an element's successful build tasks. The headline and the row say which of the two judged.
+- **The usual time** is the median over the builds that built the element. Elements under 2 s are left out.
 - **The machine** is taken out: its speed is the median, over the elements, of
   time here over usual time. So builds from every kind of machine count.
-- **The gate** fails (exit `4`) when the elements together took over 1.15
-  times what that predicts; `--regression-threshold PCT` states another limit.
+- **The gate** fails (exit `4`) when the elements together took over 1.10 times the CPU time that this
+  predicts, or by the clock over 1.15 times the time; `--regression-threshold PCT` states another limit for both.
 - **It needs** 10 earlier builds that finished with the same settings, and 3
   elements that one of them built. With fewer the row says `not applied`, and
   stderr that this is not a pass.
-- **A single element** that took 1.75 times its usual time or more, at least 5 s
-  over it, and longer than in each of 3 or more earlier builds is named. That alone fails nothing.
+- **A single element** is named that took at least 5 s over its usual time, more than in each of 3 or more earlier
+  builds, and 1.25 times its usual CPU time or 1.75 times its usual time by the clock. That alone fails nothing.
+- **By the clock alone** is said of an element that CPU time does not name: it waited, ran on fewer cores
+  because it lost its `-j`, or was built beside more others, or the capture misses most of its CPU time, as Go's
+  compiler and `lld` make it do. Only the third is harmless, so look at such an element.
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds
-fewer than 3 the total is not judged. `@class` prefers such a build as the baseline.
+fewer than 3 besides the baseline the total is not judged. `@class` prefers such a build as the baseline.
 
 It cannot tell a change that slows half of the elements or more from a slower machine;
-where the median element took longer than in every earlier build, a line says so.
+where the median element took longer than in every earlier build, in CPU time or by the clock, a line says so.
+
+CPU times are comparable only where they were measured alike, so an earlier build captured with another
+`--trace-spine` setting gives none.
 
 A review runner that holds only the candidate reads the band from the
 bundles CI kept instead (`UX-1286`) — no `project.conf`, no `.bga` left

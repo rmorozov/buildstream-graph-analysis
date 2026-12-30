@@ -2055,14 +2055,12 @@ def _format_verdict(comparison) -> list[str]:
         else None
     )
     history = getattr(comparison, 'element_history', None)
-    by_elements = (
-        [by_element.line(history), by_element.named_line(history), by_element.machine_line(history)] if history else []
-    )
+    by_elements = [by_element.line(history), *by_element.lines(history)] if history else []
     unjudged = total_unjudged_line(comparison)
     if history and unjudged and not comparison.failed_runs:
         return [
             f"Verdict: {by_element.headline(history)}",
-            *(f"  By element: {one}" for one in by_elements if one),
+            *(f"  By element: {one}" for one in by_elements),
             f"  The total is not judged: {unjudged}",
             *([f"  Not a verdict, for reference only: {measurement}"] if measurement else []),
         ]
@@ -2088,7 +2086,7 @@ def _format_verdict(comparison) -> list[str]:
         for said in (reused_line(comparison), rekeyed_line(comparison), shift_share_line(comparison))
         if said
     )
-    lines.extend(f"  By element: {one}" for one in by_elements if one)
+    lines.extend(f"  By element: {one}" for one in by_elements)
     return lines
 
 

@@ -258,7 +258,7 @@ What it does not see:
 
 - **An element that waits**, on a network, a lock or a `sleep`, or that lost its `-j` and builds on one core: it
   uses the same CPU time. The comment names it by the clock, where it took 1.75 times its usual time and 5 s more, and no review fails;
-  it did in 8 of 8 such reviews. In a review of 75 elements or more it often names one that only queued for a CPU, too (`UX-4301`).
+  it did in 8 of 8 such reviews, and in none of 47 reviews with nothing slowed ([round 356](../audits/round-356.md)).
   In a nightly the efficiency gate sees the idle machine.
   The same holds for an element whose CPU time the capture mostly misses, as one that builds with Go.
 - **A slowdown of half the elements or more**, such as a slower compiler, reads as

@@ -75,6 +75,14 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 
 ## Unreleased
 
+What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
+next cut would be (`UX-1078`).
+
+- **The comment says which program used the added CPU time** (`UX-4381`): "in `libcamera.bst` `cc1plus` +883.9s (244 runs, usually 244)".
+- **The comment lists only what the pair shows** (`UX-4380`). Elements that the baseline had only not built are no longer called added or moved by the change, and a build
+  judged by its Plane 2 report is no longer told that it has none.
+- **An element that only queued for a CPU is not named as slower** (`UX-4301`): 0 of 47 normal reviews name one, before 10. One that waited or lost its `-j` still is.
+- **An element that used to take under 2 s is judged** (`UX-4280`) once it takes longer, with its usual time counted as 2 s.
 - **The CPU of a threaded linker is counted** (`UX-4321`). `ld.lld`, and any program with threads whose main thread leaves by `_exit`, was in no CPU figure. Its time is now in `cpu_us` and in its
   program's row: 12 short links lack 4% to 5% of the kernel's count where they lacked all of it. So `cpu_us` of an element that links with lld grows in a new capture; `cpu_time.per_element` gains
   `left_cpu_us`, the part that came so, and, where the count of the kernel needed one, `kernel_by_reading`. A review beside builds of an older `bga` is judged without the part, so the update fails no review. `mold`, which links in a forked child, is still missed (`UX-4400`).

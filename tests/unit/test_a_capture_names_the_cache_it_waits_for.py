@@ -304,10 +304,14 @@ def test_a_real_recc_that_waits_is_told_on_stderr(tmp_path, monkeypatch, capfd):
     """A process named recc, with no child, under this one: what `/proc` shows of a lookup nobody answers."""
     monkeypatch.setattr(cache_watch, "STALL_S", 0.4)
     monkeypatch.setattr(cache_watch, "TICK_S", 0.05)
+    monkeypatch.setattr(cache_watch, "SHARE", 1)  # a full collection of a worker's heap in a look costs 0.4 s
+    procs, build = cache_watch.processes, {os.getpid()}  # not what else this worker started
+    monkeypatch.setattr(cache_watch, "processes", lambda: {pid: p for pid, p in procs().items() if pid in build})
     os.symlink(sys.executable, tmp_path / "recc")
     env = {**os.environ, "RECC_CACHE_ONLY": "1"}
     with _watch(tmp_path, CONF):
         waits = subprocess.Popen([tmp_path / "recc", "-c", "import time; time.sleep(60)"], env=env)
+        build.add(waits.pid)
         try:
             end = time.monotonic() + 20
             while time.monotonic() < end and "nothing compiles" not in (err := capfd.readouterr().err):

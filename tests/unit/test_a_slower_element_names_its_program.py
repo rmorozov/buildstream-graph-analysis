@@ -118,3 +118,42 @@ def test_the_text_report_says_it_too(home):
     _history(home)
     text = _compare("@class", _slower(home, {**USUALLY, "cc1": (250, 40)}), *GATE)[1]
     assert "By element: What used the added CPU time: in `b.bst` `cc1` +150.0s" in text
+
+
+def _linked(run, seconds):
+    """As a hook that counts a threaded linker says it (`UX-4321`): `seconds` more of `b.bst`'s CPU, and which part they are."""
+    path = run.parent / "plane2.json"
+    report = json.loads(path.read_text())
+    for uid, row in report["cpu_time"]["per_element"].items():
+        left = int(seconds * SECOND) if uid == "b.bst" else 0
+        row.update(cpu_us=row["cpu_us"] + left, left_cpu_us=left)
+    path.write_text(json.dumps(report))
+    return run
+
+
+class TestALinkerThatOlderBuildsDidNotCount:
+    """200 s of `ld.lld` that a hook before `UX-4321` left out are not CPU time that the change added."""
+
+    NOW = {**USUALLY, "cc1": (250, 40), "ld.lld": (200, 2)}
+
+    def test_it_is_not_named_beside_older_builds(self, home):
+        _history(home)
+        assert _says(_linked(_slower(home, self.NOW), 200)) == ""
+
+    def test_among_builds_that_count_it_the_program_that_grew_is_named(self, home):
+        for day, speed in enumerate(SPEEDS, 1):
+            run = _plane2(_run(home, day, _at(speed)), _cpu(speed))
+            programs = {name: (us * speed, n) for name, (us, n) in {**USUALLY, "ld.lld": (200, 2)}.items()}
+            _linked(_with(run, programs), 200 * speed)
+        assert _says(_linked(_slower(home, self.NOW), 200)) == "in `b.bst` `cc1` +150.0s (40 runs, usually 40)."
+
+    def test_a_build_that_did_not_count_it_is_read_beside_those_that_did_not(self, home):
+        for day, speed in enumerate(SPEEDS, 1):
+            new, programs = day > 4, {name: (us * speed, n) for name, (us, n) in USUALLY.items()}
+            if new:
+                programs = {"ld.lld": (200 * speed, 2)}
+            run = _with(_plane2(_run(home, day, _at(speed)), _cpu(speed)), programs)
+            if new:
+                _linked(run, 200 * speed)
+        said = _says(_slower(home, {**USUALLY, "cc1": (250, 40)}))
+        assert said == "in `b.bst` `cc1` +150.0s (40 runs, usually 40)."

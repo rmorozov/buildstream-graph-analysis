@@ -4,7 +4,8 @@ holds: the hook writes its own start on both heads, `bga-token` its zombie child
 start differs from the open chain's splits it, an equal one never splits on ppid; `_closes` decides every END.
 The seeded walk kills reapers between a child's exit and its reap END, drops lines (ENOSPC), reuses pids under
 reused reaper pids and adds UX-1861's self END (reparented or killed) and UX-1860's exec after a hook END; every
-START lands in one record, a closer END is used at most once and no status reaches the spine's outcomes block.
+START lands in one record, a closer END is used at most once and no status reaches the spine's outcomes block. UX-4321's
+reading closes a record only where nothing of its process follows, and gives a reaper's END the CPU it lacks.
 Live: the start agrees across time namespaces, a `)` in comm, a core dump, SIGCHLD ignored, a foreign /proc, a cut
 head, dtlto's one tick. Some walked elements are cut to a START's and an END's lengths (UX-1865). Limit, excluded:
 a pid reused in one tick.
@@ -45,6 +46,7 @@ PIDS = 6  # a pid space this small reuses a pid, and a reaper's, every few jobs
 
 _START = "START pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s start={start} argv=whole cmd=/bin/c{serial}\n"
 _HOOK_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 start={start} cmd=/bin/c\n"
+_LEAVE = _HOOK_END.replace("stime=0.0", "stime=0.0 src=leave")
 _CUT = ("e" * 8080, "e" * 8060)  # UX-1865: a START and an END past ROW_MAX cut one element to two lengths; inv keys
 _REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit=signal:9 start={start} argv=unread cmd=\n"
 _SELF = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=self exit=5 start={start} argv=unread cmd=\n"
@@ -93,14 +95,20 @@ class _World:
         if job["state"] == "token":  # UX-1861: static, so no hook; a SIGKILL of it is exit_killed
             moves += ["exit_self", "exit_killed"]
         elif job["state"] == "running":
-            moves += ["exec", "exec_token", "exit_hook", "exit_killed", "end_then_exec"]
+            moves += ["exec", "exec_token", "exit_hook", "exit_killed", "end_then_exec", "leave"]
+        elif job["state"] == "leaving":
+            moves += ["exec", "exit_killed"]  # a thread's exec won, or the process is gone
         elif job["reaper"]:
             moves += ["reap"]
         move = self.rng.choice(moves)
         if move == "end_then_exec":  # UX-1860: a handler's exec after the hook's END lands in its own record
             self.write(_HOOK_END, ("end", {"ppid": job["ppid"]}), job)
             self.write(_START, ("start", {"ppid": job["ppid"]}), job)
+        elif move == "leave":
+            job["state"] = "leaving"
+            self.write(_LEAVE, ("leave", {"ppid": job["ppid"]}), job)
         elif move == "exec":
+            job["state"] = "running"
             self.write(_START, ("start", {"ppid": job["ppid"]}), job)
         elif move == "exec_token":
             job["state"] = "token"
@@ -168,13 +176,26 @@ def _check(text, truth):
     assert all(r.get("end_source") == "self" for r in records if r["end_ts"] in selfs), "a self END lost its source"
     assert not compute_process_outcomes(records)["available"], "a hook, reap or self exit= counted as the spine's"
     hook_ends = [ev["ts"] for ev in events if ev["event"] == "END" and ev["src"] == "hook"]
-    assert counts == {"fork_only": 0, "unmatched": len(set(hook_ends) - set(closers))}, "a dropped reap END counted"
+    running, last, lost = set(), {}, 0  # by process: whether an image of it is open, and its last START or reading
+    for ev in events:
+        serial = truth[ev["ts"]][1]
+        lost += ev["src"] == "leave" and serial not in running
+        if ev["event"] == "START" or (ev["src"] == "leave" and serial in running):
+            running.add(serial)
+            last[serial] = ev
+        elif ev["src"] == "hook":
+            running.discard(serial)
+    unmatched = len(set(hook_ends) - set(closers)) + lost
+    assert counts == {"fork_only": 0, "unmatched": unmatched}, "a dropped reap END counted"
+    by_reading = {truth[r["start_ts"]][1] for r in records if r.get("cpu_left")}
+    assert by_reading == {serial for serial in running if last[serial]["src"] == "leave"}, "a reading lost, or outlived"
+    assert all(r["cpu_us"] == 100_000 and not r["open"] for r in records if r.get("cpu_left"))
     seen = {truth[ts][1] for chains in starts.values() for ts in chains}
     first_end, first_start = {}, {}
     for ev in events:  # the first END after the first surviving START: a dropped START misleads an earlier one
         if ev["event"] == "START":
             first_start.setdefault(truth[ev["ts"]][1], ev["ts"])
-        if ev["event"] == "END" and truth[ev["ts"]][1] in first_start:
+        if ev["event"] == "END" and ev["src"] != "leave" and truth[ev["ts"]][1] in first_start:
             first_end.setdefault(truth[ev["ts"]][1], ev["ts"])
     for serial in seen & first_end.keys():
         assert first_end[serial] in closers, ("a process's own END closed nothing", serial)
@@ -491,18 +512,21 @@ _HOLDER = """
 #include <string.h>
 #include <unistd.h>
 static void *none(void *arg) { return arg; }
+static void *leaves(void *arg) { _exit(arg != NULL); }
 int main(int argc, char **argv) {
     size_t size = (size_t)200 << 20;
     char *held = malloc(size);
     memset(held, 1, size);
-    if (argc > 1) { pthread_t t; pthread_create(&t, NULL, none, NULL); pthread_join(t, NULL); }
+    pthread_t t;
+    if (argc > 2) { pthread_create(&t, NULL, leaves, NULL); pause(); }
+    if (argc > 1) { pthread_create(&t, NULL, none, NULL); pthread_join(t, NULL); }
     _exit(held[size / 2] - 1);
 }
 """
 
 
 def test_a_threaded_child_that_leaves_by_exit_has_its_peak_from_the_reaper(built, tmp_path):
-    """UX-3044: ld.lld's way out. A child that wrote its own END keeps it."""
+    """UX-3044: ld.lld's way out, whose reading (UX-4321) closes nothing. A child that wrote its own END keeps it."""
     source, holder = tmp_path / "holder.c", str(tmp_path / "holder")
     source.write_text(_HOLDER)
     subprocess.run([shutil.which("cc") or shutil.which("gcc"), "-pthread", "-o", holder, source], check=True)
@@ -513,17 +537,18 @@ def test_a_threaded_child_that_leaves_by_exit_has_its_peak_from_the_reaper(built
         (tmp_path / "plane2.log").unlink()
 
 
-def test_a_threaded_child_no_reaper_sees_is_taken_at_its_parents_count(built, tmp_path, monkeypatch):
-    """UX-3041: lld under clang, or with no jobserver. The hook's own count of its waited children."""
+@pytest.mark.parametrize(("words", "a_bound"), [("threaded", False), ("another thread", True)])
+def test_a_threaded_child_no_reaper_sees_is_sized(built, tmp_path, monkeypatch, words, a_bound):
+    """UX-4321: lld under clang, or with no jobserver, says its own. UX-3041: one that says nothing, by its parent's count."""
     monkeypatch.setattr(slot_memory, "FLOOR_KB", 100 << 10)
     source, holder = tmp_path / "holder.c", str(tmp_path / "holder")
     source.write_text(_HOLDER)
     subprocess.run([shutil.which("cc") or shutil.which("gcc"), "-pthread", "-o", holder, source], check=True)
-    _, events = _run(built, tmp_path, ["sh", "-c", f"{holder} threaded; true"])
+    _, events = _run(built, tmp_path, ["sh", "-c", f"{holder} {words}; true"])
     fold = slot_memory.SlotMemory()
     for record in stream_records(iter(events)):
         fold.add(record, record["cmd"].split()[0])
     keys = fold.report_keys()
     # The shell's own row can carry pytest's peak across the exec (UX-3043).
     ((size, bound),) = [(row["size_kb"], row["at_most"]) for row in keys["job_sizes"] if row["binary"] == "holder"]
-    assert bound and 200 << 10 <= size < 260 << 10 and keys["unsized_binaries"] == [], keys
+    assert bound is a_bound and 200 << 10 <= size < 260 << 10 and keys["unsized_binaries"] == [], keys

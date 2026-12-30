@@ -1,7 +1,7 @@
 """UX-3041: the memory sizes of a capture's jobs, for the number of jobs that fit in memory together.
 
 One row a size and binary with its number of jobs. When a job ran is left out: that is the recorded pool's doing.
-A process that left no size (killed, or a threaded `_exit`) is taken at the most any child of its nearest sized ancestor
+A process that left no size (killed, or a thread's `_exit`) is taken at the most any child of its nearest sized ancestor
 held, which the kernel counts for the ancestor. `bga.slot_memory` turns the rows into flags, for a host's memory and slots.
 """
 

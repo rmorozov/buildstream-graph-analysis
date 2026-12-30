@@ -140,10 +140,10 @@ bga compare @class @last --elements-from-class --band-from-class \
 - **What used the added CPU time** (`UX-4381`) names the program behind each named element, for example ``in `libcamera.bst` `cc1plus`
   +883.9s (244 runs, usually 244)``. As many runs as usual mean that each does more, as with a new compiler flag or a larger header; more runs
   mean more work, as with a new test. It names the programs that hold half of the added time, three at most, and says so where it is
-  spread wider than that.
+  spread wider than that. An element that links with `lld` gets no such line beside builds of an older `bga`, which did not count the linker (`UX-4321`).
 - **By the clock alone** is said of an element that CPU time does not name: it waited, or ran on fewer cores
   because it lost its `-j`. One that only queued for a CPU beside more others than usual is not named (`UX-4301`). Where the captures do
-  not hold its queue, or miss most of its CPU time, as Go's compiler and `lld` make them do, the line gives every cause.
+  not hold its queue, or miss most of its CPU time, as with Go's compiler, the line gives every cause.
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds

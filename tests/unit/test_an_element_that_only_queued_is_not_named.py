@@ -24,10 +24,10 @@ CROWDED = [case for case in REAL if case["slowed"] not in ("wait", "serial")]
 def _names(case):
     uid = case["element"]
     (us, cpu, queued), host = case["own"], case["host"]
-    own = by_element.Cpu({uid: cpu}, "off", {uid: queued})
+    own = by_element.Cpu({uid: cpu}, "off", queued={uid: queued})
     # Two elements at the machine's usual time beside it, so each build's speed is the one that was measured.
     history = [{uid: row[0], **{f"{n}.bst": round(60 * SECOND * row[3]) for n in "xyz"}} for row in case["before"]]
-    past = [by_element.Cpu({uid: row[1]}, "off", {uid: row[2]}) for row in case["before"]]
+    past = [by_element.Cpu({uid: row[1]}, "off", queued={uid: row[2]}) for row in case["before"]]
     clock = by_element.judge({uid: us, **{f"{n}.bst": round(60 * SECOND * host) for n in "xyz"}}, history * 4)
     assert clock["elements"][0]["element_uid"] == uid and clock["elements"][0]["stands_out"]
     return bool(by_element._by_the_clock_alone(clock, history * 4, own, past * 4))
@@ -124,3 +124,15 @@ class TestTheComment:
         _history(home, queue=60)
         run = _queued(_plane2(_run(home, 20, _at(2, a=2)), _cpu(2)), {"a.bst": 120})
         assert [row["queue_us"] for row in _document(run)["by_clock"]["elements"]] == [0]
+
+    def test_the_queue_of_a_linker_that_older_builds_did_not_count_excuses_nothing(self, home):
+        """`UX-4321`: the 180 s are the linker's as well, and no older build says what its own queued."""
+        _history(home)
+        run = self._twice(home, 180)
+        report = json.loads((run.parent / "plane2.json").read_text())
+        for uid, row in report["cpu_time"]["per_element"].items():
+            left = 60 * SECOND if uid == "a.bst" else 0
+            row.update(cpu_us=row["cpu_us"] + left, left_cpu_us=left)
+        (run.parent / "plane2.json").write_text(json.dumps(report))
+        said = _says(run)
+        assert "`a.bst` 120.0s" in said and "or been built beside more others" in said

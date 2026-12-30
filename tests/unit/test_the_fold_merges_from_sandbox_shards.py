@@ -300,14 +300,20 @@ def test_the_serial_report_is_the_rebaselined_one(capture, monkeypatch):
     assert json.dumps(_report(monkeypatch, capture, 1, True), sort_keys=True, indent=1) + "\n" == REPORT.read_text()
 
 
+_LATER = ("kernel_cpu_us", "missed_cpu_us", "left_cpu_us")
+
+
 def test_the_rebaseline_moved_only_the_summed_seconds(capture, monkeypatch):
     """Against the serial report of `190339bc`, before the fold sharded, on this fixture."""
     before = json.loads(PRE_REBASELINE.read_text())
     after = json.loads(json.dumps(_report(monkeypatch, capture, 1, True), sort_keys=True))
     del after[OPENS]
     del after["compile_cost_by_subtree"]  # UX-1573: a block added after the re-baseline
-    for block in (after["cpu_time"], *after["cpu_time"]["per_element"].values()):  # UX-2283, UX-4320: so are these keys
-        for key in [key for key in block if "runq" in key or key in ("kernel_cpu_us", "missed_cpu_us")]:
+    for block in (
+        after["cpu_time"],
+        *after["cpu_time"]["per_element"].values(),
+    ):  # UX-2283, UX-4320, UX-4321: so are these
+        for key in [key for key in block if "runq" in key or key in _LATER]:
             del block[key]
     for key in [
         key for key in after["peak_memory"] if "job_sizes" in key or key == "unsized_binaries"

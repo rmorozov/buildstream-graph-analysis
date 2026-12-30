@@ -69,3 +69,5 @@ the line is not in the comment             9 failed
 ```
 
 **Deviation:** none.
+
+**Beside `UX-4321`**, which counts a threaded linker that older captures do not: an element read without its linker's part gives no program and no queue, for both hold the linker's. A build that did not count it is read beside those that did not. Mutations, each red: the programs kept, the queue kept, this build alone read so, each earlier one alone.

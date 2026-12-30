@@ -20,7 +20,7 @@ BuildStream's own count of built elements stood in the same capture and disagree
 
 ## Predicted before the builds ran
 
-Four commits, each built with 1 and with 4 builders on one free 4-core runner. Written before the first of these builds finished, from the captures of round 352, which built the same commits with 4 builders.
+Four commits, each built with 1 and with 4 builders on one free 4-core runner. Written before the first of these builds finished, from the captures of rounds 348 (2a2675bb) and 352, which built the same commits with 4 builders.
 
 | commit | time with 1 builder, by today's replay | lowest it can be |
 |---|---|---|

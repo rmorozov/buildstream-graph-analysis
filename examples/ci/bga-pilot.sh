@@ -412,8 +412,11 @@ keep_bundle() {
     elif [ -z "$CLAIM" ]; then
         say "this build is not kept"
     # beside its place, so a report of another job never reads half of it
-    elif run bga "$(cat "$WORK_DIR/ready")" bundle --export "$snapshot" -o "$CLAIM/bundle.tar.gz" >&2 \
+    elif run bga "$(cat "$WORK_DIR/ready")" bundle --export "$snapshot" -o "$CLAIM/bundle.tar.gz" >"$CLAIM/bundle.out" \
         && mv "$CLAIM/bundle.tar.gz" "$kept/$NAME.bga-bundle.tar.gz"; then
+        # Not its lines that name the path beside the bundle's place, which is gone now.
+        grep -vF '/.building-' "$CLAIM/bundle.out" >&2
+        say "kept $kept/$NAME.bga-bundle.tar.gz"
         printf '%s\n' "$NAME" >"$STATE_DIR/candidate"
         drop_old "$kept"
         return
@@ -463,7 +466,8 @@ judge() {
     local -a all=()
     mapfile -t all < <(find "$kept" -maxdepth 1 -name '*.bga-bundle.tar.gz' ! -name "$stamp.bga-bundle.tar.gz" | sort)
     if [ "${#all[@]}" -eq 0 ]; then
-        say "first kept build of class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}; no baseline yet, no comment"
+        not_judged "This is the first kept build of the class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}: there is no earlier one to judge it by."
+        say "first kept build of class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}; nothing to judge it by yet"
         return 0
     fi
 
@@ -490,9 +494,9 @@ judge() {
     exec 7>&-
     if [ -n "$STOPPED" ]; then return "$STOPPED"; fi
     if [ ! -s "$comment" ]; then
-        # The reviewer reads that nothing was judged; a job that only passed would say that all is well.
-        printf '<!-- bga-ci-comment -->\n\n### Build efficiency\n\n**NOT JUDGED** (exit %s)\n\n~~~text\n%s\n~~~\n' \
-            "$rc" "$(sed '/^[[:space:]]*$/d; /^Baseline: /d' "$errors" | head -n 20)" >"$comment"
+        not_judged "$(printf '~~~text\n%s\n~~~' "$(sed '/^[[:space:]]*$/d; /^Baseline: /d' "$errors" | head -n 20)")" " (exit $rc)" >"$comment"
+    elif gate_read 'Wall-clock regression' FAIL && ! gate_read 'Element times' FAIL; then
+        judged=band # the elements may have passed: the total is what failed
     elif gate_read 'Element times'; then
         judged=elements
     elif gate_read 'Wall-clock regression'; then
@@ -510,13 +514,23 @@ judge() {
         fi
     fi
     cat "$comment"
-    say "verdict exit $rc (judged against the $judged); PILOT_ENFORCE=$PILOT_ENFORCE"
+    local by
+    case "$judged" in
+        elements) by="judged by its elements" ;;
+        band) by="judged by its total" ;;
+        *) by="not judged" ;;
+    esac
+    if gate_read 'Whole-build efficiency' FAIL; then by="$by; its efficiency failed"; fi
+    say "verdict exit $rc ($by); PILOT_ENFORCE=$PILOT_ENFORCE"
     if [ -n "$fails" ]; then return "$rc"; fi
     return 0
 }
 
-# Whether the comment's row of this gate is a verdict; `not applied` and `refused` are none.
-gate_read() { grep -qE "^\\| $1 \\| (pass|FAIL) \\|" "$comment"; }
+# gate_read GATE [RESULT]: whether the comment's row of this gate is a verdict; `not applied` and `refused` are none.
+gate_read() { grep -qE "^\\| $1 \\| (${2:-pass|FAIL}) \\|" "$comment"; }
+
+# not_judged WHY [EXIT]: what the reviewer reads where no gate judged; a job that only passed would say that all is well.
+not_judged() { printf '<!-- bga-ci-comment -->\n\n### Build efficiency\n\n**NOT JUDGED**%s\n\n%s\n' "${2:-}" "$1"; }
 
 main() {
     local sub="${1:-}"

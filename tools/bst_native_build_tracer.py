@@ -11515,6 +11515,10 @@ def compute_process_outcomes(records: list[dict]) -> dict:
     return state.finish()
 
 
+#: UX-4343: every element came from the cache, or nothing ran; the capture lacks no part.
+_NO_PROCESS = "no process was recorded, so there is nothing to say of one."
+
+
 class _ProcessOutcomes:
     """`compute_process_outcomes`, one record at a time."""
 
@@ -11580,7 +11584,9 @@ class _ProcessOutcomes:
             return {
                 "available": False,
                 "unknown": self.unknown,
-                "note": "no process reported how it ended. Only the ptrace "
+                "note": _NO_PROCESS
+                if not self.unknown
+                else "no process reported how it ended. Only the ptrace "
                 "spine can - the hook's destructor runs before the "
                 "process has a status, and not at all when one is "
                 "killed - so this is a capture taken without it "
@@ -11944,6 +11950,8 @@ class _CpuTime:
                 "which remain slot occupancy."
             )
             if measured_total
+            else _NO_PROCESS
+            if not unmeasured_total
             else (
                 "No CPU time in this trace - captured with a hook that predates CPU accounting, "
                 "or every process exited abnormally. Reported as unavailable rather "

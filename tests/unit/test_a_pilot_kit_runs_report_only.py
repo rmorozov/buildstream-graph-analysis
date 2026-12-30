@@ -345,7 +345,7 @@ class TestReport:
         done = pilot.run("report")
 
         assert done.returncode == 0, done.stderr
-        assert "judged against the band" in done.stderr
+        assert "judged by its total" in done.stderr
         assert "\tband\t4" in (pilot.kept / "verdicts.tsv").read_text()
 
 

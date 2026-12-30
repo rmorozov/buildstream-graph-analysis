@@ -450,7 +450,7 @@ def why_the_clock(found: dict) -> str:
     reason = found['cpu_withheld']
     if reason == FEW_CPU_BUILDS:
         have = found['cpu_builds_n']
-        return f"{plural(have, 'earlier build')} {'has' if have == 1 else 'have'} CPU times measured as this one's, {found['builds_required']} are needed"
+        return f"{plural(have, 'earlier build')} {'has' if have == 1 else 'have'} CPU times read with this one's `--trace-spine`, {found['builds_required']} are needed"
     return {
         NO_CPU: "this build has no CPU times",
         FEW_CPU_ELEMENTS: f"fewer than {MIN_ELEMENTS} of its elements have earlier CPU times",
@@ -554,7 +554,7 @@ def clock_line(found: dict) -> Optional[str]:
         )
     else:
         why = "it used no more CPU time to match and did not queue for a CPU that long, so it waited or ran fewer processes at once"
-    return f"By the clock alone, much slower than in each earlier build: {_named(rows)}. That fails no gate: {why}"
+    return f"By the clock alone, much slower than in each earlier build: {_named(rows)}. No gate fails for that alone, though one on the total or the efficiency can: {why}"
 
 
 def machine_line(found: dict) -> Optional[str]:

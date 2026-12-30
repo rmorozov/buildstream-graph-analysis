@@ -54,7 +54,7 @@ class TestTheRealPilot:
             "judged 23 of 38",
             "11 by the total time of earlier builds: 8 passed, 3 less efficient",
             "12 by the fixed 1% rule, which fails no job: 3 passed, 5 slower, 4 less efficient",
-            "not judged 15 with no report",
+            "not judged 15 with no verdict",
             "would fail 3 with PILOT_ENFORCE=on 20261228T205002Z less efficient 20261228T205729Z less efficient"
             " 20261228T213907Z less efficient overhead",
             "can enforce no: 5 of the last 10 captured builds were judged by the class's own history",
@@ -127,7 +127,7 @@ class TestWhatIsJudged:
             " 1 by the fixed 1% rule, which fails no job: 1 slower"
             ' 1 by "later", a word this bga does not know: 1 slower' in text
         )
-        for why in ("2 with too little history", "failed (exit 6)", "failed (exit 1)", "1 with no report"):
+        for why in ("2 with too little history", "failed (exit 6)", "failed (exit 1)", "1 with no verdict"):
             assert why in text
         assert "would fail 2 " in text
 

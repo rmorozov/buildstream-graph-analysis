@@ -153,7 +153,7 @@ class TestWhichOfTheTwoJudges:
             "By the clock alone, much slower than in each earlier build: `a.bst` 120.0s, usually 60.0s on this machine (x2.00)"
             in output
         )
-        assert "That fails no gate" in output
+        assert "No gate fails for that alone" in output
 
     def test_an_element_that_cpu_time_names_is_not_named_again_by_the_clock(self, home):
         _history(home)
@@ -182,7 +182,9 @@ class TestWhichOfTheTwoJudges:
         code, output = _comment(_plane2(_run(home, 20, _at(1)), _cpu(1, a=5)))
 
         assert code == EXIT_OK, output
-        assert f"judged by the clock, for {said} CPU times measured as this one's, 10 are needed" in output
+        assert (
+            f"judged by the clock, for {said} CPU times read with this one's `--trace-spine`, 10 are needed" in output
+        )
 
     @pytest.mark.parametrize(
         "before, now, judged_by", [("on", "on", "cpu"), (None, "off", "cpu"), (None, "on", "clock")]

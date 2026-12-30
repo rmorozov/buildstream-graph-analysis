@@ -204,7 +204,7 @@ def _unjudged_line(finished: list[tuple[Build, Optional[Verdict]]]) -> Optional[
     why: Counter = Counter()
     for _, verdict in finished:
         if verdict is None:
-            why["with no report, as the first build of a class has none"] += 1
+            why["with no verdict, as the first build of a class has none"] += 1
         elif verdict.judged == "none":
             why["with too little history to judge by"] += 1
         elif not verdict.given:

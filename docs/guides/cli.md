@@ -2207,7 +2207,7 @@ review, default: 78 builds
   judged       23 of 38
                  11 by the total time of earlier builds: 8 passed, 3 less efficient
                  12 by the fixed 1% rule, which fails no job: 3 passed, 5 slower, 4 less efficient
-  not judged   15 with no report, as the first build of a class has none
+  not judged   15 with no verdict, as the first build of a class has none
   would fail   3 with PILOT_ENFORCE=on
                  20261228T205002Z  less efficient
                  20261228T205729Z  less efficient

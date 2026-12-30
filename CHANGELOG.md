@@ -83,6 +83,7 @@ next cut would be (`UX-1078`).
 - **`bga pilot-results` calls a class of builds under 30 s not ready to enforce** (`UX-4342`): there a second that comes and goes fails the total or the efficiency gate. No verdict changes.
 - **Nine messages say what is so** (`UX-4343`). Where both gates fail, `bga compare` exits 5 as before and names both. The pilot kit comments NOT JUDGED on the first build of a class, says which gate decided, and writes `band`
   in `verdicts.tsv` where the total failed and the elements did not.
+- **The cache line of a build of hundreds of targets names three and counts the rest** (`UX-4465`).
 - **`bga view` opens on the build itself** (`UX-4483`): how long it took, what limited it, and a picture of its critical path, its elements building and its busy cores over time (`UX-4482`).
   Findings are rows that open (`UX-4484`), so the page of a build of 131 elements lands at 3,748 px where it was 8,083. The diagnosis sentence is shorter, in the terminal too.
 - **`bga view`'s other chapters are shorter** (`UX-4486`, `UX-4488`): an element's card is a row that opens, and a block of figures folds under one sentence that answers its question.

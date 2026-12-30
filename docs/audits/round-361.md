@@ -32,7 +32,7 @@ Three limits moved, all chosen by the owner: a fifth type size for one line, a f
 
 ## Checks
 
-- **16 of 16 mutations red**, in the tasks' Outcomes.
+- **17 of 17 mutations red**, in the tasks' Outcomes.
 - The page was read by keyboard and through the browser's accessibility tree on three builds. That found the picture's lanes read out as images
   with no name, which is fixed and guarded.
 - The 347 test files that read the page ran before the pull request. They found one fault, a table opened to the full width under a first

@@ -46,6 +46,7 @@ with what they mean; each still names the line it fell on (`UX-331`), and the te
 |---|---|
 | a second line at the hero size | `test_the_build_s_length_is_the_one_line_at_the_hero_size` |
 | the heading stays `run` | `test_a_run_nobody_named_is_headed_by_what_it_built` |
+| the fixes back at the fifth row | `test_the_picture_stands_above_the_fixes_whatever_is_over_it` |
 
 An older guard found a fault here: a table opened to the full width kept the panel above it, for its new layout outranked the rule that
 hides it. In one column the picture stands between the diagnosis and the first Copy, so that journey needs 896 px of wheel where it needed
@@ -54,5 +55,8 @@ hides it. In one column the picture stands between the diagnosis and the first C
 CI found what the push gate leaves to it. Two journeys read at a place the shorter page no longer has, or no longer moves: the narrow rail's
 is now 4,000 px down (the page ends at 5,349; it was 6,000), and Forward's at 390 px is `#cpu_time`, which moves 649 px. The names in marks too
 narrow for them still took room on a printed page, so they are not laid out.
+
+Review found the fixes held at the page's fifth row. A headline that carries its own `provenance`, which `analyze/v7` never publishes, draws one block
+more, and the picture fell under the fixes. They now stand past any number of blocks; no page of a current analysis moved.
 
 **Deviation from the Required Fix:** the page's byte budget moved, and the type scale has a fifth step for one line; the owner chose both.

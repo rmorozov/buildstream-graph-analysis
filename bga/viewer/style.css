@@ -950,11 +950,12 @@ h3.category { letter-spacing: .04em;
   :where(.decision:not([data-collapsed="true"], [data-unfocused="true"])) {
     display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: var(--space-8); align-items: start;
   }
+  /* The two columns stand past every block above them, however many a run has; an empty row has no height. */
   .decision > * { grid-column: 1 / -1; }
   .decision > :is(.section-head, h3), .decision > .decision-fix { grid-column: 1; }
   .decision > h4, .decision > .decision-next { grid-column: 2; }
-  .decision > :is(.section-head, h3), .decision > h4 { grid-row: 5; }
-  .decision > .decision-fix, .decision > .decision-next { grid-row: 6; }
+  .decision > :is(.section-head, h3), .decision > h4 { grid-row: 20; }
+  .decision > .decision-fix, .decision > .decision-next { grid-row: 21; }
 }
 .decision .actions { margin: 0; padding: 0; list-style: none; }
 .decision .action { padding: var(--space-3) 0; border-top: 1px solid var(--line); display: flex; gap: 0 var(--space-2);

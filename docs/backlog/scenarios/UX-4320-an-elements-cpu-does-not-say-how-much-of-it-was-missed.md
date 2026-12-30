@@ -90,7 +90,16 @@ $ PYTHONPATH=. python3 docs/audits/data/round-353/missed_on_captures.py <run>/na
 32223468993 11 of 11 known: all known 1.5%, cmake-stage1.bst 0.3%, openssl.bst 2.2%, bison.bst 31.9%
 ```
 
-One element's share moves by about a point or less between builds, so it barely moves a ratio of two builds. These hooks are older than `UX-1860`, which records a dash that leaves, so the share should be lower today.
+One element's share moves by about a point or less between builds, so it barely moves a ratio of two builds.
+
+**With this tree's hook it is the same**: run 52645535559 of `real-project-capture.yml` on this branch, a newer freedesktop-sdk, 23 elements and 120,254 processes, each element known:
+
+```text
+$ PYTHONPATH=. python3 docs/audits/data/round-353/missed_on_captures.py 52645535559/native-report.json
+52645535559 23 of 23 known: all known 2.0%, cmake-stage1.bst 0.9%, openssl.bst 6.8%, bison.bst 25.7%
+```
+
+These are the report's own keys. bison misses less than in August, for `UX-1860` now records a dash that leaves.
 
 **What it means for `UX-4221`.** In C and C++ builds with GNU ld, `cpu_us` holds. An element that builds Go or links with threaded lld can slow down and `cpu_us` will not show it. `missed_cpu_us` beside `kernel_cpu_us` tells those elements.
 

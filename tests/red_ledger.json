@@ -37,5 +37,19 @@
   "file": "tests/unit/test_a_line_of_a_wrapper_waits_a_second_at_most.py",
   "sha": "9f097c90c5eb4ea869660f187875a83f859ed157",
   "round": 355
+ },
+ {
+  "file": "tests/unit/test_a_capture_names_the_cache_it_waits_for.py",
+  "sha": "05d4cb91624c8b8377e5e9dc2ea1bef9f27c11fe",
+  "round": 359,
+  "run": 52769687677,
+  "unstable": "3.12, on the pull request"
+ },
+ {
+  "file": "tests/unit/test_a_ledger_that_refuses_rows_is_named_once.py",
+  "sha": "f5dd8ecc46aa140b093f84fb3a660a9d2bfbc3f2",
+  "round": 359,
+  "run": 52757218610,
+  "unstable": "3.12, on the pull request"
  }
 ]

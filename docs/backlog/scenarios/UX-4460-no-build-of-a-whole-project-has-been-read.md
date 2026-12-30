@@ -90,3 +90,5 @@ an element's CPU without the pool over its CPU with it, 238 elements: median 1.6
 **Not answered: what the pool saves.** It took 3.1 h where the build without it was stopped at 4.9 h, but GitHub gave the two runs different processors. The same element cost 1.65 times the CPU without the pool, median of 238, so most of the difference may be the machine.
 
 **Not kept:** the raw process logs. So the page of the 389 elements was written again only from the report: 1,210 KiB in 2.8 s.
+
+**Mutation:** none, because this is a reading and has no guard. The sentences were pushed before the first long build began (`fdsdk@133acabd`, run 52775619210), so they could not be fitted to it.

@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
+**Lows:** `report` · message
+
 **Guard:** none — open, no guard named yet
 
 ## Motivation

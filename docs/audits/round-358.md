@@ -18,8 +18,25 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 It has the same cache key as a second `filter` element that builds in the same second, and the log reader kept one task for each key. So the prediction was right and the measurement was wrong (`UX-4420`). 4 of 151 stored captures miss that element.
 BuildStream's own count of built elements stood in the same capture and disagreed: 58 against 57.
 
+## Predicted before the builds ran
+
+Four commits, each built with 1 and with 4 builders on one free 4-core runner. Written before the first of these builds finished, from the captures of round 352, which built the same commits with 4 builders.
+
+| commit | time with 1 builder, by today's replay | lowest it can be |
+|---|---|---|
+| 255c7c61 | 9,952 s | 4,396 s |
+| 4f056efc | 6,045 s | 2,757 s |
+| 2a2675bb | 3,889 s | 2,516 s |
+| efeb09ef | 3,009 s | 1,518 s |
+
+The replay (`bga sweep RUN --max-capacity 4 --plane2 plane2.json`) adds up the elements' own times. The lowest figure takes from each element the time its processes waited for a core (`cpu_time.per_element.runq_us` beside its CPU time).
+
+1. With 1 builder every build ends more than 15% sooner than the replay says, because an element that has the four cores to itself is faster.
+2. Every build ends between the two figures. A new runner may have another CPU, so both are taken again from the pair's own capture with 4 builders before they are held to this.
+3. The replay's correction for lost time moves none of the four, as it moved none of 42 stored captures over 900 s.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-2282, UX-4420 | one row filed, two closed; the figures come with the round's end | unmetered | unmetered | unmetered | unmetered |
+| session | opus-5-6 | - | UX-2282, UX-4420, UX-1405 | one row filed, two closed; the builds of UX-1405 run | 395k | 92 | 36.3 m | $7.98 |

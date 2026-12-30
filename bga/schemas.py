@@ -386,6 +386,8 @@ _ANALYZE_OPTIONAL = {
     "utilization_envelope": "object",
     "underutilized_intervals": "array",
     "overcommitted_intervals": "array",
+    # `UX-4481`: absent where the run built nothing.
+    "build_over_time": "object",
     # `UX-740`: the durations this run's epsilon grid could not express.
     # Absent when it expressed all of them - a fact about the run, so it
     # sits with the run-dependent keys below rather than the pinned ones.
@@ -2178,6 +2180,8 @@ ANALYZE_RUN_DEPENDENT_KEYS = (
     # carry the same answer as numbers.
     "underutilized_intervals",
     "overcommitted_intervals",
+    # `UX-4481`: a run that built nothing has no build to draw.
+    "build_over_time",
     # `UX-740`: same rule - a run with no task under half the epsilon
     # has nothing to disclose, and an empty object would read as a
     # disclosure that found nothing.
@@ -5093,6 +5097,49 @@ _ANALYZE_HINTS = {
         "description": "The mirror: load above the core count, or a page written to swap. Ranked by cores busy.",
         COLUMNS: _INTERVAL_COLUMNS,
     },
+    "build_over_time": {
+        QUESTION: 'How did the build run over time?',
+        RAIL: 'act',
+        "description": "How many elements were building and how many cores were busy, in 240 equal steps "
+        "from the first task's start to the last one's end, with the critical path's builds on the same axis. "
+        "Absent on a run that built nothing.",
+        "properties": {
+            "span_us": {QUANTITY: "duration_us", "description": "The time the steps divide, first task to last."},
+            "builders": {QUANTITY: "count", "description": "The builders this run had. Null when not recorded."},
+            "cores": {QUANTITY: "count", "description": "The host's logical cores. Null when not sampled."},
+            "elements_building": {
+                GROWS: False,
+                "maxItems": 240,
+                "items": {QUANTITY: "ratio", "description": "Elements building in this step, on average."},
+                "description": "Elements building at once, one value a step. Fetches and pulls are not in it.",
+            },
+            "elements_building_mean": {
+                QUANTITY: "ratio",
+                "description": "Elements building at once, over the whole span.",
+            },
+            "busy_cores": {
+                "type": ["array", "null"],
+                GROWS: False,
+                "maxItems": 240,
+                "items": {QUANTITY: "count", "description": "Cores busy in this step, on average."},
+                "description": "Cores busy, one value a step, whatever program used them. Null when the "
+                "host was not sampled; one step is null where no sample covers it.",
+            },
+            "busy_cores_mean": {
+                QUANTITY: "count",
+                "description": "The same over the sampled part of the span. Null when the host was not sampled.",
+            },
+            "chain": {
+                GROWS: "critical path length (subset of elements)",
+                "description": "Each build on the critical path, in the order they started.",
+                COLUMNS: [
+                    {"key": "element_uid", "title": "Element", "role": "element", "sortable": True},
+                    {"key": "start_offset_us", "title": "Started", "quantity": "duration_us", "sortable": True},
+                    {"key": "duration_us", "title": "Duration", "quantity": "duration_us", "sortable": True},
+                ],
+            },
+        },
+    },
     "capacity_recommendation": {
         QUESTION: 'What should the capacity be, and what decides it?',
         RAIL: 'act',
@@ -5298,7 +5345,7 @@ _ANALYZE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "The replayed wall at 1, 2, … builders, up to the larger of twice the "
                 "builders, twice the host's cores and the graph's widest stage, capped at 32. A replay of "
-                "observed durations with no contention: what the schedule could do, not this host.",
+                "observed durations, less the wait for a core below the run's builders; no other contention is in it.",
             },
             "sweep_binding": {
                 "description": "Which of the sweep's own two "

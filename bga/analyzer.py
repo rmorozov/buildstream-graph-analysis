@@ -1809,6 +1809,15 @@ class BuildEfficiencyAnalyzer:
             }
             result.underutilized_intervals = envelope.get("underutilized_intervals") or []
             result.overcommitted_intervals = envelope.get("overcommitted_intervals") or []
+            from .utilisation import over_time
+
+            result.build_over_time = over_time.compute(
+                self.normalized_tasks,
+                (graph_analysis or {}).get('critical_path') or [],
+                self.read_host_samples(),
+                ((self.run_context and self.run_context.resource_capacities) or {}).get('PROCESS'),
+                result.utilization_envelope.get("cores"),
+            )
 
         # Advanced Diagnostics (M5)
         if 'diagnostics' in stages:

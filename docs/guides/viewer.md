@@ -155,7 +155,13 @@ export does not have one.
 ### What the page opens with (`UX-207`)
 
 The first screen is a **decision**, and everything below it is the
-evidence for that decision. `analyze/v7` publishes a `headline` block —
+evidence for that decision. It says how long the build took, what limits
+it and whether the cores had room, then draws the build over its own time:
+the critical path, how many elements were building, and how many cores
+were busy (`UX-4482`; a run with no host series has the first two). Under
+the drawing are the elements to fix first, each with what it saves of its
+own duration, and the commands to run next. `Show the values` holds every
+build drawn. `analyze/v7` publishes a `headline` block —
 the diagnosis (`chain_bound`, `scheduler_bound` or `inconclusive`), the
 ratio it was decided by, what the opportunity is worth, and the three
 elements to look at first, each pointing at the finding that reasons
@@ -251,6 +257,10 @@ published field it follows from, so the advice can be checked against
 the number behind it.
 
 ### Findings show their evidence (`UX-217`)
+
+A finding is one row: its severity, its title and the next step. Press the
+row for the rest (`UX-4484`). A link to a finding opens it, and so does
+the browser's own find.
 
 Each finding renders the numbers it was drawn from, in the units the
 schema declares them in:
@@ -426,7 +436,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 170,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 178,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 
@@ -505,9 +515,10 @@ They are docs, not a feature: the SQL engine is Perfetto's. `UX-373`
 merged them in from the separate `sql.html`, whose URL still redirects
 here.
 
-**When to press the button.** The report has no time axis: every number
-in it is a total, a per-element aggregate or a ranking. So a question
-that needs *when*, or needs one individual **process** rather than the
+**When to press the button.** Beyond the picture at the top, which is 240
+steps of the whole build, every number in the report is a total, a
+per-element aggregate or a ranking. So a question that needs *when* more
+closely, or needs one individual **process** rather than the
 element around it, is a question for the trace — and one that does not
 is already answered on the page. Ten of the eighteen canned questions
 genuinely need the trip; eight are sharper instruments for something

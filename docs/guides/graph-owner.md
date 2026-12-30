@@ -34,7 +34,7 @@ diagnosis, which is the first thing `Key Findings` prints:
 $ bga analyze tests/fixtures/macro_micro/run --format text
 [... elided: the title and run header ...]
 Key Findings:
-  This build is chain-bound, not scheduler-bound: the critical path is 100.0% of the time tasks were running, at or above the 90.0% chain-bound line, so the way to a shorter build is a shorter chain.
+  This build is chain-bound: one chain of elements, the critical path, is 100.0% of the time tasks were running (chain-bound from 90.0%), so the way to a shorter build is a shorter chain.
 [... elided: the findings below the diagnosis, and the rest of the report ...]
 ```
 
@@ -95,7 +95,8 @@ Next:
     bga whatif tests/fixtures/macro_micro/run --element core.bst
 ```
 
-Touching `core.bst` rebuilds 9 of 11 elements. `bga whatif` prices the
+Touching `core.bst` rebuilds 9 of 11 elements. How often that set is right was
+checked on [73 real commits](../cases/what-a-change-rebuilds.md). `bga whatif` prices the
 other direction, an element made instant, and says when two fixes
 interact:
 

@@ -96,6 +96,7 @@
   --draw-exhibit-h: 9rem;
   --draw-exhibit-strip-h: 3.5rem;
   --draw-exhibit-figure-h: 11rem;
+  --draw-exhibit-lane-h: 2.75rem;
   --draw-tick: var(--font-small);
 
   /* UX-674 (styleguide §4f): **the type scale, four steps and no
@@ -106,6 +107,7 @@
      17.55px) did. `h3` takes `--font-body` at weight 600 rather than
      its own step, so it is never the size class a reader has to
      learn a fifth time. */
+  --font-hero: 34px;
   --font-h1: 21px;
   --font-h2: 17px;
   --font-body: 15px;
@@ -405,6 +407,30 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
   border-left-color: var(--accent);
 }
 .finding[data-note-of] { margin-left: var(--space-4); }
+/* `UX-4484`: a finding is a row - severity, title, next step - and its body opens under it. */
+.finding:has(> .finding-row) { border-left: 0; border-top: 1px solid var(--line); margin: 0; padding: 0; }
+.finding-row { margin: 0; }
+.finding-row > summary { display: grid; grid-template-columns: 1rem minmax(0, 1fr); padding: var(--space-2) 0; color: var(--fg); }
+.finding-row > summary::before { color: var(--muted); }
+.finding-row > summary > .title { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0 var(--space-2); align-items: baseline; font-weight: 400; }
+.finding-row > summary > .title > .badge:not(:first-child) { grid-column: 2; justify-self: start; }
+.finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row > summary > .title { font-weight: 600; }
+.finding-row .title > .badge:first-child { border: 0; padding: 0; background: none; font-weight: 400; }
+.finding-row .title > .badge:first-child::before {
+  content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: var(--space-2);
+  border-radius: 1px; background: var(--accent-mark);
+}
+.finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row .title > .badge:first-child::before { background: var(--bad-mark); }
+.finding:is([data-severity="warning"], [data-severity="medium"]) > .finding-row .title > .badge:first-child::before { background: var(--warn-mark); }
+.finding-row > summary > .step-line { grid-column: 2; margin-left: calc(var(--space-8) * 2 + var(--space-6)); font-size: var(--font-small); }
+.finding > .finding-row > :not(summary) { margin-left: calc(var(--space-8) * 2 + var(--space-6) + var(--space-4)); }
+.finding > .finding-row > :last-child:not(summary) { margin-bottom: var(--space-4); }
+@media (max-width: 60rem) {
+  .finding-row > summary > .title { grid-template-columns: minmax(0, 1fr); }
+  .finding-row > summary > .title > .badge:not(:first-child) { grid-column: 1; }
+  .finding-row > summary > .step-line { margin-left: 0; }
+  .finding > .finding-row > :not(summary) { margin-left: var(--space-4); }
+}
 /* UX-356: the join's own advice, at the grade of a finding because
    that is what it is - a written recommendation with a severity. Tone
    on the rule, never on the words (§4.4). */
@@ -544,14 +570,16 @@ footer { margin-top: calc(var(--space-8) + var(--space-4)); border-top: 1px soli
    column that scrolls on its own axis, so a run with four thousand
    elements makes the rail scroll rather than the report start lower. */
 body[data-has-toc] > .toc {
-  border-bottom: none; border-right: 1px solid var(--line);
-  padding: var(--space-1) var(--space-4) var(--space-3) 0; margin: 0;
+  border-bottom: none; background: none;
+  padding: var(--space-1) var(--space-1) var(--space-3) 0; margin: 0;
   max-height: 100vh; overflow-y: auto; overscroll-behavior: contain;
 }
 .toc-title { display: block; width: 100%; text-align: left; margin: 0 0 var(--space-1); }
 .toc-title:disabled { cursor: default; }
 /* `UX-1153`: where the rail cannot fold its title is a heading, not a control. */
 .toc-title:disabled, .toc-title:disabled:hover { border-color: transparent; }
+/* `UX-4485`: and wide, the jump box says what the rail is. */
+@media (min-width: 60.01rem) { .toc-title { display: none; } }
 .toc ul {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4);
@@ -740,6 +768,11 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
     #decision dd + dt, section[data-element] dd + dt { margin-top: 0; }
   }
   section[data-print="held"] { display: none !important; }
+  /* `UX-4482`: a mark made of a background is a mark on paper too. */
+  .lane-mark, .saving-bar > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
+  .finding-row > summary { display: block; }
+  /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
+  .lanes > .draw-twin { display: none; }
 }
 @media screen { .print-only { display: none; } }
 
@@ -903,17 +936,36 @@ h3.category { letter-spacing: .04em;
         background: var(--panel); border: 1px solid var(--line);
         color: var(--muted); }
 
-/* UX-207: the decision, above everything that justifies it. */
-.decision { border: 1px solid var(--accent); border-radius: 4px;
-            padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4);
-            background: var(--panel); }
-.decision h3, .decision .section-head { margin-top: 0; }
-.decision .diagnosis { font-size: var(--font-body); margin: var(--space-1) 0 var(--space-2); }
-.decision .opportunity { margin: var(--space-1) 0 var(--space-2); }
-.decision .actions { margin: 0; padding-left: var(--space-5); }
-.decision .action { margin: var(--space-1) 0; display: flex; gap: 0 var(--space-2);
+/* UX-207: the decision, above everything that justifies it. `UX-4483`: open on the page, in two columns under the picture. */
+.decision { margin-bottom: var(--space-6); }
+.build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); margin-top: var(--space-3); }
+.build-facts > p { margin: 0; }
+.build-facts > .build-length { font-size: var(--font-hero); font-weight: 600; line-height: 1.2; }
+.decision .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; }
+.decision .section-head { margin-top: var(--space-6); }
+.decision > h3, .decision > h4 { margin-top: var(--space-6); }
+.decision > h4 { align-self: end; margin-bottom: var(--space-2); }
+@media screen and (min-width: 60rem) {
+  /* No weight of its own: a table opened in focus hides this section with a plain rule. */
+  :where(.decision:not([data-collapsed="true"], [data-unfocused="true"])) {
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: var(--space-8); align-items: start;
+  }
+  /* The two columns stand past every block above them, however many a run has; an empty row has no height. */
+  .decision > * { grid-column: 1 / -1; }
+  .decision > :is(.section-head, h3), .decision > .decision-fix { grid-column: 1; }
+  .decision > h4, .decision > .decision-next { grid-column: 2; }
+  .decision > :is(.section-head, h3), .decision > h4 { grid-row: 20; }
+  .decision > .decision-fix, .decision > .decision-next { grid-row: 21; }
+}
+.decision .actions { margin: 0; padding: 0; list-style: none; }
+.decision .action { padding: var(--space-3) 0; border-top: 1px solid var(--line); display: flex; gap: 0 var(--space-2);
                     align-items: baseline; flex-wrap: wrap; }
 .decision .action .worth { color: var(--muted); font-size: var(--font-small); }
+.decision .action > :is(a, [data-field="step"]) + .worth { margin-left: auto; color: var(--fg); font-family: var(--font-sans); }
+.decision .action .took { font-family: var(--font-sans); }
+.saving-bar { flex-basis: 100%; height: .5rem; margin: var(--space-1) 0; position: relative; background: var(--panel); }
+.saving-bar > span { position: absolute; top: 0; bottom: 0; left: 0; background: var(--line); }
+.saving-bar > span + span { background: var(--accent-mark); }
 .decision .action .why { font-size: var(--font-small); }
 /* UX-3735: on a phone the core-hours are in the Why, not on a line of their own that pushes the next step down. */
 .decision .action .core-hours-narrow { display: none; }
@@ -928,7 +980,7 @@ h3.category { letter-spacing: .04em;
    line however long it is, and the citation does not trail the Copy
    button. */
 .next-steps { margin: 0; padding-left: var(--space-5); }
-.next-step { margin: var(--space-1) 0; }
+.next-step { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
 .next-step > .copy-step { margin-left: var(--space-2); }
 .next-step .why { margin: 0 0 var(--space-1); font-size: var(--font-small); }
 .next-step .from { display: block; font-size: var(--font-small); margin-top: 0; }
@@ -973,7 +1025,7 @@ section[data-promoted] { border-left: 3px solid var(--accent); }
    numbers do not. */
 dd:has(table) { max-width: none; }
 .pairs dd table { overflow-wrap: break-word; }
-dd .sparkline { max-width: 72ch; }
+dd .series.exhibit { max-width: 72ch; }
 dd td.num { white-space: nowrap; }
 @media screen { dd td:has(> a.inspect) { white-space: normal; } }
 .copy-sql { margin-top: var(--space-1); }
@@ -1013,10 +1065,15 @@ dd td.num { white-space: nowrap; }
    stay the base button's). Only layout is this rule's own - it is not
    a measured field. */
 button.toc-chapter-open {
-  display: block; width: 100%; text-align: left;
+  display: flex; align-items: baseline; gap: var(--space-2); width: 100%; text-align: left; border-color: transparent;
   background: transparent; color: var(--muted);
-  letter-spacing: .06em;
 }
+.toc-name { flex: 1; min-width: 0; color: var(--fg); padding-left: var(--space-3); text-indent: calc(var(--space-3) * -1); }
+/* `UX-4485`: counts in one column at the right edge. */
+.toc-count { color: var(--muted); font-weight: 400; }
+.toc .chapters > li { flex-basis: 100%; }
+.toc .sections { margin-left: var(--space-3); border-left: 1px solid var(--line); }
+.toc .sections a:not([data-current]) { color: var(--muted); }
 button.toc-chapter-open:hover { color: var(--fg); }
 .question-group > summary { cursor: pointer;
                             color: var(--muted); font-size: var(--font-small);
@@ -1222,7 +1279,7 @@ details.long-text[open] > summary > :is(.long-text-head, .long-text-more) { disp
    one being read - so 30+ sections do not become 200 rail entries. */
 .toc .toc-sub {
   list-style: none;
-  margin: var(--space-1) 0 var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 var(--space-1) var(--space-6);
   padding: 0;
   font-size: var(--font-small);
 }
@@ -1430,6 +1487,37 @@ button.json-toggle:hover { color: var(--fg); }
   width: 100%; flex: auto; display: block;
 }
 .series.exhibit .sparkline { height: var(--draw-exhibit-h); }
+/* `UX-4480`: an exhibit stretches to its column, so its line and dots are strokes in screen pixels. */
+.series.exhibit .spark-line { stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.series.exhibit .spark-point {
+  stroke: var(--accent-mark); stroke-width: 7px; stroke-linecap: round; vector-effect: non-scaling-stroke;
+}
+.series.exhibit .spark-point:is([data-mark="peak"], [data-mark="knee"]) { stroke-width: 10px; }
+.series.exhibit .spark-point[data-mark="configured"] { stroke: var(--fg); stroke-width: 10px; }
+
+/* `UX-4482` (§2d): lanes - a label beside each, one axis under all. */
+.lanes { background: var(--panel); border-radius: 4px; padding: var(--space-4); margin: var(--space-4) 0 0; }
+.lanes-plot { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: center; }
+.lane-label { font-size: var(--font-small); }
+.lane-label > .muted { display: block; }
+.lane { display: block; width: 100%; height: var(--draw-exhibit-lane-h); background: var(--bg); position: relative; overflow: hidden; }
+.lane-level { fill: var(--accent-mark); opacity: .6; }
+.lane-mark {
+  position: absolute; top: 0; bottom: 0; box-sizing: border-box; overflow: hidden; container-type: inline-size;
+  background: var(--accent-mark); border-right: 1px solid var(--panel);
+}
+.lane-mark > span {
+  display: block; padding: 0 var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--bg); font-size: var(--font-small);
+}
+/* A mark too narrow for its name says it on hover and in the table. */
+@container (max-width: 4.5rem) { .lane-mark > span { display: none; } }
+.lane-axis { grid-column: 2; display: flex; justify-content: space-between; font-size: var(--font-small); }
+@media (max-width: 60rem) {
+  .lanes-plot { grid-template-columns: minmax(0, 1fr); }
+  .lane-label > .muted { display: inline; margin-left: var(--space-2); }
+  .lane-axis { grid-column: 1; }
+}
 .density.exhibit .density-strip { height: var(--draw-exhibit-strip-h); }
 .series.exhibit .series-label, .density.exhibit .density-label {
   display: block; margin-bottom: var(--space-1);
@@ -1530,7 +1618,7 @@ p.run-advice {
 /* `UX-393`: the rail's own step controls. In the rail, not a banner:
    `UX-347`'s distance budget measures the reading column, and a
    sticky bar costs it on every screen. */
-.toc-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0 var(--space-2); }
+.toc-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-3) 0 var(--space-2); }
 /* `UX-667`: one row of three, not the wrap the default button font
    gave three in a 208px column ("41px two-line buttons", round 90's
    design review). `white-space` is not one of the fields

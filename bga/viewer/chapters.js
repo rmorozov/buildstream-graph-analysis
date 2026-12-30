@@ -184,8 +184,7 @@ export const CHAPTERS = [
     // Ahead of `findings` because `UX-285`'s geometry - nothing but
     // the diagnosis between the findings and the blast control -
     // is a claim about what sits *after* them.
-    sections: ["decision", "evidence", "overview",
-               "findings", "headline"],
+    sections: ["decision", "evidence", "findings", "headline"],
   },
   {
     id: "change",
@@ -234,7 +233,7 @@ export const CHAPTERS = [
     // than about an element - each its own section since the namespace
     // was lifted, and each named here rather than left to its rail,
     // because "act" reaches this chapter and "prove" does not.
-    sections: ["attribution", "attribution_hints",
+    sections: ["overview", "attribution", "attribution_hints",
                "critical_path_detail", "critical-path-drawn", "horizon",
                "optimization_horizon", "latent_heavies", "joint_saving",
                "cache", "fetch_build_overlap", "wall_clock_share_us", "task_durations_us",
@@ -713,7 +712,14 @@ export function labelFold(box) {
   }
   if (rail) {
     const current = rail.closest?.("li[data-chapter]")?.getAttribute?.("data-current");
-    rail.textContent = `${glyph(Boolean(current))} ${title} · ${held}`;
+    // `UX-4485`: the count stands apart, at the row's right edge.
+    const part = (name, text) => {
+      const node = (rail.ownerDocument ?? document).createElement("span");
+      node.className = name;
+      node.textContent = text;
+      return node;
+    };
+    rail.replaceChildren(part("toc-name", `${glyph(Boolean(current))} ${title}`), " ", part("toc-count", String(held)));
   }
 }
 
@@ -903,6 +909,9 @@ export function revealAndLand(node, behavior, at) {
   const box = revealChapter(node);
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
+  // `UX-4484`: a link to a finding opens its row.
+  const row = node?.className === "finding" && node.querySelector?.(":scope > details");
+  if (row) row.open = true;
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");
   if (middle?.hidden) {

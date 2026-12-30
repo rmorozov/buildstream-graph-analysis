@@ -208,10 +208,10 @@ class TestTheStepFollowsTheDeclaredOrder:
         assert walked["order"][:6] == [
             "#decision",
             "#evidence",
-            "#overview",
             "#findings",
             "#headline",
             "#blast",
+            "#restructuring",
         ], walked["order"][:6]
         assert walked["forward"] == walked["order"][1:7], walked["forward"]
 
@@ -226,8 +226,9 @@ class TestTheStepFollowsTheDeclaredOrder:
 
     def test_previous_walks_back(self, walked):
         # `UX-1146`: with `next_steps` off the walk, two steps back from
-        # the sixth press land on `#blast`, then `#headline`.
-        assert walked["back"] == ["#blast", "#headline"], walked["back"]
+        # the sixth press land on `#restructuring`, then `#blast`;
+        # `UX-4483` moved `#overview` out of the first chapter.
+        assert walked["back"] == ["#restructuring", "#blast"], walked["back"]
 
     def test_next_past_the_end_stops(self, walked):
         """Clamped, not wrapped.
@@ -317,9 +318,9 @@ class TestTheKeyboardReaches:
     def test_the_bracket_keys_step(self, uri):
         with Browser(find_chrome()) as browser:
             seen = browser.measure(uri, _KEYS, 1440, 900)
-        # Two presses of `]` from the top: `#evidence`, then `#overview` -
+        # Two presses of `]` from the top: `#evidence`, then `#findings` -
         # `UX-822` took `#readers` out of the order.
-        assert seen["afterTwo"] == "#overview", seen
+        assert seen["afterTwo"] == "#findings", seen
         assert seen["afterBack"] == "#evidence", seen
 
     def test_they_are_ignored_while_typing(self, uri):

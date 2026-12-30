@@ -38,7 +38,7 @@ not:
 
 ```text
 Key Findings:
-  This build is chain-bound, not scheduler-bound: the critical path is 100.0% of the time tasks were running, at or above the 90.0% chain-bound line, so the way to a shorter build is a shorter chain.
+  This build is chain-bound: one chain of elements, the critical path, is 100.0% of the time tasks were running (chain-bound from 90.0%), so the way to a shorter build is a shorter chain.
   100.0% of the 14 ms critical path is 3 elements — chain-bound, not scheduler-bound
 
 [... elided: the step, the three ranked elements, the chain note, the joint saving and its order ...]
@@ -124,8 +124,8 @@ Run `bga doctor` first — it takes a second or two. Every capture environment t
 up was assembled by failure (a missing plugin, an absent compiler, `bwrap` blocked by a sysctl); each
 has a one-line remedy, cheaper to read before a thirty-minute build than after.
 
-`bga view` has one boundary worth knowing: **the report has no time axis** — every number in it is a
-total, a per-element aggregate or a ranking. A question needing *when*, or one individual process
+`bga view` has one boundary worth knowing: **beyond one coarse picture of the build over time, every
+number in it is a total**, a per-element aggregate or a ranking. A question needing *when* more closely, or one individual process
 rather than the element around it, is a question for the trace, and the page's **Open timeline in
 Perfetto** button is the way there.
 [`docs/guides/what-the-viewer-answers.md`](docs/guides/what-the-viewer-answers.md) sorts all eighteen

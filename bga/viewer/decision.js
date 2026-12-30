@@ -15,7 +15,7 @@ import {
   SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
 } from "./primitives.js";
 import {
-  SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
+  SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin, lanes,
 } from "./drawings.js";
 // `UX-669`: the three local `heading` variables below became `head`
 // to take this import unaliased - the export concatenates the modules
@@ -663,6 +663,60 @@ export function applyReader(payload, slot, reader) {
   return block;
 }
 
+/** `UX-4483`: how long, how much and on what, from published fields; an absent one is left out. */
+function buildFacts(payload, options) {
+  const { cache = {}, build_over_time: ran = {}, total_duration_us: total } = payload;
+  const facts = [
+    typeof cache.built_elements === "number"
+      ? `${plural(cache.built_elements, "element")} built, ${tally(cache.cached_elements ?? 0)} from the cache` : null,
+    ran.builders ? plural(ran.builders, "builder") : null,
+    ran.cores ? plural(ran.cores, "core") : null,
+  ].filter(Boolean).join(" \u00b7 ");
+  // `UX-1257`: the delta, linking the compare chapter that leads with it and its verdict; drawn once each.
+  const delta = "comparison" in options ? compareDelta(options.comparison) : null;
+  const first = "comparison" in options && !delta && !options.comparison && !options.refused;
+  return el("div", { class: "build-facts" },
+    typeof total === "number" ? el("p", { class: "build-length", "data-field": "total_duration_us", "data-raw": String(total) },
+                                   duration(total)) : null,
+    facts ? el("p", { class: "muted", "data-role": "build-facts" }, facts) : null,
+    delta ? el("p", { "data-role": "compare-lead" }, el("a", { href: "#chapter-compare" }, delta))
+      : first ? el("p", { class: "muted", "data-role": "compare-lead" }, "No earlier run to compare against.") : null);
+}
+
+/** What the cores did, beside the diagnosis: only past a twentieth of the build. */
+function coresClause(envelope) {
+  if (!envelope?.available) return null;
+  const { cores, overcommitted_share: over, underutilized_share: idle } = envelope;
+  if (over >= 0.05) return `The ${plural(cores, "core")} had more work than they could run for ${quantity(over, "share")} of the build.`;
+  return idle >= 0.05 ? `A core stood idle while there was work to run for ${quantity(idle, "share")} of the build.` : null;
+}
+
+/** `UX-4482`: the chain, the elements building and the cores busy, on one time axis. */
+function renderOverTime(ran) {
+  if (!ran?.elements_building?.length) return null;
+  const { span_us: span, chain = [], builders, cores, busy_cores: busy } = ran;
+  const of = (mean, top, noun) => `${mean.toFixed(1)} of ${plural(top, noun)}`;
+  const short = (uid) => uid.split(/[/:]/).pop().replace(/\.bst$/, "");
+  const at = (series, us) => series?.[Math.min(series.length - 1, Math.floor(us / span * series.length))] ?? "\u2014";
+  const building = builders ? of(ran.elements_building_mean, builders, "builder") : `${ran.elements_building_mean.toFixed(1)} on average`;
+  const used = busy ? (cores ? of(ran.busy_cores_mean, cores, "core") : `${ran.busy_cores_mean.toFixed(1)} on average`) : null;
+  const rows = [
+    chain.length ? { label: "Critical path", note: plural(chain.length, "element"), marks: chain.map((step) => ({
+      at: step.start_offset_us / span, wide: step.duration_us / span,
+      name: step.element_uid, short: short(step.element_uid), text: duration(step.duration_us) })) } : null,
+    { label: "Elements building", note: building, values: ran.elements_building, top: builders },
+    busy ? { label: "Cores busy", note: used, values: busy, top: cores } : null,
+  ].filter(Boolean);
+  return lanes(rows, {
+    ticks: ["0", duration(span / 2), duration(span)],
+    sentence: `The build over ${duration(span)}: ${building} building`
+      + (used ? `, ${used} busy` : "") + (chain.length ? `, ${plural(chain.length, "element")} on the critical path` : "") + ".",
+    twin: [["Critical path", "Start", "Took", "Building then", ...(busy ? ["Cores busy then"] : [])],
+      chain.map((step) => [step.element_uid, duration(step.start_offset_us), duration(step.duration_us),
+        at(ran.elements_building, step.start_offset_us), ...(busy ? [at(busy, step.start_offset_us)] : [])])],
+  });
+}
+
 export function renderDecision(payload, investigate = null, copy = null,
                                options = {}) {
   const headline = payload?.headline;
@@ -674,22 +728,11 @@ export function renderDecision(payload, investigate = null, copy = null,
   section.setAttribute("id", "decision");
   section.setAttribute("data-diagnosis", headline.diagnosis);
 
-  const head = document.createElement("h2");
-  head.textContent = "What to fix first";
-  section.append(head);
-
-  const sentence = document.createElement("p");
-  sentence.className = "diagnosis";
-  sentence.setAttribute("data-field", "headline.sentence");
-  sentence.textContent = headline.sentence ?? "";
-  section.append(sentence);
-  // `UX-1257`: the delta, linking the compare chapter that leads with it and its verdict; drawn once each.
-  if ("comparison" in options) {
-    const delta = compareDelta(options.comparison);
-    const absent = options.comparison || options.refused ? null : "No earlier run to compare against.";
-    if (delta) section.append(el("p", { "data-role": "compare-lead" }, el("a", { href: "#chapter-compare" }, delta)));
-    else if (absent) section.append(el("p", { "data-role": "compare-lead" }, absent));
-  }
+  section.append(buildFacts(payload, options));
+  const cores = coresClause(payload?.utilization_envelope);
+  section.append(el("p", { class: "diagnosis" },
+    el("span", { "data-field": "headline.sentence" }, headline.sentence ?? ""),
+    cores ? el("span", { "data-field": "utilization_envelope.verdict" }, ` ${cores}`) : null));
 
   // `UX-372`: and, for a reader who says who they are, their own
   // biggest lever. Below the diagnosis, which is true for everyone.
@@ -707,26 +750,12 @@ export function renderDecision(payload, investigate = null, copy = null,
                                  { schema: options.reportSchema });
   if (chain) section.append(chain);
 
-  // The opportunity split, both halves published. Absent stays absent -
-  // a zero here would claim a measurement nobody made.
-  const split = document.createElement("dl");
-  split.className = "pairs opportunity";
-  for (const [label, key, kind] of [
-    [TERMS.certified_headroom_us, "certified_headroom_us", "duration_us"],
-    [TERMS.scheduling_gap_us, "scheduling_gap_us", "duration_us"],
-  ]) {
-    const value = headline[key];
-    if (typeof value !== "number") continue;
-    const term = document.createElement("dt");
-    term.textContent = label;
-    const detail = document.createElement("dd");
-    detail.className = "num";
-    detail.setAttribute("data-field", `headline.${key}`);
-    detail.setAttribute("data-raw", String(value));
-    detail.textContent = kind === "duration_us" ? duration(value) : String(value);
-    split.append(term, detail);
-  }
-  if (split.children?.length) section.append(split);
+  const picture = renderOverTime(payload?.build_over_time);
+  if (picture) section.append(picture);
+
+  section.append(el("h2", {}, "What to fix first"));
+  const fix = el("div", { class: "decision-fix" });
+  section.append(fix);
 
   const actions = Array.isArray(headline.top_actions) ? headline.top_actions : [];
   if (actions.length) {
@@ -762,7 +791,9 @@ export function renderDecision(payload, investigate = null, copy = null,
     const list = document.createElement("ol");
     list.className = "actions";
     const cpus = payload.run_instance?.priced_cpus;
-    const cores = cpus?.count;
+    const logical = cpus?.count;
+    const took = payload?.elements?.element_durations ?? {};
+    const longest = Math.max(1, ...actions.map((a) => took[a?.element_uid] ?? a?.saving_us ?? 0));
     for (const [index, action] of actions.entries()) {
       // UX-227: the row names the element; the fold under it answers
       // *why this one*, from the same published fields the rest of the
@@ -772,26 +803,27 @@ export function renderDecision(payload, investigate = null, copy = null,
         { ...options, rank: index + 1, ranking: shared && claim,
           said: new Set(common.map((entry) => entry.finding.id)) });
       // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
-      if (index === 0 && cores > 0) {
+      if (index === 0 && logical > 0) {
         why?.append(el("p", { class: "muted" },
           "Core-hours: an estimate, the time saved x " + (cpus.source === "declared"
-            ? `the ${tally(cores)} CPUs declared for this build.`
-            : `this host's ${tally(cores)} logical CPUs, as if the build had them to itself.`)));
+            ? `the ${tally(logical)} CPUs declared for this build.`
+            : `this host's ${tally(logical)} logical CPUs, as if the build had them to itself.`)));
       }
-      list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, cores));
+      list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, logical,
+                            { took: took[action?.element_uid], longest }));
     }
-    section.append(list);
+    fix.append(list);
     const question = headline.top_question;
     if (question) {
       // UX-2848: an edge worth more than every row is asked beside them, never ranked as a fix.
-      section.append(el("p", { "data-role": "top-question", "data-raw": String(question.removed_us) }, "Worth asking: ",
+      fix.append(el("p", { "data-role": "top-question", "data-raw": String(question.removed_us) }, "Worth asking: ",
                         el("a", { href: `#${findingAnchor(question.finding_id)}` }, question.text)));
     }
-    if (common.length) section.append(renderSaidOnce(common));
+    if (common.length) fix.append(renderSaidOnce(common));
     // Below the list it explains, not above it: the reader came for
     // the actions. `UX-1156`: the rule is drawn once, in `#provenance`.
     if (shared?.rule) {
-      section.append(el("p", { "data-role": "ranking-rule", "data-provenance": claim },
+      fix.append(el("p", { "data-role": "ranking-rule", "data-provenance": claim },
                         el("a", { href: `#provenance-${claim}` }, "How these were ranked")));
     }
   }
@@ -804,20 +836,21 @@ export function renderDecision(payload, investigate = null, copy = null,
     // `UX-1146`: the `next_steps` question, asked here once; the rail
     // links it as this section's sub-entry (`nav.js`'s `subsections`).
     const head = document.createElement("h3");
+    const next = el("div", { class: "decision-next" });
     head.textContent = "What should I run next?";
     head.setAttribute("id", "decision-next");
     head.setAttribute("data-rail-sub", "next_steps");
-    section.append(head);
+    section.append(head, next);
     const list = document.createElement("ol");
     list.className = "next-steps";
     steps.forEach((step, index) => {
       list.append(nextStepRow(step, copy, payload, options.reportSchema,
                                index === 0));
     });
-    section.append(list);
+    next.append(list);
     // UX-2854: a page that travels names the run by this word, and says what it stands for.
     if (steps.some((step) => step.argv?.includes("RUN"))) {
-      section.append(el("p", { class: "muted", "data-role": "run-word" },
+      next.append(el("p", { class: "muted", "data-role": "run-word" },
                         "RUN in a command stands for this capture's run directory on your machine: ",
                         "the one that holds graph.json and trace.json."));
     }
@@ -913,7 +946,7 @@ function coreHours(field, savingUs, cores, rate) {
     `≈ ${said(savingUs)} core-hours${day}`);
 }
 
-function actionRow(action, investigate, whyBlock = null, rate = null, cores = null) {
+function actionRow(action, investigate, whyBlock = null, rate = null, cores = null, { took, longest } = {}) {
   const row = document.createElement("li");
   row.className = "action";
   row.setAttribute("data-element", action.element_uid ?? "");
@@ -934,8 +967,18 @@ function actionRow(action, investigate, whyBlock = null, rate = null, cores = nu
       ? ["replayed_delta_us", `replays ${duration(action.replayed_delta_us)} shorter`]
       : typeof action.downstream_count === "number"
         ? ["downstream_count", `${tally(action.downstream_count)} downstream`] : [];
+  if (!field && action.element_uid) row.append(el("span", { class: "worth" }, "no saving on its own"));
   if (field) {
     row.append(el("span", { class: "worth num", "data-field": field, "data-raw": String(action[field]) }, text));
+    const share = (us) => `${us / longest * 100}%`;
+    if (field === "saving_us" && took > 0 && action[field] <= took) {
+      // The saving inside what the element took; the words beside it say both.
+      const bar = el("span", { class: "saving-bar", "aria-hidden": "true" }, el("span", {}), el("span", {}));
+      bar.children[0].style.width = share(took);
+      bar.children[1].style.width = share(action[field]);
+      row.append(bar, el("span", { class: "worth took", "data-field": "elements.element_durations", "data-raw": String(took) },
+        action[field] < took ? `of its ${duration(took)}, then another chain is the longest` : `all of its ${duration(took)}`));
+    }
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
     const cost = field !== "downstream_count" && coreHours(field, action[field], cores, rate);

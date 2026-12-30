@@ -2,7 +2,7 @@
 
 `docs/guides/what-the-viewer-answers.md` states one rule:
 
-> The report has no time axis. Every number in it is a total, a
+> The report has one time axis, and it is coarse. Every other number is a total, a
 > per-element aggregate, or a ranking. The moment a question needs
 > *when*, or needs an individual **process**, its answer is not in the
 > report — and Perfetto is the instrument.
@@ -10,7 +10,7 @@
 A guide that states a rule the code does not keep is worse than no
 guide, so this file holds the rule rather than the prose. Two halves:
 
-* the report really has no time axis, and really does carry the
+* the report really has no time axis but `build_over_time`, and really does carry the
   per-element side of each of the three crossings the guide names;
 * every canned question the guide sorts into "needs Perfetto" really
   does read a per-process or per-instant thing, which is checkable
@@ -146,6 +146,9 @@ class TestTheReportHasNoTimeAxis:
             ):
                 suspicious.append((path, len(node)))
 
+        # `UX-4481`: the one series the guide names, a bounded number of steps whatever the build.
+        series = report.pop("build_over_time")
+        assert all(len(v) == 240 for v in series.values() if isinstance(v, list) and v and not isinstance(v[0], dict))
         walk(report, "report")
         assert not suspicious, (
             f"a time series appeared in the report: {suspicious}. That is "

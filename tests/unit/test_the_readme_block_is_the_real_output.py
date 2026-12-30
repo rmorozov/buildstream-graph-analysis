@@ -164,8 +164,8 @@ class TestTheBoundSentenceNamesItsThreshold:
     def test_the_sentence_names_the_line_the_ratio_fell_on(self, fresh):
         from bga import findings
 
-        headline = next(line for line in fresh if "bound, not" in line)
-        assert f"{shown.share(findings.CHAIN_BOUND_RATIO)} chain-bound line" in headline, (
+        headline = next(line for line in fresh if line.strip().startswith("This build is"))
+        assert f"chain-bound from {shown.share(findings.CHAIN_BOUND_RATIO)}" in headline, (
             "the diagnosis sentence does not name the threshold that decided it",
             headline,
         )

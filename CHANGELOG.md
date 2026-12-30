@@ -78,6 +78,9 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
 next cut would be (`UX-1078`).
 
+- **`bga view` opens on the build itself** (`UX-4483`): how long it took, what limited it, and a picture of its critical path, its elements building and its busy cores over time (`UX-4482`).
+  Findings are rows that open (`UX-4484`), so the page of a build of 131 elements lands at 3,748 px where it was 8,083. The diagnosis sentence is shorter, in the terminal too.
+- **`analyze/v7` says what ran when** (`UX-4481`): `build_over_time`, an optional key with elements building and cores busy in 240 equal steps, and the start of each build on the critical path.
 - **The comment says which program used the added CPU time** (`UX-4381`): "in `libcamera.bst` `cc1plus` +883.9s (244 runs, usually 244)".
 - **The comment lists only what the pair shows** (`UX-4380`). Elements that the baseline had only not built are no longer called added or moved by the change, and a build
   judged by its Plane 2 report is no longer told that it has none.
@@ -88,6 +91,9 @@ next cut would be (`UX-1078`).
   `left_cpu_us`, the part that came so, and, where the count of the kernel needed one, `kernel_by_reading`. A review beside builds of an older `bga` is judged without the part, so the update fails no review. `mold`, which links in a forked child, is still missed (`UX-4400`).
 - **The page and the timeline are written for a project whose elements share one `build-root`** (`UX-4461`), as freedesktop-sdk's do: `bga view --export` and `bga timeline` ended with "no Plane 1
   'bst-builder' B event found". Each process is drawn under its element, and `cpu_time.per_element_series` of a new report is keyed by element there, where it was by folder (`UX-4462`).
+- **The time with fewer builders is no longer the sum of crowded builds** (`UX-1405`). `bga analyze --plane2` and `bga sweep --plane2` replayed a build with 4 builders at 1 builder with the times measured
+  beside three others, which came out 45% to 131% too long on four real pairs. They now take off the time each element's processes waited for a core, and come within 10%. The `Builders:` line, the curve under the recommendation on the page and the recommended count can change: "keep 4" can become "lower to 3" or "to 2", which took the same time where it was measured. No field or flag changes.
+- **An element that shares its cache key with another is no longer dropped from a capture** (`UX-4420`), when both build in the same second.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

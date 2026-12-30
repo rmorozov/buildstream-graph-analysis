@@ -87,7 +87,7 @@ export const SCALE = Object.freeze({
   // grade every height still comes from here rather than from a `const
   // H` beside the drawing, which is the constant this replaces.
   [GRADE_EXHIBIT]: Object.freeze({ width: 100, spark: 60, strip: 26,
-                                   figure: 74 }),
+                                   figure: 74, lane: 20 }),
 });
 
 function scaleFor(grade) {
@@ -426,7 +426,6 @@ export function sparkline(values, {
   const low = Math.min(...points);
   const span = high - low;
   const x = (i) => (i / (points.length - 1)) * size.width;
-  const r = 1.6 * size.spark / SPARK_HEIGHT;
   // Flat series sit on the middle line rather than on the floor: a
   // series of identical values is not "all at zero".
   //
@@ -470,9 +469,10 @@ export function sparkline(values, {
   const named = marks.filter((m) => Number.isInteger(m.at) && m.at >= 0 && m.at < points.length);
   for (const [at, role] of [[0, "first"], [points.length - 1, "last"],
                             [peak, "peak"], ...named.map((m) => [m.at, m.role])]) {
-    line.append(titled(make(doc, "circle", {
-      cx: x(at).toFixed(2), cy: y(points[at]).toFixed(2),
-      r: r.toFixed(2),
+    // `UX-4480`: an exhibit stretches to its column, and a circle with it; a round cap on no length stays round.
+    const [cx, cy] = [x(at).toFixed(2), y(points[at]).toFixed(2)];
+    line.append(titled(make(doc, grade === GRADE_EXHIBIT ? "path" : "circle", {
+      ...(grade === GRADE_EXHIBIT ? { d: `M${cx},${cy}h0` } : { cx, cy, r: "1.60" }),
       class: "spark-point", "data-mark": role,
       "data-value": String(points[at]), "data-at": String(at),
     }), says(at)));
@@ -509,6 +509,55 @@ export function sparkline(values, {
     wrap.append(route);
   }
   nameDrawing(line, sentenceText, route);
+  return wrap;
+}
+
+/**
+ * `UX-4482` (§2d): lanes, the fifth instrument - published series on one time axis.
+ *
+ * A lane is `{label, note, values, top}`, a level per step, or `{label, note, marks}`, where a mark
+ * is `{at, wide, name, short, text}` in shares of the axis. `ticks` are its evenly spaced labels, `twin` is `[headers, rows]`.
+ */
+export function lanes(rows, { ticks, sentence, twin, doc = document } = {}) {
+  const wrap = box(doc, "div", { class: "lanes", "data-role": "lanes", "data-grade": GRADE_EXHIBIT });
+  const plot = box(doc, "div", { class: "lanes-plot", role: "img" });
+  const size = SCALE[GRADE_EXHIBIT];
+  for (const row of rows) {
+    plot.append(box(doc, "div", { class: "lane-label" }, row.label,
+                    box(doc, "span", { class: "muted" }, row.note)));
+    if (row.marks) {
+      const strip = box(doc, "div", { class: "lane lane-marks" });
+      for (const mark of row.marks) {
+        const node = box(doc, "span", { class: "lane-mark", title: `${mark.name}, ${mark.text}`,
+                                        "data-at": String(mark.at), "data-wide": String(mark.wide) },
+                         // Under a sixteenth of the lane neither line fits at any width the page has.
+                         ...(mark.wide < 1 / 16 ? [] : [box(doc, "span", {}, mark.short), box(doc, "span", {}, mark.text)]));
+        if (node.style) {
+          node.style.left = `${mark.at * 100}%`;
+          node.style.width = `${mark.wide * 100}%`;
+        }
+        strip.append(node);
+      }
+      plot.append(strip);
+      continue;
+    }
+    const top = row.top || Math.max(...row.values.filter(numeric)) || 1;
+    const step = size.width / row.values.length;
+    const y = (v) => (size.lane - Math.min(1, v / top) * size.lane).toFixed(2);
+    const line = make(doc, "svg", { class: "lane", viewBox: `0 0 ${size.width} ${size.lane}`,
+      preserveAspectRatio: "none", "aria-hidden": "true", "data-values": row.values.join(",") });
+    // One outline per measured stretch: a step nobody measured is a hole, not a zero.
+    const level = row.values.map((v, i, all) => (!numeric(v) ? ""
+      : (numeric(all[i - 1]) ? "" : `M${(i * step).toFixed(2)},${size.lane}`) + `V${y(v)}H${((i + 1) * step).toFixed(2)}`
+        + (numeric(all[i + 1]) ? "" : `V${size.lane}Z`))).join("");
+    line.append(titled(make(doc, "path", { class: "lane-level", d: level }), `${row.label}: ${row.note}`));
+    plot.append(line);
+  }
+  plot.append(box(doc, "div", { class: "lane-axis muted" }, ...ticks.map((tick) => box(doc, "span", {}, tick))));
+  wrap.append(plot);
+  const table = exhibitTwin(doc, ...twin);
+  wrap.append(table);
+  nameDrawing(plot, sentence, table);
   return wrap;
 }
 

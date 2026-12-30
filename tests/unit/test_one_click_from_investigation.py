@@ -180,7 +180,8 @@ class TestTheRailGroupsTheContents:
         out = _render(_report())
         # `UX-667`: a row now names its chapter's count too ("<title> ·
         # <n>"), and `UX-1044` its glyph ("▸ <title> · <n>").
-        rails = [re.sub(r"^[▸▾] ", "", re.split(r" · \d+$", one)[0]) for one in out["toc_rails"]]
+        # `UX-4485`: the count is a column of its own, with no dot before it.
+        rails = [re.sub(r"^[▸▾] ", "", re.split(r" \d+$", one)[0]) for one in out["toc_rails"]]
         assert rails, "the contents has no groups"
         titles = _chapter_titles()
         order = [title for title in titles if title in rails]

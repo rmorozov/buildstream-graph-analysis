@@ -39,7 +39,9 @@ _READ = r"""
   for (let i = 0; i < 5; i += 1) await new Promise((d) => requestAnimationFrame(d));
   // Each dot, and whether every box that clips it holds all of it: what the reader sees, not the markup.
   const whole = (dot) => {
-    const r = dot.getBoundingClientRect();
+    // `UX-4480`: a dot is a round cap on a path of no length, so its size is its stroke's.
+    const at = dot.getBoundingClientRect(), half = parseFloat(getComputedStyle(dot).strokeWidth) / 2;
+    const r = { left: at.left - half, right: at.right + half, top: at.top - half, bottom: at.bottom + half, width: 2 * half };
     for (let n = dot.ownerSVGElement; n && n !== document.documentElement; n = n.parentElement) {
       const s = getComputedStyle(n);
       if (s.overflowX === "visible" && s.overflowY === "visible") continue;
@@ -48,7 +50,7 @@ _READ = r"""
     }
     return r.width > 0;
   };
-  const dots = [...(series?.querySelectorAll("circle.spark-point") ?? [])]
+  const dots = [...(series?.querySelectorAll(".spark-point") ?? [])]
     .map((c) => ({ mark: c.dataset.mark, at: Number(c.dataset.at), whole: whole(c) }));
   return {
     dots,

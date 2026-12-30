@@ -300,14 +300,41 @@ def test_the_cache_is_the_one_buildstream_would_use(tmp_path, text, want):
     assert got == os.path.realpath(os.path.expanduser(want))
 
 
+@pytest.fixture(params=["alone", "a busy child", "a collection in a look"])
+def worker(request, monkeypatch):
+    """This process as a test worker, with what other tests leave in one (UX-4444)."""
+    if request.param == "a busy child":
+        child = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        yield
+        child.kill()
+        child.wait()
+        return
+    if request.param == "a collection in a look":
+        read, costly = cache_watch.processes, [0.45]  # s of CPU, once; 50 times it is past the end of the test
+
+        def processes():
+            end = time.thread_time() + (costly.pop() if costly else 0)
+            while time.thread_time() < end:
+                pass
+            return read()
+
+        monkeypatch.setattr(cache_watch, "processes", processes)
+    yield
+
+
+@pytest.mark.usefixtures("worker")
 def test_a_real_recc_that_waits_is_told_on_stderr(tmp_path, monkeypatch, capfd):
     """A process named recc, with no child, under this one: what `/proc` shows of a lookup nobody answers."""
     monkeypatch.setattr(cache_watch, "STALL_S", 0.4)
     monkeypatch.setattr(cache_watch, "TICK_S", 0.05)
+    monkeypatch.setattr(cache_watch, "SHARE", 1)  # a full collection of a worker's heap in a look costs 0.4 s
+    procs, build = cache_watch.processes, {os.getpid()}  # not what else this worker started
+    monkeypatch.setattr(cache_watch, "processes", lambda: {pid: p for pid, p in procs().items() if pid in build})
     os.symlink(sys.executable, tmp_path / "recc")
     env = {**os.environ, "RECC_CACHE_ONLY": "1"}
     with _watch(tmp_path, CONF):
         waits = subprocess.Popen([tmp_path / "recc", "-c", "import time; time.sleep(60)"], env=env)
+        build.add(waits.pid)
         try:
             end = time.monotonic() + 20
             while time.monotonic() < end and "nothing compiles" not in (err := capfd.readouterr().err):

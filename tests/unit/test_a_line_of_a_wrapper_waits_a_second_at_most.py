@@ -8,6 +8,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 
 import pytest
@@ -137,6 +138,32 @@ def test_a_wrappers_lines_share_one_second_in_any_shell(shell):
     assert (code, out, said) == (0, "ran\n", "bga: t: line\n" * 8), "a reader within the second"
 
 
+@pytest.mark.parametrize("starts", [99.6, 999.5, 1008.0])
+@pytest.mark.parametrize("shell", _shells())
+def test_the_second_is_whole_when_the_uptime_gains_a_digit(tmp_path, shell, starts):
+    """UX-4282: read as one number with a digit put before it, 999.99 to 1000.00 was 9,000 s."""
+    uptime, over, began = tmp_path / "uptime", threading.Event(), time.monotonic()
+
+    def write():
+        (tmp_path / "next").write_text(f"{starts + time.monotonic() - began:.2f} 1.00\n")
+        (tmp_path / "next").rename(uptime)
+
+    def clock():
+        while not over.wait(0.005):
+            write()
+
+    write()
+    ticking = threading.Thread(target=clock)
+    ticking.start()
+    try:
+        argv = _say(shell, 8, lambda text: text.replace("/proc/uptime", str(uptime)))
+        code, took, out, _ = _ran(argv, {"PATH": "/nowhere"}, "pipe")
+    finally:
+        over.set()
+        ticking.join()
+    assert (code, out) == (0, "ran\n") and took > 0.9, took
+
+
 def _of(session):
     """`{pid: its /proc status}` of the processes of a session that have not ended."""
     found = {}
@@ -219,8 +246,12 @@ def test_a_plain_file_costs_a_line_no_process(tmp_path, shell):
 
 
 @pytest.mark.parametrize("shell", _shells())
-def test_a_sandbox_with_no_proc_holds_no_tool(shell):
-    argv = _say(shell, 1, lambda text: text.replace("/proc/uptime", "/nowhere"))
+@pytest.mark.parametrize("uptime", [None, "", "12", "soon"])
+def test_a_sandbox_with_no_uptime_to_read_holds_no_tool(tmp_path, shell, uptime):
+    """No file, or one that a sandbox made up: the count ends the wait."""
+    if uptime is not None:
+        (tmp_path / "uptime").write_text(f"{uptime}\n")
+    argv = _say(shell, 1, lambda text: text.replace("/proc/uptime", str(tmp_path / "uptime")))
     assert _ran(argv, {"PATH": "/nowhere"}, "pipe")[::2] == (0, "ran\n")
 
 

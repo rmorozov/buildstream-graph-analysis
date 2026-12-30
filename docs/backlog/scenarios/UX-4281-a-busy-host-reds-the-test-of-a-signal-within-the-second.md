@@ -52,4 +52,4 @@ the first signal 1.2 s late, the new test    6 passed
 
 **Mutation:** `bga_say` does not send itself the signal that it held: 9 failed.
 
-**Not covered:** the runner's stall is read from the result, not seen. 25 runs beside 24 busy processes in a container of 4 cores sent the signal 0.04 s late at worst.
+**Not covered:** the runner's stall is read from the result, not seen; a second cut short by `UX-4282` would give the same. 25 runs beside 24 busy processes in a container of 4 cores sent the signal 0.04 s late at worst.

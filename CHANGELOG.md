@@ -92,6 +92,7 @@ next cut would be (`UX-1078`).
   `elements`, `band` or `none`, and `PILOT_ELEMENT_WINDOW` is a new switch. Copy `bga-pilot.sh` and `bga-pilot.yml` together with `PILOT_BGA_COMMIT`.
 - **One command reads the pilot's files** (`UX-4240`). `bga pilot-results` reads the `builds.tsv` and `verdicts.tsv` that the pilot kit keeps and says, for each class of build, how many were judged,
   how many would have failed the job, the overhead against uncaptured builds, and whether the class has the history to enforce.
+- **A wrapper's line waits its whole second for room on stderr** (`UX-4282`), also when the machine's uptime goes from 999.99 to 1000.00 s.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

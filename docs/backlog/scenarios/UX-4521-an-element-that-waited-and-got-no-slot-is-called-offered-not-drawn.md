@@ -1,8 +1,8 @@
 # UX-4521: an element that waited minutes for a slot and got none is called "offered, not drawn"
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** reading `UX-4460`'s pool build again, 2026-12-30 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** reading `UX-4460`'s pool build again, 2026-12-30 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_an_empty_pool_is_said.py`
 
 ## Motivation
 
@@ -32,3 +32,23 @@ Whether an element drew (`UX-4080`).
 ## Acceptance Test
 
 On round 360's `above-libxml2-pool` no element with `wait_us` over 10 s reads "offered, not drawn". Mutation: the wait is not read (red).
+
+## Outcome (round 364, 2026-12-30) — 🟢 Done
+
+**Premise:** held, and wider than filed: 138 elements waited and held no slot, 74 of them over 10 s.
+
+`jobserver_verdict` has one more answer, `waited, got none`: joined, no slot held, and a wait. `offered, not drawn` is left for those that never asked. On round 360's `above-libxml2-pool`, 383 elements:
+
+```text
+            before  after
+offered        204     66
+waited           -    138
+drew            31     31
+```
+
+A wait of any length counts: the column beside it says how long. The time is a lower bound where a client wrote none.
+
+| mutation | red (of 8) |
+|---|---|
+| the wait is not read | 1 |
+| no slot held is enough | 1 |

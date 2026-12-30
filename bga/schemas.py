@@ -7194,6 +7194,19 @@ _ANALYZE_HINTS["jobserver"] = {
             "and the pool empty — the graph, not the "
             "pool, bound the wall at that tick.",
         },
+        "pool_empty_share": {
+            QUANTITY: "share",
+            DIRECTION: "lower_is_better",
+            "title": "Time the pool was empty",
+            "description": "Share of the build in which the pool had no slot at all, neither free nor lent. "
+            "Null when the pool's width was not sampled.",
+        },
+        "pool_opened_with": {
+            QUANTITY: "count",
+            "title": "Slots the pool opened with",
+            "description": "The slots the pool held when the build began. Zero where the builders are as many as "
+            "the slots, as each builder's own job is one of them.",
+        },
         "slot_time_unused_us": {
             QUANTITY: "duration_us",
             DIRECTION: "lower_is_better",
@@ -7297,8 +7310,9 @@ _ANALYZE_HINTS["jobserver"] = {
                     },
                     "verdict": {
                         "description": "drew when joined and one of its makes, ninjas or wrapped tools held a slot of "
-                        "the pool, or, in a capture that counts no tool, its peak width exceeded `max-jobs`; offered, "
-                        "not drawn when joined and neither; pinned, held and unknown kind repeat `joined` and never "
+                        "the pool, or, in a capture that counts no tool, its peak width exceeded `max-jobs`; waited, "
+                        "got none when joined and one of them waited for a slot and none held any; offered, "
+                        "not drawn when joined and none asked; pinned, held and unknown kind repeat `joined` and never "
                         "read drew; outside the pool when pinned or unknown kind at a peak more than one over "
                         "`max-jobs`, or joined, over `max-jobs`, and it used more CPU than the slots that no tool is "
                         "named for could give it, as far as the pool's samples tell; null when joined and nothing tells: a tool that never wrote what it "

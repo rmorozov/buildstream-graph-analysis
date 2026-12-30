@@ -231,7 +231,7 @@ def test_the_report_names_the_holder_and_the_waiter_of_a_real_run():
     block, text = _capture(read)
     assert [row["verdict"] for row in block["per_element"].values()] == [
         "drew",
-        "offered, not drawn",
+        "waited, got none",
         "unknown_kind",
     ], "a held token is drawn, on a pool no wider than max-jobs too"
     assert "Held slots longest: h.bst 42.03 slot-s\n" in text

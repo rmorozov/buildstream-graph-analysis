@@ -3,7 +3,8 @@
 Run on 2026-12-30 on `claude/project-thread-9eqppv`, base main `f3c564b37`. The first lane of the batch the owner chose that night.
 
 ```text
-filed         UX-4520 (High), UX-4521 and UX-4522 (Medium)
+filed         UX-4520 (High), open until the builds are read
+closed        UX-4521, UX-4522 (Medium)
 unused        UX-4523 to UX-4539
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```

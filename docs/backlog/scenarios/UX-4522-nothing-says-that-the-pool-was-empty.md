@@ -1,8 +1,10 @@
 # UX-4522: nothing says that the pool had no slot to lend for most of the build
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** reading `UX-4460`'s pool build again, 2026-12-30 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** reading `UX-4460`'s pool build again, 2026-12-30 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_an_empty_pool_is_said.py`
+
+**Raises:** `bga/correlate.py`, `bga/report/text.py`, `bga/schemas.py`
 
 ## Motivation
 
@@ -26,3 +28,20 @@ What the pool should do about it.
 ## Acceptance Test
 
 On round 360's `above-libxml2-pool` the line says 84%. On a build whose pool was never empty there is no line. Mutation: the time at 0 is counted as time at 1 (red).
+
+## Outcome (round 364, 2026-12-30) — 🟢 Done
+
+**Premise:** held. Two keys and one line. `pool_empty_share` is the time at 0 over the controller's time, first tick to last, from `jobserver_pool_series`; `pool_opened_with` is the seed.
+
+```text
+  The pool had no slot, free or lent, for 84% of the build. It opened with none: each builder's own job takes one.
+```
+
+The line comes at half of the build or more; under that the rows say who was lent a slot. A capture with a fixed pool samples no width and reads `null`.
+
+| mutation | red (of 8) |
+|---|---|
+| time at 1 counted for time at 0 | 4 |
+| points counted, not time | 3 |
+| the line at 40% | 2 |
+| the reason said of a pool that opened with slots | 1 |

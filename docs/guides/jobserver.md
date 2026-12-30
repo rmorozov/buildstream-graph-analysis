@@ -536,6 +536,8 @@ not be read whole (`UX-1641`).
 `make` and ninja (1.13 on) read the pool themselves, so the library that `bga` loads into them counts it there: each token read and given back,
 and the time in the call that waits for one with a job ready. A figure with `≥` or "at least" is what the tools that wrote one add up to, where another wrote none. cargo and rustc read the pool too and keep no count; what they
 held is in the line "Held by tools with no count or no element's name", taken from the tokens the controller counts four times a second.
+An element that waited and never held one reads `waited, got none`; `offered, not drawn` is one that never asked. When the pool
+had no slot, free or lent, for half of the build or more, a line says so: with as many builders as slots it opens with none.
 A waiting element is not one that loses by it: the wait is time in which one more job could have run.
 
 `jobserver_holds` and `jobserver_waits` are the medians and the longest of the tools `bga` wraps (a linker, `lto1`) alone; they are

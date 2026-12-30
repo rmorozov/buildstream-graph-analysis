@@ -2519,7 +2519,8 @@ def jobserver_verdict(
     UX-3742: `slots`, the element's row of `jobserver_slots`, answers `drew` itself where a client held a token, whatever
     `max-jobs` is. UX-3943: at a peak over `max-jobs` with no client that held one, more CPU than the slots no one named
     can hold (`undrawn`) reads `outside the pool`; less is not known, a cargo or rustc keeps no count, and in a capture
-    that counts no clients at all (`undrawn` None) the peak answers."""
+    that counts no clients at all (`undrawn` None) the peak answers.
+    UX-4521: a client that waited for a slot and never held one asked for it: `waited, got none`."""
     if joined in ("pinned", "unknown_kind"):
         if peak is not None and max_jobs is not None and peak > max_jobs + 1:
             return "outside the pool"
@@ -2535,6 +2536,8 @@ def jobserver_verdict(
         return "drew" if undrawn is None else None
     if unread or (held is None and None in (peak, max_jobs)):  # one that was killed may have held some
         return None
+    if held == 0 and (slots or {}).get("wait_us"):
+        return "waited, got none"
     return "offered, not drawn"
 
 
@@ -2716,6 +2719,14 @@ def jobserver_undrawn(native_report: dict, elements: list) -> dict:
     return {uid: True if spans.get(uid) and beyond[uid] > most + missed[uid] else rest for uid in elements}
 
 
+def _pool_empty_share(series: list) -> Optional[float]:
+    """UX-4522: the share of the controller's time, first tick to last, at which no slot was in the pool or lent from it."""
+    whole = series[-1][0] - series[0][0] if series else 0
+    if whole <= 0:
+        return None
+    return sum(after[0] - at for (at, slots), after in zip(series, series[1:]) if slots == 0) / whole
+
+
 def compute_jobserver_block(
     native_report: dict,
     elements: list,
@@ -2758,6 +2769,8 @@ def compute_jobserver_block(
         "pool_ceiling": pool.get("ceiling"),
         "tokens_idle_share": idle_share,
         "tokens_starved_share": starved_share,
+        "pool_empty_share": _pool_empty_share(reductions["jobserver_pool_series"]),
+        "pool_opened_with": native_report.get("jobserver_seed"),
         "slot_time_unused_us": idle.get("unused_us"),
         "unused_beside_tool_us": idle.get("beside_client_us"),
         "unused_with_no_tool_us": idle.get("no_client_us"),

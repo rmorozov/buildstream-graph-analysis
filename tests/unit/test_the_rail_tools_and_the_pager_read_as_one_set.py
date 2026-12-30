@@ -69,8 +69,10 @@ _FOLDS = r"""
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const out = [];
   for (const card of document.querySelectorAll("section[data-element]")) {
-    const [one, two] = [card.querySelector(":scope > .join-evidence"),
-                        card.querySelector(':scope > details[data-fold="binaries"]')];
+    const row = card.querySelector(":scope > .element-row");
+    row.open = true;
+    const [one, two] = [row.querySelector(":scope > .join-evidence"),
+                        row.querySelector(':scope > details[data-fold="binaries"]')];
     if (!one || !two) continue;
     card.closest("section.chapter")?.setAttribute("data-open", "true");
     card.removeAttribute("hidden");

@@ -56,6 +56,7 @@ listed under its topic as `§6e.N`; since round 142 every one is binding.
 | | §3c | every chapter question is within reach of the top; chapters fold; total height is §3e's bound | binding |
 | | §3h | the rail leads with its jump box, then every chapter with its count at the right edge, and only the sections of the chapter the reader is in; its tools stand under the map | binding |
 | | §3m | a finding opens as one row: severity, title, next step; its body opens under it | binding |
+| | §3n | an element opens as one row, and a block of figures folds under the sentence that answers its question | binding |
 | | §3l | pointer travel is a budget — a control class sits at one place, a journey's travel is bounded | binding |
 | | §6e.11 | find-in-page reaches folded content | binding |
 | | §6e.10 | two size classes, regular (≥ 60rem) and compact; budgets measured in both; compact stacks pairs and sticks only the header | binding |
@@ -640,7 +641,8 @@ the placeholder `> 10`.
   or `all 12 matched`, never the unfiltered text (`test_a_value_is_what_it_names.py`); a
   threshold that empties the table hides
   the copy tools as the text box does. A name that stands alone in the
-  rail or the accessibility tree may repeat its cell's label (`UX-1177`).
+  rail or the accessibility tree may repeat its cell's label (`UX-1177`). The rail lists a
+  cell's fold only where its row has a name; a time is not one (`UX-4489`).
 - **A link that filters a table moves focus to that table's filter box,
   and an entry naming no View is at the opening View** (`UX-1231`): Enter
   on a card's "+N more" leaves focus in the box holding the filter; Back
@@ -2153,6 +2155,25 @@ and stands open there: a fold in a fold is a second press for one answer.
 
 `UX-4484` is the item.
 
+## 3n. An answer first, and what it rests on one press under it (round 362)
+
+Measured on the same build at 1440 px with every chapter open: 61,108 px,
+of it 19,533 in 24 element cards, and 22 of 56 sections began with a list
+of up to 20 figures and no sentence.
+
+**An element's card opens as one row** - its name, what it took, what
+fixing it is worth, its gravest advice (`UX-4486`). It is a `details`, as a
+finding is: a link, focus, Expand all, find-in-page and paper open it.
+
+**A block of figures says its answer in one sentence read off published
+fields (`SECTION_ANSWERS`), and more than four figures, or any table among
+them, fold under it as "All N figures"** (`UX-4488`). A drawing with its
+own sentence is an answer. A block with nothing to say stays open: a fold
+under no answer hides the only thing there.
+
+The cores over time stand in the machine chapter as lanes (§2d,
+`UX-4487`), on the decision's own axis.
+
 ## 3i. The header budget (round 115)
 
 Measured at 1440×900 on the walk capture and the synthetic export:
@@ -2546,11 +2567,12 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3e | `test_the_chain_folds_and_clicks_are_counted.py`, `test_the_page_has_a_volume_budget.py`, `test_the_export_ships_no_indentation.py` |  |
 | §3f | `test_the_handoff_box_is_measured_served.py`, `test_the_page_has_a_volume_budget.py`, `test_a_press_at_390_opens_no_keyboard.py`, `test_the_narrow_page_keeps_its_place.py` | `UX-1050`: the 4,100 class with both planes |
 | §3g | `test_the_ceilings_reach_a_reader.py`, `test_a_page_half_is_read_once.py`, `test_the_ceilings_table_states_each_bound.py` |  |
-| §3h | `test_the_rail_is_a_source_list.py`, `test_jump_finds_what_the_rail_lists.py`, `test_the_narrow_rail_jump_box_keeps_the_place_read.py`, `test_the_rail_mark_follows_the_reading_line.py`, `test_the_rail_mark_is_drawn_where_it_is_seen.py`, `test_a_finding_is_a_row.py` | |
+| §3h | `test_the_rail_is_a_source_list.py`, `test_jump_finds_what_the_rail_lists.py`, `test_the_narrow_rail_jump_box_keeps_the_place_read.py`, `test_the_rail_mark_follows_the_reading_line.py`, `test_the_rail_mark_is_drawn_where_it_is_seen.py`, `test_a_finding_is_a_row.py`, `test_an_element_card_is_a_row.py` | |
 | §3i | `test_the_header_keeps_its_budget.py`, `test_the_layout_yields_to_what_it_holds.py` | |
 | §3j | `test_a_fold_bounds_its_interactive_descendants.py` | `UX-921` |
 | §3k | `test_a_findings_element_list_is_bounded.py`, `test_every_step_past_a_bound_is_bounded.py`, `test_a_pager_continues_the_view.py`, `test_a_population_key_is_declared.py`, `test_a_fold_label_reads_as_its_cell.py`, `test_a_blast_answer_opens_one_page_of_elements.py` | `UX-1032`'s census, at the 4,002-element run; `UX-1028`/`UX-1029`/`UX-1030` closed the three violations it found |
 | §3m | `test_a_finding_is_a_row.py` | `UX-4484` |
+| §3n | `test_an_element_card_is_a_row.py` | `UX-4486`, `UX-4488` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

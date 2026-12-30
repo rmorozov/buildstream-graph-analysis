@@ -101,7 +101,7 @@ _LAND = r"""
   const table = at?.tagName === "TR" ? at.closest("table") : null;
   const shown = table ? [...table.querySelectorAll(":scope > tbody > tr")].filter((r) => r.offsetParent).length : null;
   return { kind: KIND, rail, key, stuck: Math.round(stuck), shown, top: Math.round(at?.getBoundingClientRect().top ?? -1),
-           margin: Math.round(Math.max(section, stuck)), section: Math.round(section),
+           margin: Math.round(Math.max(section, stuck)), section: Math.round(section), fromEnd: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
            tag: at?.tagName ?? null, hash: location.hash.split("~")[0] };
 })()
 """
@@ -161,7 +161,10 @@ class TestJumpFindsWhatTheRailLists:
     def test_a_jump_lands_on_its_target(self, landed):
         for target in landed:
             assert target["key"] and target["tag"], landed
-            assert abs(target["top"] - target["margin"]) <= 8, str(target)
+            # `UX-4486`: a card is short, so one near the foot lands where the page ends.
+            assert abs(target["top"] - target["margin"]) <= 8 or target["fromEnd"] == 0 and target["top"] < 850, str(
+                target
+            )
         # `UX-1225`: a binary lands on its own table filtered to it, so its tools sit above the row, not over it.
         assert all(t["hash"] == "#by_binary" for t in landed if t["tag"] == "TR"), landed
         rows = [t for t in landed if t["tag"] == "TR"]

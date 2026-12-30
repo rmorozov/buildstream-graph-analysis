@@ -24,7 +24,7 @@
 import { chapters } from "./chapters.js";
 import { commandLine } from "./controls.js";
 import { renderProvenance } from "./decision.js";
-import { GRADE_EXHIBIT, SERIES_MIN_POINTS, decomposition, interval, strip } from "./drawings.js";
+import { GRADE_EXHIBIT, SERIES_MIN_POINTS, decomposition, interval, lanes, strip } from "./drawings.js";
 import { resolvePath } from "./element.js";
 import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
 import { matches } from "./nav.js";
@@ -879,12 +879,147 @@ function sandboxDaemonsSentence(daemons, more = " more") {
       : left ? `, and up to ${left} more was not read.` : ".");
 }
 
+/** `UX-4487`: how much of the build the stretches cover and the longest. An analysis from before
+ * `build_over_time` lists samples, not stretches, so it has no longest to name. */
+function stretchesSentence(rows, payload, key, what) {
+  const share = payload?.utilization_envelope?.[key];
+  if (!Array.isArray(rows) || !rows.length || typeof share !== "number") return null;
+  const covered = `${what} for ${quantity(share, "share")} of the build.`;
+  if (!payload.build_over_time) return covered;
+  const longest = rows.reduce((a, b) => (b.duration_us > a.duration_us ? b : a));
+  const on = longest.building?.length === 1 ? `, with only ${longest.building[0].element} building` : "";
+  return `${covered} The longest stretch took `
+    + `${quantity(longest.duration_us, "duration_us")}, from ${quantity(longest.start_offset_us, "duration_us")} on${on}.`;
+}
+
+/** `UX-4487`: the busy cores and both kinds of stretch on the build's own time axis. */
+function coresOverTime(payload) {
+  const { build_over_time: ran, occupancy, utilization_envelope: read } = payload ?? {};
+  const from = occupancy?.horizon_start_us, span = ran?.span_us;
+  if (!ran?.busy_cores?.length || typeof from !== "number" || !read?.available) return null;
+  const took = (us) => quantity(us, "duration_us");
+  const lane = (label, rows, share) => (rows?.length ? { label, note: quantity(share, "share"), marks: rows.map((row) => {
+    const at = Math.max(0, (row.start_us - from) / span);
+    return { at, wide: Math.max(0, Math.min(1, (row.end_us - from) / span) - at), name: `from ${took(row.start_offset_us)}`,
+             text: took(row.duration_us) };
+  }).filter((mark) => mark.wide > 0) } : null);
+  const { underutilized_intervals: idle = [], overcommitted_intervals: over = [] } = payload;
+  const used = ran.cores ? `${ran.busy_cores_mean.toFixed(1)} of ${plural(ran.cores, "core")}` : `${ran.busy_cores_mean.toFixed(1)} on average`;
+  const drawn = [{ label: "Cores busy", note: used, values: ran.busy_cores, top: ran.cores },
+    lane("A core idle", idle, read.underutilized_share), lane("More work than cores", over, read.overcommitted_share)].filter(Boolean);
+  if (drawn.length < 2) return null;
+  const listed = (what, rows) => rows.map((row) => [what, took(row.start_offset_us), took(row.duration_us)]);
+  return lanes(drawn, { ticks: ["0", took(span / 2), took(span)],
+    sentence: `The cores over ${took(span)}: ${drawn.map((row) => `${row.label.toLowerCase()} ${row.note}`).join(", ")}.`,
+    twin: [["Stretch", "From", "Took"], [...listed("A core idle", idle), ...listed("More work than cores", over)]] });
+}
+
+/** `UX-4488`: a block's figures under its answer, one press away; paper and the browser's find open it. */
+const REST_ABOVE = 4;
+function foldRest(section, kids, label) {
+  const fold = el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, label));
+  section.insertBefore(fold, kids[0]);
+  fold.append(...kids);
+}
+function foldFigures(section, key, value, payload) {
+  const kids = [...(section?.children ?? [])];
+  const first = { underutilized_intervals: "costliest", overcommitted_intervals: "longest" }[key];
+  if (first) {
+    const from = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
+    if (from && kids.length > from) foldRest(section, kids.slice(from), payload?.build_over_time ? `${many(value.length, "stretch", "stretches")}${value.length > 1 ? `, the ${first} first` : ""}` : many(value.length, "sample"));
+    return;
+  }
+  const said = kids.some((node) => /section-(answer|lead)|exhibit/.test(String(node.className ?? "")));
+  const list = kids.find((node) => String(node.tagName).toLowerCase() === "dl");
+  const terms = [...(list?.children ?? [])].filter((node) => String(node.tagName).toLowerCase() === "dt").length;
+  if (said && (terms > REST_ABOVE || list?.querySelector?.("table"))) {
+    // A block's own curve is seen before its figures; its pair keeps the name and the description.
+    const at = [...list.children].findIndex((dd) => /\bseries exhibit\b/.test(String(dd.children?.[0]?.className ?? "")));
+    if (at > 0) {
+      const curve = list.children[at].children[0], name = list.children[at - 1].textContent;
+      list.children[at].insertBefore(document.createTextNode("Drawn above."), curve);
+      section.insertBefore(el("figure", { class: "curve" }, el("figcaption", { class: "muted" }, name), curve), list);
+      kids.splice(0, kids.length, ...section.children);
+    }
+    const door = kids[kids.indexOf(list) - 1];
+    const own = String(door?.className ?? "").includes("describe") ? [door, ...kids.slice(kids.indexOf(list))] : kids.slice(kids.indexOf(list));
+    foldRest(section, own, `All ${terms} figures`);
+  }
+  const drawn = key === "utilization_envelope" ? coresOverTime(payload) : null;
+  if (drawn) section.insertBefore(drawn, [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null);
+}
+
 /**
  * `UX-1151`: each Plane 2 section's answer, one sentence read off
  * published fields - a sum or a max over a published column at most.
  * `null` where the fields are not there to say it.
  */
 export const SECTION_ANSWERS = {
+  // `UX-4488`: one for every block of figures that has something to say.
+  utilization_envelope: (value) => (value?.available ? value.headline : value?.absence) ?? null,
+  underutilized_intervals: (rows, payload) => stretchesSentence(rows, payload, "underutilized_share",
+    "A core stood idle with work to run"),
+  overcommitted_intervals: (rows, payload) => stretchesSentence(rows, payload, "overcommitted_share",
+    "There was more work than cores"),
+  occupancy(value) {
+    const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
+    return typeof mean === "number" && typeof peak === "number"
+      ? `${mean.toFixed(1)} tasks ran at once on average, ${tally(peak)} at most.` : null;
+  },
+  utilisation(value) {
+    const { useful_share: useful, idle_share: idle, wasted_share: wasted } = value ?? {};
+    if (typeof useful !== "number" || typeof idle !== "number") return null;
+    return `The builders worked for ${quantity(useful, "share")} of their time and stood idle for ${quantity(idle, "share")}`
+      + (wasted > 0 ? `; ${quantity(wasted, "share")} went on work that was thrown away.` : ".");
+  },
+  floors(value) {
+    const spare = value?.certified_headroom;
+    if (typeof spare !== "number") return null;
+    return spare > 0 ? `No schedule of the same work finishes more than ${quantity(spare, "duration_us")} sooner.`
+      : "No schedule of the same work finishes sooner.";
+  },
+  ready_queue(value, payload) {
+    const { nonzero_fraction: share, peak_depth: peak } = value ?? {};
+    if (typeof share !== "number" || payload?.ready_queue?.counts !== "builder_free") return null;
+    return share > 0 ? `Ready work waited beside a free builder for ${quantity(share, "share")} of the build, `
+      + `${many(peak, "element")} at most.` : "Ready work never waited beside a free builder.";
+  },
+  graph_metrics(value) {
+    const { num_elements: n, num_edges: edges, max_depth: depth, max_parallelism: wide } = value ?? {};
+    return [n, edges, depth, wide].every((v) => typeof v === "number")
+      ? `${many(n, "element")} and ${many(edges, "dependency", "dependencies")}, up to ${tally(depth)} deep; `
+        + `${tally(wide)} at most could run at once.` : null;
+  },
+  bottleneck(value) {
+    const top = value?.serial_chains?.[0];
+    const waists = Array.isArray(value?.choke_points) ? value.choke_points.length : null;
+    if (!top || waists === null) return null;
+    return `${waists ? `${many(waists, "element")} every other one waits on or is waited on by` : "No one element holds up all the others"}; `
+      + `the heaviest run in series is ${top.members?.length > 2 ? many(top.members.length, "element") : (top.members ?? []).join(" then ")}, `
+      + `${quantity(top.weighted_duration_us, "duration_us")}.`;
+  },
+  parallelism(value) {
+    const { max_width: most, min_width: least, mean_width: mean } = value ?? {};
+    return [most, least, mean].every((v) => typeof v === "number")
+      ? `A level of the graph holds ${tally(least)} to ${many(most, "element")}, ${mean.toFixed(1)} on average.` : null;
+  },
+  sensitivity(value) {
+    const { critical_path_us: chain, total_improvable_time_us: could } = value ?? {};
+    return typeof chain === "number" && typeof could === "number"
+      ? `${quantity(could, "duration_us")} of the ${quantity(chain, "duration_us")} critical path sits in elements that could move.` : null;
+  },
+  joint_saving(value) {
+    const { elements, joint_saving_us: joint, sum_of_individual_us: apart } = value ?? {};
+    if (!elements?.length || typeof joint !== "number" || typeof apart !== "number") return null;
+    return `Fixing ${plural(elements.length, "element")} together saves ${quantity(joint, "duration_us")}; one by one they come to `
+      + `${quantity(apart, "duration_us")}.`;
+  },
+  cache(value) {
+    const { built_elements: built, cached_elements: had, hit_share: share } = value ?? {};
+    return [built, had, share].every((v) => typeof v === "number")
+      ? `${many(built, "element")} built and ${tally(had)} restored from the cache, ${quantity(share, "share")}.` : null;
+  },
+  resource_blast: (value) => value?.headline ?? null,
   plane2_coverage(value) {
     const seen = value?.processes;
     if (typeof seen !== "number") return null;
@@ -991,7 +1126,8 @@ function leadWith(section, key, value, payload) {
     (child) => String(child.className ?? "").split(" ").includes("section-head"))
     ?? [...own(section, "h2"), ...own(section, "h3")][0];
   if (!said || !head) return;
-  const dropped = [...read];
+  // A list or a block an answer reads is not said by it, and stays.
+  const dropped = [...read].filter((name) => typeof value[name] !== "object");
   const lead = el("p", { class: "section-answer", "data-role": "section-answer",
                          "data-said": dropped.join(" ") }, said);
   section.insertBefore(lead, head.nextSibling ?? null);
@@ -1008,6 +1144,11 @@ function leadWith(section, key, value, payload) {
       kids[kids.indexOf(term) + 1]?.remove?.();
       term.remove?.();
     }
+    // A door with no sentence left behind it goes, and so does a list with no pair.
+    const door = section.children[[...section.children].indexOf(list) - 1];
+    if (dropped.length && /\bdescribe\b/.test(String(door?.className ?? ""))
+        && ![...list.querySelectorAll('[data-role="description"]')].some((node) => !node.getAttribute("data-inline"))) door.remove?.();
+    if (!list.children.length) list.remove?.();
   }
 }
 
@@ -1039,6 +1180,7 @@ export function render(payload, schema, root, investigate = null) {
     // single payload slice, and gets no toggle rather than a misleading
     // one.
     if (section) leadWith(section, key, value, payload);
+    if (section) foldFigures(section, key, value, payload);
     if (section) root.append(recordSource(section, value));
   }
   const summary = renderSummary(payload, hints);

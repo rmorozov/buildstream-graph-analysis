@@ -909,8 +909,8 @@ export function revealAndLand(node, behavior, at) {
   const box = revealChapter(node);
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
-  // `UX-4484`: a link to a finding opens its row.
-  const row = node?.className === "finding" && node.querySelector?.(":scope > details");
+  // `UX-4484`, `UX-4486`: a link to a finding or an element opens its row.
+  const row = (node?.className === "finding" || node?.hasAttribute?.("data-element")) && node.querySelector?.(":scope > details");
   if (row) row.open = true;
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");

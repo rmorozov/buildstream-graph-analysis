@@ -74,6 +74,8 @@ LAYOUT_FOLDS = {
     "question-group": "counted already, in its own summary - `scheduling (3)`",
     "also-noted": "counted already, in its own summary - `Also noted · 4`, one level of cards (`UX-1249`)",
     "finding-row": "one finding behind its severity, title and next step (`UX-4484`). No depth to announce",
+    "element-row": "one element behind its name, time and worth (`UX-4486`). No depth to announce",
+    "rest": "counted already, in its own summary - `All 8 figures`, `4 stretches` (`UX-4488`)",
     "overview-relation": "three sentences on how the overview's figures relate (`UX-1269`). No depth to announce",
 }
 

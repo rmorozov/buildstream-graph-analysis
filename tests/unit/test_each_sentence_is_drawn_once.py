@@ -72,7 +72,7 @@ _MEASURE = (
     keys += said.length;
     const producer = lead.classList.contains("section-lead");
     const section = lead.closest("[data-section]");
-    for (const dt of section.querySelectorAll(":scope > dl.pairs > dt")) {
+    for (const dt of section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")) {
       const dd = dt.nextElementSibling;
       const value = flat((dd?.querySelector(":scope > span") ?? dd)?.textContent ?? "");
       const empty = dd?.querySelector(":scope > span.muted:not([data-raw])")?.textContent === "none";

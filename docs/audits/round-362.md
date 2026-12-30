@@ -1,0 +1,48 @@
+# Round 362 - the two-plane page past its first screen
+
+Run on 2026-12-30 on `claude/project-thread-ovhpst`, on top of round 361. The owner asked what to redraw next, saw the proposal on a real
+build, and chose all of it.
+
+```text
+closed        UX-4486, UX-4487, UX-4488 (filed here, Medium); UX-4489 (filed here, Low)
+unused        UX-4490 to UX-4499
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## What was found
+
+Past the first screen the page of a build of 131 elements was 61,108 px tall. The 24 element cards were a third of it, and 22 of 56 sections
+answered their own question with a list of figures. The table of overcommitted windows listed 40 samples of 2,812, all from the first
+twelve minutes of a build that was overcommitted for 92% of 1 h 42 min.
+
+## What changed
+
+- **An element card is a row that opens** (`UX-4486`).
+- **Samples that touch are one stretch, and the machine chapter draws them** (`UX-4487`) under the busy cores, on the build's own time axis.
+- **A section says its answer first** (`UX-4488`); more than four figures fold under it.
+- **The rail lists a table cell's fold only by its row's name** (`UX-4489`).
+
+```text
+every chapter open, px              before    after
+131 elements built, 1440            61,108   25,641
+131 elements built, 390            125,935   45,827
+43 elements built, 1440             56,344   25,676
+389 elements built, 1440                 -   24,220
+```
+
+One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
+
+## Checks
+
+- **19 of 19 mutations red**, in the tasks' Outcomes.
+- The page was looked at on real builds of 43, 131 and 389 elements, on a phone, in dark and in light. The 389-element capture carries an
+  analysis from before this round. Its rows are samples, and the page called one the longest stretch; it no longer does.
+- The 356 test files that read the page ran before the pull request, and 158 tests failed. One fault stood behind most of them. They also
+  found three tables gone from the page, a door that opened nothing, a focus that left its row open, and Jump without the graph's levels.
+  All are fixed. The others were limits, counts and selectors that the new page moves; each is noted where it is set.
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| session | opus-5-6 | - | UX-4486 to UX-4489 | four rows filed and closed | 686k | 287 | 115.7 m | $17.38 |

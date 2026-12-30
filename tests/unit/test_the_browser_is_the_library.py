@@ -83,7 +83,7 @@ class TestTheStylesheetCarriesIt:
             "being deleted"
         )
         rule = re.search(
-            r"section\.chapter > section\[data-section\](?::not\(\[hidden\]\))?"
+            r"section\.chapter > section\[data-section\](?::not\(\[hidden\][^)]*\))?"
             r"\s*\{[^}]*\}",
             css,
         )

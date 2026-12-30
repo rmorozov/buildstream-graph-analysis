@@ -440,7 +440,8 @@ _GROWN_CENSUS = r"""
       const at = t.parentElement;
       const where = at.closest("[data-raw-json]") ? "door"
         : at.closest(".bounded-list") ? "reveal"
-        : at.closest("table[data-table]") ? "table" : "bare";
+        : at.closest("table[data-table]") ? "table"
+        : at.closest(".element-row > summary .why") ? "row" : "bare";  // `UX-4486`: a card's row says its first advice, one a card
       for (const m of t.nodeValue.matchAll(re)) {
         const tag = m[1];
         seen[tag] ??= { where: {}, max: 0 };
@@ -534,7 +535,7 @@ class TestEveryNamedGrowerIsDrawnByItsBound:
         for tag, path in markers.items():
             where = set(got["seen"].get(tag, {}).get("where", {}))
             want = {"reveal": {"reveal"}, "table": {"table"}}.get(named[path], set())
-            if where - want - {"door"}:
+            if where - want - {"door", "row"}:
                 wrong.append((path, named[path], sorted(where)))
             door = path.split("[")[0].split(".")[0] in got["doors"]
             if named[path] in ("JSON door", "not drawn") and (door != (named[path] == "JSON door")):

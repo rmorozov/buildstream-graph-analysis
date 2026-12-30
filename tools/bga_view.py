@@ -945,7 +945,8 @@ EXPORT_BUDGET_B = 8 * 1024 * 1024
 #: UX-1350: 166,250 -> 166,750, owner-call default: main 166,248 B, font-proof place keeping 166,695 B.
 #: UX-1357..1366: 166,750 -> 170,000, owner card 2026-10-31 - the field-test findings on the page read 167,576 B.
 #: UX-4480..4485: 170,000 -> 178,000, owner card 2026-12-30 - the first screen, findings rows and rail read 174,976 B.
-PAGE_BUDGET_B = 178_000
+#: UX-4486..4489: 178,000 -> 182,000 - element rows, the cores over time and an answer a section read 180,294 B.
+PAGE_BUDGET_B = 182_000
 # The trace is the one part that can be dropped without losing the
 # report, so it is the one part with its own ceiling.
 #

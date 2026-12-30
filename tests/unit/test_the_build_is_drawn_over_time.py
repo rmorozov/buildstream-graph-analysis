@@ -3,7 +3,9 @@
 Styleguide §2d, §4f."""
 
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -85,6 +87,8 @@ class TestTheSeries:
 _READ = r"""
 (async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((d) => requestAnimationFrame(d));
+  document.querySelector('[data-chapter-open="machine"]').click();
+  for (let i = 0; i < 10; i += 1) await new Promise((d) => requestAnimationFrame(d));
   const box = (n) => { const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, width: r.width, height: r.height }; };
   const plot = document.querySelector("#decision .lanes-plot");
   const hero = getComputedStyle(document.body).getPropertyValue("--font-hero").trim();
@@ -96,6 +100,9 @@ _READ = r"""
     unnamed: [...(plot?.querySelectorAll("svg") ?? [])].filter((n) => n.getAttribute("aria-hidden") !== "true").length,
     lanes: [...(plot?.querySelectorAll(".lane") ?? [])].map(box),
     marks: [...(plot?.querySelectorAll(".lane-mark") ?? [])].map((n) => ({ ...box(n), title: n.title })),
+    cores: (() => { const at = document.querySelector("#utilization_envelope .lanes-plot"), size = at?.querySelector(".lane").getBoundingClientRect();
+      return at && { name: at.getAttribute("aria-label"), wide: size.width,
+        rows: [...at.querySelectorAll(".lane-marks")].map((lane) => [...lane.children].map((n) => [n.getBoundingClientRect().left - size.left, n.getBoundingClientRect().width])) }; })(),
     twin: [...(document.getElementById(plot?.getAttribute("aria-details"))?.querySelectorAll("tbody tr") ?? [])]
       .map((row) => row.children[0].textContent),
     heading: document.getElementById("run-name").textContent,
@@ -138,6 +145,22 @@ class TestThePicture:
             assert mark["width"] == pytest.approx(step["duration_us"] / ran["span_us"] * lane["width"], abs=1)
             assert mark["title"].startswith(step["element_uid"]) and row == step["element_uid"]
 
+    def test_the_machine_chapter_draws_when_a_core_was_idle(self, drawn, width):
+        """`UX-4487`: on the build's own axis, one mark a stretch."""
+        payload, got = drawn[0], drawn[1][width]["cores"]
+        assert "cores busy" in got["name"] and "a core idle" in got["name"], got
+        start, span = payload["occupancy"]["horizon_start_us"], payload["build_over_time"]["span_us"]
+        rows = [
+            row
+            for row in payload["underutilized_intervals"]
+            if row["end_us"] > start and row["start_us"] < start + span
+        ]
+        assert rows and len(got["rows"][0]) == len(rows), got
+        for row, (left, wide) in zip(rows, got["rows"][0]):
+            at = max(0, row["start_us"] - start) / span
+            assert left == pytest.approx(at * got["wide"], abs=1), row
+            assert wide == pytest.approx((min(1, (row["end_us"] - start) / span) - at) * got["wide"], abs=1), row
+
     def test_the_build_s_length_is_the_one_line_at_the_hero_size(self, drawn, width):
         assert drawn[1][width]["heroes"] == ["total_duration_us"]
 
@@ -172,6 +195,29 @@ def test_the_picture_stands_above_the_fixes_whatever_is_over_it(tmp_path):
     assert plain["picture"] and folded["picture"], (plain, folded)
     assert len(folded["above"]) == len(plain["above"]) + 1, (plain, folded)
     assert plain["beside"] < 1 and folded["beside"] < 1, (plain, folded)
+
+
+_STRETCH = r"""
+const { installDocument } = await import(process.env.BGA_DOM_SHIM);
+installDocument();
+const { SECTION_ANSWERS } = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
+const rows = [{ start_offset_us: 4e6, duration_us: 2e6 }, { start_offset_us: 6e6, duration_us: 3e6 }];
+const read = { utilization_envelope: { overcommitted_share: 0.5 } };
+const said = (payload) => SECTION_ANSWERS.overcommitted_intervals(rows, payload);
+process.stdout.write(JSON.stringify([said(read), said({ ...read, build_over_time: {} })]));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_an_older_analysis_names_no_longest_stretch():
+    """`UX-4487`: before `build_over_time` its rows are samples, so each is as long as the sampler's step."""
+    env = dict(os.environ, BGA_REPO=str(REPO), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"))
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", _STRETCH], capture_output=True, text=True, env=env, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    covered = "There was more work than cores for 50.0% of the build."
+    assert json.loads(done.stdout) == [covered, f"{covered} The longest stretch took 3.0 s, from 6.0 s on."]
 
 
 _DOTS = r"""

@@ -463,8 +463,9 @@ export function ensureElementSection(payload, root, uid, options = {}) {
     note.setAttribute("data-empty-element", uid);
     note.textContent =
       "This run names this element but records no measurements for it.";
-    section.append(note);
+    cardBody(section).append(note);
   }
+  cardBody(section).open = true;
   root.append(section);
   return section;
 }
@@ -827,8 +828,22 @@ function elementSection(record, places, investigate, format, bounded = null) {
     const button = investigate(uid);
     if (button) section.append(button);
   }
+  // `UX-4486` (§3n): a card is a row - what the element took, what fixing it is worth, its gravest advice - and its body opens.
+  const row = (field) => record.rows.find((one) => one.field === field);
+  const took = row("duration_us"), worth = row("saving_us");
+  // The gravest it has, the first of its grade.
+  const first = ["high", "medium"].map((grade) => record.advice?.find((one) => one.severity === grade)).find(Boolean) ?? record.advice?.[0];
+  const [, ...body] = [...section.children];
+  const card = el("details", { class: "element-row", "data-fold": "element" }, el("summary", {}, heading,
+    el("span", { class: "took num" }, took ? shown(took, format) : null),
+    el("span", { class: "worth muted" }, worth ? `saves ${shown(worth, format)}` : null),
+    first ? el("span", { class: "why muted", "data-severity": first.severity }, first.text.split(" \u2014 ")[0].replace(/^And (.)/, (_, c) => c.toUpperCase())) : null), ...body);
+  section.append(card);
   return section;
 }
+
+/** `UX-4486`: where a card's own content goes. */
+export const cardBody = (section) => [...(section?.children ?? [])].find((node) => node.className === "element-row") ?? section;
 
 // UX-225's vocabulary, spelled here so `views.js` keeps importing
 // nothing. A guard asserts it is the same closed set `focus.js`

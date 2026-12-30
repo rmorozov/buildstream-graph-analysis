@@ -94,8 +94,8 @@ class TestTheIntervalsNameWhatWasRunning:
         rows = analysed.underutilized_intervals
         assert rows, "the capture's own README measures 11 rows"
         top = rows[0]
-        assert [entry["element"] for entry in top["building"]] == ["core.bst"]
-        assert [entry["max_jobs"] for entry in top["building"]] == [1]
+        # `UX-4487`: the stretch runs from `core.bst` alone into what follows it.
+        assert {"element": "core.bst", "max_jobs": 1} in top["building"], top["building"]
         assert top["busy_cores"] < top["capacity_cores"]
 
     def test_the_ranking_is_by_lost_core_seconds(self, analysed):
@@ -165,7 +165,8 @@ class TestTheRulesAreWhatTheyClaim:
 
     def test_the_same_window_with_work_in_it_is(self):
         out = envelope.compute(self._samples([0.5, 0.5, 0.5]), self._run(self._building()))
-        assert len(out["underutilized_intervals"]) == 2
+        # `UX-4487`: two windows that touch are one stretch.
+        assert [row["duration_us"] for row in out["underutilized_intervals"]] == [4_000_000]
         assert out["envelope"]["underutilized_share"] == 1.0
 
     def test_less_than_one_idle_core_is_not_enough(self):
@@ -176,23 +177,23 @@ class TestTheRulesAreWhatTheyClaim:
         spare = envelope.compute(self._samples([3.5, 3.5, 3.5]), self._run(self._building()))
         assert spare["underutilized_intervals"] == []
         exact = envelope.compute(self._samples([3.0, 3.0, 3.0]), self._run(self._building()))
-        assert len(exact["underutilized_intervals"]) == 2
+        assert [row["lost_core_seconds"] for row in exact["underutilized_intervals"]] == [4.0]
 
     def test_load_above_the_cores_is_overcommit(self):
         out = envelope.compute(self._samples([1.0, 1.0, 1.0], load=5.0), self._run(self._building()))
-        assert len(out["overcommitted_intervals"]) == 2
+        assert [row["duration_us"] for row in out["overcommitted_intervals"]] == [4_000_000]
         assert out["envelope"]["verdict"] == "overcommitted"
 
     def test_a_page_written_to_swap_is_overcommit_whatever_the_load(self):
         out = envelope.compute(self._samples([1.0, 1.0, 1.0], pswpout=7), self._run(self._building()))
-        assert len(out["overcommitted_intervals"]) == 2
+        assert [row["duration_us"] for row in out["overcommitted_intervals"]] == [4_000_000]
         assert out["envelope"]["verdict"] == "overcommitted"
 
     def test_the_row_carries_the_page_count(self):
         """`UX-860`: `_row` used to drop `swapped_out` on the floor even
         though `intervals()` already computed it."""
         out = envelope.compute(self._samples([1.0, 1.0, 1.0], pswpout=7), self._run(self._building()))
-        assert [row["swapped_out"] for row in out["overcommitted_intervals"]] == [7, 7]
+        assert [row["swapped_out"] for row in out["overcommitted_intervals"]] == [14]
 
     def test_the_swap_column_is_declared(self):
         from bga.schemas import _INTERVAL_COLUMNS
@@ -216,15 +217,35 @@ class TestTheRulesAreWhatTheyClaim:
         assert "not a gap" in out["absence"]
 
     def test_the_table_is_capped_and_the_cap_is_the_worst_rows(self):
-        """A four-hour build sampled every two seconds has 7,200
-        windows. The cap is what makes this a table rather than the
-        series again, and it keeps the *worst* rows because the ranking
-        runs first."""
-        busy = [0.0] * (envelope.INTERVALS_MAX + 11)
+        """A build that alternates every sample has a stretch a sample. The cap keeps the *worst*
+        rows because the ranking runs first."""
+        busy = [0.0, *[value for index in range(envelope.INTERVALS_MAX + 11) for value in (4.0, index / 100)]]
         out = envelope.compute(self._samples(busy), self._run(self._building()))
         rows = out["underutilized_intervals"]
         assert len(rows) == envelope.INTERVALS_MAX
-        assert all(row["lost_core_seconds"] > 0 for row in rows)
+        assert min(row["lost_core_seconds"] for row in rows) == pytest.approx(
+            2 * (4 - (envelope.INTERVALS_MAX - 1) / 100)
+        )
+
+    def test_a_long_stretch_is_one_row_and_says_when_it_ended(self):
+        """`UX-4487`: 1,200 samples past the cores and one inside them are two stretches, the longer first."""
+        load = self._samples([4.0] * 1200, load=9.0)
+        load["samples"][401]["load1"] = 1.0
+        rows = envelope.compute(load, self._run(self._building()))["overcommitted_intervals"]
+        assert len(rows) == 2 and rows[0]["duration_us"] > rows[1]["duration_us"], rows
+        assert rows[1]["end_us"] < rows[0]["start_us"]
+        assert sum(row["duration_us"] for row in rows) == 2_000_000 * 1198
+
+    def test_a_stretch_that_swapped_is_apart(self):
+        """`UX-4487`: the swap finding reads its span off the rows, so quiet windows stay out of it."""
+        read = self._samples([4.0] * 9, load=9.0)
+        for index, sample in enumerate(read["samples"]):
+            sample["pswpout"] = 0 if index < 4 else 7
+        rows = envelope.compute(read, self._run(self._building()))["overcommitted_intervals"]
+        assert sorted((row["duration_us"], row["swapped_out"]) for row in rows if row["swapped_out"]) == [
+            (2_000_000, 7)
+        ]
+        assert len(rows) == 3
 
 
 class TestSwapIsAFinding:

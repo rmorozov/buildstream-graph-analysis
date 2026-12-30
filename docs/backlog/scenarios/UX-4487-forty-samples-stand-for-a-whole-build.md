@@ -1,0 +1,50 @@
+# UX-4487: the overcommitted windows of a whole build are its first twelve minutes
+
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-4481, UX-4482 | **Found by:** the review of the new two-plane page, 2026-12-30, chosen by the owner | **Serves:** R1, R3, R5 | **Topic:** viewer | **Area:** bga/utilisation | **Shape:** mechanical | **Reading:** container
+
+**Raises:** `bga/schemas.py`, `bga/utilisation/envelope.py` - the published row becomes a stretch: joining samples that touch is new code.
+**Guard:** `tests/unit/test_the_cores_were_or_were_not_binding.py`, `tests/unit/test_the_build_is_drawn_over_time.py`
+
+## Motivation
+
+`overcommitted_intervals` has a row a sample, ranked by cores busy and capped at 40. On a build overcommitted for 91.8% of 1 h 42 min that is 2,812 samples. All 40 rows tie at 4.0 of 4 cores, so the table
+is the earliest 40, from 194 s to 675 s. The idle table has 40 of 231. The two are 6,037 px of the page, 19,896 on a phone, and nothing draws when either happened.
+
+## Decomposition
+
+surfaces: `_table` in `bga/utilisation/envelope.py`, `_INTERVAL_COLUMNS`' two sections in `bga/schemas.py`, `lanes` in `bga/viewer/drawings.js`, `bga/viewer/sections.js`, styleguide §2d and §3n
+inputs: samples that touch, that do not, that swapped; more stretches than the cap; no host series; a build with neither kind
+track: mechanical
+
+## Required Fix
+
+In `bga/utilisation/envelope.py` samples that touch are one stretch, with their time, their mean load and cores, and the core-seconds they lost. Idle stretches rank by those, overcommitted ones by length. One that
+swapped is apart, since `swap-observed` reads its span there. The machine chapter draws both kinds under the busy cores (`bga/viewer/sections.js`).
+
+## Out of Scope
+
+What counts as idle or overcommitted. The names of the two keys.
+
+## Acceptance Test
+
+`tests/unit/test_the_cores_were_or_were_not_binding.py`: 1,200 samples past the cores with one inside them are two stretches. Mutation: a row a sample.
+
+## Outcome (round 362, 2026-12-30) — 🟢 Done
+
+```text
+                          samples   rows before   stretches
+131 built, idle               231            40          19
+131 built, overcommitted    2,812            40           4      the longest 5,548 s, from 590 s on
+43 built, idle                197            40          27
+43 built, overcommitted     1,048            40           2
+```
+
+| mutation | reddened |
+|---|---|
+| a row a sample | `test_a_long_stretch_is_one_row_and_says_when_it_ended` and six more |
+| a stretch that swapped joined to one that did not | `test_a_stretch_that_swapped_is_apart` |
+| the smallest kept under the cap | `test_the_table_is_capped_and_the_cap_is_the_worst_rows` |
+| marks placed from the start of the run | `test_the_machine_chapter_draws_when_a_core_was_idle` |
+| an older analysis read as stretches | `test_an_older_analysis_names_no_longest_stretch` |
+
+**Deviation from the Required Fix:** none. The keys and their columns are the same; their rows are fewer and longer, and a row can name every element of a long stretch.

@@ -18,7 +18,7 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 _READ = r"""
 (() => {
   const card = document.querySelector('section[data-section^="element-"][data-element]:not([data-on-demand])');
-  const fold = card?.querySelector(':scope > details[data-fold="element-maps"]');
+  const fold = card?.querySelector(':scope > details > details[data-fold="element-maps"]');
   const dt = [...(fold?.querySelectorAll("dl.pairs > dt") ?? [])].find((n) => n.textContent.trim() === "On the path");
   return { uid: card?.getAttribute("data-element"), open: fold?.open ?? null,
            path: dt?.nextElementSibling?.getAttribute("data-path") ?? null };

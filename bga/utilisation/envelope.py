@@ -133,11 +133,10 @@ ROW_QUERY = "concurrency-curve"
 
 
 def _row(window: dict, run: dict, binding: float) -> dict:
-    """One interval, as the reader's row. `run` is the capture's own
+    """One stretch, as the reader's row. `run` is the capture's own
     context - `{tasks, max_jobs, successors, ...}` - passed whole
     rather than unpacked into six parameters."""
     who = _ready_and_waiting(window, run["tasks"])
-    idle = max(0.0, binding - window["busy_cores"])
     waiting = sorted(
         {name for element in who["finished"] for name in run["successors"].get(element, ())} - set(who["building"])
     )
@@ -152,7 +151,7 @@ def _row(window: dict, run: dict, binding: float) -> dict:
         "busy_cores": window["busy_cores"],
         "capacity_cores": binding,
         "busy_share": (round(window["busy_cores"] / binding, 3) if binding else None),
-        "lost_core_seconds": round(idle * window["duration_us"] / 1e6, 3),
+        "lost_core_seconds": round(window["idle_us"] / 1e6, 3),
         "load1": window["load1"],
         # `UX-860`: the other half of `overcommitted`'s own test - a
         # window can qualify on load alone with nothing swapped, so the
@@ -236,18 +235,48 @@ def compute(samples: dict, run: dict) -> dict:
     }
     envelope["verdict"] = _verdict(envelope)
     envelope["headline"] = _headline(envelope) + host_loss.said(envelope)
-    rank = ("lost_core_seconds", True)
     return {
         "envelope": envelope,
-        "underutilized_intervals": _table(under, run, binding, rank),
-        "overcommitted_intervals": _table(over, run, binding, ("busy_cores", True)),
+        "underutilized_intervals": _table(under, run, binding, "lost_core_seconds"),
+        "overcommitted_intervals": _table(over, run, binding, "duration_us"),
     }
 
 
-def _table(windows, run, binding, rank):
-    key, descending = rank
-    rows = [_row(window, run, binding) for window in windows]
-    rows.sort(key=lambda row: row[key], reverse=descending)
+def stretches(windows: list[dict], binding: float) -> list[dict]:
+    """`UX-4487`: windows that touch are one stretch, and a stretch that swapped is apart from one that did not."""
+    groups: list[list[dict]] = []
+    for window in windows:
+        last = groups[-1][-1] if groups else None
+        if last and last["end_us"] == window["start_us"] and (last["swapped_out"] > 0) == (window["swapped_out"] > 0):
+            groups[-1].append(window)
+        else:
+            groups.append([window])
+    out = []
+    for group in groups:
+        spent = sum(window["duration_us"] for window in group)
+
+        def mean(key, group=group, spent=spent):
+            read = [window for window in group if window[key] is not None]
+            over = sum(window["duration_us"] for window in read) if len(read) < len(group) else spent
+            return round(sum(window[key] * window["duration_us"] for window in read) / over, 3) if read else None
+
+        out.append(
+            {
+                "start_us": group[0]["start_us"],
+                "end_us": group[-1]["end_us"],
+                "duration_us": spent,
+                "busy_cores": mean("busy_cores"),
+                "load1": mean("load1"),
+                "swapped_out": sum(window["swapped_out"] for window in group),
+                "idle_us": sum(max(0.0, binding - window["busy_cores"]) * window["duration_us"] for window in group),
+            }
+        )
+    return out
+
+
+def _table(windows, run, binding, key):
+    rows = [_row(stretch, run, binding) for stretch in stretches(windows, binding)]
+    rows.sort(key=lambda row: row[key], reverse=True)
     return rows[:INTERVALS_MAX]
 
 

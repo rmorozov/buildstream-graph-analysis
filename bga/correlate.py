@@ -1431,7 +1431,7 @@ def queued_cores(row: dict) -> float:
     if not waited or not own or not busy or not plane2_shape.queue_is_known(row):
         return 0.0
     host = row.get("serial_stretch") or {}
-    if 0 < (host.get("sampled_us") or 0) and (host.get("contended_us") or 0) < _QUEUED_ALONG * host["sampled_us"]:
+    if (host.get("sampled_us") or 0) > 0 and (host.get("contended_us") or 0) < _QUEUED_ALONG * host["sampled_us"]:
         return 0.0  # many queued for a short part of it, and the sum hides that the rest was a wait
     return busy * waited / own  # both over the element's one wall
 

@@ -708,11 +708,11 @@ A citation is closed or marked (open).
                                              freedesktop-sdk above its
                                              toolchain, built in runs of
                                              up to 6 h (UX-4460)
-.github/workflows/builders-pair.yml         push of round-358/run.txt -
+.github/workflows/builders-pair.yml         push of round-364/run.txt -
                                              one freedesktop-sdk change
-                                             built with 1 and with 4
-                                             builders on one runner
-                                             (UX-1405)
+                                             built several ways on one
+                                             runner, pool on and off
+                                             (UX-1405; UX-4520 (open))
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width

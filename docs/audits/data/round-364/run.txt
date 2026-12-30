@@ -1,0 +1,2 @@
+# the jobs to run, one name a line; none named: all
+smoke

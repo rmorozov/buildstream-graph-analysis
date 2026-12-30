@@ -46,7 +46,7 @@ With a planted thread that allocates during the measurement, the red names its l
 
 ## Outcome (round 342, 2026-12-27) — 🟢 Done
 
-**Premise:** held; the cause of the first red stays unknown, and no reading here says otherwise. What changed is what a second red prints.
+**Premise:** held; the cause of the first red stays unknown, and no reading here says otherwise. (Found on 2026-12-30: `UX-4443`.) What changed is what a second red prints.
 
 ### After
 

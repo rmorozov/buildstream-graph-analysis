@@ -34,7 +34,7 @@ The fixture keeps its socket bound and not listening until the test ends.
 
 | `python3 -m pytest -q tests/unit/test_a_dead_cache_server_is_named_before_the_build.py -k dead_servers_port` | reads |
 |---|---|
-| the port closed before the test, as it was | 1 failed: `DID NOT RAISE OSError` |
+| mutation: the port closed before the test, as it was | 1 failed: `DID NOT RAISE OSError` |
 | the socket kept bound | 1 passed |
 
 **Deviation from the Required Fix:** none.

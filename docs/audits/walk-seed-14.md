@@ -1,7 +1,7 @@
 # Walk, seed 14 - 0.11.0 release gate, 2026-12-30, commit 9f097c90c
 
-The 0.11.0 release walk (release guide condition 3); the candidate is `c073fae35` (2026-12-29), so the walk is after it.
-Driven on the reporters' model (186k tokens, 56 calls, 22.0 m); judged here: `UX-4341` (High, fixed in this round), `UX-4342` and `UX-4344` (Medium), `UX-4343` (Low).
+The 0.11.0 release walk (release guide condition 3). Base `9f097c90c`, 2026-12-30; the candidate is `c073fae35` (2026-12-29), so the walk is after it.
+Driven on the reporters' model (183k tokens, 57 calls, 22.0 m); judged here: `UX-4341` (High, fixed in this round), `UX-4342` and `UX-4344` (Medium), `UX-4343` (Low).
 Real builds: BuildStream 2.8.2 under bwrap, 4 cores, all of them of 5 to 30 s.
 
 ```text

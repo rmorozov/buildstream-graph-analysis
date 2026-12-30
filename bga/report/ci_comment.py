@@ -25,6 +25,7 @@ from .. import by_element, reused
 from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     as_slow_before_line,
+    built_apart,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     efficiency_unread,
@@ -394,11 +395,18 @@ def _never_read_by_element(native_report: Optional[dict]) -> Optional[dict]:
 def _element_table(comparison, never_read: Optional[dict]) -> list[str]:
     diff = comparison.element_diff or {}
     added = diff.get('new') or []
-    moved = diff.get('moved_onto_critical_path') or []
+    # `UX-4380`: the path of a pair that built different elements follows what was built.
+    apart = built_apart(comparison) or bool(getattr(comparison, 'reused', None))
+    moved = [] if apart else diff.get('moved_onto_critical_path') or []
+    aside = (
+        "The two runs did not build the same elements, so the critical paths are not compared"
+        if apart
+        else "None moved onto the critical path"
+    )
     if not added and not moved:
-        return ["**Elements** — this change added none and moved none onto the critical path."]
+        return [f"**Elements** — none was added to the project since the baseline. {aside}."]
 
-    lines = ["**Elements this change added or moved**", ""]
+    lines = [f"**Elements added{' or moved' if moved else ''} since the baseline**", ""]
     header = "| Element | Duration | Critical path |"
     divider = "| --- | ---: | --- |"
     if never_read is not None:
@@ -427,7 +435,8 @@ def _element_table(comparison, never_read: Optional[dict]) -> list[str]:
     lines.append("")
     if never_read is None:
         lines.append(
-            "_No Plane 2 capture for the candidate run, so the declared-but-never-read column is absent — not empty._"
+            "_No column for dependencies that are declared and never read: this comparison was given no record of the files that the "
+            "candidate opened._"
         )
     return lines
 

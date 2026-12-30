@@ -39,6 +39,7 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
+| [Unreleased](#unreleased) | — | — | patch |
 | [0.11.0](#0110--a-review-is-judged-by-the-cpu-time-of-what-it-built-2026-12-30) | 2026-12-30 | 2275 | extending |
 | [0.10.0](#0100--a-gate-that-judges-like-by-like-and-what-each-release-costs-to-build-2026-12-29) | 2026-12-29 | 2251 | extending |
 | [0.9.0](#090--what-a-change-rebuilds-and-which-rebuilds-were-for-nothing-2026-12-25) | 2026-12-25 | 2017 | extending |
@@ -71,6 +72,23 @@ round 86 first "corrected" that to *a lineage `main` cannot reach*.
 Both are wrong: `pyproject.toml` enters this history at `4ace856`
 (2026-08-13) and `0.2.0` is an ordinary release. The wrong correction
 was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
+
+## Unreleased
+
+What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
+next cut would be (`UX-1078`).
+
+- **The comment says which program used the added CPU time** (`UX-4381`): "in `libcamera.bst` `cc1plus` +883.9s (244 runs, usually 244)".
+- **The comment lists only what the pair shows** (`UX-4380`). Elements that the baseline had only not built are no longer called added or moved by the change, and a build
+  judged by its Plane 2 report is no longer told that it has none.
+- **An element that only queued for a CPU is not named as slower** (`UX-4301`): 0 of 47 normal reviews name one, before 10. One that waited or lost its `-j` still is.
+- **An element that used to take under 2 s is judged** (`UX-4280`) once it takes longer, with its usual time counted as 2 s.
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome pilot-results rebuild-set release-notes release-trend replay reuse run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--reader analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode churn/--diff churn/--format churn/--option churn/--output churn/--run churn/--since churn/--target compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--discount-shift compare/--elements-from-class compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose cutoff/--format cutoff/--output diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose interface-churn/--format interface-churn/--output interface-churn/--release-tags jobserver/doctor/--helper junction-cost/--format junction-cost/--output moves/--by moves/--cost moves/--floor moves/--format moves/--full-builds moves/--interface-rate moves/--option moves/--output moves/--pair moves/--run moves/--since moves/--target release-trend/--bundles release-trend/--format release-trend/--output release-trend/--type replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--interface-duration whatif/--interface-rate whatif/--interface-runtime-dep whatif/--output whatif/--split
+```
 
 ## 0.11.0 — a review is judged by the CPU time of what it built (2026-12-30)
 

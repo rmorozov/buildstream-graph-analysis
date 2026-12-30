@@ -5,7 +5,7 @@ elements to their usual time, so builds of any machine count. That is also what 
 slower machine. The limits were set on the history builds of `docs/audits/round-347.md`, not on the reviews they judge there.
 
 `UX-4221`: CPU time decides where the build and enough earlier ones have it, for the clock also counts what was built beside an element.
-The clock then only names one: a wait or a lost `-j` takes no more CPU.
+The clock then only names one: a wait or a lost `-j` takes no more CPU, and one that only queued for a CPU is left out (`UX-4301`).
 """
 
 import functools
@@ -28,7 +28,7 @@ MIN_BUILDS = 10
 MIN_ELEMENTS = 3
 #: The elements' summed time over what their history predicts, in percent, before the gate fails.
 LIMIT_PCT = 15.0
-#: Shorter than this an element's time is mostly the log's whole seconds.
+#: Shorter than this an element's time is mostly the log's whole seconds, so it is not judged, and a usual time counts as this much.
 MIN_ELEMENT_US = 2 * US_PER_S
 #: One element stands out at this ratio and this much time over its own usual one, where this many earlier builds built it.
 STANDS_OUT_RATIO, STANDS_OUT_US, STANDS_OUT_SEEN = 1.75, 5 * US_PER_S, 3
@@ -44,8 +44,11 @@ CPU, CLOCK = 'cpu', 'clock'
 NO_CPU, FEW_CPU_BUILDS, FEW_CPU_ELEMENTS, LITTLE_CPU = 'no-cpu', 'few-cpu-builds', 'few-cpu-elements', 'little-cpu'
 _FITTED = 20
 _NAMED = 3
+_PROGRAMS = 3
 
 Times = Mapping[str, int]
+#: `{element: {program: (us of CPU, processes)}}`
+Programs = Mapping[str, Mapping[str, tuple[int, int]]]
 
 
 class Rule(NamedTuple):
@@ -58,10 +61,14 @@ BY_CLOCK, BY_CPU = Rule(CLOCK, LIMIT_PCT, STANDS_OUT_RATIO), Rule(CPU, CPU_LIMIT
 
 
 class Cpu(NamedTuple):
-    """What a capture says of its elements' CPU time, and how it asked: a spine sees processes that the hook does not."""
+    """What a capture says of its elements' CPU time, and how it asked: a spine sees processes that the hook does not.
+
+    `queued`: how long an element's processes stood ready to run without a CPU."""
 
     us: Times
     spine: str
+    queued: Times = {}
+    programs: Programs = {}
 
 
 def times_of(run_dir: str) -> Optional[Times]:
@@ -109,6 +116,17 @@ def _mostly_missed(row: dict) -> bool:
     return missed is not None and bool(whole) and missed * 2 > whole
 
 
+def _programs_in(report: dict) -> Programs:
+    try:
+        return {
+            uid: {row['binary']: (int(row['cpu_us']), int(row['count'])) for row in cost['binaries']}
+            for uid, cost in (report.get('binary_cost') or {}).items()
+            if cost.get('available') and cost.get('binaries')
+        }
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return {}
+
+
 @functools.lru_cache(maxsize=128)
 def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
     try:
@@ -117,7 +135,9 @@ def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
             return None
         rows = (report.get('cpu_time') or {}).get('per_element') or {}
         took = {uid: int(row['cpu_us']) for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
-        return Cpu(took, (report.get('spine_policy') or {}).get('policy') or 'off') if took else None
+        queued = {uid: int(rows[uid]['runq_us']) for uid in took if rows[uid].get('runq_measured')}
+        spine = (report.get('spine_policy') or {}).get('policy') or 'off'
+        return Cpu(took, spine, queued, _programs_in(report)) if took else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         return None
 
@@ -155,15 +175,28 @@ def usual(history: Sequence[Times]) -> tuple[dict[str, float], list[float]]:
     return middle, speed
 
 
+def _far_over(us: float, expected: float, before: Sequence[float], ratio: float) -> bool:
+    """One element stands out: `before` holds its earlier times on this machine."""
+    return (
+        len(before) >= STANDS_OUT_SEEN
+        and us >= ratio * expected
+        and us - expected >= STANDS_OUT_US
+        and us > max(before)
+    )
+
+
 def judge(
     own: Optional[Times], history: Sequence[Times], limit_pct: Optional[float] = None, rule: Rule = BY_CLOCK
 ) -> dict:
     """The published reading of one build: `withheld` says why it was not judged, `verdict_kind` is then `None`."""
     limit = 1 + (rule.limit_pct if limit_pct is None else limit_pct) / 100
     built = _long(own or {})
-    past = [_long(times) for times in history]
-    middle, speed = usual(past)
+    # The machine's speed is read off the long times alone; an element is judged by its short ones too (`UX-4280`).
+    speed = usual([_long(times) for times in history])[1]
+    before = {uid: [times[uid] / speed[at] for at, times in enumerate(history) if uid in times] for uid in built}
+    middle = {uid: statistics.median(took) for uid, took in before.items() if took}
     known = {uid: us for uid, us in built.items() if uid in middle}
+    steady = [us / middle[uid] for uid, us in known.items() if middle[uid] >= MIN_ELEMENT_US]
     found = {
         'verdict_kind': None,
         'withheld': None,
@@ -171,7 +204,7 @@ def judge(
         'cpu_withheld': None,
         'cpu_builds_n': None,
         'by_clock': None,
-        'builds_n': len(past),
+        'builds_n': len(history),
         'builds_required': MIN_BUILDS,
         'built_n': len(built),
         'judged_n': len(known),
@@ -186,28 +219,25 @@ def judge(
     }
     if own is None:
         return {**found, 'withheld': UNREADABLE}
-    if len(past) < MIN_BUILDS:
+    if len(history) < MIN_BUILDS:
         return {**found, 'withheld': FEW_BUILDS}
-    if len(known) < MIN_ELEMENTS:
-        return {**found, 'withheld': FEW_ELEMENTS}
-    host = statistics.median(us / middle[uid] for uid, us in known.items())
-    predicted = host * sum(middle[uid] for uid in known)
+    if len(steady) < MIN_ELEMENTS:
+        return {**found, 'withheld': FEW_ELEMENTS, 'judged_n': len(steady)}
+    host = statistics.median(steady)
+    usually = {uid: max(host * middle[uid], MIN_ELEMENT_US) for uid in known}
+    predicted = sum(usually.values())
     ratio = sum(known.values()) / predicted
     rows = []
     for uid, us in known.items():
-        at_speed = [times[uid] / speed[at] for at, times in enumerate(past) if uid in times]
-        expected = host * middle[uid]
+        expected = usually[uid]
         rows.append(
             {
                 'element_uid': uid,
                 'candidate_us': us,
                 'usual_us': round(expected),
                 'ratio': us / expected,
-                'builds_n': len(at_speed),
-                'stands_out': len(at_speed) >= STANDS_OUT_SEEN
-                and us >= rule.stands_out * expected
-                and us - expected >= STANDS_OUT_US
-                and us > host * max(at_speed),
+                'builds_n': len(before[uid]),
+                'stands_out': _far_over(us, expected, [host * at for at in before[uid]], rule.stands_out),
             }
         )
     rows.sort(key=lambda row: (row['usual_us'] - row['candidate_us'], row['element_uid']))
@@ -220,6 +250,64 @@ def judge(
         'beyond_us': round(sum(known.values()) - predicted),
         'elements': rows,
     }
+
+
+def _queue_us(row: dict, own: Cpu, before: Sequence[tuple[int, Cpu, float]], host: float) -> Optional[int]:
+    """`UX-4301`: how much of an element's time its queue for a CPU added over its usual one; `None` where a capture does not say.
+
+    `before`: its time, its build's CPU reading and that build's speed. The queue is summed over the processes, so it is shared among as many as
+    are usually at work or ready at once: one that waits or lost its `-j` has fewer now for that reason."""
+    uid = row['element_uid']
+    said = [(us / speed, at.us[uid] / speed, at.queued[uid] / speed) for us, at, speed in before if uid in at.queued]
+    if uid not in own.queued or len(said) < STANDS_OUT_SEEN:
+        return None
+    took, cpu, queued = (host * statistics.median(column) for column in zip(*said))
+    ready = (cpu + queued) / took
+    return round(max(0, own.queued[uid] - queued) / ready) if ready else 0
+
+
+def _by_the_clock_alone(clock: dict, history: Sequence[Times], own: Cpu, cpu: Sequence[Optional[Cpu]]) -> list[dict]:
+    """The clock's slower elements that stay so without what their queue for a CPU added."""
+    speed, host, kept = usual([_long(times) for times in history])[1], clock['host_ratio'], []
+    for row in clock['elements']:
+        if not row['stands_out']:
+            continue
+        uid = row['element_uid']
+        built = [(times[uid], at, one) for times, at, one in zip(history, cpu, speed) if uid in times]
+        queue = _queue_us(row, own, [(us, at, one) for us, at, one in built if us and at and uid in at.us], host)
+        before = [host * us / one for us, _, one in built]
+        if _far_over(row['candidate_us'] - (queue or 0), row['usual_us'], before, STANDS_OUT_RATIO):
+            kept.append({**row, 'queue_us': queue})
+    return kept
+
+
+def _grew(row: dict, own: Cpu, before: Sequence[tuple[Cpu, float]], host: float) -> Optional[list[dict]]:
+    """The programs that hold half of the CPU time an element added, or the first few; `None` where the captures do not say."""
+    uid = row['element_uid']
+    past = [(at.programs[uid], speed) for at, speed in before if uid in at.programs]
+    if uid not in own.programs or len(past) < STANDS_OUT_SEEN:
+        return None
+    grew = []
+    for name, (us, runs) in own.programs[uid].items():
+        usually = host * statistics.median(at.get(name, (0, 0))[0] / speed for at, speed in past)
+        ran = statistics.median(at.get(name, (0, 0))[1] for at, _ in past)
+        if us > usually:
+            grew.append(
+                {
+                    'binary': name,
+                    'candidate_us': us,
+                    'usual_us': round(usually),
+                    'runs_n': runs,
+                    'usual_runs_n': round(ran),
+                }
+            )
+    grew.sort(key=lambda one: (one['usual_us'] - one['candidate_us'], one['binary']))
+    said = next((n for n in range(1, _PROGRAMS) if _holds_half(row, grew[:n])), _PROGRAMS)
+    return grew[:said]
+
+
+def _holds_half(row: dict, programs: Iterable[dict]) -> bool:
+    return 2 * sum(one['candidate_us'] - one['usual_us'] for one in programs) >= row['candidate_us'] - row['usual_us']
 
 
 def judge_both(
@@ -236,11 +324,8 @@ def judge_both(
     if own_cpu is None:
         return {**clock, 'cpu_withheld': NO_CPU}
     # Only of elements that the clock judges too: what a sandbox used outside a build task is no element's build.
-    past = [
-        {uid: at.us[uid] for uid in _long(times) if uid in at.us}
-        for times, at in zip(history, cpu)
-        if at is not None and at.spine == own_cpu.spine
-    ]
+    alike = [at if at is not None and at.spine == own_cpu.spine else None for at in cpu]
+    past = [{uid: at.us[uid] for uid in times if uid in at.us} for times, at in zip(history, alike) if at is not None]
     found = {**clock, 'cpu_builds_n': len(past)}
     if len(past) < MIN_BUILDS:
         return {**found, 'cpu_withheld': FEW_CPU_BUILDS}
@@ -252,6 +337,10 @@ def judge_both(
     seen = sum(us for uid, us in took.items() if uid in measured and any(uid in times for times in past))
     if seen * 100 < sum(took.values()) * MIN_CPU_SHARE_PCT:
         return {**found, 'cpu_withheld': LITTLE_CPU}
+    speed = usual([_long(times) for times in past])[1]
+    before = list(zip((at for at in alike if at is not None), speed))
+    for row in _rows(by_cpu):
+        row['programs'] = _grew(row, own_cpu, before, by_cpu['host_ratio'])
     judged = sum(took[row['element_uid']] for row in by_cpu['elements'])
     beside = {key: clock[key] for key in ('ratio', 'limit', 'host_ratio', 'slowest_host_ratio')}
     return {
@@ -259,7 +348,7 @@ def judge_both(
         'cpu_builds_n': len(past),
         'built_n': clock['built_n'],
         'judged_share': judged / sum(_long(own or {}).values()),
-        'by_clock': {**beside, 'elements': [row for row in clock['elements'] if row['stands_out']]},
+        'by_clock': {**beside, 'elements': _by_the_clock_alone(clock, history, own_cpu, alike)},
     }
 
 
@@ -311,8 +400,8 @@ def why_not(found: dict) -> str:
         aside = f", {left} more had other settings or took other stored output" if left else ""
         return f"{plural(found['builds_n'], 'earlier build')} of its class can be read, {found['builds_required']} are needed{aside}"
     return (
-        f"{found['judged_n']} of its {plural(found['built_n'], 'element')} of 2 s or more "
-        f"{'was' if found['judged_n'] == 1 else 'were'} built before, {found['judged_required']} are needed"
+        f"{found['judged_n']} of its {plural(found['built_n'], 'element')} of 2 s or more took that long before, "
+        f"{found['judged_required']} are needed"
     )
 
 
@@ -362,11 +451,14 @@ def _rows(found: dict) -> list[dict]:
 
 
 def _named(rows: Iterable[dict]) -> str:
-    said = [
-        f"`{row['element_uid']}` {_seconds(row['candidate_us'])}, usually {_seconds(row['usual_us'])} on this machine (x{row['ratio']:.2f})"
-        for row in rows
-    ]
+    said = [f"`{row['element_uid']}` {_seconds(row['candidate_us'])}, usually {_usually(row)}" for row in rows]
     return named_some(said, _NAMED)
+
+
+def _usually(row: dict) -> str:
+    if row['usual_us'] <= MIN_ELEMENT_US:
+        return f"{MIN_ELEMENT_US // US_PER_S} s or less"
+    return f"{_seconds(row['usual_us'])} on this machine (x{row['ratio']:.2f})"
 
 
 def named_line(found: dict) -> Optional[str]:
@@ -382,6 +474,22 @@ def named_line(found: dict) -> Optional[str]:
     return f"{lead}: {_named(rows)}"
 
 
+def _programs(row: dict) -> str:
+    grew = row['programs']
+    said = [
+        f"`{one['binary']}` +{_seconds(one['candidate_us'] - one['usual_us'])} ({plural(one['runs_n'], 'run')}, usually {one['usual_runs_n']:,})"
+        for one in grew
+    ]
+    spread = "" if _holds_half(row, grew) else "spread over its programs, most of it "
+    return f"in `{row['element_uid']}` {spread}{', '.join(said)}"
+
+
+def programs_line(found: dict) -> Optional[str]:
+    """`UX-4381`: which programs used the CPU time that the named elements added."""
+    said = [_programs(row) for row in _rows(found)[:_NAMED] if row.get('programs')]
+    return f"What used the added CPU time: {'; '.join(said)}" if said else None
+
+
 def clock_line(found: dict) -> Optional[str]:
     """`UX-4221`: what the clock says beside a verdict by CPU time, of the elements that CPU time did not name."""
     clock = found['by_clock']
@@ -391,10 +499,11 @@ def clock_line(found: dict) -> Optional[str]:
     rows = [row for row in clock['elements'] if row['element_uid'] not in said]
     if not rows:
         return None
-    return (
-        f"By the clock alone, much slower than in each earlier build: {_named(rows)}. That fails no gate: it may have waited, run on "
-        "fewer cores or been built beside more others, or its CPU time could not be measured"
-    )
+    if any(row['queue_us'] is None for row in rows):
+        why = "it may have waited, run on fewer cores or been built beside more others, or its CPU time could not be measured"
+    else:
+        why = "it used no more CPU time to match and did not queue for a CPU that long, so it waited or ran fewer processes at once"
+    return f"By the clock alone, much slower than in each earlier build: {_named(rows)}. That fails no gate: {why}"
 
 
 def machine_line(found: dict) -> Optional[str]:
@@ -411,4 +520,4 @@ def machine_line(found: dict) -> Optional[str]:
 
 def lines(found: dict) -> list[str]:
     """What is said below the verdict, in this order."""
-    return [said for said in (named_line(found), clock_line(found), machine_line(found)) if said]
+    return [said for said in (named_line(found), programs_line(found), clock_line(found), machine_line(found)) if said]

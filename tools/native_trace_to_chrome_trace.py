@@ -246,7 +246,7 @@ def build_combined_chrome_trace(
     )
 
 
-def main(argv=None, quiet=False) -> int:
+def main(argv=None, quiet=False, names=None) -> int:
     """Convert or merge. `quiet` suppresses the closing status line.
 
     `UX-194`: same reason `bst_log_to_chrome_trace.main` grew this in
@@ -299,7 +299,7 @@ def main(argv=None, quiet=False) -> int:
     # two-stream join is a change to what the timeline *shows*,
     # which belongs to `UX-298` and not to a memory item.
     firsts = FirstStarts()
-    records = load_records(args.raw_log, merge=False, firsts=firsts)
+    records = load_records(args.raw_log, merge=False, firsts=firsts, names=names)
 
     # UX-188: "Wrote 0 trace events", exit 0, from a non-empty file is a
     # refusal wearing a success. The usual cause is the right *idea* and

@@ -1311,7 +1311,21 @@ def pick_anchor(raw_log: str) -> Optional[str]:
     return max(spans, key=spans.get) if spans else None
 
 
-def element_spans(raw_log: str) -> dict:
+def sandbox_names(snapshot: Optional[str]) -> dict:
+    """UX-4461: `{invocation: element}`, the report's own answer; `{}` where a report has none.
+
+    The raw log's tag is the sandbox's build root, which names no element where a project shares one."""
+    try:
+        with open(os.path.join(snapshot or "", PLANE2_NAME), encoding="utf-8") as handle:
+            report = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    correlation = report.get("invocation_correlation") if isinstance(report, dict) else None
+    named = correlation.get("resolved") if isinstance(correlation, dict) else None
+    return named if isinstance(named, dict) else {}
+
+
+def element_spans(raw_log: str, names: Optional[dict] = None) -> dict:
     """One streaming pass over the raw log: per element, the longest
     single process and the earliest start.
 
@@ -1322,11 +1336,12 @@ def element_spans(raw_log: str) -> dict:
     read twice rather than three times, and nothing is held but one
     entry per element.
     """
-    from .bst_native_build_tracer import FirstStarts, stream_records, stream_trace_events
+    from .bst_native_build_tracer import FirstStarts, named_events, stream_records, stream_trace_events
 
     spans, firsts = {}, FirstStarts()
     with _open_raw(raw_log) as handle:
-        for _record in _folding_spans(stream_records(firsts.watch(stream_trace_events(handle))), spans):
+        events = named_events(stream_trace_events(handle), names)
+        for _record in _folding_spans(stream_records(firsts.watch(events)), spans):
             pass
     return _by_the_kernel(spans, firsts)
 
@@ -1353,19 +1368,25 @@ def _folding_spans(records, spans: dict):
         yield record
 
 
-def _plane2_pass(raw_log: str):
+def _plane2_pass(raw_log: str, names: Optional[dict] = None):
     """`(element_spans, records)` from **one** read of the raw log.
 
     `records` are merged (`UX-107`) and ordered by start - see
     `_write_trackevent` for why the sort stays. `UX-1081`'s review: the
     spans and the records were two reads of the same log per render.
     """
-    from .bst_native_build_tracer import FirstStarts, merge_record_streams, stream_records, stream_trace_events
+    from .bst_native_build_tracer import (
+        FirstStarts,
+        merge_record_streams,
+        named_events,
+        stream_records,
+        stream_trace_events,
+    )
 
     spans, firsts = {}, FirstStarts()
     with _open_raw(raw_log) as handle:
         ordered = sorted(
-            _folding_spans(stream_records(firsts.watch(stream_trace_events(handle))), spans),
+            _folding_spans(stream_records(firsts.watch(named_events(stream_trace_events(handle), names))), spans),
             key=lambda record: record["start_ts"],
         )
     return _by_the_kernel(spans, firsts), merge_record_streams(ordered)
@@ -1422,20 +1443,23 @@ def plane1_elements(plane1_events) -> set:
     } - {None}
 
 
+#: UX-4461: why a snapshot with a raw log is drawn without it.
+NOTHING_SHARED = (
+    "the Plane 2 capture attributes no process to an element this build "
+    "ran, so there is nothing to align the two planes on"
+)
+
+
 def choose_anchor(spans, plane1_events) -> Optional[str]:
     """The longest-traced element that **both** planes know.
 
     Longest, for `pick_anchor`'s reason: a fixed error in the offset is
     the smallest share of the longest span. Shared, because an anchor
-    only one plane has is not an anchor. Falls back to the longest
-    overall when the two planes name nothing in common, so a capture
-    that used to render still renders and fails the same way it did.
+    only one plane has is not an anchor: None where the planes name
+    nothing in common, and Plane 1 is drawn alone (UX-4461).
     """
-    if not spans:
-        return None
     shared = spans.keys() & plane1_elements(plane1_events)
-    candidates = shared or spans.keys()
-    return max(sorted(candidates), key=lambda name: spans[name]["longest"])
+    return max(sorted(shared), key=lambda name: spans[name]["longest"]) if shared else None
 
 
 def _plane1_start_us(plane1_events) -> float:
@@ -1684,7 +1708,7 @@ def _write_trackevent(
         # `UX-310` was closed on. `UX-572`: that equality is this
         # call's consequence, so both sentences name it.
         if records is None:
-            records = _plane2_pass(raw_log)[1]
+            records = _plane2_pass(raw_log, sandbox_names(snapshot))[1]
         # `UX-309`: the exec chain needs each record's parent, which
         # is a lookup over the list the sort already materialized -
         # no second read of the log, and no second copy of it.
@@ -1837,14 +1861,14 @@ def _plane1_events(wrapped: str, plane1: str) -> list:
         return json.load(handle)
 
 
-def _spans_and_records(raw: Optional[str], fmt: str):
+def _spans_and_records(raw: Optional[str], fmt: str, names: dict):
     """`(spans, records)`: trackevent's in one shared read of the raw log;
     chrome's merge reads the log itself, so it gets the spans alone."""
     if not raw:
         return {}, None
     if fmt == FORMAT_TRACKEVENT:
-        return _shared(("plane2", raw), lambda: _plane2_pass(raw))
-    return element_spans(raw), None
+        return _shared(("plane2", raw), lambda: _plane2_pass(raw, names))
+    return element_spans(raw, names), None
 
 
 def render(
@@ -1907,7 +1931,8 @@ def render(
                 "snapshot"
             )
             raw = None
-        spans, records = _spans_and_records(raw, fmt)
+        names = _shared(("names", snapshot), lambda: sandbox_names(snapshot)) if raw else {}
+        spans, records = _spans_and_records(raw, fmt, names)
         anchor = anchor_element or choose_anchor(spans, plane1_events)
 
         if fmt == FORMAT_TRACKEVENT:
@@ -1938,10 +1963,7 @@ def render(
             if only_element:
                 result["only_element"] = only_element
             if raw and not anchor:
-                result["omitted"] = (
-                    "the Plane 2 capture attributes no span to an element, so "
-                    "there is nothing to align the two planes on"
-                )
+                result["omitted"] = NOTHING_SHARED
             return result
 
         if output is None:
@@ -1964,9 +1986,7 @@ def render(
                 "raw_log": raw and as_typed(raw),
                 "format": fmt,
                 **_chrome_counts(output),
-                "omitted": "the Plane 2 capture attributes no span to an "
-                "element, so there is nothing to align the two "
-                "planes on",
+                "omitted": NOTHING_SHARED,
             }
 
         # `combined` reads an uncompressed log; decompress into scratch.
@@ -1976,7 +1996,7 @@ def render(
             with _open_raw(raw) as handle, open(source, "w", encoding="utf-8") as out:
                 shutil.copyfileobj(handle, out, length=1024 * 1024)
 
-        code = merge_main(["combined", plane1, source, output, "--anchor-element", anchor], quiet=quiet)
+        code = merge_main(["combined", plane1, source, output, "--anchor-element", anchor], quiet=quiet, names=names)
         if code:
             raise RuntimeError(f"merging Plane 2 failed (exit {code})")
         return {

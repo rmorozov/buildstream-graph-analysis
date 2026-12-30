@@ -116,6 +116,7 @@ def read(project):
         ("correlate", "correlate", "@last"),
         ("export", "view", "@last", "--export", str(out / "page.html")),
         ("sweep", "sweep", "@last"),
+        ("timeline", "timeline", "@last", "-o", str(out / "timeline.gz")),
     ):
         with (out / f"{label}.txt").open("w") as text:
             measured(label, ["bga", *argv], cwd=project, stdout=text, stderr=subprocess.STDOUT)
@@ -126,7 +127,7 @@ def pack(project, name):
     found = io.BytesIO()
     with tarfile.open(fileobj=found, mode="w:xz") as tar:
         for path in sorted(OUT.iterdir()):
-            if path.suffix != ".html":
+            if path.suffix not in (".html", ".gz"):
                 tar.add(path, f"{name}/{path.name}")
         stamps = sorted(path for path in Path(project, ".bga/runs").iterdir() if path.is_dir())
         for path in sorted(stamps[-1].rglob("*")) if stamps else ():

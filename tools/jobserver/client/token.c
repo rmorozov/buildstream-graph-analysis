@@ -416,9 +416,9 @@ static uint64_t child_start(pid_t child)
     return proc_start(path, child, 'Z', getpid());
 }
 
-/* UX-1658: the hook's END is a destructor, so a child that leaves by `_exit` (lld) or a signal writes none; its
- * reaper writes one in the hook's line shape. The tracer takes it only for a record still open. `peak_kb` is the
- * larger of its own peak and its reaped children's (UX-3044), 0 unread. */
+/* UX-1658: the hook's END is a destructor, so a child that leaves by a signal writes none, and one that leaves by
+ * `_exit` (lld) a reading at most (UX-4321); its reaper writes one in the hook's line shape. The tracer takes it only
+ * for a record still open. `peak_kb` is the larger of its own peak and its reaped children's (UX-3044), 0 unread. */
 static void trace_end(pid_t pid, pid_t ppid, uint64_t start, long peak_kb, const char *src, const char *how)
 {
     const char *log = getenv("BST_TRACE_LOG");

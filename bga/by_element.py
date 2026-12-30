@@ -105,10 +105,10 @@ def cpu_of(run_dir: str, report: Optional[str] = None) -> Optional[Cpu]:
     return _cpu_in(path, stat.st_mtime_ns, stat.st_size)
 
 
-def _mostly_missed(row: dict) -> bool:
-    """The kernel charged the element over twice what its processes reported, as a Go build does; no reports before 0.11 say it."""
+def _mostly_missed(row: dict, less: int = 0) -> bool:
+    """The kernel charged the element over twice what its processes reported, `less` of it aside, as a Go build does; no reports before 0.11 say it."""
     missed, whole = row.get('missed_cpu_us'), row.get('kernel_cpu_us')
-    return missed is not None and bool(whole) and missed * 2 > whole
+    return missed is not None and bool(whole) and (missed + less) * 2 > whole
 
 
 def _alike(own: Cpu, past: Sequence[Cpu]) -> tuple[Times, list[Times]]:
@@ -116,13 +116,14 @@ def _alike(own: Cpu, past: Sequence[Cpu]) -> tuple[Times, list[Times]]:
     every = (own, *past)
     old = {uid for at in every if at.without is None for uid in at.us}
     bare = {
-        uid for at in every if at.without is not None for uid in old & at.us.keys() if at.without[uid] != at.us[uid]
+        uid for at in every if at.without is not None for uid in old & at.us.keys() if at.without.get(uid) != at.us[uid]
     }
 
     def times(at: Cpu) -> Times:
         if at.without is None or not bare:
             return at.us
-        return {uid: at.without[uid] if uid in bare else us for uid, us in at.us.items()}
+        kept = {uid: us for uid, us in at.us.items() if uid not in bare}
+        return {**kept, **{uid: us for uid, us in at.without.items() if uid in bare}}
 
     return times(own), [times(at) for at in past]
 
@@ -137,7 +138,9 @@ def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
         rows = {uid: row for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
         took = {uid: int(row['cpu_us']) for uid, row in rows.items()}
         left = {uid: int(row['left_cpu_us']) for uid, row in rows.items() if row.get('left_cpu_us') is not None}
-        without = {uid: us - left.get(uid, 0) for uid, us in took.items()}
+        without = {
+            uid: took[uid] - left.get(uid, 0) for uid, row in rows.items() if not _mostly_missed(row, left.get(uid, 0))
+        }
         policy = (report.get('spine_policy') or {}).get('policy') or 'off'
         return Cpu(took, policy, without if left else None) if took else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):

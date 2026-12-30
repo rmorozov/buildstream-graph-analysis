@@ -3337,7 +3337,7 @@ def read_sandbox_rows(path: str) -> tuple[list[dict], int]:
 
 
 def _is_shim_value(key: str, value) -> bool:
-    if key == "spine_traced":
+    if key in ("spine_traced", "leavers_read"):
         return True
     if key not in _ROW_NUMBERS:
         return isinstance(value, str)
@@ -5473,7 +5473,7 @@ class OpensReader:
         if left:
             running.discard(
                 (pid, left)
-            )  # a threaded `_exit` has no END; a fork child's word carries its parent's start
+            )  # a threaded `_exit` has no last END; a fork child's word carries its parent's start
         if self._links[named]:
             self._claims = ("linked", program)
         else:  # the constructor records `/proc/self/exe` before anything else, so only a first window can open with it
@@ -7009,6 +7009,12 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             if positions is not None:
                 positions.append(ev["_at"])
             yield record
+    yield from _at_the_logs_end(open_by_key, readings, positions)
+    pair_tick.done()
+
+
+def _at_the_logs_end(open_by_key: dict, readings: dict, positions: Optional[array.array]):
+    """The records no END closed: `UX-4321`, a reading does it now, and any other START stays open."""
     for key, pending in open_by_key.items():
         if left := readings.get(key):
             if positions is not None:
@@ -7019,7 +7025,6 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             if positions is not None:
                 positions.append(_OPEN_AT + start_ev["_at"])
             yield _open_record(start_ev, start_ev, 1)
-    pair_tick.done()
 
 
 def _closed_record(pending: list[dict], ev: dict, left: Optional[dict] = None) -> dict:
@@ -7271,6 +7276,35 @@ def _join_argv(entry: dict, hook: dict) -> None:
         entry["cmd"] = ours
 
 
+def _join_cpu(entry: dict, partner: dict) -> None:
+    """The pair's one CPU figure: the hook's, but for a reading (`UX-4321`), which the spine's last word stands before."""
+    # UX-53's free test: the same CPU time measured by two
+    # mechanisms - `getrusage` at exit against `/proc/<pid>/stat`
+    # read at the exit-stop. Kept as evidence rather than
+    # averaged; a disagreement is a fact about the capture.
+    #
+    # And the *resolution* differs, which decides which of the
+    # two is used. `/proc/<pid>/stat` reports whole `USER_HZ`
+    # ticks - 10ms - and truncates, so every process shorter than
+    # a tick reads as zero: on a real `examples/06` capture the
+    # 531 processes under 20ms totalled 0.83s by the spine
+    # against 3.82s by the hook, while the 34 over 200ms agreed
+    # to 0.7%. The hook's microsecond figure is therefore the one
+    # used wherever it exists; the spine's stands alone only for
+    # a static process, where it is the only measurement there
+    # is and its truncation is stated rather than hidden.
+    if "cpu_us" not in partner or ("cpu_left" in partner and "cpu_us" in entry):
+        if "cpu_us" in entry:
+            entry["cpu_source"] = "spine"
+        return
+    if "cpu_us" in entry:
+        entry["spine_cpu_us"] = entry["cpu_us"]
+    entry["hook_cpu_us"] = entry["cpu_us"] = partner["cpu_us"]
+    entry["cpu_source"] = "hook"
+    if "cpu_left" in partner:
+        entry["cpu_left"] = True
+
+
 def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict:
     """One `_merge_plan` pair joined into `entry`, in place."""
     if plan_partner == _HOOK_LEFT:
@@ -7292,33 +7326,7 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
         if "max_rss_kb" in partner:
             entry["hook_max_rss_kb"] = partner["max_rss_kb"]
         _join_argv(entry, partner)
-        # UX-53's free test: the same CPU time measured by two
-        # mechanisms - `getrusage` at exit against `/proc/<pid>/stat`
-        # read at the exit-stop. Kept as evidence rather than
-        # averaged; a disagreement is a fact about the capture.
-        #
-        # And the *resolution* differs, which decides which of the
-        # two is used. `/proc/<pid>/stat` reports whole `USER_HZ`
-        # ticks - 10ms - and truncates, so every process shorter than
-        # a tick reads as zero: on a real `examples/06` capture the
-        # 531 processes under 20ms totalled 0.83s by the spine
-        # against 3.82s by the hook, while the 34 over 200ms agreed
-        # to 0.7%. The hook's microsecond figure is therefore the one
-        # used wherever it exists; the spine's stands alone only for
-        # a static process, where it is the only measurement there
-        # is and its truncation is stated rather than hidden.
-        if "cpu_us" in partner and not (
-            partner.get("cpu_left") and "cpu_us" in entry
-        ):  # UX-4321: the spine's is the last word
-            if "cpu_us" in entry:
-                entry["spine_cpu_us"] = entry["cpu_us"]
-            entry["hook_cpu_us"] = partner["cpu_us"]
-            entry["cpu_us"] = partner["cpu_us"]
-            entry["cpu_source"] = "hook"
-            if "cpu_left" in partner:
-                entry["cpu_left"] = True
-        elif "cpu_us" in entry:
-            entry["cpu_source"] = "spine"
+        _join_cpu(entry, partner)
     return entry
 
 
@@ -12976,6 +12984,11 @@ def _summarize_records(
         del fold  # UX-3782: gone before the opens arrive
     if spine_policy:
         report["spine_policy"] = spine_policy
+    if rows and all(
+        entry.get("leavers_read") is True for entry in rows
+    ):  # UX-4321: none left so, and not: none was read
+        for entry in report["cpu_time"]["per_element"].values():
+            entry["left_cpu_us"] = entry["left_cpu_us"] or 0
     report["junction_names"] = junction_names
 
     # UX-46: only attempted when a project directory is available, since
@@ -13162,7 +13175,7 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
         if missed >= MISSED_CPU_SAID * whole > 0:
             lines.append(
                 f"  {'':30s} {missed / 1e6:7.2f}s more by the kernel's count ({missed / whole:.0%} of the whole): spent "
-                "where the hook writes no figure, as in a static program, a threaded linker or a shell's own forks"
+                "where the hook writes no figure, as in a static program or a shell's own forks"
             )
         lines.extend(_format_element_runq(entry, cpu_time))
     lines.append(f"  ({cpu_time['note']})")

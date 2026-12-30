@@ -138,7 +138,7 @@ bga compare @class @last --elements-from-class --band-from-class \
   builds, and 1.25 times its usual CPU time or 1.75 times its usual time by the clock. That alone fails nothing.
 - **By the clock alone** is said of an element that CPU time does not name: it waited, ran on fewer cores
   because it lost its `-j`, or was built beside more others, or the capture misses most of its CPU time, as Go's
-  compiler and `lld` make it do. Only the third is harmless, so look at such an element.
+  compiler makes it do. Only the third is harmless, so look at such an element.
 
 The total is then judged only beside builds that built the same elements, on this
 kind of machine: `--band-from-class` takes no others, and where it finds

@@ -75,9 +75,9 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 
 ## Unreleased
 
-- **The CPU of a threaded linker is counted** (`UX-4321`). `ld.lld`, and any process that leaves by `_exit` with threads alive, was in no CPU figure. Its time is now in `cpu_us` and in its program's
-  row: 12 links lack 4% of the kernel's count where they lacked all of it. So `cpu_us` of an element that links with lld grows in a new capture; `cpu_time.per_element` gains `left_cpu_us`, the part
-  that came so. A review beside earlier builds without that key is judged without the part, so updating `bga` fails no review. `mold`, which links in a forked child, is still missed (`UX-4400`).
+- **The CPU of a threaded linker is counted** (`UX-4321`). `ld.lld`, and any program with threads whose main thread leaves by `_exit`, was in no CPU figure. Its time is now in `cpu_us` and in its
+  program's row: 12 short links lack 4% to 5% of the kernel's count where they lacked all of it. So `cpu_us` of an element that links with lld grows in a new capture; `cpu_time.per_element` gains
+  `left_cpu_us`, the part that came so. A review beside builds of an older `bga` is judged without the part, so the update fails no review. `mold`, which links in a forked child, is still missed (`UX-4400`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

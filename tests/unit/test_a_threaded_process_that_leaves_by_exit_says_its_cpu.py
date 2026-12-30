@@ -2,7 +2,7 @@
 
 holds: live, within 5% of the kernel's count, waited for by a shell; a reading then a thread's exec counts the CPU once; the
 pid's next holder and the log's end close on a reading; the spine's figure stands before it; its lost last block is still
-doubted; it sizes no job for the pool's memory gate; shards and one pass agree; `left_cpu_us` is null in a log without one.
+doubted; it sizes no job for the pool's memory gate; shards and one pass agree; `left_cpu_us` is null in an older log.
 """
 
 import os
@@ -14,6 +14,7 @@ import pytest
 
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver.memory import _end_fields
+from tools.native_trace import bwrap_shim
 
 CC = shutil.which("cc") or shutil.which("gcc")
 START = "START pid={pid} ppid=1 ts={ts} element={element} inv={inv} start={start} argv=whole cmd={cmd}\n"
@@ -90,6 +91,19 @@ def test_the_part_that_came_by_a_reading_is_said_and_an_older_log_has_none():
 
     assert rows(log) == {"e.bst": (3_000_000, 2_000_000), "f.bst": (4_000_000, 0)}
     assert rows(log[2:]) == {"e.bst": (1_000_000, None), "f.bst": (4_000_000, None)}
+
+
+@pytest.mark.parametrize(
+    ("rows", "said"), [([True, True], 0), ([True, False], None), ([False], None), ([], None)], ids=str
+)
+def test_a_capture_that_read_none_says_0_and_one_that_could_not_says_null(tmp_path, rows, said):
+    """The shim says that its hook reads them: a build without a threaded leaver is no older bga's."""
+    log, rows_log = tmp_path / "t.log", tmp_path / "invocations.jsonl"
+    log.write_text(_line(START, 1) + _line(END, 3, cpu=2.0))
+    for at, new in enumerate(rows, 1):
+        bwrap_shim.record_invocation(str(rows_log), at, "e.bst", **({} if new else {"leavers_read": "no"}))
+    report = tracer.load_and_summarize(str(log), invocation_log_path=str(rows_log))
+    assert report["cpu_time"]["per_element"]["e.bst"]["left_cpu_us"] == said
 
 
 def test_sandboxes_read_apart_give_the_records_of_one_pass(tmp_path):

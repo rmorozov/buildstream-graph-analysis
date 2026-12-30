@@ -1326,6 +1326,8 @@ def record_invocation(
                     # policy skipped look identical in the trace, and only one of
                     # them is a coverage gap.
                     "spine_traced": spine_traced,
+                    # UX-4321: this bga's hook reads the CPU of a threaded `_exit`; a log with none of them cannot say so.
+                    "leavers_read": True,
                     # UX-1320 `project`: `--dir`'s project segment, the half a junctioned name needs.
                     # UX-1399 `commands_digest`: what the sandbox runs, matched against its element's build log.
                     **{name: value for name, value in fields.items() if value},

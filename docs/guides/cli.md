@@ -1251,9 +1251,11 @@ starts a pid namespace of its own, or in a log of an old hook that names no sand
 missed part from a tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build`
 misses 96%, so compare such an element by its time, or capture it with `--trace-spine=on`.
 
-A program with threads that leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 links missed 4%,
-and all of it before bga 0.12. `left_cpu_us` is the part of `cpu_us` that came so, null in a capture where none did. A review
-whose earlier builds of an element lack that part is judged without it on both sides, until all of them have it.
+A program with threads whose main thread leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 short
+links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that another thread ends so, or that calls
+`quick_exit`, is still missed. `left_cpu_us` is the part of `cpu_us` that came so: 0 where no program did, null in a capture of an
+older bga. A review with such an earlier build of an element judges it without that part on both sides, and by the clock where the
+part is most of it, until those builds have left the window.
 
 #### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
 

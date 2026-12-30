@@ -39,6 +39,7 @@ Both limits were read off the 15 history builds of series 1. Series 2 and all re
 
 - **30 mutations red**, 27 of `UX-4221` and 3 of `UX-4222`.
 - **The first draft judged nothing by CPU time**: the reader of kept bundles puts an empty file in the place of each Plane 2 report. The unit cases on a store passed; the kit's command over real bundles showed it. A case over bundles holds it now.
+- **Codex on PR 601**, at `c073fae352`: one finding, that `UX-4222`'s Outcome had no pasted run. It has one now.
 
 ## Agents
 

@@ -41,4 +41,11 @@ With 3 earlier builds the comment says 3 found and 4 needed; with 4 the total is
 The row now says, with 0, 2 or 3 such builds, "3 earlier builds on this kind of machine built the same elements, 4 are needed", and with 4 the total is judged. The count is published as `element_history.total_alike_n`.
 Two more cases had the same untrue sentence. Without `--band-from-class` nothing was looked for, and the row says that. Where 4 or more built the same elements and too few of them took the baseline's stored output, it says that.
 
+`python3 -m pytest -q tests/unit/test_the_total_says_how_many_builds_it_needs.py`: 6 passed in 1.73s. Its fixture is ten stored builds of the class, of which 3, then 4, built the same elements as the judged one; the comment's row in each case:
+
+```text
+3: | Wall-clock regression | not applied | 3 earlier builds on this kind of machine built the same elements, 4 are needed |
+4: | Wall-clock regression | pass | +0.0s (+0.0%) — within the fixed 1% rule |
+```
+
 **Mutations**, each red: the baseline is not counted (2 failed); 3 are said to be enough (4 failed); a count is claimed where none was made (4 failed).

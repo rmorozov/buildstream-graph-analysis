@@ -158,7 +158,7 @@ _PAGE = r"""
     // build (`UX-194`'s dead-control rule) rather than a per-`dt` scan.
     doors: document.querySelectorAll("button.describe").length,
     doorsOnInline: [...document.querySelectorAll("button.describe")].filter(
-      (b) => ![...b.parentElement.querySelectorAll('[data-role="description"]')]
+      (b) => ![...(b.closest(".section-head") ? b.closest("section[data-section]") : b.parentElement).querySelectorAll('[data-role="description"]')]  // `UX-4492`: a head's door is its section's
         .some((s) => !s.hasAttribute("data-inline"))).length,
   };
 })()
@@ -192,8 +192,10 @@ _EVERY_DOOR = r"""
   // the block holds, and the click opens all of them together.
   const shut = [], stuck = [], missing = [];
   for (const marker of document.querySelectorAll("button.describe")) {
-    const sentences = [...marker.parentElement.querySelectorAll(
-      '[data-role="description"]')].filter((s) => !s.hasAttribute("data-inline"));
+    // `UX-4492`: a door in a section's head opens the section's own sentences, not a cell's or a card's.
+    const block = marker.closest(".section-head") ? marker.closest("section[data-section]") : marker.parentElement;
+    const sentences = [...block.querySelectorAll('[data-role="description"]')].filter((s) => !s.hasAttribute("data-inline")
+      && (block === marker.parentElement || s.closest("dl")?.parentElement.closest("section[data-section], td, dd, article") === block));
     if (!sentences.length) { missing.push(marker.getAttribute("data-describe")); continue; }
     const box = () => sentences.reduce((n, s) => n + s.getBoundingClientRect().height, 0);
     if (box() !== 0) shut.push(marker.getAttribute("data-describe"));

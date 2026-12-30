@@ -36,7 +36,7 @@ import { enterTableFocus, focusedTable, leaveTableFocus, registerFocusTarget }
   from "./tablefocus.js";
 import { parseQuery, applyFilters, badgeText, rowJson, jsonNames, cellText,
          copy, presetColumns, openingBound, plural, sortable, ownRows,
-         ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, reorder }
+         everyRow, ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, TABLE_OPENS_AT, drawBars, reorder }
   from "./tables.js";
 import { PATH_HEAD, PATH_TAIL, foldPath, foldedLabel } from "./views.js";
 
@@ -772,6 +772,7 @@ export function buildTable(key, rows, hint = {}, node = undefined,
   // `UX-1151`: a column said once above the table ranks nothing - no preset over it.
   const tools = interrogable(table, specs.filter((spec) => !gone.has(spec.key)),
                              rows.length, depth, undrawn);
+  if (tools.more) globalThis.queueMicrotask?.(() => table.after?.(tools.more));
   // `UX-1055`: after `copy-rows`, not before it - a plain `prepend`
   // put this note ahead of `copy-rows`, undoing its guaranteed first
   // place in the row (styleguide §3l).
@@ -977,6 +978,15 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
     return { offset: state.top?.offset ?? 0, sorted: sort ? `${head?.textContent.trim() || sort.column}, ${sort.direction}` : "",
              narrowed: narrowed() };
   };
+  // `UX-4491`: the rows' own ranking - the sort, or the first quantity where the published order falls.
+  const bars = () => {
+    const all = state.kept ?? everyRow(ownBody(table));
+    drawBars(table, state.sort?.column ?? state.top?.column ?? specs.filter((spec) => presetColumns([spec]).length).find((spec) => {
+      const values = columnCells(table, spec.key, all).map((td) => Number(td.getAttribute("data-raw") || NaN));
+      return values.length && values.every((v, i) => Number.isFinite(v) && (!i || v <= values[i - 1])) && values[0] > values.at(-1);
+    })?.key, all);
+  };
+  let more = null;
   const refresh = () => {
     // `applyFilters` also writes `state.filtered` and `state.kept` - the pre-`top` population.
     const said = badgeText(applyFilters(table, state), total, state.filtered, view());
@@ -986,6 +996,8 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
     if (typed) badge.setAttribute("data-filter", typed); else badge.removeAttribute("data-filter");
     pagerRefresh?.();
     relabel?.();
+    bars();
+    more?.();
     // UX-1158: the strip draws, and counts, the rows the filter kept; `UX-1170`: none at two or fewer.
     // `UX-1198`: an emptied box gets the strip it opened with back, its route id unchanged.
     shape?.replaceWith?.(shape = (narrowed() ? distributionStrip(table, specs, total, few || state.filtered <= FEW_ROWS,
@@ -1062,11 +1074,12 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   // quantity. `Top 10` is a *preset*, not a cap - the badge still says
   // `10 of 1,202`, because a reader who cannot see the denominator
   // cannot tell a filtered table from a small one.
-  const presets = presetColumns(specs);
+  // A list of one column has no header to rank it by.
+  const presets = specs.length > 1 ? presetColumns(specs) : [];
   // `UX-413`: the bound is about *length*, not about rankability -
   // `openingBound` carries why, and a table with nothing to rank by
   // used to get no control and therefore no bound at all.
-  const opening = openingBound(presets, total, TABLE_OPENS_BOUNDED_ABOVE, foldsInRows(table));
+  const opening = openingBound(presets, total, Boolean(table.querySelector?.("tr.fold-row")));
   rank = presets[0] ?? null;
   // UX-673: a preset that cannot shrink the table is apparatus without
   // effect - skip any `n >= total`, and offer no control at all once
@@ -1093,8 +1106,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
       if (n < total - 1) preset.append(el("option", { value: `${n}:${rank}` }, `Top ${n} rows`));
     }
     if (!presets.length) {
-      preset.append(el("option", { value: `${TABLE_OPENS_BOUNDED_ABOVE}:` },
-                       `First ${TABLE_OPENS_BOUNDED_ABOVE} rows`));
+      for (const n of [TABLE_OPENS_AT, 25]) if (n < total - 1) preset.append(el("option", { value: `${n}:` }, `First ${n} rows`));
     }
     // `UX-1028` (styleguide §3k): past `ALL_ROWS_CEILING` the reader
     // has no "All rows" - the paging step below is the only way to
@@ -1107,7 +1119,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
     let offset = 0;
     let paging = false;
     // `UX-1197`: a page is the chosen bound's size, in the table's current sort.
-    const size = () => state.top?.n ?? opening?.top.n ?? TABLE_OPENS_BOUNDED_ABOVE;
+    const size = () => state.top?.n ?? opening?.top.n ?? TABLE_OPENS_AT;
     let ranking = opening?.top.column ?? null;
     const canPage = total > ALL_ROWS_CEILING;
     const prev = canPage ? el("button", { type: "button", class: "page-prev",
@@ -1207,6 +1219,22 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
       refresh();
     }
     state.preset = preset;
+    // `UX-4491`: the rows held back, one press under the last one shown; past the ceiling the pager reaches them.
+    if (total <= ALL_ROWS_CEILING) {
+      const rest = el("button", { type: "button", class: "fold-more more-rows", "data-noun": "rows" });
+      rest.addEventListener("click", () => {
+        preset.value = "";
+        preset.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      more = () => {
+        const held = state.top ? Math.max(0, (state.filtered ?? total) - state.top.n) : 0;
+        rest.hidden = !held;
+        rest.setAttribute("data-folded", String(held));
+        say(rest, `Show ${plural(held, "more row")}`, named);
+      };
+      more();
+      state.more = rest;
+    }
 
     // Not paged at build time: at rest the table opens on `opening`'s
     // own bound, and the paging step only takes over once pressed.
@@ -1230,6 +1258,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
     event.preventDefault?.();
     refresh();
   });
+  table.addEventListener?.("bga:sort", () => { if (!state.top) bars(); });
 
   // UX-279: the noun, not the verb, and the count rather than a
   // promise. Measured on the served report when this was filed: 43 copy
@@ -1313,7 +1342,9 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   // count of rows; the p50 and p95 ticks are positions and nothing
   // else. A percentile worth printing enters the payload first.
   // `UX-1152` (styleguide §3d): at two rows or fewer `Copy N rows` is the one count.
-  shape = resting = distributionStrip(table, specs, total, few);
+  // `UX-4491`: where every row is on the page, the rows are the shape.
+  shape = resting = opening ? distributionStrip(table, specs, total, few) : null;
+  bars();
 
   // `UX-318` (§3a.3): **every capped or nested table offers focus.** A
   // table that opened bounded is hiding rows behind a Top-N; a nested
@@ -1346,6 +1377,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   const tools = el("div", { class: "table-tools" }, copyRows, box, few ? null : badge,
                             pager, expand, shape,
                             state.preset ?? null);
+  tools.more = state.more ?? null;
   // The badge and the count are the same claim; refresh both together.
   tools.addEventListener?.("input", label);
   tools.addEventListener?.("change", label);
@@ -1461,7 +1493,4 @@ export const TABLE_OPENS_BOUNDED_ABOVE = 40;
 // `UX-1152`: at or under this many rows a table's tools carry no badge and no strip.
 const FEW_ROWS = 2;
 
-/** `UX-2853`: whether a row's own cell holds a fold, so the row is three plain rows tall. */
-const foldsInRows = (table) => ownRows(table).some((tr) => [...tr.children].some(
-  (td) => [...td.children].some((node) => node.className === "map")));
 

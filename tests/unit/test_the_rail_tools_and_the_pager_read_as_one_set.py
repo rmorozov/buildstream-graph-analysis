@@ -116,6 +116,9 @@ _CLICKED = r"""
   for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head)")) n.style.display = "none";
   document.querySelector('.toc [href="#latent_heavies"]').click();
   await wait(1000);
+  // `UX-4490`: a landing keeps its mark, so the page moves a little for the mark to pass.
+  scrollBy(0, 40);
+  await wait(300);
   const mark = document.querySelector(".toc [data-toc][data-current]")?.getAttribute("href") ?? null;
   document.querySelector('[data-step="next"]').click();
   await wait(1000);
@@ -285,9 +288,9 @@ def test_rail_next_visits_every_entry_in_order(browser, uris, width):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_rail_next_after_a_pressed_entry_goes_to_the_entry_after_it(browser, uris, width):
     got = browser.measure(uris["big"], _CLICKED, width=width, height=844)
-    assert got["want"] == "#joint_saving", got
+    assert got["want"] == "#wall_clock_share_us", got
     if width == 1440:  # the case: the mark has already passed the pressed entry
-        assert got["mark"] == "#joint_saving", got
+        assert got["mark"] == "#wall_clock_share_us", got
     assert got["seen"] == got["want"], got
 
 

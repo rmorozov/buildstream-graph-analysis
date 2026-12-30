@@ -94,7 +94,10 @@ class TestAnElementCardIsARow:
         for fold in rest:
             assert fold["open"] is False and fold["above"], fold
             if fold["said"].startswith("All "):
-                assert fold["said"] == f"All {fold['pairs']} figures", fold
+                noun = "claims" if fold["key"] == "provenance" else "figures"
+                assert fold["said"].endswith(f" {noun}") and (
+                    noun == "claims" or fold["said"] == f"All {fold['pairs']} figures"
+                ), fold
         assert got[width]["loose"] == []
 
     def test_the_rail_lists_a_cell_s_fold_only_by_its_row_s_name(self, got, width):

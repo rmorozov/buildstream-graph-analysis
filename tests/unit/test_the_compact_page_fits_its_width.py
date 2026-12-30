@@ -3,7 +3,7 @@
 No axis's tick labels overlap, cover the caption after it, leave the
 viewport or say a mark twice; nothing outside a scroll box passes the
 document; a stacked table of tables labels every cell; a
-`dl` holds only `dt`/`dd`, with its door just before it; no table's box
+`dl` holds only `dt`/`dd`, with its door just before it or in its section's head; no table's box
 passes the viewport; the constraints table and a table of tables fit
 their box with no word split; a query scrolls in its own box; a chapter's
 question has its head's row; the rail's steps show their whole labels; a
@@ -81,7 +81,9 @@ _MEASURE = (
   }).map((h) => `${h.textContent} ${Math.round(h.getBoundingClientRect().width)}`);
   const described = [...document.querySelectorAll("dl")].filter((dl) =>
     dl.querySelector(".description:not([data-inline])"));
-  const doorless = described.filter((dl) => !dl.previousElementSibling?.matches("button.describe"))
+  const doorless = described.filter((dl) => !dl.previousElementSibling?.matches("button.describe")
+    // `UX-4492`: a section's own block has its door in the section's head.
+    && !dl.closest("section[data-section]")?.querySelector(":scope > .section-head > button.describe, :scope > .twin-row > .section-head > button.describe"))
     .map((dl) => dl.closest("[data-section]")?.dataset.section);
   const strayChildren = [...document.querySelectorAll("dl")].flatMap((dl) =>
     [...dl.children].filter((c) => !["DT", "DD", "DIV", "SCRIPT", "TEMPLATE"].includes(c.tagName))

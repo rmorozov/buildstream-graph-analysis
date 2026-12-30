@@ -277,6 +277,10 @@ share and renders as a percentage; `category_us: 2000` is microseconds
 and renders as a duration. A finding whose evidence key the schema does
 not describe renders it raw rather than guessing at a unit.
 
+The first five findings stand open, and every High one; the rest are one
+line that counts them by severity (`UX-4490`). A section that repeats a
+drawing is one line under it, "as a table of N rows".
+
 ### Everything about one element, in one place (`UX-216`)
 
 Every element the report discusses gets a row: its name, what it took,
@@ -316,7 +320,9 @@ print and a colour-blind reader.
 ### Interrogating the tables (`UX-205`)
 
 Each table gets a filter box with a row-count badge (`12 of 1,202`) and,
-on every quantity column, a threshold typed in that column's own unit:
+on every quantity column, a threshold typed in that column's own unit.
+A table opens on ten rows, with a bar in the column it is sorted by;
+**Show N more rows** under it shows the rest (`UX-4491`):
 
 ```text
 > 5s        on a duration column
@@ -437,7 +443,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 182,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 187,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 

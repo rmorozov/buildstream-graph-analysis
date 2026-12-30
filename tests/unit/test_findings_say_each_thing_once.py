@@ -34,9 +34,11 @@ SHAPE = ("--layers", "20", "--width", "60")
 _CARDS = r"""
 (() => {
   const section = document.querySelector('section[data-section="findings"]');
-  const also = section.querySelector("details.also-noted");
+  const also = section.querySelector(".also-noted");
+  // `UX-4490`: on a page of more findings than open, it stands inside the one fold that holds the rest.
+  const held = also?.closest("details");
   return {
-    also: also ? { open: also.open, summary: also.querySelector("summary").textContent,
+    also: also ? { open: held.open, summary: also.querySelector("summary, h4").textContent,
                    cards: also.querySelectorAll("article.finding").length } : null,
     cards: [...section.querySelectorAll("article.finding")].map((card) => {
       const fold = card.parentElement.closest("details");

@@ -334,19 +334,10 @@ console.log(JSON.stringify({
         assert out["n"] == "60"
         assert out["sentence"] == "1 ms → 60 ms across 60 rows."
 
-    def test_a_short_table_wears_one_too(self):
-        """`UX-350` moved this bound. It used to be
-        `TABLE_OPENS_BOUNDED_ABOVE` - the same forty that decides
-        whether a table opens bounded - on the argument that a strip
-        over a table a reader can see whole is apparatus for nothing.
-        Measured against the whole document that argument did not hold:
-        the report's central table is eleven rows on one fixture and
-        four on the other, and the page carried **one** drawing in
-        twenty screens.
-
-        The row cap decides whether a table is *paged*. Whether its
-        shape is worth showing is a different question, and §2 answers
-        it the same way at every length."""
+    def test_a_table_seen_whole_wears_none(self):
+        """`UX-350` drew one at every length. `UX-4491`: a bar in each
+        row draws the column now, so the strip is for the rows a table
+        holds back, and twelve rows hold none."""
         out = _js(
             _TABLE % 12
             + """
@@ -355,8 +346,7 @@ console.log(JSON.stringify({ present: Boolean(strip),
   n: strip?.attrs["data-n"] ?? null }));
 """
         )
-        assert out["present"], "a twelve-row table draws no strip"
-        assert out["drawn"] == "true", out
+        assert not out["present"], out
 
     def test_a_table_under_the_sample_floor_draws_no_strip(self):
         """The floor that replaced the cap, and the only one left: two
@@ -598,7 +588,7 @@ class TestTheRealPagesDrawThem:
         # `UX-863`: `median` (p50) is too close to the wide `min`/`p10`
         # merge here (both 0 ms) to keep its own label -
         # `STRIP_LABEL_GAP_PCT_PER_CHAR` drops it, not the strip.
-        assert ("0 ms → 19.1 s, p10 0 ms, p90 7.0 s, p99 19.1 s — n=11.") in sentences
+        assert "0 ms → 19.1 s, p10 0 ms, p90 7.0 s, p99 19.1 s — n=11." in sentences
         # `UX-681`: two of the three, and they are **the same
         # sentence** - blast radius and fan-in are different maps on
         # this fixture (`toolchain` is 10 and 0, `all` is 0 and 10) and
@@ -609,7 +599,10 @@ class TestTheRealPagesDrawThem:
         # count rather than a set, because a sentence is not an
         # identity and a reader of this clause should not conclude the
         # two strips are one.
-        assert sentences.count("0 → 10, p10 1, median 5, p99 10 — n=11.") == 2, sentences
+        # `UX-4492`: a label is measured with its name, so each keeps two: 5 and 8, and 5 alone.
+        assert {"0 → 10, median 5, p90 8, p99 10 — n=11.", "0 → 10, median 5, p99 10 — n=11."} < set(sentences), (
+            sentences
+        )
         assert not [one for one in booted["golden"]["density"] if "density-self" not in (one["klass"] or "")]
 
     @pytest.mark.parametrize("page", ["golden", "macro_micro"])

@@ -109,4 +109,4 @@ def test_a_drawn_name_or_one_no_column_carries_is_not_re_pointed(uri):
     with Browser(chrome) as browser:
         seen = browser.measure(uri, _TYPED)
     for form in ("element", "none"):
-        assert seen[form]["badge"].startswith("25 of 1,202") and "matched" not in seen[form]["badge"], (form, seen)
+        assert seen[form]["badge"].startswith("10 of 1,202") and "matched" not in seen[form]["badge"], (form, seen)

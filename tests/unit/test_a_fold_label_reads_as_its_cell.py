@@ -76,14 +76,14 @@ class TestAFoldLabelReadsAsItsCell:
 
     def test_two_rows_in_one_rounded_minute_keep_two_names(self, seen):
         names = seen[40]["names"]
-        assert len(names) == 25 and len(set(names)) == 25, names
+        assert len(names) == 10 and len(set(names)) == 10, names
 
 
 @needs_browser
 @pytest.mark.medium
 class TestTallRowsOpenBounded:
-    def test_a_row_holding_folds_counts_as_three(self, seen):
-        assert (seen[3]["rows"], seen[26]["rows"], seen[40]["rows"]) == (3, 26, 25)
+    def test_past_twelve_rows_the_bound_applies(self, seen):
+        assert (seen[3]["rows"], seen[26]["rows"], seen[40]["rows"]) == (3, 10, 10)
 
     def test_the_bound_keeps_the_longest_window_not_the_latest(self, seen):
         assert seen[40]["sort"] == "duration_us", seen[40]

@@ -135,7 +135,7 @@ def _cpu_in(path: str, _written_ns: int, _size: int) -> Optional[Cpu]:
             return None
         rows = (report.get('cpu_time') or {}).get('per_element') or {}
         took = {uid: int(row['cpu_us']) for uid, row in rows.items() if row.get('measured') and not _mostly_missed(row)}
-        queued = {uid: int(rows[uid]['runq_us']) for uid in took if rows[uid].get('runq_measured')}
+        queued = {uid: int(rows[uid]['runq_us']) for uid in took if plane2.queue_is_known(rows[uid])}
         spine = (report.get('spine_policy') or {}).get('policy') or 'off'
         return Cpu(took, spine, queued, _programs_in(report)) if took else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):

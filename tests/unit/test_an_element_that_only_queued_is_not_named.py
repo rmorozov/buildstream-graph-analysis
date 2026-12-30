@@ -50,13 +50,13 @@ class TestTheRealBuilds:
         assert not _names(case)
 
 
-def _queued(run, seconds, but=()):
-    """The queue of each element in its report; an element in `but` has none recorded."""
+def _queued(run, seconds, but=(), read=(1, 0)):
+    """The queue of each element in its report, `read` of its processes measured and not; an element in `but` has none recorded."""
     path = run.parent / "plane2.json"
     report = json.loads(path.read_text())
     for uid, row in report["cpu_time"]["per_element"].items():
         if uid not in but:
-            row.update(runq_us=int(seconds.get(uid, 0) * SECOND), runq_measured=1)
+            row.update(runq_us=int(seconds.get(uid, 0) * SECOND), runq_measured=read[0], runq_unmeasured=read[1])
     path.write_text(json.dumps(report))
     return run
 
@@ -98,6 +98,20 @@ class TestTheComment:
         _history(home, () if now else ("a.bst",))
         said = _says(self._twice(home, 180, ("a.bst",) if now else ()))
         assert "`a.bst` 120.0s" in said and "or been built beside more others" in said
+
+    @pytest.mark.parametrize("now", [True, False])
+    def test_the_queue_of_a_few_of_its_processes_is_not_its_queue(self, home, now):
+        """UX-4301, Codex on PR 608: one of ten measured, and none of the other nine's queue is known."""
+        few = (1, 9)
+        for day, speed in enumerate(SPEEDS, 1):
+            _queued(_plane2(_run(home, day, _at(speed)), _cpu(speed)), {}, read=(10, 0) if now else few)
+        run = _queued(_plane2(_run(home, 20, _at(1, a=2)), _cpu(1)), {}, read=few if now else (10, 0))
+        assert "or been built beside more others" in _says(run)
+
+    def test_the_queue_of_half_of_them_is(self, home):
+        _history(home)
+        run = _queued(_plane2(_run(home, 20, _at(1, a=2)), _cpu(1)), {}, read=(5, 5))
+        assert "did not queue for a CPU that long" in _says(run)
 
     def test_the_document_holds_what_the_queue_added(self, home):
         _history(home)

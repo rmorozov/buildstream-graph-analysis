@@ -3,6 +3,7 @@
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-4221 | **Found by:** the third rehearsal, `UX-4300`, 2026-12-30 | **Serves:** R4, R6 | **Topic:** guards | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_an_element_that_only_queued_is_not_named.py`
+**Raises:** `bga/plane2.py`: whether an element's queue is known is asked by two modules, and both read it there.
 
 ## Motivation
 
@@ -88,5 +89,7 @@ the usual queue is not taken off           2 failed   the machine is left out of
 no queue recorded reads as none            2 failed   every cause is always offered              1 failed
 a wait is always said                      2 failed
 ```
+
+**Codex on PR 608:** one measured process made a partial sum the element's queue, so a wait was claimed though nine others' queue was unknown. The queue is now known only where no more processes are unmeasured than measured, the rule `core_starved` had, in one place (`plane2.queue_is_known`), for this build and each earlier one. Mutations: the unmeasured ones not counted, 2 failed; half of them not enough, 1 failed.
 
 **Deviation:** the clock's verdict in a build without CPU times still counts the queue; those captures have no queue times either.

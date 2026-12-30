@@ -40,7 +40,8 @@ Taken off as such, the slower elements of normal builds fall to x1.17 or less an
 
 ## Checks
 
-- **27 mutations red**, one of them after its test was made sharper.
+- **29 mutations red**, one of them after its test was made sharper.
+- **Codex on PR 608**, at `fe0983e4bf`: one finding, a queue read from a few of an element's processes was taken as its whole queue. Fixed in `UX-4301`; no comment on the stored builds changes, and the queue of all 3,281 of their elements stays known, at up to 44% of an element's processes unmeasured.
 
 ## Agents
 

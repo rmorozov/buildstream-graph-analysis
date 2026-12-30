@@ -78,6 +78,7 @@ ANALYSIS_ADDITIONS = {
     # CPU series entirely (`UX-675`).
     "utilization_envelope",
     "underutilized_intervals",
+    "swapped_windows",
     "overcommitted_intervals",
     "build_over_time",
     # `UX-740`: which of this run's durations the epsilon grid could not

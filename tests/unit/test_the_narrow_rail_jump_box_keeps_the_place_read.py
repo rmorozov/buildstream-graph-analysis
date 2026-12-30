@@ -14,7 +14,7 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-#: Read at 6000, climb in 400 px steps, open the rail, take the box's MODE result, Back, Forward.
+#: Read at 4000, a place the landed page has, climb in 400 px steps, open the rail, take the box's MODE result, Back, Forward.
 _JUMP = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -29,11 +29,11 @@ _JUMP = r"""
   // An entry of the page's own, so a Back that keeps no place stays on the page to be read.
   history.pushState(null, "", location.href);
   const length = history.length;
-  scrollTo(0, 6000);
+  scrollTo(0, 4000);
   await rest();
   // A section first rendered where this lands trades its 600 px placeholder for its size, and anchoring moves; land again.
   // UX-1350: and read there past the page's 1 s dwell, or the re-land is the climb's first step.
-  if (Math.round(scrollY) !== 6000) { scrollTo(0, 6000); await rest(); await wait(1100); }
+  if (Math.round(scrollY) !== 4000) { scrollTo(0, 4000); await rest(); await wait(1100); }
   const y = Math.round(scrollY);
   // UX-1350: the block read, since the climb renders sections above it and anchoring moves scrollY.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
@@ -96,7 +96,7 @@ def test_the_narrow_rail_jump_box_keeps_the_place_read(browser, big, big_binarie
     got = browser.measure(
         big_binaries if mode == "binary" else big, _JUMP.replace("MODE", f'"{mode}"'), width=390, height=844
     )
-    assert got["y"] == 6000 and abs(got["drift"]) <= 1, got
+    assert got["y"] == 4000 and abs(got["drift"]) <= 1, got
     assert got["rail"] == "true", got
     if mode == "binary":
         assert got["pushed"] == 1 and got["hash"].startswith("#by_binary"), got

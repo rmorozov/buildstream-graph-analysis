@@ -51,4 +51,8 @@ An older guard found a fault here: a table opened to the full width kept the pan
 hides it. In one column the picture stands between the diagnosis and the first Copy, so that journey needs 896 px of wheel where it needed
 466 (`macro_micro` at 390 px).
 
+CI found what the push gate leaves to it. Two journeys read at a place the shorter page no longer has, or no longer moves: the narrow rail's
+is now 4,000 px down (the page ends at 5,349; it was 6,000), and Forward's at 390 px is `#cpu_time`, which moves 649 px. The names in marks too
+narrow for them still took room on a printed page, so they are not laid out.
+
 **Deviation from the Required Fix:** the page's byte budget moved, and the type scale has a fifth step for one line; the owner chose both.

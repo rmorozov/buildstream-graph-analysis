@@ -55,9 +55,10 @@ def browser():
 
 #: Measured fresh: scrollY moved 645 px (1440) and 233 px (390); the anchor held to 0.9 px.
 #: From UX-1357 on nothing above `#latent_heavies` reflows before Forward, so 1440 reads `#binary_cost`.
+#: From UX-4484 on `#element_join_coverage` moves 44 px at 390, so 390 reads `#cpu_time`, which moves 649.
 CASES = {
     "1440": ("#binary_cost", "#restructuring--edges", 1440, 900),
-    "390": ("#element_join_coverage", "#restructuring--edges", 390, 844),
+    "390": ("#cpu_time", "#restructuring--edges", 390, 844),
 }
 
 

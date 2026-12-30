@@ -1510,7 +1510,7 @@ button.json-toggle:hover { color: var(--fg); }
   color: var(--bg); font-size: var(--font-small);
 }
 /* A mark too narrow for its name says it on hover and in the table. */
-@container (max-width: 4.5rem) { .lane-mark > span { visibility: hidden; } }
+@container (max-width: 4.5rem) { .lane-mark > span { display: none; } }
 .lane-axis { grid-column: 2; display: flex; justify-content: space-between; font-size: var(--font-small); }
 @media (max-width: 60rem) {
   .lanes-plot { grid-template-columns: minmax(0, 1fr); }

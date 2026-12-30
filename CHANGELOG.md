@@ -39,7 +39,7 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
-| [Unreleased](#unreleased) | — | — | extending |
+| [Unreleased](#unreleased) | — | — | patch |
 | [0.11.0](#0110--a-review-is-judged-by-the-cpu-time-of-what-it-built-2026-12-30) | 2026-12-30 | 2275 | extending |
 | [0.10.0](#0100--a-gate-that-judges-like-by-like-and-what-each-release-costs-to-build-2026-12-29) | 2026-12-29 | 2251 | extending |
 | [0.9.0](#090--what-a-change-rebuilds-and-which-rebuilds-were-for-nothing-2026-12-25) | 2026-12-25 | 2017 | extending |

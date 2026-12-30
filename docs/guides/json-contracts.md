@@ -189,7 +189,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **915 keys** today, and
+its own nine buckets are not. The surface is **921 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -300,7 +300,7 @@ can look one up.
 | `shared_consumers` | In a `consolidation_candidates` row, the elements that always consume the candidate group together — the reason it is a group. |
 | `utilization_envelope`, `capacity_cores`, `busy_cores`, `busy_share` | Cores busy over the build against the smaller of `builders x max-jobs` and the host's cores (`UX-676`). The capacity is the smaller because a four-core host can never deliver sixteen, and a share against a number nothing can reach is not a verdict. `busy_cores` is the interval's own reading; `busy_share` is it over `capacity_cores`. |
 | `underutilized_intervals`, `overcommitted_intervals`, `lost_core_seconds` | The windows that violate the envelope, ranked and capped at forty. Under-utilized is one whole core idle while Plane 1 says there was work; overcommitted is load above the core count or a page written to swap. `lost_core_seconds` is the idle capacity times the window, which is what the ranking is by. |
-| `build_over_time` | How many elements were building and how many cores were busy, in 240 equal steps of the time tasks ran (`UX-4481`), with `chain`: the critical path's builds, each with its start on that axis. `elements_building_mean` and `busy_cores_mean` are the averages. `busy_cores` is null without a host CPU series, and one step of it is null where no sample covers it. Absent when the run built nothing. |
+| `build_over_time` | How many elements were building and how many cores were busy, in 240 equal steps of the time tasks ran (`UX-4481`), with `chain`: the critical path's builds, each with its start on that axis, whose length is `span_us`. `elements_building` and `busy_cores` are the two series; `elements_building_mean` and `busy_cores_mean` are the averages. `busy_cores` is null without a host CPU series, and one step of it is null where no sample covers it. Absent when the run built nothing. |
 | `duration_resolution` | The elements this capture's epsilon grid published as zero (`UX-740`). Quantization rounds a span lying wholly inside one rounding bucket to a single grid point, so its duration and every share computed from it are zero - unmeasurable at this resolution, not instantaneous. Carries `epsilon_us`, the element names and the task keys. Absent when the run had none, so "nothing was erased" and "the tool does not check" stay distinguishable. |
 | `building`, `ready_not_dispatched`, `just_finished`, `successors_waiting` | In an interval row, what Plane 1 says was going on: the elements overlapping the window each with its own `max_jobs`, those dependency-ready and not dispatched for the whole of it, those that finished inside it, and the successors those unblocked that had not started. Which of the first two explains the idle core is `UX-677`'s question, not this table's. |
 | `start_offset_us` | In an interval row, how long after the run started the window opens (`UX-823`) - the figure the From column draws; `start_us` stays the wall-clock base the Perfetto link needs. |

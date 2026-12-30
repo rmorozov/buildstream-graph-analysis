@@ -3,13 +3,15 @@
 Run on 2026-12-30 on `claude/project-thread-qrqg39`, base main `9f097c90c`. The third lane of the batch the owner chose that morning.
 
 ```text
-closed        UX-2282 (Medium), UX-4420 (Medium, filed here)
-in progress   UX-1405 (High): the builds with 1 and with 4 builders are running
+closed        UX-1405 (High), UX-2282 (Medium), UX-4420 (Medium, filed here)
 unused        UX-4421 to UX-4439
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
 ## What was found
+
+**Four builders save about a fifth here, not two thirds.** Four commits were built with 1 and with 4 builders on the same free 4-core runner. The second to fourth builder save 13% to 23% of the time.
+`bga` said 41% to 65%, because it added up the times of elements that had to share the cores. It now takes the wait for a core off each element and comes within 10% of the clock in all four (`UX-1405`).
 
 **`bga blast` names what BuildStream rebuilds.** For 69 of 73 real commits of freedesktop-sdk the two sets are the same, from 4 elements to 131. The other four have a cause each, all on the page:
 [`cases/what-a-change-rebuilds.md`](../cases/what-a-change-rebuilds.md).
@@ -41,8 +43,26 @@ Written at 14:14 UTC, with three pairs read and 4f056efc still building. The thr
 
 On round 352's capture of 4f056efc the rule says 2,877 s with 1 builder where today's replay says 6,045 s. **The rule holds if, taken from the pair's own capture with 4 builders, it is within 15% of the measured time.**
 
+## What the clock said
+
+| commit | CPU | 1 builder, measured | 4 builders, measured | the old replay at 1 | the new replay at 1 |
+|---|---|---|---|---|---|
+| 255c7c61 | Xeon 6975P-C | 2,680 s | 2,095 and 2,061 s | 5,902 and 5,827 s | 2,845 and 2,833 s, 6% over |
+| 2a2675bb | Xeon 6973P-C | 1,617 s | 1,409 and 1,394 s | 2,396 and 2,350 s | 1,631 and 1,600 s, 1% off |
+| efeb09ef | Xeon 6975P-C | 1,655 and 1,660 s | 1,320 s | 2,997 s | 1,639 s, 1% under |
+| **4f056efc** | EPYC 9V74 | 3,527 and 3,489 s | 2,801 s | 8,105 s | **3,832 s, 9% over** |
+
+Run [52741873387](https://github.com/rmorozov/buildstream-graph-analysis/actions/runs/52741873387) built them; [`builders_pair.py`](data/round-358/builders_pair.py) prints the table's figures from its captures.
+
+- **The second prediction holds.** The rule was written before 4f056efc ended and is 9% off it, on a CPU none of the first three had.
+- **Prediction 1 holds in all four**: the old replay is 45% to 131% too long.
+- **Prediction 2 fails in two of four.** The figure called the lowest is above the clock by 4% for 4f056efc, and by 1% in one of 255c7c61's two captures. So it is an estimate and not a bound, and the replay does not call it one.
+- **Prediction 3 holds in all four**: the correction the replay already had changes nothing, because hardly any element builds alone for the 30 s it needs.
+
+What is not shown: more than 4 cores, elements with more jobs than cores, and 2 or 3 builders, where the replay draws a straight line between the two ends.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-2282, UX-4420, UX-1405 | one row filed, two closed; the builds of UX-1405 run | 395k | 92 | 36.3 m | $7.98 |
+| session | opus-5-6 | - | UX-2282, UX-4420, UX-1405 | one row filed, three closed | 610k | 157 | 217.6 m | $11.89 |

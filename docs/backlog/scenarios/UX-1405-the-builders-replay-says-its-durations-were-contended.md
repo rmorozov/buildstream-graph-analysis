@@ -1,6 +1,6 @@
 # UX-1405: the builders replay says when its durations were measured contended
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_builders_replay_takes_off_the_wait_for_a_core.py`, `tests/unit/test_the_builders_replay_says_its_durations_were_contended.py`
 
@@ -75,23 +75,7 @@ b1: puts 1 at 62.7 min (contention unmeasured: the Plane 2 report carries no sta
 bga sweep (b4, --plane2, --max-capacity 4): 6317.30 / 3585.95 / 3567.80 / 3567.80 s, the fixed-duration caveat
 ```
 
-Synthetic runs at builders 4 on 4 cores (`tests/unit/test_the_builders_replay_says_its_durations_were_contended.py`):
-
-```text
-[lost 40/30, all beside siblings] puts 2 at 80.0 s against 2.2 min at 1 (35.0% of task time measured contended at
-    4: 70.0 s starved beside sibling builds, taken off each element below 4 builders); walls 130 / 80 / 90 / 100 s
-[a 30 of 40 beside siblings, b aggregates only] against 2.8 min at 1 (35.0% ... at 4: 30.0 s starved beside sibling
-    builds, taken off 1 of 2 elements below 4 builders; 10.0 s lost to outside load, not recoverable by builders;
-    30.0 s with no cause attributed, replayed unchanged)
-[aggregates only] against 3.3 min at 1 (contention measured, cause not attributed: 35.0% of task time at 4, 70.0 s
-    starved; the replay holds durations as measured); header "durations held fixed"
-[lone 100 s build, 30 s lost, 0 beside siblings] no points; bga sweep --plane2 sweeps[0] 100 s, the fixed caveat
-[100/50 s, lost 60/30] No builders count proposed: no step gains 5% - this run's replay puts 4 at 1.7 min against
-    60.0 s at 1 (60.0% ...: 1.5 min starved beside sibling builds, taken off each element below 4 builders)
-[retried 100+100, 40] builders 1 at 160 s; 20.0% of task time, 40.0 s starved
-bga sweep --plane2: 130.00 / 80.00 / 90.00 / 100.00 s, no Calibrated column, no monotonicity violations, and
-  Note: Below 4 builders each task starved beside a sibling build (Plane 2) replays its measured duration less ...
-```
+Synthetic runs at builders 4 on 4 cores are the guard's cells (`tests/unit/test_the_builders_replay_says_its_durations_were_contended.py`).
 
 The guard: 18 passed. Touching selector against `bbcb661d` (226 files) green in five `-n 2` chunks: 635, 674, 804,
 813 and 2502 passed. Growth edits (rework 0): `test_the_loop_stays_fast.py`'s ceiling `max` 223 -> 224,
@@ -128,4 +112,20 @@ replays unchanged. The approaches header reads "less sibling-starved time" only 
 
 The header's `known` gate (rework 1's M7c) is gone: `lost_us` implies it, and the mutation survived as equivalent.
 
-**Field reading, open:** run 46247207410 (EPYC 9V45) replays builders-1 at 3622.7 s with the correction and 3680.4 s without (`bga sweep RUN --max-capacity 4`), against 1.04 h measured on an EPYC 7763: both inside 15%, the uncorrected one closer, so this pair cannot show the correction helps. Pending: a matched-host builders-1/4 pair, error read with and without the correction (owner review 4731658945). Two more b4 dispatches missed the 7763: 46277614939 landed on a Xeon 6975P-C and 46282998627 on an EPYC 9V45; the runner class is not selectable, so the pair needs a builders-1 run on whichever host a b4 run lands on, or a fixed host.
+**Field reading, round 358 (2026-12-30).** Four fdsdk commits, 1 and 4 builders on one 4-core runner (run 52741873387), read with `docs/audits/data/round-358/builders_pair.py DIR OUT`:
+
+```text
+255c7c61 1 builder 2680 s        replay 5902 / 5827 s, less the wait 2845 / 2833 s
+2a2675bb 1 builder 1617 s        replay 2396 / 2350 s, less the wait 1631 / 1600 s
+efeb09ef 1 builder 1655, 1660 s  replay 2997 s,        less the wait 1639 s
+4f056efc 1 builder 3527, 3489 s  replay 8105 s,        less the wait 3832 s   (not seen when the rule was written)
+```
+
+The starved time changed none of them: hardly an element builds alone for its 30 s. So an element with none known is replayed less its wait for a core (`bga/replay/core_wait.py`), within 10% on all four.
+**Deviation:** the acceptance capture's raw trace is gone; these four pairs stand in for it, and one is held out.
+
+| mutation | red (of 9) |
+|---|---|
+| no wait taken off / no floor of CPU over cores / the time alone dropped | 7 / 2 / 2 |
+| CPU not split over attempts / a sliver's ratio believed | 1 / 1 |
+| known starved time overridden / the 1-builder gate dropped | 1 / 1 |

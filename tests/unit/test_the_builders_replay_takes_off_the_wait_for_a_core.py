@@ -106,7 +106,7 @@ def test_the_real_pairs_read_within_15_percent_of_the_clock():
             assert summed > 1.45 * measured, (name, summed, measured)
             assert abs(summed - lost - measured) <= 0.15 * measured, (name, summed - lost, measured)
             read += 1
-    assert read >= 5, read
+    assert read == 6, read
 
 
 def _task(uid, start, dur, attempt):

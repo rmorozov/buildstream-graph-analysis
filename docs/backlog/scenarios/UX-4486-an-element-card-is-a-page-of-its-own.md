@@ -47,6 +47,19 @@ A row is a `details`, as a finding's is. It takes the place of the card's own fo
 | focus hides the other names | the same |
 | focus leaves its row open | `test_unfocusing_hands_each_box_back` |
 | the first advice, not the gravest, on the row | `test_a_row_says_the_gravest_advice_its_card_has` |
+| every row kept under one name in a link | `test_a_link_opens_the_rows_that_were_open_and_no_other`, `test_focus_is_one_step_back` |
+| a table in a row named by the section's head alone | `test_no_table_has_an_empty_name` |
 | Expand all passes the rows by | `test_expand_all_and_collapse_all_reach_it` |
+
+The acceptance test, on the pages of `tests/pages.py`:
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_an_element_card_is_a_row.py
+13 passed in 4.57s
+```
+
+CI ran 91 test files the round had not, and found two faults. Every row had one name in a link, so Back or a pasted link opened them all, the
+findings' rows too. And a table inside a row had no name for a screen reader. Six guards moved with the rows: a landing nearer the top, a
+card that can stand where the test wants it, a name beside its figures at 390 px.
 
 **Deviation from the Required Fix:** none. The guard found the page still reserving 600 px for a card it had not drawn yet; a card is no longer drawn late.

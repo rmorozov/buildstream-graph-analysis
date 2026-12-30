@@ -36,9 +36,24 @@ The page's own half reads 180,294 B, and `PAGE_BUDGET_B` moved 178,000 -> 182,00
 | a block with no answer folded | `test_a_block_of_figures_folds_under_what_it_says` |
 | an answered block left open | the same |
 | a table an answer reads dropped with it | `test_the_table_has_five_rows_and_folds_its_members` |
+| the ? left above the curve, away from its figures | `test_its_door_stands_just_before_it`, `test_a_control_class_sits_at_one_place` |
+| a projection said as a saving, twice | `test_a_projected_saving_is_said_as_one` |
 | a door left with no sentence | `test_every_door_on_the_page_opens_its_own_sentence` |
 
 Older guards found the first form dropping what an answer reads: the ranked chains, the choke points and the joint elements were gone from
 the page. A list or a block now stays; only a figure the sentence says is dropped.
+
+The acceptance test, on the pages of `tests/pages.py`:
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_an_element_card_is_a_row.py
+13 passed in 4.57s
+```
+
+The review found the joint saving said as a promise. Every answer was read again for that: the joint saving and the critical path's own
+figure now say they are projections with the elements at no time, the floor names the resources it holds on, and the graph's widest level
+is no longer called the most that could run at once. `test_a_projected_saving_is_said_as_one` guards the first two.
+
+A block's ? is now under the press that opens its figures: the rail journey is 1.9 to 4.2 bits longer, and `MEASURED` says so.
 
 **Deviation from the Required Fix:** the page's byte budget moved.

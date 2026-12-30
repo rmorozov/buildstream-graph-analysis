@@ -3,7 +3,7 @@
 Measured before, on the 1,202-element page: a card landed at y 28,301,
 Focus, Back: no entry pushed, y 0 (1440 and 390).
 
-Styleguide §4c.
+Styleguide §4c. `UX-4486`: the cards above it are rows, so it stands at y 11,561.
 """
 
 import pytest
@@ -57,4 +57,4 @@ def test_focus_is_one_step_back(browser, big, width, height):
     got = browser.measure(big, _FOCUS, width=width, height=height)
     assert got["focused"] == "layer12/mod030.bst" and got["pushed"] == 1, got
     assert got["cleared"] and got["hash"] == "#element-layer12-mod030-bst", got
-    assert got["y"] > 20000 and abs(got["after"] - got["top"]) <= 1, got
+    assert got["y"] > 10000 and abs(got["after"] - got["top"]) <= 1, got

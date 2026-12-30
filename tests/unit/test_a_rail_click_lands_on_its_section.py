@@ -91,7 +91,8 @@ _CLICK = r"""
   const max = document.documentElement.scrollHeight - window.innerHeight;
   return {id: "__ID__", head,
           top: Math.round(target.getBoundingClientRect().top),
-          fromEnd: Math.round(max - window.scrollY)};
+          // `scrollHeight` is a whole number and the page's height is not: a pixel from the end is the end.
+          fromEnd: max - window.scrollY <= 1 ? 0 : Math.round(max - window.scrollY)};
 })()
 """
 

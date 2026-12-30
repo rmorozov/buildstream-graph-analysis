@@ -57,7 +57,8 @@ _SQUEEZE = r"""
 (() => {
   const out = [];
   for (const h of document.querySelectorAll("section[data-section] h3")) {
-    if (!h.getClientRects().length) continue;
+    // `UX-4486`: a card's name stands in a row with its figures.
+    if (!h.getClientRects().length || h.closest("summary")) continue;
     const sec = h.closest("section[data-section]");
     const cs = getComputedStyle(sec);
     // UX-1350: the fold keeps its place beside the heading, so the text has the row less the fold.

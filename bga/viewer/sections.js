@@ -879,6 +879,9 @@ function sandboxDaemonsSentence(daemons, more = " more") {
       : left ? `, and up to ${left} more was not read.` : ".");
 }
 
+//: `envelope.INTERVALS_MAX`: a table this long may have been cut, so its rows are the ones listed and not all there were.
+const STRETCHES_LISTED = 40;
+
 /** `UX-4487`: how much of the build the stretches cover and the longest. An analysis from before
  * `build_over_time` lists samples, not stretches, so it has no longest to name. */
 function stretchesSentence(rows, payload, key, what) {
@@ -888,7 +891,8 @@ function stretchesSentence(rows, payload, key, what) {
   if (!payload.build_over_time) return covered;
   const longest = rows.reduce((a, b) => (b.duration_us > a.duration_us ? b : a));
   const on = longest.building?.length === 1 ? `, with only ${longest.building[0].element} building` : "";
-  return `${covered} The longest stretch took `
+  const which = rows.length < STRETCHES_LISTED ? "The longest stretch" : `The longest of the ${rows.length} listed`;
+  return `${covered} ${which} took `
     + `${quantity(longest.duration_us, "duration_us")}, from ${quantity(longest.start_offset_us, "duration_us")} on${on}.`;
 }
 
@@ -898,7 +902,7 @@ function coresOverTime(payload) {
   const from = occupancy?.horizon_start_us, span = ran?.span_us;
   if (!ran?.busy_cores?.length || typeof from !== "number" || !read?.available) return null;
   const took = (us) => quantity(us, "duration_us");
-  const lane = (label, rows, share) => (rows?.length ? { label, note: quantity(share, "share"), marks: rows.map((row) => {
+  const lane = (label, rows, share) => (rows?.length ? { label, note: quantity(share, "share") + (rows.length < STRETCHES_LISTED ? "" : `, ${rows.length} drawn`), marks: rows.map((row) => {
     const at = Math.max(0, (row.start_us - from) / span);
     return { at, wide: Math.max(0, Math.min(1, (row.end_us - from) / span) - at), name: `from ${took(row.start_offset_us)}`,
              text: took(row.duration_us) };
@@ -926,23 +930,23 @@ function foldFigures(section, key, value, payload) {
   const first = { underutilized_intervals: "costliest", overcommitted_intervals: "longest" }[key];
   if (first) {
     const from = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
-    if (from && kids.length > from) foldRest(section, kids.slice(from), payload?.build_over_time ? `${many(value.length, "stretch", "stretches")}${value.length > 1 ? `, the ${first} first` : ""}` : many(value.length, "sample"));
+    if (from && kids.length > from) foldRest(section, kids.slice(from), payload?.build_over_time ? value.length < STRETCHES_LISTED
+      ? `${many(value.length, "stretch", "stretches")}${value.length > 1 ? `, the ${first} first` : ""}` : `The ${value.length} ${first} stretches` : many(value.length, "sample"));
     return;
   }
   const said = kids.some((node) => /section-(answer|lead)|exhibit/.test(String(node.className ?? "")));
   const list = kids.find((node) => String(node.tagName).toLowerCase() === "dl");
   const terms = [...(list?.children ?? [])].filter((node) => String(node.tagName).toLowerCase() === "dt").length;
   if (said && (terms > REST_ABOVE || list?.querySelector?.("table"))) {
+    const door = kids[kids.indexOf(list) - 1], doored = String(door?.className ?? "").includes("describe");
     // A block's own curve is seen before its figures; its pair keeps the name and the description.
     const at = [...list.children].findIndex((dd) => /\bseries exhibit\b/.test(String(dd.children?.[0]?.className ?? "")));
     if (at > 0) {
       const curve = list.children[at].children[0], name = list.children[at - 1].textContent;
       list.children[at].insertBefore(document.createTextNode("Drawn above."), curve);
-      section.insertBefore(el("figure", { class: "curve" }, el("figcaption", { class: "muted" }, name), curve), list);
-      kids.splice(0, kids.length, ...section.children);
+      section.insertBefore(el("figure", { class: "curve" }, el("figcaption", { class: "muted" }, name), curve), doored ? door : list);
     }
-    const door = kids[kids.indexOf(list) - 1];
-    const own = String(door?.className ?? "").includes("describe") ? [door, ...kids.slice(kids.indexOf(list))] : kids.slice(kids.indexOf(list));
+    const own = doored ? [door, ...kids.slice(kids.indexOf(list))] : kids.slice(kids.indexOf(list));
     foldRest(section, own, `All ${terms} figures`);
   }
   const drawn = key === "utilization_envelope" ? coresOverTime(payload) : null;
@@ -975,8 +979,8 @@ export const SECTION_ANSWERS = {
   floors(value) {
     const spare = value?.certified_headroom;
     if (typeof spare !== "number") return null;
-    return spare > 0 ? `No schedule of the same work finishes more than ${quantity(spare, "duration_us")} sooner.`
-      : "No schedule of the same work finishes sooner.";
+    return spare > 0 ? `No schedule of the same work on the same resources finishes more than ${quantity(spare, "duration_us")} sooner.`
+      : "No schedule of the same work on the same resources finishes sooner.";
   },
   ready_queue(value, payload) {
     const { nonzero_fraction: share, peak_depth: peak } = value ?? {};
@@ -988,7 +992,7 @@ export const SECTION_ANSWERS = {
     const { num_elements: n, num_edges: edges, max_depth: depth, max_parallelism: wide } = value ?? {};
     return [n, edges, depth, wide].every((v) => typeof v === "number")
       ? `${many(n, "element")} and ${many(edges, "dependency", "dependencies")}, up to ${tally(depth)} deep; `
-        + `${tally(wide)} at most could run at once.` : null;
+        + `${tally(wide)} in the widest level.` : null;
   },
   bottleneck(value) {
     const top = value?.serial_chains?.[0];
@@ -1006,13 +1010,13 @@ export const SECTION_ANSWERS = {
   sensitivity(value) {
     const { critical_path_us: chain, total_improvable_time_us: could } = value ?? {};
     return typeof chain === "number" && typeof could === "number"
-      ? `${quantity(could, "duration_us")} of the ${quantity(chain, "duration_us")} critical path sits in elements that could move.` : null;
+      ? `A projection: if every element on the ${quantity(chain, "duration_us")} critical path took no time, the longest path would be ${quantity(could, "duration_us")} shorter.` : null;
   },
   joint_saving(value) {
     const { elements, joint_saving_us: joint, sum_of_individual_us: apart } = value ?? {};
     if (!elements?.length || typeof joint !== "number" || typeof apart !== "number") return null;
-    return `Fixing ${plural(elements.length, "element")} together saves ${quantity(joint, "duration_us")}; one by one they come to `
-      + `${quantity(apart, "duration_us")}.`;
+    return `A projection: if ${elements.length === 1 ? "this element" : `these ${tally(elements.length)} elements`} took no time, the critical path would be `
+      + `${quantity(joint, "duration_us")} shorter; priced one by one they come to ${quantity(apart, "duration_us")}.`;
   },
   cache(value) {
     const { built_elements: built, cached_elements: had, hit_share: share } = value ?? {};

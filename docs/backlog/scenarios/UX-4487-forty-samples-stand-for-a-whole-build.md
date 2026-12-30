@@ -46,5 +46,16 @@ What counts as idle or overcommitted. The names of the two keys.
 | the smallest kept under the cap | `test_the_table_is_capped_and_the_cap_is_the_worst_rows` |
 | marks placed from the start of the run | `test_the_machine_chapter_draws_when_a_core_was_idle` |
 | an older analysis read as stretches | `test_an_older_analysis_names_no_longest_stretch` |
+| the longest of a cut table called the longest | the same |
+
+The acceptance test, and the drawing's own file beside it:
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_the_cores_were_or_were_not_binding.py tests/unit/test_the_build_is_drawn_over_time.py
+45 passed in 4.04s
+```
+
+The review found the longest stretch read off a table cut at 40 rows and ranked by lost core-seconds. At 40 rows the sentence now says "the
+longest of the 40 listed", the drawing "40 drawn" and the fold "the 40 costliest stretches".
 
 **Deviation from the Required Fix:** none. The keys and their columns are the same; their rows are fewer and longer, and a row can name every element of a long stretch.

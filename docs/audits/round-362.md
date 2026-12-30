@@ -34,12 +34,17 @@ One limit moved: the page's own half of an export, 178,000 to 182,000 bytes.
 
 ## Checks
 
-- **19 of 19 mutations red**, in the tasks' Outcomes.
+- **26 of 26 mutations red**, in the tasks' Outcomes.
 - The page was looked at on real builds of 43, 131 and 389 elements, on a phone, in dark and in light. The 389-element capture carries an
   analysis from before this round. Its rows are samples, and the page called one the longest stretch; it no longer does.
 - The 356 test files that read the page ran before the pull request, and 158 tests failed. One fault stood behind most of them. They also
   found three tables gone from the page, a door that opened nothing, a focus that left its row open, and Jump without the graph's levels.
   All are fixed. The others were limits, counts and selectors that the new page moves; each is noted where it is set.
+- The list of files that read the page was 91 short, and CI's first run failed 20 tests in ten of them. Two faults were the page's own:
+  Back or a link opened every row at once, and tables inside a row had no name. The rest were limits and places the rows moved.
+- CI read the foot of one page a pixel from its end: its height is a fraction and `scrollHeight` is not. A pixel now counts as the end.
+- The outside review of `33af73810` left three findings, all fixed: a projected saving said as a promise, a longest stretch read off a cut
+  table, and four closed tasks without their acceptance run. The other answers were read again for the first two faults, and two more were reworded.
 
 ## Agents
 

@@ -151,3 +151,32 @@ def test_a_row_says_the_gravest_advice_its_card_has():
     )
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == ["High 2", "Medium 1", "Info 0"]
+
+
+_LINKED = r"""
+const { installDocument } = await import(process.env.BGA_DOM_SHIM);
+installDocument();
+const { el } = await import(process.env.BGA_REPO + "/bga/viewer/format.js");
+const { applyView, captureView } = await import(process.env.BGA_REPO + "/bga/viewer/viewstate.js");
+const root = el("main", {});
+for (const [key, tag] of [["element", "section"], ["finding", "article"], ["rest", "section"]]) {
+  for (const n of [1, 2]) root.append(el(tag, { id: `${key}-${n}` }, el("details", { "data-fold": key })));
+}
+const folds = [...root.querySelectorAll("details")];
+for (const at of [1, 2, 5]) folds[at].open = true;
+const view = captureView(root);
+for (const fold of folds) fold.open = false;
+applyView(root, view);
+process.stdout.write(JSON.stringify(folds.map((fold) => Boolean(fold.open))));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_link_opens_the_rows_that_were_open_and_no_other():
+    """One name for every row opened all of them on Back and from a pasted link."""
+    env = dict(os.environ, BGA_REPO=str(REPO), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"))
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", _LINKED], capture_output=True, text=True, env=env, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [False, True, True, False, False, True]

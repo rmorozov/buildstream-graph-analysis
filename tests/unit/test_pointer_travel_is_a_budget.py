@@ -75,11 +75,12 @@ DX_ONLY = ("button.copy-rows", "select.top-n")
 #: `UX-2923` re-bases it (2883): a 12% wait no longer opens the findings, so the first ? stands on the chain's longer card.
 #: Round 361 re-bases all four: a finding's ? costs the press that opens its row (`UX-4484`), and in one column the picture
 #: stands between the verdict and the first Copy (`UX-4482`; macro_micro 390 J1 466 -> 896). J3 and J4 wheel less.
+#: `UX-4488` re-bases all four J2s: a block's ? is with its figures, under the press that opens them; `UX-4486`'s rows halve J3's wheel.
 MEASURED = {
-    ("macro_micro", 1440): {"J1": (4.58, 0), "J2": (21.4, 0), "J3": (5.9, 34036), "J4": (12.44, 7348)},
-    ("macro_micro", 390): {"J1": (2.11, 896), "J2": (16.31, 1604), "J3": (2.91, 54117), "J4": (7.69, 11622)},
-    ("both_scale", 1440): {"J1": (4.79, 0), "J2": (19.08, 1944), "J3": (6.51, 43443), "J4": (12.28, 6203)},
-    ("both_scale", 390): {"J1": (2.07, 965), "J2": (15.33, 2319), "J3": (3.5, 64728), "J4": (9.26, 8136)},
+    ("macro_micro", 1440): {"J1": (4.58, 0), "J2": (23.28, 0), "J3": (5.64, 18115), "J4": (12.44, 7348)},
+    ("macro_micro", 390): {"J1": (2.11, 896), "J2": (18.81, 1524), "J3": (2.7, 25365), "J4": (7.69, 11622)},
+    ("both_scale", 1440): {"J1": (4.79, 0), "J2": (23.32, 1949), "J3": (6.47, 22364), "J4": (12.28, 6203)},
+    ("both_scale", 390): {"J1": (2.07, 965), "J2": (17.18, 2321), "J3": (3.45, 30269), "J4": (9.26, 8136)},
 }
 HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10

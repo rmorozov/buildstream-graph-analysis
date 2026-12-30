@@ -35,4 +35,11 @@ The entries of the element table's views.
 
 The first form left out every fold in a cell. `test_jump_finds_what_the_rail_lists.py` reddened: "Level 3" was no longer to be found by Jump.
 
+The acceptance test, on the pages of `tests/pages.py`:
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_an_element_card_is_a_row.py
+13 passed in 4.57s
+```
+
 **Deviation from the Required Fix:** none.

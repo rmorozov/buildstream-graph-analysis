@@ -43,8 +43,14 @@ import { applyFolds, foldSnapshot } from "./chapters.js";
 // keeps the shorter key already pasted into links.
 const FOLDS = "details[data-fold],details[data-fold-path]";
 
-const foldKey = (node) =>
-  node.getAttribute("data-fold") ?? node.getAttribute("data-fold-path");
+// `UX-4486`: a row and a block's figures are folds the page has many of, so each is named by what it opens.
+const MANY = new Set(["element", "finding", "rest"]);
+const ROWS = new Set(["element", "finding"]);
+const foldOwner = (node) => node.closest?.("[id]")?.getAttribute("id") ?? "";
+const foldKey = (node) => {
+  const key = node.getAttribute("data-fold") ?? node.getAttribute("data-fold-path");
+  return MANY.has(key) ? `${key}@${foldOwner(node)}` : key;
+};
 
 export function splitHash(hash = "") {
   const text = String(hash).replace(/^#/, "");
@@ -122,14 +128,15 @@ export function captureView(root) {
     if (at) params.set(`p.${key}`, at);
   }
 
+  const doc = root.ownerDocument ?? root;
   const open = [...(root.querySelectorAll?.(FOLDS) ?? [])]
-    .filter((node) => node.open)
+    // The row the anchor names opens with it.
+    .filter((node) => node.open && !(ROWS.has(node.getAttribute("data-fold")) && foldOwner(node) === splitHash(doc.location?.hash).anchor))
     .map(foldKey)
     .filter(Boolean);
   if (open.length) params.set("o", open.join(","));
 
   // UX-1165: the open chapters, where they are not the first and the anchor's own.
-  const doc = root.ownerDocument ?? root;
   const home = doc.getElementById?.(splitHash(doc.location?.hash).anchor)?.closest?.("section.chapter");
   const chapters = [...(root.querySelectorAll?.("section.chapter") ?? [])];
   const opened = foldSnapshot(root).join();

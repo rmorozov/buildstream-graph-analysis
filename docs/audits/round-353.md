@@ -23,3 +23,10 @@ Three others changed a count of compiles, a link's memory bound and the timeline
 - **21 mutations red.** One survived after a rewrite of the code it breaks: no cell had two sandboxes with different outside parents. It has one now.
 - The reports of two real logs, before and after: the same but for the two new keys.
 - **A breaker's two passes**: no High. Seven smaller ones are fixed, among them a static first process read as nothing missed, a nested pid namespace counted twice, a pid used again at once, a suspend, a log without sandbox names. What is kept is rare and said in both tasks.
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| session | opus-5-6 | - | UX-3770, UX-4320 | two rows closed, UX-4321 filed | 543k | 105 | 32 m | $8.67 |
+| breaker | opus-5-6 | - | UX-3770, UX-4320 | two passes: 0 High, 11 smaller, 7 fixed | 147k | 31 | 15 m | $1.88 |

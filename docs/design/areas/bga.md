@@ -84,7 +84,9 @@ with their own exit code `5`. The separation exists because on a growing
 project those verdicts diverge, and measurably do: two well-parallelized
 elements added to a real project took wall-clock **+2.5%** (failing the
 duration gate) while occupancy **rose 13.8pp** (passing the efficiency
-one).
+one). Both judge builds of the same elements. Where builds build different
+ones, as reviews do, `--elements-from-class` judges each element by its own
+earlier times (`UX-4143`), and the efficiency gate does not apply (`UX-4142`).
 
 The efficiency gate's default tolerance is derived from three repeat
 captures of an unchanged project on one real runner (1.0pp of observed

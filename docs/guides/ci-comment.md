@@ -123,7 +123,7 @@ bga compare @class @last --elements-from-class --band-from-class \
 - **CPU time decides** (`UX-4221`): what the processes in an element's sandbox computed, from its
   Plane 2 report. The clock runs on while an element shares the machine, so it also counts what was built beside it.
 - **The clock decides** where this build has no CPU times, or fewer than 10 earlier ones have, as with Plane 2
-  off. It is then the time of an element's successful build tasks. The headline and the row say which of the two judged.
+  off, or where the elements that have them are too few or took under half of the time. It is then the time of an element's successful build tasks. The headline and the row say which of the two judged.
 - **The usual time** is the median over the builds that built the element. Elements under 2 s are left out.
 - **The machine** is taken out: its speed is the median, over the elements, of
   time here over usual time. So builds from every kind of machine count.

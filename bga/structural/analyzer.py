@@ -169,7 +169,7 @@ class StructuralAnalyzer:
         # UX-1377: elements with a positive BUILD span; None reads any duration as built.
         self.built_elements = built_elements
         self._graph = edg.G  # NetworkX DiGraph
-        self._waits = edg.G_waits
+        self._waits: Any = edg.G_waits
 
     def compute_structural_metrics(self) -> StructuralMetrics:
         """Compute cold structural metrics (Part 31).
@@ -805,7 +805,7 @@ class StructuralAnalyzer:
         the first member past a join is the join itself, appended once
         and then re-checked, so it ends this chain and starts its own.
         """
-        G = self._graph
+        G = self._waits
         if G is None:
             return [start, first]
         members = [start, first]
@@ -823,9 +823,10 @@ class StructuralAnalyzer:
         `_extend_chain`, which stops at the next join or leaf - so
         chains overlap only at their ends (a join is the tail of every
         chain that reaches it and the head of its own). UX-2926: the
-        ranking keeps one chain per `best_split`.
+        ranking keeps one chain per `best_split`. UX-4468: over what
+        this run waited for, so no chain outweighs the longest path.
         """
-        G = self._graph
+        G = self._waits
         if G is None:
             return []
         durations = self._durations()

@@ -15,6 +15,7 @@ from dataclasses import replace
 from typing import Optional
 
 from . import shown as qty
+from .graph.waits import waited_pairs
 from .ingest.models import TaskKind
 from .plural import plural
 
@@ -99,6 +100,13 @@ def gating_pairs(dependencies) -> set[tuple[str, str]]:
     return pairs
 
 
+def _no_longer_waited(tasks, before, after, dropped=(), added=()) -> list[tuple[str, str]]:
+    """The pairs that `tasks` wait on by the dependencies `before` and would not by `after`: a pair that another
+    dependency still needs stays, and one that a dropped edge brought, behind a cached element, goes (UX-4468)."""
+    waited = gating_pairs(before) | waited_pairs(before, tasks) | set(dropped)
+    return sorted(waited - gating_pairs(after) - waited_pairs(after, [*tasks, *added]))
+
+
 def _gated(tasks, pairs, fixed):
     """The run's tasks with every gating pair a dependency, and `fixed` elements' builds instant."""
     artifact = {}
@@ -147,8 +155,8 @@ def gated_between(tasks, before, after, fixed=(), added=()) -> tuple[list, list]
     from .correlate import without_edges
 
     held, pairs = gating_pairs(before), gating_pairs(after)
-    lost = (held | {(d.predecessor, d.successor) for d in before}) - pairs
-    return _gated(tasks, held, set(fixed)), without_edges(_gated([*tasks, *added], pairs, set(fixed)), sorted(lost))
+    lost = _no_longer_waited(tasks, before, after, {(d.predecessor, d.successor) for d in before}, added)
+    return _gated(tasks, held, set(fixed)), without_edges(_gated([*tasks, *added], pairs, set(fixed)), lost)
 
 
 def longest_chain(tasks) -> int:
@@ -175,7 +183,7 @@ def gated_before_and_after(tasks, dependencies, edges, fixed=()) -> tuple[list, 
     pairs = gating_pairs(moved)
     return (
         _gated(tasks, gating_pairs(dependencies), set(fixed)),
-        without_edges(_gated(tasks, pairs, set(fixed)), sorted(removed - pairs)),
+        without_edges(_gated(tasks, pairs, set(fixed)), _no_longer_waited(tasks, dependencies, moved, removed)),
     )
 
 
@@ -446,7 +454,7 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
     before_set, after_set = closure(graph.dependencies, roots), closure(after_deps, roots)
     pruned = frozenset(before_set - after_set)
     before_pairs = gating_pairs(graph.dependencies)
-    lost = (before_pairs | removed) - gating_pairs(after_deps)  # a pair another dependency still needs stays
+    lost = _no_longer_waited(scheduler.tasks, graph.dependencies, after_deps, removed)
     run_context = scheduler.run_context
     gated = _gated(scheduler.tasks, before_pairs, set(fixed))
     if not gated:
@@ -454,7 +462,7 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
     capacities = compute_default_capacities(run_context)
     before = ReplayScheduler(list(gated), run_context).replay(capacities).makespan_us
     kept = removed_only(gated, run_context, pruned, capacities)
-    after = ReplayScheduler(without_edges(gated, sorted(lost), pruned), run_context).replay(capacities)
+    after = ReplayScheduler(without_edges(gated, lost, pruned), run_context).replay(capacities)
     walls, joint = gated, {}
     if fixed:
         walls = _gated(scheduler.tasks, before_pairs, set())

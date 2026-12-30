@@ -23,8 +23,12 @@ import contextlib
 import io
 import json
 import pathlib
+from types import SimpleNamespace
 
 import pytest
+
+from bga.cli import _compiler_offload_projection
+from bga.ingest.models import Element, Graph
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "tests" / "fixtures" / "macro_micro"
@@ -127,3 +131,18 @@ class TestTheTwoFiguresAreNotInvented:
         got = finding["evidence"]["compiler_offload"]
         assert got["wall_us_before"] == pytest.approx(path_us)
         assert got["wall_us_after"] == pytest.approx(want_after)
+
+
+def test_what_is_left_without_the_compiler_is_the_next_longest_path():
+    """UX-4468: a path that was all compiler left 0 ms, with another chain of 40 s beside it."""
+    graph = Graph([Element(uid=uid) for uid in ("cc.bst", "py.bst")], [])
+    by_cpu = [{"binary": "cc1plus", "cpu_us": 200_000_000}, {"binary": "sh", "cpu_us": 5_000_000}]
+    result = SimpleNamespace(
+        plane2_report={"binary_cost": {"cc.bst": {"by_cpu": by_cpu}}},
+        signals={
+            "critical_path_detail": [{"element_uid": "cc.bst", "duration_us": 90_000_000}],
+            "element_durations": {"cc.bst": 90_000_000, "py.bst": 40_000_000},
+        },
+    )
+    said = _compiler_offload_projection(result, graph)
+    assert (said["wall_us_before"], said["wall_us_after"]) == (90_000_000, 40_000_000)

@@ -4,7 +4,7 @@
 
 **Guard:** `tests/unit/test_the_critical_path_waits_for_what_the_build_waited_for.py`
 
-**Raises:** `bga/graph/edg.py`, `bga/floors/cold.py`, `bga/structural/analyzer.py` - each asks for the edges that gate
+**Raises:** `bga/edge_whatif.py`, `bga/graph/edg.py`, `bga/analyzer.py`, `bga/ingest/models.py`, `bga/floors/cold.py`, `bga/structural/analyzer.py` - each asks for the edges that gate
 
 ## Motivation
 
@@ -59,3 +59,39 @@ A build where every cached element has only cached dependencies. Declined: its c
 ## Acceptance Test
 
 A cached element between two that overlapped: the path holds one of them. Mutation: the edges of a cached element put back.
+
+## Outcome (round 366, 2026-12-30) — 🟢 Done
+
+**Premise:** held. On round 360's six captures, by `docs/audits/data/round-366/path_against_clock.py RUN...`; the first figure is the critical path over the time tasks ran, the second the replay over the lower bound, which can never be under 1:
+
+```text
+                     path / time      T_C / LB       elements   neighbours that ran together
+                   before   after  before  after  before after  before
+giants-mixed        1.216   0.713   0.814  1.032      18     3  gcc-base, python3-installer-bootstrap
+the-rest            0.968   0.847   1.110  1.110      19    16  gettext, gcc
+giants-llvm         1.000   1.000   0.874  1.000       7     6  -
+above-libxml2       0.596   0.596   1.164  1.153      40    39  -
+above-libxml2-pool  0.617   0.617   1.157  1.161      29    29  -
+giants-rust         1.000   1.000   1.000  1.000       6     6  -
+```
+
+After, no two neighbours ran together in any. A simulation of BuildStream's own rule over 294,997 random graphs, 4,752 with nothing cached, found no wait that is not one. Edges do not grow on real graphs (4,666 to 4,320; 1,676 to 1,662; 2,152 to 2,124). The worst made-up one, a cached stack over 1,000 libraries with 1,000 elements on it, gives 1,001,000 edges in 0.9 s.
+
+An independent check of the first version found three more places. What a compiler service would save was summed over the old path, and said "71.8 min -> 0 ms" of `giants-mixed`; the longest path is found again now, 13.9 min. `bga whatif --drop-edge` kept the waits that went through the dropped edge. The heaviest unbranched chain could be longer than the longest path.
+
+### Mutations verified red and reverted (19)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the edges put back | 14 |
+| A2 | runtime needs left out; one level of them; those of a built element behind a cached one | 12, 3, 1 |
+| A3 | an unrecorded half taken as waited; as not | 1, 2 |
+| A4 | a chain of pulls cut; a runtime need behind one lost | 1, 1 |
+| A5 | every edge again in the path, the ready times, the clamp, the wait attribution, the Monte-Carlo runs, the structural figures, the serial chains | 1 to 3 each |
+| A6 | the answer of an earlier trace kept | 1 |
+| A7 | `--drop-edge` keeps the derived waits; forgets those that stay | 2, 1 |
+| A8 | the compiler's saving summed over the old path | 1 |
+
+### Deviation from the Required Fix
+
+"Never longer than the time tasks ran" has one exception, older than this row: a pull that found nothing and took longer than the build (`UX-4560`, 97 of 8,994 random captures; 822 of 9,228 before). A wait for what a *built* dependency needs at run time is still not in the graph (`UX-4561`).

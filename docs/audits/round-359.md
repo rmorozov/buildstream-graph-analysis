@@ -22,7 +22,7 @@ No reader was changed in this round.
 ## Checks
 
 - **22 of 23 mutations red**; the last is seen by an older test ([`UX-3748`](../backlog/scenarios/UX-3748-the-native-log-reader-has-no-generated-input.md)).
-- The two main properties held over 48,000 more damaged logs than the test draws.
+- The two main properties held over 48,000 more damaged logs, from seed 359; the command and its output are in the task's Outcome.
 
 ## Agents
 

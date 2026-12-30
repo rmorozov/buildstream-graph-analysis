@@ -48,7 +48,25 @@ $ python3 -m pytest -q -n0 --durations=5 tests/unit/test_the_trace_reader_holds_
 0.65s, 0.33s, 0.20s, 0.19s, 0.15s call    5 passed in 2.24s
 ```
 
-Those are 1,008 damaged logs. Beside them 48,000 with other draws held the second and third property.
+Those are 1,008 damaged logs. The second and third property over 48,000 more, from seed 359, in 32 s:
+
+```text
+$ PYTHONPATH=tests/unit python3 - <<'PY'
+import collections, hypothesis as h, test_the_trace_reader_holds_its_properties as t
+drawn, whole = collections.Counter(), t._damaged
+def counted(writes, seed):
+    for damaged in whole(writes, seed):
+        drawn["logs"] += 1
+        yield damaged
+t._damaged = counted
+for test in (t.test_a_damaged_log_loses_the_cut_writes_and_counts_each, t.test_no_damage_invents_a_process_or_a_path):
+    run = h.given(writes=t.logs(), seed=t.SEED)(test.hypothesis.inner_test)
+    h.seed(359)(h.settings(t.PROFILE, max_examples=2000, derandomize=False)(run))()
+    print(test.__name__, "held,", drawn["logs"], "damaged logs so far")
+PY
+test_a_damaged_log_loses_the_cut_writes_and_counts_each held, 24000 damaged logs so far
+test_no_damage_invents_a_process_or_a_path held, 48000 damaged logs so far
+```
 
 ### What it found
 

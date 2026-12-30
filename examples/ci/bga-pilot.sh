@@ -3,7 +3,7 @@
 #
 #   bga-pilot.sh setup                 this job's own pinned install, then `bga doctor`
 #   bga-pilot.sh capture [-- CMD ...]  the build under `bga capture run`, bundle kept
-#   bga-pilot.sh report                `bga compare` against the kept band, as a CI comment
+#   bga-pilot.sh report                `bga compare` against the kept builds, as a CI comment
 #
 # CI-agnostic: every switch is an environment variable with its default
 # below, and docs/guides/pilot.md carries the one table of them. Report-only

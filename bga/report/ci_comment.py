@@ -78,6 +78,9 @@ _STOPPED = {
 }
 
 
+_ELEMENT_GATE = 'Element times'
+
+
 def _stop(comparison, args) -> Optional[str]:
     return gate_stop(
         comparison,
@@ -90,7 +93,7 @@ def _gate_rows(comparison, args) -> list[dict]:
     """Each gate's row; one that was asked for and that the exit code does not reach says so instead of a verdict."""
     rows = _judged_rows(comparison, args)
     stop = _stop(comparison, args)
-    if stop == 'low-confidence':
+    if stop in ('low-confidence', 'baseline-confidence'):
         failing = getattr(args, 'fail_on_low_confidence', False)
         why = f"low confidence: {low_confidence_sentence(comparison)}"
         why += " and `--fail-on-low-confidence` was passed" if failing else " — not a pass, the gate fails open"
@@ -99,7 +102,12 @@ def _gate_rows(comparison, args) -> list[dict]:
         said = _STOPPED[stop]
     else:
         return rows
-    return [row if row['status'] == 'not requested' else {**row, 'status': said[0], 'why': said[1]} for row in rows]
+    # `UX-4341`: the element row keeps its own answer where the elements are what is still read.
+    kept = _ELEMENT_GATE if stop == 'baseline-confidence' else None
+    return [
+        row if row['status'] == 'not requested' or row['gate'] == kept else {**row, 'status': said[0], 'why': said[1]}
+        for row in rows
+    ]
 
 
 def _judged_rows(comparison, args) -> list[dict]:
@@ -277,7 +285,7 @@ def _element_row(history: dict, regression_on: bool) -> dict:
         why = '`--fail-on-regression` not passed'
     else:
         why = by_element.why_not(history) if history['withheld'] else by_element.gate_line(history)
-    return {'gate': 'Element times', 'status': status, 'why': why}
+    return {'gate': _ELEMENT_GATE, 'status': status, 'why': why}
 
 
 def _by_element_block(comparison) -> list[str]:
@@ -606,6 +614,8 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
             + {
                 None: "which the flags passed accept, so the gates apply.",
                 'low-confidence': "so the gates fail open unless `--fail-on-low-confidence` was passed.",
+                'baseline-confidence': "so only the elements are judged, by their own history; the other gates fail open "
+                "unless `--fail-on-low-confidence` was passed.",
             }.get(_stop(comparison, args), "so no gate reads this pair."),
             "",
         ]

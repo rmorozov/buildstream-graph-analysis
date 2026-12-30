@@ -219,7 +219,7 @@ end to end: [`docs/guides/real-project.md`](docs/guides/real-project.md).
 ## Gating a CI pipeline
 
 Two independent gates, because "slower" and "less efficient" are different verdicts — and on a
-growing project the first fails legitimately while the second is the one that catches real harm:
+growing project the first fails legitimately while the second is the one that catches real harm. Reviews that build different elements need `--elements-from-class` ([how](docs/guides/ci-comment.md#judged-by-what-it-built)):
 
 ```bash
 bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower than the machine explains
@@ -307,7 +307,7 @@ and one link per row.
 pip install -e '.[dev]'   # pytest + ruff; `make test`/`make lint` need this, not the base install
 make test-small           # the tier to run while you work - wall clock is a property of the machine, below
 make test                 # the whole suite - wall clock is a property of the machine, below
-make lint                 # ruff + markdown (`make dev-run` prints a real report)
+make lint                 # ruff, markdown, shellcheck (`make dev-run` prints a real report)
 ```
 
 Neither tier's wall clock above is a number this file pins (`UX-551`

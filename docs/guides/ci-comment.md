@@ -123,7 +123,7 @@ bga compare @class @last --elements-from-class --band-from-class \
 - **CPU time decides** (`UX-4221`): what the processes in an element's sandbox computed, from its
   Plane 2 report. The clock runs on while an element shares the machine, so it also counts what was built beside it.
 - **The clock decides** where this build has no CPU times, or fewer than 10 earlier ones have, as with Plane 2
-  off. It is then the time of an element's successful build tasks. The headline and the row say which of the two judged.
+  off, or where the elements that have them are too few or took under half of the time. It is then the time of an element's successful build tasks. The headline and the row say which of the two judged.
 - **The usual time** is the median over the builds that built the element. Elements under 2 s are left out.
 - **The machine** is taken out: its speed is the median, over the elements, of
   time here over usual time. So builds from every kind of machine count.
@@ -132,6 +132,8 @@ bga compare @class @last --elements-from-class --band-from-class \
 - **It needs** 10 earlier builds that finished with the same settings, and 3
   elements that one of them built. With fewer the row says `not applied`, and
   stderr that this is not a pass.
+- **Low confidence** in the baseline alone, as after a build of seconds, stops the gates on the total and on efficiency and not this one, which does not read
+  the baseline (`UX-4341`). In the candidate it stops all of them.
 - **A single element** is named that took at least 5 s over its usual time, more than in each of 3 or more earlier
   builds, and 1.25 times its usual CPU time or 1.75 times its usual time by the clock. That alone fails nothing.
 - **By the clock alone** is said of an element that CPU time does not name: it waited, ran on fewer cores

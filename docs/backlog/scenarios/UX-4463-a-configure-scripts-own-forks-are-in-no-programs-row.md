@@ -1,8 +1,10 @@
 # UX-4463: a quarter of a configure-heavy element's CPU is in no program's row
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R1, R2, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R1, R2, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_shells_own_forks_say_their_cpu.py`, `tests/unit/test_cpu_time_judges_a_review.py`
+
+**Raises:** `bga/by_element.py`, `bga/disclosure.py`, `bga/replay/core_wait.py`, `tools/bst_native_build_tracer.py`, `tools/bga_timeline.py`, `tools/native_trace/bwrap_shim.py`: the new line has a reader in each
 
 ## Motivation
 
@@ -122,7 +124,9 @@ hook would have written them (`forked_bundles.py`: 60% of what was missed, and a
 
 **Cost**: a line of 125 bytes a fork, and 15 to 21 us; the log of the loop with `sed` goes from 0.8 to 1.4 MB. Nothing changes in a program that is no shell.
 
-**Mutations**, 20, each red: any program's fork writes it; `g_fork` not compared with the pid; a fork with threads too; a refused line marks the opens;
+**The page's queries** (`bga timeline`) sum a slice's CPU: it holds the forks too, so they agree with the report.
+
+**Mutations**, 22, each red: a recorded child counted a second time; a slice without its forks; any program's fork writes it; `g_fork` not compared with the pid; a fork with threads too; a refused line marks the opens;
 the lines age a pool escape; the owner by pid alone; the part left out of the element, the phase, a shard's sum or the spine's join; put twice on the
 program; taken off its blocked time; left in what the replay calls unread; counted as an END without a START; the shim silent, or not read; the gate with the part in the element or the program,
 with what is missed not raised, or raised from the figure cut at 0.

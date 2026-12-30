@@ -890,7 +890,10 @@ def _grouped_idle_or_serial(entries: list[dict]) -> str:
     if len(waiting) == len(entries):
         return "waiting, not computing"
     if not waiting:
-        return "computing serially, about one core each on average"
+        queued = sum(map(queued_for_one_core, entries))
+        return "computing serially, about one core each on average" + (
+            f", with the wait of {queued} for a free core counted in" if queued else ""
+        )
     return f"waiting, not computing: {named_some(waiting, 5)}; the others compute serially, about one core on average"
 
 

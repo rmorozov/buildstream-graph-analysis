@@ -1,8 +1,10 @@
 # UX-4464: an element that ran or queued for a core all along is called "waiting, not computing"
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-4460`'s build of 389 freedesktop-sdk elements, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_an_element_that_holds_one_core_is_not_called_waiting.py`
+
+**Raises:** `bga/correlate.py`, `bga/findings.py`, `bga/plane2.py`, `bga/schemas.py`: the queue and the kernel's count, and what the reports say of them
 
 ## Motivation
 
@@ -69,7 +71,7 @@ bison in correlate                   0.51 cores, waiting   0.71 cores, computes 
 
 `bga analyze` says how many of them read so by the queue: 5 of the 13.
 
-**Mutations**, 5, each red: `runq_us` left out, of a group too; the kernel's count left out; an unknown queue counted; the host's samples not asked.
+**Mutations**, 6, each red: the advice's cores by `cpu_us` alone; `runq_us` left out, of a group too; the kernel's count left out; an unknown queue counted; the host's samples not asked.
 
 **Deviation:** `cores_busy` and `cpu_us` of `element_join` are now by the kernel's count where that is more, so they also grow in a report of an old
-capture. Nothing in the review gate reads them.
+capture. So do the cores that the advice on builders calls busy (`summarize_plane2_capacity`): 3.52 to 3.72 of 4 on that capture, which can change the advice. Nothing in the review gate reads them.

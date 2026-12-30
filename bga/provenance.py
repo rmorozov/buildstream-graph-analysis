@@ -849,7 +849,7 @@ _CLAIMS = {
             "<",
             None,
             "An element that asked for more than one job ran under this many cores busy, its own CPU over its own "
-            "wall. One that kept 0.8 or more busy is `jobs-serial` instead, unless other work held its cores.",
+            "wall. One that kept 0.8 or more busy, its wait for a free core counted in, is `jobs-serial` instead, unless other work held its cores.",
             module="bga/correlate.py",
         ),
         (),

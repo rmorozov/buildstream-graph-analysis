@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+from tools import bga_timeline
 from tools import bst_native_build_tracer as tracer
 from tools.native_trace import bwrap_shim
 
@@ -54,6 +55,13 @@ def test_a_forks_cpu_is_its_programs_and_is_said_apart(tmp_path):
     assert _figures(records) == (4_000_000, 3_000_000, 4_000_000, 0)
     (row,) = tracer.compute_binary_cost(records)["e.bst"]["binaries"]
     assert (row["binary"], row["count"], row["cpu_us"], row["forks_cpu_us"]) == ("sh", 1, 4_000_000, 3_000_000)
+
+
+@pytest.mark.parametrize(("own", "said"), [(1.0, 4_000_000), (None, 3_000_000)], ids=["ended", "killed"])
+def test_a_slice_of_the_timeline_says_what_the_report_does(tmp_path, own, said):
+    end = [] if own is None else [_line(END, 4, cpu=own)]
+    (record,) = _read(tmp_path, _line(START, 1), _fork(2, cpu=3.0), *end)
+    assert dict(bga_timeline._plane2_annotations(record))["cpu_us"] == said
 
 
 def test_a_fork_of_a_fork_is_the_same_programs(tmp_path):

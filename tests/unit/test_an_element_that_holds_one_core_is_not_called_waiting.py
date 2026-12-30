@@ -216,3 +216,6 @@ def test_a_group_reads_the_queue_too():
     report["cpu_time"]["per_element"]["b.bst"] = {**BISON, **QUEUE, "kernel_cpu_us": 263 * US}
     text = correlate.format_correlation(_joined(report))
     assert "waiting, not computing: a.bst; the others compute serially" in text, text
+    report["cpu_time"]["per_element"]["a.bst"] = report["cpu_time"]["per_element"]["b.bst"]
+    text = correlate.format_correlation(_joined(report))
+    assert "about one core each on average, with the wait of 2 for a free core counted in" in text, text

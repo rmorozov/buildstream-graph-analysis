@@ -1,6 +1,6 @@
 # UX-4540: a program that a shell's fork started is counted as build work, not as configure
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-4463` | **Found by:** `UX-4463`'s reading of a real `configure`, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-4463` | **Found by:** `UX-4463`'s reading of a real `configure`, 2026-12-30 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_shells_own_forks_say_their_cpu.py`
 

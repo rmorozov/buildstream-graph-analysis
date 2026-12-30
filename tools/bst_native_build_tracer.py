@@ -7277,7 +7277,7 @@ def _join_argv(entry: dict, hook: dict) -> None:
 
 
 def _join_cpu(entry: dict, partner: dict) -> None:
-    """The pair's one CPU figure: the hook's, but for a reading (`UX-4321`), which the spine's last word stands before."""
+    """The pair's one CPU figure: the hook's. A reading (`UX-4321`) and the spine's ticks are both too little: the larger."""
     # UX-53's free test: the same CPU time measured by two
     # mechanisms - `getrusage` at exit against `/proc/<pid>/stat`
     # read at the exit-stop. Kept as evidence rather than
@@ -7293,16 +7293,16 @@ def _join_cpu(entry: dict, partner: dict) -> None:
     # used wherever it exists; the spine's stands alone only for
     # a static process, where it is the only measurement there
     # is and its truncation is stated rather than hidden.
-    if "cpu_us" not in partner or ("cpu_left" in partner and "cpu_us" in entry):
+    if "cpu_us" not in partner or ("cpu_left" in partner and entry.get("cpu_us", -1) >= partner["cpu_us"]):
         if "cpu_us" in entry:
             entry["cpu_source"] = "spine"
         return
     if "cpu_us" in entry:
         entry["spine_cpu_us"] = entry["cpu_us"]
+    elif "cpu_left" in partner:  # else an older bga had the spine's, and the gate need not take it off
+        entry["cpu_left"] = True
     entry["hook_cpu_us"] = entry["cpu_us"] = partner["cpu_us"]
     entry["cpu_source"] = "hook"
-    if "cpu_left" in partner:
-        entry["cpu_left"] = True
 
 
 def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict:

@@ -1,7 +1,7 @@
 """UX-4321: a process with threads that leaves by `_exit` has its CPU in its element's figure and its program's row.
 
 holds: live, within 5% of the kernel's count, waited for by a shell; a reading then a thread's exec counts the CPU once; the
-pid's next holder and the log's end close on a reading; the spine's figure stands before it; its lost last block is still
+pid's next holder and the log's end close on a reading; the larger of it and the spine's figure stands; its lost last block is still
 doubted; it sizes no job for the pool's memory gate; shards and one pass agree; `left_cpu_us` is null in an older log.
 """
 
@@ -77,6 +77,14 @@ def test_the_spines_figure_stands_before_a_reading(tmp_path):
     spine = [_line(START, 1).replace(" start=7", " src=spine"), _line(END, 9, cpu=10.1, src=" src=spine exit=0")]
     records = _read(tmp_path, _line(START, 1.001), _line(END, 3, cpu=0.1, src=LEAVE), *spine)
     assert _said(records) == [("ld.lld", False, 10_100_000, 9.0)]
+    assert tracer.compute_cpu_time(records)["per_element"]["e.bst"]["left_cpu_us"] is None
+
+
+def test_a_reading_stands_before_the_spines_lost_ticks(tmp_path):
+    """A short link: the spine reads whole ticks, and an older bga had that figure, so none of it is said to have come so."""
+    spine = [_line(START, 1).replace(" start=7", " src=spine"), _line(END, 3.001, cpu=0.01, src=" src=spine exit=0")]
+    records = _read(tmp_path, _line(START, 1.001), _line(END, 3, cpu=0.018, src=LEAVE), *spine)
+    assert _said(records) == [("ld.lld", False, 18_000, 3.001)] and records[0]["spine_cpu_us"] == 10_000
     assert tracer.compute_cpu_time(records)["per_element"]["e.bst"]["left_cpu_us"] is None
 
 

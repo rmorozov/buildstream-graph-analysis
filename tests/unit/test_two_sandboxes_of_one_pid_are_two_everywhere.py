@@ -137,7 +137,7 @@ def test_a_sandbox_nothing_names_is_its_tags_where_that_is_an_element(tmp_path):
 
 def test_a_sandbox_nothing_names_takes_no_other_ones_name(tmp_path):
     shared, _apart = _both(tmp_path, 3, change=lambda n, row: _nameless(n, row) if n == 1 else row)
-    assert shared["by_element"] == {"a.bst": 3, ROOT: 4, "c.bst": 5}
+    assert shared["by_element"] == {"a.bst": 3, "unknown": 4, "c.bst": 5}
     correlation = shared["invocation_correlation"]
     assert (correlation["resolved"], correlation["unmatched"]) == ({"7.1": "a.bst", "7.3": "c.bst"}, ["7.2"])
 
@@ -148,7 +148,7 @@ def test_a_reused_pid_its_start_alone_would_name_is_not_named(tmp_path):
     text = open(named["plane1_log_path"]).read()
     with open(named["plane1_log_path"], "w") as out:
         out.write(re.sub(r"10:02:00(?=.*b\.bst)", "10:00:05", text))
-    assert tracer.load_and_summarize(trace, **named)["by_element"] == {"a.bst": 3, ROOT: 4}
+    assert tracer.load_and_summarize(trace, **named)["by_element"] == {"a.bst": 3, "unknown": 4}
 
 
 @pytest.mark.parametrize("bare", (0, 1, 2))
@@ -157,7 +157,7 @@ def test_a_pid_with_a_row_that_has_no_clock_is_told_apart_by_nothing(tmp_path, b
         return {key: value for key, value in row.items() if n != bare or key != "started_monotonic"}
 
     shared, _apart = _both(tmp_path, 3, change=drop)
-    assert shared["by_element"] == {ROOT: 12}
+    assert shared["by_element"] == {"unknown": 12}
 
 
 def test_a_record_older_than_every_row_of_its_pid_keeps_the_pid(tmp_path):

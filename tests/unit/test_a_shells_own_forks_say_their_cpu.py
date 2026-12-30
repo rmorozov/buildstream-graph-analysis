@@ -6,9 +6,11 @@ is the part, 0 where none forked, null in an older capture; shards and one pass 
 """
 
 import os
+import re
 import resource
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -231,6 +233,7 @@ def hook(tmp_path_factory):
 def _run(hook, where, *command, **more):
     """The log as in a sandbox, and the kernel's count from outside."""
     log = where / "t.log"
+    log.touch()  # a static program loads no hook
     env = {**os.environ, "LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(log), **more}
     env.update(BST_TRACE_ELEMENT="e.bst", BST_TRACE_INVOCATION="7")
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -384,3 +387,11 @@ def test_forks_age_no_escape_from_the_pool(tmp_path, forks):
     log.write_text("".join([*lines, _line(END, 5.1, "make -j8", **make)]))
     (row,) = tracer.read_jobserver_escapes(str(log), None, 4)["e.bst"]
     assert (row["descendant_cpu_us"], row["wall_us"]) == (8_000_000, 4_100_000)
+
+
+def test_the_constructor_reads_no_argument_that_musl_never_passes():
+    """musl calls a constructor with nothing: `argv` there is whatever the register held, and every `sh` died of it."""
+    source = (Path(tracer.__file__).parent / "native_trace" / "hook.c").read_text()
+    body = source.split("static void bst_trace_start(int argc, char **argv, char **envp) {")[1].split("\n}\n")[0]
+    used = [line.strip() for line in body.splitlines() if re.search(r"\b(argc|argv|envp)\b", line)]
+    assert used == ["find_loader(argc, argv, envp);"]  # which compares them with the stack first

@@ -20,7 +20,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## Checks
 
-- **31 mutations red**, 22, 6 and 3 a row.
+- **32 mutations red**, 23, 6 and 3 a row.
+- **CI's musl leg** caught a crash that no local test and no agent did: a constructor's `argv` is unset under musl. Repeated in Alpine 3.12, fixed.
 - **Attacks**: the design 2 High, 4 Medium, 3 Low; the code no High, 2 Medium, 4 Low. The first draft wrote for every program and ended one that shuts its child behind a seccomp filter; now shells alone do.
 - **A verifier**: five stale sentences, the timeline's queries that lacked the part, an incomplete deviation. **A guard audit**: one test red by chance in 1 of 100 runs, four gaps.
 - The files that build the hook, 2,264 tests, run by hand: they caught a `strcmp` in the hook's constructor that a program's own would have ended.

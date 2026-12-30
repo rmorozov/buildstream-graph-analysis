@@ -1464,6 +1464,28 @@ static void append_line(struct held_signals *h, const char *line, size_t len, in
     release_signals(h);
 }
 
+/* UX-4463: only a shell's forks say their CPU, for a shell sets no seccomp filter and no alternate stack that the calls would die of.
+ * `words` is START's framed argv: musl hands a constructor no argv. */
+static int g_shell = 0;
+
+static int is_shell(const char *words, size_t len) {
+    static const char shells[][8] = {"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "busybox"};
+    size_t from = len > 0 && *words == '-', end = 0;
+    for (; end < len && words[end] != ' '; end++) {
+        from = words[end] == '/' ? end + 1 : from;
+    }
+    for (size_t i = 0; i < sizeof(shells) / sizeof(*shells); i++) {
+        size_t n = 0; /* no `strcmp`: the program's own may not be ready before its constructors ran */
+        while (from + n < end && n < sizeof(*shells) && words[from + n] == shells[i][n]) {
+            n++;
+        }
+        if (n > 0 && from + n == end && (n == sizeof(*shells) || shells[i][n] == '\0')) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void write_trace_line(const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
@@ -1507,6 +1529,7 @@ static void write_trace_line(const char *event, int with_rusage) {
     if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
         size_t framed;
         int state = frame_argv(line + head, sizeof(line) - 1 - (size_t)head, &framed);
+        g_shell = is_shell(line + head, framed);
         char *mark = line + head - strlen("whole cmd=");
         if (state == ARGV_CUT) { /* `cut` is two bytes shorter than `whole` */
             copy(mark, "cut cmd=", 8);
@@ -1557,25 +1580,6 @@ static void write_trace_line(const char *event, int with_rusage) {
     errno = saved;
 }
 
-/* UX-4463: only a shell's forks say their CPU, for a shell sets no seccomp filter and no alternate stack that the calls would die of. */
-static int is_shell(const char *word) {
-    static const char shells[][8] = {"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "busybox"};
-    const char *name = word + (*word == '-');
-    for (const char *at = word; *at != '\0'; at++) {
-        name = *at == '/' ? at + 1 : name;
-    }
-    for (size_t i = 0; i < sizeof(shells) / sizeof(*shells); i++) {
-        size_t n = 0; /* no `strcmp`: the program's own may not be ready before its constructors ran */
-        while (n < sizeof(*shells) && name[n] == shells[i][n]) {
-            if (name[n++] == '\0') {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
-static int g_shell = 0;
 static pid_t g_fork = 0; /* a child of the fork wrapper: neither its vfork child nor a raw clone reads its own pid here */
 
 /* A shell's fork that leaves without exec says its CPU, and in `of=` the process whose program it ran. A line refused is said by
@@ -2443,7 +2447,6 @@ __attribute__((constructor)) static void bst_trace_start(int argc, char **argv, 
     read_jobserver_auth();
     if (g_trace_log != NULL) {
         read_start();
-        g_shell = argc > 0 && argv[0] != NULL && is_shell(argv[0]);
     }
     write_trace_line("START", 0);
     if (g_trace_log != NULL) {

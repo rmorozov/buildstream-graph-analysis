@@ -45,7 +45,7 @@ export const CONTROLS = Object.freeze({
   TABLE: "table",
   TUPLE_TABLE: "table of positional columns",
   MAP_TABLE: "table of key/value rows",
-  FINDINGS: "findings blocks",
+  FINDINGS: "one row a finding",
   // UX-303: §2's two drawings. Declared, never guessed: a value is a
   // series or a distribution because a schema said so, which is what
   // keeps "draw this as a shape" from becoming "this looked numeric".

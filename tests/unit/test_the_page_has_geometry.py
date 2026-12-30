@@ -358,6 +358,8 @@ class TestTheDocumentEndsWithItsIdentity:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
+      // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
+      for (const row of document.querySelectorAll("details.finding-row")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const box = (name) => {
@@ -552,6 +554,8 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
+      // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
+      for (const row of document.querySelectorAll("details.finding-row")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const titles = [...document.querySelectorAll("h2.chapter-title")];
@@ -656,6 +660,7 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
+      for (const row of document.querySelectorAll("details.finding-row")) row.open = true;
       for (let y = 0; y < document.documentElement.scrollHeight;
            y += window.innerHeight) {
         window.scrollTo(0, y);

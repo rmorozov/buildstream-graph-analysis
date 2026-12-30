@@ -349,10 +349,10 @@ class TestTheSkipCensus:
 INTENDED_ORDER = [
     "decision",
     "evidence",
-    "overview",
     "findings",
     "headline",
     "blast",
+    "overview",
     "elements",
     "graph_metrics",
     "summary",

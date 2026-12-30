@@ -274,6 +274,10 @@ class TestStatusToneIsNeverAlone:
         '.finding[data-severity="critical"], .finding[data-severity="high"]': "data-severity, printed in the badge",
         '.finding[data-severity="warning"], .finding[data-severity="medium"]': "data-severity, printed in the badge",
         '.finding[data-severity="info"], .finding[data-severity="low"]': "data-severity, printed in the badge",
+        # `UX-4484`: the row's dot stands before the word it colours, and a high title is bold as well.
+        '.finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row > summary > .title': "weight, and the badge in it",
+        '.finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row .title > .badge:first-child::before': "the badge's own word",
+        '.finding:is([data-severity="warning"], [data-severity="medium"]) > .finding-row .title > .badge:first-child::before': "the badge's own word",
         # `UX-356`: the join's own advice, at the same grade and with
         # the same channel - `data-severity` on the block, the word
         # printed in the badge beside the sentence.

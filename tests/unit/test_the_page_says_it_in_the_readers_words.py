@@ -28,7 +28,8 @@ chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
 #: UX-2933: `pages.two_plane_uri` at 8 x 14 took 67 A4 pages; 70 and 75 with either half of the row undone.
-PAGES_BOUND = 68
+#: `UX-4482`: 68 -> 69, the picture of the build.
+PAGES_BOUND = 69
 
 
 def _node(body, **given):

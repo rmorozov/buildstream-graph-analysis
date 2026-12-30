@@ -47,7 +47,8 @@ _READ = (
       marks: marks.length,
       titles: svg.querySelectorAll("title").length,
       bare: marks.filter((m) => !m.querySelector(":scope > title")?.textContent.trim()).length,
-      points: svg.dataset.values?.split(",").length ?? null,
+      // `UX-4482`: a lane is one outline of 240 steps; it says its mean, and the table has the rest.
+      points: svg.matches(".lane") ? null : svg.dataset.values?.split(",").length ?? null,
       said: new Set([...svg.querySelectorAll("title")].map((t) => t.textContent)).size,
     };
   });

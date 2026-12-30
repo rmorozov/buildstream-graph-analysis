@@ -107,7 +107,10 @@ export function runDisplayName(run) {
  */
 export function stampIdentity(doc, payload, run) {
   const heading = doc.getElementById("run-name");
-  if (heading) heading.textContent = runDisplayName(run) || "unnamed run";
+  // `UX-4483`: what was built names a run nobody named; its stamp is the instant beside it.
+  const [target, ...more] = (run?.name === "run" && payload?.run_instance?.targets) || [];
+  if (heading) heading.textContent = target ? `Build of ${target}` + (more.length ? ` and ${more.length} more` : "")
+    : runDisplayName(run) || "unnamed run";
   const instant = doc.getElementById("run-instant");
   const started = payload?.run_instance?.started_at;
   if (instant) instant.textContent = started ? ` — ${started}` : "";
@@ -1115,9 +1118,9 @@ async function boot() {
       // view on every screen, which is the whole of what the item
       // asks for.
       const handoff = document.getElementById("actions-group");
-      const steps = contents.querySelector(".toc-steps");
-      if (handoff && steps?.nextSibling) {
-        contents.insertBefore(handoff, steps.nextSibling);
+      const map = contents.querySelector("ul.chapters");
+      if (handoff && map) {
+        contents.insertBefore(handoff, map);
       } else if (handoff) {
         contents.append(handoff);
       }

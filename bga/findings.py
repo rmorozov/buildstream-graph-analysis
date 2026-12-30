@@ -309,17 +309,14 @@ DIAGNOSES = (DIAGNOSIS_CHAIN_BOUND, DIAGNOSIS_SCHEDULER_BOUND, DIAGNOSIS_CAPACIT
 # sentence. `{bound}` is formatted from that constant rather than
 # written out, so the number cannot drift from the rule that used it.
 DIAGNOSIS_SENTENCES = {
-    DIAGNOSIS_CHAIN_BOUND: "This build is chain-bound, not scheduler-bound: the critical path "
-    "is {ratio} of the time tasks were running, at or above the "
-    "{bound} chain-bound line, so the way to a shorter build is a "
-    "shorter chain.",
-    DIAGNOSIS_SCHEDULER_BOUND: "This build is scheduler-bound, not chain-bound: the critical path "
-    "is {ratio} of the time tasks were running, below the {bound} "
-    "chain-bound line, so the time is going somewhere other than the "
-    "chain.",
-    DIAGNOSIS_CAPACITY_BOUND: "This build is capacity-bound, not scheduler-bound: the resource floor "
-    "is {ratio} of wall-clock, at or above the {bound} capacity-bound line, "
-    "so its builder slots set the wall, not the chain or the scheduler. {step}.",
+    DIAGNOSIS_CHAIN_BOUND: "This build is chain-bound: one chain of elements, the critical path, "
+    "is {ratio} of the time tasks were running (chain-bound from {bound}), "
+    "so the way to a shorter build is a shorter chain.",
+    DIAGNOSIS_SCHEDULER_BOUND: "This build is scheduler-bound: its longest chain of elements, the critical path, "
+    "is {ratio} of the time tasks were running (chain-bound from {bound}), "
+    "so the time is going somewhere other than the chain.",
+    DIAGNOSIS_CAPACITY_BOUND: "This build is capacity-bound: its builder slots set the length, not the chain "
+    "or the scheduler. The resource floor is {ratio} of wall-clock (capacity-bound from {bound}). {step}.",
     DIAGNOSIS_INCONCLUSIVE: "Neither the chain nor the scheduler can be named the constraint: "
     "this run did not record the durations the comparison needs.",
 }

@@ -22,16 +22,6 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Where the time went"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "And the floors underneath it"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "Findings (#)"
   },
   {
@@ -153,6 +143,16 @@
     "exception": null,
     "role": "heading",
     "text": "Where did the time go?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Where the time went"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "And the floors underneath it"
   },
   {
     "exception": null,
@@ -372,6 +372,46 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Open timeline in Perfetto"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25be What should I do? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25b8 What if I change this? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25b8 Where did the time go? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25b8 Was the machine used well? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25b8 Which elements, and how do they connect? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25b8 How much of this can I believe? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u25b8 Which run is this? #"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "\u2191 Top"
   },
   {
@@ -387,46 +427,6 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Open timeline in Perfetto"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25be What should I do? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 What if I change this? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 Where did the time go? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 Was the machine used well? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 Which elements, and how do they connect? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 How much of this can I believe? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 Which run is this? \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "button",
     "text": "Collapse all"
   },
   {
@@ -438,6 +438,11 @@
     "exception": null,
     "role": "button",
     "text": "Copy link to this view"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "As table"
   },
   {
     "exception": null,
@@ -478,11 +483,6 @@
     "exception": null,
     "role": "button",
     "text": "Copy query"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "As table"
   },
   {
     "exception": null,
@@ -567,11 +567,6 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "How these figures relate"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Also noted \u00b7 #"
   },
   {
@@ -593,6 +588,11 @@
     "exception": null,
     "role": "summary",
     "text": "Resources (#)"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How these figures relate"
   },
   {
     "exception": null,
@@ -682,37 +682,37 @@
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25be What should I do? \u00b7 #"
+    "text": "\u25be What should I do? #"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 What if I change this? \u00b7 #"
+    "text": "\u25b8 What if I change this? #"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Where did the time go? \u00b7 #"
+    "text": "\u25b8 Where did the time go? #"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Was the machine used well? \u00b7 #"
+    "text": "\u25b8 Was the machine used well? #"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Which elements, and how do they connect? \u00b7 #"
+    "text": "\u25b8 Which elements, and how do they connect? #"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 How much of this can I believe? \u00b7 #"
+    "text": "\u25b8 How much of this can I believe? #"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Which run is this? \u00b7 #"
+    "text": "\u25b8 Which run is this? #"
   },
   {
     "exception": null,
@@ -723,11 +723,6 @@
     "exception": null,
     "role": "rail-entry",
     "text": "What this run supports"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Where the time went"
   },
   {
     "exception": null,
@@ -753,6 +748,11 @@
     "exception": null,
     "role": "rail-entry",
     "text": "Questions worth asking in Perfetto"
+  },
+  {
+    "exception": null,
+    "role": "rail-entry",
+    "text": "Where the time went"
   },
   {
     "exception": null,
@@ -943,6 +943,26 @@
     "exception": null,
     "role": "rail-entry",
     "text": "How deep is this document?"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Critical path"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Start"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Took"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Building then"
   },
   {
     "exception": null,

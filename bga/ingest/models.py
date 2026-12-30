@@ -653,6 +653,8 @@ class AnalysisResult:
     utilization_envelope: dict = field(default_factory=dict)
     underutilized_intervals: list = field(default_factory=list)
     overcommitted_intervals: list = field(default_factory=list)
+    # UX-4481: elements building, cores busy and the chain on one axis; empty where nothing was built.
+    build_over_time: dict = field(default_factory=dict)
     # UX-329: why Plane 2 is absent from this analysis, as the one
     # sentence the terminal, the page and the export all print. `None`
     # when it is not absent.

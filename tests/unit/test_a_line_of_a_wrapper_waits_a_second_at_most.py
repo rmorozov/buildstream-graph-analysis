@@ -176,24 +176,37 @@ def held(request):
             os.close(end)
 
 
+def _signalled(held, shell, send):
+    """The wrapper after `send(pid)`, which reached it within its second: on a busy host a later one finds it gone (UX-4281)."""
+    for _ in range(5):
+        began = time.monotonic()
+        proc = held(_say(shell, 1), {"PATH": "/nowhere"}, 3)
+        send(proc.pid)
+        took = time.monotonic() - began
+        out = proc.communicate(timeout=HELD_S)[0]
+        if took < 0.9:
+            return proc, out
+    pytest.fail(f"no signal of 5 was sent within the second, the last after {took:.1f} s")
+
+
 @pytest.mark.parametrize("whole", [False, True], ids=["the shell alone", "its group"])
 @pytest.mark.parametrize("shell", _shells())
 def test_a_signal_within_the_second_ends_the_wrapper_and_leaves_no_process(held, shell, whole):
     """bash drops an INT whose child ended well, and a writer whose shell is dead would hold the pool's files for good."""
     for sig in (signal.SIGINT, signal.SIGTERM):
-        proc = held(_say(shell, 1), {"PATH": "/nowhere"}, 3)
-        (os.killpg if whole else os.kill)(proc.pid, sig)
-        assert (proc.communicate(timeout=HELD_S)[0], proc.returncode) == (b"", -sig)
+        proc, out = _signalled(held, shell, lambda pid, sig=sig: (os.killpg if whole else os.kill)(pid, sig))
+        assert (out, proc.returncode) == (b"", -sig)
         assert _of(proc.pid) == {}
 
 
 @pytest.mark.parametrize("shell", _shells())
 def test_of_two_signals_a_ctrl_c_first_is_the_one_it_dies_of(held, shell):
-    proc = held(_say(shell, 1), {"PATH": "/nowhere"}, 3)
-    os.killpg(proc.pid, signal.SIGINT)
-    time.sleep(0.05)
-    os.killpg(proc.pid, signal.SIGTERM)
-    assert proc.wait(timeout=HELD_S) == -signal.SIGINT
+    def both(pid):
+        os.killpg(pid, signal.SIGINT)
+        time.sleep(0.05)
+        os.killpg(pid, signal.SIGTERM)
+
+    assert _signalled(held, shell, both)[0].returncode == -signal.SIGINT
 
 
 @pytest.mark.parametrize("shell", _shells())

@@ -3,8 +3,8 @@
 Run on 2026-12-29 on `claude/project-thread-o0j1bo`, base main `79eccb311`. The first of the five lanes of the batch that the owner chose that evening. It changes what a gate says of a build, so its merge waits for the owner.
 
 ```text
-closed        UX-4221 (High), UX-4222 (Low)
-filed, open   UX-4280 (Medium); UX-4281 to UX-4299 unused
+closed        UX-4221 (High), UX-4222 (Low); UX-4281 (Medium, a test that its own CI run turned red)
+filed, open   UX-4280 (Medium); UX-4282 to UX-4299 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -45,4 +45,4 @@ Both limits were read off the 15 history builds of series 1. Series 2 and all re
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-4221, UX-4222 | two closed, one filed | 331k | 59 | 19.1 m | $5.69 |
+| session | opus-5-6 | - | UX-4221, UX-4222, UX-4281 | three closed, one filed | 331k | 59 | 19.1 m | $5.69 |

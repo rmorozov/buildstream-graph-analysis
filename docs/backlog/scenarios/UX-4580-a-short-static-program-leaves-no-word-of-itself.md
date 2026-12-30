@@ -8,10 +8,16 @@
 
 ## Motivation
 
-`UX-4344` finds a static program by the CPU that no record holds. One that uses less than 5% of its element's CPU and less than 0.25 s is under its limits, for a shell's own forks leave as much. On a real build without the spine, a static program of 20 ms that read `data.bst`, beside 2 s of work that the hook saw:
+`UX-4344` finds a static program by the CPU that no record holds. One that uses less than 0.25 s and less than 5% of its element's CPU, or 50 ms, is under its limits, for a shell's own forks leave as much. On a real build without the spine, a static program of 20 ms that read `data.bst`, beside 2 s of work that the hook saw:
 
 ```text
 small.bst   never read: data.bst     (0% to 1% of its CPU is in no record)
+```
+
+A process that nobody waits for hides a longer one: its CPU is in its record and not in the kernel's count, so `missed_cpu_us` reads 0 beside a static program of 0.6 s:
+
+```text
+(./dynamic burn.c 0.8 & sleep 0.1); ./static tools/2 0.6; sleep 1     cpu_us 806750   kernel 607736   missed 0   never read: tools
 ```
 
 `bga correlate` says that a dependency read only by a short static program looks the same. It cannot say of which element that is so.

@@ -466,8 +466,8 @@ judge() {
     local -a all=()
     mapfile -t all < <(find "$kept" -maxdepth 1 -name '*.bga-bundle.tar.gz' ! -name "$stamp.bga-bundle.tar.gz" | sort)
     if [ "${#all[@]}" -eq 0 ]; then
-        not_judged "This is the first kept build of the class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}: there is no earlier one to judge it by."
-        say "first kept build of class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}; nothing to judge it by yet"
+        not_judged "No other build of the class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default} is kept, so there is none to judge this one by."
+        say "no other kept build of class $PILOT_BUILD_TYPE/${PILOT_BUILD_VARIANT:-default}; nothing to judge it by yet"
         return 0
     fi
 

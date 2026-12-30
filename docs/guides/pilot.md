@@ -205,7 +205,7 @@ What it reads:
   rate supplies, are the control for the `captured` ones.
 - **What judged, and its false alarms**: `verdicts.tsv` holds one
   line per report — stamp, type, variant, `elements`, `band` (the total
-  alone) or `none` (neither), exit code. Lines of older scripts can say `rule`.
+  alone was read, or it failed and the elements did not) or `none` (neither), exit code. Lines of older scripts can say `rule`.
   An exit 4 on a change your team judges inert is a false alarm.
 - **Whether the windows are right**: `PILOT_ELEMENT_WINDOW` and
   `PILOT_BAND_WINDOW` against the same tree, re-run on kept bundles.

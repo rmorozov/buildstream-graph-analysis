@@ -1,60 +1,70 @@
 {
  "_opens_coverage": {
   "e0.bst": {
+   "hook_only": 30,
    "opens_coverage": 1.0,
    "opens_covered": 36,
    "processes": 36,
    "spine_only": 0
   },
   "e1.bst": {
+   "hook_only": 30,
    "opens_coverage": 1.0,
    "opens_covered": 36,
    "processes": 36,
    "spine_only": 0
   },
   "e2.bst": {
+   "hook_only": 30,
    "opens_coverage": 1.0,
    "opens_covered": 36,
    "processes": 36,
    "spine_only": 0
   },
   "e3.bst": {
+   "hook_only": 31,
    "opens_coverage": 1.0,
    "opens_covered": 37,
    "processes": 37,
    "spine_only": 0
   },
   "hook.bst": {
+   "hook_only": 17,
    "opens_coverage": 1.0,
    "opens_covered": 17,
    "processes": 17,
    "spine_only": 0
   },
   "loose.bst": {
+   "hook_only": 14,
    "opens_coverage": 1.0,
    "opens_covered": 17,
    "processes": 17,
    "spine_only": 0
   },
   "old.bst": {
+   "hook_only": 14,
    "opens_coverage": 1.0,
    "opens_covered": 17,
    "processes": 17,
    "spine_only": 0
   },
   "shared.bst": {
+   "hook_only": 42,
    "opens_coverage": 1.0,
    "opens_covered": 51,
    "processes": 51,
    "spine_only": 0
   },
   "spine0.bst": {
+   "hook_only": 0,
    "opens_coverage": 1.0,
    "opens_covered": 3,
    "processes": 3,
    "spine_only": 0
   },
   "strips.bst": {
+   "hook_only": 3,
    "opens_coverage": 1.0,
    "opens_covered": 3,
    "processes": 3,

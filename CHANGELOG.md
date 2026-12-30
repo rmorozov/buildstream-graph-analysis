@@ -78,7 +78,7 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
 next cut would be (`UX-1078`).
 
-- **A dependency that a static program may have read is no longer called never read** (`UX-4344`). Without the spine nobody sees what such a program opens. Where 5% or 0.25 s of an element's CPU is in no record, its unread
+- **A dependency that a static program may have read is no longer called never read** (`UX-4344`). Without the spine nobody sees what such a program opens. Where 0.25 s of an element's CPU, or 5% and over 50 ms, is in no record, its unread
   dependencies are under `declared_vs_used.skipped` with the figure. A static program that uses less than that is still missed (`UX-4580`).
 - **`bga pilot-results` calls a class of builds under 30 s not ready to enforce** (`UX-4342`): there a second that comes and goes fails the total or the efficiency gate. No verdict changes.
 - **Nine messages say what is so** (`UX-4343`). Where both gates fail, `bga compare` exits 5 as before and names both. The pilot kit comments NOT JUDGED on the first build of a class, says which gate decided, and writes `band`

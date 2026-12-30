@@ -45,15 +45,15 @@ A guard for each line, red on today's words.
 ## Outcome (round 367, 2026-12-30)
 
 ```text
-1  "No gate fails for that alone, though one on the total or the efficiency can: ..."; `pilot.md` says the same
-2  "... withheld ...; a gate by `--band-from-class` fails all the same where a faster build did the same work."
+1  "...: it used no more CPU time to match ... No gate fails for that alone, though one on the total or the efficiency can"; `pilot.md` says the same
+2  "... withheld ...; a gate by `--band-from-class` can fail all the same, where a faster build did the same work."
 3  exit 5 as before; stderr has "Regression gate FAILED" beside "Efficiency gate FAILED"
 4  "verdict exit 4 (judged by its total)", and `band` in the file
 5  gone since `UX-4381` ("this comparison was given no record of the files that the candidate opened"); it had no guard, and has one now
 6  "no process was recorded, so there is nothing to say of one."
 7  the first kept build of a class gets a comment, NOT JUDGED and why. `verdicts.tsv` gets no line for it, as before
 8  "kept .../review/default/20261230T222547Z.bga-bundle.tar.gz", and no line with a path that is gone
-9  "not judged"; "1 task is reported SHORTER"; "0 earlier builds have CPU times read with this one's `--trace-spine`, 10 are needed"
+9  "not judged"; "1 task is reported SHORTER"; "0 earlier builds have CPU times read as this one's were, with the ptrace spine or without it, 10 are needed"
 ```
 
 The kit ran 13 real builds of a small project: 7, 8 and 9 read as above.

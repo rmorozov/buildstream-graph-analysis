@@ -10367,13 +10367,14 @@ class _ElementOpensCoverage:
         element = record.get("element") or "unknown"
         entry = self.coverage.get(element)
         if entry is None:
-            entry = self.coverage[element] = {"processes": 0, "opens_covered": 0, "spine_only": 0}
+            entry = self.coverage[element] = {"processes": 0, "opens_covered": 0, "spine_only": 0, "hook_only": 0}
             self.first[element] = self.clock[0]
         entry["processes"] += 1
         if record.get("coverage") == COVERAGE_SPINE_ONLY:
             entry["spine_only"] += 1
         else:
             entry["opens_covered"] += 1
+            entry["hook_only"] += record.get("coverage") != COVERAGE_BOTH
 
     def rekey(self, key_of) -> None:
         _rekey(self.first, key_of)
@@ -10397,10 +10398,10 @@ class _ElementOpensCoverage:
         return self.coverage
 
 
-#: UX-4344: from here on the CPU that no record holds may be a static program's. The elements of 37 pairs that real captures
-#: call never read miss at most 3.9% and 0.12 s, a shell's own forks; under both, a static program goes unnoticed.
-UNSEEN_CPU_SHARE = 0.05
+#: UX-4344: CPU that no record holds is a static program's from a quarter second on, from 5% where that is over 50 ms, or where it is
+#: half of the element's. A shell's own forks leave less: 3.9% and 0.12 s in real captures, 25 to 35 ms in builds of half a second.
 UNSEEN_CPU_US = 250_000
+UNSEEN_CPU_SHARE, UNSEEN_CPU_FLOOR_US = 0.05, 50_000
 
 
 def _why_unseen(element: str, cpu: Optional[dict]) -> Optional[str]:
@@ -10410,18 +10411,19 @@ def _why_unseen(element: str, cpu: Optional[dict]) -> Optional[str]:
     missed, whole = cpu.get("missed_cpu_us"), cpu.get("kernel_cpu_us") or 0
     if missed is None:
         return f"how much CPU of {element} no record holds is not known, so a static program may have run"
-    if missed >= UNSEEN_CPU_US or missed >= UNSEEN_CPU_SHARE * whole > 0:
+    if whole and missed >= min(UNSEEN_CPU_US, max(UNSEEN_CPU_FLOOR_US, UNSEEN_CPU_SHARE * whole), whole / 2):
         return (
             f"{missed / 1000:,.0f} of the {whole / 1000:,.0f} ms of CPU of {element} went to processes that left no record, as a "
-            "static program does"
+            "static program or a shell's own fork does"
         )
     return None
 
 
-def _doubt_the_unseen(opens_by_element: dict, cpu_by_element: dict, spine_saw: Mapping) -> None:
-    """Mark each element of which a program ran that nobody saw; the spine sees every one, so not those in `spine_saw`."""
+def _doubt_the_unseen(opens_by_element: dict, cpu_by_element: dict, coverage: Mapping) -> None:
+    """Mark each element of which a program ran that nobody saw; not one whose every process the spine recorded, as it sees them all."""
     for element, observed in opens_by_element.items():
-        if element not in spine_saw and (why := _why_unseen(element, cpu_by_element.get(element))):
+        by_spine = (coverage.get(element) or {}).get("hook_only", 1) == 0
+        if not by_spine and (why := _why_unseen(element, cpu_by_element.get(element))):
             observed["unseen"] = why
 
 

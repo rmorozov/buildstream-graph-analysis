@@ -1564,7 +1564,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
             f"within_observed_range, and the duration verdict is "
             f"withheld rather than issued against the set's own spread"
             + (
-                "; a gate by `--band-from-class` fails all the same where a faster build did the same work."
+                "; a gate by `--band-from-class` can fail all the same, where a faster build did the same work."
                 if pct and pct > 0
                 else "."
             )

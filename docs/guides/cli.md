@@ -1251,9 +1251,9 @@ starts a pid namespace of its own, or in a log of an old hook that names no sand
 missed part from a tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build`
 misses 96%, so compare such an element by its time, or capture it with `--trace-spine=on`.
 
-What such a program opened is not known either. So where an element misses 5% of its CPU or 0.25 s, or how much is not known, no
+What such a program opened is not known either. So where an element misses 0.25 s of CPU, 5% and over 50 ms, or half, or how much is not known, no
 dependency of it is called never read (`UX-4344`): `declared_vs_used.skipped` in the native report names it with the reason.
-A static program under both limits is still not noticed; the spine records it.
+A static program under those limits is still not noticed, and a `configure` with thousands of shell forks can be over them with none; the spine tells the two apart.
 
 A program with threads whose main thread leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 short
 links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that another thread ends so, or that calls

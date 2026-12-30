@@ -211,6 +211,7 @@ def test_an_input_at_the_root_is_the_top_level_row(tmp_path):
         "/b/_builddir/tmp-introspectu3xheg46/Fwupd-2.0.c",
         "/b/_builddir/CMakeFiles/CMakeScratch/TryCompile-q1/src.c",
         "/b/_builddir/CMakeFiles/3.31.2/CompilerIdC/CMakeCCompilerId.c",
+        "/b/x.dir/_b/CMakeFiles/CMakeTmp/testCCompiler.c",
         "/tmp/ffconf.ycRv8Gx9/test.c",
     ],
 )

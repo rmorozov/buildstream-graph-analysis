@@ -29,7 +29,7 @@ track: judgement: whether the record gains the working folder, or the report onl
 ## Decision
 
 ```text
-Route:     a folder that meson, cmake, g-ir-scanner or a `configure` in /tmp makes for its probes is counted as outside the tree, so it names no subtree
+Route:     a folder that meson, cmake or g-ir-scanner makes for its probes, and all of /tmp, where a `configure` makes its own and BuildStream stages no source, is counted as outside the tree, so it names no subtree
            and moves no root. `CMakeFiles/<target>.dir` stays: a precompiled header is compiled there
 Rejected:  the working folder in each record, which would split relative sources too: it costs every process
 ```
@@ -57,6 +57,6 @@ before  root .../_b/meson-private   tmpb264dbga 11 ms, tmp7w3n44v7 11 ms, tmpv6_
 after   root none                   no subtree; 117.7 of 117.7 ms unkeyed, 10 processes of 16 outside the tree
 ```
 
-**Mutations:** the rule taken out, 6 failed of 25; `CMakeFiles/<target>.dir` dropped with the rest, 1 failed.
+**Mutations:** the rule taken out, 7 failed of 26; `CMakeFiles/<target>.dir` dropped with the rest, 1 failed; any `*.dir` in the path kept, 1 failed.
 
 **Deviation:** `tests/fixtures/sandbox_shards/report.json` was written again: its compiles in `/tmp` are now outside the tree. The merge of shards is still guarded (its sum taken out: 10 failed).

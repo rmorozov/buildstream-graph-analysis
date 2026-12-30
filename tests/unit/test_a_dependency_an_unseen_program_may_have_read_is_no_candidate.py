@@ -1,7 +1,8 @@
 """UX-4344: a dependency nobody was seen to open is no candidate where the element's CPU says that a process left no record.
 
-holds: from 5% of the kernel's count on, or 0.25 s, and where the count is not known; one that was read stands; a capture whose
-spine saw every process, one whose missed CPU is a shell's own forks and one with no CPU figure keep the candidate.
+holds: from 0.25 s on, from 5% of the kernel's count where that is over 50 ms, from half of it, and where the count is not known; one
+that was read stands; an element whose every process the spine saw, one whose missed CPU is a shell's own forks and one with no CPU
+figure keep the candidate.
 Live: a static program and the same one linked dynamically, through the whole report and `bga correlate`'s view.
 """
 
@@ -38,11 +39,13 @@ def _verdict(cpu, coverage=None):
     ("missed", "whole", "said"),
     [
         (3_440_000, 3_440_000, "3,440 of the 3,440 ms of CPU of app.bst went to processes that left no record"),
-        (5_000, 100_000, "5 of the 100 ms"),
+        (100_000, 2 * SECOND, "100 of the 2,000 ms"),
+        (50_000, 400_000, "50 of the 400 ms"),
+        (30_000, 60_000, "30 of the 60 ms"),
         (250_000, 900 * SECOND, "250 of the 900,000 ms"),
         (None, None, "how much CPU of app.bst no record holds is not known"),
     ],
-    ids=["all-of-its-work", "a-twentieth", "a-quarter-second-of-many", "not-known"],
+    ids=["all-of-its-work", "a-twentieth", "fifty-ms", "half", "a-quarter-second-of-many", "not-known"],
 )
 def test_the_pair_is_skipped_with_the_figure(missed, whole, said):
     verdict = _verdict(_cpu(missed, whole))
@@ -55,14 +58,15 @@ def test_the_pair_is_skipped_with_the_figure(missed, whole, said):
     ("cpu", "coverage"),
     [
         (_cpu(0, SECOND), None),
-        (_cpu(4_999, 100_000), None),
+        (_cpu(99_999, 2 * SECOND), None),
+        (_cpu(35_000, 418_000), None),
         (_cpu(249_999, 900 * SECOND), None),
         (_cpu(0, 0), None),
         (_cpu(None, None, measured=0), None),
         ({}, None),
-        (_cpu(SECOND, 2 * SECOND), {ELEMENT: {"processes": 4, "opens_covered": 4}}),
+        (_cpu(SECOND, 2 * SECOND), {ELEMENT: {"processes": 4, "opens_covered": 4, "hook_only": 0}}),
     ],
-    ids=["seen-whole", "under-a-twentieth", "under-a-quarter-second", "no-cpu-at-all", "an-old-hook", "no-row", "the-spine-saw-all"],
+    ids=["seen-whole", "under-a-twentieth", "forks-of-a-short-build", "under-a-quarter-second", "no-cpu-at-all", "an-old-hook", "no-row", "the-spine-saw-all"],
 )  # fmt: skip
 def test_the_pair_stays_a_candidate(cpu, coverage):
     assert [row["dependency"] for row in _verdict(cpu, coverage)["unused_candidates"]] == ["unread.bst"]
@@ -117,3 +121,10 @@ def test_the_whole_report_asks_the_cpu(built, tmp_path, monkeypatch, program, un
     monkeypatch.setattr(tracer, "discover_element_names", lambda _dir: [])
     report = tracer.load_and_summarize(str(log), project_dir=str(tmp_path))
     assert _plane2_view(report)[ELEMENT].get("unused_dependencies") == unread
+
+
+def test_the_spine_of_another_element_vouches_for_none():
+    """`--trace-spine=auto` attaches it to some sandboxes only."""
+    records = [{"element": "other.bst", "coverage": tracer.COVERAGE_BOTH}, {"element": ELEMENT, "coverage": "hook"}]
+    coverage = tracer.compute_element_opens_coverage(records)
+    assert _verdict(_cpu(SECOND, 2 * SECOND), coverage)["unused_candidates"] == []

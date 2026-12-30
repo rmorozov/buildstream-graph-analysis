@@ -69,7 +69,7 @@ def directory_key(path: str) -> str:
 
 
 def is_scratch(directory: str) -> bool:
-    """UX-4466: a folder made for a probe or a generated file, never a source's: meson's and cmake's own, g-ir-scanner's, /tmp.
+    """UX-4466: a folder made for a probe or a generated file, never a source's: meson's and cmake's own, g-ir-scanner's, and all of /tmp, where BuildStream stages no source.
 
     `CMakeFiles/<target>.dir` is kept: a target's precompiled header is compiled there."""
     parts = directory.split("/")[1:]
@@ -77,7 +77,7 @@ def is_scratch(directory: str) -> bool:
         parts[0] == "tmp"
         or "meson-private" in parts
         or any(name.startswith("tmp-introspect") for name in parts)
-        or ("CMakeFiles" in parts and not any(name.endswith(".dir") for name in parts))
+        or any(name == "CMakeFiles" and not after.endswith(".dir") for name, after in zip(parts, [*parts[1:], ""]))
     )
 
 

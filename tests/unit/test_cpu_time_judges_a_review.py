@@ -183,7 +183,8 @@ class TestWhichOfTheTwoJudges:
 
         assert code == EXIT_OK, output
         assert (
-            f"judged by the clock, for {said} CPU times read with this one's `--trace-spine`, 10 are needed" in output
+            f"judged by the clock, for {said} CPU times read as this one's were, with the ptrace spine or without it, 10 are needed"
+            in output
         )
 
     @pytest.mark.parametrize(

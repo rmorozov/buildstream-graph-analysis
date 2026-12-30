@@ -24,7 +24,7 @@ def test_a_withheld_direction_says_that_the_bands_gate_still_fails(candidate, fa
     }
     said = _verdict_rule("within_observed_range", document)["sentence"]
     assert "the duration verdict is withheld" in said
-    assert ("a gate by `--band-from-class` fails all the same" in said) is fails
+    assert ("a gate by `--band-from-class` can fail all the same" in said) is fails
 
 
 def test_the_column_that_is_missing_names_what_it_was_not_given():
@@ -110,7 +110,7 @@ def test_the_first_build_of_a_class_says_that_it_was_not_judged(pilot):
     done = pilot.run("report", PILOT_ENFORCE="on")
     assert done.returncode == 0, done.stderr
     assert done.stdout.startswith("<!-- bga-ci-comment -->") and "**NOT JUDGED**\n" in done.stdout
-    assert "This is the first kept build of the class review/default" in done.stdout
+    assert "No other build of the class review/default is kept" in done.stdout
 
 
 def test_the_capture_step_names_only_a_bundle_that_is_there(pilot):

@@ -3337,11 +3337,11 @@ _STRUCTURAL_TABLES = {
             },
             "avg_fanin": {
                 QUANTITY: "ratio",
-                "description": "Direct dependencies per element, averaged.",
+                "description": "Direct dependencies per element, averaged; the average fan-out by construction (an edge is one in-edge and one out-edge).",
             },
             "avg_fanout": {
                 QUANTITY: "ratio",
-                "description": "Direct dependents per element, averaged.",
+                "description": "Direct dependents per element, averaged; the average fan-in by construction (an edge is one in-edge and one out-edge).",
             },
             "max_parallelism": {
                 QUANTITY: "count",
@@ -5315,9 +5315,7 @@ _ANALYZE_HINTS = {
                 "description": "What this recommendation is not. Read it "
                 "before acting: the sweep replays observed "
                 "durations and does not model contention, "
-                "and one capture went in. A "
-                "consumer that drops this sentence is left "
-                "with a number that looks like a setting."
+                "and one capture went in."
             },
             # UX-1324: present only when the run built fewer elements than builders.
             "withheld": {
@@ -5736,10 +5734,7 @@ _ANALYZE_HINTS = {
                 "description": "Makespan against the certified floor. `LB / "
                 "horizon`, so it is bounded at 1 — a share "
                 "against a bound this run proved, never "
-                "against an ideal build. The finding that "
-                "quotes this declared `share` while the "
-                "floor itself declared `ratio`; one number "
-                "cannot have two units.",
+                "against an ideal build.",
             },
             "occupancy_share": {
                 QUANTITY: "share",

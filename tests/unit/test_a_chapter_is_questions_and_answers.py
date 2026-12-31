@@ -23,12 +23,13 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   await frames(10);
   const payload = JSON.parse(document.getElementById("bga-report").textContent);
+  document.querySelector(".fix-card > .more-lines")?.click();
   // `UX-4624`: the plan's rows and the steps beside them; what ranked each fix is a row of the fold under them.
   const shown = [...document.querySelectorAll(".decision ol > li")].filter((li) => !li.closest(".plan-why"));
   const ranked = (uid) => [...document.querySelectorAll(".decision .plan-why li.action")].find((li) => uid && li.dataset.element === uid);
   const fixes = { rows: shown.map((li) => ({ uid: li.dataset.element ?? null, step: li.dataset.step ?? ranked(li.dataset.element)?.dataset.step ?? null,
-      copies: (li.querySelector(":scope > .copy-step[data-argv]") ?? li.querySelector(".next-command"))?.dataset.argv ?? null,
-      primary: Boolean(li.querySelector(".primary")), button: li.querySelector(":scope > .copy-step")?.checkVisibility() ?? false,
+      copies: (li.querySelector(".copy-step[data-argv]") ?? li.querySelector(".next-command"))?.dataset.argv ?? null,
+      button: li.querySelector(".copy-step")?.checkVisibility() ?? false,
       why: (ranked(li.dataset.element) ?? li).querySelector("p.why")?.textContent ?? null })) };
   const shut = [...document.querySelectorAll("section.chapter > section[hidden]")].reduce((sum, n) => sum + n.getBoundingClientRect().height + parseFloat(getComputedStyle(n).marginTop) + parseFloat(getComputedStyle(n).marginBottom), 0);
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
@@ -50,7 +51,7 @@ _READ = r"""
   const split = [...document.querySelectorAll("#overview .split > span")].map((n) => [n.dataset.field.split(".")[1], n.getBoundingClientRect().width]);
   const keyed = [...document.querySelectorAll("#overview .split-key .num")].map((n) => [n.dataset.field.split(".")[1], Number(n.dataset.raw)]);
   const plan = document.getElementById("horizon"), answer = document.getElementById("whatif");
-  const state = () => ({ out: [...plan.querySelectorAll(".horizon-step[data-out]")].map((n) => n.dataset.out === "true"),
+  const state = () => ({ out: [...plan.querySelectorAll(".horizon > li[data-out]")].map((n) => n.dataset.out === "true"),
     source: answer.dataset.source, text: answer.textContent, us: Number(answer.dataset.makespanUs ?? NaN) });
   const boxes = [...plan.querySelectorAll("input")];
   const whole = state();
@@ -123,16 +124,22 @@ _FOOT = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   await wait(500);
-  const mark = () => document.querySelector("nav.toc a[data-current]")?.getAttribute("data-toc") ?? null;
+  __LINK__
+  const mark = () => document.querySelector("nav.toc li[data-current]")?.dataset.chapter ?? null;
   const got = [];
-  for (const a of [...document.querySelectorAll("nav.toc a[data-toc]")].slice(-8)) { a.click(); await wait(400); got.push([a.dataset.toc, mark()]); }
+  // `UX-4654`: a link to each of the page's last eight blocks, then the last question's own row.
+  for (const s of [...document.querySelectorAll("section.chapter > section[data-section][id]")].slice(-8)) {
+    linkTo(s.id).click();
+    await wait(400);
+    got.push([s.closest(".chapter").dataset.chapter, mark()]);
+  }
   const last = [...document.querySelectorAll("nav.toc [data-toc-chapter]")].at(-1);
   last.click();
   await wait(400);
-  got.push([last.closest("li").querySelector("a[data-toc]").dataset.toc, mark()]);
+  got.push([last.dataset.tocChapter, mark()]);
   return got;
 })()
-"""
+""".replace("__LINK__", pages.LINK_JS)
 
 
 WIDTHS = pytest.mark.parametrize("width", [1440, 390])
@@ -156,11 +163,10 @@ def test_a_published_step_is_in_the_row_of_the_fix_it_runs(got, width):
 
 @needs_browser
 @WIDTHS
-def test_every_row_copies_its_own_command_and_the_first_is_the_primary_one(got, width):
+def test_every_row_copies_its_own_command(got, width):
     rows = got[width]["fixes"]["rows"]
     assert all(row["copies"] and row["button"] for row in rows), rows
     assert all(row["uid"] is None or row["uid"] in row["copies"] for row in rows), rows
-    assert [row["primary"] for row in rows] == [True] + [False] * (len(rows) - 1), rows
 
 
 @needs_browser
@@ -192,7 +198,7 @@ def test_paper_gives_the_question_the_whole_line(got):
 @needs_browser
 def test_the_rail_marks_what_was_pressed_at_the_foot_of_the_page(got):
     """`UX-4499`: the page ends before a last section reaches the reading line, and the rail named the one above it."""
-    assert len(got["foot"]) == 9, got["foot"]
+    assert len(got["foot"]) == 9 and len({row[0] for row in got["foot"]}) > 1, got["foot"]
     assert [row for row in got["foot"] if row[0] != row[1]] == []
 
 

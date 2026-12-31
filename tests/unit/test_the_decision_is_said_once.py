@@ -37,7 +37,11 @@ _MEASURE = (
   const sentences = text.split(/(?<=[.?!])\s+|\n+/)
     .map((s) => s.replace(/\s+/g, " ").trim())
     .filter((s) => s.split(" ").length >= 8);
-  const sub = document.querySelector('nav.toc [data-toc-sub="next_steps"]');
+  const jump = document.getElementById("jump");
+  jump.value = "run next";
+  jump.dispatchEvent(new Event("input", { bubbles: true }));
+  const found = [...document.querySelectorAll(".jump-hits button[data-jump]")].map((b) => b.dataset.jump)
+    .filter((key) => document.getElementById(key)?.getAttribute("aria-label") === "What should I run next?");
   return {
     sentences,
     whyFolds: document.querySelectorAll("#decision details.why-ranked").length,
@@ -45,8 +49,7 @@ _MEASURE = (
     nextStepsSection: !!document.querySelector('[data-section="next_steps"]'),
     panelSteps: document.querySelectorAll("#decision li[data-step]").length,
     compareChapter: !!document.getElementById("chapter-compare"),
-    railSub: sub && { href: sub.getAttribute("href"), text: sub.textContent,
-                      target: !!document.getElementById(sub.getAttribute("href").slice(1)) },
+    found,
   };
 })()
 """
@@ -82,10 +85,10 @@ class TestTheDecisionIsSaidOnce:
         seen = page["sentences"]
         assert sorted({s[:90] for s in seen if seen.count(s) > 1}) == [], label
 
-    def test_next_steps_is_the_rails_link_into_the_panel(self, landed):
+    def test_next_steps_is_the_searchs_answer_in_the_panel(self, landed):
         label, page = landed
         assert not page["nextStepsSection"], label
-        assert page["railSub"] == {"href": "#decision-next", "text": "What should I run next?", "target": True}, label
+        assert page["found"] == ["decision-next"], label
 
 
 @needs_browser

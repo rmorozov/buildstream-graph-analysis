@@ -27,11 +27,11 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 _DEPTH_COUNT_ALONE = re.compile(r"^\d+ levels?, \d+ rows?$")
 
 #: Force every `<details>` open once, so the guard sees both glyphs -
-#: never the JSON door, which is not this rule's disclosure.
+#: never the JSON door, nor a "⋯" menu (`UX-4650`), which are not this rule's disclosure.
 _MEASURE = r"""
 (() => {
   const rows = [];
-  for (const d of document.querySelectorAll("details:not(.raw-json)")) {
+  for (const d of document.querySelectorAll("details:not(.raw-json):not(.row-menu)")) {
     const summary = d.querySelector(":scope > summary");
     if (!summary) continue;
     const before = getComputedStyle(summary, "::before").content;

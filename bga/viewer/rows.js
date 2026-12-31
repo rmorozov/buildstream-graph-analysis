@@ -105,11 +105,11 @@ export function barList(rows, { shown = 8, more = null, head = null } = {}) {
   return el("div", {}, named, list, button);
 }
 
-/** One fix: a tick to count it, what to fix and why, the bar of what it saves, the saving, the length after it, and its command. */
+/** One fix: a tick to count it, what to fix and why, the bar of what it saves, the saving, the length after it, and its command, as text or as its own button. */
 export function fixRow({ check = null, name, why, segments = null, saves, then = null, copy = null }) {
   return el("li", { class: "fix-line" }, el("span", {}, check), el("span", { class: "fix-name" }, name, why ? el("small", {}, why) : null),
     segments ? track(segments) : el("span"), el("span", { class: "fix-saves" }, saves), el("span", { class: "fix-then" }, then),
-    copy ? copyText("Copy", copy, typeof name === "string" ? name : name?.textContent) : el("span"));
+    copy?.nodeType || typeof copy !== "string" ? copy ?? el("span") : copyText("Copy", copy, typeof name === "string" ? name : name?.textContent));
 }
 
 /** One choice of a few, as buttons in a row: `options` are `[value, label]`. */

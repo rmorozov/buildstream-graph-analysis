@@ -70,15 +70,12 @@ _LABELS = """
   const own = (node) => [...node.childNodes]
     .filter((child) => child.nodeType === 3)
     .map((child) => child.textContent || "").join("").trim();
-  return [...document.querySelectorAll("nav.toc [data-toc]")].map((link) => {
-    const key = link.getAttribute("data-toc");
-    const section = document.querySelector(`[data-section="${key}"]`);
-    const head = section && section.querySelector("h2, h3");
-    return {
-      key,
-      rail: (link.textContent || "").trim(),
-      heading: head && head.closest("section[data-section]") === section ? own(head) : null,
-    };
+  // `UX-4654`: the list and, on a phone, its select hold the questions; each names its chapter as its heading does.
+  const chosen = [...document.querySelectorAll("#go-to option")].map((one) => one.textContent);
+  return [...document.querySelectorAll("nav.toc [data-toc-chapter]")].map((link, at) => {
+    const key = link.getAttribute("data-toc-chapter");
+    const head = document.querySelector(`#chapter-${key} > .chapter-head h2`);
+    return { key, rail: (link.textContent || "").trim(), chosen: chosen[at] ?? null, heading: head && own(head) };
   });
 })()
 """
@@ -104,11 +101,11 @@ class TestTheRailAsksWhatTheHeadingAsks:
         """The population, so nothing below can pass on an empty rail or
         on a rail whose entries all fell back to the key."""
         rows = booted[label]
-        assert len(rows) >= 20, len(rows)  # `UX-4622`, `UX-4624`: parts of a question are off the rail
+        assert len(rows) >= 6, len(rows)
         headed = [row for row in rows if row["heading"]]
         assert len(headed) == len(rows), [row["key"] for row in rows if not row["heading"]]
         asking = [row for row in rows if row["heading"].endswith("?")]
-        assert len(asking) >= 0.6 * len(rows), (  # `UX-4656`: a share, for a shorter page has fewer of both
+        assert len(asking) == len(rows), (
             f"only {len(asking)} of {len(rows)} headings ask a question; the "
             f"agreement below would be about labels nobody renamed"
         )
@@ -116,7 +113,11 @@ class TestTheRailAsksWhatTheHeadingAsks:
     def test_the_rail_entry_reads_its_destinations_heading(self, booted, label):
         """The whole item, over every rendered section at once."""
         rows = booted[label]
-        differ = [(row["key"], row["rail"], row["heading"]) for row in rows if row["rail"] != row["heading"]]
+        differ = [
+            (row["key"], row["rail"], row["heading"])
+            for row in rows
+            if not row["rail"] == row["chosen"] == row["heading"]
+        ]
         assert not differ, (
             f"{len(differ)} of {len(rows)} rail entries name their section something the section does not: {differ[:5]}"
         )
@@ -131,7 +132,7 @@ class TestTheRailAsksWhatTheHeadingAsks:
 #: authority the rail does, typing what the page calls a section finds
 #: it, and `palette` comes back equal to `heading`.
 #:
-#: Only the `SECTIONS` group is read - an element uid and a section key
+#: Only the `Questions` group is read - an element uid and a section key
 #: can both appear as `data-jump`, and the groups tell them apart.
 _PALETTE = """
 (() => {
@@ -139,11 +140,8 @@ _PALETTE = """
     .filter((child) => child.nodeType === 3)
     .map((child) => child.textContent || "").join("").trim();
   const box = document.getElementById("jump");
-  const rail = new Map([...document.querySelectorAll("nav.toc [data-toc]")]
-    .map((link) => [link.getAttribute("data-toc"),
-                    (link.textContent || "").trim()]));
   const offered = () => {
-    const head = document.querySelector('.jump-hits li[data-group="SECTIONS"]');
+    const head = document.querySelector('.jump-hits li[data-group="Questions"]');
     const rows = [];
     for (let node = head && head.nextElementSibling; node;
          node = node.nextElementSibling) {
@@ -163,8 +161,7 @@ _PALETTE = """
     box.value = heading;
     box.dispatchEvent(new Event("input", { bubbles: true }));
     const hit = offered().find(([jump]) => jump === key);
-    out.push({ key, heading, palette: hit ? hit[1] : null,
-               rail: rail.get(key) ?? null });
+    out.push({ key, heading, palette: hit ? hit[1] : null });
   }
   box.value = "";
   box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -199,15 +196,10 @@ class TestThePaletteAsksWhatTheHeadingAsks:
         )
 
     def test_the_palette_entry_reads_its_destinations_heading(self, palette, label):
-        """The item: one string per section over rail, palette and
+        """The item: one string per section over the palette and its
         heading."""
         rows = [row for row in palette[label] if row["palette"] is not None]
-        differ = [
-            (row["key"], row["palette"], row["heading"], row["rail"])
-            for row in rows
-            # `UX-4622`: a part of a question is off the rail, and the palette is its way in.
-            if row["palette"] != row["heading"] or row["rail"] not in (row["palette"], None)
-        ]
+        differ = [(row["key"], row["palette"], row["heading"]) for row in rows if row["palette"] != row["heading"]]
         assert not differ, (
             f"{len(differ)} of {len(rows)} palette entries name their section "
             f"something the section or the rail does not: {differ[:5]}"

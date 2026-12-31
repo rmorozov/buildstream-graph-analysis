@@ -69,12 +69,16 @@ _READ = r"""
       })),
     },
     panel: panel && {
-      steps: [...panel.querySelectorAll("li[data-step]")].map(step),
+      // `UX-4655`: the row says what to do and copies it; the step in full is in the fold under the list.
+      steps: [...panel.querySelectorAll(".plan-why li[data-step]")].map(step),
+      rows: panel.querySelectorAll(".fix-line[data-step] .copy-step").length,
     },
-    rail: [...document.querySelectorAll('nav.toc [data-toc-sub="next_steps"]')].map((a) => ({
-      href: a.getAttribute("href"),
-      exists: !!document.getElementById(a.getAttribute("href").slice(1)),
-    })),
+    found: ((box) => {
+      box.value = "run next";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return [...document.querySelectorAll(".jump-hits button[data-jump]")].filter((b) => b.textContent.includes("What should I run next?"))
+        .map((b) => ({ key: b.dataset.jump, exists: !!document.getElementById(b.dataset.jump) }));
+    })(document.getElementById("jump")),
     // The control. `provenance` is an array of objects on both
     // fixtures, it is **not** a runbook, and it reaches the runbook
     // branch's own `if` - which most of this page's tables, drawn by
@@ -152,10 +156,11 @@ class TestTheRunbookIsDrawnOnce:
         for label, page in read.items():
             assert len(page["panel"]["steps"]) == len(declared[label]), label
 
-    def test_the_rail_links_the_panels_list(self, read):
-        assert {label: page["rail"] for label, page in read.items()} == {
-            "golden": [{"href": "#decision-next", "exists": True}],
-            "macro_micro": [{"href": "#decision-next", "exists": True}],
+    def test_the_search_finds_the_panels_list(self, read):
+        """`UX-4654`: the side list holds the questions alone, so the search answers this one."""
+        assert {label: page["found"] for label, page in read.items()} == {
+            "golden": [{"key": "decision-next", "exists": True}],
+            "macro_micro": [{"key": "decision-next", "exists": True}],
         }
 
     def test_the_other_reason_array_still_draws_a_table(self, read):
@@ -173,7 +178,11 @@ class TestTheRunbookIsDrawnOnce:
 class TestEachStepIsWhyThenCommandThenCitation:
     def test_the_panel_lists_every_published_step(self, read, declared):
         for label, page in read.items():
-            assert [step["id"] for step in page["panel"]["steps"]] == [step["id"] for step in declared[label]], label
+            # A fix's own step stands with its fix, so the order is the list's and each is there once.
+            assert sorted(step["id"] for step in page["panel"]["steps"]) == sorted(
+                step["id"] for step in declared[label]
+            ), label
+            assert page["panel"]["rows"] >= 1, label
 
     def test_each_step_carries_exactly_one_command(self, read):
         for label, page in read.items():

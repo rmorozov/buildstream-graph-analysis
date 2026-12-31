@@ -184,5 +184,6 @@ console.log(JSON.stringify({json.dumps(list(_SPELLED))}.map((us) => [duration(us
 @needs_node
 def test_the_first_action_says_its_saving_as_the_findings_do():
     text = source("renderDecision")
-    assert "saves up to ${duration(action.saving_us)}" in text
+    # `UX-4655`: the column says "saves at most", and the one speller says how much.
+    assert '"saves at most"' in text and "\\u2212${duration(us)}" in text
     assert not [p.name for p in (REPO / "bga" / "viewer").glob("*.js") if "function seconds(" in p.read_text("utf-8")]

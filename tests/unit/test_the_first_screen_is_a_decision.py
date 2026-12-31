@@ -481,10 +481,11 @@ if (panel) {
   }
   decision = {
     diagnosis: panel.attrs["data-diagnosis"],
-    sentence: (find(panel, (n) => n.className === "diagnosis") ?? {}).textContent,
+    // `UX-4655`: said in plain words above, and the published sentence in the fold.
+    sentence: find(panel, (n) => n.attrs["data-field"] === "headline.sentence")?.textContent,
     values,
     actions: all(panel, (n) => n.className === "action").map((n) => {
-      const worth = find(n, (x) => (x.className ?? "").startsWith("worth"));
+      const worth = find(n, (x) => (x.className ?? "").startsWith("worth num"));
       return { element: n.attrs["data-element"],
                finding: n.attrs["data-finding"],
                worth: worth ? worth.attrs["data-raw"] : null,

@@ -1,12 +1,10 @@
-"""UX-1177: Jump and the rail agree on folds and presets.
+"""UX-1177: the search finds every question the side list has, and every named fold and view under them.
 
-Chromium on the 114-element two-plane run at 1440: every rail sub-entry
-(a fold or a preset) is a Jump hit under its own text, a rail press on a
-level fold leaves it open, the level folds' summaries read apart, the
-Top-N select's name is a phrase, and a partial uid several elements
-share says how many. On the heavy-binary page a Jump press lands an
-element's card, a mounted binary row and a row past the bound at the
-target's scroll margin, below its table's stuck tools for a row.
+Chromium on the 114-element two-plane run at 1440: every question is an answer under its own text, an
+answer that is a fold opens it and one that is a view picks it, the level folds' summaries read apart,
+the Top-N select's name is a phrase, and a partial uid several elements share says how many. On the
+heavy-binary page a press lands an element's card, a mounted binary row and a row past the bound at
+the target's scroll margin, below its table's stuck tools for a row.
 
 Styleguide §3h.
 """
@@ -34,7 +32,7 @@ _WALK = r"""
     jump.dispatchEvent(new Event("input", { bubbles: true }));
     return [...document.querySelectorAll(".jump-hits button[data-jump]")].map(text);
   };
-  const rail = [...document.querySelectorAll("nav.toc a[data-toc-sub], nav.toc a[data-toc-view]")].map(text);
+  const rail = [...document.querySelectorAll("nav.toc button")].map(text);
   const missed = rail.filter((entry) => !hits(entry).includes(entry));
   const typed = Object.fromEntries(["level 3", "critical", "leaves"].map((q) => [q, hits(q)]));
   hits("");
@@ -43,10 +41,19 @@ _WALK = r"""
   const select = document.querySelector('select.top-n[aria-label^="Rows shown: Level 1"]')
     ?? document.querySelector('table[data-table="levels.1.elements"]')?.closest(".map-table")
       ?.querySelector("select.top-n");
-  const link = [...document.querySelectorAll("nav.toc a[data-toc-sub]")].find((a) => text(a) === "Elements · Level 3");
-  link?.click();
-  await turn(300);
-  const fold = link ? document.getElementById(decodeURIComponent(link.getAttribute("href").slice(1))) : null;
+  const press = async (typed, entry) => {
+    hits(typed);
+    const hit = [...document.querySelectorAll(".jump-hits button[data-jump]")].find((b) => text(b) === entry);
+    hit?.click();
+    await turn(300);
+    return hit?.getAttribute("data-jump") ?? null;
+  };
+  const link = await press("level 3", "Elements · Level 3");
+  const fold = document.getElementById(link ?? "");
+  const hash = location.hash;
+  const view = [...document.querySelectorAll("#elements select.preset-view option")].find((o) => o.textContent.startsWith("Leaves"));
+  await press("leaves", view.textContent);
+  const picked = view.closest("select").value === view.value;
   const ask = document.querySelector("[data-role=query-element]");
   const note = document.getElementById(ask?.getAttribute("aria-describedby") ?? "");
   let partial = null;
@@ -60,7 +67,7 @@ _WALK = r"""
     partial = { needle, population, says: text(note), sample: uids.slice(0, 3) };
   }
   return { rail, missed, typed, levels, selectName: select?.getAttribute("aria-label") ?? null,
-           linked: Boolean(link), open: fold?.open ?? null, hash: location.hash, partial };
+           linked: link, open: fold?.open ?? null, hash, picked, partial };
 })()
 """
 
@@ -86,10 +93,8 @@ _LAND = r"""
   }
   const key = { element: rows[rows.length - 1]?.getAttribute("data-element"),
                 binary: rows[rows.length - 1]?.getAttribute("data-binary"), unmounted: names[0] }[KIND];
-  // `UX-1260`: a rail-open drive opens the rail by its own toggle first and reads it open.
-  const toc = document.querySelector(".toc");
-  if (RAIL === "open" && toc?.getAttribute("data-folded") === "true") toc.querySelector(".toc-title")?.click();
-  const rail = toc?.getAttribute("data-folded") ?? null;
+  // `UX-1260`: the side list beside the report as it is pressed.
+  const rail = Boolean(document.querySelector(".toc")?.checkVisibility());
   press(key);
   await turn(1200);
   const at = KIND === "element"
@@ -112,12 +117,10 @@ _LAND = r"""
 def landed(tmp_path_factory):
     into = tmp_path_factory.mktemp("ux1177-heavy")
     uri = pages.export_uri(pages.heavy_binary_run(into), into / "page")
-    drives = [(kind, "as-found") for kind in ("element", "binary", "unmounted")]
-    drives += [("binary", "open"), ("unmounted", "open")]
     with Browser(find_chrome()) as browser:
         return [
-            browser.measure(uri, f"const KIND = {kind!r}; const RAIL = {rail!r};" + _LAND, 1440, 900) | {"drive": rail}
-            for kind, rail in drives
+            browser.measure(uri, f"const KIND = {kind!r};" + _LAND, 1440, 900)
+            for kind in ("element", "binary", "unmounted")
         ]
 
 
@@ -129,19 +132,19 @@ def walked(tmp_path_factory):
 
 @needs_browser
 class TestJumpFindsWhatTheRailLists:
-    def test_every_rail_entry_is_a_jump_hit(self, walked):
-        assert len(walked["rail"]) >= 10, walked["rail"]
+    def test_every_question_in_the_list_is_an_answer(self, walked):
+        assert len(walked["rail"]) >= 5, walked["rail"]
         assert walked["missed"] == [], walked["missed"]
 
-    def test_the_words_a_reader_types_find_the_rail_entries(self, walked):
+    def test_the_words_a_reader_types_find_the_folds_and_the_views(self, walked):
         typed = walked["typed"]
         assert "Elements · Level 3" in typed["level 3"], typed
         assert any("critical path" in hit.lower() for hit in typed["critical"]), typed
         assert any(hit.startswith("Leaves") for hit in typed["leaves"]), typed
 
-    def test_a_rail_press_on_a_fold_opens_it(self, walked):
-        assert walked["linked"], walked["rail"]
-        assert walked["open"] is True, walked
+    def test_an_answer_that_is_a_fold_opens_it_and_a_view_picks_it(self, walked):
+        assert walked["linked"] and walked["hash"].split("~")[0] == f"#{walked['linked']}", walked
+        assert walked["open"] is True and walked["picked"] is True, walked
 
     def test_each_level_fold_names_its_level(self, walked):
         levels = walked["levels"]
@@ -173,11 +176,11 @@ class TestJumpFindsWhatTheRailLists:
         # `UX-1235`: the stuck tools are measured, not the hash: their bottom clears the row, one row is shown.
         assert all(0 < t["stuck"] <= t["top"] + 1 and t["shown"] == 1 for t in rows), rows
 
-    def test_a_binary_lands_below_the_tools_with_the_rail_open_at_1440(self, landed):
-        """`UX-1260`: the rail read open before the press, the row under the stuck tools, one row shown."""
-        opened = [t for t in landed if t["drive"] == "open"]
-        assert len(opened) == 2 and all(t["rail"] == "false" for t in opened), opened
-        for t in opened:
+    def test_a_binary_lands_below_the_tools_beside_the_list_at_1440(self, landed):
+        """`UX-1260`: the side list in sight, the row under the stuck tools, one row shown."""
+        rows = [t for t in landed if t["kind"] != "element"]
+        assert len(rows) == 2 and all(t["rail"] for t in rows), rows
+        for t in rows:
             assert t["tag"] == "TR" and t["hash"] == "#by_binary" and t["shown"] == 1, t
             # `UX-4495`: rows shorten the chapter, so a landing near the foot is where the page ends, still under the tools.
             assert abs(t["top"] - max(t["section"], t["stuck"])) <= 8 or t["fromEnd"] == 0 and t["top"] < 850, t

@@ -267,6 +267,8 @@ class TestStatusToneIsNeverAlone:
     CHANNELS = {
         # The block's own `<h2>` says what the verdict is, and
         # `data-incomplete` / `data-warning` carry it as data.
+        # `UX-4655`: the failed build's last mark; the length above says "Failed after", the lane's words "and then it failed".
+        ".lane-end": "the words beside the lane and the page's first line",
         ".verdict.refused": "the heading names the state",
         ".verdict.warn": "the heading names the state",
         ".verdict.good": "the heading names the state",

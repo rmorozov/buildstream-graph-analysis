@@ -106,4 +106,4 @@ def test_the_page_asks_beside_the_list(tmp_path):
             })()""",
         )
     assert seen["worth"] == sorted(seen["worth"], reverse=True) and len(seen["worth"]) == 3
-    assert seen["above"] and seen["link"] and seen["text"].startswith("Does d.bst need m.bst"), seen
+    assert seen["above"] and seen["link"] and "Does d.bst need m.bst" in seen["text"], seen

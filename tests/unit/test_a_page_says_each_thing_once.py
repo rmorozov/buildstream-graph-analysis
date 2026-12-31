@@ -73,16 +73,16 @@ _READ = r"""
   const box = door?.closest("section");
   const doored = door && { open: box.querySelector(":scope > details:is(.rest, .answer-row)").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
-  const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
+  const rail = (name) => [...document.querySelectorAll("#run-menu button")].find((b) => b.textContent.trim() === name);
   const all = (open) => seats.every((seat) => seat.open === open) && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
   const last = later.querySelector("article.finding[id]");
   location.hash = `#${last.id}`;
   await frames(20);
   const met = later.open;
-  rail("Expand all").click();
+  rail("Open everything").click();
   await frames(3);
   const expanded = all(true);
-  rail("Collapse all").click();
+  rail("Shut everything").click();
   await frames(3);
   const collapsed = all(false);
   const step = async (go) => { history[go](); await new Promise((d) => setTimeout(d, 150)); await frames(3); };
@@ -147,7 +147,7 @@ def test_a_repeat_is_one_line_under_its_drawing_and_a_link_opens_it(got, width):
 
 @WIDTHS
 def test_every_way_in_reaches_what_a_line_holds(got, width):
-    """A link to a later finding, Expand all, Collapse all, and Back and Forward over them, on every fold."""
+    """A link to a later finding, Open everything, Shut everything, and Back and Forward over them, on every fold."""
     assert got[width]["ways"] == dict.fromkeys(("met", "expanded", "collapsed", "back", "first", "forward"), True)
 
 

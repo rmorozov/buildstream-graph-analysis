@@ -385,41 +385,21 @@ export function setAllOpen(root, open) {
   return boxes.length;
 }
 
-/**
- * The one label painter for a chapter's two controls: the document's fold
- * (`data-open`) and the rail row (`box.__railToggle`, a plain reference
- * because `nav.js` sets it while the rail is still detached). Both say
- * glyph, count and title (`UX-1044`); each glyph follows its own control's
- * disclosure - the fold's `data-open`, the rail row's `data-current`.
- */
+/** The one label painter for a chapter's fold. */
 export function labelFold(box) {
   const toggle = box?.querySelector?.("[data-chapter-open]");
-  const rail = box?.__railToggle ?? null;
-  if (!toggle && !rail) return;
+  if (!toggle) return;
   const held = [...box.children].filter((node) => node.hasAttribute?.("data-section") && !node.hasAttribute("data-element")).length;
   const title = box.getAttribute("aria-label");
   const open = isOpen(box);
-  if (toggle) {
-    toggle.setAttribute("aria-expanded", String(open));
-    const said = `Sections · ${held}`;
-    // `UX-4623`: a shut chapter is one row, its question and its answer; the count stands in its title.
-    toggle.textContent = open ? `${glyph(open)} ${said}` : glyph(open);
-    // UX-1169: the name leads with the visible label (WCAG 2.5.3).
-    toggle.setAttribute("aria-label", `${said}: ${title}`);
-    toggle.setAttribute("title", open
-      ? `Fold "${title}" back to its answer` : `Open "${title}", ${held} ${held === 1 ? "section" : "sections"}`);
-  }
-  if (rail) {
-    const current = rail.closest?.("li[data-chapter]")?.getAttribute?.("data-current");
-    // `UX-4485`: the count stands apart, at the row's right edge.
-    const part = (name, text) => {
-      const node = (rail.ownerDocument ?? document).createElement("span");
-      node.className = name;
-      node.textContent = text;
-      return node;
-    };
-    rail.replaceChildren(part("toc-name", `${glyph(Boolean(current))} ${title}`), " ", part("toc-count", String(held)));
-  }
+  toggle.setAttribute("aria-expanded", String(open));
+  const said = `Sections · ${held}`;
+  // `UX-4623`: a shut chapter is one row, its question and its answer; the count stands in its title.
+  toggle.textContent = open ? `${glyph(open)} ${said}` : glyph(open);
+  // UX-1169: the name leads with the visible label (WCAG 2.5.3).
+  toggle.setAttribute("aria-label", `${said}: ${title}`);
+  toggle.setAttribute("title", open
+    ? `Fold "${title}" back to its answer` : `Open "${title}", ${held} ${held === 1 ? "section" : "sections"}`);
 }
 
 /** §6e.13's one disclosure pair. */
@@ -433,73 +413,6 @@ function glyph(open) {
 export function chapterBox(root, id) {
   return root?.querySelector?.(`section.chapter[data-chapter="${id}"]`)
     ?? null;
-}
-
-/**
- * `UX-643`: **the role demotes; it never hides.**
- *
- * Nothing is removed, nothing is filtered, and the export's text is
- * untouched - this only drives the two folds the document already has.
- * A section the chosen role serves is expanded and wears its `R1`-`R5`
- * tag; every other section is collapsed into `UX-199`'s own fold, and
- * a chapter with nothing promoted in it is shut. "Anyone" restores the
- * landed page: sections open, chapters shut but the first.
- *
- * 40 of the page's 51 sections declare no role. They stay folded under
- * every role and are reachable under all of them, which is what they
- * do today - the control works over an incomplete map and improves as
- * the map fills.
- */
-/** The `R1`-`R5` ids one section declares, off the tag `sectionHead`
- *  built - the document is where the producer's answer already is, so
- *  nothing re-reads the schema at click time. A `section[data-section]`
- *  holds no other one, so the tag found here is its own. */
-export function readersOf(section) {
-  const tag = section?.querySelector?.("[data-reader-tag]");
-  return (tag?.getAttribute?.("data-readers") ?? "").split(/\s+/)
-    .filter(Boolean);
-}
-
-// `UX-1034` (styleguide §4g.3): the chip prints for a reader, not for
-// the author's own `R1`-`R5` index - words off `findings.READERS`'
-// uid, the same roster `data-readers` already joins to.
-const READER_WORDS = {
-  R1: "local optimizer", R2: "recipe author",
-  R3: "graph owner", R4: "CI gatekeeper",
-  R5: "capacity operator",
-};
-
-function readerWords(id) {
-  return READER_WORDS[id] ?? id;
-}
-
-// The section's own collapse control, pressed rather than reimplemented:
-// `collapsible` owns the caret, the `aria-expanded` and the remembered
-// state, and a second writer of `data-collapsed` is the second folding
-// mechanism this item is not allowed to build.
-function foldSection(section, shut) {
-  const toggle = section?.querySelector?.("[data-collapse]");
-  if (!toggle || (toggle.getAttribute?.("aria-expanded") === "true") === !shut) {
-    return false;
-  }
-  if (typeof toggle.click === "function") toggle.click();
-  else toggle.dispatchEvent?.(new Event("click", { bubbles: true }));
-  return true;
-}
-
-// `UX-1145`: one unbreakable span per reader, so a tag breaks between readers, never inside one.
-function chipsInto(tag, words) {
-  const doc = tag.ownerDocument;
-  if (!doc?.createElement || typeof tag.replaceChildren !== "function") {
-    tag.textContent = words.join(", ");
-    return;
-  }
-  tag.replaceChildren(...words.flatMap((word, i) => {
-    const chip = doc.createElement("span");
-    chip.className = "reader-chip";
-    chip.textContent = word;
-    return i ? [", ", chip] : [chip];
-  }));
 }
 
 /** `UX-4490`: a block whose figures the page already draws, and the drawing it stands under. */
@@ -637,43 +550,6 @@ export function foldParts(root, make) {
   for (const box of root.querySelectorAll?.("section.chapter") ?? []) labelFold(box);
 }
 
-export function applyRole(root, role) {
-  const chosen = role || null;
-  const sections = [...(root?.querySelectorAll?.("section[data-section]") ?? [])];
-  let promoted = 0;
-  for (const section of sections) {
-    const readers = readersOf(section);
-    const owns = Boolean(chosen) && readers.includes(chosen);
-    if (owns) {
-      promoted += 1;
-      section.setAttribute("data-promoted", chosen);
-    } else section.removeAttribute?.("data-promoted");
-    const tag = section.querySelector?.("[data-reader-tag]");
-    // `UX-668`: "anyone" wears every declared role, muted - a reader
-    // sees what each one would promote before choosing. A chosen role
-    // still marks only what it owns (`UX-305`'s budget).
-    if (tag) {
-      const words = owns ? [readerWords(chosen)]
-        : (!chosen ? readers.map(readerWords) : []);
-      chipsInto(tag, words);
-    }
-    // `UX-668`: the decision panel is never folded - it held the
-    // picker before this item moved the control to the header, and it
-    // is the page's first-screen answer regardless of who is reading.
-    if (section.getAttribute("data-section") === "decision") continue;
-    foldSection(section, Boolean(chosen) && !owns);
-  }
-  for (const box of root?.querySelectorAll?.("section.chapter") ?? []) {
-    // The first chapter has no toggle and `UX-347` keeps it open; the
-    // same skip `setAllOpen` makes, for the same reason.
-    if (!box.querySelector?.("[data-chapter-open]")) continue;
-    setOpen(box, Boolean(chosen)
-                 && Boolean(box.querySelector?.("[data-promoted]")));
-  }
-  return { role: chosen, sections: sections.length, promoted,
-           folded: chosen ? sections.length - promoted : 0 };
-}
-
 /**
  * Open whatever chapter holds `node`, and return it.
  *
@@ -747,7 +623,7 @@ export function revealAndLand(node, behavior, at) {
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
   // `UX-4635`: and a block the reader or a role shut around it.
-  for (let shut = node?.parentElement?.closest?.('[data-collapsed="true"]'); shut; shut = shut.parentElement?.closest?.('[data-collapsed="true"]')) foldSection(shut, false);
+  for (let shut = node?.parentElement?.closest?.('[data-collapsed="true"]'); shut; shut = shut.parentElement?.closest?.('[data-collapsed="true"]')) shut.querySelector("[data-collapse]")?.click();
   // `UX-4484`, `UX-4486`, `UX-4490`: a link to a finding, an element or a twin opens its row.
   const row = (node?.className === "finding" || node?.hasAttribute?.("data-element") || node?.querySelector?.(":scope > details.twin-row")) && node.querySelector?.(":scope > details");
   if (row) row.open = true;

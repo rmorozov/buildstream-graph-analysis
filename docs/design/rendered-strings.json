@@ -27,22 +27,47 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What if I change this?"
+    "text": "Where did the time go?"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "What does one element rebuild?"
+    "text": "Where the time went"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "Blast radius"
+    "text": "The critical path, in order"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "Findings on a change (#)"
+    "text": "Where did the wall-clock go?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Which elements are on the chain that binds?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Findings on the time (#)"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "What is big and off the chain?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Did fetching wait for building?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "How much of the run did each task hold?"
   },
   {
     "exception": null,
@@ -142,51 +167,6 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Where did the time go?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Where the time went"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "The critical path, in order"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Where did the wall-clock go?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Which elements are on the chain that binds?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Findings on the time (#)"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What is big and off the chain?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Did fetching wait for building?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "How much of the run did each task hold?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "Was the machine used well?"
   },
   {
@@ -232,7 +212,7 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Which elements, and how do they connect?"
+    "text": "Which elements, and what if I change one?"
   },
   {
     "exception": null,
@@ -243,16 +223,6 @@
     "exception": null,
     "role": "heading",
     "text": "What shape is this dependency graph?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "How wide can this graph run?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Findings on the graph (#)"
   },
   {
     "exception": null,
@@ -272,6 +242,31 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "How wide can this graph run?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Which sources rebuild the most?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Ask it of one element, repository or path"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "What waits for the most?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Also found"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "Which elements does nothing wait on?"
   },
   {
@@ -282,17 +277,17 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "What could be merged?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "What could be built later, or not at all?"
   },
   {
     "exception": null,
     "role": "heading",
     "text": "What could be built together?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What could be merged?"
   },
   {
     "exception": null,
@@ -372,7 +367,22 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Sections"
+    "text": "Copy a link to this view"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Open everything"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Shut everything"
+  },
+  {
+    "exception": "acronym",
+    "role": "button",
+    "text": "See this run as JSON"
   },
   {
     "exception": null,
@@ -382,62 +392,27 @@
   {
     "exception": null,
     "role": "button",
-    "text": "\u25be What should I do? #"
+    "text": "What should I do?"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "\u25b8 What if I change this? #"
+    "text": "Where did the time go?"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "\u25b8 Where did the time go? #"
+    "text": "Was the machine used well?"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "\u25b8 Was the machine used well? #"
+    "text": "Which elements, and what if I change one?"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "\u25b8 Which elements, and how do they connect? #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 How much of this can I believe? #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u2191 Top"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u2190 Prev"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Next \u2192"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Collapse all"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Expand all"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Copy link to this view"
+    "text": "How much of this can I believe?"
   },
   {
     "exception": null,
@@ -447,12 +422,12 @@
   {
     "exception": null,
     "role": "button",
-    "text": "\u25be"
+    "text": "Copy"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Copy command"
+    "text": "# more fix"
   },
   {
     "exception": null,
@@ -477,12 +452,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy finding"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Copy query"
+    "text": "\u25be"
   },
   {
     "exception": null,
@@ -517,27 +487,52 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Copy finding"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Copy command"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "Copy # row"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Focus"
+    "text": "Copy query"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Working"
+    "text": "What a fix saves"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Done"
+    "text": "Longest"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Set aside"
+    "text": "On the path"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Big, off the path"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Rebuilds the most"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Show only this"
   },
   {
     "exception": null,
@@ -557,12 +552,17 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Why this order, and how to run the commands"
+    "text": "\u22ef"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "Why ## \u00b7 all of its # ms"
+    "text": "Why this order, and the commands"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Why ##"
   },
   {
     "exception": null,
@@ -588,46 +588,6 @@
     "exception": null,
     "role": "summary",
     "text": "What is fixing these together worth? as # figures"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "One element in full"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Blast radius"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Findings on a change (#)"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Questions worth asking in Perfetto"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Scheduling (#)"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Execution (#)"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Dependencies (#)"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Resources (#)"
   },
   {
     "exception": null,
@@ -677,6 +637,31 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Questions worth asking in Perfetto"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Scheduling (#)"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Execution (#)"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Dependencies (#)"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Resources (#)"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "What does this run want from this host?"
   },
   {
@@ -722,22 +707,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Rankings \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "What shape is this dependency graph?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "How wide can this graph run?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Findings on the graph (#)"
   },
   {
     "exception": null,
@@ -757,12 +727,37 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "How wide can this graph run?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which sources rebuild the most?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What waits for the most?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Also found"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Which elements does nothing wait on?"
   },
   {
     "exception": null,
     "role": "summary",
     "text": "Checked, and nothing found"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What could be merged?"
   },
   {
     "exception": null,
@@ -782,17 +777,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "What could be merged?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "What forces this run to serialize?"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "Connections \u00b7 #"
+    "text": "Where else it is named \u00b7 #"
   },
   {
     "exception": null,
@@ -922,157 +912,27 @@
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25be What should I do? #"
+    "text": "What should I do?"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 What if I change this? #"
+    "text": "Where did the time go?"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Where did the time go? #"
+    "text": "Was the machine used well?"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Was the machine used well? #"
+    "text": "Which elements, and what if I change one?"
   },
   {
     "exception": null,
     "role": "rail-chapter",
-    "text": "\u25b8 Which elements, and how do they connect? #"
-  },
-  {
-    "exception": null,
-    "role": "rail-chapter",
-    "text": "\u25b8 How much of this can I believe? #"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What to fix first"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What does one element rebuild?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Findings on a change (#)"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Questions worth asking in Perfetto"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Where the time went"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "The critical path, in order"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Findings on the time (#)"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What is big and off the chain?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Did fetching wait for building?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much of the run did each task hold?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What does this run want from this host?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Findings on the machine (#)"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Were the builders busy?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much faster could this run possibly be?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Was the capacity right for this run?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Were the cores the binding resource?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Which element should I look at?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What shape is this dependency graph?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Findings on the graph (#)"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What does everything wait on?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much faster could this graph go?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Which elements does nothing wait on?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Checked, and nothing found"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What was checked?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Findings on this run (#)"
+    "text": "How much of this can I believe?"
   },
   {
     "exception": null,
@@ -1167,32 +1027,12 @@
   {
     "exception": null,
     "role": "th",
-    "text": "Fixing it saves"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Element duration"
+    "text": "A fix saves, alone"
   },
   {
     "exception": null,
     "role": "th",
     "text": "Rebuilds"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Level"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Elements here"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Which elements"
   },
   {
     "exception": null,
@@ -1237,6 +1077,21 @@
   {
     "exception": null,
     "role": "th",
+    "text": "Level"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Elements here"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Which elements"
+  },
+  {
+    "exception": null,
+    "role": "th",
     "text": "Ran first"
   },
   {
@@ -1250,29 +1105,64 @@
     "text": "Measure"
   },
   {
-    "exception": "sentence continuation",
+    "exception": null,
     "role": "option",
-    "text": "anyone"
+    "text": "What should I do?"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "I can change these elements"
+    "text": "Where did the time go?"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "I own one element's recipe"
+    "text": "Was the machine used well?"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "I own the dependency graph"
+    "text": "Which elements, and what if I change one?"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "I decide whether this build passes"
+    "text": "How much of this can I believe?"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "everyone"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "whoever speeds up elements"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "the owner of one recipe"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "the owner of the graph"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "whoever passes the build"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "base.bst \u2192 lib.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "lib.bst \u2192 app.bst"
   },
   {
     "exception": "product name",
@@ -1295,24 +1185,29 @@
     "text": "lib.bst"
   },
   {
-    "exception": "product name",
+    "exception": null,
     "role": "option",
-    "text": "base.bst \u2192 lib.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "lib.bst \u2192 app.bst"
+    "text": "What a fix saves (#)"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "All elements (#)"
+    "text": "Longest (#)"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "Critical path (#)"
+    "text": "On the path (#)"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "Big, off the path (#)"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "Rebuilds the most (#)"
   },
   {
     "exception": null,
@@ -1322,12 +1217,27 @@
   {
     "exception": null,
     "role": "option",
-    "text": "Latent heavies (#)"
+    "text": "What does my element wait on (#)"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "What does my element wait on (#)"
+    "text": "Mark as\u2026"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "Working"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "Done"
+  },
+  {
+    "exception": null,
+    "role": "option",
+    "text": "Set aside"
   },
   {
     "exception": null,
@@ -1338,11 +1248,6 @@
     "exception": null,
     "role": "option",
     "text": "First # rows"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Which dependency edges are never read?"
   },
   {
     "exception": "acronym",
@@ -1398,6 +1303,16 @@
     "exception": null,
     "role": "heading",
     "text": "How are fan-ins spread across this graph?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Which dependencies cost the most?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Which dependency edges are never read?"
   },
   {
     "exception": "product name",
@@ -1467,12 +1382,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Staged by"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Never read by"
+    "text": "# more fixes"
   },
   {
     "exception": null,
@@ -1517,7 +1427,12 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Element duration"
+    "text": "A fix saves, alone"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Took"
   },
   {
     "exception": null,
@@ -1526,28 +1441,18 @@
   },
   {
     "exception": null,
-    "role": "summary",
-    "text": "Why"
+    "role": "button",
+    "text": "Show all #"
   },
   {
     "exception": null,
-    "role": "summary",
-    "text": "Why ## \u00b7 of its #.# s, then another chain is the longest"
+    "role": "button",
+    "text": "Staged by"
   },
   {
     "exception": null,
-    "role": "summary",
-    "text": "Why ## \u00b7 all of its #.# s"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Edges \u00b7 # levels, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Projection \u00b7 # levels, # rows"
+    "role": "button",
+    "text": "Never read by"
   },
   {
     "exception": null,
@@ -1607,17 +1512,27 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Figures of the graph"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "How far does a change reach?"
   },
   {
     "exception": null,
     "role": "summary",
     "text": "How are fan-ins spread across this graph?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which dependencies cost the most?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Edges \u00b7 # levels, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Projection \u00b7 # levels, # rows"
   },
   {
     "exception": null,
@@ -1686,66 +1601,6 @@
   },
   {
     "exception": null,
-    "role": "rail-entry",
-    "text": "Which dependency edges are never read?"
-  },
-  {
-    "exception": "acronym",
-    "role": "rail-entry",
-    "text": "What was the CPU doing?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much of this run came from the cache?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How are this run's element durations spread?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What did BuildStream spend outside the elements?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What did this build actually run, and what did each binary cost?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How many builders, and what decides it?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What forces this run to serialize?"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Severity"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Unread edges"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Replayed without them"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Projection"
-  },
-  {
-    "exception": null,
     "role": "th",
     "text": "Target closure"
   },
@@ -1807,6 +1662,26 @@
   {
     "exception": null,
     "role": "th",
+    "text": "Severity"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Unread edges"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Replayed without them"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Projection"
+  },
+  {
+    "exception": null,
+    "role": "th",
     "text": "Pinned elements"
   },
   {
@@ -1857,42 +1732,7 @@
   {
     "exception": null,
     "role": "option",
-    "text": "I own the machines it runs on"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "all.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "codegen.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "core.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "lib-a.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "lib-b.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "lib-c.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "lib-d.bst"
+    "text": "the owner of the machines"
   },
   {
     "exception": "product name",
@@ -1945,6 +1785,41 @@
     "text": "Top # rows"
   },
   {
+    "exception": "product name",
+    "role": "option",
+    "text": "all.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "codegen.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "core.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "lib-a.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "lib-b.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "lib-c.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "lib-d.bst"
+  },
+  {
     "exception": null,
     "role": "option",
     "text": "Choke points (#)"
@@ -1992,21 +1867,6 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Level"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Elements here"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Which elements"
-  },
-  {
-    "exception": null,
-    "role": "button",
     "text": "Rank"
   },
   {
@@ -2032,17 +1892,27 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Level"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Elements here"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Which elements"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "Could be one element"
   },
   {
     "exception": null,
     "role": "button",
     "text": "Always consumed by"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Why ##"
   },
   {
     "exception": null,
@@ -2096,18 +1966,8 @@
   },
   {
     "exception": null,
-    "role": "rail-entry",
-    "text": "What could be merged?"
-  },
-  {
-    "exception": null,
     "role": "th",
     "text": "Producer"
-  },
-  {
-    "exception": "product name",
-    "role": "option",
-    "text": "layer#/mod#.bst"
   },
   {
     "exception": "product name",
@@ -2123,6 +1983,11 @@
     "exception": "product name",
     "role": "option",
     "text": "layer#/mod#.bst \u2192 all.bst"
+  },
+  {
+    "exception": "product name",
+    "role": "option",
+    "text": "layer#/mod#.bst"
   },
   {
     "exception": null,

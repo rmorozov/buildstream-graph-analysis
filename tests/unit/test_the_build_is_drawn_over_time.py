@@ -169,7 +169,7 @@ class TestThePicture:
 @needs_browser
 def test_a_run_nobody_named_is_headed_by_what_it_built(drawn):
     targets = drawn[0]["run_instance"].get("targets")
-    assert drawn[1][1440]["heading"] == (f"Build of {targets[0]}" if targets else "run")
+    assert drawn[1][1440]["heading"] == (targets[0] if targets else "run")  # `UX-4654`: the name alone
 
 
 _ORDER = r"""
@@ -334,7 +334,7 @@ def test_the_ready_queue_answers_only_where_it_counts_free_builders():
 
 _DOTS = r"""
 (async () => {
-  document.querySelector('[data-toc="graph_metrics"]').click();
+  document.querySelector('[data-toc-chapter="machine"]').click();
   document.querySelector("#parallelism > details").open = true;
   for (let i = 0; i < 20; i += 1) await new Promise((d) => requestAnimationFrame(d));
   const line = document.querySelector(".series.exhibit svg.sparkline");

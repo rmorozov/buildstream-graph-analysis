@@ -70,15 +70,16 @@ _READ = r"""
     question: said(checks?.closest("section").querySelector("h3")), tops: [...trust.querySelectorAll(":scope > section")].map((n) => n.dataset.section),
     inside: [...checks?.closest("section").querySelectorAll("details.rest section") ?? []].map((n) => n.dataset.section) };
   believe.deep = [...checks?.closest("section").querySelectorAll("section") ?? []].filter((n) => { const up = n.parentElement.closest("details").parentElement.closest("details, section"); return up.dataset.section !== "confidence"; }).map((n) => n.dataset.section);
-  const reader = document.querySelector("body > header select"), hid = [], owned = [];
+  const reader = document.querySelector('body > header select[data-role="reader"]'), hid = [], owned = [];
   for (const { value } of reader?.options ?? []) {
     reader.value = value;
     reader.dispatchEvent(new Event("change"));
     await frames(3);
-    owned.push(...document.querySelectorAll('[data-section="confidence"] [data-promoted]'));
-    hid.push(...[...document.querySelectorAll("section[data-promoted]")].filter((n) => n.parentElement.closest('[data-collapsed="true"]')).map((n) => `${value} ${n.dataset.section}`));
+    // `UX-4655`: a chosen reader's own answers stand on the first screen, each a link to its block.
+    const lead = [...document.querySelectorAll('[data-role="reader-lead"][data-reader] a[href^="#"]')];
+    owned.push(...lead);
+    hid.push(...lead.filter((n) => !box(n).height || !document.getElementById(n.getAttribute("href").slice(1))).map((n) => `${value} ${n.getAttribute("href")}`));
   }
-  if (reader?.value) document.querySelector('section[data-section="confidence"][data-collapsed="false"] > .section-head [data-collapse]')?.click();
   const target = reader && document.getElementById("plane2_coverage"), to = target && document.querySelector('main a[href="#plane2_coverage"]');
   to?.click(); await frames(20);
   const roles = { hid, owned: owned.length, reached: to ? box(target).height > 0 : null };

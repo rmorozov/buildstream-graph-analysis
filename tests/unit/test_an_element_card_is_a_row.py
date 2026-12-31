@@ -5,6 +5,7 @@ Styleguide §3n, §3h."""
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -43,10 +44,10 @@ _READ = r"""
   const drawn = [...document.querySelectorAll('#elements table[data-table="elements"] > tbody > tr[data-element]')];
   const named = drawn.length > 5 && drawn.every((tr) => tr.getBoundingClientRect().height > 0);
   document.querySelector("[data-focus-element][aria-pressed=true]").click();
-  all("Expand all");
+  all("Open everything");
   await frames(20);
   const expanded = cards.every((s) => s.querySelector("details.element-row").open);
-  all("Collapse all");
+  all("Shut everything");
   await frames(20);
   const collapsed = cards.every((s) => !s.querySelector("details.element-row").open);
   const rest = [...document.querySelectorAll("details.rest")].map((d) => ({ key: d.closest("[data-section]").dataset.section, open: d.open,
@@ -56,10 +57,17 @@ _READ = r"""
   const loose = [...document.querySelectorAll('section.chapter:not([data-chapter="decide"]) > section[data-section]')].filter((s) => !s.dataset.element
     && [...s.children].some((n) => /section-(answer|lead)|exhibit/.test(n.className))
     && [...s.children].some((n) => n.tagName === "DL" && [...n.children].filter((k) => k.tagName === "DT").length > 4)).map((s) => s.dataset.section);
-  const entries = [...document.querySelectorAll("nav.toc a[data-toc-sub]")].map((a) => {
-    const row = document.getElementById(decodeURIComponent(a.hash.slice(1)))?.closest("td")?.parentElement;
-    return { name: `${a.closest("li:has(> a[data-toc])")?.textContent.slice(0, 40)} / ${a.textContent}`, cell: Boolean(row),
-             timed: /_us$/.test(row?.querySelector("td").dataset.column ?? "") }; });
+  // `UX-4654`: the search's answers for the words the folds of a cell are named with.
+  const jump = document.getElementById("jump"), entries = [];
+  for (const word of new Set([...document.querySelectorAll("details.map[id] > summary")].flatMap((n) => n.textContent.toLowerCase().match(/[a-z]{3,}/g) ?? []))) {
+    jump.value = word;
+    jump.dispatchEvent(new Event("input", { bubbles: true }));
+    for (const b of document.querySelectorAll('.jump-hits button[data-jump]')) {
+      const row = document.getElementById(b.dataset.jump)?.closest("td")?.parentElement;
+      if (document.getElementById(b.dataset.jump)?.matches("details.map") && !entries.some((one) => one.key === b.dataset.jump)) entries.push({ key: b.dataset.jump,
+        name: b.textContent, cell: Boolean(row), timed: /_us$/.test(row?.querySelector("td").dataset.column ?? "") });
+    }
+  }
   const folded = [...document.querySelectorAll("section[data-section] td:first-child")].filter((td) => /_us$/.test(td.dataset.column ?? "")
     && td.parentElement.querySelector("details.map")).length;
   return { rows, linked, focused, named, expanded, collapsed, rest, loose, entries, folded };
@@ -103,7 +111,7 @@ class TestAnElementCardIsARow:
                 ), fold
         assert got[width]["loose"] == []
 
-    def test_the_rail_lists_a_cell_s_fold_only_by_its_row_s_name(self, got, width):
+    def test_the_search_lists_a_cell_s_fold_only_by_its_row_s_name(self, got, width):
         entries = got[width]["entries"]
         assert got[width]["folded"] > 0, "no row of a time holds a fold here"
         # `UX-4622`: the tables with folds in their cells are parts of a question now; `_FOLDS` holds the naming.
@@ -114,13 +122,16 @@ class TestAnElementCardIsARow:
 
 _FOLDS = r"""
 const { installDocument } = await import(process.env.BGA_DOM_SHIM);
-const doc = installDocument() ?? globalThis.document;
+installDocument();
 const { el } = await import(process.env.BGA_REPO + "/bga/viewer/format.js");
-const { subsections } = await import(process.env.BGA_REPO + "/bga/viewer/nav.js");
+const { jumpTargets, nameFolds } = await import(process.env.BGA_REPO + "/bga/viewer/nav.js");
 const fold = (name) => el("details", { class: "map" }, el("summary", {}, name));
 const row = (column, first, name) => el("tr", {}, el("td", { "data-column": column }, first), el("td", {}, fold(name)));
-const said = (...rows) => [...(subsections(el("section", { "data-section": "s" }, fold("Own"), fold("Second"),
-  el("table", {}, el("tr", {}, el("th", {}, "Level")), ...rows)), doc)?.children ?? [])].map((li) => li.textContent);
+const said = (...rows) => {
+  const section = el("section", { "data-section": "s", id: "s" }, fold("Own"), fold("Second"), el("table", {}, el("tr", {}, el("th", {}, "Level")), ...rows));
+  nameFolds(section);
+  return jumpTargets(el("main", {}, section), {}).map((one) => one.text).slice(1);
+};
 const inside = () => el("tr", {}, el("td", { "data-column": "elements" }, fold("Elements")));
 process.stdout.write(JSON.stringify([said(row("level", "3", "Elements"), row("level", "4", "Elements")),
   said(inside(), inside()), said(row("start_offset_us", "9 s", "Building"))]));
@@ -128,7 +139,7 @@ process.stdout.write(JSON.stringify([said(row("level", "3", "Elements"), row("le
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_two_folds_of_one_name_with_no_row_name_are_left_off_the_rail():
+def test_two_folds_of_one_name_with_no_row_name_are_left_out_of_the_search():
     env = dict(os.environ, BGA_REPO=str(REPO), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"))
     done = subprocess.run(
         ["node", "--input-type=module", "-e", _FOLDS], capture_output=True, text=True, env=env, timeout=60
@@ -195,9 +206,9 @@ _SAVINGS = r"""
   const said = (css) => [...document.querySelectorAll(css)].map((n) => n.textContent.trim()).filter(Boolean);
   [...document.querySelectorAll("#horizon input[type=checkbox]")].findLast((box) => box.checked).click();
   document.querySelector("[data-chapter-open=elements]").click();
-  return { rows: said('#elements th[data-column="realizable_saving_us"]'), fixes: said('.actions [data-field="saving_us"].worth'),
-    picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fix/.test(t)),
-    basis: [...document.querySelectorAll('#elements th[data-column="realizable_saving_us"], .actions [data-field="saving_us"].worth')].filter((n) => n.textContent).map((n) => n.title) };
+  return { rows: said('#elements th[data-column="realizable_saving_us"]'), fixes: said('.decision-fix .fix-head').concat(said('.decision-fix .fix-saves [data-raw]').filter((t) => !/^\u2212|^nothing$/.test(t))),
+    picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
+    basis: [...document.querySelectorAll('#elements th[data-column="realizable_saving_us"], .decision-fix span[data-field$="saving_us"]')].filter((n) => n.textContent).map((n) => n.title) };
 })()
 """
 
@@ -209,9 +220,11 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
         got = browser.measure(uri, _SAVINGS, 1440, 900)
     assert all(got.values()), got
     assert got["rows"] == ["A fix saves, alone"]
-    assert [t for t in got["fixes"] if not t.startswith("saves up to ")] == []
+    assert ["saves at most" in t for t in got["fixes"]] == [True], got["fixes"]
     assert [
-        t for t in got["picked"] if not t.startswith("If the ticked ones took no time, the critical path would ")
+        t
+        for t in got["picked"]
+        if not re.match(r"If the (one|\d+) ticked took no time at all, the (build|critical path) would drop ", t)
     ] == []
     assert [t for t in got["drawn"] if "shortens the path by up to " not in t] == []
     assert all("takes no time" in t for t in got["basis"]), got["basis"]

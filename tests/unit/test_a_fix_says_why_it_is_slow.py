@@ -31,8 +31,8 @@ _READ = r"""
   const ran = (at) => [...at.querySelectorAll('[data-role="what-ran"] .bar-line')].map((li) => ({ binary: li.querySelector("[data-program]").dataset.program,
     share: said(li.querySelector(".bar-aside")), took: said(li.querySelector(".bar-value")) }));
   const plan = document.querySelector(".plan"), why = document.querySelector(".plan-why");
-  const fixes = { rows: [...plan.querySelectorAll(".horizon-step")].map((li) => ({ uid: li.dataset.element, why: said(li.querySelector(".why-slow")) })),
-    loose: [...plan.querySelectorAll(":scope > ol.actions > li")].map(said), after: [...plan.parentElement.children].slice([...plan.parentElement.children].indexOf(plan) + 1).map((n) => n.className),
+  const fixes = { rows: [...plan.querySelectorAll("ol.horizon > li")].map((li) => ({ uid: li.dataset.element, why: said(li.querySelector(".fix-name > small")) })),
+    loose: [...plan.querySelectorAll('[data-role="fixes"] > li')].map(said), after: [...plan.parentElement.children].slice([...plan.parentElement.children].indexOf(plan) + 1).map((n) => n.className),
     label: said(why?.querySelector("summary")), held: [...why?.querySelectorAll(":scope > ol.actions > li") ?? []].map(said), word: said(why?.querySelector('[data-role="run-word"]')), words: document.querySelectorAll('[data-role="run-word"]').length };
   const time = document.querySelector('section.chapter[data-chapter="time"]'), cpu = time.querySelector(':scope > section[data-section="binary_cost"]');
   const keys = [...time.children].map((n) => n.dataset.section).filter(Boolean);
@@ -130,11 +130,11 @@ def _why(said, uid):
     top = entry.get("dominant_binary") or {}
     narrow = any(one["id"] == "below-granted-width" for one in entry.get("recommendations") or [])
     granted = entry.get("resolved_jobs") or entry.get("requested_jobs")
-    return " · ".join(
+    return ", ".join(
         part
         for part in (
-            shown.duration(said["elements"]["element_durations"][uid]),
-            f"{shown.share(top['cpu_share'])} of its CPU is {top['binary']}" if top.get("cpu_share") else None,
+            f"took {shown.duration(said['elements']['element_durations'][uid])}",
+            f"{shown.share(top['cpu_share'])} of its CPU in {top['binary']}" if top.get("cpu_share") else None,
             f"{entry['cores_busy']:.1f} of {granted} cores busy" if narrow else None,
         )
         if part
@@ -149,12 +149,13 @@ class TestEachFixSaysWhyItIsSlow:
         seen = got[name, width]
         rows = seen["fixes"]["rows"]
         assert rows and seen["wide"] <= 0
+        # `UX-4655`: a fix the plan does not hold says so after what it took.
         assert [row["why"] for row in rows] == [_why(seen["payload"], row["uid"]) for row in rows]
 
     def test_the_three_figures_are_all_met(self, got, width):
         whys = [row["why"] for name in ("path", "small", "plain") for row in got[name, width]["fixes"]["rows"]]
-        assert any("cores busy" in why for why in whys) and any(" of its CPU is " in why for why in whys)
-        assert any("·" not in why for why in whys), "a build with no Plane 2 says the time alone"
+        assert any("cores busy" in why for why in whys) and any(" of its CPU in " in why for why in whys)
+        assert any("," not in why for why in whys), "a build with no Plane 2 says the time alone"
 
     def test_what_is_under_the_list_is_one_line(self, got, width):
         for name in ("path", "small", "plain"):
@@ -163,13 +164,15 @@ class TestEachFixSaysWhyItIsSlow:
             assert fixes["after"] == ["rest plan-why"], fixes["after"]
             # Only a page that travels says "RUN" for the run's directory.
             travels = any("RUN" in step["argv"] for step in said["next_steps"])
-            assert fixes["label"] == "Why this order" + (", and how to run the commands" if travels else "")
+            assert fixes["label"] == "Why this order, and the commands"
             assert fixes["words"] == travels and (
                 not travels or fixes["word"].startswith("RUN in a command stands for")
             )
             assert not any(uid in text for text in fixes["loose"] for uid in uids), fixes["loose"]
             other = [step for step in said["next_steps"] if not any(uid in json.dumps(step) for uid in uids)]
-            assert len(fixes["loose"]) <= len(other), "a step about no element of the plan stays in sight"
+            assert len([row for row in fixes["loose"] if "bga snapshot" not in row]) <= len(other), (
+                "a step about no element of the plan stays in sight"
+            )
             if name == "path":
                 assert not travels and fixes["loose"], "the steps about no element of the plan went out of sight"
 

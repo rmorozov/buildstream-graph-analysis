@@ -632,3 +632,17 @@ VISIBLE_TEXT_JS = """
                    section: parent.closest('section[id]')?.id ?? null });
   }
 """
+
+
+#: `linkTo(id)`: a link in the document's own words, outside the report, to press as a pasted one is.
+FOCUS_JS = """const focusOn = async (uid) => {
+  const box = document.getElementById("jump");
+  box.value = uid;
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  [...document.querySelectorAll(".jump-hits button[data-jump]")].find((b) => b.dataset.jump === uid).click();
+  const button = () => document.querySelector(`section[data-element="${CSS.escape(uid)}"] [data-focus-element]`);
+  for (let i = 0; i < 100 && !button(); i += 1) await new Promise((done) => setTimeout(done, 20));
+  return button();
+};"""
+
+LINK_JS = """const linkTo = (id) => { const a = document.createElement("a"); a.href = `#${id}`; document.body.append(a); return a; };"""

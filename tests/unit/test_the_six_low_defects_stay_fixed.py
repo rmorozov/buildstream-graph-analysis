@@ -38,8 +38,7 @@ _MEASURE = (
   out.h1 = { scroll: h1.scrollWidth, client: h1.clientWidth, text: h1.textContent };
   const keys = document.querySelector(".toc-keys");
   out.keys = keys ? { text: keys.textContent, kbd: keys.querySelectorAll("kbd").length } : null;
-  const title = document.querySelector("button.toc-title");
-  out.title = title ? { disabled: title.disabled, border: getComputedStyle(title).borderTopColor } : null;
+  out.rows = [...document.querySelectorAll(".toc button")].map((row) => ({ disabled: row.disabled, border: getComputedStyle(row).borderTopColor }));
   out.mono = [...document.querySelectorAll("th.num, .num .description")]
     .filter(shown).filter((node) => getComputedStyle(node).fontFamily !== sans)
     .map((node) => node.textContent.trim().slice(0, 40));
@@ -115,12 +114,13 @@ class TestTheSixLowDefectsStayFixed:
 
     def test_l2_the_key_hint_is_keys_not_a_checkbox(self, measured):
         keys = measured[1440]["keys"]
-        assert keys and keys["kbd"] == 2 and "[ ]" not in keys["text"], keys
+        assert keys and keys["kbd"] == 3 and "[ ]" not in keys["text"], keys
 
-    def test_l2_a_rail_title_that_cannot_fold_wears_no_border(self, measured):
-        title = measured[1440]["title"]
-        assert title and title["disabled"], title
-        assert title["border"] == "rgba(0, 0, 0, 0)", title
+    def test_l2_no_rail_row_looks_pressable_and_is_not(self, measured):
+        """`UX-4654`: the title that could not fold is gone; every row of the list acts, and none is boxed."""
+        rows = measured[1440]["rows"]
+        assert len(rows) >= 5 and not [row for row in rows if row["disabled"]], rows
+        assert {row["border"] for row in rows} == {"rgba(0, 0, 0, 0)"}, rows
 
     @pytest.mark.parametrize("width", [1440, 390])
     def test_l3_no_numeric_header_or_description_is_monospace(self, measured, width):

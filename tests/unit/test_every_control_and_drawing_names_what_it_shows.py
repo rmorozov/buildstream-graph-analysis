@@ -55,6 +55,8 @@ _TAG = (
   for (const more of document.querySelectorAll("button.show-all-cards")) more.click();
   // One question fold, not all: every fold's SQL at once overruns `cdp.mjs --ax` on the review page.
   for (const fold of document.querySelectorAll("#bottleneck details, details.question-group:first-of-type")) fold.open = true;
+  // `UX-4654`: the page's own switches are behind the header's button.
+  document.querySelector("#run-menu details").open = true;
   let n = 0;
   for (const b of document.querySelectorAll("button.chapter-open")) b.setAttribute("data-ax-text", b.textContent);
   const typed = document.querySelector(".table-tools:has(.badge) input.table-filter");

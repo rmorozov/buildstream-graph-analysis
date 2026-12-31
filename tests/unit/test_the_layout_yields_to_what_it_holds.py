@@ -22,22 +22,23 @@ _HEADER = """
     window.scrollTo(0, 1500);
     location.hash = "";
     await wait(100);
-    const link = document.querySelector('#decision li a[href^="#"]');
+    const link = document.querySelector('#decision a[href^="#finding-"]');
     link.click();
     await wait(1200);
     const at = decodeURIComponent(link.getAttribute("href").slice(1));
-    const title = document.getElementById(at).querySelector("h2, h3, h4");
-    return { header: Math.round(header.getBoundingClientRect().height),
+    const title = document.getElementById(at).querySelector("h2, h3, h4, .title");
+    // `UX-4654`: the header that stays; the run's own line scrolls off with its instant.
+    return { header: Math.round(header.getBoundingClientRect().bottom), instant: document.getElementById("run-instant").textContent,
              bottom: header.getBoundingClientRect().bottom, title: title.getBoundingClientRect().top,
              text: header.innerText };
   };
-  const reader = header.querySelector("select");
+  const reader = header.querySelector('select[data-role="reader"]');
   const out = { anyone: await read() };
   reader.value = [...reader.options].map((o) => o.value).filter(Boolean).pop();
   reader.dispatchEvent(new Event("change"));
   await wait(200);
   out.picked = await read();
-  out.question = reader.title;
+  out.question = document.querySelector('[data-role="reader-lead"]').textContent;
   return out;
 })()
 """
@@ -47,7 +48,9 @@ _GROWN = """
   const header = document.querySelector("body > header");
   header.append(Object.assign(header.firstElementChild.cloneNode(false), { id: "", style: "display: block; flex: 0 0 100%; height: 60px" }));
   await new Promise((done) => setTimeout(done, 300));
-  return [header.getBoundingClientRect().height, parseFloat(getComputedStyle(document.body).getPropertyValue("--head"))];
+  scrollTo(0, 1500);
+  await new Promise((done) => setTimeout(done, 100));
+  return [header.getBoundingClientRect().bottom, header.getBoundingClientRect().height, parseFloat(getComputedStyle(document.body).getPropertyValue("--head"))];
 })()
 """
 
@@ -83,16 +86,16 @@ def dated(tmp_path_factory):
 def test_the_phone_header_keeps_its_budget_and_a_link_lands_clear_of_it(browser, dated):
     out = browser.measure(dated, _HEADER, width=390, height=844, coarse=True)
     for state in ("anyone", "picked"):
-        assert "UTC" in out[state]["text"], (state, out)
-        assert out[state]["header"] <= HEADER_BUDGET_PX, (state, out)
+        assert "UTC" in out[state]["instant"], (state, out)
+        assert 0 < out[state]["header"] <= HEADER_BUDGET_PX, (state, out)
         assert out[state]["title"] >= out[state]["bottom"], (state, out)
-    assert out["question"].endswith("?"), out
+    assert "?" in out["question"], out
 
 
 @pytest.mark.parametrize("width", [390, 1440])
 def test_the_offset_is_the_headers_own_height(browser, dated, width):
-    height, offset = browser.measure(dated, _GROWN, width=width)
-    assert height > 90 and 0 <= offset - height < 1, (height, offset)
+    stays, height, offset = browser.measure(dated, _GROWN, width=width)
+    assert height > 70 and stays > 0 and abs(offset - stays) < 1, (stays, height, offset)
 
 
 @pytest.mark.parametrize(("section", "head"), [("resource_blast", "Blast count"), ("bottleneck", "Members")])

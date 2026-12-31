@@ -157,18 +157,17 @@ console.log(JSON.stringify({
     })(root, 0);
     return depths;
   })(),
-  // §3b: every section, and whether the rail lists it.
+  // §3b: every section, and whether the list has its question.
   sections: (() => {
     const nav = all(body, (n) => n.tagName === "nav"
       && String(n.className ?? "").includes("toc"))[0] ?? null;
-    const linked = new Set((nav ? all(nav, (n) => n.attrs?.["data-toc"]) : [])
-      .map((n) => n.attrs["data-toc"]));
+    // `UX-4654`: the list holds the questions, so a section's way in is the question it stands in.
+    const asked = new Set((nav ? all(nav, (n) => n.attrs?.["data-toc-chapter"]) : [])
+      .map((n) => `chapter-${n.attrs["data-toc-chapter"]}`));
     return all(root, (n) => n.attrs?.["data-section"]).map((s) => ({
       key: s.attrs["data-section"],
-      linked: linked.has(s.attrs["data-section"]) || (() => {
-        // `UX-4620`, `UX-4622`: an element's way in is its row, a part's the question it stands under.
-        if (s.attrs["data-element"] !== undefined) return linked.has("elements");
-        for (let up = s.parentNode; up; up = up.parentNode) if (linked.has(up.attrs?.["data-section"])) return true;
+      linked: (() => {
+        for (let up = s.parentNode; up; up = up.parentNode) if (asked.has(up.attrs?.id)) return true;
         return false;
       })(),
       collapsed: s.attrs["data-collapsed"] === "true" }));
@@ -353,8 +352,9 @@ class TestTheApparatusWalk:
         from test_apparatus_in_its_place import HEADER_LINE_BUDGET
 
         for name, path in exports.items():
-            blocks = re.findall(r"<(h1|p|div|ul|ol|table|section)\b", self._header(path))
-            assert len(blocks) <= HEADER_LINE_BUDGET, (name, blocks)
+            # `UX-4654`: the header's own children; what is in one is on its line.
+            blocks = re.findall(r"^  <(h1|p|div|ul|ol|table|section)\b", self._header(path), re.M)
+            assert 0 < len(blocks) <= HEADER_LINE_BUDGET, (name, blocks)
 
 
 @needs_node
@@ -415,11 +415,11 @@ class TestTheDepthWalk:
 class TestTheClickWalk:
     """§3b, over every section on the page. `UX-319`'s file measures the
     worst path and records the numbers; this asserts the property that
-    makes the measurement meaningful - every section is *in* the rail,
-    and none opens collapsed, so the budget is spent on navigation
+    makes the measurement meaningful - every section is under a
+    question of the list, and none opens collapsed, so the budget is spent on navigation
     rather than on undoing a default."""
 
-    def test_every_section_is_in_the_rail(self, pages):
+    def test_every_section_is_under_a_question_of_the_list(self, pages):
         for name, page in pages.items():
             missing = [s["key"] for s in page["sections"] if not s["linked"]]
             assert missing == [], (name, missing)

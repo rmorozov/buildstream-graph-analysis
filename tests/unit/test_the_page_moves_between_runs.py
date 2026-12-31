@@ -63,7 +63,7 @@ GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
 _PICKER = """(async () => {
   const deadline = Date.now() + 5000;
   const ready = () => {
-    const box = document.querySelector("nav.toc .run-picker");
+    const box = document.querySelector("#run-menu .run-picker");
     const select = box && box.querySelector("select");
     return select && select.options.length ? box : null;
   };
@@ -74,7 +74,7 @@ _PICKER = """(async () => {
   }
   if (!box) {
     const rail = document.querySelector("nav.toc");
-    const partial = document.querySelector("nav.toc .run-picker");
+    const partial = document.querySelector("#run-menu .run-picker");
     return {
       found: false,
       waitedMs: 5000,
@@ -92,7 +92,7 @@ _PICKER = """(async () => {
   const select = box.querySelector("select");
   return {
     found: true,
-    inRail: Boolean(box.closest("nav.toc")),
+    inMenu: Boolean(box.closest("#run-menu .menu-list")),
     options: [...select.options].map((o) => o.value),
     labels: [...select.options].map((o) => o.textContent),
     selected: select.value,
@@ -106,7 +106,7 @@ _PICKER = """(async () => {
 #: is written on the option and the guard loads it itself - which
 #: `test_the_other_run_s_payload_is_what_comes_back` does.
 _SWITCH = """(() => {
-  const box = document.querySelector("nav.toc .run-picker");
+  const box = document.querySelector("#run-menu .run-picker");
   const select = box.querySelector("select");
   return {
     urls: [...select.options].map(
@@ -157,7 +157,7 @@ class TestTheSelectorIsThere:
         # ran out, because "no picker" has two causes and only one of
         # them is a defect in the page.
         assert seen["found"], f"no run picker after {seen.get('waitedMs')}ms; the page had {seen.get('saw')}"
-        assert seen["inRail"]
+        assert seen["inMenu"], "`UX-4654`: the runs are behind the header's one button"
         assert seen["options"] == ["20260101T000000Z", "20260102T000000Z", "20260103T000000Z"], seen["options"]
 
     def test_the_identity_is_what_the_run_is(self, served):
@@ -211,7 +211,7 @@ class TestSwitchingReachesTheOtherRun:
           run: (document.querySelector("#run-path")?.textContent ?? ""),
           heading: (document.getElementById("run-name")?.textContent ?? ""),
           selected: document.querySelector(
-            "nav.toc .run-picker select")?.value ?? null,
+            "#run-menu .run-picker select")?.value ?? null,
         }))()"""
         here = browser.measure(url, look, 1440, 900)
         there = browser.measure(f"{url}?run=20260101T000000Z", look, 1440, 900)

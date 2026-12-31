@@ -178,10 +178,8 @@ class TestTheRailGroupsTheContents:
         in a declared order - but it is now the *page's* grouping, so
         the list and the document cannot describe different reports."""
         out = _render(_report())
-        # `UX-667`: a row now names its chapter's count too ("<title> ·
-        # <n>"), and `UX-1044` its glyph ("▸ <title> · <n>").
-        # `UX-4485`: the count is a column of its own, with no dot before it.
-        rails = [re.sub(r"^[▸▾] ", "", re.split(r" \d+$", one)[0]) for one in out["toc_rails"]]
+        # `UX-4654`: a row is the question alone, with no count and no glyph.
+        rails = out["toc_rails"]
         assert rails, "the contents has no groups"
         titles = _chapter_titles()
         order = [title for title in titles if title in rails]
@@ -426,20 +424,17 @@ const headings = all(root, (n) => n.tagName === "h2").map((n) => {
                           ?? null };
 });
 
+const { chapters } = await import("./bga/viewer/chapters.js");
+chapters(root, globalThis.document, payload);
 const contents = nav.toc(root, { document: globalThis.document });
-// `UX-667`: the first chapter's row is still a plain `.toc-rail`
-// caption - it has no disclosure to draw - and every other chapter's
-// is now the `.toc-chapter-open` button that shares the document's own
-// fold. One list, in document order, over both.
+// `UX-4654`: the list is the questions, one button each, in document order.
 const tocRails = contents
-  ? all(contents, (n) => n.className === "toc-rail"
-                       || n.className === "toc-chapter-open")
+  ? all(contents, (n) => n.className === "toc-chapter-open")
       .map((n) => n.textContent)
   : [];
-const tocLinks = contents
-  ? all(contents, (n) => n.attrs["data-toc"])
-      .map((n) => ({ key: n.attrs["data-toc"], rail: n.attrs["data-rail"] }))
-  : [];
+const asked = contents ? all(contents, (n) => n.attrs["data-toc-chapter"]).map((n) => n.attrs["data-toc-chapter"]) : [];
+const tocLinks = all(root, (n) => n.tagName === "section" && n.className === "chapter" && asked.includes(n.attrs["data-chapter"]))
+  .flatMap((box) => all(box, (n) => n.attrs["data-section"]).map((n) => ({ key: n.attrs["data-section"], rail: box.attrs["data-chapter"] })));
 
 const chain = (await import("./tests/viewer.mjs")).renderCriticalPath(payload);
 const popovers = chain

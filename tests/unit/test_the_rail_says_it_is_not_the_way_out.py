@@ -41,7 +41,7 @@ FIXTURE = pages.FIXTURES["macro_micro"]
 #: whose stylesheet rule was deleted, which is half of this fix.
 _RAIL = """(async () => {
   const settle = () => new Promise((go) => setTimeout(go, 60));
-  document.querySelector('nav.toc [data-all="false"]').click();
+  document.querySelector('#run-menu [data-all="false"]').click();
   await settle();
   const nav = document.querySelector("nav.toc");
   const laid = (n) => {
@@ -50,21 +50,19 @@ _RAIL = """(async () => {
   };
   const look = () => {
     const box = nav.getBoundingClientRect();
-    const links = [...nav.querySelectorAll("[data-toc]")];
+    const links = [...nav.querySelectorAll("[data-toc-chapter]")];
     let reachable = 0, onScreen = 0, targets = 0, outOfFocus = 0, here = 0;
-    // `UX-1046`: the rail shows the chapter holding scrollspy's mark (the
-    // last one marked while focus hides every section), so the floor is
-    // that chapter's link count, read off the rail.
-    const mark = nav.querySelector('[data-toc][aria-current="location"]');
+    // `UX-4654`: the list holds every question in sight, one of them marked, so the marked one is the floor.
+    const mark = nav.querySelector('[data-toc-chapter][aria-current="location"]');
     const markRow = mark?.closest("li[data-chapter]")
       ?? (mark ? null : nav.querySelector("li[data-current]"));
     const floor = Math.min(10,
-      markRow?.querySelectorAll("[data-toc]").length ?? 10);
+      markRow?.querySelectorAll("[data-toc-chapter]").length ?? 10);
     const focus = document.querySelector("section[data-table-focus]");
     for (const link of links) {
-      const target = document.getElementById(
-        link.getAttribute("data-toc"));
-      if (laid(target)) {
+      // `UX-4654`: a question leads to its parts, so those are what focus hides.
+      for (const target of document.querySelectorAll(`#chapter-${link.getAttribute("data-toc-chapter")} > section[data-section]`)) {
+        if (!laid(target)) continue;
         targets += 1;
         // `UX-4622`: the question a focused part stands under holds the focus.
         if (!focus || !(focus.contains(target) || target.contains(focus))) outOfFocus += 1;
@@ -162,7 +160,7 @@ class TestFocusMakesTheRailInert:
         assert rail["during"]["here"] >= rail["during"]["floor"] > 0, rail["during"]
 
     def test_no_rail_link_leads_out_of_the_focused_table(self, rail):
-        """The measurement this item was filed on: 80 of 87 links point
+        """The measurement this item was filed on: 80 of 87 links pointed
         at a section with no box. The ones that still resolve are the
         ones inside focus, and there is no third kind."""
         assert rail["during"]["outOfFocus"] == 0, rail["during"]

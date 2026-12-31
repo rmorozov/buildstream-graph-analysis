@@ -14,7 +14,7 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-#: Press rail link A, read 400 px into it, press B; Back, Back, Forward.
+#: Press link A, read 400 px into it, press B; Back, Back, Forward.
 _DRIVE = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -24,7 +24,8 @@ _DRIVE = r"""
   });
   await wait(800);
   const top = () => document.getElementById(A.slice(1)).getBoundingClientRect().top;
-  const press = (href) => document.querySelector(`nav.toc a[href='${href}']`).click();
+  __LINK__
+  const press = (href) => linkTo(href.slice(1)).click();
   press(A);
   await wait(900);
   scrollBy(0, 400);
@@ -39,7 +40,7 @@ _DRIVE = r"""
   await pop(() => history.forward());
   return { left, forward: { y: scrollY, at: top() } };
 })()
-"""
+""".replace("__LINK__", pages.LINK_JS)
 
 
 @pytest.fixture(scope="module")

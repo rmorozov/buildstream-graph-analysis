@@ -40,7 +40,7 @@ const waitFor = async (check, tries = 60, ms = 50) => {
 };
 """
 
-#: A preset sub-entry belonging to the `elements` section, on a run
+#: A view's answer in the search (`UX-4654`: it was a sub-entry of the rail) belonging to the `elements` section, on a run
 #: whose `elements` section sits thousands of pixels below the top -
 #: the exact shape the motivation measured.
 #: Where a landed section's top rests, under the sticky header: 105
@@ -51,8 +51,12 @@ LANDING_PX = 60
 _PRESET = (
     _WAIT
     + """(async () => {
-  const link = document.querySelector(
-    'a[data-toc-view][href^="#elements~"][data-toc-view="Critical path"]');
+  const box = document.getElementById("jump");
+  box.value = "Critical path";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  const hits = () => [...document.querySelectorAll(".jump-hits button")].find((one) => one.textContent.startsWith("Critical path ("));
+  await waitFor(hits);
+  const link = hits();
   const section = document.getElementById("elements");
   const before = { hash: location.hash, scrollY: window.scrollY };
   link.click();

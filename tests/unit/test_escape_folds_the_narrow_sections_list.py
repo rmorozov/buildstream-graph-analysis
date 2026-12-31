@@ -1,8 +1,7 @@
-"""UX-998 (round 169, walk seed 4): Escape folds the open narrow Sections list.
+"""UX-998 (round 169, walk seed 4): Escape leaves what the keyboard opened, and focus returns to the control that opened it.
 
-Styleguide §4c: Escape leaves what the keyboard opened, and focus
-returns to the control that opened it. Measured before, at 390x844 on
-`macro_micro`: Toggle open, Escape -> `data-folded="false"`, focus kept.
+Styleguide §4c. `UX-4654`: the narrow list the reader opened is a select the browser shuts; what the
+page itself opens is its menu and the search's answers, at both widths.
 """
 
 import pytest
@@ -13,25 +12,12 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-#: Open the rail with a real press on its toggle, and put focus on START.
-_OPEN = r"""
-(() => {
-  const title = document.querySelector("nav.toc .toc-title");
-  if (!title.disabled) title.click();
-  const start = START === "title" ? title : document.querySelector("nav.toc ul a[href^='#']");
-  start.focus();
-  return null;
-})()
-"""
-
-_READ = r"""
-(() => {
-  const nav = document.querySelector("nav.toc");
-  const a = document.activeElement;
-  return { folded: nav.getAttribute("data-folded"), focus: a && a.className,
-           expanded: nav.querySelector(".toc-title").getAttribute("aria-expanded") };
-})()
-"""
+_MENU = r"""(() => { const menu = document.querySelector("#run-menu .row-menu"); menu.querySelector("summary").focus(); menu.open = true;
+  if (START === "item") menu.querySelector(".menu-list button").focus(); return null; })()"""
+_SEARCH = r"""(() => { const box = document.getElementById("jump"); box.focus(); box.value = "b";
+  box.dispatchEvent(new Event("input", { bubbles: true })); return null; })()"""
+_READ = r"""(() => ({ open: document.querySelector("#run-menu .row-menu").open, answers: document.querySelectorAll(".jump-hits li").length,
+  typed: document.getElementById("jump").value, focus: [document.activeElement.tagName, document.activeElement.id, Boolean(document.activeElement.closest("#run-menu"))] }))()"""
 
 
 @pytest.fixture(scope="module")
@@ -47,28 +33,23 @@ def browser():
         yield opened
 
 
-def _journey(browser, page, start, width, height):
-    steps = [
-        {"wait": 100},
-        {"read": _OPEN.replace("START", f'"{start}"')},
-        {"read": _READ},
-        {"key": "Escape"},
-        {"read": _READ},
-    ]
-    return browser.journey(page, steps, width, height)[-2:]
+def _journey(browser, page, opener, width):
+    steps = [{"wait": 100}, {"read": opener}, {"read": _READ}, {"key": "Escape"}, {"read": _READ}]
+    return browser.journey(page, steps, width, 844)[-2:]
 
 
 @needs_browser
-@pytest.mark.parametrize("start", ["title", "link"])
-def test_escape_folds_the_open_list_and_focuses_its_toggle(browser, page, start):
-    opened, after = _journey(browser, page, start, 390, 844)
-    assert opened["folded"] == "false", opened
-    assert (after["folded"], after["expanded"]) == ("true", "false"), after
-    assert after["focus"] == "toc-title", after
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("start", ["summary", "item"])
+def test_escape_shuts_the_menu_and_focuses_its_button(browser, page, start, width):
+    opened, after = _journey(browser, page, _MENU.replace("START", f'"{start}"'), width)
+    assert opened["open"] is True, opened
+    assert after["open"] is False and after["focus"] == ["SUMMARY", "", True], after
 
 
 @needs_browser
-def test_escape_leaves_the_wide_rail_open(browser, page):
-    opened, after = _journey(browser, page, "link", 1440, 900)
-    assert opened["folded"] == after["folded"] == "false", (opened, after)
-    assert after["focus"] != "toc-title", after
+@pytest.mark.parametrize("width", [390, 1440])
+def test_escape_clears_the_search_and_stays_in_it(browser, page, width):
+    opened, after = _journey(browser, page, _SEARCH, width)
+    assert opened["answers"] > 0, opened
+    assert (after["answers"], after["typed"], after["focus"][1]) == (0, "", "jump"), after

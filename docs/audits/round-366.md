@@ -50,6 +50,9 @@ above-libxml2, its pool build, giants-rust: the path the same, the replay within
   `--drop-edge` lost a wait that the dropped edge had covered. Of 21,513 dropped edges 24 still differ from a run made without the edge, each by the edges of a pull
   that found nothing (`UX-4560`).
 - The heaviest unbranched chain could be longer than the longest path; a test of the whole report found it.
+- Joined with rounds 364, 365, 367 and 369. A stopped build whose shell had counted in a child of its own keeps both its name and its CPU:
+  `long.bst`, 3 processes, 380,093 us, all in `forks_cpu_us`.
+- Review 77 fell due here, at 2,325 closed rows: six statements in the guides said less than the code does, and are put right.
 
 ## Agents
 
@@ -58,4 +61,5 @@ above-libxml2, its pool build, giants-rust: the path the same, the replay within
 | breaker | opus-5-6 | high | the built change of all four | 0 High, 2 Medium, 2 Low | 185k | 41 | 13 m | $2.15 |
 | verifier | sonnet-5-6 | high | the four task files | 2 passed, 2 held | 192k | 71 | 21 m | $1.85 |
 | breaker | opus-5-6 | high | the fixes | 1 High, 1 Medium, 2 Low | 94k | 15 | 5.6 m | $0.95 |
+| researcher | sonnet-5-6 | low | architecture review 77, reading half | seven findings, six fixed | 105k | 17 | 1.6 m | $0.46 |
 | session | opus-5-6 | - | UX-4440, UX-4467 to UX-4469 | four rows closed, two filed | 871k | 201 | 94.3 m | $16.37 |

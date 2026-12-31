@@ -17,6 +17,8 @@ from tools.jobserver import _io
 from tools.jobserver import broker as broker_mod
 from tools.jobserver import controller as controller_mod
 
+pytestmark = pytest.mark.usefixtures("pipes_let_go")
+
 _POOL_SOURCE = pathlib.Path(_io.__file__)
 
 

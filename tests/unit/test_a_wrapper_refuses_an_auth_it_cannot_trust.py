@@ -15,6 +15,8 @@ import termios
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("pipes_let_go")
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 

@@ -22,6 +22,7 @@ import time
 import types
 import warnings
 
+import descriptors
 import pytest
 
 from bga.correlate import safe_builder_cap
@@ -157,6 +158,12 @@ def tools(tmp_path_factory):
 def idle_host_not_needed(monkeypatch):
     """These cases read a verdict other than the timing bounds: a noisy neighbour must not refuse them."""
     monkeypatch.setattr(lab, "BOUNDS", {k: (v if k == "drift_share" else v * 1000) for k, v in lab.BOUNDS.items()})
+
+
+@pytest.fixture
+def tmp_path(memory_path):
+    """`UX-4642`: on no disk. The lab's meter writes ten times a second in the loop that answers."""
+    return memory_path
 
 
 @pytest.fixture
@@ -968,6 +975,29 @@ def test_a_harness_that_refuses_every_run_reds():
         judged(lambda _: [{"id": "r", "refused": ["records_window"], "harness": {}}])
 
 
+@pytest.mark.parametrize(
+    "wchan, says", [("folio_wait_bit", "state D in folio_wait_bit, "), ("0", "the kernel hides, ")]
+)
+def test_a_meter_the_kernel_holds_says_on_what(monkeypatch, tmp_path, wchan, says):
+    """UX-3727: `state D` alone named no cause for five days; it was the disk."""
+    real, pid = pathlib.Path, os.getpid()
+    (tmp_path / "wchan").write_text(wchan)
+    row = f"{pid} (python3) D " + " ".join(["7"] * 49)
+    (tmp_path / "stat").write_text(row)
+    there = {f"/proc/{pid}/wchan": tmp_path / "wchan"}
+    monkeypatch.setattr(lab.pathlib, "Path", lambda p: there.get(str(p)) or real(p))
+    monkeypatch.setattr(lab, "open", lambda *_a, **kw: open(tmp_path / "stat", **kw), raising=False)
+    assert says in lab._state(pid)
+    (tmp_path / "stat").write_text(row.replace(") D ", ") S "))
+    assert lab._state(pid).startswith("state S, ")
+
+
+def test_the_labs_files_are_on_no_disk(tmp_path):
+    """UX-4642: a disk that stalled for 5 s held the meter, and its run never started."""
+    if held := descriptors.in_memory():
+        assert str(tmp_path).startswith(f"{held}/")
+
+
 @NEEDS
 @pytest.mark.usefixtures("idle_host_not_needed")
 class TestARealRunThroughTheLab:
@@ -1287,7 +1317,7 @@ class TestTheDtltoRoute:
     def test_dtlto_arms_model_links_through_the_payload_and_the_meter_records_the_charge(self, tmp_path, topo_dir):
         meter = lab.Meter(tmp_path / "meter", topo_dir / "bga-topology.json", 8)
         try:
-            listen = tmp_path.parent / f"bgalab-{os.getpid()}"
+            listen = tmp_path / "l"
             listen.mkdir(exist_ok=True)
             assert meter.control(f"listen {listen} {meter.manifest['nonce']}").startswith("ok ")
             cmd = [sys.executable, "tests/dtlto_arms.py", "--model", f"{listen}/vcpu.sock", "--arms", "pin"]

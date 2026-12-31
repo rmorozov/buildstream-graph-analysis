@@ -759,12 +759,23 @@ class Silent(Refused):
     """The meter did not answer a control line in time."""
 
 
+def _wait(pid) -> str:
+    """The kernel function `pid` waits in; the kernel shows `0`, or nothing, where it hides it."""
+    try:
+        name = pathlib.Path(f"/proc/{pid}/wchan").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        name = ""
+    return name if name not in ("", "0") else "a wait the kernel hides"
+
+
 def _state(pid) -> str:
-    """`state S, 1.25 s of CPU`: a meter that waited for a core differs from one that worked or was stopped."""
+    """`state S, 1.25 s of CPU`: a meter that waited for a core differs from one that worked or was stopped.
+    `state D in folio_wait_bit`: what in the kernel holds it, where the kernel says (`UX-3727`)."""
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
             f = handle.read().rpartition(")")[2].split()
-        return f"state {f[0]}, {(int(f[11]) + int(f[12])) / os.sysconf('SC_CLK_TCK'):.2f} s of CPU"
+        held = f" in {_wait(pid)}" if f[0] == "D" else ""
+        return f"state {f[0]}{held}, {(int(f[11]) + int(f[12])) / os.sysconf('SC_CLK_TCK'):.2f} s of CPU"
     except (OSError, ValueError, IndexError):
         return "gone"
 

@@ -799,7 +799,8 @@ and `projected`, one replay of the run at its own `builders` in the order it sta
 `baseline_makespan_us`, `makespan_after_us` and `saving_us`, signed; `chain_us` and `chain_after_us`, the critical path
 before and after, and `entering`, what it then takes in; `pruned` and `kept_elements_us` as for a dropped edge;
 `elements`, each that gets shorter with its `duration_us` and `after_us`; and `not_read`, the built elements that keep
-their length because no program of theirs was read.
+their length because no program of theirs was read, or most of their CPU was in programs the capture did not see. CPU that no
+program reported is no kind of work, and always stays.
 
 `bga whatif --schema` prints the whole shape without needing a run.
 

@@ -64,7 +64,9 @@ recipe that waited longer than it ran, since the wait adds up over its programs.
 
 ## Checks
 
-- **55 mutations red**, in the tasks' Outcomes.
+- **59 mutations red**, in the tasks' Outcomes.
+- The outside review found two faults in the recipe's trials: CPU that no program reported was taken for the kinds of work that were read, and a report that
+  cannot tell its elements apart was believed. Both refuse or keep the unseen part now.
 - The 397 files that draw the page, joined, in the font CI draws in: 6,473 passed, 89 skipped, none failed.
 - Desktop, phone, dark and light were looked at, on all three pages.
 

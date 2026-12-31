@@ -94,6 +94,37 @@ def test_an_element_nobody_read_is_refused_and_not_guessed(run):
     assert [one["elements"] for one in left["refusals"]] == [["h3.bst"]]
 
 
+def _report(run, **more):
+    at = run.parent / "plane2.json"
+    at.write_text(json.dumps({**json.loads(at.read_text()), **more}))
+
+
+def test_cpu_no_program_reported_always_stays(run):
+    """The kernel charged h1.bst 60 s and its programs said 40: without link-time optimization half of it stays, not a quarter."""
+    _report(run, cpu_time={"per_element": {"h1.bst": {"kernel_cpu_us": 60 * S}, "h2.bst": {"kernel_cpu_us": 90 * S}}})
+    ask = ("--element", "h1.bst", "--left", "lto=0")
+    assert _left(run, *ask)["projected"]["elements"] == [
+        {"element": "h1.bst", "duration_us": 10 * S, "after_us": 5 * S}
+    ]
+    read = recipes.read(str(run))["recipes"]
+    assert (
+        read["h1.bst"]["work"] == {"lto": [30 * S, 0.5], "compile": [10 * S, 0.1667]}
+        and read["h1.bst"]["unseen"] == 0.3333
+    )
+    # Over half of h2.bst was not seen, so nothing is said of it.
+    left = _left(run, "--element", "h2.bst", "--left", "compile=0")
+    assert left["projected"] is None and "did not see" in left["refusals"][0]["sentence"]
+    assert read["h2.bst"]["work"] is None and _left(run, "--left", "compile=0")["projected"]["not_read"] == 5
+
+
+def test_a_capture_that_cannot_tell_its_elements_apart_answers_nothing(run):
+    _report(run, element_attribution={"reliable": False})
+    for ask in (("--element", "h1.bst", "--left", "lto=0"), ("--left", "lto=0")):
+        left = _left(run, *ask)
+        assert left["projected"] is None and "which element a program ran for" in left["refusals"][0]["sentence"]
+    assert not any(one["work"] for one in recipes.read(str(run))["recipes"].values())
+
+
 @pytest.mark.parametrize("asked", ["lto", "lto=2", "nonsense=0.5", "lto=nan"])
 def test_a_kind_or_a_share_that_is_none_is_refused(asked):
     with pytest.raises(work_kinds.argparse.ArgumentTypeError):

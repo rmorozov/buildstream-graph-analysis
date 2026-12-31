@@ -31,7 +31,7 @@ export function recipeSentences({ names, usual }, one, record) {
   const kinds = Object.entries(one.work ?? {}), [top] = kinds, more = one.more_than_usual;
   const saves = read("saving_us") ?? read("realizable_saving_us");
   return [
-    top ? `${top[1][1] > 0.5 ? "Most" : "The largest part"} of its CPU went to ${lower(names[top[0]])}: ${portion(top[1][1])}${more === top[0] ? `, against ${portion(usual[more])} in the middle recipe` : ""}.` : "No program of it was read, so its kinds of work are not known.",
+    top ? `${top[1][1] > 0.5 ? "Most" : "The largest part"} of its CPU went to ${lower(names[top[0]])}: ${portion(top[1][1])}${more === top[0] ? `, against ${portion(usual[more])} in the middle recipe` : ""}.` : "Too little of its CPU was read to say what work it did.",
     more && more !== top[0] ? `It spends more on ${lower(names[more])} than most: ${portion(one.work[more][1])}, against ${portion(usual[more])}.` : null,
     record.queue?.waited > 0 ? `Its programs waited ${duration(record.queue.waited)} in all for a free core.` : null,
     saves > 0 ? `Made faster, it saves up to ${duration(saves)} of the build.` : read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null,
@@ -64,7 +64,7 @@ export function trialSentences(answer, uid) {
     trial.entering.length ? `It then takes in ${named(trial.entering)}.` : null,
     trial.pruned.length ? `No longer built: ${named(trial.pruned)}.` : null,
     left.every_element && others ? `${plural(others, "other recipe")} would be shorter.` : null,
-    left.every_element && trial.not_read && Object.values(left.kinds).some((value) => value < 1) ? `${plural(trial.not_read, "recipe")} had no program read, and stay as they were.` : null,
+    left.every_element && trial.not_read && Object.values(left.kinds).some((value) => value < 1) ? `${plural(trial.not_read, "recipe")} had too little of their CPU read, and stay as they were.` : null,
   ].filter(Boolean);
 }
 
@@ -131,7 +131,7 @@ function trialParts(data, uid, { payload, run, ask }) {
   };
   const press = (these) => { for (const [kind] of kinds) set(kind, these.includes(kind) ? 0 : 1); trial(); };
   const works = kinds.length ? el("section", { class: "recipe-work" }, el("h3", {}, ask ? "What it did, and what if it did less" : "What it did"),
-    note(Object.keys(usual).length ? "The line on a bar is the middle recipe of this build." : "", ask ? " A slider says how much of that work is left; bga answers when you let it go." : ""),
+    note(Object.keys(usual).length ? "The line on a bar is the middle recipe of this build." : "", ask ? " A slider says how much of that work is left; bga answers when you let it go." : "", one.unseen >= 0.01 ? ` ${portion(one.unseen)} of its CPU was in programs the capture did not see; that part always stays.` : ""),
     el("ul", { class: "bar-lines work-lines", "data-tried": ask ? "" : null }, kinds.map(line)),
     ask ? el("div", { class: "view-line" }, TRIES.filter(([, these]) => these.some((kind) => one.work[kind])).map(([label, these]) => button(label, () => press(these))), button("Start again", again),
       views([["one", "In this recipe"], ["every", "In every recipe"]], "one", (value) => { every = value === "every"; trial(); }, "Where there is less of it")) : null) : null;
@@ -249,7 +249,8 @@ function chooser({ recipes, built }, uid) {
   const longer = step(at - 1, "\u2039", "The next longer recipe"), shorter = step(at + 1, "\u203a", "The next shorter recipe");
   longer.addEventListener("click", () => go(all[at - 1]));
   shorter.addEventListener("click", () => go(all[at + 1]));
-  return el("div", { class: "recipe-choose", role: "search" }, longer, box, names, shorter, button("Pick one", () => go(all[Math.floor(Math.random() * all.length)])));
+  // The clock picks, and never the one already open.
+  return el("div", { class: "recipe-choose", role: "search" }, longer, box, names, shorter, button("Pick one", () => go(all[(at + 1 + Date.now() % Math.max(1, all.length - 1)) % all.length])));
 }
 
 /** The whole page of `uid`. */

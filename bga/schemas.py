@@ -1982,7 +1982,7 @@ _LEFT_HINTS = {
                 },
                 "not_read": {
                     QUANTITY: "count",
-                    "description": "Built elements with no program read; they keep their length.",
+                    "description": "Built elements whose programs were not read, or reported under half of the CPU the kernel charged; they keep their length.",
                 },
             },
         },

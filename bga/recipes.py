@@ -70,14 +70,24 @@ def _work(spent: Optional[dict[str, int]]) -> Optional[dict]:
     if not spent:
         return None
     whole = sum(spent.values())
-    return {kind: [cpu_us, round(cpu_us / whole, 4)] for kind, cpu_us in sorted(spent.items(), key=lambda one: -one[1])}
+    seen = {kind: cpu_us for kind, cpu_us in spent.items() if kind != work_kinds.UNSEEN}
+    return {kind: [cpu_us, round(cpu_us / whole, 4)] for kind, cpu_us in sorted(seen.items(), key=lambda one: -one[1])}
+
+
+def _unseen(spent: Optional[dict[str, int]]) -> float:
+    """The share of its CPU that no program of it reported."""
+    return round(spent.get(work_kinds.UNSEEN, 0) / sum(spent.values()), 4) if spent else 0.0
 
 
 def _more_than_usual(spent: Optional[dict[str, int]], usual: dict[str, float]) -> Optional[str]:
     """The kind of work it spends most over the usual share on, where that is `_MORE` or more and it took CPU enough to say."""
     if not spent or not usual or (whole := sum(spent.values())) < LEAST_CPU_US:
         return None
-    over = {kind: cpu_us / whole - usual[kind] for kind, cpu_us in spent.items() if kind != work_kinds.REST}
+    over = {
+        kind: cpu_us / whole - usual[kind]
+        for kind, cpu_us in spent.items()
+        if kind not in (work_kinds.REST, work_kinds.UNSEEN)
+    }
     kind = max(over, key=lambda one: over[one], default=None)
     return kind if kind and over[kind] >= _MORE else None
 
@@ -106,6 +116,7 @@ def read(run: str) -> dict:
                 "duration_us": spans[uid][1] - spans[uid][0],
                 "beside": _beside(uid, spans),
                 "work": _work(work.get(uid)),
+                "unseen": _unseen(work.get(uid)),
                 "more_than_usual": _more_than_usual(work.get(uid), usual),
                 "source": sources.get(uid),
             }

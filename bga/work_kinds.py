@@ -55,9 +55,19 @@ def kind_of(program: str) -> str:
     return REST
 
 
+#: CPU the kernel charged an element and no program of it reported: no kind of work, and always left.
+UNSEEN = "unseen"
+
+
+def _unattributed(native_report: Optional[Mapping]) -> bool:
+    return ((native_report or {}).get("element_attribution") or {}).get("reliable") is False
+
+
 def cpu_by_kind(native_report: Optional[Mapping]) -> dict[str, dict[str, int]]:
-    """`{element: {kind: cpu_us}}` of the elements whose programs were read and took CPU."""
-    costs = (native_report or {}).get("binary_cost")
+    """`{element: {kind: cpu_us}}` of the elements whose programs were read and took CPU, `UNSEEN` among the kinds; none of an
+    element with most of its CPU unseen, or where the report cannot tell the elements apart."""
+    costs = None if _unattributed(native_report) else (native_report or {}).get("binary_cost")
+    charged = ((native_report or {}).get("cpu_time") or {}).get("per_element") or {}
     out: dict[str, dict[str, int]] = {}
     for uid, cost in costs.items() if isinstance(costs, dict) else ():
         spent: dict[str, int] = {}
@@ -65,8 +75,10 @@ def cpu_by_kind(native_report: Optional[Mapping]) -> dict[str, dict[str, int]]:
             if row.get("cpu_us"):
                 kind = kind_of(row["binary"])
                 spent[kind] = spent.get(kind, 0) + int(row["cpu_us"])
-        if spent:
-            out[uid] = spent
+        seen = sum(spent.values())
+        unseen = max(0, int((charged.get(uid) or {}).get("kernel_cpu_us") or 0) - seen)
+        if spent and unseen <= seen:
+            out[uid] = {**spent, UNSEEN: unseen} if unseen else spent
     return out
 
 
@@ -103,11 +115,24 @@ def _refused(native_report, work, selected, left) -> list[dict]:
         return []  # nothing is asked of any program
     if why := (native_report or {}).get("plane2_refusal"):
         return _refusal("no_programs_read", selected, f"{str(why).rstrip('.')}.")
+    if _unattributed(native_report):
+        return _refusal(
+            "no_programs_read",
+            selected,
+            "The capture could not tell which element a program ran for, so no element's kinds of work are known.",
+        )
     if not work:
         return _refusal(
             "no_programs_read",
             selected,
             "Nothing was read inside the elements of this run, so their kinds of work are not known.",
+        )
+    costs = (native_report or {}).get("binary_cost") or {}
+    if hidden := [uid for uid in selected if uid not in work and (costs.get(uid) or {}).get("binaries")]:
+        return _refusal(
+            "no_programs_read",
+            hidden,
+            f"Most of the CPU of {', '.join(hidden)} was in programs the capture did not see, so its kinds of work are not known.",
         )
     if unread := [uid for uid in selected if uid not in work]:
         return _refusal(
@@ -188,7 +213,9 @@ def render(document: dict) -> list[str]:
     if len(rows) > _SHOWN:
         lines.append(f"    and {plural(len(rows) - _SHOWN, 'more element')} that would be shorter")
     if not selected and projected["not_read"]:
-        lines.append(f"  {plural(projected['not_read'], 'built element')} had no program read, and stay as they were.")
+        lines.append(
+            f"  {plural(projected['not_read'], 'built element')} had too little of their CPU read, and stay as they were."
+        )
     return [*lines, f"  {document['convention']}"]
 
 

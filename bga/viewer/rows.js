@@ -81,25 +81,43 @@ export function track(segments, name = null) {
   }));
 }
 
-/** One line of a list of bars: a name, its bar, its value and one thing beside it. */
-export function barRow({ label, note: said = null, segments, value, aside = null }) {
+/** One line with a mark per measurement, and a line at its middle: `marks` are `{ at, label }`, `at` and `middle` shares of the line. */
+export function dots(marks, { middle = null, name }) {
+  const place = (node, at) => { node.style?.setProperty?.("--at", String(at)); return node; };
+  return el("span", { class: "dots", role: "img", "aria-label": name },
+    marks.map(({ at, label }) => place(el("span", { class: "dot", title: label }), at)),
+    middle === null ? null : place(el("span", { class: "dots-middle" }), middle));
+}
+
+/** One line of a list of bars: a name, its bar (or the `drawing` given for it), its value and one thing beside it. */
+export function barRow({ label, note: said = null, segments, drawing = null, value, aside = null }) {
   return el("li", { class: "bar-line" },
-    el("span", { class: "bar-name" }, label, said ? el("small", {}, " ", said) : null), track(segments),
+    el("span", { class: "bar-name" }, label, said ? el("small", {}, " ", said) : null), drawing ?? track(segments),
     el("span", { class: "bar-value" }, value), aside === null ? null : el("span", { class: "bar-aside" }, aside));
 }
 
-/** Bars, the first `shown` in sight and the rest one press away; `head` names the columns `[name, value, aside]`. */
+//: `UX-4661`: how many more lines one press adds, the step the tables take too.
+const STEP = 60;
+
+/** Bars, the first `shown` in sight and the rest `STEP` a press; `head` names the columns `[name, value, aside]`. */
 export function barList(rows, { shown = 8, more = null, head = null } = {}) {
   const lines = rows.map((one) => (one.nodeType ? one : barRow(one)));
   const list = el("ul", { class: "bar-lines" }, lines.slice(0, shown));
   const named = head && el("div", { class: "bar-line bar-head", "aria-hidden": "true" }, el("span", {}, head[0]), el("span"), el("span", {}, head[1]), el("span", {}, head[2] ?? ""));
   if (lines.length <= shown) return el("div", {}, named, list);
-  const button = el("button", { type: "button", class: "more-lines" }, more ?? `Show all ${lines.length}`);
+  const button = el("button", { type: "button", class: "more-lines" });
+  let drawn = shown;
+  const offer = () => {
+    if (drawn >= lines.length) button.remove();
+    else button.textContent = lines.length - drawn > STEP ? `Show ${STEP} more of ${lines.length}` : more ?? `Show all ${lines.length}`;
+  };
   button.addEventListener?.("click", () => {
-    list.append(...lines.slice(shown));
-    button.remove();
-    lines[shown].querySelector("a, button")?.focus();
+    const first = lines[drawn];
+    list.append(...lines.slice(drawn, drawn += STEP));
+    offer();
+    first.querySelector("a, button")?.focus();
   });
+  offer();
   return el("div", {}, named, list, button);
 }
 

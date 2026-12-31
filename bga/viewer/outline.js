@@ -38,7 +38,7 @@ export const CHAPTERS = [
     title: "What changed since last time?",
     // Only rendered when there is something to compare against, so the
     // chapter is absent on a first run rather than empty.
-    sections: ["culprits", "band", "store-trend"],
+    sections: ["culprits", "band", "rebuilt-for-nothing", "store-trend"],
   },
   {
     id: "time",

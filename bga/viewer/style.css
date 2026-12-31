@@ -652,30 +652,6 @@ summary::before { content: "\25b8\00a0"; }
 details[open] > summary::before { content: "\25be\00a0"; }
 footer { margin-top: calc(var(--space-8) + var(--space-4)); border-top: .5px solid var(--line); padding-top: var(--space-3); font-size: var(--font-small); }
 
-/* UX-196: the band strip and the store trend. Two SVGs, no library. */
-/* UX-316: both are exhibit grade - the section's whole answer - so
-   both take the container's width and the scale's exhibit height. The
-   band is the composed figure (three lanes); the store diagram is a
-   line over an order. At 5rem the field pass read the store diagram as
-   "unreadable because everything is very small". */
-.band, .trend { width: 100%; display: block; margin: var(--space-2) 0; }
-.trend { height: var(--draw-exhibit-h); }
-.band { height: var(--draw-exhibit-figure-h); }
-/* UX-212: the outline is the channel that survives grayscale; the
-   fill is what it looks like in colour. */
-.observed { fill: var(--line); opacity: .55; stroke: var(--fg); }
-.band-strip { fill: var(--accent-mark); opacity: .28; stroke: var(--fg); }
-.baseline-dot { fill: var(--muted); }
-.candidate { stroke: var(--fg); stroke-width: .7; }
-.band[data-disputed="true"] .candidate { stroke: var(--warn-mark); stroke-width: 1.1; }
-.trend-line { stroke: var(--muted); stroke-width: .5; }
-/* UX-234: the median-p95 band the store's own distribution defines,
-   behind the points rather than over them. */
-.trend-band { fill: var(--accent-mark); opacity: .12; }
-.trend-median { stroke: var(--accent-mark); stroke-width: .3; stroke-dasharray: 2 2; }
-.trend-point { fill: var(--accent-mark); stroke: var(--fg); }
-.trend-point.aliased { fill: var(--good-mark); }
-.trend-point.incomplete { fill: var(--bad-mark); }
 [data-role="blast-form"] { display: flex; gap: var(--space-2); margin: var(--space-2) 0; }
 [data-role="blast-form"] input { flex: 1 1 auto; padding: var(--space-1) var(--space-2);
   border: 1px solid transparent; border-radius: 8px;
@@ -937,18 +913,6 @@ section[data-section]:is([data-collapsed="true"], [data-unfocused="true"]) > *:n
 section[data-jumped="true"], [data-jumped="true"] {
   outline: 2px solid var(--accent); outline-offset: 3px;
 }
-
-/* UX-203: the trend's dots, coloured by the verdict rather than by
-   nothing. */
-.trend-point.verdict-regressed { fill: var(--bad-mark); }
-.trend-point.verdict-improved { fill: var(--good-mark); }
-/* UX-214: `within_band` was a sixth value that existed only in the
-   store's own classifier. One vocabulary now, so the two kinds a
-   band can produce beside improved/regressed are styled by their
-   published names. */
-.trend-point.verdict-no_significant_change { fill: var(--muted); }
-.trend-point.verdict-within_observed_range { fill: var(--muted); }
-.trend-point.verdict-different_work, .trend-point.verdict-host_speed { fill: var(--muted); }
 
 /* UX-202: the overview waterfall. Bars are a reading of published
    numbers - the printed value beside each is the field itself. */
@@ -1927,8 +1891,8 @@ dl.pairs > dt[data-none] + dd > .description::before { content: attr(data-label)
 section:has(> .row-menu) { position: relative; }
 .answer-row > summary .grade { display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); border-radius: 50%; background: var(--accent-mark); print-color-adjust: exact; }
 /* The shape says it too: a triangle, a diamond, a dot. */
-.grade:is([data-grade="critical"], [data-grade="high"]) { background: var(--bad-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.grade:is([data-grade="warning"], [data-grade="medium"]) { background: var(--warn-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.answer-row .grade:is([data-grade="critical"], [data-grade="high"]) { background: var(--bad-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.answer-row .grade:is([data-grade="warning"], [data-grade="medium"]) { background: var(--warn-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8); }
 .row-menu { position: absolute; top: var(--space-2); right: 0; margin: 0; }
 .row-menu > summary { display: grid; place-items: center; border-radius: 8px; }
@@ -1960,6 +1924,7 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
 .note { font-size: var(--font-small); color: var(--muted); margin: var(--space-2) 0; }
 @media screen and (max-width: 60rem) {
   .bar-line { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .bar-head > :nth-child(2) { display: none; }
   .bar-line > .track { grid-column: 1 / -1; grid-row: 2; margin-top: var(--space-1); }
   .fix-line { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
   .fix-line > .track { grid-column: 2 / -1; grid-row: 3; margin-top: var(--space-1); }
@@ -1975,5 +1940,17 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
 /* == time, machine and trust: `part_time.js`, `part_machine.js`, `part_trust.js` == */
 
 /* == builds beside this one: `part_compare.js`, `many_page.js` == */
+.answer-row > summary > .section-head { display: flex; flex-wrap: wrap; margin: 0; }
+.many-first > h2 { margin: 0; font-size: var(--font-hero); }
+.fleet { margin: var(--space-4) 0; }
+#builds > section:has(> .answer-row) { border-top: .5px solid var(--line); }
+:is(#builds, [data-part="compare"]) .bar-name > small { display: block; }
+.view-line { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
+.view-line > input { flex: 1 1 12rem; min-width: 0; }
+.dots { position: relative; display: block; height: 1.2rem; border-bottom: 1px solid var(--line); }
+.dots > span { position: absolute; left: calc(96% * var(--at)); }
+.dot { top: .3rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent-mark); opacity: .6; print-color-adjust: exact; }
+@media screen and (max-width: 60rem) { .bar-line > .dots { grid-column: 1 / -1; grid-row: 2; } }
+.dots-middle { top: 0; bottom: 0; width: 2px; background: var(--fg); }
 
 /* == one recipe: `recipe.js` == */

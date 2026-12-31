@@ -21,8 +21,8 @@ from tools import bst_native_build_tracer as tracer
 # UX-3042's job sizes in `peak_memory` (cc6e1711bb7cc654 without them);
 # UX-4320's kernel's count in `cpu_time` (731e951613bc254b without it), and UX-3770's join
 # by the last image, which counts one `cc` per element once and not twice (3872fc52545d3338 before both);
-# UX-4321's `left_cpu_us` (46614385ee34108f without it).
-_SHA_BEFORE = "aabeab295a81753b"
+# UX-4321's `left_cpu_us` (46614385ee34108f without it); UX-4463's `forks_cpu_us` (aabeab295a81753b without it).
+_SHA_BEFORE = "96ae73b3ed7fa2af"
 # `_report` over `_with_odd_commands(...)`, taken on 46463db6 (a05e1baca430f38c); re-baselined as above
 # (d1f567707aa1ca32 under `plane2/v3`); UX-1571 gave `layer0/e0.bst` 100 s alone so its reference is computed, and
 # sampled the others over their own processes - a new fixture, re-pinned (f9f43872238d2c3c before); UX-1577's added
@@ -30,8 +30,8 @@ _SHA_BEFORE = "aabeab295a81753b"
 # UX-2283's keys again (4e234dec8ad1450d without them);
 # UX-3042's job sizes again (f6e881d824c7ca3d without them); UX-4320's count again
 # (b570528ec9b71f4b without it), and UX-3770's join (8ff4d5e69e356d6b before both);
-# UX-4321's key again (4f7ecac522e24cf4 without it).
-_SHA_ODD_BEFORE = "082cc7d3dd65c537"
+# UX-4321's key again (4f7ecac522e24cf4 without it); UX-4463's again (082cc7d3dd65c537 without it).
+_SHA_ODD_BEFORE = "68e5b0c2bddbe3f1"
 
 
 class _CountingPattern:

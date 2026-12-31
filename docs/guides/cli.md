@@ -1042,8 +1042,8 @@ never silently folded into an unestimated blast.
 | `disk-wait` | medium | 5% or more of the core time asked for was idle, waiting for a disk, and at least 0.05 of a core on average (`UX-3744`). It is the least the disk cost: a core with other work to run is not counted. Needs a capture whose host series holds the disks |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
-| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). From 0.8 cores busy they are `jobs-serial`, unless other work held their cores. Needs `--plane2` |
-| `jobs-serial` | medium | elements that asked for more than one job and ran at 0.8 to 1.25 cores busy: they computed, about one core's work on average, and did not wait (`UX-4161`). Its step names the binary that took most of their CPU. Needs `--plane2` |
+| `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). From 0.8 cores busy, the wait for a free core counted in (`UX-4464`), they are `jobs-serial`, unless other work held their cores. Needs `--plane2` |
+| `jobs-serial` | medium | elements that asked for more than one job and ran at 0.8 to 1.25 cores busy, the wait for a free core counted in (`UX-4464`): they computed, about one core's work on average, and did not wait (`UX-4161`). Its step names the binary that took most of their CPU. Needs `--plane2` |
 | `jobs-on-files` | medium | elements as in `jobs-waiting` whose `buildbox-fuse` kept at least half of what they left of one core busy, and at least 0.25 cores: at work on their files, not idle (`UX-2630`). Needs `--plane2` from a capture that read the sandbox daemons |
 | `below-granted-width` | medium | critical-path elements whose whatif saving is at least 0.5% of the build and that kept under half their granted cores busy, each named with both readings — `bga correlate`'s `below-granted-width` line per element (`UX-1359`). Needs `--plane2` |
 | `native-finding-on-every-element` | info | a Plane 2 finding id that every traced element carries (work processes, scored against a graph width), said once and dropped from each `element_join` row; `evidence.finding_ids` names them (`UX-1366`). Needs `--plane2` |
@@ -1060,12 +1060,12 @@ never silently folded into an unestimated blast.
 
 | id | severity | what it says |
 |---|---|---|
-| `pinned-to-one-job` | high | waiting, or from 0.8 cores busy computing serially, with no wait for a core measured or sampled, and its native build asked for `-j1` |
-| `underachieved-requested-jobs` | high | waiting, or from 0.8 cores busy computing serially, despite asking for more jobs |
+| `pinned-to-one-job` | high | waiting, or computing serially, as below, with no wait for a core measured or sampled, and its native build asked for `-j1` |
+| `underachieved-requested-jobs` | high | waiting, or computing serially, as below, despite asking for more jobs |
 | `starved-for-a-core` | high | its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
 | `file-view-work` | high | few cores busy, but `buildbox-fuse`, which serves its sandbox's files, kept at least half of the rest of one core busy, and at least 0.25 cores: look for many small writes or files (`UX-2630`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
-| `computing-serially` | high | 0.8 to 1.25 cores busy: it computed on about one core on average, with the binary that took most of its CPU (`UX-4161`) |
+| `computing-serially` | high | 0.8 to 1.25 cores busy, the wait for a free core counted in (`UX-4464`): it computed on about one core on average, with the binary that took most of its CPU (`UX-4161`) |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
 | `serial-share-unknown` | high | the mean says busy but no serial share was measured — no CPU samples, under half the span sampled, or the host had no idle core beside the low windows — so it is not called compute-bound (`UX-1358`) |
@@ -1243,13 +1243,17 @@ number rests on are printed under it in the text report, as
 
 #### The CPU a capture misses (`UX-4320`, needs Plane 2)
 
-An element's `cpu_us` adds up the processes that said their CPU. A static program (Go), a shell's own fork and a
-`mold` that links in one (`UX-4400`) do not. In the native report each `cpu_time.per_element` entry also carries
+An element's `cpu_us` adds up the processes that said their CPU. A static program (Go) and a
+`mold` that links in a forked child (`UX-4400`) do not, nor a perl's or a python's own fork, nor what a signal ended. In the native report each `cpu_time.per_element` entry also carries
 `kernel_cpu_us`, the kernel's count for the first process of each sandbox and all it waited for, and `missed_cpu_us`,
 what `cpu_us` lacks of it. Both are null where that first process was killed or is itself static, where the element
 starts a pid namespace of its own, or in a log of an old hook that names no sandbox. The capture's text names the
 missed part from a tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build`
 misses 96%, so compare such an element by its time, or capture it with `--trace-spine=on`.
+
+What such a program opened is not known either. So where an element misses 0.25 s of CPU, 5% and over 50 ms, or half, or how much is not known, no
+dependency of it is called never read (`UX-4344`): `declared_vs_used.skipped` in the native report names it with the reason.
+A static program under those limits is still not noticed, and a `configure` with thousands of shell forks can be over them with none; the spine tells the two apart.
 
 A program with threads whose main thread leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 short
 links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that another thread ends so, or that calls
@@ -1257,6 +1261,13 @@ links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that a
 older bga. A review with such an earlier build of an element judges it without that part on both sides, until those builds have
 left the window; an element that is mostly such a program was in no CPU verdict then, and stays out until that.
 `kernel_by_reading` is there, and true, where `kernel_cpu_us` needed such a figure, because the sandbox's first process left so.
+
+A shell runs `$( )`, `( )` and each side of a pipe in a copy of itself, and a `configure` starts thousands. What such a fork used is
+in `cpu_us`, in the shell's row and in the configure phase (`UX-4463`), and in the row of the last program where the shell became
+another one by `exec`, as `bash -c` does with its last command. It is counted for a shell alone, and `forks_cpu_us` is that part of it: 0 where none ran, null in
+a capture of an older bga. A `configure` and `make` that missed 13% miss 5%; what is left is about 0.1 ms for each process, as it ends
+after its last line. A review is judged without that part, by the figures an older version has. A program that such a fork started counts
+as configure work where the shell was a `configure` (`UX-4540`).
 
 #### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
 
@@ -1274,6 +1285,9 @@ the invocation record: a `capture run` with no `--wrapped-log`, `--run-dir` or `
 Each `element_join` row and `bga correlate` element carries `runq_us`, the time its processes were ready to run with no
 core free, beside `runq_cpu_us`, the CPU of the same processes. `runq_measured` and `runq_unmeasured` count the
 processes read and not read. A wait at least as long as the CPU, over at least half of them, reads as a full host.
+
+A shorter one still counts for whether an element waited: one that ran or was ready to run for at least 0.8 of its span computes
+serially, and is not called waiting (`UX-4464`), unless the CPU samples saw a full host for less than half of its time. What it ran is the kernel's count where that is more than its processes said.
 
 ## Advanced Commands
 
@@ -2203,7 +2217,7 @@ review, default: 78 builds
   judged       23 of 38
                  11 by the total time of earlier builds: 8 passed, 3 less efficient
                  12 by the fixed 1% rule, which fails no job: 3 passed, 5 slower, 4 less efficient
-  not judged   15 with no report, as the first build of a class has none
+  not judged   15 with no verdict, as the first build of a class has none
   would fail   3 with PILOT_ENFORCE=on
                  20261228T205002Z  less efficient
                  20261228T205729Z  less efficient
@@ -2217,7 +2231,7 @@ review, default: 78 builds
 - **`judged`** counts captured builds that finished and got a verdict, by what judged them. A build that failed or was cancelled is no slowdown, whatever its verdict says.
 - **`would fail`** is what `PILOT_ENFORCE=on` would have failed: slower or less efficient by the class's own history. A change that your team knows to be harmless is a false alarm there.
 - **`overhead`** is the middle ratio of all pairs of a captured and an uncaptured build that finished, with the range that holds the true one 95 times in 100. The two are not the same changes, so a class whose builds are unlike has a wide range. The same 31 pairs, compared build by build, differ by 2.9%.
-- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them. It says that the gate would work, not that its verdicts are right: read `would fail` for that.
+- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them, and `no` where their middle time is under 30 s ([why](pilot.md#from-report-only-to-gating), `UX-4342`). It says that the gate would work, not that its verdicts are right: read `would fail` for that.
 
 Any number of folders is one pilot, and a line that several hold counts once. Exit 0 on an answer; 2 where no folder holds a line of the kit.
 

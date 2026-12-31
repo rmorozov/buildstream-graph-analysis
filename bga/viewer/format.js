@@ -2,7 +2,7 @@
  * UX-337: the vocabulary every renderer speaks, in one module below them.
  *
  * `app.js`'s own first seam was called `format`, and this is that
- * chapter lifted out whole: the 22 `bga:` hint keys this module
+ * chapter lifted out whole: the 21 `bga:` hint keys this module
  * declares (of the 25 `bga/schemas.py` emits), the readers that pull
  * them off a schema node (`hintsOf`, `childNode`, `quantityFor`), the
  * formatters that turn a number into a printed value under them, and
@@ -176,7 +176,6 @@ const RAIL = "bga:rail";
 // producer. Absent is the common case and means no role, not none.
 const READERS_SERVED = "bga:readers";
 
-const ROLE = "bga:role";
 
 const INSTANT = "bga:instant";
 
@@ -603,6 +602,21 @@ export function attachBlockDoor(block, descriptions) {
     for (const sentence of sentences) sentence.hidden = open;
   });
   return marker;
+}
+
+/** `UX-4492`: a section's own `?` stands in its head, before the JSON button, and opens the fold its sentences are in. */
+export function headDoors(root) {
+  for (const section of root.querySelectorAll?.("section[data-section]") ?? []) {
+    const kids = [...section.children];
+    const named = (nodes, name) => nodes.find((node) => String(node.className ?? "").split(" ").includes(name));
+    const head = named(kids, "section-head");
+    const fold = named(kids, "rest");
+    const own = named(kids, "describe");
+    const door = own ?? named([...(fold?.children ?? [])], "describe");
+    if (!head || !door) continue;
+    head.insertBefore(door, named([...head.children], "json-toggle") ?? null);
+    if (!own) door.addEventListener?.("click", () => { if (door.getAttribute("aria-expanded") === "true") fold.open = true; });
+  }
 }
 
 export function elementColumn(specs = []) {

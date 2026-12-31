@@ -2652,7 +2652,8 @@ _JOIN_ITEM_PROPERTIES = {
     # reader to guess from the name.
     "cpu_us": {
         QUANTITY: "duration_us",
-        "description": "CPU this element's own processes burned. "
+        "description": "CPU this element's own processes burned, "
+        "by the kernel's count where that is more. "
         "Cores busy is the rate and this is the "
         "quantity: an element can be CPU-bound and "
         "cheap, or idle and enormous, and a reader "
@@ -7612,7 +7613,7 @@ _COMPARE_HINTS = {
                 "description": "Earlier builds with CPU times that were measured as this build's were; `null` where not counted.",
             },
             "by_clock": {
-                "description": "What the clock says beside a verdict by CPU time. It fails no gate; `null` where the clock judged.",
+                "description": "What the clock says beside a verdict by CPU time. No gate reads it; `null` where the clock judged.",
                 "properties": {
                     "ratio": {
                         QUANTITY: "ratio",
@@ -7720,7 +7721,7 @@ _COMPARE_HINTS = {
                         },
                         "builds_n": {QUANTITY: "count", "description": "Earlier builds that built it."},
                         "stands_out": {
-                            "description": "True where it is far over its usual time and over each earlier one. It fails no gate."
+                            "description": "True where it is far over its usual time and over each earlier one. No gate reads it."
                         },
                     },
                 },

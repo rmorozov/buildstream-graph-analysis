@@ -44,13 +44,19 @@ import { applyFolds, foldSnapshot } from "./chapters.js";
 const FOLDS = "details[data-fold],details[data-fold-path]";
 
 // `UX-4486`: a row and a block's figures are folds the page has many of, so each is named by what it opens.
-const MANY = new Set(["element", "finding", "rest"]);
-const ROWS = new Set(["element", "finding"]);
+const MANY = new Set(["element", "finding", "rest", "twin"]);
+const ROWS = new Set(["element", "finding", "twin"]);
 const foldOwner = (node) => node.closest?.("[id]")?.getAttribute("id") ?? "";
 const foldKey = (node) => {
   const key = node.getAttribute("data-fold") ?? node.getAttribute("data-fold-path");
   return MANY.has(key) ? `${key}@${foldOwner(node)}` : key;
 };
+
+/** `UX-4490`: every open fold by name, and the page put back to no more than those. */
+export const openFolds = (root) => [...(root.querySelectorAll?.(FOLDS) ?? [])].filter((node) => node.open).map(foldKey);
+export function shutFolds(root, kept) {
+  for (const node of root.querySelectorAll?.(FOLDS) ?? []) if (node.open && !kept.includes(foldKey(node))) node.open = false;
+}
 
 export function splitHash(hash = "") {
   const text = String(hash).replace(/^#/, "");

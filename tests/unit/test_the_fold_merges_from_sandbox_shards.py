@@ -300,7 +300,7 @@ def test_the_serial_report_is_the_rebaselined_one(capture, monkeypatch):
     assert json.dumps(_report(monkeypatch, capture, 1, True), sort_keys=True, indent=1) + "\n" == REPORT.read_text()
 
 
-_LATER = ("kernel_cpu_us", "missed_cpu_us", "left_cpu_us")
+_LATER = ("kernel_cpu_us", "missed_cpu_us", "left_cpu_us", "forks_cpu_us")
 
 
 def test_the_rebaseline_moved_only_the_summed_seconds(capture, monkeypatch):

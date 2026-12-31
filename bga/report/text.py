@@ -474,7 +474,7 @@ def _format_timestamp_resolution(result: AnalysisResult) -> list[str]:
     if provably_short:
         worst = (agreement.get('shorter_than_bst') or [{}])[0]
         lines.append(
-            f"    {plural(provably_short, 'task')} are reported SHORTER than BuildStream's "
+            f"    {plural(provably_short, 'task')} {'is' if provably_short == 1 else 'are'} reported SHORTER than BuildStream's "
             f"own timing of them"
             + (
                 f" - {worst.get('element')} at {worst['span_s']:.3f}s against {worst['bst_elapsed_s']:.0f}s"

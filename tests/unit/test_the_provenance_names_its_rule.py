@@ -104,6 +104,7 @@ _LOOK = """
     box.setAttribute("data-open", "true");
   }
   for (const fold of document.querySelectorAll("details")) fold.open = true;
+  for (const more of document.querySelectorAll("button.more-rows")) if (!more.hidden) more.click();  // `UX-4491`
   const section = document.querySelector('[data-section="provenance"]');
   const main = document.querySelector("main") || document.body;
   return {
@@ -330,7 +331,7 @@ class TestTheBlockAnnouncesItsDepth:
             rows = len(record.get("evidence") or [])
             assert block["levels"] == "1", block
             assert int(block["rows"]) == rows, block
-            assert f"{rows} row" in block["summary"], block
+            assert (f"{rows} row" in block["summary"]) == bool(rows), block  # `UX-4490`: none is not announced
             # `UX-1020`: the label reads sentence case, not the raw
             # kebab-case claim id (`format.js`'s `title`).
             claim = record.get("claim", "")

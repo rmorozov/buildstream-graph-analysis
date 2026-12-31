@@ -213,15 +213,15 @@ class TestAllRowsMeansAllRows:
 
     def test_a_long_table_still_opens_bounded(self, driven):
         """The other direction, so the fix is not "render everything".
-        `UX-262`'s rule survives: a table of more than 40 rows opens on
-        its top 25, and the reader lifts it."""
+        `UX-262`'s rule survives: a table of more than 12 rows opens on
+        its top 10 (`UX-4491`), and the reader lifts it."""
         view = driven["views"]["All elements"]
-        assert view["visible"] == 25, (
+        assert view["visible"] == 10, (
             f"the element table opens on {view['visible']} rows; a "
             f"1,202-row table that opens whole is the page `UX-262` "
             f"bounded"
         )
-        assert "Top 25" in view["limit"], view["limit"]
+        assert "Top 10" in view["limit"], view["limit"]
 
     def test_a_short_population_is_not_bounded_at_all(self, driven):
         """And a table under the threshold is left alone rather than
@@ -236,13 +236,14 @@ class TestAllRowsMeansAllRows:
             view = driven["views"].get(name)
             if not view:
                 continue
-            assert view["visible"] == view["allRows"], (name, view)
+            # `UX-4491`: a table past twelve rows keeps its opening bound in every view of it.
+            assert view["visible"] == min(view["allRows"], 10), (name, view)
             if view["limit"] is None:
                 assert view["visible"] <= 10, (
                     f"{name} shows {view['visible']} rows and offers no limit - `Top 10` could have filled"
                 )
             else:
-                assert view["limit"] == "All rows", (name, view["limit"])
+                assert view["limit"] == "Top 10 rows", (name, view["limit"])
 
     def test_the_caption_and_the_badge_say_different_true_things(self, driven, total):
         """The half the first two rewrites got wrong. The caption names
@@ -253,7 +254,7 @@ class TestAllRowsMeansAllRows:
         assert view["caption"] == view["captionAfter"], (
             "the caption changed when the limit did - it is now claiming a shown-count it does not own"
         )
-        assert view["badge"].startswith("25 of "), view["badge"]
+        assert view["badge"].startswith("10 of "), view["badge"]
 
         narrow = driven["views"].get("Leaves")
         if narrow:
@@ -329,12 +330,12 @@ _NESTED = r"""
 
 
 #: How many shared resources the fixture publishes, and so how many
-#: rows the outer table owns - past `UNROLL_AT` (80, `UX-1185`), under
+#: rows the outer table owns - past `UNROLL_AT` (12, `UX-4491`), under
 #: `ALL_ROWS_CEILING`, so it opens bounded and offers "All rows".
 RESOURCES = 100
 
 #: `openingBound`'s head. What `UX-526` leaves attached at rest.
-OPENING = 25
+OPENING = 10
 
 
 @pytest.fixture(scope="module")
@@ -373,7 +374,7 @@ class TestATableDoesNotOwnTheNestedTablesRows:
 
     def test_the_badge_and_the_copy_count_say_the_published_number(self, folded):
         """`UX-366`'s three statements, on this shape."""
-        assert folded["atRest"]["badge"] == f"25 of {RESOURCES}", folded["atRest"]["badge"]
+        assert folded["atRest"]["badge"] == f"{OPENING} of {RESOURCES}", folded["atRest"]["badge"]
         assert folded["allRows"]["visible"] == RESOURCES, folded["allRows"]
         assert folded["allRows"]["copy"] == f"Copy {RESOURCES} rows", folded["allRows"]["copy"]
 
@@ -391,7 +392,7 @@ class TestATableDoesNotOwnTheNestedTablesRows:
             f"{sum(1 for n in nested if not n)} of {len(nested)} nested tables hold no rows once the bound is lifted"
         )
         # A sub-multiset, not a prefix of the sorted list: the bound
-        # keeps the top rows by its own column, which is not the 25
+        # keeps the top rows by its own column, which is not the 10
         # smallest folds.
         rest = collections.Counter(folded["atRest"]["nested"])
         assert not (rest - collections.Counter(nested)), (

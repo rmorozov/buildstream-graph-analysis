@@ -7,7 +7,7 @@ had not happened. The owner chose them as one of four lanes.
 closed        UX-4467, UX-4468, UX-4440 (Medium), UX-4469 (Low)
 filed         UX-4560 (Medium by the group's rule): a pull that found nothing and took longer than the build is put behind the dependencies
               UX-4561 (Medium): an element also waits for what its built dependency needs to run, and no figure says so
-raised        UX-4466 to Medium: its group has no other row above Low now
+raised        UX-4580 to Medium: its group has no other row above Low now
 unused        UX-4562 to UX-4579
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```

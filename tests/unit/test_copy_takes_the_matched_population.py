@@ -2,7 +2,7 @@
 
 On the 1,202-element two-plane page, after a filter the elements
 table's copy takes every matched row up to `ALL_ROWS_CEILING` (200) and
-its label says so - "Copy 60 matched rows" with 25 mounted, "Copy first
+its label says so - "Copy 60 matched rows" with 10 mounted, "Copy first
 200 of 600 matched rows" past the ceiling - and a boolean column copies
 as a JSON boolean. On that page, `golden` and `macro_micro` the copy
 format is one page-wide box: no table carries its own, and ticking it
@@ -109,7 +109,7 @@ def seen(uris):
 def test_a_filter_copies_what_it_matched_and_says_so(seen):
     got = seen["filtered"]["layer19"]
     rows = json.loads(got["copied"])
-    assert got["badge"] == "25 of 60 matched" and got["mounted"] == 25, got
+    assert got["badge"] == "10 of 60 matched" and got["mounted"] == 10, got
     assert got["label"] == "Copy 60 matched rows", got["label"]
     assert len(rows) == 60 and all("layer19" in row["element"] for row in rows), len(rows)
 
@@ -117,7 +117,7 @@ def test_a_filter_copies_what_it_matched_and_says_so(seen):
 @needs_browser
 def test_past_the_ceiling_the_label_states_it(seen):
     got = seen["filtered"]["layer1"]
-    assert got["badge"] == "25 of 600 matched", got["badge"]
+    assert got["badge"] == "10 of 600 matched", got["badge"]
     assert got["label"] == "Copy first 200 of 600 matched rows", got["label"]
     assert len(json.loads(got["copied"])) == 200
 
@@ -125,7 +125,7 @@ def test_past_the_ceiling_the_label_states_it(seen):
 @needs_browser
 def test_a_cleared_filter_copies_the_page_again(seen):
     got = seen["filtered"]["cleared"]
-    assert got["label"] == "Copy 25 rows" and len(json.loads(got["copied"])) == 25, got["label"]
+    assert got["label"] == "Copy 10 rows" and len(json.loads(got["copied"])) == 10, got["label"]
 
 
 @needs_browser

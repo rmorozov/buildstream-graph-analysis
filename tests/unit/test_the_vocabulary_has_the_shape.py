@@ -337,8 +337,9 @@ class TestEachDrawingOwesItsReaderTheSameThings:
         out = browser.measure(booted[label], _LOOK, 1440, 900)
         kinds = sum(1 for group in (out["decomposition"], out["interval"]) if group)
         assert kinds == 2, out
-        assert out["strips"] >= 5, out["strips"]
-        assert out["svg"] >= 8, out["svg"]
+        # `UX-4491`: a table seen whole wears none, and golden has no other.
+        assert out["strips"] >= {"golden": 0, "macro_micro": 4}[label], out["strips"]
+        assert out["svg"] >= {"golden": 5, "macro_micro": 8}[label], out["svg"]
 
 
 class TestTheVocabularyIsWrittenDown:

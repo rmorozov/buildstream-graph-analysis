@@ -1297,6 +1297,7 @@ MEDIUM = (
     "tests/unit/test_a_key_path_stays_where_it_is_copied.py",  #  1.8s
     # `UX-1155`: 6.31 / 6.33s.
     "tests/unit/test_an_accessible_name_says_what_it_acts_on.py",  #  6.3s
+    "tests/unit/test_a_page_says_each_thing_once.py",  #  3.9s
     # `UX-1156`: 3.28 / 3.30s.
     "tests/unit/test_each_sentence_is_drawn_once.py",  #  3.3s
     # `UX-1158`: 10.11 / 10.59s.

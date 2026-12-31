@@ -2261,7 +2261,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
                 f"whole-build efficiency gate it does not weaken as the project grows.",
                 file=sys.stderr,
             )
-            return EXIT_CODE_EFFICIENCY_REGRESSION
+            return _less_efficient(args, comparison)
 
     # UX-39: the efficiency gate is checked first and reported on its own
     # exit code. Order matters only for which code a pipeline sees when
@@ -2304,7 +2304,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
                 f"no baseline comparison was needed.",
                 file=sys.stderr,
             )
-            return EXIT_CODE_EFFICIENCY_REGRESSION
+            return _less_efficient(args, comparison)
         if getattr(args, 'fail_on_efficiency_regression', False) and efficiency_regression_exceeds_threshold(
             comparison, args.max_efficiency_drop
         ):
@@ -2323,10 +2323,17 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
                 f"done efficiently.",
                 file=sys.stderr,
             )
-            return EXIT_CODE_EFFICIENCY_REGRESSION
+            return _less_efficient(args, comparison)
 
     code = _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
     return code or _say_what_passed(args, comparison)
+
+
+def _less_efficient(args: argparse.Namespace, comparison) -> int:
+    """UX-4343: an efficiency gate's exit code stands, and stderr says what `--fail-on-regression` read as well."""
+    if getattr(args, 'fail_on_regression', False):
+        _regression_exit_code(args, comparison)
+    return EXIT_CODE_EFFICIENCY_REGRESSION
 
 
 def _say_what_passed(args: argparse.Namespace, comparison) -> int:

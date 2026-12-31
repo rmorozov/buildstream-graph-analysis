@@ -84,7 +84,8 @@ def waited_us(
         if not cpus[i] or not others[i]:
             continue
         row = rows[task.task_key.element_uid]
-        known = row.get('runq_us') is not None and (row.get('runq_cpu_us') or 0) >= _READ_SHARE * row['cpu_us']
+        own = row['cpu_us'] - (row.get('forks_cpu_us') or 0)
+        known = task.task_key.element_uid in read and row['runq_cpu_us'] >= _READ_SHARE * own
         ratio = row['runq_us'] / row['runq_cpu_us'] if known else whole
         idle = max(0.0, cores - rates[i] - others[i])
         theirs = others[i] / (others[i] + (idle if outside is None else min(outside, idle)))

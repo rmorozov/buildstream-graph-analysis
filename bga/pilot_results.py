@@ -7,6 +7,7 @@ an artifact that repeats the lines of the cache, so any number of folders is rea
 import math
 import os
 import re
+import statistics
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from .project_graph import printable
 
 BUILDS, VERDICTS = "builds.tsv", "verdicts.tsv"
 WINDOW = 10  # the last builds that say whether a class has its history: the kit's default band
+#: UX-4342: the efficiency gate's 5 points were read on builds of 24 to 40 s; 2 of 17 builds of 8 s were red with nothing slowed.
+MIN_WALL_S = 30
 _SHOWN = 10
 _STAMP = re.compile(r"\d{8}T\d{6}Z(-\d\d)?")
 #: What judged a build -> how it is said. The first two are the class's own history, and only they may fail a job.
@@ -201,7 +204,7 @@ def _unjudged_line(finished: list[tuple[Build, Optional[Verdict]]]) -> Optional[
     why: Counter = Counter()
     for _, verdict in finished:
         if verdict is None:
-            why["with no report, as the first build of a class has none"] += 1
+            why["with no verdict, as the first build of a class has none"] += 1
         elif verdict.judged == "none":
             why["with too little history to judge by"] += 1
         elif not verdict.given:
@@ -216,6 +219,12 @@ def _history_lines(finished: list[tuple[Build, Optional[Verdict]]]) -> list[str]
         lines = [f"not known yet: {plural(len(last), 'captured build')} finished, {WINDOW} are needed to say"]
     elif len(own) == WINDOW:
         lines = [f"yes: each of the last {WINDOW} captured builds was judged by the class's own history"]
+        walls = [build.wall_s for build, _ in finished[-WINDOW:] if build.wall_s is not None]
+        if walls and (usual := statistics.median(walls)) < MIN_WALL_S:
+            lines = [
+                f"no: its builds take {int(usual)} s, and under {MIN_WALL_S} s a second that comes and goes fails the total or the "
+                "efficiency gate with nothing slowed"
+            ]
     else:
         lines = [f"no: {len(own)} of the last {WINDOW} captured builds were judged by the class's own history"]
         lines.append("PILOT_ENFORCE=on would let the others pass, whatever they took")

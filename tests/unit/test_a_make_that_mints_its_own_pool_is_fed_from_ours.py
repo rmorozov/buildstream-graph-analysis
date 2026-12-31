@@ -338,10 +338,20 @@ ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
 UNANSWERED = ["/bin/false", "no attach", "vault", "done", "held", "late r"]
 DEADLINE = ("held", "late r")  # the relay lives past ANSWER_MS; the rest exit, measured 0.003-0.024 s after the parse
 EXIT_S = 0.5
+SLACK_S = 0.1  # past ANSWER_MS and past what the same start costs beside it with no wait
 
 
 def _first_start(log):
     return min(float(line.split()[0]) for line in log.read_text().splitlines() if line.endswith("+1"))
+
+
+def _start(tmp_path, make_dir, gate, token, extra, jobs):
+    """((rc, peak, ran, stderr), seconds from make's parse to its first job) of one gated cell."""
+    tmp_path.mkdir(exist_ok=True)
+    stamp = tmp_path / "t0"
+    top = f"T0 := $(shell date +%s.%N > {stamp})\n"  # parsed before the seed
+    cell = _cell(tmp_path, make_dir, token, gate, "-j8", top, jobs=jobs, extra=extra)
+    return cell, _first_start(tmp_path / "gated" / "jobs.log") - float(stamp.read_text())
 
 
 @pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
@@ -352,18 +362,32 @@ def test_a_relay_that_does_not_answer_r_leaves_make_on_its_own_slot_with_one_lin
     """UX-1926, UX-1859: no `r` within ANSWER_MS of the spawn, whether the relay exits, refuses, or is held: the gate
     fails closed - the seed swallowed, make on its own slot - one line names the make, and no `attached` row."""
     token, extra = ("/bin/false", {}) if relay == "/bin/false" else _stand_in(tmp_path, helper, relay)
-    ledger, stamp = tmp_path / "ledger.jsonl", tmp_path / "t0"
+    ledger = tmp_path / "ledger.jsonl"
     extra.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger))
-    top = f"T0 := $(shell date +%s.%N > {stamp})\n"  # parsed before the seed
-    rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j8", top, extra=extra)
+    (rc, peak, ran, err), spawn = _start(tmp_path, makes(version), gate, token, extra, 12)
     assert (rc, ran, peak) == (0, 12, 1), f"{relay}: rc {rc}, {ran} jobs, peak {peak}\n{err}"
     assert err.count("runs on its own slot") == 1, f"{relay}: {err}"
     rows = ledger.read_text().splitlines() if ledger.exists() else []
     assert not [row for row in rows if '"attached"' in row], f"{relay}: an ungated make was named {rows}"
-    spawn = _first_start(tmp_path / "gated" / "jobs.log") - float(stamp.read_text())
-    bound = ANSWER_S + 0.1 if relay in DEADLINE else EXIT_S  # an exit is seen at once, not after ANSWER_MS
-    assert spawn < bound, f"{relay}: the first job started {spawn:.3f} s after the parse (bound {bound})"
+    if relay in DEADLINE:
+        _held_to_the_deadline(tmp_path, makes(version), gate, token, extra, spawn)
+    else:  # an exit is seen at once, not after ANSWER_MS
+        assert spawn < EXIT_S, f"{relay}: the first job started {spawn:.3f} s after the parse (bound {EXIT_S})"
     _no_internal(err)
+
+
+def _held_to_the_deadline(tmp_path, make_dir, gate, token, extra, spawn):
+    """UX-4601: each start is judged by one beside it whose relay exits at once, so a busy runner is in both. A load
+    that falls on one alone is read again: it only adds, while a gate that waits too long is late in every pair."""
+    pairs = []
+    for again in range(3):
+        if again:
+            _, spawn = _start(tmp_path / f"again-{again}", make_dir, gate, token, extra, 1)
+        _, control = _start(tmp_path / f"control-{again}", make_dir, gate, "/bin/false", {}, 1)
+        pairs.append((round(spawn, 3), round(control, 3)))
+        if spawn - control < ANSWER_S + SLACK_S:
+            return
+    pytest.fail(f"the first job started over {ANSWER_S + SLACK_S} s later than with no wait, (s, control s): {pairs}")
 
 
 def _vaulted(tmp_path, make_dir, version, token, gate, width, extra, noproc=False, during=None, makefile=None):

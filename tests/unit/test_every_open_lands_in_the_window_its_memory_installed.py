@@ -17,10 +17,12 @@ absent, a sharer's own pid as its memory's key, and in the pid-only build any ke
 import concurrent.futures
 import ctypes
 import os
+import pathlib
 import random
 import re
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -326,6 +328,7 @@ FAULTED["eperm"] = FAULTED["stop"]
 #: The page's build, and the pid-only one where kcmp answers; 40 seeds in all.
 BUILDS = {"page": ([], range(0, 20)), "pid-only": (["-DHOOK_PID_ONLY"], range(20, 40))}
 SLACK_NS = 100_000_000
+SHM = os.access("/dev/shm", os.W_OK | os.X_OK)
 
 
 def _kcmp_answers():
@@ -462,8 +465,25 @@ def run_seed(hook, program, root, seed, pid_only=False):
     return head, broken
 
 
+@pytest.fixture
+def quick(tmp_path):
+    """Where the walk opens its paths and the hook writes its log: a tmpfs, for G's first open writes the copy it
+    inherited, and on a disk that write can wait for the ext4 journal (UX-4600: 334 ms), which is no wait of the
+    hook's. `tmp_path` where this host has no writable one."""
+    if not SHM:
+        yield tmp_path
+        return
+    with tempfile.TemporaryDirectory(prefix="bga-walk-", dir="/dev/shm") as held:
+        yield pathlib.Path(held)
+
+
+def test_the_walk_keeps_off_the_disk(quick, tmp_path):
+    want = "/dev/shm" if SHM else tmp_path
+    assert os.stat(quick).st_dev == os.stat(want).st_dev, f"the walk's log is on a disk: {quick}"
+
+
 @pytest.mark.parametrize("build", list(BUILDS))
-def test_every_open_lands_in_the_window_its_memory_installed(build, tmp_path):
+def test_every_open_lands_in_the_window_its_memory_installed(build, tmp_path, quick):
     """20 seeds a build, 4 at a time; every broken claim of every seed is reported."""
     flags, seeds = BUILDS[build]
     if build == "pid-only" and not KCMP:
@@ -472,6 +492,6 @@ def test_every_open_lands_in_the_window_its_memory_installed(build, tmp_path):
     if subprocess.run([program, "probe"], env=_env(hook, tmp_path / "probe.log"), cwd=tmp_path).returncode != 0:
         pytest.skip(NO_SECCOMP)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(lambda seed: run_seed(hook, program, tmp_path, seed, bool(flags)), seeds))
+        results = list(pool.map(lambda seed: run_seed(hook, program, quick, seed, bool(flags)), seeds))
     red = [f"{head}: {'; '.join(broken[:3])}" for head, broken in results if broken]
     assert not red, f"{len(red)}/{len(results)} seeds red:\n" + "\n".join(red)

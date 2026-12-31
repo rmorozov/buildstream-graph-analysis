@@ -86,10 +86,18 @@ next cut would be (`UX-1078`).
 - **The last elements of a stopped or failed build keep their processes** (`UX-4467`), where all elements share one `build-root`. A sandbox that nothing names is `unknown` in the Plane 2 report, no longer
   the name of a folder.
 - **A process killed after an `exec` is one process** (`UX-4440`), no longer one for each program it ran.
+- **A dependency that a static program may have read is no longer called never read** (`UX-4344`). Without the spine nobody sees what such a program opens. Where 0.25 s of an element's CPU, or 5% and over 50 ms, is in no record, its unread
+  dependencies are under `declared_vs_used.skipped` with the figure. A static program that uses less than that is still missed (`UX-4580`).
+- **`bga pilot-results` calls a class of builds under 30 s not ready to enforce** (`UX-4342`): there a second that comes and goes fails the total or the efficiency gate. No verdict changes.
+- **Nine messages say what is so** (`UX-4343`). Where both gates fail, `bga compare` exits 5 as before and names both. The pilot kit comments NOT JUDGED on the first build of a class, says which gate decided, and writes `band`
+  in `verdicts.tsv` where the total failed and the elements did not.
+- **The cache line of a build of hundreds of targets names three and counts the rest** (`UX-4465`), and **a build system's probe folders are no source subtrees** (`UX-4466`): their CPU is counted as outside the tree.
 - **`bga view` opens on the build itself** (`UX-4483`): how long it took, what limited it, and a picture of its critical path, its elements building and its busy cores over time (`UX-4482`).
   Findings are rows that open (`UX-4484`), so the page of a build of 131 elements lands at 3,748 px where it was 8,083. The diagnosis sentence is shorter, in the terminal too.
 - **`bga view`'s other chapters are shorter** (`UX-4486`, `UX-4488`): an element's card is a row that opens, and a block of figures folds under one sentence that answers its question.
   The machine chapter draws the busy cores and the stretches with a core idle or too much work over the build (`UX-4487`).
+- **`bga view` says each thing once** (`UX-4490`, `UX-4492`): a section that repeats a drawing is one line under it, five findings stand open and the rest are counted, and a section's head is one quiet row.
+  **A table opens on ten rows** (`UX-4491`), with a bar in the column it is sorted by, where it opened on 40.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.
@@ -107,6 +115,12 @@ next cut would be (`UX-1078`).
 - **The time with fewer builders is no longer the sum of crowded builds** (`UX-1405`). `bga analyze --plane2` and `bga sweep --plane2` replayed a build with 4 builders at 1 builder with the times measured
   beside three others, which came out 45% to 131% too long on four real pairs. They now take off the time each element's processes waited for a core, and come within 10%. The `Builders:` line, the curve under the recommendation on the page and the recommended count can change: "keep 4" can become "lower to 3" or "to 2", which took the same time where it was measured. No field or flag changes.
 - **An element that shares its cache key with another is no longer dropped from a capture** (`UX-4420`), when both build in the same second.
+- **The CPU of a shell's own forks is counted** (`UX-4463`). A `configure` script runs each `$( )` in a copy of its shell, whose time was in no figure: most of the 20% to 29% that elements like bison and
+  man-db lacked. It is now in `cpu_us`, in the shell's row and in the configure phase, with the part in `forks_cpu_us`. So `cpu_us` of such an element grows in a new capture; a review is judged without the part, so no
+  verdict moves. A program that such a fork started is configure work, not build work (`UX-4540`): the configure share of a small autotools build reads 74% where it read 26%.
+- **An element that ran or queued for a core all along is not called waiting** (`UX-4464`), in `bga analyze` and `bga correlate`. In a build of 389 elements 6 were, bison among them. `cores_busy` and `cpu_us` of
+  `element_join`, and the cores that the advice on builders calls busy, are by the kernel's count where that is more than the element's processes said: 3.72 of 4 on that build, where it was 3.52.
+  So the advice can change for an old capture too.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

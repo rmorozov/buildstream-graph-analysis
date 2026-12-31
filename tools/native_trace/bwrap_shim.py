@@ -1328,6 +1328,7 @@ def record_invocation(
                     "spine_traced": spine_traced,
                     # UX-4321: this bga's hook reads the CPU of a threaded `_exit`; a log with none of them cannot say so.
                     "leavers_read": True,
+                    "forks_read": True,  # UX-4463: and that of a fork child that runs no program
                     # UX-1320 `project`: `--dir`'s project segment, the half a junctioned name needs.
                     # UX-1399 `commands_digest`: what the sandbox runs, matched against its element's build log.
                     **{name: value for name, value in fields.items() if value},

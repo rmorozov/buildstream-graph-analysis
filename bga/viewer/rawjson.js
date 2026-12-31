@@ -46,6 +46,8 @@ export function recordSource(section, value) {
 }
 
 export const SHOW = "View as JSON";
+//: `UX-4492`: what the button wears; its name and its title say the rest.
+const GLYPH = "{ }";
 export const HIDE = "Hide JSON";
 
 // `UX-1030` (styleguide §3k): the door drew a whole section as one
@@ -87,7 +89,7 @@ export function jsonToggles(root, { document: doc } = {}) {
     button.className = "json-toggle";
     button.setAttribute("data-json-toggle", key);
     button.setAttribute("aria-expanded", "false");
-    button.textContent = SHOW;
+    button.textContent = GLYPH;
     // `UX-825` (styleguide §4g.2): the payload key `sectionHead` no
     // longer puts beside the heading rides here instead - the toggle
     // is the one control the key is actually about.
@@ -102,7 +104,7 @@ export function jsonToggles(root, { document: doc } = {}) {
         shown.remove();
         shown = null;
         button.setAttribute("aria-expanded", "false");
-        button.textContent = SHOW;
+        button.textContent = GLYPH;
         button.title = SHOWN_TITLE(key);
         said(SHOW);
         return;
@@ -139,10 +141,11 @@ export function jsonToggles(root, { document: doc } = {}) {
         pre.textContent = json;
         box.append(pre);
       }
-      section.append(box);
+      // `UX-4490`: a twin's blocks are in its row.
+      (button.closest?.("details.twin-row") ?? section).append(box);
       shown = box;
       button.setAttribute("aria-expanded", "true");
-      button.textContent = HIDE;
+      button.textContent = GLYPH;
       button.title = HIDDEN_TITLE(key);
       said(HIDE);
     });

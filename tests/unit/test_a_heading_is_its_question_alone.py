@@ -50,8 +50,8 @@ _MEASURE = r"""
 """
 
 
-#: A heading's share of its section's content box at 390 px; the fold beside it is the rest.
-_SHARE = 0.8
+#: A heading's share of its section's content box at 390 px; the fold, the `?` and the `{ }` beside it are the rest (`UX-4492`).
+_SHARE = 0.68
 
 _SQUEEZE = r"""
 (() => {
@@ -61,10 +61,10 @@ _SQUEEZE = r"""
     if (!h.getClientRects().length || h.closest("summary")) continue;
     const sec = h.closest("section[data-section]");
     const cs = getComputedStyle(sec);
-    // UX-1350: the fold keeps its place beside the heading, so the text has the row less the fold.
-    const fold = h.parentElement.querySelector(":scope > button.collapse");
-    const beside = fold && fold.getBoundingClientRect().bottom > h.getBoundingClientRect().top
-      ? fold.getBoundingClientRect().width + parseFloat(getComputedStyle(h.parentElement).columnGap || 0) : 0;
+    // UX-1350, `UX-4492`: the fold, the `?` and the `{ }` keep their places beside the heading; the text has the row less those.
+    const beside = [...h.parentElement.children].filter((n) => n.matches("button")
+      && n.getBoundingClientRect().bottom > h.getBoundingClientRect().top && n.getBoundingClientRect().top < h.getBoundingClientRect().bottom)
+      .reduce((sum, n) => sum + n.getBoundingClientRect().width + parseFloat(getComputedStyle(h.parentElement).columnGap || 0), 0);
     const content = sec.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const probe = h.cloneNode(false);  // a bare copy in the real browser, no shim
     for (const a of [...probe.attributes]) probe.removeAttribute(a.name);

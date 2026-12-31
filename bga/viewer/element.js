@@ -14,7 +14,7 @@
  * `ReferenceError` in `boot()` and rendered empty for several rounds.
  */
 import { identify, labelFor, shellLine } from "./controls.js";
-import { plural } from "./tables.js";
+import { elementsDrawn, plural } from "./tables.js";
 import { CEILING, COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
          title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
@@ -444,15 +444,7 @@ export function ensureElementSection(payload, root, uid, options = {}) {
           bounded = null } = options;
   const record = elementFactsFor(payload, uid);
   const places = new Set();
-  for (const node of root.querySelectorAll?.("[data-element]") ?? []) {
-    if (node.getAttribute("data-element") !== uid) continue;
-    let owner = node.parentNode;
-    while (owner && !owner.getAttribute?.("data-section")) {
-      owner = owner.parentNode;
-    }
-    const key = owner?.getAttribute?.("data-section");
-    if (key && !key.startsWith("element-")) places.add(key);
-  }
+  for (const [named, key] of elementsDrawn(root)) if (named === uid) places.add(key);
   const section = elementSection(record, places, investigate, format, bounded);
   section.setAttribute("data-on-demand", "true");
   if (!record.rows.length && !record.findings.length) {
@@ -585,15 +577,8 @@ export function renderElementSections(payload, root, options = {}) {
   if (!facts.size) return [];
 
   const places = new Map();
-  for (const node of root?.querySelectorAll?.("[data-element]") ?? []) {
-    const uid = node.getAttribute("data-element");
-    if (!uid || !facts.has(uid)) continue;
-    let owner = node.parentNode;
-    while (owner && !owner.getAttribute?.("data-section")) {
-      owner = owner.parentNode;
-    }
-    const key = owner?.getAttribute?.("data-section");
-    if (!key || key.startsWith("element-")) continue;
+  for (const [uid, key, owner] of elementsDrawn(root)) {
+    if (!facts.has(uid)) continue;
     if (!places.has(uid)) places.set(uid, new Map());
     // `UX-1152`: the link reads the section's own title, the one the rail shows.
     places.get(uid).set(key, sectionLabel(owner, key));

@@ -62,8 +62,6 @@ import { CHAPTERS, RAIL_CHAPTER, UNCHAPTERED } from "./outline.js";
  * document does not publish - a chapter summary that derived its own
  * numbers would be a second pipeline, disagreeing quietly.
  */
-/** `UX-3415`: how far the control group's own ratio is uncertain, so the lead does not read as "the change did nothing". */
-/** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */
 // The focus panel `UX-222` prepends and removes again. It is not part
 // of the document - unfocusing must leave the page byte-identical to
 // never-focused - so chaptering steps over it rather than filing it.

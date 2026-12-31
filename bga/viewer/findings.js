@@ -14,6 +14,7 @@ import { boundCards, copy, plural } from "./tables.js";
 import { investigationsFor } from "./trace_context.js";
 import { INCOMPLETE } from "./views.js";
 import { elementFacts, renderElementHistory } from "./element.js";
+import { row } from "./rows.js";
 
 export const EVIDENCE_SHOWN = 4;
 
@@ -118,6 +119,18 @@ export const ANSWERS_IN = {
 const ABOUT = { change: "a change", time: "the time", machine: "the machine", elements: "the graph", believe: "this run" };
 
 const answersIn = (id) => Object.keys(ANSWERS_IN).find((chapter) => ANSWERS_IN[chapter].includes(id)) ?? "believe";
+
+/** `UX-4651`: what a part found and does not draw, as its last row: `shown` are the ids the part says itself; null when that is all of them. */
+export function alsoFound(chapter, findings, shown = []) {
+  const left = (findings ?? []).filter((finding) => answersIn(finding.id) === chapter && !shown.includes(finding.id));
+  const own = left.filter((finding) => !finding.indent);
+  if (!left.length) return null;
+  const said = (finding) => [finding.detail ?? []].flat().map((line) => el("p", { class: "note" }, String(line).replace(/^\s*->\s*/, "")));
+  return row({ id: `also-${chapter}`, question: "Also found", grade: String((own[0] ?? left[0]).severity ?? "info").toLowerCase(),
+    answer: `${left.length} more: ${(own[0] ?? left[0]).title}`,
+    body: () => el("ul", { class: "also-found" }, left.map((finding) => el("li", { id: findingAnchor(finding.id), "data-finding-id": finding.id },
+      el("p", {}, finding.title ?? finding.id), ...said(finding), renderStep(finding.step), ...(finding.elements ?? []).slice(0, 5).map((uid) => el("span", { class: "note" }, elementLink(uid), " "))))) });
+}
 
 /** `UX-4633`: a long list of findings leaves the first page: each stands in the chapter whose question it answers, worst first. */
 export function seatFindings(root) {

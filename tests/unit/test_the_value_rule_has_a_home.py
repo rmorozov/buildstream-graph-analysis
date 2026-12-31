@@ -35,7 +35,7 @@ ARCHITECTURE = REPO / "docs/design/architecture.md"
 # `UX-337`: the three thresholds moved to `structured.js` with the
 # table machinery they bound. The rule is about what the viewer
 # exports as a number, not about which module holds it.
-VIEWER_MODULES = ("app.js", "format.js", "structured.js")
+VIEWER_MODULES = ("app.js", "format.js", "cells.js", "structured.js")
 CHAPTER = "## The viewer axis"
 
 # The three the rule is expressed in. Each decides one of the three

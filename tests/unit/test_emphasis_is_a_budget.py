@@ -158,7 +158,7 @@ class TestOneAccentAndNoSecondPalette:
         page has **one** hue and it comes in two grades."""
         head, _, rest = CSS.partition("* { box-sizing")
         hues = set(re.findall(r"var\(--([\w-]+)\)", rest)) & self._colour_tokens()
-        ink = {"fg", "muted", "line", "bg", "panel", "muted-bg", "head", "w"}
+        ink = {"fg", "muted", "line", "bg", "panel", "muted-bg", "card", "well", "head", "w"}
         status = {"good", "warn", "bad", "good-mark", "warn-mark", "bad-mark"}
         assert hues - ink - status == {"accent", "accent-mark"}, f"a second accent: {sorted(hues - ink - status)}"
 

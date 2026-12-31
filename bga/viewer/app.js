@@ -41,11 +41,9 @@ import { partTime, renderCriticalPath, renderOverview } from "./part_time.js";
 import { partTrust, renderEvidence, renderInvestigation, renderProvenanceRecords } from "./part_trust.js";
 import { renderQuestions } from "./perfetto_questions.js";
 import { partMachine } from "./part_machine.js";
+import { fillRows, fillWhenIdle } from "./rows.js";
 
 const PAGE_PARTS = [partChange, partCompare, partTime, partMachine, partElements, partTrust];
-// `renderBlastTree` is *not* imported here: `views.js` draws the tree
-// inside `renderBlastSearch`, and the name sat in this list unused
-// until UX-337 counted what each half of the file actually reaches for.
 // `UX-337`: the two chapters that moved out of `views.js`. Named
 // directly, one import per file - `views.js` could re-export them, but
 // the export's `_module_order` walks `import` lines and a re-export is
@@ -1003,6 +1001,7 @@ async function boot() {
 
     seatFindings(root);
     chapters(root, document, payload, comparison, PAGE_PARTS);
+    fillWhenIdle(root);
     markSince(root, comparison);
     for (const table of root.querySelectorAll?.("table") ?? []) nameTable(table);
 
@@ -1193,8 +1192,8 @@ async function boot() {
     // with no click at all. What they share is the target.
     const revealAnchor = (id) => {
       if (!id) return null;
-      const node = document.getElementById(id)
-        ?? root.querySelector?.(`[data-section="${id}"]`);
+      const find = () => document.getElementById(id) ?? root.querySelector?.(`[data-section="${id}"]`);
+      const node = find() ?? (fillRows(root), find());
       node?._hydrate?.(); // UX-921: a shell's fragment materialises it.
       const card = node?.hasAttribute?.("data-element");
       if (card) cardBody(node).open = true;

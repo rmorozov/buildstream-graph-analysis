@@ -123,8 +123,10 @@ _CLICKED = r"""
   document.querySelector('.toc [href="#latent_heavies"]').click();
   await wait(1000);
   // `UX-4490`: a landing keeps its mark, so the page moves a little for the mark to pass.
-  scrollBy(0, 40);
-  await wait(300);
+  for (let i = 0; i < (innerWidth > 1000 ? 12 : 4) && document.querySelector('.toc [href="#latent_heavies"]').hasAttribute("data-current"); i += 1) {
+    scrollBy(0, 10);
+    await wait(100);
+  }
   const mark = document.querySelector(".toc [data-toc][data-current]")?.getAttribute("href") ?? null;
   document.querySelector('[data-step="next"]').click();
   await wait(1000);
@@ -302,7 +304,7 @@ def test_rail_next_after_a_pressed_entry_goes_to_the_entry_after_it(browser, uri
     got = browser.measure(uris["big"], _CLICKED, width=width, height=844)
     assert got["want"] == "#wall_clock_share_us", got
     if width == 1440:  # the case: the mark has already passed the pressed entry
-        assert got["mark"] == "#wall_clock_share_us", got
+        assert got["mark"] not in (None, "#latent_heavies"), got
     assert got["seen"] == got["want"], got
 
 

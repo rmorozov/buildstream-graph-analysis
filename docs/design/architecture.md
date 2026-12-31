@@ -265,7 +265,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   behind a fold, and a long **explanation** does not truncate, because
   the sentence is the point.
 
-  The thresholds are exported names in `bga/viewer/structured.js`
+  The thresholds are exported names in `bga/viewer/cells.js`
   (`OBJECT_INLINE_FIELDS`, `ARRAY_INLINE_ITEMS`, `CELL_TEXT_CAP`) rather
   than numbers repeated here, so a later round moves them in one place.
   Depth is deliberately not the criterion, and that is the whole
@@ -295,6 +295,8 @@ description, and this table's job is only to say which one to open.
 | `part_compare.js` | what changed since an earlier run: the band, the trend and what caused a regression (`UX-4650`) |
 | `part_trust.js` | what each statement rests on: evidence, provenance and the investigation context (`UX-229`, `UX-4650`) |
 | `perfetto_questions.js` | the query library drawn; `questions.js` holds it as data (`UX-4650`) |
+| `cells.js` | what a column is, and how a small value reads inside a cell; split from `structured.js` by `UX-4651` |
+| `rows.js` | the shapes every part is drawn in: a question's row and its menu, a bar, a list of bars, a fix, a choice of views (`UX-4651`) |
 | `structured.js` | a value becomes a table and the table becomes interrogable — columns, filters, sort, Top-N, presets, folds, the copy control (`UX-201`, `UX-289`, `UX-337`) |
 | `pairs.js` | a map drawn as a pair list, and the element-keyed signals lifted out of it into one table with its presets (`UX-268`); split from `structured.js` by `UX-1028` |
 | `format.js` | the `bga:` hint keys the page reads (its docstring carries the count, `UX-654`), the readers that pull them off a schema node, the formatters they select, and `el` — the one node constructor (`UX-201`, `UX-337`) |
@@ -449,6 +451,14 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-31 (after `UX-4651`), covering the module table and this
+entry: `rows.js` holds the shapes the parts are drawn in and `cells.js`
+what stood in `structured.js` about one column, so `bga/viewer/` holds
+**33 modules** (`git ls-files -- 'bga/viewer/*.js' | wc -l`). No contract id
+moves. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **67 top-level properties**) and
+`bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-31 (after `UX-4650`), covering the module table, one
 count in the chapter paragraph and this entry: each part of the page is

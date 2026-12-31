@@ -28,10 +28,9 @@ UA-default surface            0                   0
 ```
 
 **Four grades, not three.** The item asked for three; the page has four,
-and the fourth is `GRADES["reveal"]` - `fold-more` and `path-more`,
-dashed rather than solid because they show more of what is already on
-the page rather than acting on it. There are exactly two of them and
-they now match each other, so it is a grade rather than one control's
+and the fourth is `GRADES["text"]` - `fold-more` and `path-more`,
+blue words with no ground (`UX-4652`) because they show more of what is
+already on the page rather than acting on it: a grade, not one control's
 exception. Deleting a real distinction to reach a number would be the
 number driving the design.
 
@@ -70,20 +69,18 @@ needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 MACRO = REPO / "tests/fixtures/macro_micro/run"
 
 #: The grades §6d names, by the part of the appearance that carries
-#: them: `(background, border-style, border-radius)`. Read rather than
+#: them: `(background, border-style, border-radius, color)`. Read rather than
 #: counted - a bound alone would let one grade drift into another's
 #: look and still pass, which is how twelve arrived.
 GRADES = {
-    "standing": ("rgb(242, 242, 242)", "solid", "3px"),
-    "quiet": ("rgba(0, 0, 0, 0)", "solid", "3px"),
-    "reveal": ("rgba(0, 0, 0, 0)", "dashed", "3px"),
-    "door": ("rgba(0, 0, 0, 0)", "solid", "50%"),
+    "standing": ("rgb(232, 232, 237)", "solid", "8px", "rgb(0, 0, 0)"),
+    "quiet": ("rgba(0, 0, 0, 0)", "solid", "8px", "rgb(72, 72, 76)"),
+    # `UX-4652`: no ground, and blue words; it was dashed.
+    "text": ("rgba(0, 0, 0, 0)", "solid", "8px", "rgb(0, 71, 154)"),
+    "door": ("rgba(0, 0, 0, 0)", "solid", "50%", "rgb(72, 72, 76)"),
     # UX-1027 (styleguide §6e.5): accent fill, at most one per chapter -
-    # `--accent-mark`'s light-theme value (a fill takes the mark grade,
-    # not the text grade `test_the_palette_is_validated.py` holds it to;
-    # this is its computed color, read the same way every other grade
-    # here is).
-    "primary": ("rgb(43, 87, 151)", "solid", "3px"),
+    # `--accent-mark`'s light-theme value.
+    "primary": ("rgb(10, 107, 124)", "solid", "8px", "rgb(255, 255, 255)"),
 }
 
 #: What a control drawn by nobody looks like: the UA button.
@@ -132,7 +129,7 @@ LOOKS = (
   }
   const s = getComputedStyle(b);
   // `UX-4491`: a header's button has no padding of its own, so its text lines up with the column; every grade is on one page now.
-  const padding = b.matches("th > .th-sort") && s.padding === "0px" ? "0px 8px" : s.padding;
+  const padding = b.matches("th > .th-sort") && s.padding === "0px" ? "0px 12px" : s.padding;
   const look = [s.backgroundColor, s.borderTopStyle, s.borderRadius, padding,
                 s.fontSize, s.color, s.transitionDuration, s.boxShadow,
                 declaredWeight(b) || "inherited"];
@@ -204,7 +201,7 @@ class TestNoControlIsTheBrowsers:
         another's look and still pass."""
         named = set(GRADES.values())
         for name, looks in drawn.items():
-            stray = sorted({(one[0], one[1], one[2]) for one in looks} - named)
+            stray = sorted({(one[0], one[1], one[2], one[5]) for one in looks} - named)
             assert stray == [], (name, stray)
 
     def test_no_grade_sets_a_font_weight(self, drawn):
@@ -237,7 +234,7 @@ class TestNoControlIsTheBrowsers:
     def test_every_grade_is_actually_used(self, drawn):
         """A grade nothing draws is a rule nobody reads - the same
         emptiness `UX-306` holds the hint table to."""
-        keyed = {(one[0], one[1], one[2]) for looks in drawn.values() for one in looks}
+        keyed = {(one[0], one[1], one[2], one[5]) for looks in drawn.values() for one in looks}
         unused = sorted(name for name, look in GRADES.items() if look not in keyed)
         assert unused == [], unused
 
@@ -372,21 +369,9 @@ def _rgb(hexvalue):
 _CSS = _ROOT.read_text(encoding="utf-8")
 _TOKENS = {"dark": _root_tokens(_CSS), "light": _root_tokens(_CSS, "@media (prefers-color-scheme: light)")}
 
-#: The three looks a `select` or text `input` renders in today, keyed
-#: on (background, border-style, border-radius) - border color is
-#: `--line` in every one of them, so it is not part of the key.
-#: `form-control` is this item's base rule (`.top-n`'s tokens); the
-#: other two predate it (`#jump`/`.table-filter` on `--panel`,
-#: `.th-filter`/`[data-role=blast-form] input` on `--bg`, the latter
-#: one radius step down).
-FORM_LOOKS = {
-    scheme: {
-        "form-control": (_rgb(tok["panel"]), "solid", "3px"),
-        "on-surface": (_rgb(tok["bg"]), "solid", "3px"),
-        "on-surface-thin": (_rgb(tok["bg"]), "solid", "2px"),
-    }
-    for scheme, tok in _TOKENS.items()
-}
+#: `UX-4652`: every `select` and text `input` rests in one look, keyed on
+#: (background, border-style, border-radius).
+FORM_LOOKS = {scheme: {"form-control": (_rgb(tok["muted-bg"]), "solid", "8px")} for scheme, tok in _TOKENS.items()}
 
 FORM_JS = """
 (() => JSON.stringify([...document.querySelectorAll("select, input")]

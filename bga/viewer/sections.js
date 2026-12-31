@@ -32,10 +32,7 @@ import {
 import { plainValue } from "./primitives.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
-import {
-  ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, drawnRecord, filterSection,
-  liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable,
-} from "./structured.js";
+import { LIFTED_SECTION, drawnRecord, filterSection, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
 import { drawLevels, renderPairs, taskSignalTable, trustChecks } from "./pairs.js";
 import { columnCells } from "./tables.js";
 import { joinHash } from "./viewstate.js";
@@ -45,6 +42,7 @@ import { MACHINE_ANSWERS, coresOverTime, sizingCard, stretchCount, stretchesSent
 import { TIME_ANSWERS, drawDurations, drawPrograms } from "./part_time.js";
 import { ELEMENTS_ANSWERS } from "./part_elements.js";
 import { TRUST_ANSWERS } from "./part_trust.js";
+import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, OBJECT_INLINE_FIELDS } from "./cells.js";
 
 /**
  * `UX-204`: each finding carries a button that knows *why* it is

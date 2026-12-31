@@ -396,6 +396,8 @@ bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.j
                          one file for each part of the page
 bga/viewer/findings.js   its findings, and the verdict
 bga/viewer/perfetto_questions.js  the query library drawn
+bga/viewer/cells.js      what a column is, and a small value inside a cell
+bga/viewer/rows.js       the shapes every part of the page is drawn in
 bga/viewer/structured.js a value becomes a table, and the table becomes
                          interrogable: filters, sort, Top-N, folds (UX-337)
 bga/viewer/pairs.js      a map as a pair list, and the element signals as one

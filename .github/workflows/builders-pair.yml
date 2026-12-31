@@ -65,6 +65,18 @@ jobs:
       - name: Warm the cache
         timeout-minutes: 90
         run: python3 "$STEPS" warm fdsdk
+      # The paid host waited over 5 minutes for one change's sources; here the wait is free.
+      - name: Fetch each change's sources
+        timeout-minutes: 25
+        env:
+          PAIRS: ${{ needs.series.outputs.pairs }}
+        run: |
+          cp state.json base-state.json
+          for name in $(jq -r '.[].name' <<< "$PAIRS"); do
+            python3 "$STEPS" change fdsdk "$name"
+            git -C fdsdk reset -q --hard
+            cp base-state.json state.json
+          done
       - name: Pack it
         run: |
           du -sh cache

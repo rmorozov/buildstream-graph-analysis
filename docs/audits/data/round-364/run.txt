@@ -1,5 +1,4 @@
 # the jobs to run, one name a line; none named: all. A name ending in -8cores runs in bst-perf-tools/bga-bench only (paid minutes). A job named base pulls once for all
 smoke
-255c7c61-8cores
 2a2675bb-8cores
 efeb09ef-8cores

@@ -132,14 +132,17 @@ def test_a_cut_try_waits_for_the_dpkg_it_left(tmp_path):
     bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
     bin_dir.mkdir()
     _program(bin_dir, "sudo", 'exec "$@"')
-    held = f"[ -e {tmp_path}/pid ] && kill -0 $(cat {tmp_path}/pid) 2>/dev/null"
-    _program(bin_dir, "dpkg", f'if {held}; then echo "{LOCKED}" >&2; exit 2; fi\necho configured >> {calls}')
+    # The holder drops its own lock: a pid nobody reaps still answers `kill -0`.
+    _program(
+        bin_dir, "dpkg", f'if [ -e {tmp_path}/lock ]; then echo "{LOCKED}" >&2; exit 2; fi\necho configured >> {calls}'
+    )
     _program(
         bin_dir,
         "apt-get",
         f"""case "$*" in *install*) ;; *) exit 0 ;; esac
-[ -e {tmp_path}/pid ] && echo installed >> {calls} && exit 0
-setsid sleep 6 >/dev/null 2>&1 & echo $! > {tmp_path}/pid
+[ -e {tmp_path}/cut ] && echo installed >> {calls} && exit 0
+touch {tmp_path}/cut {tmp_path}/lock
+setsid sh -c 'sleep 6; rm {tmp_path}/lock' >/dev/null 2>&1 &
 sleep 600""",
     )
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CI_APT_TRY_S": "4"}

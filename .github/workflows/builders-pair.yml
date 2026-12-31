@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   STEPS: ${{ github.workspace }}/docs/audits/data/round-344/rehearsal.py
@@ -81,7 +82,7 @@ jobs:
     if: needs.series.outputs.pairs != '[]'
     name: pair ${{ matrix.name }}
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.repository_owner == 'bst-perf-tools' }}
       matrix:
         include: ${{ fromJSON(needs.series.outputs.pairs) }}
     runs-on: ${{ github.repository_owner == 'bst-perf-tools' && 'codspeed-macro-x64-ryzen-9950x-ubuntu-24-04' || 'ubuntu-latest' }}
@@ -103,7 +104,7 @@ jobs:
         timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 6 || 15 }}
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
-          tools/ci_apt.sh bubblewrap lzip zstd
+          tools/ci_apt.sh bubblewrap lzip zstd aria2
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
           pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
@@ -119,10 +120,18 @@ jobs:
           git -C fdsdk checkout -q "$(jq -r .base "$REHEARSAL_SERIES")"
           git -C fdsdk config user.email pair@localhost
           git -C fdsdk config user.name pair
-      - uses: actions/download-artifact@v8
-        timeout-minutes: 8
-        with:
-          name: base
+      # download-artifact reads one stream: 8.6 GB did not reach the Ryzen in 8 minutes.
+      - name: Fetch the base in 16 streams
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions"
+          id=$(curl -sSf -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$GITHUB_RUN_ID/artifacts?name=base" | jq '.artifacts[0].id')
+          url=$(curl -sSf -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" "$api/artifacts/$id/zip")
+          aria2c -q -x16 -s16 -k16M --summary-interval=0 --file-allocation=none -o base.zip "$url"
+          ls -l base.zip
+          python3 -m zipfile -e base.zip . && rm base.zip
       - name: Unpack the base
         timeout-minutes: 5
         run: tar --use-compress-program='zstd -T0' -xf base.tar.zst && rm base.tar.zst

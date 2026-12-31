@@ -98,7 +98,7 @@ _FOLDS = (
   // `UX-4490`: a table whose figures are drawn above it opens by its own line.
   for (const row of document.querySelectorAll(".twin-row:not([open]) > summary")) row.click();
   // Its figures and the findings past the first ones open by theirs.
-  for (const row of document.querySelectorAll(":is(.rest, .later-findings):not([open]) > summary")) row.click();
+  for (const row of document.querySelectorAll(":is(.rest, .topic):not([open]) > summary")) row.click();
   // `UX-4620`: a row pressed open says so in a task of its own, and the card then takes its place.
   await new Promise((done) => setTimeout(done, 100));
   const byHand = state();
@@ -457,7 +457,8 @@ class TestTheControlsSayWhatTheyDo:
     def test_no_collapse_button_is_unnamed(self, census, label):
         out = census[label]
         # `UX-4495`: a block with an answer opens on its own row, so the button is on the blocks that stand open.
-        assert out["collapse"] >= 8, out
+        # `UX-4624`, `UX-4625`: the plan and the topics are folds of their own.
+        assert out["collapse"] >= 6, out
         assert out["unnamed"] == 0, (
             f"{label}: {out['unnamed']} of {out['collapse']} collapse buttons have no accessible name"
         )

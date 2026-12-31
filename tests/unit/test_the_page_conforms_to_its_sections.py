@@ -73,7 +73,7 @@ LAYOUT_FOLDS = {
     "long-text": "`UX-269`'s truncation: it shows the string it cut, and the rest is the same string",
     "question-group": "counted already, in its own summary - `scheduling (3)`",
     "also-noted": "counted already, in its own summary - `Also noted · 4`, one level of cards (`UX-1249`)",
-    "later-findings": "counted already, in its own summary - `More findings \u00b7 21: 6 medium, 6 info, 9 also noted` (`UX-4490`)",
+    "topic": "counted already, in its own summary - the finding that leads it and how many it holds (`UX-4625`)",
     "twin-row": "counted already, in its own summary - `as a table of 5 rows` (`UX-4490`)",
     "finding-row": "one finding behind its severity, title and next step (`UX-4484`). No depth to announce",
     "element-row": "one element behind its name, time and worth (`UX-4486`). No depth to announce",

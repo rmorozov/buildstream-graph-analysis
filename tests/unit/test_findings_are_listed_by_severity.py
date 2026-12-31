@@ -1,7 +1,8 @@
 """UX-1148: findings are published, and drawn, in severity order.
 
 Severity first, then `compute_findings`' argued order; an indented note
-stays directly under the table it qualifies.
+stays directly under the table it qualifies. From `UX-4625` on, past five
+findings, the order holds inside each topic and between the topics.
 
 Styleguide §1c.
 """
@@ -27,6 +28,7 @@ _RANK = {"critical": 0, "high": 1, "medium": 2, "info": 3}
 _MEASURE = r"""
 (() => [...document.querySelectorAll("#findings article.finding")].map(a => ({
   id: a.dataset.findingId, severity: a.dataset.severity, noteOf: a.dataset.noteOf ?? null,
+  topic: a.closest(".topic")?.dataset.topic ?? null,
 })))()
 """
 
@@ -53,9 +55,14 @@ class TestTheCardsAreInSeverityOrder:
 
     def test_no_card_outranks_the_one_above_it(self, drawn):
         label, cards = drawn
-        severities = [card["severity"] for card in cards if not card["noteOf"]]
-        ranks = [_RANK[s] for s in severities]
-        assert ranks == sorted(ranks), (label, severities)
+        assert all(card["topic"] for card in cards) or len(cards) <= 5, (label, cards)
+        topics = {}
+        for card in cards:
+            if not card["noteOf"]:
+                topics.setdefault(card["topic"], []).append(_RANK[card["severity"]])
+        assert all(ranks == sorted(ranks) for ranks in topics.values()), (label, topics)
+        leads = [ranks[0] for ranks in topics.values()]
+        assert leads == sorted(leads), (label, topics)
 
     def test_a_note_sits_under_the_card_it_qualifies(self, drawn):
         label, cards = drawn

@@ -22,10 +22,11 @@ _READ = r"""
   const kids = (n) => [...n.children];
   await frames(10);
   const findings = document.getElementById("findings");
-  const later = findings.querySelector("details.later-findings");
+  // `UX-4625`: every finding is under its topic's row.
+  const topics = [...findings.querySelectorAll("details.topic")], later = topics.at(-1);
   const loose = kids(findings).filter((n) => n.matches("article.finding"));
-  const found = { loose: loose.length, high: later ? later.querySelectorAll('[data-severity="high"], [data-severity="critical"]').length : 0,
-    held: later ? later.querySelectorAll("article.finding").length : 0, said: later?.querySelector("summary").textContent ?? "",
+  const found = { loose: loose.length, topics: topics.map((topic) => ({ open: topic.open, said: topic.querySelector("summary > .num").textContent,
+      grades: [...topic.querySelectorAll("article.finding")].map((one) => one.dataset.severity), badge: topic.querySelector(".badge").textContent.toLowerCase() })),
     title: findings.querySelector("h3").textContent };
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
   await frames(20);
@@ -33,7 +34,7 @@ _READ = r"""
   const twins = [...document.querySelectorAll("details.twin-row:not(.answer-row)")].map((d) => {
     const s = d.closest("section[data-section]");
     const shut = !d.open && s.getBoundingClientRect().height;
-    return { key: s.dataset.section, shut, order: kids(s.parentElement).filter((n) => n.dataset.section).map((n) => n.dataset.section),
+    return { key: s.dataset.section, shut, under: s.parentElement.closest("section[data-section]")?.dataset.section ?? null,
       said: d.querySelector("summary").textContent };
   });
   const jump = document.querySelector("#critical_path_detail details.twin-row");
@@ -74,7 +75,7 @@ _READ = r"""
   const doored = door && { open: box.querySelector(":scope > details:is(.rest, .answer-row)").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
   const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
-  const all = (open) => later.open === open && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
+  const all = (open) => topics.every((topic) => topic.open === open) && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
   const last = later.querySelector("article.finding[id]");
   location.hash = `#${last.id}`;
   await frames(20);
@@ -118,30 +119,31 @@ WIDTHS = pytest.mark.parametrize("width", [1440, 390])
 
 
 @WIDTHS
-def test_the_findings_open_on_their_gravest_and_count_the_rest(got, width):
+def test_the_findings_open_on_their_topics_gravest_and_count_the_rest(got, width):
     found = got[width]["found"]
-    assert found["high"] == 0 and found["loose"] >= 5, found
-    assert f"({found['loose'] + found['held']})" in found["title"], found
-    assert found["said"].startswith(f"More findings \u00b7 {found['held']}: "), found
-    counts = [int(part.split()[0]) for part in found["said"].split(": ")[1].split(", ")]
-    assert sum(counts) == found["held"] > 1, found
+    assert found["loose"] == 0 and 2 <= len(found["topics"]) <= 5, found
+    assert f"({sum(len(topic['grades']) for topic in found['topics'])})" in found["title"], found
+    rank = ["critical", "high", "medium", "low", "info"].index
+    for topic in found["topics"]:
+        assert not topic["open"] and topic["said"].split()[-1] == str(len(topic["grades"])), topic
+        assert rank(topic["badge"]) == min(map(rank, topic["grades"])), topic
 
 
 @WIDTHS
 def test_a_repeat_is_one_line_under_its_drawing_and_a_link_opens_it(got, width):
     twins = {twin["key"]: twin for twin in got[width]["twins"]}
     drawn = {
-        "attribution": "overview",
+        "attribution": "critical-path-drawn",
         "critical_path_detail": "critical-path-drawn",
-        "optimization_horizon": "horizon",
+        "optimization_horizon": "decision",
     }
     assert set(drawn) <= set(twins), twins
     for key, twin in twins.items():
         assert twin["shut"] and twin["shut"] < (40 if width == 1440 else 70), twin
         assert " as " in twin["said"], twin
         if key in drawn:
-            order = [k for k in twin["order"] if k not in twins or k == key]
-            assert order.index(key) == order.index(drawn[key]) + 1, (key, order)
+            # `UX-4624`, `UX-4626`: in the one line of figures of the question that draws it.
+            assert twin["under"] == drawn[key], twin
     assert got[width]["linked"] is True
 
 

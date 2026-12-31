@@ -83,10 +83,11 @@ DX_ONLY = ("button.copy-rows", "select.top-n")
 #: the next chapter's button is often on screen, a longer hop in place of a scroll (1440 J3 5.64 -> 13.75 bits, 18,115 -> 6,915 px).
 #: `UX-4623` re-bases both_scale 390 J3 (3.47 -> 4.12, DejaVu Sans): a shut chapter's button is its glyph; the whole row takes the press, which this walk does not count.
 #: and macro_micro 1440 J3 (13.75 -> 17.41 bits in Inter, 12.99 in DejaVu Sans): one more next chapter is on screen, so a hop stands for a scroll (6,915 -> 5,755 px).
+#: `UX-4625` re-bases three J2s and both_scale 1440 J3 (one hop), the larger of the two fonts: the findings are five rows, so their landing is the page's end and { } moves when it opens.
 MEASURED = {
-    ("macro_micro", 1440): {"J1": (4.83, 0), "J2": (20.98, 0), "J3": (17.41, 5755), "J4": (11.34, 0)},
-    ("macro_micro", 390): {"J1": (2.37, 459), "J2": (14.73, 0), "J3": (2.87, 11693), "J4": (8.07, 0)},
-    ("both_scale", 1440): {"J1": (4.9, 0), "J2": (20.07, 0), "J3": (14.09, 7729), "J4": (11.68, 1779)},
+    ("macro_micro", 1440): {"J1": (4.83, 0), "J2": (22.75, 0), "J3": (17.41, 5755), "J4": (11.34, 0)},
+    ("macro_micro", 390): {"J1": (2.37, 459), "J2": (15.67, 0), "J3": (2.87, 11693), "J4": (8.07, 0)},
+    ("both_scale", 1440): {"J1": (4.9, 0), "J2": (21.25, 0), "J3": (14.75, 7729), "J4": (11.68, 1779)},
     ("both_scale", 390): {"J1": (2.41, 616), "J2": (14.22, 0), "J3": (4.12, 12610), "J4": (9.25, 3365)},
 }
 HEADROOM_BITS = 0.5

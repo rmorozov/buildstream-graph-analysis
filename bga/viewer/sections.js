@@ -26,7 +26,7 @@ import { commandLine } from "./controls.js";
 import { renderProvenance } from "./decision.js";
 import { GRADE_EXHIBIT, SERIES_MIN_POINTS, decomposition, interval, lanes, strip } from "./drawings.js";
 import { resolvePath } from "./element.js";
-import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
+import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, linkNames, elementLink, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
 import { matches } from "./nav.js";
 import { handOff } from "./perfetto.js";
 import { duration, findingAnchor, plainValue, served } from "./primitives.js";
@@ -113,27 +113,6 @@ export function renderFindingEvidence(evidence, node = undefined, said = new Set
             door, list);
 }
 
-// `UX-216`: a finding's element links to its section; `data-element` feeds the cross-reference.
-const elementLink = (uid) => el("a", { href: `#${cssId(uid)}`, "data-element": uid },
-                                el("code", {}, uid));
-
-// UX-1249: each element a detail line names becomes its link there, once; `named` collects them.
-function linkNames(line, uids, named) {
-  const sorted = [...uids].filter((uid) => uid).sort((a, b) => b.length - a.length);
-  if (!sorted.length) return [line];
-  const quoted = sorted.map((uid) => uid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const parts = [];
-  let last = 0;
-  for (const match of line.matchAll(new RegExp(`(?<![\\w./-])(?:${quoted.join("|")})(?![\\w/-])`, "g"))) {
-    if (named.has(match[0])) continue;
-    named.add(match[0]);
-    parts.push(line.slice(last, match.index), elementLink(match[0]));
-    last = match.index + match[0].length;
-  }
-  parts.push(line.slice(last));
-  return parts.filter((part) => part !== "");
-}
-
 // UX-1249: detail rows that differ only in the one element each names are one row naming them all.
 function mergeRows(lines, uids) {
   const out = [], at = new Map();
@@ -154,27 +133,51 @@ function renderStep(step) {
   return step?.why_none ? el("p", { class: "step muted" }, `No step: ${step.why_none}`) : null;
 }
 
-//: `UX-4490`: the rows a reader meets at first; every High one is among them.
+//: `UX-4625`: past this many a list of findings is topics.
 const FINDINGS_OPEN = 5;
 
-/** `UX-4490`: the rows past the first ones, behind one control that counts them by severity. */
-function foldLater(section, also) {
-  const rows = [...section.children].filter((node) => node.className === "finding");
-  const open = Math.max(FINDINGS_OPEN, rows.findLastIndex?.((node) => /^(critical|high)$/.test(node.getAttribute("data-severity"))) + 1 || 0);
-  // A fold that hides one row costs more than the row.
-  const later = rows.slice(open);
-  if (later.length < 2) return null;
-  const counts = new Map();
-  for (const node of later) counts.set(node.getAttribute("data-severity"), (counts.get(node.getAttribute("data-severity")) ?? 0) + 1);
-  const noted = also?.querySelectorAll("article").length ?? 0;
-  const said = [...counts].map(([severity, n]) => `${n} ${severity}`).concat(noted ? `${noted} also noted` : []);
-  const fold = el("details", { class: "later-findings", "data-fold": "later-findings" },
-    el("summary", {}, `More findings \u00b7 ${later.length + noted}: ${said.join(", ")}`), ...later);
-  // Under this fold already, so no second one: a heading.
-  if (also) fold.append(el("div", { class: "also-noted" }, el("h4", {}, also.children[0].textContent), ...[...also.children].slice(1)));
-  also?.remove?.();
-  section.append(fold);
-  return fold;
+//: `UX-4625`: what each finding is about; one this page has not met is about the run.
+export const TOPICS = [
+  ["The critical path", ["time-concentration", "joint-saving", "latent-heavies", "pruning-edge", "criticality", "slot-saving-ranking",
+    "unread-gating-chain"]],
+  ["The cores", ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "costliest-binary",
+    "configure-share", "configure-tax", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape"]],
+  ["What a change rebuilds", ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural",
+    "shared-source-blast", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "upstream-exposure", "foundation-candidates",
+    "consolidate-by-co-change", "merge-candidate", "merge-not-indicated", "split-by-co-change", "split-candidate"]],
+  ["The schedule", ["certified-headroom", "execution-bound", "wait-category", "builders-starve-chain", "chain-graph", "mesh-graph", "graph-width",
+    "memory-envelope", "slot-memory", "swap-observed", "capacity-recommendation", "remote-execution-whatif", "efficiency-score"]],
+  ["This run", ["run-mode-incremental", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "junction-cache-gap",
+    "artifact-weight", "build-failed", "failed-task-time", "confidence", "native-finding-on-every-element"]],
+];
+const topicOf = (id) => (TOPICS.find(([, ids]) => ids.includes(id)) ?? TOPICS.at(-1))[0];
+
+/** `UX-4625`: the findings as one row a topic, in the order their first ones came: its worst severity, that finding's words, how many. */
+function groupTopics(section) {
+  const cards = [...section.children].filter((node) => node.className === "finding");
+  const topics = new Map();
+  let topic = null;
+  for (const card of cards) {
+    // A note stands with the card it is on.
+    if (!card.getAttribute("data-note-of") || !topic) topic = topicOf(card.getAttribute("data-finding-id"));
+    if (!topics.has(topic)) topics.set(topic, []);
+    topics.get(topic).push(card);
+  }
+  for (const [name, held] of topics) {
+    const severity = held[0].getAttribute("data-severity");
+    const high = held.filter((card) => /^(critical|high)$/.test(card.getAttribute("data-severity"))).length;
+    const fold = el("details", { class: "topic", "data-fold": "topic", "data-topic": name, "data-severity": severity },
+      el("summary", {}, el("span", { class: "badge" }, title(severity)), el("b", {}, name),
+        el("span", { class: "topic-lead" }, held[0]._title), el("span", { class: "muted num" }, high > 1 ? `${high} high of ${held.length}` : String(held.length))),
+      ...held);
+    // UX-921: a card past the bound is a shell until its topic opens.
+    const write = (all) => held.forEach((card) => { if (all || !card.hidden) card._hydrate?.(); });
+    fold.addEventListener?.("toggle", () => write(false));
+    // `UX-413`: a topic is bounded as the list was; Show all writes the rest.
+    boundCards(fold, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
+      ?.querySelector("button")?.addEventListener("click", () => write(true));
+    section.append(fold);
+  }
 }
 
 // UX-1249: an Info finding with no step, its notes with it, folds under "Also noted".
@@ -198,7 +201,8 @@ export function renderFindings(findings, investigate = null, node = undefined,
   }
   const quiet = groups.filter((group) => group.every(noted));
   const ordered = [...groups.filter((group) => !group.every(noted)), ...quiet].flat();
-  const folded = new Set(quiet.flat());
+  const grouped = findings.length > FINDINGS_OPEN;
+  const folded = new Set(grouped ? [] : quiet.flat());
   const also = folded.size
     ? el("details", { class: "also-noted", "data-fold": "also-noted" },
          el("summary", {}, `Also noted · ${folded.size}`))
@@ -224,6 +228,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
       ? el("details", { class: "finding-row", "data-fold": "finding" },
            el("summary", {}, head, step ? el("span", { class: "step-line muted" }, `Next: ${step}`) : null))
       : article;
+    article._title = finding.title ?? finding.id ?? "";
     if (row) article.append(body); else article.append(head);
     // `UX-1143`: a section on this page draws the evidence, so the card links there instead.
     const drawnIn = finding.section && payload?.[finding.section]
@@ -281,11 +286,13 @@ export function renderFindings(findings, investigate = null, node = undefined,
     if (index < bound) article._hydrate();
     (folded.has(finding) ? also : section).append(article);
   });
+  if (grouped) {
+    groupTopics(section);
+    return section;
+  }
   if (also) section.append(also);
   //: `UX-413`: cards are bounded like rows - see `boundCards`.
-  const later = foldLater(section, also);
   const control = boundCards(section, "article.finding", bound, "finding");
-  if (later && control) later.append(control);
   // UX-921: Show all hydrates every shell too - already-hydrated cards
   // no-op, `_hydrate` having cleared itself.
   control?.querySelector("button")?.addEventListener("click",

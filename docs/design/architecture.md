@@ -241,7 +241,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   them into eight chapters, each named for a question the reader has -
   and the sections that answer it are the ones whose published
   `bga:question` is a spelling of that question. The table is in the
-  viewer rather than the schema because thirteen of the forty-eight
+  viewer rather than the schema because twelve of the forty-eight
   sections are built by the page and published by no contract;
   `bga:rail` is the fallback, so a payload key added later lands in
   the chapter its rail already names. The rail lists the chapters and

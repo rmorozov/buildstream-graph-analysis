@@ -12,22 +12,27 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "What should I fix first, and what is it worth?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "What is fixing each element in turn worth?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "What is fixing these together worth?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "What this run supports"
   },
   {
     "exception": null,
     "role": "heading",
     "text": "Findings (#)"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Also noted \u00b7 #"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What should I fix first, and what is it worth?"
   },
   {
     "exception": null,
@@ -147,32 +152,17 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Where did the wall-clock go?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "The critical path, in order"
   },
   {
     "exception": null,
     "role": "heading",
+    "text": "Where did the wall-clock go?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "Which elements are on the chain that binds?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What if I fix these?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What is fixing each element in turn worth?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What is fixing these together worth?"
   },
   {
     "exception": null,
@@ -447,17 +437,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy bga blast"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "{ }"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Copy finding"
+    "text": "Copy command"
   },
   {
     "exception": null,
@@ -467,12 +447,17 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy command"
+    "text": "{ }"
   },
   {
     "exception": null,
     "role": "button",
     "text": "Copy # rows"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Copy finding"
   },
   {
     "exception": null,
@@ -557,7 +542,17 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Why this order"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Why ## \u00b7 all of its # ms"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What joins the critical path after each fix"
   },
   {
     "exception": null,
@@ -567,17 +562,47 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "What should I fix first, and what is it worth? as a table of # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What is fixing each element in turn worth? as a table of # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What is fixing these together worth? as # figures"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What this run supports"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "The numbers behind that \u00b7 # level, # rows"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "More findings \u00b7 #: # info, # also noted"
+    "text": "HighThe critical path#.#% of the # ms critical path is # elements \u2014 chain-bound, not scheduler-bound# high of #"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "What should I fix first, and what is it worth? as a table of # rows"
+    "text": "MediumThe schedule#.#% of wall-clock time is untracked tail (# ms) \u2014 the biggest wait category#"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "MediumWhat a change rebuilds# other elements rebuild on the widest change, structural and foundation elements aside#"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "InfoThis run#.#% confidence (high)#"
   },
   {
     "exception": null,
@@ -617,6 +642,16 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Figures and tables \u00b7 #"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What would dropping one dependency on it save?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Where did the wall-clock go? as # figures"
   },
   {
@@ -627,27 +662,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "What would dropping one dependency on it save?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Which elements are on the chain that binds? as a table of # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What joins the critical path after each fix"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What is fixing each element in turn worth? as a table of # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What is fixing these together worth? as # figures"
   },
   {
     "exception": null,
@@ -937,11 +952,6 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What should I fix first, and what is it worth?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "Blast radius"
   },
   {
@@ -957,32 +967,7 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "Where did the wall-clock go?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "The critical path, in order"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Which elements are on the chain that binds?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What if I fix these?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What is fixing each element in turn worth?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What is fixing these together worth?"
   },
   {
     "exception": null,
@@ -1107,16 +1092,6 @@
   {
     "exception": null,
     "role": "th",
-    "text": "Part"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Value"
-  },
-  {
-    "exception": null,
-    "role": "th",
     "text": "Element"
   },
   {
@@ -1133,6 +1108,16 @@
     "exception": null,
     "role": "th",
     "text": "Cumulative"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Part"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Value"
   },
   {
     "exception": null,
@@ -1462,11 +1447,6 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy bga correlate"
-  },
-  {
-    "exception": null,
-    "role": "button",
     "text": "Staged by"
   },
   {
@@ -1547,12 +1527,27 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "More findings \u00b7 #: # medium, # info, # also noted"
+    "text": "HighThe critical path#.#% of the #.# s critical path is # elements \u2014 chain-bound, not scheduler-bound# high of #"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "MediumThe schedule#.#% of wall-clock time is untracked head (#.# s) \u2014 the biggest wait category#"
   },
   {
     "exception": null,
     "role": "summary",
     "text": "Evidence \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "MediumThe cores#.# s on lib-b.bst at #.# of # granted cores busy (+# more chain elements)#"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "InfoThis run#.#% cache hits \u2014 caches off: all # elements built from source, none reused#"
   },
   {
     "exception": null,
@@ -1563,6 +1558,11 @@
     "exception": null,
     "role": "summary",
     "text": "Projection \u00b7 # levels, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Where the time went as # figures"
   },
   {
     "exception": null,
@@ -2017,11 +2017,6 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy bga sweep"
-  },
-  {
-    "exception": null,
-    "role": "button",
     "text": "Show # more#.# s"
   },
   {
@@ -2107,7 +2102,17 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Also noted \u00b7 #"
+    "text": "What if I fix these?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "HighThe schedule#.#% of wall-clock time is resource wait (#.# min) \u2014 the biggest wait category#"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "HighThe critical path#.# s at most from shortening layer#/mod#.bst, the largest: slots set the wall#"
   },
   {
     "exception": null,

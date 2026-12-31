@@ -34,6 +34,8 @@ import sys
 
 import pytest
 
+from bga.shown import duration
+
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 
@@ -119,20 +121,18 @@ def drawn(report):
 
 @needs_node
 class TestEveryWidthIsAPublishedMakespan:
-    def test_one_row_per_published_step_plus_now(self, report, drawn):
+    def test_one_row_per_published_step(self, report, drawn):
         steps = report["optimization_horizon"]
-        assert len(drawn["rows"]) == len(steps) + 1, "one row per step, plus the path as it stands"
+        assert len(drawn["rows"]) == len(steps), "one row per step"
 
-    def test_the_first_row_is_the_path_as_it_stands(self, report, drawn):
-        """`UX-4496`: the bars are the critical path, so "now" is the path too, not the longer run around it."""
-        now = drawn["rows"][0]
-        assert now["element"] is None
-        assert now["makespan"] == str(_path_now(report))
+    def test_the_answer_starts_from_the_path_as_it_stands(self, report, drawn):
+        """`UX-4496`, `UX-4624`: the bars are the critical path, so they start from the path, not the longer run around it."""
+        assert f"from {duration(_path_now(report))} to " in drawn["total"]["text"]
         assert _path_now(report) != report["total_duration_us"], "fixture no longer discriminates; pick another"
 
     def test_each_bar_carries_the_payloads_own_makespan(self, report, drawn):
         steps = report["optimization_horizon"]
-        for step, row in zip(steps, drawn["rows"][1:]):
+        for step, row in zip(steps, drawn["rows"]):
             assert row["element"] == step["element_uid"]
             assert row["makespan"] == str(step["makespan_after_us"]), row
 
@@ -156,7 +156,7 @@ class TestEveryWidthIsAPublishedMakespan:
         published makespan differs from `total - cumulative_saving`."""
         total = report["total_duration_us"]
         steps = report["optimization_horizon"]
-        for step, row in zip(steps, drawn["rows"][1:]):
+        for step, row in zip(steps, drawn["rows"]):
             naive = total - step["cumulative_saving_us"]
             assert step["makespan_after_us"] != naive, "fixture no longer discriminates; pick another"
             assert row["makespan"] != str(naive), row
@@ -186,7 +186,7 @@ class TestTheDrawingNamesWhatEntersThePath:
         assert all(target.startswith("#element-") for target in targets), targets
 
     def test_the_step_element_links_to_its_section(self, drawn):
-        for row in drawn["rows"][1:]:
+        for row in drawn["rows"]:
             assert any(h.startswith("#element-") for h in row["hrefs"]), row
 
 

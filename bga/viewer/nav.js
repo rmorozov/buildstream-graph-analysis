@@ -338,7 +338,7 @@ export function collapsible(root, { document: doc, storage,
       // last either way: a card just opened is seated by it (`UX-4620`).
       if (!shut) enclosing?.(true);
       restore(shut ? [...toggles.keys()] : []);
-      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row, .later-findings, .rest)") ?? []) card.open = !shut;
+      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row, .topic, .rest)") ?? []) card.open = !shut;
       enclosing?.(!shut);
     },
   };

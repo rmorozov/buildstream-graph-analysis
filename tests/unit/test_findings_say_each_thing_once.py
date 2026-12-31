@@ -5,7 +5,8 @@ lists the elements a more severe one listed (the analysis makes them
 one; two claims at one severity, or about one element, are two), no
 element name is drawn twice in one card outside its step, and a card a
 reader lands on carries a step or a priority above Info - an Info card
-with no step is folded under "Also noted · N", a note riding its card.
+with no step is folded, a note riding its card. From `UX-4625` on, past
+five findings, every card is in its topic, whose row is what is at rest.
 
 Styleguide §5a.
 """
@@ -34,12 +35,9 @@ SHAPE = ("--layers", "20", "--width", "60")
 _CARDS = r"""
 (() => {
   const section = document.querySelector('section[data-section="findings"]');
-  const also = section.querySelector(".also-noted");
-  // `UX-4490`: on a page of more findings than open, it stands inside the one fold that holds the rest.
-  const held = also?.closest("details");
   return {
-    also: also ? { open: held.open, summary: also.querySelector("summary, h4").textContent,
-                   cards: also.querySelectorAll("article.finding").length } : null,
+    topics: [...section.querySelectorAll(".topic")].map((fold) => ({ open: fold.open, count: fold.querySelector("summary > .num").textContent,
+      cards: fold.querySelectorAll("article.finding").length })),
     cards: [...section.querySelectorAll("article.finding")].map((card) => {
       const fold = card.parentElement.closest("details");
       const said = card.cloneNode(true);
@@ -113,10 +111,17 @@ class TestFindingsSayEachThingOnce:
             for c in cards
             if c["atRest"] and not c["step"] and (heads.get(c["noteOf"]) or c)["severity"] == "info"
         ]
-        assert measured["also"] and not measured["also"]["open"], (label, measured["also"])
+        assert measured["topics"] and not any(topic["open"] for topic in measured["topics"]), (
+            label,
+            measured["topics"],
+        )
         assert idle == [], (label, idle)
 
     def test_the_fold_counts_what_it_holds(self, drawn):
-        label, _, measured = drawn
-        also = measured["also"]
-        assert also["summary"] == f"Also noted · {also['cards']}" and also["cards"], (label, also)
+        label, findings, measured = drawn
+        for topic in measured["topics"]:
+            assert topic["cards"] and topic["count"].split(" of ")[-1].split()[-1] == str(topic["cards"]), (
+                label,
+                topic,
+            )
+        assert sum(topic["cards"] for topic in measured["topics"]) == len(findings), (label, measured["topics"])

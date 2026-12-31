@@ -471,8 +471,11 @@ class TestTheRoomRuleHoldsAtBothViewports:
 
     _PLACE = """
 (() => {
-  const marker = document.querySelector("button.describe");
+  // `UX-4624`: the first door whose sentences are in its own block, seen as a reader who opened the folds around it.
+  const marker = [...document.querySelectorAll("button.describe")]
+    .find((one) => one.parentElement.querySelector(".description:not([data-inline])"));
   if (!marker) return { none: true };
+  for (let fold = marker.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
   marker.click();
   // `UX-1021`: the marker is the block's own first child now, not a
   // `<dt>`'s - the value beside the first non-inline sentence is

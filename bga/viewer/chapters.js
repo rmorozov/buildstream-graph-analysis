@@ -28,7 +28,7 @@
  * worth?") and `next_steps` ("What should I run next?") are three
  * spellings of *what should I do*, and they are one chapter.
  *
- * **Why the table is here and not in the schema.** Thirteen of the
+ * **Why the table is here and not in the schema.** Twelve of the
  * forty-eight sections on the synthetic run (`UX-286`, round 39) are
  * built by the page and published by no contract at all - the decision
  * panel, the drawn critical path, the blast box, the element blocks. A
@@ -39,7 +39,7 @@
  * belongs to rather than in a bucket at the end.
  */
 
-import { el, quantity, title } from "./format.js";
+import { ONE_COLOUR, el, quantity, title } from "./format.js";
 import { duration, headRow } from "./primitives.js";
 
 /**
@@ -158,6 +158,12 @@ export function markSince(root, comparison) {
     article.querySelector(".title .badge")?.after(
       el("span", { class: "badge since", "data-since": mark.since }, mark.text));
   }
+  // `UX-4625`: a shut topic says how many under it are new.
+  for (const topic of section.querySelectorAll("details.topic")) {
+    const fresh = topic.querySelectorAll('article[data-since="new"]').length;
+    const count = topic.querySelector("summary > .num");
+    if (fresh && count) count.textContent += `, ${fresh} new`;
+  }
   const line = (role, lead, rows) => {
     section.querySelector(`[data-role="${role}"]`)?.remove();
     if (rows?.length) section.append(el("p", { class: "muted", "data-role": role },
@@ -168,6 +174,12 @@ export function markSince(root, comparison) {
   line("findings-resolved", "Resolved since the run before", diff.resolved);
   line("findings-not-compared", `Not compared, ${diff.not_compared_reason ?? "planes differ"}`,
        diff.not_compared);
+}
+
+/** `UX-4626`: the parts of the wall clock its longest one leaves, longest first, where no bar is drawn. */
+function theRest(buckets, but) {
+  const parts = Object.entries(buckets).filter(([key, value]) => key !== but && value > 0).sort((a, b) => b[1] - a[1]);
+  return parts.length ? ` The rest: ${parts.map(([key, value]) => `${duration(value)} ${title(key, "duration_us").toLowerCase()}`).join(", ")}.` : "";
 }
 
 /** `UX-4623`: the fewest of the path's longest elements that hold half of it, up to four; nothing where that takes more. */
@@ -266,7 +278,8 @@ export const CHAPTERS = [
       const worst = largest(buckets);
       if (typeof total !== "number" || !worst) return null;
       return `${quantity(worst.value / total, "share")} of the ${duration(total)} was ${title(worst.key, "duration_us").toLowerCase()}`
-        + `${longest(payload?.critical_path_detail)}.`;
+        + `${longest(payload?.critical_path_detail)}.`
+        + (worst.value / total >= ONE_COLOUR ? theRest(buckets, worst.key) : "");
     },
   },
   {
@@ -830,8 +843,8 @@ function chipsInto(tag, words) {
 
 /** `UX-4490`: a block whose figures the page already draws, and the drawing it stands under. */
 export const TWINS = {
-  headline: "decision", attribution: "overview", critical_path_detail: "critical-path-drawn",
-  optimization_horizon: "horizon", joint_saving: "horizon",
+  headline: "decision", overview: "critical-path-drawn", attribution: "overview", critical_path_detail: "critical-path-drawn",
+  optimization_horizon: "decision", joint_saving: "decision",
 };
 
 /** Each twin on the page beside its drawing becomes one shut line: its question, and what is under it. */
@@ -839,9 +852,9 @@ export function foldTwins(root, make) {
   for (const [key, drawing] of Object.entries(TWINS)) {
     const section = root.querySelector?.(`[data-section="${key}"]`);
     const heading = section?.querySelector?.("h3");
-    if (!heading || !root.querySelector?.(`[data-section="${drawing}"]`)) continue;
+    if (!heading || !root.querySelector?.(`[data-section="${drawing}"]`) || section.querySelector(".split")) continue;
     const rows = section.querySelector("table")?.getAttribute("data-rows");
-    const figures = section.querySelectorAll("dt").length;
+    const figures = section.querySelectorAll("dt, .split-key > li").length;
     const many = (n, noun) => `${quantity(n, "count")} ${noun}${n === 1 ? "" : "s"}`;
     const said = rows ? `as a table of ${many(Number(rows), "row")}` : `as ${many(figures, "figure")}`;
     const held = [...section.children];
@@ -857,7 +870,7 @@ const DRAWN = new Set(["utilization_envelope", "element_duration_distribution"])
 export function foldAnswers(root, make) {
   for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
     const heading = section.querySelector("h2, h3");
-    const said = [...section.children].find((node) => node.getAttribute("data-role") === "section-answer")
+    const said = [...section.children].find((node) => /^(section-answer|status)$/.test(node.getAttribute("data-role")))
       ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
     if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .histogram"))) continue;
     const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
@@ -898,6 +911,15 @@ const SOUGHT = {
   serialization_point_risks: "points that force one task at a time", leaf_analysis: "leaves to leave out", violations: "records that contradict each other",
 };
 
+/** `UX-4626`: the figures behind a drawing are one line under it: the plan's in its "Why this order", the path's in one fold. */
+function gatherTwins(sectionOf, why, make) {
+  const twin = (key) => [sectionOf(key)].filter((section) => section?.children[0]?.className === "twin-row");
+  why?.append(...["headline", "optimization_horizon", "joint_saving"].flatMap(twin));
+  const path = sectionOf("critical-path-drawn");
+  const held = path ? [...[...path.children].filter((node) => node.className === "rest"), ...["overview", "attribution", "critical_path_detail"].flatMap(twin)] : [];
+  if (held.length > 1) path.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${held.length}`), ...held));
+}
+
 /** `UX-4622`: each question once - its parts under it, and a chapter's empty searches on one line. */
 export function foldParts(root, make) {
   const sectionOf = (key) => root.querySelector?.(`section.chapter > section[data-section="${key}"]`);
@@ -923,6 +945,7 @@ export function foldParts(root, make) {
       (row(lead) ?? lead).append(part);
     }
   }
+  gatherTwins(sectionOf, root.querySelector?.(".plan-why"), make);
   for (const part of root.querySelectorAll?.("section section section[data-section]") ?? []) {
     if (!part.hasAttribute("data-element")) part.removeAttribute("hidden");
   }

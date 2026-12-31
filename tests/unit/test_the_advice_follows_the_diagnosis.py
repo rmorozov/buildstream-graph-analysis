@@ -232,7 +232,7 @@ def test_a_command_stands_in_the_row_of_the_fix_it_runs_and_no_other(tmp_path, o
       const every = (n) => [n, ...(n.children ?? []).flatMap(every)], attr = (n, name) => n.getAttribute?.(name);
       const list = every(renderDecision({json.dumps(report)}, () => {{}}, {{}})).find((n) => attr(n, "id") === "decision-next");
       console.log(JSON.stringify(list.children.map((li) => [li.textContent,
-        every(li).map((n) => attr(n, "data-argv")).filter(Boolean)])));""")
+        every(li).filter((n) => attr(n, "class") === "next-command").map((n) => attr(n, "data-argv"))])));""")
     drawn = [next(argvs for text, argvs in rows if fix["step"] in text) for fix in fixes[::order]]
     assert drawn == owed, rows
     assert sorted(argv for _, argvs in rows for argv in argvs) == sorted(" ".join(s["argv"]) for s in steps), rows

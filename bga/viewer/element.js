@@ -1005,14 +1005,11 @@ export function renderHorizon(payload, ask = null, options = {}) {
   if (!choices.length || !total) return null;
   const run = options.run ?? "RUN";
 
-  const section = el("section", { "data-section": "horizon", "data-toc-label": "What if I fix these?", "data-total-us": String(total) },
-    el("h2", {}, "What if I fix these?"));
-  // `UX-650`: R1 - this is `payload.optimization_horizon` as a plan, and that key joins to R1.
-  declareReaders(section, ["R1"]);
+  // `UX-4624`: the plan of "What to fix first", which `renderDecision` seats; the address it had still lands on it.
+  const section = el("div", { id: "horizon", class: "plan", "data-role": "plan", "data-total-us": String(total) });
   const list = el("ol", { class: "horizon" });
   // The critical path as it stands, which the bars below shorten: the run's own length is another figure where capacity binds.
   const now = steps.length ? steps[0].makespan_after_us + steps[0].saving_us : total;
-  if (steps.length) list.append(horizonRow({ makespanUs: now, total: now }));
   const chosen = new Set(plan);
   const boxes = choices.map((uid, at) => {
     const box = el("input", { type: "checkbox", "data-whatif-element": uid });
@@ -1021,11 +1018,10 @@ export function renderHorizon(payload, ask = null, options = {}) {
     list.append(row);
     return [box, uid, row];
   });
-  section.append(list);
-  if (steps.length) section.append(el("p", { class: "muted" }, "Each bar is the critical path with that fix and every one above it."));
   // `UX-4496`: one tool, so the anchor the choices had lands on its answer.
-  const answer = el("p", { id: "whatif", class: "whatif-answer", "data-role": "whatif-answer" });
-  section.append(answer);
+  const answer = el("p", { id: "whatif", class: "whatif-answer", "data-role": "whatif-answer", "aria-live": "polite" });
+  section.append(answer, list);
+  if (steps.length) section.append(el("p", { class: "muted" }, "Each bar is the critical path with that fix and every one above it."));
   // Why the savings stop adding up: what each step puts on the path.
   const joins = steps.filter((step) => step.entering?.length);
   if (joins.length) {
@@ -1053,7 +1049,7 @@ export function renderHorizon(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `If these took no time, the critical path would drop to ${duration(published)}${saved(saving)}${saving > 0 ? `, ${quantity(saving / total, "share")} of the build` : ""}.`;
+        `If the ticked ones took no time, the critical path would drop from ${duration(now)} to ${duration(published)}${saved(saving)}${saving > 0 ? `, ${quantity(saving / total, "share")} of the build` : ""}.`;
       return;
     }
     if (!ask) {
@@ -1081,7 +1077,7 @@ export function renderHorizon(payload, ask = null, options = {}) {
         const priced = projected.at_builders ?? projected;
         const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `If these took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+        answer.textContent = `If the ticked ones took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1112,16 +1108,15 @@ function horizonRow({ box = null, element = null, makespanUs, total, saving }) {
                          "data-saving-us": typeof saving === "number" ? String(saving) : null });
   const name = el("span", { class: "horizon-label" }, element ? el("a", { class: "element", href: `#${elementAnchor(element)}` }, element) : "now");
   if (box) {
-    const label = el("label", { "aria-label": `Fix ${element}` }, "fix");
-    labelFor(label, box, `whatif-${element}`);
-    name.prepend(box, label, " ");
+    box.setAttribute("aria-label", `Fix ${element}`);
+    row.append(box);
   }
   row.append(name);
   if (!measured) return row;
   const bar = el("span", { class: "horizon-bar", "data-role": "bar" });
   // A proportion of a published total; `setProperty`, as a custom property has no CSSOM alias (`UX-263`).
   bar.style.setProperty("--w", `${(makespanUs / total) * 100}%`);
-  row.append(bar, el("span", { class: "horizon-value" }, duration(makespanUs)));
+  row.append(el("span", { class: "horizon-track" }, bar), el("span", { class: "horizon-value" }, duration(makespanUs)));
   return row;
 }
 

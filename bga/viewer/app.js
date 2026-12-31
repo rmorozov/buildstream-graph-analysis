@@ -835,8 +835,9 @@ async function boot() {
     // server, or shown as the command where there is none (`UX-230`, `UX-199`).
     const horizon = contained(document, "horizon", "report.json", () => renderHorizon(payload, served()
       ? (elements) => ask("elements")(elements.join(",")) : null, { run: run.command_run, bounded }));
-    if (horizon) root.append(horizon);
 
+    // A plan that could not be drawn says so in its chapter, not inside a fold.
+    if (horizon && horizon.id !== "horizon") root.append(horizon);
     const overview = contained(document, "overview", "report.json",
                                () => renderOverview(payload));
     if (overview) root.append(overview);
@@ -887,7 +888,7 @@ async function boot() {
       // `UX-669`: and the report's own schema, so a step's
       // `follows_from` renders as the target section's question rather
       // than its key.
-      { store, schema: schemas[store?.schema], comparison, refused: Boolean(run.comparison_unavailable),
+      { plan: horizon?.id === "horizon" ? horizon : null, run: run.command_run, store, schema: schemas[store?.schema], comparison, refused: Boolean(run.comparison_unavailable),
         reportSchema: schemas[payload.schema], buildRate: run.build_rate }));
     if (decision) root.append(decision);
     // UX-216: one section per element the report discusses, appended

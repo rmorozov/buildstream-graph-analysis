@@ -1,0 +1,225 @@
+"""UX-4624, UX-4625, UX-4626: one plan of fixes, findings in topics, and a time chapter that draws no bar of one colour.
+
+Styleguide §3r.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+import tools.bga_view as view
+from bga import shown
+from tests import pages
+from tests.browser import NO_BROWSER, Browser, find_chrome
+from tests.unit.test_an_element_opens_inside_its_table import payload
+from tests.unit.test_docs_links_and_commands import _declared_finding_ids
+from tests.unit.test_the_hero_leads_with_the_largest_saving import EVERY_EDGE, ONE_EDGE, _run
+
+chrome = find_chrome()
+needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
+REPO = Path(__file__).resolve().parents[2]
+
+_READ = r"""
+(async () => {
+  const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  await frames(10);
+  const fix = document.querySelector(".decision-fix"), plan = document.getElementById("horizon");
+  const answer = () => document.getElementById("whatif").textContent;
+  const row = (li) => ({ uid: li.dataset.element, ticked: li.querySelector("input").checked, named: li.querySelector("input").getAttribute("aria-label"),
+    after: li.dataset.makespanAfterUs ? Number(li.dataset.makespanAfterUs) : null, worth: li.querySelector(".worth")?.textContent ?? null, out: li.dataset.out,
+    bar: li.querySelector(".horizon-bar") ? li.querySelector(".horizon-bar").getBoundingClientRect().width / li.querySelector(".horizon-track").getBoundingClientRect().width : null,
+    copies: li.querySelector(".copy-step")?.getAttribute("aria-label") ?? null, primary: li.querySelector(".copy-step")?.classList.contains("primary") ?? false });
+  const rows = () => [...plan.querySelectorAll("ol.horizon > li")].map(row);
+  const landed = { rows: rows(), answer: answer(), seen: plan.checkVisibility() };
+  const ask = document.querySelector('[data-role="top-question"]');
+  const asked = ask && { first: Boolean(ask.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING), raw: Number(ask.dataset.raw), text: ask.textContent,
+    copies: ask.querySelector(".copy-step")?.getAttribute("aria-label"), links: [...ask.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
+  const why = document.querySelector(".plan-why");
+  const reasons = why && { open: why.open, ranked: [...why.querySelectorAll("ol.actions > li")].map((li) => li.dataset.element), held: [...why.querySelectorAll("section")].map((n) => n.dataset.section) };
+  if (why) { why.open = true; reasons.shown = [...why.querySelectorAll("section")].every((n) => n.firstElementChild.checkVisibility()); why.open = false; }
+  const boxes = plan.querySelectorAll("ol.horizon input");
+  boxes[1]?.click();
+  await frames(4);
+  const without = { rows: rows(), answer: answer() };
+  boxes[1]?.click();
+  await frames(4);
+  const back = answer();
+  const topic = (n) => ({ name: n.dataset.topic, open: n.open, severity: n.dataset.severity, lead: n.querySelector(".topic-lead").textContent, said: n.querySelector("summary > .num").textContent,
+    ids: [...n.querySelectorAll("article.finding")].map((a) => a.dataset.findingId), empty: [...n.querySelectorAll("article.finding")].filter((a) => a._hydrate).length });
+  const topics = [...document.querySelectorAll("details.topic")].map(topic);
+  const loose = document.querySelectorAll('[data-section="findings"] > article').length;
+  const last = [...document.querySelectorAll("details.topic article")].at(-1);
+  location.hash = `#${last?.id}`;
+  await wait(300);
+  const linked = last && { open: last.closest("details.topic").open, seen: last.checkVisibility(), top: last.getBoundingClientRect().top };
+  await frames(2);
+  const opened = last && topic(last.closest("details.topic"));
+  const time = document.getElementById("chapter-time");
+  time.querySelector("[data-chapter-open]").click();
+  await frames(10);
+  const figures = document.querySelector("#critical-path-drawn > details.figures");
+  const chapter = { answer: time.querySelector(".chapter-answer").textContent, bar: Boolean(document.querySelector("#overview .split")),
+    figures: figures && { said: figures.querySelector("summary").textContent, held: figures.children.length - 1, sections: [...figures.querySelectorAll("section")].map((n) => n.dataset.section) },
+    twins: [...time.children].filter((n) => n.matches("section") && n.querySelector(":scope > .twin-row:not(.answer-row)")).map((n) => n.dataset.section) };
+  if (figures) figures.open = true;
+  await frames(4);
+  if (chapter.figures) chapter.figures.shown = [...figures.querySelectorAll("section")].every((n) => n.firstElementChild.checkVisibility());
+  return { landed, asked, reasons, without, back, topics, loose, linked, opened, chapter, wide: document.documentElement.scrollWidth - innerWidth };
+})()
+"""
+
+
+_PAPER = r"""
+(() => { const box = (n) => n.getBoundingClientRect();
+  return { bars: [...document.querySelectorAll(".horizon-track")].map((n) => box(n).width), short: [...document.querySelectorAll(".horizon-value")].map((n) => box(n.parentElement).right - box(n).right),
+    lines: [...document.querySelectorAll(".horizon-value, .topic > summary > :is(.badge, .num)")].filter((n) => n.textContent).map((n) => box(n).height / parseFloat(getComputedStyle(n).lineHeight)) }; })()
+"""
+
+
+@pytest.fixture(scope="module")
+def got(tmp_path_factory):
+    """Four builds: a path with an edge to ask about, one with none, and one whose builders set the length, and one with a wait before it."""
+    root = tmp_path_factory.mktemp("plan")
+    uris = {"wide": pages.two_plane_uri(pages.REVIEW_SHAPE)}
+    for name, edges in (("asked", ONE_EDGE), ("plain", EVERY_EDGE)):
+        (root / name).mkdir()
+        view.export(str(_run(root / name, edges)), str(root / f"{name}.html"))
+        uris[name] = (root / f"{name}.html").as_uri()
+    view.export(str(REPO / "tests/fixtures/macro_micro"), str(root / "rest.html"))
+    uris["rest"] = (root / "rest.html").as_uri()
+    with Browser(chrome) as browser:
+        yield {
+            (name, width): {**browser.measure(uri, _READ, width, 900), "payload": payload(uri)}
+            for name, uri in uris.items()
+            for width in (1440, 390)
+        } | {"paper": browser.measure(uris["wide"], _PAPER, 718, 900, media="print")}
+
+
+def test_every_finding_has_one_topic():
+    text = (REPO / "bga/viewer/sections.js").read_text(encoding="utf-8")
+    table = text.split("export const TOPICS = [", 1)[1].split("\n];", 1)[0]
+    held = re.findall(r'"([a-z0-9]+(?:-[a-z0-9]+)+|confidence|criticality)"', table)
+    assert len(held) == len(set(held)), "a finding under two topics"
+    assert set(held) == _declared_finding_ids()
+
+
+@needs_browser
+@pytest.mark.parametrize("width", [1440, 390])
+class TestThePageOpensOnOnePlan:
+    @pytest.mark.parametrize("name", ["asked", "plain"])
+    def test_the_fixes_are_the_path_s_plan_with_a_running_total(self, got, name, width):
+        seen = got[name, width]
+        plan, now = seen["payload"]["optimization_horizon"], seen["payload"]["optimization_horizon"][0]
+        now = now["makespan_after_us"] + now["saving_us"]
+        rows = seen["landed"]["rows"]
+        assert seen["landed"]["seen"] and [row["uid"] for row in rows][: len(plan)] == [
+            step["element_uid"] for step in plan
+        ]
+        for row, step in zip(rows, plan, strict=False):
+            assert row["ticked"] and row["after"] == step["makespan_after_us"], row
+            assert abs(row["bar"] - max(step["makespan_after_us"] / now, 0.002)) < 0.01, row
+        assert [row["primary"] for row in rows] == [True] + [False] * (len(rows) - 1)
+        for row in rows:
+            assert re.fullmatch(rf"Copy command: bga blast {row['uid']} \S+", row["copies"]), row
+            assert row["named"] == f"Fix {row['uid']}"
+        said = [shown.duration(plan[-1]["makespan_after_us"]), shown.duration(now)]
+        assert f"drop from {said[1]} to {said[0]}" in seen["landed"]["answer"].replace("\u00a0", " ")
+
+    def test_a_fix_left_out_dims_what_stood_on_it(self, got, width):
+        seen = got["asked", width]
+        assert [row["out"] for row in seen["without"]["rows"]] == ["false"] + ["true"] * 4
+        assert "bga whatif" in seen["without"]["answer"] and "d.bst" not in seen["without"]["answer"]
+        assert seen["back"] == seen["landed"]["answer"]
+
+    def test_the_dependency_worth_more_is_asked_first(self, got, width):
+        asked, question = got["asked", width]["asked"], got["asked", width]["payload"]["headline"]["top_question"]
+        assert got["plain", width]["asked"] is None
+        assert asked["first"] and asked["raw"] == question["removed_us"], asked
+        assert asked["copies"].endswith(f" --drop-edge {question['predecessor']} {question['element_uid']}"), asked
+        assert asked["links"] == ["#element-d-bst", "#element-m-bst", "#finding-pruning-edge"]
+        assert all(part in asked["text"] for part in question["text"].split("? ")), asked
+
+    def test_what_ranked_them_is_one_fold(self, got, width):
+        for name in ("asked", "plain"):
+            reasons, ranked = got[name, width]["reasons"], got[name, width]["payload"]["headline"]["top_actions"]
+            assert not reasons["open"] and reasons["ranked"] == [row["element_uid"] for row in ranked], reasons
+            assert reasons["held"] == ["headline", "optimization_horizon", "joint_saving"] and reasons["shown"], reasons
+
+    def test_a_path_that_does_not_set_the_length_leads_no_list(self, got, width):
+        seen = got["wide", width]
+        assert seen["payload"]["headline"]["diagnosis"] != "chain_bound"
+        assert not seen["landed"]["seen"] and seen["landed"]["rows"], "the plan is one press away"
+        assert seen["reasons"]["ranked"] == []
+
+
+@needs_browser
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("name", ["asked", "wide"])
+class TestFindingsStandInTopics:
+    def test_each_finding_is_under_one_shut_row(self, got, name, width):
+        seen = got[name, width]
+        findings = {row["id"]: row for row in seen["payload"]["findings"]}
+        assert seen["loose"] == 0 and not any(topic["open"] for topic in seen["topics"])
+        assert sorted(uid for topic in seen["topics"] for uid in topic["ids"]) == sorted(findings)
+        for topic in seen["topics"]:
+            first = findings[topic["ids"][0]]
+            assert (topic["severity"], topic["lead"]) == (first["severity"], first["title"]), topic
+            high = sum(findings[uid]["severity"] in ("high", "critical") for uid in topic["ids"])
+            count = f"{high} high of {len(topic['ids'])}" if high > 1 else str(len(topic["ids"]))
+            assert re.fullmatch(rf"{count}(, \d+ new)?", topic["said"]), topic
+
+    def test_a_link_to_a_finding_opens_its_topic(self, got, name, width):
+        seen = got[name, width]
+        assert seen["linked"]["open"] and seen["linked"]["seen"] and 0 <= seen["linked"]["top"] < 900, seen["linked"]
+        assert seen["opened"]["empty"] == 0
+
+    def test_new_findings_are_counted_on_the_shut_row(self, got, name, width):
+        diff = (got[name, width]["payload"].get("findings_diff") or {}).get("new") or []
+        told = sum(int(n) for topic in got[name, width]["topics"] for n in re.findall(r"(\d+) new", topic["said"]))
+        assert told == len(diff) if name == "asked" else told == 2
+
+
+@needs_browser
+@pytest.mark.parametrize("width", [1440, 390])
+class TestTheTimeChapterIsShort:
+    def test_a_bar_of_one_colour_is_a_sentence(self, got, width):
+        for name, drawn in (("asked", False), ("wide", True)):
+            split = got[name, width]["payload"]["attribution"]
+            share = (
+                max(v for k, v in split.items() if k.endswith("_us")) / got[name, width]["payload"]["total_duration_us"]
+            )
+            assert (share < 0.9) is drawn and got[name, width]["chapter"]["bar"] is drawn, name
+
+    def test_the_sentence_says_every_part_the_bar_would(self, got, width):
+        split = got["rest", width]["payload"]["attribution"]
+        parts = sorted((v for k, v in split.items() if k.endswith("_us") and v), reverse=True)[1:]
+        said = got["rest", width]["chapter"]["answer"].split(" The rest: ")
+        assert parts and len(said) == 2 and not got["rest", width]["chapter"]["bar"], said
+        assert re.findall(r"(?:^|, )([\d.]+ \w+)", said[1].replace("\u00a0", " ")) == [
+            shown.duration(v) for v in parts
+        ], said
+        assert "The rest" not in got["asked", width]["chapter"]["answer"]
+
+    def test_the_path_s_figures_are_one_line(self, got, width):
+        for name, sections in (
+            ("asked", ["overview", "attribution", "critical_path_detail"]),
+            ("wide", ["attribution", "critical_path_detail"]),
+        ):
+            chapter = got[name, width]["chapter"]
+            assert chapter["figures"]["sections"] == sections and chapter["figures"]["shown"], chapter
+            assert chapter["figures"]["said"].endswith(f" {chapter['figures']['held']}") and chapter["twins"] == [], (
+                chapter
+            )
+
+    def test_nothing_runs_past_the_page(self, got, width):
+        assert all(got[name, width]["wide"] <= 0 for name in ("asked", "plain", "wide"))
+
+
+@needs_browser
+def test_a_plan_and_a_topic_keep_their_columns_on_paper(got):
+    """A box, a button and a marker print none; a grid that kept their columns drew no bar and set a severity a letter a line."""
+    paper = got["paper"]
+    assert paper["bars"] and min(paper["bars"]) > 150 and max(paper["short"]) < 2, paper
+    assert paper["lines"] and max(paper["lines"]) < 1.7, paper

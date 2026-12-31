@@ -289,7 +289,8 @@ def test_an_opened_card_fold_sits_under_its_sibling(browser, uris):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_rail_next_visits_every_entry_in_order(browser, uris, width):
     got = browser.measure(uris["big"], _STEP, width=width, height=844)
-    assert "#joint_saving" in got["want"], got
+    # `UX-4624`: `joint_saving` stands inside the decision, so the entry after `latent_heavies` is this one.
+    assert "#wall_clock_share_us" in got["want"], got
     assert got["seen"] == got["want"], got
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from bga.shown import duration
 from tests import pages
 from tests.browser import NO_BROWSER, Browser, find_chrome
 
@@ -22,12 +23,13 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   await frames(10);
   const payload = JSON.parse(document.getElementById("bga-report").textContent);
-  const list = document.querySelector(".decision ol.actions");
-  const fixes = { lists: document.querySelectorAll(".decision ol").length, primary: list.querySelectorAll(".copy-step.primary").length,
-    rows: [...list.children].map((li) => ({ uid: li.dataset.element ?? null, step: li.dataset.step ?? null,
-      first: li === list.children[0], copies: li.querySelector(".next-command")?.dataset.argv ?? null,
+  // `UX-4624`: the plan's rows and the steps beside them; what ranked each fix is a row of the fold under them.
+  const shown = [...document.querySelectorAll(".decision ol > li")].filter((li) => !li.closest(".plan-why"));
+  const ranked = (uid) => [...document.querySelectorAll(".decision .plan-why li.action")].find((li) => uid && li.dataset.element === uid);
+  const fixes = { rows: shown.map((li) => ({ uid: li.dataset.element ?? null, step: li.dataset.step ?? ranked(li.dataset.element)?.dataset.step ?? null,
+      copies: (li.querySelector(":scope > .copy-step[data-argv]") ?? li.querySelector(".next-command"))?.dataset.argv ?? null,
       primary: Boolean(li.querySelector(".primary")), button: li.querySelector(":scope > .copy-step")?.checkVisibility() ?? false,
-      why: li.querySelector("p.why")?.textContent ?? null })) };
+      why: (ranked(li.dataset.element) ?? li).querySelector("p.why")?.textContent ?? null })) };
   const shut = [...document.querySelectorAll("section.chapter > section[hidden]")].reduce((sum, n) => sum + n.getBoundingClientRect().height + parseFloat(getComputedStyle(n).marginTop) + parseFloat(getComputedStyle(n).marginBottom), 0);
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
   await frames(20);
@@ -55,8 +57,7 @@ _READ = r"""
   boxes[1].click();
   const less = state();
   boxes[1].click();
-  const tool = { boxes: boxes.length, tools: document.querySelectorAll('[data-section="whatif"]').length, whole, less, back: state(),
-    now: Number(plan.querySelector(".horizon-step").dataset.makespanAfterUs) };
+  const tool = { boxes: boxes.length, tools: document.querySelectorAll('[data-section="whatif"]').length, whole, less, back: state() };
   const bins = [...document.querySelectorAll(".histogram > div")].map((n) => [Number(n.dataset.count),
     n.querySelector(".histogram-bar").getBoundingClientRect().height, n.lastElementChild.textContent]);
   return { fixes, shut, loose, answers, linked, split, keyed, tool, bins, wide: document.documentElement.scrollWidth - innerWidth,
@@ -64,6 +65,18 @@ _READ = r"""
       took: Object.values(payload.elements.element_durations), diagnosis: payload.headline.diagnosis } };
 })()
 """.replace("__FULL__", pages.FULL_LAYOUT_JS)
+
+
+_BAR = r"""
+(async () => {
+  document.querySelector("[data-chapter-open=time]").click();
+  document.querySelectorAll("#critical-path-drawn details").forEach((fold) => { fold.open = true; });
+  for (let i = 0; i < 20; i += 1) await new Promise((d) => requestAnimationFrame(d));
+  const parts = (css, of) => [...document.querySelectorAll(css)].map((n) => [n.dataset.field.split(".")[1], of(n)]);
+  return { held: JSON.parse(document.getElementById("bga-report").textContent).attribution,
+    split: parts("#overview .split > span", (n) => n.getBoundingClientRect().width), keyed: parts("#overview .split-key .num", (n) => Number(n.dataset.raw)) };
+})()
+"""
 
 
 _PAPER = r"""
@@ -97,8 +110,10 @@ def got(tmp_path_factory):
     uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path_factory.mktemp("rows"))
     with Browser(chrome) as browser:
         seen = {width: browser.measure(uri, _READ, width, height) for width, height in ((1440, 900), (390, 844))}
+        golden = pages.export_uri(pages.FIXTURES["golden"], tmp_path_factory.mktemp("bar"))
         yield {
             **seen,
+            "bar": {width: browser.measure(golden, _BAR, width, 900) for width in (1440, 390)},
             "paper": browser.measure(uri, _PAPER, width=718, media="print"),
             "foot": browser.measure(uri, _FOOT, 1440, 900),
         }
@@ -127,7 +142,8 @@ WIDTHS = pytest.mark.parametrize("width", [1440, 390])
 @WIDTHS
 def test_a_published_step_is_in_the_row_of_the_fix_it_runs(got, width):
     fixes, steps = got[width]["fixes"], got[width]["payload"]["steps"]
-    assert fixes["lists"] == 1, fixes
+    named = [row["uid"] for row in fixes["rows"] if row["uid"]]
+    assert len(named) == len(set(named)) > 1, fixes
     rows = {row["step"]: row for row in fixes["rows"] if row["step"]}
     assert sorted(rows) == sorted(step["id"] for step in steps), rows
     for step in steps:
@@ -193,8 +209,12 @@ def test_no_tool_of_a_table_stands_over_another(width):
 @needs_browser
 @WIDTHS
 def test_the_bar_holds_every_bucket_by_its_figure(got, width):
-    page = got[width]
-    held = {key: us for key, us in page["payload"]["attribution"].items() if us}
+    # `UX-4626`: one bucket fills macro_micro's bar, so it says its figures and draws none; golden's draws.
+    held = {key: us for key, us in got[width]["payload"]["attribution"].items() if us}
+    assert max(held.values()) / sum(held.values()) >= 0.9 and got[width]["split"] == []
+    assert dict(got[width]["keyed"]) == held
+    page = got["bar"][width]
+    held = {key: us for key, us in page["held"].items() if us}
     assert dict(page["keyed"]) == held
     assert [key for key, _ in page["split"]] == [key for key, _ in page["keyed"]]
     by_figure = [held[key] for key, _ in page["split"]]
@@ -209,7 +229,7 @@ def test_the_bar_holds_every_bucket_by_its_figure(got, width):
 def test_the_plan_carries_the_boxes_and_its_answer_follows_them(got, width):
     tool, plan = got[width]["tool"], got[width]["payload"]["horizon"]
     assert tool["tools"] == 0 and tool["boxes"] >= len(plan) > 1, tool
-    assert tool["now"] == plan[0]["makespan_after_us"] + plan[0]["saving_us"], tool
+    assert f"from {duration(plan[0]['makespan_after_us'] + plan[0]['saving_us'])} to " in tool["whole"]["text"], tool
     assert tool["whole"]["source"] == "published" and not any(tool["whole"]["out"][: len(plan)]), tool
     assert tool["whole"]["us"] == plan[-1]["makespan_after_us"], tool
     # The second fix left out: its bar and every one after it assumed it, and the page cannot price the rest.
@@ -230,7 +250,8 @@ def test_the_columns_count_the_published_durations(got, width):
 
 
 _TITLES = r"""
-[...document.querySelectorAll("#findings > article .finding-row > summary > .title")].filter((t) => t.children.length > 1).map((t) => {
+document.querySelectorAll("#findings details.topic").forEach((topic) => { topic.open = true; });
+[...document.querySelectorAll("#findings article .finding-row > summary > .title")].filter((t) => t.children.length > 1).map((t) => {
   const text = [...t.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
   const range = document.createRange();
   range.selectNodeContents(text);

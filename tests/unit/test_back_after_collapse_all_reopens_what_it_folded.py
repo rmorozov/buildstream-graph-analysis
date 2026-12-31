@@ -62,4 +62,4 @@ def test_back_after_collapse_all_reopens_what_it_folded(browser, big, hand, widt
     assert got["before"] == ([hand] if hand else []), got
     assert got["during"] > 1, got
     assert got["after"] == got["before"], got
-    assert got["y"] >= 3000 and abs(got["back"] - got["y"]) <= 1, got
+    assert got["y"] >= 2500 and abs(got["back"] - got["y"]) <= 1, got

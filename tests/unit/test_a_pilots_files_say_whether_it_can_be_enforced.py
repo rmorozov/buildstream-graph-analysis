@@ -54,7 +54,7 @@ class TestTheRealPilot:
             "judged 23 of 38",
             "11 by the total time of earlier builds: 8 passed, 3 less efficient",
             "12 by the fixed 1% rule, which fails no job: 3 passed, 5 slower, 4 less efficient",
-            "not judged 15 with no report",
+            "not judged 15 with no verdict",
             "would fail 3 with PILOT_ENFORCE=on 20261228T205002Z less efficient 20261228T205729Z less efficient"
             " 20261228T213907Z less efficient overhead",
             "can enforce no: 5 of the last 10 captured builds were judged by the class's own history",
@@ -127,7 +127,7 @@ class TestWhatIsJudged:
             " 1 by the fixed 1% rule, which fails no job: 1 slower"
             ' 1 by "later", a word this bga does not know: 1 slower' in text
         )
-        for why in ("2 with too little history", "failed (exit 6)", "failed (exit 1)", "1 with no report"):
+        for why in ("2 with too little history", "failed (exit 6)", "failed (exit 1)", "1 with no verdict"):
             assert why in text
         assert "would fail 2 " in text
 
@@ -169,6 +169,24 @@ class TestEnoughHistory:
 
     def test_nine_are_too_few_to_say(self, said, tmp_path):
         assert self._of(said, tmp_path / "a", *["elements"] * 9).startswith("not known yet: 9 captured builds")
+
+    @pytest.mark.parametrize(
+        "walls, ready",
+        [
+            ([8] * 10, False),
+            ([29] * 10, False),
+            ([30] * 10, True),
+            ([8] * 4 + [40] * 6, True),
+            ([8] * 6 + [40] * 4, False),
+        ],
+    )
+    def test_a_class_of_short_builds_is_not_ready(self, said, tmp_path, walls, ready):
+        """UX-4342: 2 of 17 judged builds of 8 s were red with nothing slowed, by the total and by the efficiency gate."""
+        verdicts = [_verdict(at) for at in range(10)]
+        text = said(_folder(tmp_path / "a", [_build(at, wall=wall) for at, wall in enumerate(walls)], verdicts))
+        assert ("can enforce yes: " in text) is ready, text
+        if not ready:
+            assert "s, and under 30 s a second that comes and goes fails the total or the efficiency gate" in text
 
     def test_totals_are_said_to_be_totals(self, said, tmp_path):
         assert "yes: " in (text := self._of(said, tmp_path / "a", *["band"] * 10)) and "the same elements" in text

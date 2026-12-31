@@ -826,8 +826,8 @@ KNOWN_SKIP_REASONS = {
         "the UX-1144 concept census, read on the two-plane page only",
         2,
     ),
-    "the review page's #utilisation carries the buckets strip": (
-        "the UX-1162 utilisation-strip clause, read on the two-plane page only",
+    "the review page's #bottleneck carries a table past ten rows under its fold": (
+        "the UX-1162 folded-strip clause, read on the two-plane page only",
         2,
     ),
     # `UX-1927`: the fork-count cells read `strace`; 6 on a machine with none.

@@ -27,6 +27,11 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "Also noted \u00b7 #"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "What should I fix first, and what is it worth?"
   },
   {
@@ -162,12 +167,12 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Which elements are on the chain that binds?"
+    "text": "The chain, drawn"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "The chain, drawn"
+    "text": "Which elements are on the chain that binds?"
   },
   {
     "exception": null,
@@ -182,12 +187,12 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What is big and off the chain?"
+    "text": "What is fixing these together worth?"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "What is fixing these together worth?"
+    "text": "What is big and off the chain?"
   },
   {
     "exception": null,
@@ -455,9 +460,9 @@
     "text": "Copy command"
   },
   {
-    "exception": "acronym",
+    "exception": null,
     "role": "button",
-    "text": "View as JSON"
+    "text": "{ }"
   },
   {
     "exception": null,
@@ -487,6 +492,11 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Show the command"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "Element"
   },
   {
@@ -508,11 +518,6 @@
     "exception": null,
     "role": "button",
     "text": "Realizable"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Show the command"
   },
   {
     "exception": null,
@@ -551,6 +556,11 @@
   },
   {
     "exception": null,
+    "role": "button",
+    "text": "Show # more rows"
+  },
+  {
+    "exception": null,
     "role": "summary",
     "text": "Why ##"
   },
@@ -567,7 +577,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Also noted \u00b7 #"
+    "text": "More findings \u00b7 #: # info, # also noted"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What should I fix first, and what is it worth? as a table of # rows"
   },
   {
     "exception": null,
@@ -597,7 +612,27 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Where did the wall-clock go? as # figures"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "All # figures"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which elements are on the chain that binds? as a table of # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What is fixing each element in turn worth? as a table of # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What is fixing these together worth? as # figures"
   },
   {
     "exception": null,
@@ -618,6 +653,11 @@
     "exception": null,
     "role": "summary",
     "text": "Hard gates \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "All # claims"
   },
   {
     "exception": null,
@@ -657,12 +697,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Upstream exposure \u00b7 # level, # rows"
+    "text": "Upstream exposure"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "Graph width \u00b7 # level, # rows"
+    "text": "Graph width"
   },
   {
     "exception": null,
@@ -672,7 +712,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Remote execution whatif \u00b7 # level, # rows"
+    "text": "Remote execution whatif"
   },
   {
     "exception": null,
@@ -767,12 +807,12 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "Which elements are on the chain that binds?"
+    "text": "The chain, drawn"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "The chain, drawn"
+    "text": "Which elements are on the chain that binds?"
   },
   {
     "exception": null,
@@ -787,12 +827,12 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What is big and off the chain?"
+    "text": "What is fixing these together worth?"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What is fixing these together worth?"
+    "text": "What is big and off the chain?"
   },
   {
     "exception": null,
@@ -1227,7 +1267,7 @@
   {
     "exception": null,
     "role": "option",
-    "text": "Top # rows"
+    "text": "First # rows"
   },
   {
     "exception": null,
@@ -1442,6 +1482,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "More findings \u00b7 #: # medium, # info, # also noted"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Evidence \u00b7 # level, # rows"
   },
   {
@@ -1477,7 +1522,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Below granted width \u00b7 # level, # rows"
+    "text": "Below granted width"
   },
   {
     "exception": null,
@@ -1492,7 +1537,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Pruning edge \u00b7 # level, # rows"
+    "text": "Pruning edge"
   },
   {
     "exception": null,
@@ -1502,7 +1547,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Memory envelope \u00b7 # level, # rows"
+    "text": "Memory envelope"
   },
   {
     "exception": null,
@@ -1877,6 +1922,11 @@
   {
     "exception": null,
     "role": "option",
+    "text": "Top # rows"
+  },
+  {
+    "exception": null,
+    "role": "option",
     "text": "Choke points (#)"
   },
   {
@@ -1897,12 +1947,12 @@
   {
     "exception": null,
     "role": "button",
-    "text": "+# More elements (# in all)"
+    "text": "+# More"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "+# More"
+    "text": "+# More elements (# in all)"
   },
   {
     "exception": null,
@@ -1973,6 +2023,11 @@
     "exception": null,
     "role": "summary",
     "text": "What they share \u00b7 # level, # row"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Also noted \u00b7 #"
   },
   {
     "exception": null,

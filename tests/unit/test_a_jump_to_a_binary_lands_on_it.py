@@ -66,7 +66,7 @@ def test_a_jump_to_a_binary_lands_on_it(page):
             assert key in {row["binary"] for row in report["by_binary"]}, (width, read)
             assert landed == {"hash": "#by_binary", "by_binary": ["1 matched", f"binary:{key}"]}, (width, read)
         key = read["unmounted"]
-        assert ran[key] > 1 and read["linked"] == [f"{ran[key]:,} matched", f"binary:{key}"], (width, read)
+        assert ran[key] > 12 and read["linked"] == [f"10 of {ran[key]:,} matched", f"binary:{key}"], (width, read)
 
 
 # UX-1261: binary_cost's answer names by_binary's leader; its link is that binary, and one click lands on its row.

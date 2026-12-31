@@ -132,7 +132,8 @@ pytestmark = pytest.mark.timeout(900)
 #: targets and `UX-1018`'s chapter scale +268, the reader-string track's
 #: block doors +165, 7,471 merged. Spacing, not new blocks. 129 of headroom.
 #: `UX-4484`: 7,600 -> 5,300. Findings land as rows: `macro_micro` 2,973, `xl_both` 5,098.
-LANDED_HEIGHT_PX = 5_300
+#: `UX-4490`, `UX-4491`: 5,300 -> 3,600. The findings open on five and a table on ten rows: `macro_micro` 2,174, `xl_both` 3,395.
+LANDED_HEIGHT_PX = 3_600
 
 #: UX-1023 (styleguide §6e.10): the compact size class (< 60rem),
 #: measured at 390x844 with `pages.export_uri`. `LANDED_HEIGHT_PX` above
@@ -142,7 +143,8 @@ LANDED_HEIGHT_PX = 5_300
 #: Round 154's merged tree (`UX-1145`'s stacked pairs with `UX-1146`/`UX-1147`'s
 #: cuts): 8,433 and 10,704 measured, 3 runs, spread 0 - under the bounds unraised.
 #: `UX-4484`: 8,500 -> 4,650 and 11,400 -> 5,500, on 4,444 and 5,305 measured.
-COMPACT_LANDED_HEIGHT_PX = {"golden": 4_650, "macro_micro": 5_500}
+#: `UX-4490` to `UX-4492`: 4,650 -> 3,600 and 5,500 -> 3,900, on 3,544 and 3,699 measured, the first in CI.
+COMPACT_LANDED_HEIGHT_PX = {"golden": 3_600, "macro_micro": 3_900}
 
 #: `UX-367`: the opened bounds, per size class, largest class last.
 #: Each row is `(elements at most, opened px, words, controls, nodes)`,
@@ -393,7 +395,8 @@ BUDGETS = (
     # UX-1269/1273 +99, UX-1272/1274/1276 +102, UX-1261/1275 and UX-1274 +1 control each; macro_micro 13,697 words, 874.
     # Round 175 (owner card, ~2% over the reading): words 13,700 -> 14,200; review rework, same rule: controls 874 -> 908 (macro_micro 890).
     # `UX-1578`: words 14,200 -> 14,400 - the `upstream-exposure` finding's card (macro_micro 14,201 measured).
-    (50, 39_188, 14_400, 908, 7_900),
+    # `UX-4491`: px 39,188 -> 15,000, ten rows a table: `macro_micro` 14,091.
+    (50, 15_000, 14_400, 908, 7_900),
     # `UX-1050`: px 36,500 -> 43,500, words 9,600 -> 13,200, nodes
     # 6,000 -> 7,500 on the 4,100 class: `xl_both` (Plane 2 and a store)
     # reads 42,982 px, 12,872 words, 7,209 nodes; Plane 2's cost is flat
@@ -413,7 +416,8 @@ BUDGETS = (
     # Round 268 (owner-call default, ~1% over the reading): words 14,850 -> 15,050 - the disagreement link, the cores' share and
     # the chain's second fold (xl_both 14,899); controls 1,220 -> 1,235, that link and the chain's folds (1,222).
     # `UX-4482`, `UX-4484`: nodes 8,450 -> 8,750. `xl_both` reads 8,592: the picture, its table and a row round each finding.
-    (4_100, 46_822, 15_050, 1_235, 8_750),
+    # `UX-4491`: px 46,822 -> 18,000 for the same: `xl_both` 16,872.
+    (4_100, 18_000, 15_050, 1_235, 8_750),
 )
 
 

@@ -178,7 +178,9 @@ class TestCopy:
                 "__ACTIONS__",
                 """
           const tr = table.querySelectorAll("tbody tr")[3];
-          out.push({ copied: tables.rowJson(tr, COLUMNS), row: rows[3] });
+          const at = tr.querySelector('td[data-column="element_uid"]').getAttribute("data-raw");
+          // `UX-4491`: thirty rows open ranked, so the row is found by its name.
+          out.push({ copied: tables.rowJson(tr, COLUMNS), row: rows.find((row) => row.element_uid === at) });
         """,
             )
         )
@@ -195,8 +197,9 @@ class TestCopy:
           const tr = table.querySelectorAll("tbody tr")[3];
           const cell = [...tr.children].find(
             (td) => td.getAttribute("data-column") === "duration_us");
+          const at = tr.querySelector('td[data-column="element_uid"]').getAttribute("data-raw");
           out.push({ copied: tables.cellText(cell), rendered: cell.textContent,
-                     raw: rows[3].duration_us });
+                     raw: rows.find((row) => row.element_uid === at).duration_us });
         """,
             )
         )

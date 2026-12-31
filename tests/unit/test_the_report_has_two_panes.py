@@ -238,9 +238,9 @@ class TestNoSectionGrowsWithoutBound:
         # bound was a side effect of being rankable. Both halves are
         # asserted: that the caller asks, and that the answer is
         # decided on the *total*.
-        assert "openingBound(presets, total, TABLE_OPENS_BOUNDED_ABOVE, foldsInRows(table))" in code, code[-1500:]
-        # `UX-1185` (D1): and two pages or fewer open whole.
-        assert ": Math.max(bound, UNROLL_AT);\n  if (total <= whole) return null;" in code, code[-1500:]
+        # `UX-4491`: ten rows past twelve, and a chain that folds its own middle keeps its bound of 80.
+        assert 'openingBound(presets, total, Boolean(table.querySelector?.("tr.fold-row")))' in code, code[-1500:]
+        assert "if (total <= (chain ? CHAIN_WHOLE : UNROLL_AT)) return null;" in code, code[-1500:]
 
     def test_the_bound_clears_the_ordinary_case(self):
         """A bound that fired on the ordinary table would train readers

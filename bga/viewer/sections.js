@@ -154,6 +154,29 @@ function renderStep(step) {
   return step?.why_none ? el("p", { class: "step muted" }, `No step: ${step.why_none}`) : null;
 }
 
+//: `UX-4490`: the rows a reader meets at first; every High one is among them.
+const FINDINGS_OPEN = 5;
+
+/** `UX-4490`: the rows past the first ones, behind one control that counts them by severity. */
+function foldLater(section, also) {
+  const rows = [...section.children].filter((node) => node.className === "finding");
+  const open = Math.max(FINDINGS_OPEN, rows.findLastIndex?.((node) => /^(critical|high)$/.test(node.getAttribute("data-severity"))) + 1 || 0);
+  // A fold that hides one row costs more than the row.
+  const later = rows.slice(open);
+  if (later.length < 2) return null;
+  const counts = new Map();
+  for (const node of later) counts.set(node.getAttribute("data-severity"), (counts.get(node.getAttribute("data-severity")) ?? 0) + 1);
+  const noted = also?.querySelectorAll("article").length ?? 0;
+  const said = [...counts].map(([severity, n]) => `${n} ${severity}`).concat(noted ? `${noted} also noted` : []);
+  const fold = el("details", { class: "later-findings", "data-fold": "later-findings" },
+    el("summary", {}, `More findings \u00b7 ${later.length + noted}: ${said.join(", ")}`), ...later);
+  // Under this fold already, so no second one: a heading.
+  if (also) fold.append(el("div", { class: "also-noted" }, el("h4", {}, also.children[0].textContent), ...[...also.children].slice(1)));
+  also?.remove?.();
+  section.append(fold);
+  return fold;
+}
+
 // UX-1249: an Info finding with no step, its notes with it, folds under "Also noted".
 const noted = (finding) => String(finding.severity ?? "info").toLowerCase() === "info"
   && !finding.step?.text;
@@ -260,7 +283,9 @@ export function renderFindings(findings, investigate = null, node = undefined,
   });
   if (also) section.append(also);
   //: `UX-413`: cards are bounded like rows - see `boundCards`.
+  const later = foldLater(section, also);
   const control = boundCards(section, "article.finding", bound, "finding");
+  if (later && control) later.append(control);
   // UX-921: Show all hydrates every shell too - already-hydrated cards
   // no-op, `_hydrate` having cleared itself.
   control?.querySelector("button")?.addEventListener("click",
@@ -928,6 +953,11 @@ function foldRest(section, kids, label) {
 }
 function foldFigures(section, key, value, payload) {
   const kids = [...(section?.children ?? [])];
+  const under = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
+  if (key === "provenance") {
+    if (under && kids.length > under) foldRest(section, kids.slice(under), `All ${many(value.length, "claim")}`);
+    return;
+  }
   const [first, share] = { underutilized_intervals: ["costliest", "underutilized_share"],
                            overcommitted_intervals: ["longest", "overcommitted_share"] }[key] ?? [];
   if (first) {
@@ -969,6 +999,8 @@ export const SECTION_ANSWERS = {
     (share) => `At least one core stood idle for ${share} of the sampled build while a task ran or was ready.`),
   overcommitted_intervals: (rows, payload) => stretchesSentence(rows, payload, "overcommitted_share",
     (share) => `The host was overcommitted for ${share} of the sampled build: load above its cores, or pages written to swap.`),
+  provenance: (rows) => (Array.isArray(rows) && rows.length > 1
+    ? `This report makes ${many(rows.length, "claim")}. Each has its rule, and the fields it was read from where it names them.` : null),
   occupancy(value) {
     const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
     return typeof mean === "number" && typeof peak === "number"

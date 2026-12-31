@@ -378,7 +378,7 @@ console.log(JSON.stringify({ annotation: at("annotation"), exhibit: at("exhibit"
         out = _ok("""
 const { strip } = await import("./bga/viewer/drawings.js");
 const block = strip({ n: 11, min: 0, max: 120,
-                      deciles: { p10: 10, p50: 30, p90: 60 }, p95: 75, p99: 90 },
+                      deciles: { p10: 21, p50: 45, p90: 72 }, p95: 80, p99: 93 },
                     { grade: "exhibit", format: (n) => `${n}u` });
 const axis = all(block, (n) => n.attrs["data-role"] === "draw-axis")[0];
 console.log(JSON.stringify(
@@ -387,10 +387,10 @@ console.log(JSON.stringify(
 """)
         assert out == [
             ["min", "0.00", "0u"],
-            ["p10", "8.33", "10u"],
-            ["p50", "25.00", "30u"],
-            ["p90", "50.00", "60u"],
-            ["p99", "75.00", "90u"],
+            ["p10", "17.50", "21u"],
+            ["p50", "37.50", "45u"],
+            ["p90", "60.00", "72u"],
+            ["p99", "77.50", "93u"],
             ["max", "100.00", "120u"],
         ]
 
@@ -587,11 +587,14 @@ console.log(JSON.stringify({{
         duration_distribution`'s min-p10 merge/p50) - both real
         collisions `tests/unit/test_the_shape_channel_is_built.py`
         caught in a browser this file cannot drive. Here on `V6`: p99
-        (990) sits 1% from max (1000), too close for both labels."""
+        (990) sits 1% from max (1000), too close for both labels.
+        `UX-4492`: a label is drawn with its mark's name, so `V6`'s p90, 10%
+        from the end, does not fit either; p10 and p90 stand 20% in here."""
+        close = {**self.V6, "deciles": {**self.V6["deciles"], "p10": 200, "p90": 800}}
         out = self._ticks_and_twin(self.V6)
         axis = _ok(f"""
 const {{ strip }} = await import("./bga/viewer/drawings.js");
-const block = strip({json.dumps(self.V6)}, {{ grade: "exhibit" }});
+const block = strip({json.dumps(close)}, {{ grade: "exhibit" }});
 const row = all(block, (n) => n.attrs["data-role"] === "draw-axis")[0];
 console.log(JSON.stringify(
   (row.children ?? []).flatMap((n) => n.attrs["data-mark"].split(" "))));
@@ -783,7 +786,8 @@ class TestTheNamedDrawingsAreExhibitsOnTheRealPages:
         being whatever the page happens to draw."""
         for page, out in booted.items():
             built = [one for one in out["drawings"] if "density-self" in one["klass"]]
-            assert built, f"{page} draws no self-built strip at all"
+            # `UX-4491`: golden's tables are all seen whole, and such a table wears none.
+            assert bool(built) == (page != "golden"), f"{page} draws {len(built)} self-built strips"
             for one in built:
                 assert one["grade"] == "annotation", (page, one)
                 assert "exhibit" not in one["klass"], (page, one)

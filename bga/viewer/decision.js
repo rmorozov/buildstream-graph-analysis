@@ -92,9 +92,8 @@ export function renderProvenance(provenance, options = {}) {
   // Named by the claim where the caller has twelve of these in one
   // section and "Why" twelve times names nothing; `UX-1025`: never
   // depth and count alone, so an unlabeled fold names its content too.
-  const named = `${options.label || "The rule"} · `;
-  summary.textContent =
-    `${named}1 level, ${plural(evidence.length, "row")}`;
+  // `UX-4491`: a claim that names no figure has no rows to announce.
+  summary.textContent = `${options.label || "The rule"}${evidence.length ? ` · 1 level, ${plural(evidence.length, "row")}` : ""}`;
   details.append(summary);
 
   const why = document.createElement("p");
@@ -220,7 +219,7 @@ export function renderProvenanceRecords(payload, root, schema = null) {
       { label: record.claim ? title(record.claim) : "", schema });
     if (!block) continue;
     block.id = `provenance-${record.claim}`;
-    section.append(block);
+    (section.querySelector("details.rest") ?? section).append(block);
     drawn += 1;
   }
   return drawn;

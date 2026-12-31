@@ -452,9 +452,25 @@ section.chapter > section[data-element] { margin: 0; }
   .element-row > summary > span:empty { display: none; }
   .element-row > :not(summary) { margin-left: var(--space-4); }
 }
+/* `UX-4490`: a block that repeats the drawing above it is one line until it is asked for. */
+section.chapter > section:has(> .twin-row) { margin: 0; }
+.twin-row { margin: var(--space-1) 0 0; }
+.twin-row > summary { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--font-small); }
+.twin-row > summary > h3 { margin: 0; font-size: var(--font-small); font-weight: 400; }
+@media (max-width: 60rem) { .twin-row > summary { display: list-item; } .twin-row > summary > h3 { display: inline; } }
+.twin-row > .section-head { margin: 0; }
+.twin-row[open] { margin-bottom: var(--space-4); }
+.later-findings { border-top: 1px solid var(--line); padding-top: var(--space-1); }
 /* `UX-4488`: what an answer rests on, one press under it. */
 .rest > summary { font-size: var(--font-small); }
 .curve { margin: var(--space-3) 0; }
+.whatif-choices { list-style: none; padding: 0; }
+.whatif-choice { display: flex; align-items: center; gap: var(--space-2); }
+td > a:not(.inspect) { justify-content: flex-start; }
+/* A name and its link stay on one line where the column is narrow. */
+@media (max-width: 60rem) { td > a.inspect { display: inline; padding: var(--space-1); } }
+section[data-section="blast"] > code.next-command + button { margin-left: var(--space-2); }
+.finding .title, .finding .step-line { text-wrap: pretty; }
 .curve > figcaption { font-size: var(--font-small); }
 /* UX-356: the join's own advice, at the grade of a finding because
    that is what it is - a written recommendation with a severity. Tone
@@ -487,7 +503,7 @@ section.chapter > section[data-element] { margin: 0; }
 .finding .step-command button { flex: none; }
 span.query-needs { margin-left: var(--space-2); }
 /* UX-1249: Info findings with no step, after the actionable ones. */
-details.also-noted { margin: var(--space-3) 0 0; }
+.also-noted { margin: var(--space-3) 0 0; }
 .badge {
   font-size: var(--font-small); letter-spacing: .04em;
   color: var(--muted); margin-right: var(--space-2);
@@ -659,6 +675,12 @@ button.toc-chapter-open[aria-current="location"],
    appearance" this item is about, one scale down - a control inside a
    heading is still a control. */
 button.collapse { margin-right: var(--space-2); }
+/* `UX-4492`: what stands beside a title is quiet until it is pointed at; its box comes back with focus and hover. */
+.section-head > :is(button.collapse, button.json-toggle, button.describe), button.th-sort { border-color: transparent; background: transparent; }
+.section-head > button.describe { width: auto; height: auto; min-width: var(--hit-min); font-weight: 600; }
+.section-head > button:is(:hover, :focus-visible, [aria-expanded="true"]):not(.collapse) { border-color: var(--line); }
+button.th-sort { padding-inline: 0; }
+button.th-sort:hover { text-decoration: underline; }
 /* UX-1350: the head's gap spaces it. */
 .section-head > button.collapse { margin-right: 0; }
 button.collapse:hover { color: var(--fg); }
@@ -805,7 +827,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
 /* Collapsed sections keep their heading; everything below it goes.
    Scoped to a section that names itself, so a chapter - which is also a
    `section` - never hides the sections inside it. */
-section[data-section]:is([data-collapsed="true"], [data-unfocused="true"]) > *:not(h3):not(.section-head, .element-row) { display: none; }
+section[data-section]:is([data-collapsed="true"], [data-unfocused="true"]) > *:not(h3):not(.section-head, .element-row, .twin-row) { display: none; }
 section[data-jumped="true"], [data-jumped="true"] {
   outline: 2px solid var(--accent); outline-offset: 3px;
 }
@@ -1025,7 +1047,6 @@ h3.category { letter-spacing: .04em;
 .reader-tag {
   margin-left: var(--space-2); font-size: var(--font-small); font-weight: normal;
   letter-spacing: .04em; color: var(--muted);
-  border: 1px solid var(--line); border-radius: .2rem; padding: 0 var(--space-1);
   vertical-align: middle;
   /* `UX-1043`, `UX-1145`: a flex item of the head beside the JSON toggle -
      it shrinks to its longest reader's chip and no further; the title shrinks past that. */
@@ -1136,7 +1157,7 @@ ol.horizon { list-style: none; margin: 0; padding: 0; }
    what they are not looking at, and the document underneath stays
    byte-identical so Ctrl-F and the export remain honest. */
 [data-dimmed="true"] { opacity: 0.32; }
-section[data-section][data-unfocused="true"] > :is(h3, .section-head, .element-row) { opacity: 0.32; }
+section[data-section][data-unfocused="true"] > :is(h3, .section-head, .element-row, .twin-row) { opacity: 0.32; }
 .focus-bar, .mark-summary {
   margin: 0 0 var(--space-2);
   padding: var(--space-1) var(--space-2);
@@ -1398,7 +1419,7 @@ header > .home a:hover { text-decoration: underline; }
 /* A section's tools sit under the sticky header rather than at the top
    of the viewport, where the header would cover them (`UX-255` made the
    header sticky, and `--head` is what every anchor already reads). */
-section > .table-tools { top: var(--head, 5.5rem); }
+section > .table-tools, .twin-row > .table-tools { top: var(--head, 5.5rem); }
 
 /* UX-302: the "view as JSON" toggle - §1's second deliberate raw-JSON
    site, and the only one the reader opens on purpose. Quiet in the
@@ -1436,15 +1457,23 @@ section > .table-tools { top: var(--head, 5.5rem); }
 button.json-toggle {
   margin-left: auto;
   flex: none;
+  font-family: var(--font-mono);
 }
-/* `UX-1147`: compact gives a heading a row of its own, controls above. */
+.section-head > button.describe { margin-left: auto; flex: none; }
+.section-head > button.describe + button.json-toggle { margin-left: 0; }
+/* `UX-4492`: a question this run answers with "none" is one quiet line. */
+:where(section.chapter) > :where(section[data-empty="true"]) { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+section[data-empty="true"] > .section-head { margin: 0; }
+section[data-empty="true"] :is(h3, p.empty-population) { font-size: var(--font-small); font-weight: 400; margin: 0; }
+/* `UX-4492`: compact keeps the title beside its arrow, the readers under it. */
 @media (max-width: 60rem) {
-  .section-head:has(> .reader-tag, > .json-toggle) { display: grid; grid: auto / auto minmax(0, 1fr) auto; gap: 0 var(--space-2); }
-  .section-head > h3 { grid-area: 1 / 2 / 2 / 4; flex: auto; }
-  .section-head:has(> .json-toggle) > h3 { grid-area: 2 / 1 / 3 / 4; }
-  .section-head > .json-toggle { grid-area: 1 / 3; margin-left: 0; }
-  .section-head > .reader-tag { grid-area: 2 / 2 / 3 / 4; justify-self: start; margin-left: 0; }
-  .section-head:has(> .json-toggle) > .reader-tag { grid-area: 1 / 2; }
+  .section-head { display: grid; grid: auto / auto minmax(0, 1fr) auto auto; gap: 0 var(--space-1); align-items: baseline; }
+  .section-head > h3 { grid-area: 1 / 2; }
+  .section-head:not(:has(> .collapse)) > h3 { grid-column: 1 / 3; }
+  .section-head > .describe { grid-area: 1 / 3; margin-left: 0; }
+  section[data-empty="true"] > .section-head { flex: 1 1 100%; }
+  .section-head > .json-toggle { grid-area: 1 / 4; margin-left: 0; }
+  .section-head > .reader-tag { grid-area: 2 / 2 / 3 / 5; justify-self: start; margin-left: 0; }
 }
 button.json-toggle:hover { color: var(--fg); }
 .section-json pre {
@@ -1498,7 +1527,25 @@ button.json-toggle:hover { color: var(--fg); }
 /* Served only: an export's strip is a picture, and a cursor promising
    a click that does nothing is `UX-194`'s dead affordance. */
 .density[data-interactive="true"] .density-strip { cursor: pointer; }
-.table-tools .density { width: 100%; }
+/* `UX-4491`: the tools are one line, the strip among them; compact gives it its own. */
+@media (max-width: 60rem) { .table-tools .density { width: 100%; } }
+.table-tools .density { margin: 0; }
+@media (min-width: 60rem) {
+  .table-tools .density { flex: 1 1 14rem; min-width: 0; flex-wrap: nowrap; white-space: nowrap; }
+  .table-tools .density-strip { flex: 0 1 6rem; min-width: 3rem; }
+  .table-tools > :is(button.copy-rows, select.top-n) { align-self: center; }
+  .table-tools .uniform-columns { margin: 0; flex: 1 1 12rem; max-width: max-content; }
+}
+button.more-rows { margin: 0 0 var(--space-4); }
+table:has(+ button.more-rows) { margin-bottom: 0; }
+/* `UX-4491`: the column the rows are ranked by, drawn behind its figures. */
+@media (min-width: 60rem) {
+  td[data-bar] {
+    --bar: 0;
+    min-width: 12rem; background: linear-gradient(var(--accent-mark), var(--accent-mark)) 0 55% / calc((100% - 6.5rem) * var(--bar)) .5rem no-repeat;
+  }
+}
+@media print { td[data-bar] { background: none; } }
 
 /* UX-316 (styleguide §2a): **exhibit grade.** A drawing that is its
    section's answer stops being a word beside a sentence: it takes the

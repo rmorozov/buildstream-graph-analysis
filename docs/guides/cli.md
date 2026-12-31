@@ -1251,6 +1251,10 @@ starts a pid namespace of its own, or in a log of an old hook that names no sand
 missed part from a tenth of the whole on. Four freedesktop-sdk builds missed 1.5% to 2.1%; one `go build`
 misses 96%, so compare such an element by its time, or capture it with `--trace-spine=on`.
 
+What such a program opened is not known either. So where an element misses 0.25 s of CPU, 5% and over 50 ms, or half, or how much is not known, no
+dependency of it is called never read (`UX-4344`): `declared_vs_used.skipped` in the native report names it with the reason.
+A static program under those limits is still not noticed, and a `configure` with thousands of shell forks can be over them with none; the spine tells the two apart.
+
 A program with threads whose main thread leaves by `_exit`, as `ld.lld` does, says its CPU as it leaves (`UX-4321`): 12 short
 links missed 4% to 5%, about 3 ms each, and all of it up to bga 0.11. One that another thread ends so, or that calls
 `quick_exit`, is still missed. `left_cpu_us` is the part of `cpu_us` that came so: 0 where no program did, null in a capture of an
@@ -2213,7 +2217,7 @@ review, default: 78 builds
   judged       23 of 38
                  11 by the total time of earlier builds: 8 passed, 3 less efficient
                  12 by the fixed 1% rule, which fails no job: 3 passed, 5 slower, 4 less efficient
-  not judged   15 with no report, as the first build of a class has none
+  not judged   15 with no verdict, as the first build of a class has none
   would fail   3 with PILOT_ENFORCE=on
                  20261228T205002Z  less efficient
                  20261228T205729Z  less efficient
@@ -2227,7 +2231,7 @@ review, default: 78 builds
 - **`judged`** counts captured builds that finished and got a verdict, by what judged them. A build that failed or was cancelled is no slowdown, whatever its verdict says.
 - **`would fail`** is what `PILOT_ENFORCE=on` would have failed: slower or less efficient by the class's own history. A change that your team knows to be harmless is a false alarm there.
 - **`overhead`** is the middle ratio of all pairs of a captured and an uncaptured build that finished, with the range that holds the true one 95 times in 100. The two are not the same changes, so a class whose builds are unlike has a wide range. The same 31 pairs, compared build by build, differ by 2.9%.
-- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them. It says that the gate would work, not that its verdicts are right: read `would fail` for that.
+- **`can enforce`** asks the last 10 captured builds that finished: `yes` where the class's own history judged each of them, and `no` where their middle time is under 30 s ([why](pilot.md#from-report-only-to-gating), `UX-4342`). It says that the gate would work, not that its verdicts are right: read `would fail` for that.
 
 Any number of folders is one pilot, and a line that several hold counts once. Exit 0 on an answer; 2 where no folder holds a line of the kit.
 

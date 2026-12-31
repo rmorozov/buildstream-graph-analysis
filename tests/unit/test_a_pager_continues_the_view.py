@@ -1,13 +1,13 @@
 """UX-1185 (styleguide §3k): a pager continues the view.
 
 On the 1,202-element two-plane page, every paged table's pages walk its
-opening ranking: page 2's first row is rank 26 of the opening sort, the
+opening ranking: page 2's first row is rank 11 of the opening sort, the
 rows over all pages are the whole population in that order, the copy
 label counts the mounted rows at every step, and a reload with the
 fragment lands on the same page. Editing or clearing the filter after a
 step returns to the first rows, with `p.` gone from the link. On `golden` and `macro_micro` a table
-of at most `UNROLL_AT` (80) rows opens whole - `macro_micro`'s 71-row
-`binary_cost` among them. The heavy-binary page (`UX-1182`) is left to
+of at most `UNROLL_AT` (12, `UX-4491`) rows opens whole, and `macro_micro`'s
+71-row `binary_cost` opens on ten. The heavy-binary page (`UX-1182`) is left to
 the next wave.
 UX-1197: Top 10, a filter, Next and a sort keep 10-row pages with the
 select reading Top 10, and so does the copied link reloaded; each step
@@ -129,7 +129,7 @@ def test_four_tables_page_the_population(walked):
 
 
 @needs_browser
-def test_page_two_is_rank_twenty_six_and_the_pages_walk_the_ranking(walked):
+def test_page_two_is_rank_eleven_and_the_pages_walk_the_ranking(walked):
     for table in walked["tables"]:
         whole = [v for page in table["pages"] for v in page]
         total = int(table["badge"].split(" of ")[1].replace(",", ""))
@@ -137,7 +137,7 @@ def test_page_two_is_rank_twenty_six_and_the_pages_walk_the_ranking(walked):
         ranked = sorted(whole, reverse=True)
         assert table["pages"][1][0] == ranked[len(table["pages"][0])], (table["key"], table["pages"][1][:3])
         assert whole == ranked, f"{table['key']}: the pages leave the {table['column']} ranking"
-        assert len(table["pages"][0]) == len(table["pages"][1]) == 25, table["key"]
+        assert len(table["pages"][0]) == len(table["pages"][1]) == 10, table["key"]
 
 
 @needs_browser
@@ -150,7 +150,7 @@ def test_the_copy_label_counts_the_mounted_rows(walked):
 @needs_browser
 def test_a_reload_with_the_fragment_keeps_the_page(browser, big, walked):
     moved = walked["hash"]
-    assert moved and moved["position"] == "rows 51-75 of 1,202", moved
+    assert moved and moved["position"] == "rows 21-30 of 1,202", moved
     assert "p." in pages.view_query(moved["hash"]), moved["hash"]
     # A query string makes it a new document; a hash alone is a same-document navigation.
     reloaded = browser.measure(big + "?reload" + moved["hash"], _RELOADED, 1440, 900)
@@ -192,9 +192,9 @@ def edited(browser, big):
 @needs_browser
 def test_a_filter_edit_returns_the_pager_to_its_first_rows(edited):
     # `UX-1197`: the badge, the one live region, carries the window.
-    assert edited["stepped"]["badge"].startswith("rows 26-50 of "), edited["stepped"]
+    assert edited["stepped"]["badge"].startswith("rows 11-20 of "), edited["stepped"]
     assert "p." in pages.view_query(edited["stepped"]["hash"]), edited["stepped"]
-    for step, said in (("edited", "25 of 60 matched"), ("cleared", "25 of 1,202")):
+    for step, said in (("edited", "10 of 60 matched"), ("cleared", "10 of 1,202")):
         assert edited[step]["badge"] == said, (step, edited[step])
         assert "p." not in pages.view_query(edited[step]["hash"]), (step, edited[step])
 
@@ -304,9 +304,9 @@ def at_rest(browser, tmp_path_factory):
 
 
 @needs_browser
-def test_eighty_rows_or_fewer_open_whole(at_rest):
+def test_twelve_rows_or_fewer_open_whole(at_rest):
     for label, tables in at_rest.items():
-        cut = [t for t in tables if t["total"] <= 80 and t["mounted"] < t["total"]]
+        cut = [t for t in tables if t["total"] <= 12 and t["mounted"] < t["total"]]
         assert cut == [], (label, cut)
     binary = [t for t in at_rest["macro_micro"] if t["key"] == "binary_cost"]
-    assert binary and binary[0]["mounted"] == binary[0]["total"] == 71, binary
+    assert binary and (binary[0]["mounted"], binary[0]["total"]) == (10, 71), binary

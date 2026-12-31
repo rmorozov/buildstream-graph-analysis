@@ -143,8 +143,10 @@ _SEARCH = r"""
 
 _HELPERS = r"""
 window.__j = (() => {
+  const at = () => document.getElementById(location.hash.slice(1))?.getBoundingClientRect().top;
   const read = () => ({
     y: Math.round(scrollY),
+    top: at() === undefined ? null : Math.round(at()),
     open: [...document.querySelectorAll('section.chapter[data-open="true"]')]
       .map((box) => box.dataset.chapter).join(","),
     rail: [...document.querySelectorAll("li[data-chapter][data-current]")]
@@ -445,7 +447,9 @@ class TestBackWalksTheRail:
                 ):
                     got, want = walk[moved], walk[pressed]
                     assert (got["hash"], got["open"]) == (want["hash"], want["open"]), (label, width, moved, walk)
-                    assert abs(got["y"] - want["y"]) <= 3, (label, width, moved, got["y"], want["y"])
+                    # `UX-4492`: heights above settle after a landing, so a named target is held by its place on the screen.
+                    by = "y" if want["top"] is None else "top"
+                    assert abs(got[by] - want[by]) <= 3, (label, width, moved, by, got, want)
 
 
 @needs_browser

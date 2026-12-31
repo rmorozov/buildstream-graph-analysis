@@ -264,6 +264,9 @@ _EFFICIENCY_MEDIUM = 0.7
 # 94% of the critical path further down.
 OPPORTUNITY_FLOOR_PCT = 1.0
 
+# UX-4465: of the elements that a build was asked for, those a line names; it counts the rest.
+TARGETS_NAMED = 3
+
 #: UX-2923: a wait is High from this share of the wall clock, Medium from the next one, and a note below it.
 WAIT_HIGH_PCT = 15.0
 WAIT_MEDIUM_PCT = 5.0
@@ -618,8 +621,14 @@ def _cache_findings(result: AnalysisResult) -> list[dict]:
 
     detail: list[str] = []
     if closure.get('hit_share') is not None and closure.get('targets'):
+        asked = list(closure['targets'])
+        whose = (
+            f"{', '.join(asked)}'s own closure"
+            if len(asked) <= TARGETS_NAMED
+            else f"the {len(asked)} elements asked for ({named_some(asked, TARGETS_NAMED)}) and what they need,"
+        )
         detail.append(
-            f"    -> for {', '.join(closure['targets'])}'s own closure it is "
+            f"    -> for {whose} it is "
             f"{qty.share(closure['hit_share'])} "
             f"({closure['cached']} of {closure['elements']} elements cached)"
         )

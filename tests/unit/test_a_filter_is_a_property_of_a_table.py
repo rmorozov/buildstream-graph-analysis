@@ -243,14 +243,14 @@ class TestTheTwoControlsCompose:
     """
 
     def test_the_filter_reaches_past_the_bound(self, composed):
-        """Not only the twenty-five rows the table opened with.
+        """Not only the ten rows the table opened with (`UX-4491`).
 
         The bound is a display cap; the filter runs over the table.
         """
         assert composed["total"] == 1202, composed["total"]
-        assert composed["opened"] == 25, composed["opened"]
+        assert composed["opened"] == 10, composed["opened"]
         assert 0 < composed["filtered"] < composed["total"], composed
-        assert composed["badgeFiltered"] == (f"{composed['filtered']} matched"), composed
+        assert composed["badgeFiltered"] == (f"{composed['filtered']} of 12 matched"), composed
 
     def test_a_preset_narrows_what_the_filter_left(self, composed):
         """The defect: a second pass over every row.
@@ -270,9 +270,10 @@ class TestTheTwoControlsCompose:
     def test_the_badge_never_describes_a_state_the_table_is_not_in(self, composed):
         """One pass, so one place the shown-count comes from."""
         # `UX-1195`: a preset under the filter's count names the matched population alone.
-        shown, matched = composed["afterPreset"], composed["filtered"]
-        told = f"{shown} of {matched} matched" if shown < matched else f"{shown} of 1,202"
-        assert composed["badgeAfterPreset"] == told, composed
+        # `UX-4491`: the table opens on the same ten the preset keeps, so the two badges are one.
+        assert (
+            composed["badgeAfterPreset"] == composed["badgeFiltered"] == f"{composed['afterPreset']} of 12 matched"
+        ), composed
 
     def test_clearing_the_filter_returns_to_the_preset(self, composed):
         """Composition both ways.

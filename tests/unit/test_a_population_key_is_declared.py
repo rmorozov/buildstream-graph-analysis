@@ -185,6 +185,12 @@ _RANKS = r"""
   document.querySelector('.jump-hits button[data-action="focus"]')?.click();
   await turn();
   out.focus = document.querySelector("[data-focus]")?.getAttribute("data-focus") ?? null;
+  // `UX-4491`: ten rows at rest; the element's own row can be past them.
+  for (const key of ["consolidation_candidates", "levels"]) {
+    const rest = table(key)?.nextElementSibling;
+    if (rest?.matches?.("button.more-rows") && !rest.hidden) rest.click();
+  }
+  await turn();
   out.listed = ["consolidation_candidates", "levels"].map((key) => [key, rows(table(key)).map((tr) => [
     (tr.getAttribute("data-elements") ?? "").split(" "), tr.getAttribute("data-dimmed") === "true"])]);
   return out;

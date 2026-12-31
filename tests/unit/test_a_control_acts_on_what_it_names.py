@@ -73,7 +73,7 @@ _FOLDS = (
       .filter((s) => s.getBoundingClientRect().height > 0).length,
     sections: document.querySelectorAll("section[data-section]").length,
     collapsed: document.querySelectorAll(
-      'section[data-section][data-collapsed="true"], section > .element-row:not([open])').length,
+      'section[data-section][data-collapsed="true"], section > .element-row:not([open]), section > .twin-row:not([open])').length,
     decisionOpen: document.querySelector('section.chapter[data-chapter="decide"]')
       ?.getAttribute("data-open") !== "false",
   });
@@ -95,6 +95,10 @@ _FOLDS = (
   }
   // `UX-4486`: a card's fold is its own row.
   for (const row of document.querySelectorAll(".element-row:not([open]) > summary")) row.click();
+  // `UX-4490`: a table whose figures are drawn above it opens by its own line.
+  for (const row of document.querySelectorAll(".twin-row:not([open]) > summary")) row.click();
+  // Its figures and the findings past the first ones open by theirs.
+  for (const row of document.querySelectorAll(":is(.rest, .later-findings):not([open]) > summary")) row.click();
   const byHand = state();
 
   rail("Collapse all").click();

@@ -18,7 +18,7 @@
 // `import` lines, and a re-export is a module it would never inline
 // (`UX-199`).
 import { elementAnchor, served, safeStorage } from "./primitives.js";
-import { bytes, el, heading, quantity, title, typesetAlways } from "./format.js";
+import { bytes, el, headDoors, heading, quantity, title, typesetAlways } from "./format.js";
 import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
          PERFETTO_FRIENDLY_URL } from "./perfetto.js";
 // `renderBlastTree` is *not* imported here: `views.js` draws the tree
@@ -37,7 +37,7 @@ import { renderCulprits, renderElementHistory, renderHorizon,
 import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
 import { anchor, collapsible, toc, scrollspy, stepper, runSelector,
          jumpTargets, matches, paletteResults } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldSnapshot, markSince,
+import { applyFolds, applyRole, chapters, fileInChapter, foldSnapshot, foldTwins, markSince,
          revealAndLand, setAllOpen } from "./chapters.js";
 // UX-302: the second of §1's two deliberate raw-JSON sites - the one
 // the reader asks for, per section, because pasting a section into an
@@ -46,12 +46,12 @@ import { jsonToggles } from "./rawjson.js";
 // UX-334: `name` and `id` on every control the page builds - see the
 // measured counts in the module.
 import { contained } from "./controls.js";
-import { applyView, joinHash, splitHash, viewLink,
+import { applyView, joinHash, openFolds, shutFolds, splitHash, viewLink,
          wireViewState, copyFormatBox } from "./viewstate.js";
 import { applyFocus, applyMarks, clearFocus, driveFilters, focusedElement, readMarks,
          renderFocusBar, renderMarkSummary } from "./focus.js";
 import { renderQuestions } from "./questions.js";
-import { copy } from "./tables.js";
+import { copy, elementsDrawn } from "./tables.js";
 import { strip } from "./drawings.js";
 import { decisionInvestigation, investigate, investigateButton, render,
          renderVerdict, traceUrl } from "./sections.js";
@@ -1020,6 +1020,8 @@ async function boot() {
     // UX-302: before `collapsible`, so the collapse caret ends up first
     // in the heading - `collapsible` prepends and this appends.
     jsonToggles(root, { document });
+    headDoors(root);
+    foldTwins(root, el);
     // `UX-355`: the rail's pair drives both fold layers. It used to
     // drive only the sections, which are default-open - so "Expand all"
     // did nothing at all from a fresh load, and "Collapse all" shut the
@@ -1221,7 +1223,7 @@ async function boot() {
     const keepPlace = (railed) => {
       // `UX-1203` follow-up: with no such place, an opened rail's reader is at the anchor.
       const place = !railed ? here() : read?.[0] === location.hash ? read[1] : { scrollY: window.scrollY, at: null };
-      window.history.replaceState({ ...window.history.state, folds: foldSnapshot(root), sections: controls.shut(), line: null, path: null, ...place }, "");
+      window.history.replaceState({ ...window.history.state, folds: foldSnapshot(root), sections: controls.shut(), open: openFolds(root), line: null, path: null, ...place }, "");
     };
     // `UX-1203` follow-up: Chrome fires popstate inside a followed fragment link's click; that is no traversal.
     let following = false;
@@ -1262,7 +1264,13 @@ async function boot() {
       const uid = event.target?.closest?.("a[data-where]")?.closest?.("[data-element]")?.getAttribute("data-element");
       const box = uid && href ? document.getElementById(href.slice(1)) : null;
       box?._hydrate?.();
-      const row = box?.querySelector?.(`tr[data-element="${CSS?.escape?.(uid) ?? uid}"]`);
+      const drawn = () => box?.querySelector?.(`tr[data-element="${CSS?.escape?.(uid) ?? uid}"]`);
+      // `UX-4491`: a row its table holds back is shown through the table's own control, or by its filter past the ceiling.
+      const held = box && !drawn() ? elementsDrawn(box).find(([named, , , body]) => body && named === uid)?.[3].parentNode : null;
+      const more = held?.nextElementSibling;
+      if (more?.matches(".more-rows:not([hidden])")) more.click();
+      else if (held) filterSection(document, box.id, uid);
+      const row = drawn();
       if (row) {
         event.preventDefault();
         window.history.pushState(null, "", joinHash(href.slice(1), splitHash(location.hash).query));
@@ -1295,6 +1303,7 @@ async function boot() {
       if (!Array.isArray(saved?.folds)) return;
       applyFolds(root, saved.folds);
       if (saved.sections) controls.restore(saved.sections);
+      if (saved.open) shutFolds(root, saved.open);
       if (saved.rail) document.querySelector(".toc")?._fold?.(saved.rail === "true");
       window.scrollTo?.(0, saved.scrollY ?? 0);
       const read = marked(saved);

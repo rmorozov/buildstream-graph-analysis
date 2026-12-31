@@ -1,6 +1,6 @@
 # UX-4651: every row of the page is built by hand
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-4650 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R1, R3 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-4650 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R1, R3 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_every_row_is_one_kind.py`
 
@@ -25,3 +25,35 @@ Drawing the parts in these shapes (`UX-4654` on).
 ## Acceptance Test
 
 `tests/unit/test_every_row_is_one_kind.py`. Mutation: a part builds its own `<details>`.
+
+## Outcome (round 379, 2026-12-31) — 🟢 Done
+
+**Premise:** held — the part files built eight folds by hand, and a finding, a fix and an element had each a mark and a bar of its own.
+
+### The gap, measured
+
+```text
+folds built by hand in part files (test_every_row_is_one_kind.py, _BY_HAND)
+part_compare 2 · part_elements 0 · part_first 3 · part_machine 0 · part_time 2 · part_trust 1
+```
+
+### After
+
+```text
+$ wc -l bga/viewer/{rows,cells,structured}.js
+ 132 rows.js   136 cells.js   1374 structured.js (1,499 before)
+```
+
+`rows.js` publishes `row`, `rowMenu`, `barRow`, `barList`, `fixRow`, `views`, `track`, `key`, `note`, `copyText`; `findings.js` `alsoFound`; `structured.js` `listTable`. A body made on opening is also made when the page is idle and before paper, since the browser's own search and print read what nobody opened. The table above falls as each part is drawn in these shapes.
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `part_machine.js` builds a `<details>` | `test_no_part_adds_a_fold_of_its_own` |
+| A2 | the bodies are not made before paper | `test_a_row_opens_once_and_its_shapes_say_what_they_were_given`, both widths |
+| A3 | a body is made on every opening | the same, both widths |
+
+### Deviation from the Required Fix
+
+None.

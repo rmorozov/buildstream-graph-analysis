@@ -1,6 +1,6 @@
 # UX-4653: a trial answers for another build than the one on screen
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-4652 | **Found by:** the plan of the new report page, 2026-12-31, read in code | **Serves:** R1, R3 | **Topic:** viewer | **Area:** tools/bga_view.py | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4652 | **Found by:** the plan of the new report page, 2026-12-31, read in code | **Serves:** R1, R3 | **Topic:** viewer | **Area:** tools/bga_view.py | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_trial_asks_the_build_on_screen.py`
 
@@ -25,3 +25,34 @@ New trials.
 ## Acceptance Test
 
 `tests/unit/test_a_trial_asks_the_build_on_screen.py`. Mutation: the page leaves `?run=` out.
+
+## Outcome (round 379, 2026-12-31) — 🟢 Done
+
+**Premise:** held — `_blast` and `_whatif` read `self.run_root`, and neither request carried `?run=`.
+
+### The gap, measured
+
+```text
+$ pytest tests/unit/test_a_trial_asks_the_build_on_screen.py, each half undone (A1, A2 below)
+the page: no blast.json request names the run · the server: 20260102 answers for 20260101
+```
+
+### After
+
+```text
+3 passed: no run named, an earlier one, an unknown one, on both endpoints; and the page's own request
+```
+
+`_root_for` reads the run a request names, as `_for_run` does for documents. `drawParts` lets one part replace the blocks it names while the others stay.
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the page leaves `?run=` out | `test_the_page_names_the_run_it_shows` |
+| A2 | the server reads `run_root` for `whatif.json` | `test_the_server_answers_for_the_run_that_was_named[whatif.json...]` |
+| A3 | a part's rows lose their place | `test_a_part_that_draws_replaces_the_blocks_it_names` |
+
+### Deviation from the Required Fix
+
+None.

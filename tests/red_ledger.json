@@ -193,5 +193,20 @@
   "file": "tests/unit/test_a_slower_element_names_its_program.py",
   "sha": "9679f7953e4d50fe3e3414f35c9413f81bd3fdfb",
   "round": 369
+ },
+ {
+  "file": "tests/unit/test_a_page_says_each_thing_once.py",
+  "sha": "4efc7360c6187cbe782629aae8ca1f1c3eb69e46",
+  "round": 369
+ },
+ {
+  "file": "tests/unit/test_a_run_is_priced.py",
+  "sha": "4efc7360c6187cbe782629aae8ca1f1c3eb69e46",
+  "round": 369
+ },
+ {
+  "file": "tests/unit/test_the_verification_log_is_true.py",
+  "sha": "4efc7360c6187cbe782629aae8ca1f1c3eb69e46",
+  "round": 369
  }
 ]

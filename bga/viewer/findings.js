@@ -104,32 +104,52 @@ const FINDINGS_OPEN = 5;
 
 //: `UX-4633`: the chapter whose question each finding answers; one this page has not met is about what the run can be trusted for.
 export const ANSWERS_IN = {
-  time: ["time-concentration", "joint-saving", "latent-heavies", "pruning-edge", "criticality", "slot-saving-ranking", "unread-gating-chain",
+  time: ["time-concentration", "joint-saving", "latent-heavies", "criticality", "slot-saving-ranking", "unread-gating-chain",
     "execution-bound", "wait-category", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "recc-cache-worth", "recc-compiled-elsewhere", "junction-cache-gap", "artifact-weight"],
   machine: ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "costliest-binary", "configure-share",
     "configure-tax", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape", "certified-headroom", "builders-starve-chain", "memory-envelope", "slot-memory",
     "swap-observed", "capacity-recommendation", "remote-execution-whatif", "efficiency-score"],
-  change: ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural", "shared-source-blast", "upstream-exposure",
-    "foundation-candidates", "split-by-co-change", "split-candidate"],
-  elements: ["chain-graph", "mesh-graph", "graph-width", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "consolidate-by-co-change",
+  elements: ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural", "shared-source-blast", "upstream-exposure",
+    "foundation-candidates", "split-by-co-change", "split-candidate", "pruning-edge", "chain-graph", "mesh-graph", "graph-width", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "consolidate-by-co-change",
     "merge-candidate", "merge-not-indicated"],
   believe: ["run-mode-incremental", "build-failed", "failed-task-time", "confidence", "native-finding-on-every-element"],
 };
 
-const ABOUT = { change: "a change", time: "the time", machine: "the machine", elements: "the graph", believe: "this run" };
+const ABOUT = { time: "the time", machine: "the machine", elements: "the graph", believe: "this run" };
 
 const answersIn = (id) => Object.keys(ANSWERS_IN).find((chapter) => ANSWERS_IN[chapter].includes(id)) ?? "believe";
 
+//: `UX-4656`: a card found under its question, not in the short list the first page keeps whole.
+const seated = (id) => document.querySelector(`[data-section^="findings-"] > article.finding[data-finding-id="${id}"]`);
+
+/** What one finding says and rests on, for the row that answers with it; null where the page did not find it. */
+export function foundCard(id) {
+  const card = seated(id);
+  if (card) boundFound(card, [card]);
+  return card;
+}
+
+/** Cards that are written once their row opens, bounded as a list is. */
+function boundFound(holder, cards) {
+  // UX-921: a card past the bound is a shell until its row opens.
+  const write = (all) => cards.forEach((card) => { if (all || !card.hidden) card._hydrate?.(); });
+  holder.addEventListener?.("toggle", () => write(false), true);
+  // `UX-413`: bounded as the list was; Show all writes the rest.
+  boundCards(holder, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
+    ?.querySelector("button")?.addEventListener("click", () => write(true));
+}
+
 /** `UX-4651`: what a part found and does not draw, as its last row: `shown` are the ids the part says itself; null when that is all of them. */
 export function alsoFound(chapter, findings, shown = []) {
-  const left = (findings ?? []).filter((finding) => answersIn(finding.id) === chapter && !shown.includes(finding.id));
-  const own = left.filter((finding) => !finding.indent);
-  if (!left.length) return null;
-  const said = (finding) => [finding.detail ?? []].flat().map((line) => el("p", { class: "note" }, String(line).replace(/^\s*->\s*/, "")));
-  return row({ id: `also-${chapter}`, question: "Also found", grade: String((own[0] ?? left[0]).severity ?? "info").toLowerCase(),
-    answer: `${left.length} more: ${(own[0] ?? left[0]).title}`,
-    body: () => el("ul", { class: "also-found" }, left.map((finding) => el("li", { id: findingAnchor(finding.id), "data-finding-id": finding.id },
-      el("p", {}, finding.title ?? finding.id), ...said(finding), renderStep(finding.step), ...(finding.elements ?? []).slice(0, 5).map((uid) => el("span", { class: "note" }, elementLink(uid), " "))))) });
+  const seat = document.querySelector(`[data-section="findings-${chapter}"]`);
+  const cards = [...(seat?.querySelectorAll("article.finding") ?? [])].filter((card) => !shown.includes(card.getAttribute("data-finding-id")));
+  seat?.remove();
+  if (!cards.length) return null;
+  const holder = el("div", { class: "also-found" }, cards);
+  boundFound(holder, cards);
+  const made = row({ id: `also-${chapter}`, question: "Also found", grade: cards[0].getAttribute("data-severity"), answer: `${cards.length} more: ${cards[0]._title}`, body: holder });
+  made.prepend(el("span", { id: `findings-${chapter}`, class: "was" }), ...seat.querySelectorAll("#findings"));
+  return made;
 }
 
 /** `UX-4633`: a long list of findings leaves the first page: each stands in the chapter whose question it answers, worst first. */
@@ -147,17 +167,10 @@ export function seatFindings(root) {
   }
   for (const [chapter, held] of seats) {
     const severity = held[0].getAttribute("data-severity");
-    const alike = /^(critical|high)$/.test(severity) ? held.filter((card) => card.getAttribute("data-severity") === severity).length : 1;
-    const section = el("section", { "data-section": `findings-${chapter}`, "data-severity": severity, "data-findings": held.length,
-      "data-worst": `${alike > 1 ? `${alike} ` : ""}${severity}` },
+    const section = el("section", { "data-section": `findings-${chapter}`, "data-severity": severity },
     el("h2", {}, `Findings on ${ABOUT[chapter]} (${held.length})`),
     el("p", { class: "section-answer", "data-role": "section-answer" }, el("span", { class: "badge" }, title(severity)), ` ${held[0]._title}`), ...held);
-    // UX-921: a card past the bound is a shell until its row opens.
-    const write = (all) => held.forEach((card) => { if (all || !card.hidden) card._hydrate?.(); });
-    section.addEventListener?.("toggle", () => write(false), true);
-    // `UX-413`: bounded as the list was; Show all writes the rest.
-    boundCards(section, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
-      ?.querySelector("button")?.addEventListener("click", () => write(true));
+    boundFound(section, held);
     // `#findings`, in a link kept from before, lands on the worst of them.
     if (chapter === [...seats.keys()][0]) section.children[0].append(el("span", { id: "findings" }));
     root.append(recordSource(section, held.map((card) => card._finding)));
@@ -461,16 +474,16 @@ export function traceUrl() {
 
 export function markSince(root, comparison) {
   const diff = comparison?.findings_diff;
-  // `UX-4633`: one list, or one a chapter.
-  const seats = [...(root?.querySelectorAll?.('[data-section="findings"], [data-section^="findings-"]') ?? [])];
-  const section = seats.find((one) => one.querySelector("#findings")) ?? seats[0];
+  // `UX-4633`: one list, or one a chapter; `UX-4656`: or cards under the questions they answer.
+  const cards = [...(root?.querySelectorAll?.("article.finding[data-finding-id]") ?? [])];
+  const section = root?.querySelector?.('[data-section="findings"]') ?? root?.querySelector?.("#findings")?.closest("[data-section]") ?? cards[0]?.closest("[data-section]");
   if (!diff || !section) return;
   const since = new Map([
     ...(diff.new ?? []).map((row) => [row.id, { since: "new", text: "New since the run before" }]),
     ...(diff.persisting ?? []).map((row) => [row.id, { since: "persisting",
       text: `Still open · ${row.age_exact ? "" : "at least "}${quantity(row.age, "count")} runs` }]),
   ]);
-  for (const article of seats.flatMap((one) => [...one.querySelectorAll("article.finding[data-finding-id]")])) {
+  for (const article of cards) {
     const mark = since.get(article.getAttribute("data-finding-id"));
     if (!mark || article.hasAttribute("data-since")) continue;
     article.setAttribute("data-since", mark.since);
@@ -478,14 +491,13 @@ export function markSince(root, comparison) {
       el("span", { class: "badge since", "data-since": mark.since }, mark.text));
   }
   // `UX-4633`: a shut chapter says how many of its findings are new.
-  for (const seat of seats) {
-    const fresh = seat.querySelectorAll('article[data-since="new"]').length;
-    const link = root.querySelector(`.chapter-findings a[href="#${seat.getAttribute("data-section")}"]`);
-    if (fresh && link) link.textContent += `, ${fresh} new`;
+  for (const link of root.querySelectorAll(".chapter-findings a")) {
+    const fresh = link.closest(".chapter").querySelectorAll('article[data-since="new"]').length;
+    if (fresh) link.textContent += `, ${fresh} new`;
   }
   const line = (role, lead, rows) => {
     section.querySelector(`[data-role="${role}"]`)?.remove();
-    if (rows?.length) section.append(el("p", { class: "muted", "data-role": role },
+    if (rows?.length) (section.querySelector(".also-found") ?? section).append(el("p", { class: "muted", "data-role": role },
       `${lead} (${rows.length}): `,
       ...rows.flatMap((row, i) => [i ? ", " : "",
         el("span", { "data-finding-id": row.id }, row.title ?? row.id)])));

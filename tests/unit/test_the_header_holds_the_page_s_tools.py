@@ -3,9 +3,9 @@
 import pytest
 
 from tests import pages
-from tests.browser import Browser, find_chrome
+from tests.browser import NO_BROWSER, Browser, find_chrome
 
-pytestmark = pytest.mark.skipif(not find_chrome(), reason="no browser")
+pytestmark = pytest.mark.skipif(not find_chrome(), reason=NO_BROWSER)
 
 _READ = """(async () => {
   const wait = (ms) => new Promise((go) => setTimeout(go, ms)), q = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)];

@@ -9,9 +9,9 @@ import shutil
 import pytest
 
 from tests import pages
-from tests.browser import Browser, find_chrome
+from tests.browser import NO_BROWSER, Browser, find_chrome
 
-pytestmark = pytest.mark.skipif(not find_chrome(), reason="no browser")
+pytestmark = pytest.mark.skipif(not find_chrome(), reason=NO_BROWSER)
 
 _READ = """(async () => {
   const at = document.getElementById("decision"), text = (q) => [...at.querySelectorAll(q)].map((n) => n.textContent.trim());

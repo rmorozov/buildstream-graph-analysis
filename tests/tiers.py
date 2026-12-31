@@ -946,6 +946,7 @@ MEDIUM = (
     "tests/unit/test_the_readers_are_drawn_once.py",  #  2.3s
     "tests/unit/test_a_distribution_twin_draws_every_mark.py",  #  3.5s
     "tests/unit/test_the_header_keeps_its_budget.py",  #  2.9s
+    "tests/unit/test_the_header_holds_the_page_s_tools.py",  #  5.5s
     "tests/unit/test_the_layout_yields_to_what_it_holds.py",  #  9.4s
     "tests/unit/test_the_page_says_it_in_the_readers_words.py",  #  8.4s
     "tests/unit/test_the_page_names_who_held_a_job_slot.py",  #  2.3s
@@ -1132,6 +1133,7 @@ MEDIUM = (
     "tests/unit/test_the_page_that_answers_why.py",  #    1.3s
     "tests/unit/test_graph_performance.py",  #    1.2s
     "tests/unit/test_the_first_screen_is_a_decision.py",  #    1.2s
+    "tests/unit/test_the_first_screen_fits_any_build.py",  #  5.3s
     "tests/unit/test_every_element_is_one_object.py",  #    1.2s
     "tests/unit/test_the_next_step_is_a_command.py",  #    1.1s
     "tests/unit/test_blast_query_and_kinds.py",  #    1.1s

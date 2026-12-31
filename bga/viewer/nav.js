@@ -21,8 +21,9 @@ export const RAILS = ["decide", "act", "prove", "investigate", "raw"];
 // UX-286: and the chapters the rail lists, which are the document's
 // grouping rather than a second one written here.
 // UX-1046: the rail row goes to its chapter; the fold is the document's.
-import { CHAPTERS, UNCHAPTERED, chapterFor, chapterBox, labelFold,
-         revealAndLand } from "./chapters.js";
+import { chapterBox, chapterFor, labelFold, revealAndLand } from "./chapters.js";
+import { elementAnchor, headRow } from "./primitives.js";
+import { CHAPTERS, UNCHAPTERED } from "./outline.js";
 
 /** The sections the page actually rendered, in document order. */
 export function sections(root) {
@@ -38,8 +39,6 @@ export function sections(root) {
 // rather than re-exported through `views.js`: a re-export is
 // invisible to the export's `_module_order`, which walks `import`
 // lines, so the module would never be inlined.
-import { elementAnchor } from "./primitives.js";
-import { headRow } from "./primitives.js";
 
 /**
  * The named things inside one section, as a nested list - or `null`.

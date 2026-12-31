@@ -16,6 +16,7 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 from tests.unit.test_an_element_opens_inside_its_table import payload
 from tests.unit.test_docs_links_and_commands import _declared_finding_ids
 from tests.unit.test_the_hero_leads_with_the_largest_saving import EVERY_EDGE, ONE_EDGE, _run
+from tests.viewer_source import source
 
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
@@ -100,7 +101,7 @@ def got(tmp_path_factory):
 
 
 def test_every_finding_has_one_chapter():
-    text = (REPO / "bga/viewer/sections.js").read_text(encoding="utf-8")
+    text = source("ANSWERS_IN")
     table = text.split("export const ANSWERS_IN = {", 1)[1].split("\n};", 1)[0]
     held = re.findall(r'"([a-z0-9]+(?:-[a-z0-9]+)+|confidence|criticality)"', table)
     assert len(held) == len(set(held)), "a finding under two chapters"

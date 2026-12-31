@@ -200,7 +200,14 @@ class TestNoPageRunsAnInlineScript:
         code = _code(
             "\n".join(
                 (VIEWER / name).read_text(encoding="utf-8")
-                for name in ("views.js", "element.js", "decision.js", "primitives.js")
+                for name in (
+                    "element.js",
+                    "part_time.js",
+                    "part_compare.js",
+                    "part_elements.js",
+                    "part_first.js",
+                    "primitives.js",
+                )
             )
         )
         for expected in (

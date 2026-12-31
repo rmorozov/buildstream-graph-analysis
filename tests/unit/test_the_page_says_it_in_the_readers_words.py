@@ -73,7 +73,7 @@ def test_the_evidence_line_counts_and_links_the_ones_that_decide():
     assert deciding > 0
     out = _node(
         """
-const { renderEvidence } = await import("./bga/viewer/views.js");
+const { renderEvidence } = await import("./bga/viewer/part_trust.js");
 const read = (violations) => {
   const link = renderEvidence({ confidence: { primary: 1, band: "high" }, violations })?.querySelector('[data-role="disagreements"]');
   return link ? [link.textContent, link.getAttribute("href")] : null;
@@ -230,9 +230,9 @@ def test_the_runbook_names_an_absolute_project(tmp_path, monkeypatch):
 # ----------------------------------------------------------------- UX-2936
 
 _ASK = """
-const { QUESTIONS, requirementLine, renderQuestions } = await import("./bga/viewer/questions.js");
+const { QUESTIONS, requirementLine } = await import("./bga/viewer/questions.js"); const { renderQuestions } = await import("./bga/viewer/perfetto_questions.js");
 const { el } = await import("./bga/viewer/format.js");
-const { investigateButton } = await import("./bga/viewer/sections.js");
+const { investigateButton } = await import("./bga/viewer/findings.js");
 const reads = QUESTIONS.filter((q) => q.sql.includes("native-process"));
 const said = (planes) => QUESTIONS.filter((q) =>
   requirementLine(q, el, new Set(), planes)?.getAttribute("data-needs") === "processes").map((q) => q.id);
@@ -257,7 +257,7 @@ def test_one_list_says_it_once_and_every_button_keeps_the_sentence():
     out = _node(
         _ASK
         + """
-const { renderFindings } = await import("./bga/viewer/sections.js");
+const { renderFindings } = await import("./bga/viewer/findings.js");
 document.body.setAttribute("data-trace-planes", "1");
 const rows = [1, 2, 3].map((n) => ({ id: "time-concentration", trace_query: reads[0].id, severity: "high", title: `t${n}`, detail: [], elements: [`e${n}.bst`] }));
 const section = renderFindings(rows, () => {});

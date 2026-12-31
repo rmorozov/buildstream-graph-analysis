@@ -133,7 +133,7 @@ _CONSTRUCTED = (
 )
 def test_the_sign_and_the_verdict_word_are_the_comparisons(comparison, sentence):
     source = (
-        f"import {{ compareLead }} from {json.dumps((REPO / 'bga/viewer/chapters.js').as_uri())};"
+        f"import {{ compareLead }} from {json.dumps((REPO / 'bga/viewer/findings.js').as_uri())};"
         f"console.log(compareLead({json.dumps(comparison)}));"
     )
     said = subprocess.run(

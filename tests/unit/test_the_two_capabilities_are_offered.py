@@ -38,6 +38,7 @@ from browser import NO_BROWSER, Browser, find_chrome
 from pages import snapshot_copy
 
 from tests.unit.test_the_page_has_a_volume_budget import LANDED_HEIGHT_PX
+from tests.viewer_source import source
 
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
 MACRO = REPO / "tests/fixtures/macro_micro/run"
@@ -261,7 +262,7 @@ class TestTheLeadQuotesAControlThatExists:
     """
 
     def test_the_quoted_button_label_is_the_one_the_page_draws(self):
-        questions = (REPO / "bga/viewer/questions.js").read_text(encoding="utf-8")
+        questions = source("renderQuestions")
         page = (REPO / "bga/viewer/index.html").read_text(encoding="utf-8")
         # The source spells the quotation marks as JS escapes, so
         # this reads what a reader will see, not the bytes - and joins

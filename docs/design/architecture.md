@@ -241,7 +241,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   them into seven chapters, each named for a question the reader has -
   and the sections that answer it are the ones whose published
   `bga:question` is a spelling of that question. The table is in the
-  viewer rather than the schema because thirteen of the forty-eight
+  viewer rather than the schema because fourteen of the forty-eight
   sections are built by the page and published by no contract;
   `bga:rail` is the fallback, so a payload key added later lands in
   the chapter its rail already names. The rail lists the chapters and
@@ -285,9 +285,16 @@ description, and this table's job is only to say which one to open.
 | module | owns |
 |---|---|
 | `app.js` | the boot sequence, the payload fetches, the findings block, and the router that sends a section key to whatever draws it |
-| `views.js` | the report's sections down to the element object: the band, the trend, the blast box, the overview and the two graphs (`UX-337`) |
-| `element.js` | the element object — one element's facts, history, culprits, horizon and what-if, and the sections built per element (`UX-216`, `UX-337`) |
-| `decision.js` | the first screen: the decision panel, the provenance block and the investigation context (`UX-207`, `UX-337`) |
+| `views.js` | what several parts draw with: the reader tag, the status line, the folded rest of a list and the folded path (`UX-337`, `UX-4650`) |
+| `element.js` | the element object — one element's facts and history, and the sections built per element (`UX-216`, `UX-337`) |
+| `findings.js` | what bga found: a finding, its evidence, the question it stands under, and the verdict of a comparison (`UX-4650`) |
+| `part_first.js` | the first part of the page: how long the build took and what to fix first, with the reader picker and the what-if (`UX-207`, `UX-4650`) |
+| `part_time.js` | where the time went: the drawings over time, the critical path and the answers of the time blocks (`UX-4650`) |
+| `part_machine.js` | how the machine was used: the sizing card and the answers of its blocks (`UX-4650`) |
+| `part_elements.js` | the elements, and what a change to one rebuilds: the blast box and tree (`UX-4650`) |
+| `part_compare.js` | what changed since an earlier run: the band, the trend and what caused a regression (`UX-4650`) |
+| `part_trust.js` | what each statement rests on: evidence, provenance and the investigation context (`UX-229`, `UX-4650`) |
+| `perfetto_questions.js` | the query library drawn; `questions.js` holds it as data (`UX-4650`) |
 | `structured.js` | a value becomes a table and the table becomes interrogable — columns, filters, sort, Top-N, presets, folds, the copy control (`UX-201`, `UX-289`, `UX-337`) |
 | `pairs.js` | a map drawn as a pair list, and the element-keyed signals lifted out of it into one table with its presets (`UX-268`); split from `structured.js` by `UX-1028` |
 | `format.js` | the `bga:` hint keys the page reads (its docstring carries the count, `UX-654`), the readers that pull them off a schema node, the formatters they select, and `el` — the one node constructor (`UX-201`, `UX-337`) |
@@ -295,6 +302,7 @@ description, and this table's job is only to say which one to open.
 | `shapes.js` | the styleguide's §1 dispatch table as code: value shape + hint → the one control that draws it (`UX-302`) |
 | `tables.js` | the element table, its columns, sorting and the preset filters `bga:presets` declares |
 | `nav.js` | the rail, the anchors, section collapse, and the jump box / command palette |
+| `outline.js` | the parts of the page in the order it reads, the question each answers and the sections it holds, as data (`UX-286`, `UX-4650`) |
 | `chapters.js` | the chapter grouping that turns forty-eight sections into a document (`UX-286`) |
 | `viewstate.js` | the URL fragment contract — the working set `UX-211` and `UX-225` publish links against — and the one per-browser preference that stays in storage, the copy format (`UX-280`) |
 | `focus.js` | focusing one element and dimming the rest (`UX-222`) |
@@ -441,6 +449,15 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-31 (after `UX-4650`), covering the module table, one
+count in the chapter paragraph and this entry: each part of the page is
+a module of its own, `decision.js` is gone, and `bga/viewer/` holds
+**31 modules** (`git ls-files -- 'bga/viewer/*.js' | wc -l`). Fourteen
+sections are built by the page: the investigation context was in a
+module the count did not read. No contract id moves. The figures are
+re-grounded in `bga analyze --schema` (`analyze/v7`: **67 top-level properties**)
+and `bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-31 (after `UX-4635`), covering one count in the chapter
 paragraph and this entry: the document has seven chapters, one fewer,

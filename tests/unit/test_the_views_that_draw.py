@@ -31,12 +31,16 @@ from bga import schemas
 GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 # `UX-337`: the sections used to be one file. They are three - the
 # chapters `views.js` grew too long to hold moved to `element.js`
-# and `decision.js` unchanged - and these clauses are about the
-# *sections*, not about a filename, so they read all three. Reading
+# and the parts unchanged - and these clauses are about the
+# *sections*, not about a filename, so they read them all. Reading
 # only `views.js` would have quietly stopped seeing
 # `renderElementHistory`, which is exactly the drawing the set
 # below argues for.
-SECTION_MODULES = ("views.js", "element.js", "decision.js")
+SECTION_MODULES = (
+    "views.js",
+    "element.js",
+    *(f"part_{one}.js" for one in ["first", "time", "machine", "elements", "compare", "trust"]),
+)
 
 
 def _sections_source():
@@ -424,7 +428,7 @@ class TestTheViewsStayThin:
         # legitimately contains the word "regression" (it is quoting what
         # compare declines to call the result), and the first draft of
         # this guard flagged its own explanation.
-        bare = re.sub(r'"[^"\n]*"|\'[^\'\n]*\'|`[^`]*`|//[^\n]*', "", source)
+        bare = re.sub(r'"[^"\n]*"|\'[^\'\n]*\'|`[^`]*`|//[^\n]*|/\*.*?\*/', "", source, flags=re.S)
         for word in ("percentile", "stddev", "regress", "quantile", "Math.sqrt"):
             assert word.lower() not in bare.lower(), (
                 f"{word} in code suggests the page is recomputing the analysis rather than rendering it"

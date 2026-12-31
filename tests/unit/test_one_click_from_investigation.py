@@ -16,7 +16,6 @@ import contextlib
 import io
 import json
 import os
-import pathlib
 import re
 import shutil
 import subprocess
@@ -25,6 +24,7 @@ import tempfile
 import pytest
 
 from bga import schemas
+from tests.viewer_source import home
 
 GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 REAL = "examples/06-macro-micro-optimization/.bga/runs/20260821T170127Z/run"
@@ -150,15 +150,15 @@ class TestSectionsAreNamedAsQuestions:
 
 
 def _chapters():
-    """The chapter table, read out of `chapters.js`.
+    """The chapter table, read out of the page's outline.
 
     Read rather than restated: a copy here would pass while the page
     grouped by something else entirely, which is `UX-235`'s defect in a
     different file."""
-    source = pathlib.Path("bga/viewer/chapters.js").read_text(encoding="utf-8")
+    source = home("CHAPTERS").read_text(encoding="utf-8")
     table = source.split("export const CHAPTERS = [", 1)[1].split("\n];", 1)[0]
     found = re.findall(r'id:\s*"([a-z]+)",\s*\n\s*title:\s*"([^"]+)"', table)
-    assert len(found) >= 6, f"read {found} out of chapters.js"
+    assert len(found) >= 6, f"read {found} out of the outline"
     return found
 
 
@@ -267,7 +267,7 @@ class TestInvestigationIsOneClickAway:
 
     def test_every_sql_block_carries_its_exact_text_to_copy(self):
         out = _node(
-            'const q = await import("./bga/viewer/questions.js");'
+            'const q = Object.assign({}, await import("./bga/viewer/questions.js"), await import("./bga/viewer/perfetto_questions.js"));'
             'const shim = await import(process.env.BGA_DOM_SHIM);'
             'const make = (t, a = {}, ...c) => { const n = shim.makeNode(t);'
             '  for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);'
@@ -326,7 +326,7 @@ class TestTheWallOfQuestionsFolds:
         costs the reader Ctrl-F, so the SQL text is asserted present -
         `<details>` hides pixels, not the DOM."""
         out = _node(
-            'const q = await import("./bga/viewer/questions.js");'
+            'const q = Object.assign({}, await import("./bga/viewer/questions.js"), await import("./bga/viewer/perfetto_questions.js"));'
             'const shim = await import(process.env.BGA_DOM_SHIM);'
             'const make = (t, a = {}, ...c) => { const n = shim.makeNode(t);'
             '  for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);'

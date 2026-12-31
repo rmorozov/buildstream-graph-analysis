@@ -20,6 +20,7 @@ The two rules with teeth:
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -176,7 +177,7 @@ class TestTheAnchorIsNotSpeltTwice:
         code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
         assert "function cssId" not in code
         assert "function elementAnchor" not in code
-        assert 'import { elementAnchor }' in code
+        assert re.search(r'import \{[^}]*\belementAnchor\b[^}]*\} from "\./primitives\.js"', code)
 
 
 class TestTheFlattenedExportHasNoDuplicateNames:

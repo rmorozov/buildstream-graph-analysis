@@ -13,6 +13,7 @@ from tests import pages
 from tests.browser import NO_BROWSER, Browser, find_chrome
 from tests.unit.test_a_fix_says_why_it_is_slow import rewritten
 from tests.unit.test_an_element_opens_inside_its_table import payload
+from tests.viewer_source import source
 
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
@@ -162,7 +163,7 @@ def got(tmp_path_factory):
 
 
 def _seats():
-    text = (REPO / "bga/viewer/sections.js").read_text(encoding="utf-8")
+    text = source("ANSWERS_IN")
     block = text[text.index("ANSWERS_IN = {") :].split("\n};")[0]
     return {name: re.findall(r'"([a-z0-9-]+)"', ids) for name, ids in re.findall(r"(\w+): \[(.*?)\]", block, re.S)}
 

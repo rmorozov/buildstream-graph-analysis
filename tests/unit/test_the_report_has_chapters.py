@@ -36,6 +36,8 @@ import tempfile
 
 import pytest
 
+from tests.viewer_source import home
+
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -45,7 +47,7 @@ GOLDEN = REPO / "tests" / "fixtures" / "golden" / "mixed_task_kinds"
 #: unchaptered sections were hiding.
 MACRO_MICRO = REPO / "tests" / "fixtures" / "macro_micro" / "run"
 FIXTURES = {"golden": GOLDEN, "macro_micro": MACRO_MICRO}
-CHAPTERS_JS = REPO / "bga" / "viewer" / "chapters.js"
+CHAPTERS_JS = home("chapters")
 
 # The acceptance test's bound, stated here rather than counted off the
 # module. Reading the table and asserting its length against itself is
@@ -55,8 +57,8 @@ CHAPTERS_AT_MOST = 8
 
 
 def _table():
-    """`[(id, title)]`, read out of `chapters.js`."""
-    source = CHAPTERS_JS.read_text(encoding="utf-8")
+    """`[(id, title)]`, read out of the page's outline."""
+    source = home("CHAPTERS").read_text(encoding="utf-8")
     block = source.split("export const CHAPTERS = [", 1)[1].split("\n];", 1)[0]
     found = re.findall(r'id:\s*"([a-z]+)",\s*\n\s*title:\s*"([^"]+)"', block)
     assert found, "could not read the chapter table"

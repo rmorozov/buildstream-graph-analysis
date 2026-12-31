@@ -18,44 +18,43 @@
 // `import` lines, and a re-export is a module it would never inline
 // (`UX-199`).
 import { elementAnchor, served, safeStorage } from "./primitives.js";
-import { bytes, el, headDoors, heading, quantity, title, typesetAlways } from "./format.js";
+import { el, headDoors, quantity, typesetAlways } from "./format.js";
 import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
          PERFETTO_FRIENDLY_URL } from "./perfetto.js";
-// `renderBlastTree` is *not* imported here: `views.js` draws the tree
-// inside `renderBlastSearch`, and the name sat in this list unused
-// until UX-337 counted what each half of the file actually reaches for.
-import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch, renderRebuilds,
-         renderBlastOffline, renderOverview, renderEvidence,
-         renderCriticalPath } from "./views.js";
-// `UX-337`: the two chapters that moved out of `views.js`. Named
-// directly, one import per file - `views.js` could re-export them, but
-// the export's `_module_order` walks `import` lines and a re-export is
-// a module it would never inline (`UX-199`).
-import { renderCulprits, renderElementHistory, renderHorizon,
-         renderElementSections, cardBody, ensureElementSection, seatCards, pressedRow, seatOf, uidForAnchor,
-         renderEdgeWhatIf, elementUids } from "./element.js";
-import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
-import { anchor, collapsible, currentChapter, toc, scrollspy, stepper, runSelector,
-         jumpTargets, matches, paletteResults } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, markSince,
-         revealAndLand, setAllOpen } from "./chapters.js";
-// UX-302: the second of §1's two deliberate raw-JSON sites - the one
-// the reader asks for, per section, because pasting a section into an
-// issue is what people do with a report.
+import { cardBody, elementUids, ensureElementSection, pressedRow, renderElementHistory, renderElementSections, seatCards, seatOf, uidForAnchor } from "./element.js";
+import { anchor, collapsible, currentChapter, jumpTargets, paletteResults, runSelector, scrollspy, stepper, toc } from "./nav.js";
+import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, revealAndLand, setAllOpen } from "./chapters.js";
 import { jsonToggles } from "./rawjson.js";
-// UX-334: `name` and `id` on every control the page builds - see the
-// measured counts in the module.
 import { contained } from "./controls.js";
 import { applyView, joinHash, openFolds, shutFolds, splitHash, viewLink,
          wireViewState, copyFormatBox } from "./viewstate.js";
 import { applyFocus, applyMarks, clearFocus, driveFilters, focusedElement, readMarks,
          renderFocusBar, renderMarkSummary } from "./focus.js";
-import { renderQuestions } from "./questions.js";
 import { copy, elementsDrawn } from "./tables.js";
-import { strip } from "./drawings.js";
-import { decisionInvestigation, investigate, investigateButton, render,
-         renderVerdict, seatFindings, traceUrl } from "./sections.js";
+import { render } from "./sections.js";
 import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
+import { decisionInvestigation, investigate, investigateButton, markSince, seatFindings, traceUrl } from "./findings.js";
+import { partCompare, renderBand, renderBandUnavailable, renderCulprits, renderTrend } from "./part_compare.js";
+import { partChange, partElements, renderBlastOffline, renderBlastSearch, renderRebuilds } from "./part_elements.js";
+import { renderDecision, renderEdgeWhatIf, renderHorizon } from "./part_first.js";
+import { partTime, renderCriticalPath, renderOverview } from "./part_time.js";
+import { partTrust, renderEvidence, renderInvestigation, renderProvenanceRecords } from "./part_trust.js";
+import { renderQuestions } from "./perfetto_questions.js";
+import { partMachine } from "./part_machine.js";
+
+const PAGE_PARTS = [partChange, partCompare, partTime, partMachine, partElements, partTrust];
+// `renderBlastTree` is *not* imported here: `views.js` draws the tree
+// inside `renderBlastSearch`, and the name sat in this list unused
+// until UX-337 counted what each half of the file actually reaches for.
+// `UX-337`: the two chapters that moved out of `views.js`. Named
+// directly, one import per file - `views.js` could re-export them, but
+// the export's `_module_order` walks `import` lines and a re-export is
+// a module it would never inline (`UX-199`).
+// UX-302: the second of §1's two deliberate raw-JSON sites - the one
+// the reader asks for, per section, because pasting a section into an
+// issue is what people do with a report.
+// UX-334: `name` and `id` on every control the page builds - see the
+// measured counts in the module.
 
 // `UX-1037` (§3k): a bespoke element list past the table bound is §1's own.
 const bounded = (key, items) => (items.length > TABLE_OPENS_BOUNDED_ABOVE
@@ -1003,7 +1002,7 @@ async function boot() {
     renderProvenanceRecords(payload, root, schemas[payload.schema]);
 
     seatFindings(root);
-    chapters(root, document, payload, comparison);
+    chapters(root, document, payload, comparison, PAGE_PARTS);
     markSince(root, comparison);
     for (const table of root.querySelectorAll?.("table") ?? []) nameTable(table);
 

@@ -56,6 +56,8 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 from pages import snapshot_copy
 
+from tests.viewer_source import source
+
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 VIEWER = REPO / "bga" / "viewer"
@@ -297,9 +299,9 @@ class TestTheGradeWalk:
         """And the variables those `${H}` boxes interpolate - or the
         clause above has a hole shaped like a local constant, which is
         how the store diagram's `const H = 40` would have survived."""
-        source = (VIEWER / "views.js").read_text(encoding="utf-8")
-        assigns = re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", source)
-        assert assigns, "no figure height assigned in views.js"
+        text = source("renderBand", "renderCriticalPath")
+        assigns = re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", text)
+        assert assigns, "no figure height assigned in the drawn parts"
         for expr in assigns:
             assert "SCALE[" in expr, f"a figure's height is a local constant: {expr}"
 

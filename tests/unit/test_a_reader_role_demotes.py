@@ -302,7 +302,10 @@ class TestARoleDemotesRatherThanHides:
 #: its role is **declared at the construction site**, which is a weaker
 #: source and therefore a stricter clause: every site either declares or
 #: says at the site why it does not, and no site is left silent.
-_BUILT_IN = ("bga/viewer/views.js", "bga/viewer/element.js", "bga/viewer/questions.js")
+_BUILT_IN = tuple(
+    f"bga/viewer/{name}.js"
+    for name in ["views", "element", "part_time", "part_elements", "part_compare", "part_trust", "perfetto_questions"]
+)
 
 #: The two shapes a section is constructed in, and the two the reader is
 #: declared in. `data-section` is the page's own key for a section
@@ -317,8 +320,8 @@ _FUNCTION = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s+(\w+)", re.MULTI
 
 
 def _sites():
-    """`{function name: (key, roles or None, reason)}` over the three
-    page-building modules.
+    """`{function name: (key, roles or None, reason)}` over every
+    viewer module.
 
     Split on the top-level `function` seams the module graph already
     uses, because a construction site's declaration is in the function
@@ -363,9 +366,9 @@ class TestEveryPageBuiltSectionDecidesItsReader:
         sites = _sites()
         assert len(sites) >= 12, sorted(sites)
         assert {
-            "views.js::renderBlastSearch",
-            "views.js::renderOverview",
-            "questions.js::renderQuestions",
+            "part_elements.js::renderBlastSearch",
+            "part_time.js::renderOverview",
+            "perfetto_questions.js::renderQuestions",
         } <= set(sites), sorted(sites)
 
     def test_no_site_is_silent(self):

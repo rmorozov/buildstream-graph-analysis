@@ -88,7 +88,6 @@ ASSETS = (
     # and the machinery that turns a value into an interrogable
     # table.
     "element.js",
-    "decision.js",
     "format.js",
     "structured.js",
     # UX-194: the Perfetto handoff and the canned-SQL page.
@@ -130,6 +129,8 @@ ASSETS = (
     # which is why the guard over this list now follows every
     # import from each entry module rather than naming three.
     "chapters.js",
+    # `UX-4650`: the parts, their questions and their sections, as data.
+    "outline.js",
     # UX-302: the style guide's §1 dispatch table, and the "view
     # as JSON" toggle that is one of its two deliberate raw-JSON
     # sites. Served as well as inlined: a served page imports
@@ -151,6 +152,15 @@ ASSETS = (
     # `views.js` uses it - which `app.js` could not have provided
     # without the cycle its own note forbids.
     "controls.js",
+    # `UX-4650`: one file for each part of the page, and what bga found.
+    "findings.js",
+    "part_first.js",
+    "part_time.js",
+    "part_machine.js",
+    "part_elements.js",
+    "part_compare.js",
+    "part_trust.js",
+    "perfetto_questions.js",
 )
 # `UX-1127`: the file name comes from this table, never from the request's text.
 _ASSET_NAMES = {name: name for name in ASSETS}

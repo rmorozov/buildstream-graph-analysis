@@ -616,7 +616,7 @@ class TestTheHandoffSectionNamesTheMissingArrows:
     what to open the trace for."""
 
     SCRIPT = (
-        'const q = await import("./bga/viewer/questions.js");'
+        'const q = Object.assign({}, await import("./bga/viewer/questions.js"), await import("./bga/viewer/perfetto_questions.js"));'
         'const shim = await import(process.env.BGA_DOM_SHIM);'
         'const make = (t, a = {}, ...c) => { const n = shim.makeNode(t);'
         '  for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);'

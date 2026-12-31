@@ -1324,7 +1324,7 @@ paragraph below had aged by one module before anything read it.
 
 ```text
 $ git ls-files -- 'bga/viewer/*.js' | wc -l
-23                                  viewer modules
+31                                  viewer modules
 $ git grep -l 'el("table"' -- 'bga/viewer/*.js' | wc -l
 1                                   modules that construct a table
 ```
@@ -1552,7 +1552,7 @@ against the matrix, so a new word for an old concept reddens.
 
 Measured on `main` at `98ab850`, booted on `golden`/`macro_micro`: two
 "why" affordances on every top action (a plain `a.why` link to
-`#findings` and `renderWhyRanked`'s disclosure); `bga/viewer/views.js`'s
+`#findings` and `renderWhyRanked`'s disclosure); `bga/viewer/part_trust.js`'s
 "What this **capture** supports" heading against "Could not load this
 **run**", "This **run** names this element..." elsewhere on the same
 page; `bga/schemas.py` (651 `"description"` fields feeding the `?`
@@ -1568,7 +1568,7 @@ text. A row with no measured drift keeps its one word for completeness.
 |---|---|---|---|
 | the whole thing analyzed | run | build, capture | this report's headings/banners; 49 schema descriptions still say "build"/"capture" - not swept this round, `UX-1019` |
 | a BuildStream recipe | element | — | this report; `element\|KIND\|KIND\|n` is register (§4g item 3), not this row - a scheduler task (one fetch or build attempt on an element) is a different, kept concept, not a synonym for the element it acts on |
-| the longest dependency path | critical path | — | most prose already says "critical path" (`element.js`, `questions.js`, 20+ schema descriptions); four `decision.js`/`views.js` labels still say "chain", found but not fixed - renaming them costs 6 words, over §3e's `macro_micro` volume budget by 6 (`test_the_page_has_a_volume_budget.py`), so the guard does not yet enforce this row rather than trading one guard's red for another's |
+| the longest dependency path | critical path | — | most prose already says "critical path" (`element.js`, `questions.js`, 20+ schema descriptions); four `part_first.js`/`part_time.js` labels still say "chain", found but not fixed - renaming them costs 6 words, over §3e's `macro_micro` volume budget by 6 (`test_the_page_has_a_volume_budget.py`), so the guard does not yet enforce this row rather than trading one guard's red for another's |
 | an answer the page ranks | finding | — | this report |
 | the runbook step a reader takes | next step | — | this report |
 | the cap of builders at the host's cores (`UX-861`), as a binding constraint | host cores | — | the 2,402-element two-plane page read "Binding constraint: CPU" while 0.86 of 4 cores were busy (`UX-1246`); "CPU" stays the word for a CPU figure that binds unclamped, so it is not a rejected synonym here |
@@ -1664,7 +1664,7 @@ and its `aria-details` names the table (`UX-1202`,
 names its route: the density strip, decomposition and interval draw
 their table twin (§2a, §2f) behind a control in the same figure, and an
 annotation-grade drawing points at the table or values it sits beside
-with `aria-details`. The two exhibit drawings in `views.js`, the
+with `aria-details`. The two exhibit drawings in `part_compare.js`, the
 comparison band and the store trend, have no twin named here, so the
 row that lands this rule draws one for each. The guard asserts, per
 `svg[role=img]`, a non-empty name and a route that resolves to a node
@@ -1764,8 +1764,8 @@ not monospace, no `code` element, no copy control. Behind it:
 "argv": ["bga", "blast", "layer08/mod073.bst", "/tmp/…/run"]
 ```
 
-**The same field renders correctly two other places.** `decision.js:737`
-and `views.js:500` both do `argv.join(" ")` and attach a copy control.
+**The same field renders correctly two other places.** `part_trust.js`
+and `part_first.js` both do `argv.join(" ")` and attach a copy control.
 The third site declares it a table column (`bga/schemas.py:3134`) and
 gets the generic array path.
 
@@ -2523,8 +2523,8 @@ the census runs at the largest class.
 | cell text | `CELL_TEXT_CAP` characters | the labeled fold | `structured.js` |
 | long scalar array | count + folded list | not measured here | `shapes.js` |
 | map (`dl`), one key per element | bounded pairs (`UX-419`) | the rest leave the document (`UX-526`) | §3e |
-| chain and element lists | `PATH_HEAD` + `PATH_TAIL` | "+N more" pages `REVEAL_STEP` names at a time (`UX-1029`) | `views.js`, `structured.js`; `element.js` through `app.js`'s `bounded` (`UX-1037`); a finding's `elements` in `sections.js` (`UX-1053`) |
-| a blast answer's elements, served page only | `BLAST_ROWS` rows, nearest first | "‹ Prev" and "Next ›" replace the page (`UX-2940`) | `views.js` |
+| chain and element lists | `PATH_HEAD` + `PATH_TAIL` | "+N more" pages `REVEAL_STEP` names at a time (`UX-1029`) | `views.js`, `structured.js`; `element.js` through `app.js`'s `bounded` (`UX-1037`); a finding's `elements` in `findings.js` (`UX-1053`) |
+| a blast answer's elements, served page only | `BLAST_ROWS` rows, nearest first | "‹ Prev" and "Next ›" replace the page (`UX-2940`) | `part_elements.js` |
 | findings | 40 cards, the rest as fragment targets | "Show all" hydrates once (§3j) | §3j |
 | a list inside a sentence (finding text, a chapter's answer) | the top few by name, the rest as a count | the section or table the sentence cites | the analyzer's sentences |
 | evidence, overview | `EVIDENCE_SHOWN`, `OVERVIEW_SHOWN` | not measured here | `sections.js`, `primitives.js`; the culprits are table rows (`UX-1188`) |

@@ -60,6 +60,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from browser import NO_BROWSER, Browser, find_chrome
 from degenerate_store import SHAPES, damaged
 
+from tests.viewer_source import home
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
@@ -351,7 +353,7 @@ class TestTheContainmentItselfWorks:
 
         assets = tmp_path / "viewer"
         shutil.copytree(ASSET_DIR, assets)
-        views = assets / "views.js"
+        views = assets / home("renderOverview").name
         source = views.read_text(encoding="utf-8")
         anchor = "export function renderOverview(payload) {"
         assert anchor in source, "renderOverview moved; re-anchor the probe"

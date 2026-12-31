@@ -296,8 +296,8 @@ def _verdict(**fields):
         "capacity_recommendation": {"verdict": "Keep 4 builders: the graph allows 5."},
     }
     script = (
-        "import { CHAPTERS } from './bga/viewer/chapters.js';"
-        f"console.log(CHAPTERS.find((one) => one.id === 'machine').answer({json.dumps(said)}))"
+        "import { partMachine } from './bga/viewer/part_machine.js';"
+        f"console.log(partMachine.answer({json.dumps({'payload': said})}))"
     )
     return subprocess.run(
         ["node", "--input-type=module", "-e", script], cwd=REPO, capture_output=True, text=True, check=True, timeout=60

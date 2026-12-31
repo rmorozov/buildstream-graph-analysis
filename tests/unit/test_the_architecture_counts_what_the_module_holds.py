@@ -40,9 +40,11 @@ import subprocess
 
 import pytest
 
+from tests.viewer_source import home
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ARCHITECTURE = REPO / "docs/design/architecture.md"
-CHAPTERS_JS = REPO / "bga/viewer/chapters.js"
+CHAPTERS_JS = home("CHAPTERS")
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 

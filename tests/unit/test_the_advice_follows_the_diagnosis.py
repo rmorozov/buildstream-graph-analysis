@@ -186,7 +186,7 @@ _WHATIF = {
 )  # fmt: skip
 def test_the_what_if_offers_the_ranked_fixes_and_says_the_saving(diagnosis, pick, projected, said):
     payload = {**_WHATIF, "headline": {**_WHATIF["headline"], "diagnosis": diagnosis}}
-    out = _node(f"""const {{ renderHorizon }} = await import("./bga/viewer/element.js");
+    out = _node(f"""const {{ renderHorizon }} = await import("./bga/viewer/part_first.js");
       const section = renderHorizon({json.dumps(payload)}, async () => ({{ projected: {json.dumps(projected)} }}));
       const boxes = all(section, (n) => n.attrs["data-whatif-element"]);
       boxes.find((n) => n.attrs["data-whatif-element"] === "{pick}").listeners.change[0]();
@@ -228,7 +228,7 @@ def test_a_command_stands_in_the_row_of_the_fix_it_runs_and_no_other(tmp_path, o
     owed = [[" ".join(s["argv"]) for s in steps if fix["step"] in s["reason"]] for fix in fixes][::order]
     assert sorted(map(len, owed)) == [0, 1], steps
     report = {"schema": schemas.ANALYZE, "headline": {**headline, "top_actions": fixes[::order]}, "next_steps": steps}
-    rows = _node(f"""const {{ renderDecision }} = await import("./bga/viewer/decision.js");
+    rows = _node(f"""const {{ renderDecision }} = await import("./bga/viewer/part_first.js");
       const every = (n) => [n, ...(n.children ?? []).flatMap(every)], attr = (n, name) => n.getAttribute?.(name);
       const list = every(renderDecision({json.dumps(report)}, () => {{}}, {{}})).find((n) => attr(n, "id") === "decision-next");
       console.log(JSON.stringify(list.children.map((li) => [li.textContent,

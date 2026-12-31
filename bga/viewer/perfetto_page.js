@@ -5,8 +5,8 @@
 // is listening to it - so `bga view --perfetto` lands on a button
 // that does nothing at all.
 import { handOff, deepLink } from "./perfetto.js";
-import { renderQuestions } from "./questions.js";
 import { elementUids } from "./element.js";
+import { renderQuestions } from "./perfetto_questions.js";
 
 const line = document.getElementById("line");
 const deep = document.getElementById("deep");

@@ -28,11 +28,11 @@ export const SEPARATOR = "~";
 // I want you to look at" and "here is where I got to" are both links.
 import { applyFocus, applyMarks, captureFocusAndMarks, clearFocus, DRIVEN,
          parseMarks } from "./focus.js";
-// UX-318: table focus is view state by the same argument - "look at
-// this table, all of it" is a link somebody pastes into an issue.
 import { applyTableFocus, captureTableFocus } from "./tablefocus.js";
 import { safeStorage } from "./primitives.js";
 import { applyFolds, foldSnapshot } from "./chapters.js";
+// UX-318: table focus is view state by the same argument - "look at
+// this table, all of it" is a link somebody pastes into an issue.
 
 // UX-642: two attributes name one thing. The fixed folds set
 // `data-fold`; every fold `structured.js` builds carries its payload

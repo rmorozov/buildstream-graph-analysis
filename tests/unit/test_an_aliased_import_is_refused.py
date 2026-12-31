@@ -75,7 +75,7 @@ class TestTheTreeItProtects:
             name: _aliased_imports((REPO / "bga/viewer" / name).read_text(encoding="utf-8")) for name in bundle
         }
         assert len(offenders) == len(bundle) >= 20
-        assert {"decision.js", "format.js"} <= set(offenders)
+        assert {"part_first.js", "format.js"} <= set(offenders)
         assert {n: a for n, a in offenders.items() if a} == {}
 
 
@@ -88,7 +88,7 @@ class TestTheRefusalReachesTheCaller:
         viewer.mkdir()
         for module in _module_order("app.js"):
             source = (REPO / "bga/viewer" / module).read_text(encoding="utf-8")
-            if module == "decision.js":
+            if module == "part_first.js":
                 # the planter reads the live import, so a name added to it does not unplant it
                 source = re.sub(
                     r"(import \{[^}]*\bheading)\b(?! as)([^}]*\} from \"\./format\.js\")",
@@ -101,8 +101,8 @@ class TestTheRefusalReachesTheCaller:
         script = (
             f"import sys; sys.path.insert(0, {str(REPO)!r});\n"
             f"import tools.bga_view as v; v.ASSET_DIR = {str(viewer)!r};\n"
-            "v._inline_module('decision.js')\n"
+            "v._inline_module('part_first.js')\n"
         )
         done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
         assert done.returncode != 0
-        assert "decision.js" in done.stderr and "headingOf" in done.stderr
+        assert "part_first.js" in done.stderr and "headingOf" in done.stderr

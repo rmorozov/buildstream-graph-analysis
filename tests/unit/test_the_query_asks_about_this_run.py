@@ -48,6 +48,8 @@ sys.path.insert(0, str(REPO / "tests"))
 import pages
 from browser import NO_BROWSER, Browser, find_chrome
 
+from tests.viewer_source import source
+
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
@@ -295,13 +297,7 @@ class TestThePageSubstitutesThisRun:
 
 #: `UX-527`: what the control may draw at once, read off the source so
 #: the probe asks the page about the rule the page has.
-PICKER_SHOWN = int(
-    (REPO / "bga/viewer/questions.js")
-    .read_text(encoding="utf-8")
-    .split("PICKER_SHOWN = ", 1)[1]
-    .split(";", 1)[0]
-    .strip()
-)
+PICKER_SHOWN = int(source("elementPicker").split("PICKER_SHOWN = ", 1)[1].split(";", 1)[0].strip())
 
 #: And the number the item chose, written down - the jump box's limit.
 #: Reading the constant off the source is right for the probe and

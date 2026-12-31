@@ -15,21 +15,15 @@
  */
 import { plainValue, served } from "./primitives.js";
 import { COPY_FORMAT_MIRROR, readCopyFormat } from "./viewstate.js";
-import { BARE_KEY, COMMAND, QUANTITY, COLUMNS, SERIES, UNDRAWN, DISTRIBUTION, KEYED_BY,
-         KEYED_BY_BINARY, KEYED_BY_ELEMENTS, KEYED_BY_TASK_UID, bytes,
-         childNode, cssId, dataKeyed, el, elementColumn, guessQuantity, heading,
-         hintsOf, itemsAsShown, keyAsShown, quantity, quantityFor, readerLabel,
-         sectionHead, tally, taskUid, title } from "./format.js";
+import {
+  BARE_KEY, COLUMNS, COMMAND, DISTRIBUTION, KEYED_BY, KEYED_BY_BINARY,
+  KEYED_BY_ELEMENTS, KEYED_BY_TASK_UID, QUANTITY, SERIES, UNDRAWN, childNode,
+  cssId, dataKeyed, el, elementColumn, guessQuantity, heading,
+  hintsOf, itemsAsShown, quantity, quantityFor, readerLabel, sectionHead,
+  tally, taskUid, title,
+} from "./format.js";
 import { commandLine, identify, say } from "./controls.js";
-// UX-303: §2's two drawings. They import nothing and take their
-// formatter, so the quantity table stays here and the geometry stays
-// there.
-import { sparkline, strip, columnStrip, SERIES_MIN_POINTS,
-         GRADE_ANNOTATION, GRADE_EXHIBIT } from "./drawings.js";
-// UX-302: the style guide's §1 dispatch table, which decides *which*
-// control draws a structured value. The controls live here; the choice
-// between them lives there, so that "raw JSON unless deliberate" is a
-// rule with one enforcement point rather than a habit.
+import { GRADE_EXHIBIT, SERIES_MIN_POINTS, sparkline, strip } from "./drawings.js";
 import { CONTROLS, UNMAPPED, classify, noteUnmapped, depthSentence,
          distributionStrip, shapeOf } from "./shapes.js";
 import { enterTableFocus, focusedTable, leaveTableFocus, registerFocusTarget }
@@ -39,6 +33,13 @@ import { parseQuery, applyFilters, badgeText, rowJson, jsonNames, cellText,
          everyRow, ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, TABLE_OPENS_AT, drawBars, reorder, CARD_ROW, RECORDS }
   from "./tables.js";
 import { PATH_HEAD, PATH_TAIL, foldPath, foldedLabel } from "./views.js";
+// UX-303: §2's two drawings. They import nothing and take their
+// formatter, so the quantity table stays here and the geometry stays
+// there.
+// UX-302: the style guide's §1 dispatch table, which decides *which*
+// control draws a structured value. The controls live here; the choice
+// between them lives there, so that "raw JSON unless deliberate" is a
+// rule with one enforcement point rather than a habit.
 
 /**
  * `bga:columns` v2: an entry is a name, or an object saying what the
@@ -435,7 +436,7 @@ export function renderStructured(key, value, hint = {}, node = undefined,
   // `commandLine` returns `[code, button]` and this branch is a
   // *cell*, so it takes the code alone - the button belongs where
   // there is room for it, which is the two step lists in
-  // `decision.js` and `views.js`.
+  // `part_first.js` and `views.js`.
   //
   // Restored by `UX-450`. It was deleted to buy `UX-429` four
   // lines under the 1,500 ceiling, which left one branch of a §1
@@ -1496,5 +1497,3 @@ export function renderText(name, value, shown = null) {
 export const TABLE_OPENS_BOUNDED_ABOVE = 40;
 // `UX-1152`: at or under this many rows a table's tools carry no badge and no strip.
 const FEW_ROWS = 2;
-
-

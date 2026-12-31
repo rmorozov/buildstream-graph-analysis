@@ -1,560 +1,13 @@
-/**
- * UX-337: the decision panel - `UX-207`'s first screen.
- *
- * The last chapter of the old `views.js`, and the one that sits on top
- * of the element object: the derivation found it reaching for exactly
- * four of that chapter's symbols and for nothing else, so the three
- * files are a chain rather than a web -
- * `views.js -> element.js -> decision.js`, with `primitives.js` under
- * all three.
- *
- * A move, asserted as one: see `element.js`'s header.
- */
-import { commandLine, identify, labelFor, shellLine } from "./controls.js";
-import {
-  SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
-} from "./primitives.js";
-import {
-  SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin, lanes,
-} from "./drawings.js";
-// `UX-669`: the three local `heading` variables below became `head`
-// to take this import unaliased - the export concatenates the modules
-// into one scope and drops the `import` line, so an alias resolves to
-// a name nothing declares.
-import { CEILING, READER_LABELS, TERMS, childNode, el, findingLink, heading, hintsOf, linkNames, pathLabel, quantity, quantityAt, tally, title } from "./format.js";
-import {
-  resolvePath, elementFacts, elementHistory, renderElementHistory,
-} from "./element.js";
-// `UX-643`: the fold `UX-347` built, driven by the choice this module
-// already collects. The role decides what is promoted; `chapters.js`
-// owns how a thing folds and this module does not learn a second way.
-import { applyRole, compareDelta } from "./chapters.js";
+// `UX-4650`: part A of the page, the length of the build and what to fix first.
+import { applyRole } from "./chapters.js";
+import { commandLine, labelFor, shellLine } from "./controls.js";
+import { lanes } from "./drawings.js";
+import { elementFacts } from "./element.js";
+import { CEILING, childNode, el, findingLink, heading, hintsOf, linkNames, quantity, tally } from "./format.js";
+import { duration, elementAnchor, findingAnchor } from "./primitives.js";
 import { plural } from "./tables.js";
+import { compareDelta, renderProvenance, renderSaidOnce, renderWhyRanked } from "./findings.js";
 
-// ------------------------------------------------- UX-207: the decision
-
-/**
- * The first screen, and the only one that is not evidence.
- *
- * **Everything here is read.** The diagnosis, the ratio it came from,
- * the opportunity split and the ranked actions are all fields of the
- * published `headline` block - `UX-207`'s rule, and Direction 7's: a
- * viewer that derives the diagnosis is a second analyzer, free to
- * disagree with the report and the CI gate about the same build.
- *
- * No `headline`, no panel. An older payload renders the page it always
- * did rather than a box explaining what is missing.
- */
-/**
- * UX-229: the chain behind one claim, rendered from the published
- * record and nothing else.
- *
- * Every string here is a field of `provenance`: the sentence is
- * `rule.sentence`, the threshold is `rule.threshold`, each row is an
- * `evidence[]` entry's own `path` and `value`. The page does not
- * compare anything or decide which rule applies - it draws the object,
- * a number through the element card's formatter (`UX-1140`). That is the property the
- * no-derivation guard asserts, and it is why the record carries a
- * sentence at all: wording the comparison here would make the terminal
- * and the page two explanations of one claim.
- *
- * Folded by default. A reader who believes the finding should not have
- * to scroll past the reason they did not ask for - `UX-209`'s rule for
- * evidence, applied one level up.
- */
-export function renderProvenance(provenance, options = {}) {
-  if (!provenance || !provenance.rule) return null;
-  const details = document.createElement("details");
-  details.className = "provenance";
-  details.setAttribute("data-provenance", provenance.claim ?? "");
-  details.setAttribute("data-kind", provenance.kind ?? "");
-  if (provenance.trace_query) {
-    details.setAttribute("data-query", provenance.trace_query);
-  }
-  // `UX-448`: the other grains, where the claim reads at more than
-  // one. Published only then, so the attribute is absent on the
-  // nineteen claims with a single grain rather than repeating
-  // `data-query` - which is the shape of the field it draws.
-  if (Array.isArray(provenance.trace_queries)
-      && provenance.trace_queries.length) {
-    details.setAttribute("data-queries", provenance.trace_queries.join(" "));
-  }
-  // `UX-357` (§3a.1): the fold says how much is behind it. One level -
-  // the sentence, the rule, the evidence rows and the unpublished
-  // note are all siblings inside it - and the rows are the evidence
-  // references, which is the part a reader is deciding whether to
-  // open.
-  const evidence = Array.isArray(provenance.evidence)
-    ? provenance.evidence : [];
-  details.setAttribute("data-levels", "1");
-  details.setAttribute("data-rows", String(evidence.length));
-  const summary = document.createElement("summary");
-  // Named by the claim where the caller has twelve of these in one
-  // section and "Why" twelve times names nothing; `UX-1025`: never
-  // depth and count alone, so an unlabeled fold names its content too.
-  // `UX-4491`: a claim that names no figure has no rows to announce.
-  summary.textContent = `${options.label || "The rule"}${evidence.length ? ` · 1 level, ${plural(evidence.length, "row")}` : ""}`;
-  details.append(summary);
-
-  const why = document.createElement("p");
-  why.className = "why";
-  why.setAttribute("data-field", "provenance.rule.sentence");
-  why.textContent = provenance.rule.sentence ?? "";
-  details.append(why);
-
-  // `UX-357`: a name **or** a module. Six of `macro_micro`'s twelve
-  // records publish a module and a sentence and no named threshold -
-  // the claim is computed rather than gated - and the old condition
-  // gated the whole paragraph on the name, so those six said where
-  // they came from nowhere. "No named rule" is a fact about the claim,
-  // not a reason to withhold the file that made it.
-  if (provenance.rule.name || provenance.rule.module) {
-    const rule = document.createElement("p");
-    rule.className = "rule muted";
-    rule.setAttribute("data-rule", provenance.rule.name ?? "");
-    rule.setAttribute("data-threshold", String(provenance.rule.threshold));
-    rule.setAttribute("data-comparison", provenance.rule.comparison ?? "");
-    // And the path the rule *observed*, which is the one address that
-    // says which published number it compared. It was published from
-    // the first and rendered nowhere.
-    if (provenance.rule.observed_path) {
-      rule.setAttribute("data-observed", provenance.rule.observed_path);
-      rule.setAttribute("title", provenance.rule.observed_path);
-    }
-    // `UX-1141` (§4g.2): the constant and its file are the producer's -
-    // on the attributes and in the JSON door, never in the text.
-    rule.setAttribute("data-module", provenance.rule.module ?? "");
-    // `UX-1159`: the path is on the hover and `data-observed`; the text says its label.
-    const observed = provenance.rule.observed_path
-      ? `${pathLabel(options.schema, provenance.rule.observed_path)} ` : "";
-    rule.textContent = provenance.rule.name
-      ? `Threshold ${observed}${provenance.rule.comparison ?? "="} ${provenance.rule.threshold}`
-      : `No named threshold; ${observed ? observed + (provenance.rule.comparison ?? "") : "computed"}`.trim();
-    details.append(rule);
-  }
-
-  const refs = evidence;
-  if (refs.length) {
-    const list = document.createElement("dl");
-    list.className = "pairs evidence-refs";
-    for (const ref of refs) {
-      const term = document.createElement("dt");
-      term.setAttribute("data-path", ref.path ?? "");
-      term.setAttribute("title", ref.path ?? "");
-      term.textContent = pathLabel(options.schema, ref.path);
-      const value = document.createElement("dd");
-      value.setAttribute("data-raw", ref.value === null || ref.value === undefined
-        ? "" : String(ref.value));
-      value.setAttribute("data-resolved", String(ref.resolved !== false));
-      // An unresolved reference says so rather than rendering as a
-      // blank cell: "the path is broken" and "the field is null" are
-      // different, and the published record already distinguishes them.
-      // `UX-483`: a row whose path resolved to a *container* carries
-      // its shape and not a copy of it - the record cites this
-      // document, and inlining a population would publish it twice.
-      // Rendered as what it is rather than as `undefined`, which is
-      // what `String(ref.value)` produces for an absent key.
-      value.textContent = ref.resolved === false
-        ? "unresolved"
-        : (ref.elided ? `${ref.elided} — follow the path`
-                      : shownValue(ref.value, quantityAt(options.schema, ref.path)));
-      list.append(term, value);
-    }
-    details.append(list);
-  }
-
-  // `UX-357`: the document every path above walks - `UX-1159`: on the
-  // fold for the copy, not in the reader's text.
-  if (provenance.document) details.setAttribute("data-document", provenance.document);
-
-  const unpublished = Array.isArray(provenance.unpublished_inputs)
-    ? provenance.unpublished_inputs : [];
-  if (unpublished.length) {
-    const note = document.createElement("p");
-    note.className = "muted unpublished";
-    note.setAttribute("title", unpublished.join(", "));
-    note.textContent = "Also read, not published here: "
-      + unpublished.map((p) => pathLabel(options.schema, p)).join(", ");
-    details.append(note);
-  }
-  return details;
-}
-
-/**
- * `UX-357`: one provenance block per published claim, under the index.
- *
- * `provenance` renders as a table, because that is what its schema
- * declares - `bga:columns` names `claim` and `kind`, and a table takes
- * the two scalar columns and drops everything nested. Measured on
- * `macro_micro`: the section drew the claim and the numbers, and
- * withheld the four things that make it provenance -
- *
- * ```text
- *   rule.module           0 of 12
- *   rule.name             0 of 5
- *   rule.observed_path    0 of 5
- *   rule.sentence         1 of 12
- *   unpublished_inputs    0 of 3
- *   evidence[].path       7 of 29
- * ```
- *
- * - which is the one section on the page whose whole job it fails by
- * rendering. A provenance section that shows the verdict and hides the
- * rule is an assertion.
- *
- * The shape is the page's own, not a new one: an **index table plus a
- * detail block per row**, which is exactly what `elements` and the
- * element sections are. `UX-338` forbids drawing one population twice
- * as two full renderings; a two-column index over twelve claims and
- * twelve folded records is the relationship that item's own fix left
- * in place.
- */
-export function renderProvenanceRecords(payload, root, schema = null) {
-  const section = root?.querySelector?.('[data-section="provenance"]');
-  if (!section) return 0;
-  const records = Array.isArray(payload?.provenance) ? payload.provenance : [];
-  let drawn = 0;
-  for (const record of records) {
-    const block = renderProvenance(record,
-      { label: record.claim ? title(record.claim) : "", schema });
-    if (!block) continue;
-    block.id = `provenance-${record.claim}`;
-    (section.querySelector("details.rest") ?? section).append(block);
-    drawn += 1;
-  }
-  return drawn;
-}
-
-/**
- * UX-227: why *this* element is ranked first, as one compact answer.
- *
- * The page could already say `openssl.bst` is worth 522 s, sits at
- * 18.6% of the path, has 14 consumers and moved since the last
- * capture - in five different sections. What it could not do was say
- * them together, as the reason. This gathers them under the question.
- *
- * **Gathering, not deriving.** Every row is a value read out of a
- * published field, and carries the `path` it was read from in
- * `data-field` - a path in the grammar `resolvePath` and
- * `bga/provenance.py` both walk, so a reader (or a guard) follows it
- * back into the payload rather than trusting the number. The reason
- * the claim is ranked at all comes from `UX-229`'s provenance record,
- * looked up by the `finding_id` the action carries: the composition
- * this item was filed with is the interim, and the contract is what it
- * reads now. `UX-344` published those records once, at the top level,
- * so this is a lookup by claim rather than a walk down a `see` path
- * into a copy of the record inside the finding.
- */
-export function renderWhyRanked(payload, action, options = {}) {
-  const uid = action?.element_uid;
-  // `UX-1258`: a step with no element is explained by its finding's own facts.
-  const key = uid ?? action?.finding_id;
-  if (!key) return null;
-  const facts = uid ? elementFacts(payload).get(uid) : stepFacts(payload, action.finding_id);
-  const record = (payload?.provenance ?? []).find(
-    (entry) => entry?.claim === action?.finding_id) ?? null;
-  const history = uid && options.store
-    ? renderElementHistory(options.store, uid, options.schema ?? null) : null;
-  // `elementFacts` touches a record for every uid a source *names*, so
-  // a top action alone produces an empty one. The fold needs something
-  // to say: no facts, no rule and no history is no block, which is
-  // `UX-194`'s dead-control rule applied to an explanation.
-  const rows = facts?.rows ?? [];
-  const findings = (facts?.findings ?? []).filter(
-    (finding) => !options.said?.has(finding.id));
-  const ownRule = record && options.ranking !== action?.finding_id;
-  if (!rows.length && !findings.length && !ownRule && !history) return null;
-  // A step whose own finding has no facts draws nothing rather than borrowing another's.
-  if (!uid && !rows.length) return null;
-
-  const details = el("details", { class: "why-ranked", "data-why": key },
-    el("summary", {}, options.rank ? `Why #${options.rank}` : "Why this one"));
-
-  // The rule that ranked it, from the finding's own record - unless
-  // every action shares that record, in which case `renderDecision`
-  // has already stated it once above the list (`UX-371`).
-  if (ownRule) {
-    const chain = renderProvenance(record, { schema: options.reportSchema });
-    if (chain) {
-      chain.setAttribute("open", "");
-      details.append(chain);
-    }
-  }
-
-  // What this run measured about it, each value beside its path.
-  if (rows.length) {
-    // A row with no label is a second value under the term above it.
-    details.append(el("dl", { class: "pairs why-facts" }, rows.flatMap((row) => [row.label ? el("dt", {}, row.label) : null,
-      el("dd", { class: "num", "data-field": row.path, "data-raw": String(row.value) }, factText(row))])));
-  }
-
-  // The findings that name it - references, not restatements.
-  for (const finding of findings) {
-    details.append(el("p", { class: "muted why-finding", "data-finding": finding.id ?? "" }, findingLink(finding)));
-  }
-
-  if (history) details.append(history);
-  return details;
-}
-
-/** `UX-1146`: the findings several Why folds share, each said once. */
-function renderSaidOnce(common) {
-  // Folded like the Why folds it came out of; the label is its count (§6e.13).
-  // `UX-357` (§3a.1): one level, the findings are its rows.
-  return el("details", { class: "why-shared", "data-levels": "1", "data-rows": String(common.length) },
-    el("summary", {}, `What they share \u00b7 1 level, ${plural(common.length, "row")}`),
-    common.map(({ finding, ranks }) => {
-      const which = ranks.map((rank) => `#${rank}`);
-      return el("p", { class: "muted why-finding", "data-finding": finding.id ?? "", "data-ranks": ranks.join(" ") },
-        `${which.slice(0, -1).join(", ")} and ${which.at(-1)}: `, findingLink(finding));
-    }));
-}
-
-/** One fact, in the unit the source declared it in. */
-/** `UX-1258`: a step's facts from its own finding; only the capacity recommendation has any, one term per constraint. */
-function stepFacts(payload, findingId) {
-  const constraints = findingId === "capacity-recommendation" ? payload?.capacity_recommendation?.constraints : null;
-  const rows = (constraints ?? []).flatMap((row) => {
-    const at = `capacity_recommendation.constraints[name=${row.name}]`;
-    return [{ label: `${shownValue(row.name)} allows`, path: `${at}.allows`, value: row.allows, kind: "count" },
-            { label: null, path: `${at}.reason`, value: row.reason }];
-  });
-  return { rows, findings: [] };
-}
-
-function factText(row) {
-  return shownValue(row.value, row.kind);
-}
-
-// `UX-1140`: a number through the element card's formatter; a key through its reader label (`UX-1246`); anything else verbatim.
-function shownValue(value, kind) {
-  if (typeof value === "number") return quantity(value, kind);
-  const said = plainValue(value);
-  return Object.hasOwn(READER_LABELS, said) ? READER_LABELS[said] : said;
-}
-
-/**
- * UX-228: focus is an investigation, not a dimmer.
- *
- * `UX-222` built focus as visual state - one element held, the rest
- * dimmed, the document unharmed - and that is still exactly what it
- * does. What the reader actually wanted was "show me the evidence
- * about *this*", and today that evidence is in four places: the
- * element's own section, its blast, its history, the finding that
- * names it.
- *
- * So focusing also *assembles*: why it matters, what evidence exists,
- * what it is connected to, and what to do. Every value is read from a
- * published field and carries the path it came from, exactly as
- * `UX-227`'s fold does - and the panel carries `data-role`, so
- * unfocusing removes it and the document is byte-identical to
- * never-focused.
- *
- * No pane, no drawer, no overlay: round 24's argument stands, and what
- * cannot survive an export or a print does not enter the page. This is
- * a section prepended to the document and removed again.
- */
-export function renderInvestigation(payload, uid, options = {}) {
-  if (!payload || !uid) return null;
-  const section = document.createElement("section");
-  section.className = "investigation";
-  section.setAttribute("data-role", "focus-investigation");
-  section.setAttribute("data-section", "investigation");
-  section.setAttribute("data-element", uid);
-  const head = document.createElement("h2");
-  head.textContent = `Everything about ${uid}`;
-  section.append(head);
-
-  const groups = [
-    ["why", "Why it matters", investigationWhy(payload, uid, options)],
-    ["evidence", "What evidence exists", investigationEvidence(payload, uid,
-                                                               options)],
-    ["relationships", "What it is connected to",
-     investigationRelations(payload, uid)],
-    ["actions", "What to do", investigationActions(payload, uid, options)],
-  ];
-  let any = false;
-  for (const [key, title, rows] of groups) {
-    if (!rows.length) continue;
-    any = true;
-    const group = document.createElement("div");
-    group.className = "investigation-group";
-    group.setAttribute("data-group", key);
-    const label = document.createElement("h3");
-    label.textContent = title;
-    group.append(label);
-    const list = document.createElement("dl");
-    list.className = "pairs";
-    for (const row of rows) {
-      const term = document.createElement("dt");
-      term.textContent = row.label;
-      const value = document.createElement("dd");
-      if (row.path) {
-        value.setAttribute("data-field", row.path);
-        value.setAttribute("data-raw", String(row.raw));
-      }
-      if (row.source) {
-        value.setAttribute("data-source", row.source);
-        value.setAttribute("data-present", String(row.present));
-      }
-      if (row.href) {
-        const link = document.createElement("a");
-        link.setAttribute("href", row.href);
-        link.textContent = row.text;
-        value.append(link);
-      } else {
-        value.textContent = row.text;
-      }
-      list.append(term, value);
-    }
-    group.append(list);
-    section.append(group);
-  }
-  return any ? section : null;
-}
-
-/** The measured case for this element, from the same rows UX-227 uses. */
-function investigationWhy(payload, uid, options) {
-  const facts = elementFacts(payload).get(uid);
-  const rows = (facts?.rows ?? []).map((row) => ({
-    label: row.label, path: row.path, raw: row.value, text: factText(row),
-  }));
-  for (const finding of facts?.findings ?? []) {
-    rows.push({ label: "Finding", text: finding.title ?? finding.id ?? "" });
-  }
-  return rows;
-}
-
-/**
- * Which published documents actually carry this element - present or
- * absent, both stated.
- *
- * "Plane 2 saw nothing here" and "Plane 2 was not run" are different
- * facts, and a list that only showed what exists would collapse them.
- */
-function investigationEvidence(payload, uid, options) {
-  const rows = [];
-  const sources = [
-    ["Critical path", `critical_path_detail[element_uid=${uid}]`],
-    ["Optimization horizon",
-     `optimization_horizon[element_uid=${uid}]`],
-    ["Off-path heavies", `latent_heavies[element_uid=${uid}]`],
-    ["Plane 2 (sandbox)", `element_join[element=${uid}]`],
-  ];
-  for (const [label, path] of sources) {
-    const found = resolvePath(payload, path);
-    // Presence is not a value *read*, so it does not claim to be one:
-    // `data-source` names where it was looked for and `data-present`
-    // says what was there. Putting a uid in `data-raw` under a path
-    // that resolves to an object would have been a traceability claim
-    // this row cannot honour.
-    rows.push({
-      label, source: path, present: found !== undefined,
-      text: found !== undefined ? "yes"
-        : resolvePath(payload, path.slice(0, path.indexOf("["))) !== undefined
-          ? "section present, this element not in it" : "not in this document",
-    });
-  }
-  const named = (payload.findings ?? []).filter(
-    (finding) => (finding.elements ?? []).includes(uid));
-  rows.push({ label: "Findings naming it", text: String(named.length) });
-  if (options.store) {
-    const { series, sawASliceAtAll } = elementHistory(options.store, uid);
-    rows.push({
-      label: "Store history",
-      text: series.length ? plural(series.length, "snapshot")
-        : sawASliceAtAll ? "not watched in these runs"
-                         : "captured before history existed",
-    });
-  }
-  return rows;
-}
-
-/** Its neighbours on the chain, and how much depends on it. */
-function investigationRelations(payload, uid) {
-  const rows = [];
-  // `UX-288`: the chain comes from `critical_path_detail`, which is now
-  // the one place the path is published. The evidence `path` each row
-  // carries has to name a field that *resolves* in the payload -
-  // provenance is checkable or it is decoration (`UX-229`) - so it
-  // cites the detail entry rather than the bare list that used to
-  // duplicate it.
-  const detail = payload?.critical_path_detail;
-  const chain = Array.isArray(detail)
-    ? detail.map((entry) => entry?.element_uid) : null;
-  if (chain) {
-    const at = chain.indexOf(uid);
-    const cite = (i) => `critical_path_detail[${i}].element_uid`;
-    if (at > 0) {
-      rows.push({ label: "Before it on the critical path", path: cite(at - 1),
-                  raw: chain[at - 1], text: chain[at - 1],
-                  href: `#${elementAnchor(chain[at - 1])}` });
-    }
-    if (at !== -1 && at < chain.length - 1) {
-      rows.push({ label: "After it on the critical path", path: cite(at + 1),
-                  raw: chain[at + 1], text: chain[at + 1],
-                  href: `#${elementAnchor(chain[at + 1])}` });
-    }
-  }
-  // UX-1200: "Blocks" is the card's count, one figure wherever it is drawn.
-  const blocks = resolvePath(payload, `elements.fan_in[${uid}].dependent_count`);
-  if (typeof blocks === "number") {
-    rows.push({ label: "Blocks", path: `elements.fan_in[${uid}].dependent_count`,
-                raw: blocks, text: plural(blocks, "element") });
-  }
-  const rebuilds = resolvePath(
-    payload, `elements.blast_radius[${uid}].rebuild_count`);
-  if (rebuilds) {  // UX-3414: an element that rebuilds nothing gets no row
-    rows.push({ label: "Rebuilds if changed",
-                path: `elements.blast_radius[${uid}].rebuild_count`,
-                raw: rebuilds, text: plural(rebuilds, "other element") });
-  }
-  return rows;
-}
-
-/** The things that already exist to do about it. */
-function investigationActions(payload, uid, options) {
-  const rows = [
-    { label: "Its section", href: `#${elementAnchor(uid)}`,
-      text: "open" },
-  ];
-  const step = (payload.next_steps ?? []).find(
-    (entry) => (entry.argv ?? []).includes(uid));
-  if (step) {
-    rows.push({ label: "Published next step", text: shellLine(step.argv) });
-  } else {
-    // The command a reader would type anyway, and the one the blast box
-    // runs when there is a server. Shown as text rather than as a dead
-    // control, which is `UX-194`'s rule.
-    rows.push({ label: "What rebuilds if you touch it",
-                text: shellLine(["bga", "blast", uid]) });
-  }
-  return rows;
-}
-
-// ------------------------------------------------- UX-372: the reader
-
-/**
- * `UX-372`: **the page had one reader.**
- *
- * It opened "What should I do?" and answered it once, for whoever was
- * looking. Measured on `macro_micro`, the three top actions are the
- * same advice three times - shorten this element, then that one, then
- * the third - which is the right answer for the person who can change
- * `core.bst` and no answer at all for the CI owner, whose lever is
- * `capacity-recommendation`, finding nine of eleven.
- *
- * Nothing here decides anything. `payload.readers` is the producer's
- * index - which reader, their question, and the finding that is their
- * biggest lever on this run - so choosing a reader is a lookup. A page
- * that ranked severities of its own would be a second decision-maker
- * and the CI comment would route differently from the report
- * (Direction 7).
- *
- * **The default answers.** With nobody chosen the chapter is what it
- * was, byte for byte: this must not become a page that says nothing
- * until a form is filled in.
- */
 function readerLead(payload, entry) {
   const finding = (payload?.findings ?? [])
     .find((f) => f?.id === entry?.leads_with);
@@ -1037,3 +490,247 @@ function actionRow(action, investigate, whyBlock = null, rate = null, cores = nu
   return row;
 }
 
+// UX-219: the horizon, drawn.
+//
+// `optimization_horizon` has carried the whole answer, per step,
+// since long before this: the saving, the makespan that remains, and -
+// the part a table hides - which elements *enter* the critical path once
+// that step is taken. That is the honest reason the savings stop adding
+// up, and it is what makes this a plan rather than a sum.
+//
+// Every width is one published `makespan_after_us` over one published
+// total. Nothing here adds savings together or projects anything: if the
+// payload publishes three steps, the plan has three rows.
+/**
+ * UX-230: choose the fixes, and see the projected build.
+ *
+ * The interaction R8 brings to a prioritisation meeting, under the
+ * review's own warning: **this must not pretend to simulate.** A page
+ * that summed per-element savings would be wrong the moment two fixes
+ * share a chain, and `UX-219` measured exactly that on the golden
+ * fixture. So:
+ *
+ * - A **prefix of the published sequence** is already answered by the
+ *   payload: `optimization_horizon[i].makespan_after_us` is the
+ *   makespan after the first `i+1` fixes, published. That subset is
+ *   read, not computed.
+ * - **Any other subset** goes to the server, which calls the same
+ *   `bga.whatif.project` the CLI does - the transport `bga blast`
+ *   established. The page adds nothing.
+ * - **Offline** (an export, `file://`) there is no server, so the
+ *   command that answers it is shown instead of a control that cannot.
+ *   `UX-199`'s honesty shape for the blast box, applied again.
+ *
+ * There is no third path. A subset the page cannot read and cannot ask
+ * about renders the question, never a guess.
+ */
+export function renderHorizon(payload, ask = null, options = {}) {
+  const steps = payload?.optimization_horizon ?? [];
+  const total = payload?.total_duration_us;
+  // `UX-2931`: the chain's plan in its own order, then a ranked fix it does not hold.
+  const ranked = (payload?.headline?.top_actions ?? []).map((action) => action?.element_uid).filter(Boolean);
+  const plan = steps.map((step) => step.element_uid);
+  const choices = [...new Set([...plan, ...ranked])];
+  if (!choices.length || !total) return null;
+  const run = options.run ?? "RUN";
+
+  // `UX-4624`: the plan of "What to fix first", which `renderDecision` seats; the address it had still lands on it.
+  const section = el("div", { id: "horizon", class: "plan", "data-role": "plan", "data-total-us": String(total) });
+  const list = el("ol", { class: "horizon" });
+  // The critical path as it stands, which the bars below shorten: the run's own length is another figure where capacity binds.
+  const now = steps.length ? steps[0].makespan_after_us + steps[0].saving_us : total;
+  const chosen = new Set(plan);
+  const boxes = choices.map((uid, at) => {
+    const box = el("input", { type: "checkbox", "data-whatif-element": uid });
+    box.checked = chosen.has(uid);
+    const row = horizonRow({ box, element: uid, why: whySlow(payload, uid), total: now, makespanUs: steps[at]?.makespan_after_us, saving: steps[at]?.saving_us });
+    list.append(row);
+    return [box, uid, row];
+  });
+  // `UX-4496`: one tool, so the anchor the choices had lands on its answer.
+  const answer = el("p", { id: "whatif", class: "whatif-answer", "data-role": "whatif-answer", "aria-live": "polite" });
+  section.append(answer, list);
+  if (steps.length) section.append(el("p", { class: "muted" }, "Each bar is the critical path with that fix and every one above it."));
+  // Why the savings stop adding up: what each step puts on the path.
+  const joins = steps.filter((step) => step.entering?.length);
+  if (joins.length) {
+    section.append(el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, "What joins the critical path after each fix"),
+      joins.map((step) => el("p", { class: "muted", "data-entering": step.entering.join(",") }, el("span", {}, `after ${step.element_uid}: `),
+        options.bounded?.("entering", step.entering) ?? step.entering.flatMap((uid, at) => [at ? ", " : "", el("a", { class: "element", href: `#${elementAnchor(uid)}` }, uid)])))));
+  }
+
+  const show = () => {
+    const selected = choices.filter((uid) => chosen.has(uid));
+    // A bar is that fix on top of every one above it, so one left out leaves the rest of the bars unsaid.
+    const out = plan.findIndex((uid) => !chosen.has(uid));
+    boxes.forEach(([, , row], at) => row.setAttribute("data-out", String(out >= 0 && at >= out)));
+    if (!selected.length) {
+      answer.setAttribute("data-source", "none");
+      answer.removeAttribute("data-makespan-us");
+      answer.textContent = "Nothing selected.";
+      return;
+    }
+    const published = publishedPrefix(payload, selected);
+    if (published !== null) {
+      const saving = steps[selected.length - 1].cumulative_saving_us;
+      answer.setAttribute("data-source", "published");
+      answer.setAttribute("data-field",
+        `optimization_horizon[${selected.length - 1}].makespan_after_us`);
+      answer.setAttribute("data-makespan-us", String(published));
+      answer.textContent =
+        `If the ticked ones took no time, the critical path would drop from ${duration(now)} to ${duration(published)}${saved(saving)}${saving > 0 ? `, ${quantity(saving / total, "share")} of the build` : ""}.`;
+      return;
+    }
+    if (!ask) {
+      // No server: the command, not a control that cannot answer.
+      answer.setAttribute("data-source", "command");
+      answer.removeAttribute("data-makespan-us");
+      answer.textContent = whatIfCommand(run, selected);
+      return;
+    }
+    answer.setAttribute("data-source", "asking");
+    answer.textContent = "Asking bga…";
+    Promise.resolve(ask(selected)).then(
+      (document_) => {
+        const projected = document_?.projected;
+        if (!projected) {
+          answer.setAttribute("data-source", "refused");
+          answer.removeAttribute("data-makespan-us");
+          answer.textContent = (document_?.refusals ?? [])
+            .map((refusal) => refusal.sentence).join(" ")
+            || "bga declined to project this selection.";
+          return;
+        }
+        answer.setAttribute("data-source", "server");
+        // `UX-2841`: where the builders set the wall, the replay at them is the answer.
+        const priced = projected.at_builders ?? projected;
+        const { baseline_makespan_us: before, makespan_after_us: after } = priced;
+        answer.setAttribute("data-makespan-us", String(after));
+        answer.textContent = `If the ticked ones took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+          + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
+      },
+      (error) => {
+        answer.setAttribute("data-source", "error");
+        answer.textContent = String(error?.message ?? error);
+      });
+  };
+
+  for (const [box, uid] of boxes) {
+    box.addEventListener?.("change", () => {
+      if (chosen.has(uid)) chosen.delete(uid);
+      else chosen.add(uid);
+      show();
+    });
+  }
+  // `UX-2841`: where capacity sets the wall the path's saving is not the build's, and no server is asked before a press.
+  if (steps.length && publishedPrefix(payload, plan) === null) {
+    answer.setAttribute("data-source", "published");
+    answer.textContent = `These would take ${duration(steps.at(-1).cumulative_saving_us)} off the critical path. This build waits on its capacity, `
+      + "so the build itself may save less: change a box to price a choice.";
+  } else show();
+  return section;
+}
+
+/** `UX-4630`: what an element took, and what Plane 2 saw it spend that on. */
+function whySlow(payload, uid) {
+  const took = payload?.elements?.element_durations?.[uid];
+  const joined = (payload?.element_join ?? []).find((entry) => entry.element === uid);
+  const { binary, cpu_share: part } = joined?.dominant_binary ?? {};
+  const narrow = (joined?.recommendations ?? []).some((advice) => advice.id === "below-granted-width");
+  const granted = joined?.resolved_jobs ?? joined?.requested_jobs;
+  return [typeof took === "number" ? duration(took) : null,
+    binary && typeof part === "number" ? `${quantity(part, "share")} of its CPU is ${binary}` : null,
+    narrow && granted ? `${joined.cores_busy.toFixed(1)} of ${granted} cores busy` : null].filter(Boolean).join(" \u00b7 ");
+}
+
+function horizonRow({ box = null, element = null, makespanUs, total, saving, why }) {
+  const measured = typeof makespanUs === "number";
+  const row = el("li", { class: "horizon-step", "data-element": element, "data-makespan-after-us": measured ? String(makespanUs) : null,
+                         "data-saving-us": typeof saving === "number" ? String(saving) : null });
+  const name = el("span", { class: "horizon-label" }, element ? el("a", { class: "element", href: `#${elementAnchor(element)}` }, element) : "now",
+    why && el("span", { class: "why-slow muted" }, why));
+  if (box) {
+    box.setAttribute("aria-label", `Fix ${element}`);
+    row.append(box);
+  }
+  row.append(name);
+  if (!measured) return row;
+  const bar = el("span", { class: "horizon-bar", "data-role": "bar" });
+  // A proportion of a published total; `setProperty`, as a custom property has no CSSOM alias (`UX-263`).
+  bar.style.setProperty("--w", `${(makespanUs / total) * 100}%`);
+  row.append(el("span", { class: "horizon-track" }, bar), el("span", { class: "horizon-value" }, duration(makespanUs)));
+  return row;
+}
+
+/** `UX-2931`: the published saving beside the total it leaves; a replay that ends later says so. */
+function saved(us) {
+  if (typeof us !== "number") return "";
+  return us < 0 ? `, ${duration(-us)} longer` : `, saving ${duration(us)}`;
+}
+
+/**
+ * The published makespan for this selection, or null when the payload
+ * does not already answer it.
+ *
+ * Only a *prefix* of the sequence is published: the horizon is greedy,
+ * so step `i`'s makespan assumes steps `0..i-1` were taken. A selection
+ * that skips one is a different question and the payload does not hold
+ * its answer.
+ */
+export function publishedPrefix(payload, selected) {
+  const steps = payload?.optimization_horizon ?? [];
+  if (!selected.length || selected.length > steps.length) return null;
+  // `UX-2841`: the horizon prices the chain, and a capacity-bound wall is not the chain.
+  if (payload.headline?.diagnosis === "capacity_bound") return null;
+  for (let i = 0; i < selected.length; i += 1) {
+    if (steps[i].element_uid !== selected[i]) return null;
+  }
+  const makespan = steps[selected.length - 1].makespan_after_us;
+  return typeof makespan === "number" ? makespan : null;
+}
+
+/** The command that answers a selection the page cannot. */
+export function whatIfCommand(run, selected) {
+  return shellLine(["bga", "whatif", run, ...selected.flatMap((uid) => ["--element", uid])]);
+}
+
+// UX-1357: price dropping a chain edge; served, bga replays it; offline, the command.
+export function renderEdgeWhatIf(payload, ask = null, options = {}) {
+  const chain = (payload?.critical_path_detail ?? []).map((entry) => entry.element_uid);
+  if (chain.length < 2) return null;
+  const select = el("select", { "data-role": "edge-whatif-edge" }, chain.slice(1).map((succ, i) =>
+    el("option", { value: String(i) }, `${chain[i]} → ${succ}`)));
+  select.value = String(chain.length - 2);
+  const label = el("label", {}, "Price dropping the chain edge ");
+  labelFor(label, select, "edge-whatif");
+  const answer = el("p", { "data-role": "edge-whatif-answer", "data-source": "none", "aria-live": "polite" });
+  const pruned = el("p", { "data-role": "edge-whatif-pruned" });
+  const settle = (source, text, names = "") => {
+    answer.setAttribute("data-source", source);
+    answer.textContent = text;
+    pruned.textContent = names;
+  };
+  const show = () => {
+    if (!ask) return settle("command", shellLine(["bga", "whatif", options.run ?? "RUN", "--drop-edge", chain[select.value], chain[+select.value + 1]]));
+    settle("asking", "Asking bga…");
+    Promise.resolve(ask([chain[select.value], chain[+select.value + 1]])).then(({ edges } = {}) => {
+      const p = edges?.projected;
+      if (!p) return settle("refused", (edges?.refusals ?? []).map((r) => r.sentence).join(" "));
+      const at = +select.value;
+      const reads = (to) => `the replay reads ${duration(p.baseline_makespan_us)} → ${duration(to)} `
+        + `(observed ${duration(payload.total_duration_us)})`;
+      const counts = `${p.elements_before} → ${p.elements_after} elements`;
+      // UX-3422: where the drop prunes and the edge can move to runtime, that figure first.
+      const priced = typeof p.kept_elements_us !== "number"
+        ? `${reads(p.makespan_after_us)}, ${counts}.`
+        : `${reads(p.kept_elements_us)} with it as a runtime edge, all ${p.elements_before} elements still built. `
+          + `Deleted outright: ${duration(p.baseline_makespan_us)} → ${duration(p.makespan_after_us)}, ${counts}.`;
+      settle("server", `Without ${chain[at]} → ${chain[at + 1]} ${priced} A priced question for the recipe `
+        + "author, not a removal verdict: bga cannot know why the edge exists.",
+      p.pruned.length ? `Pruned ${plural(p.pruned.length, "element")}: ${p.pruned.join(", ")}.` : "");
+    }, (error) => settle("error", String(error?.message ?? error)));
+  };
+  const button = el("button", { type: "button" }, ask ? "Price it" : "Show the command");
+  button.addEventListener?.("click", show);
+  return el("div", { "data-role": "edge-whatif" }, el("p", {}, label, select, " ", button), answer, pruned);
+}

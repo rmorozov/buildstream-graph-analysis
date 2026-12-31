@@ -369,7 +369,7 @@ step, no framework:
 
 ```text
 bga/viewer/app.js      boots the page, loads the documents, wires everything
-bga/viewer/views.js    the renderers; imports drawings, controls, primitives
+bga/viewer/views.js    what several parts draw with
                        (derived: `dev_js_deps.py --graph`, never read off)
 bga/viewer/nav.js      table of contents, jump box, command palette
 bga/viewer/focus.js    focus and marks (UX-222/225/228)
@@ -390,7 +390,12 @@ bga/viewer/controls.js   a form control the browser can name: label, id, name,
                          so the Issues panel is readable (UX-334)
 bga/viewer/element.js    the element object - one element, everything known
                          about it; split out of views.js (UX-337)
-bga/viewer/decision.js   the decision panel, UX-207's first screen (UX-337)
+bga/viewer/outline.js    the parts of the page, their questions and sections, as data
+bga/viewer/part_first.js, bga/viewer/part_time.js, bga/viewer/part_machine.js,
+bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js
+                         one file for each part of the page
+bga/viewer/findings.js   its findings, and the verdict
+bga/viewer/perfetto_questions.js  the query library drawn
 bga/viewer/structured.js a value becomes a table, and the table becomes
                          interrogable: filters, sort, Top-N, folds (UX-337)
 bga/viewer/pairs.js      a map as a pair list, and the element signals as one
@@ -754,6 +759,7 @@ tests/bst_claims.json      each BuildStream behaviour claim in bga/, where it is
 tests/bst_examples_clock.json  the jobs API's bst-examples spans `--fetch` read;
                            ci.yml's clock line is derived from it (UX-941)
 tests/dom_shim.mjs         the one DOM every viewer guard runs on (UX-264)
+tests/viewer_source.py     the module that declares a name, for a guard that reads source
 tests/viewer.mjs           the viewer's exports as one namespace, so a guard names a symbol not a module (UX-337)
 tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
 tests/cdp_wire.mjs         cdp.mjs's reply path and settle loop, driven by a fake target (UX-2010)

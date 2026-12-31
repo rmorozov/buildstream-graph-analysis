@@ -54,7 +54,9 @@ class TestTheSelectionIsTheDiffsOwn:
         assert dev_new_tests.selection(["tests/conftest.py", MINTED]) == [MINTED]
 
     def test_a_changed_module_names_no_test(self):
-        assert dev_new_tests.selection(["bga/viewer/decision.js", "tools/dev_touching.py", "docs/guides/cli.md"]) == []
+        assert (
+            dev_new_tests.selection(["bga/viewer/part_first.js", "tools/dev_touching.py", "docs/guides/cli.md"]) == []
+        )
 
     def test_the_list_mode_prints_the_selection(self, capsys):
         import io

@@ -176,7 +176,8 @@ class TestInARealBrowser:
           return out;
         })()"""
         with Browser(find_chrome()) as browser:
-            seen = browser.measure(page, look, 1440, 900)
+            # `UX-4627`: 700, so the third section still reaches the top
+            seen = browser.measure(page, look, 1440, 700)
 
         assert seen["shown"] > 1, seen
         assert len(seen["atTop"]) == 1, f"exactly one rail entry is 'here'; got {seen['atTop']}"

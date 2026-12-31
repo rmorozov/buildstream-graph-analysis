@@ -68,7 +68,8 @@ _READ = r"""
     return { id: h.closest("section").id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],
       stray: kids(h.parentElement).some((n) => n.matches("button.describe")) };
   });
-  const door = [...document.querySelectorAll(".section-head > button.describe")].find((b) => b.closest("section").querySelector(":scope > details:is(.rest, .answer-row)"));
+  const door = [...document.querySelectorAll(".section-head > button.describe")].find((b) => !b.closest("section").parentElement.closest("details:not([open])")
+    && b.closest("section").querySelector(":scope > details:is(.rest, .answer-row)"));
   door?.click();
   await frames(2);
   const box = door?.closest("section");

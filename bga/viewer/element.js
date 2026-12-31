@@ -479,7 +479,7 @@ const SOURCES = [
   ["critical_path_detail", "element_uid", [
     ["share_of_path", null, "share"],
     ["duration_us", null, "duration_us"],
-    ["realizable_saving_us", "Realizable", "duration_us"],
+    ["realizable_saving_us", "Fixing it saves", "duration_us"],
     ["element_kind", null, null]]],
   ["optimization_horizon", "element_uid", [
     ["makespan_after_us", null, "duration_us"]]],

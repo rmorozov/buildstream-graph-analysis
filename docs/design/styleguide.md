@@ -402,7 +402,7 @@ the measurements:
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
    | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.topic > summary > .badge::before` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.topic > summary > .badge::before` `.reach > span` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -2251,9 +2251,8 @@ card, and a press on the name opens the card under the row and shuts it
 again; the page does not move and the browser's history gains nothing. A
 card moves with its row through a sort, a page or another view, and stands
 after the table while its row is not drawn. The main view draws four columns:
-the element, what it took, what it rebuilds and *What stands out* - what
-fixing it saves at most, its gravest advice, or its place on the critical
-path. A column that only another view draws still answers the filter box.
+the element, what fixing it saves, what it took and what it rebuilds (§3s).
+A column that only another view draws still answers the filter box.
 
 **A card says what is wrong first** (`UX-4621`): its advice, gravest first,
 then up to six figures, its buttons, and the rest in folds.
@@ -2297,6 +2296,37 @@ finding the table does not hold stands under *This run*.
 is 90% of the wall clock or more, the chapter's sentence says every part and
 no bar is drawn. The figures and tables behind the path are one line under
 it.
+
+## 3s. An order that answers, a question with a box, a verdict (round 373)
+
+Measured on round 372's page of the same build: six of the first ten rows of
+*Which element should I look at?* were off the critical path, under five bands
+of controls; *What if I change this?* gave a command to copy though the page
+held every element's reach; and *Was the machine used well?* said
+"overcommitted" four times and neither yes nor no.
+
+**The element table stands by what a fix saves** (`UX-4627`). Where the
+critical path sets the build's length, the main view draws the element, what
+fixing it saves at most, what it took and what it rebuilds, the largest saving
+first; an element whose fix saves nothing says *none*. A line under the rows
+says how many built elements those are, with a way to see them by time.
+Elsewhere no saving is claimed and the order is time. What an element's
+advice is, its card says.
+
+**A table with a box has one line of tools** in the element views: the view,
+the box, the count, the pager and **⋯**, which holds Copy, the column's shape,
+the number of rows and what the box reads.
+
+**A question about one element has a box** (`UX-4628`, `renderRebuilds`). It
+opens on the first fix, else on the element that rebuilds most, and answers
+from published counts: how many others rebuild and what that work took here.
+A name that is none or many says so. The widest element and source stand under
+it, and the rest of the question is one fold.
+
+**A chapter that asks yes or no answers it** (`UX-4629`, `WELL_USED`). The
+share of the build a core stood idle with work to do is the measure: *Yes* to
+a tenth, *No* from a half, *Mostly* between. The drawing stands first, then
+the longest wait of a core, and the figures and stretches are one line.
 
 ## 3i. The header budget (round 115)
 
@@ -2701,6 +2731,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3p | `test_a_chapter_is_questions_and_answers.py` | `UX-4494`, `UX-4495`, `UX-4496` |
 | §3q | `test_an_element_opens_inside_its_table.py` | `UX-4620`, `UX-4621`, `UX-4622`, `UX-4623` |
 | §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
+| §3s | `test_the_page_answers_what_to_fix_and_change.py`, `test_a_new_control_class_lands_declared.py` | `UX-4627`, `UX-4628`, `UX-4629` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

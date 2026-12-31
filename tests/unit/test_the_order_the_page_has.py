@@ -442,7 +442,7 @@ class TestThePageReadsInTheOrderItShould:
         `bga blast <target>` as the command to run."""
         order = _boot_order()
         # `UX-1146`: `next_steps` is drawn in the decision panel, not as a section.
-        assert order.index("blast") == order.index("findings") + 1, order[:10]
+        assert order.index("rebuilds") == order.index("findings") + 1, order[:10]
 
     def test_the_control_sits_beside_the_table_when_there_is_one(self):
         """The clause the item could not check when it was filed: both

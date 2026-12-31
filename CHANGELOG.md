@@ -112,6 +112,10 @@ next cut would be (`UX-1078`).
   and a dependency worth more than any of them is asked first, with its saving and its command. What ranked them is one fold.
 - **More than five findings stand in five topics** (`UX-4625`), each a row with its gravest severity, its first finding and its count.
 - **The time chapter is shorter** (`UX-4626`): a wall clock that is 90% or more one part is a sentence and no bar, and the figures and tables behind the path are one line.
+- **The element table stands by what a fix saves** (`UX-4627`) where the critical path sets the build's length, and says how many elements save nothing. Its tools are one
+  line; Copy, the number of rows and the help are behind **⋯**. The column that said what stands out of an element is gone; its card says it.
+- **"What if I change this?" answers in the page** (`UX-4628`): type an element and read how many others rebuild and how much build work that is. A copied link keeps it.
+- **"Was the machine used well?" says yes, mostly or no** (`UX-4629`) where the host was sampled, with the cores over time first.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.

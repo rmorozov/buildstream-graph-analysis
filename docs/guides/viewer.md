@@ -304,9 +304,26 @@ chapter that found nothing are one line, *Checked, and nothing found*
 
 Press an element's name in the element table: its card opens under the row,
 with what is wrong first, then its main figures. Press it again to shut it.
-*What stands out* says what a fix saves at most, the gravest advice, or
-whether the element is on the critical path. The filter box reads the columns
-of every view, so `downstream > 100` works in the main one.
+The filter box reads the columns of every view, so `downstream > 100` works
+in the main one.
+
+Where the critical path sets the build's length, the rows stand by what
+*Fixing it saves* at most, and a line under them says how many built elements
+save nothing. Where it does not, they stand by what they took (`UX-4627`).
+**⋯** holds Copy, the number of rows and what the box reads.
+
+### What one change rebuilds (`UX-4628`)
+
+*What if I change this?* opens on a box. Type an element, or a part of its
+name, and the page says how many others rebuild and how much measured build
+work that is. A copied link keeps the element. Shared sources, and one
+element's full answer, are one press under it.
+
+### Whether the machine was used well (`UX-4629`)
+
+Where the host was sampled the chapter opens with a yes or a no: *Yes* where a
+core stood idle with work to do for at most 10% of the build, *No* from 50%,
+and *Mostly* between them. The cores over time stand first under it.
 
 ### Everything about one element, in one place (`UX-216`)
 
@@ -470,7 +487,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 208,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 213,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 

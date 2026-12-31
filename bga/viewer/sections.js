@@ -1027,7 +1027,13 @@ function foldFigures(section, key, value, payload) {
   }
   if (key === "element_duration_distribution") drawDurations(section, value, payload);
   const drawn = key === "utilization_envelope" ? coresOverTime(payload) : null;
-  if (drawn) section.insertBefore(drawn, [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null);
+  if (!drawn) return;
+  const after = [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null;
+  section.insertBefore(drawn, after);
+  // `UX-4629`: the longest wait of a core is what the drawing's second row is read for.
+  const waited = stretchCount(payload, "underutilized_share") === null ? null
+    : stretchesSentence(payload.underutilized_intervals, payload, "underutilized_share", () => "A core stood idle with work to do:");
+  if (waited) section.insertBefore(el("p", { class: "muted" }, waited.replace(/: (The|One)/, (hit) => hit.toLowerCase())), after);
 }
 
 /** The row with the most of `key`, said by `say(row, its figure, whether another has as much)`; `null` with none measured. */

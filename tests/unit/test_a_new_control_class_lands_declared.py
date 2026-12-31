@@ -73,6 +73,7 @@ REGISTRY = {
     "button[type=button]": (r"^(Price it|Show the command)$", "UX-1357"),  # the chain card's edge what-if
     "input.copy-markdown": (r".*", "§4c"),
     "input.table-filter": (r".+", "§3d"),
+    "input.reach-ask": (r".*", "§3s"),  # the element a change is asked about
     "input[type=checkbox]": (r".*", "UX-219"),  # the what-if boxes
     "input[type=search]": (r".+", "UX-223"),  # the jump box
     "select": (r".+", "UX-1357"),  # the chain edge the what-if drops

@@ -43,7 +43,7 @@ _LOOK = r"""
     const keys = [...table.querySelectorAll('tbody td[data-column="key"]')].map(text);
     return keys.length > 1 && keys.every((k, i) => k === String(i));
   }).map((table) => table.getAttribute("data-table"));
-  const presetSays = text(document.querySelector("#elements .preset-body > p"));
+  const presetSays = [...document.querySelectorAll("#elements .preset-bar, #elements .preset-body > p")].map(text).join(" ");
   const presetAsks = text(document.querySelector("#elements h2, #elements h3")).replace(/[▾▸]/g, "").trim();
   // `UX-4624`: the open chapter's entries are short; this one's are questions.
   document.querySelector('nav.toc [data-toc-chapter="machine"]').click();

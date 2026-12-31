@@ -1,6 +1,6 @@
 # UX-4524: what the job pool saves on real builds with eight cores is unread
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** the owner's question of 2026-12-31, after `UX-4520` | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the owner's question of 2026-12-31, after `UX-4520` | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — a reading, not code
 
@@ -42,3 +42,23 @@ At most 100 paid minutes a change, 300 in all. The expectation is pushed before 
 ## Acceptance Test
 
 `docs/audits/round-370.md` has the table of every arm, each sentence of the expectation answered, and the advice for 8 cores in `docs/guides/jobserver.md`.
+
+## Outcome (round 370, 2026-12-31) — 🟢 Done
+
+**Premise:** held that no real build had been read; wrong that the pool pays only where `max-jobs` is below the cores.
+
+Three jobs, 15 builds, all with exit 0 (runs 52927288822 and 52940943400). Time against the job's own `4x8`:
+
+```text
+           255c7c61  2a2675bb  efeb09ef
+4x8+pool       0.95      1.01      0.94
+4x4            0.98      1.17      0.99
+4x4+pool          -      1.00      0.94
+2x8+pool          -         -      0.95
+```
+
+An 8-core host should turn the pool on; `max-jobs` then no longer matters. Every arm and the six sentences are in [round 370](../../audits/round-370.md).
+
+No mutation: a reading, no guard. `UX-4525` is filed: `bga analyze` proposes the pool off on these three.
+
+**Deviation:** six arms of 21 were left out for time, `2x8` in every job. 234 of the 300 minutes were paid, 33 of them for three starts that built nothing.

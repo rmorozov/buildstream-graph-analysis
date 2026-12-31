@@ -713,7 +713,7 @@ A citation is closed or marked (open).
                                              built several ways on one
                                              runner, pool on and off
                                              (UX-1405; UX-4520;
-                                             UX-4524 (open))
+                                             UX-4524)
 .github/workflows/codspeed-probe.yml        dispatch - CodSpeed's bare-metal
                                              Graviton runner: sudo, bwrap,
                                              bst on aarch64, compile width

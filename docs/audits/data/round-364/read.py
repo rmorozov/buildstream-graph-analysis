@@ -2,7 +2,7 @@
 
     read.py unpack JOB.log DIR    the `PILOT:` lines of one job's log as DIR/arms/
     read.py table DIR...          a row an arm: time, the host's CPU, cores busy, memory in use, processes waiting for a core
-    read.py means DIR...          each arm's ratios to the mean of its job's two 4x4 builds, then over the jobs
+    read.py means DIR...          each arm's ratios to the mean of its job's two builds of the first arm, then over the jobs
 
 Time is BuildStream's own, first task to last line; CPU and memory are the host's (`host-samples.jsonl`), over the same build.
 """
@@ -69,16 +69,17 @@ def means(*folders):
     ratios = {}
     for folder in folders:
         rows = arms(folder)
-        first = [row for spec, row in rows if spec == "4x4"]
+        head = rows[0][0]
+        first = [row for spec, row in rows if spec == head]
         print(
-            f"{Path(folder).name}: the last 4x4 took {first[-1]['time'] / first[0]['time'] - 1:+.1%} of the first's time"
+            f"{Path(folder).name}: the last {head} took {first[-1]['time'] / first[0]['time'] - 1:+.1%} of the first's time"
         )
         for spec, row in rows:
             for key in ("time", "cpu", "peak", "typical"):
                 base = statistics.mean(one[key] for one in first)
                 ratios.setdefault(spec, {}).setdefault(key, []).append(row[key] / base)
     for spec, row in ratios.items():
-        if spec != "4x4":
+        if spec != head:
             told = (
                 f"{key} {statistics.mean(all_):.2f} ({min(all_):.2f} to {max(all_):.2f})" for key, all_ in row.items()
             )

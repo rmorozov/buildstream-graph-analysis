@@ -35,7 +35,7 @@ One limit went up: the page's own half of an export, 208,000 to 213,000 bytes (2
 
 ## Checks
 
-- **23 of 23 mutations red**, in the tasks' Outcomes. Two passed the first form of their guard, which read only the rows a cut table draws.
+- **24 of 24 mutations red**, in the tasks' Outcomes, the last for a fault found in review: a build with no shared source had no page. Two passed the first form of their guard, which read only the rows a cut table draws.
 - 397 test files that read the page ran before the pull request, and 38 of their cases held the page as it was or a count in the guides. The faults of
   the new page were 5 px of sideways room on a phone, tools that no longer stayed in view, a box that took another block's look, and paper that did not
   say which element its answer was about.

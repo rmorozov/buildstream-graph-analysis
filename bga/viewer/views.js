@@ -610,7 +610,7 @@ export function renderRebuilds(payload, make) {
   box.addEventListener("input", answer);
   const row = (what, name, count, us) => make("li", {}, make("span", { class: "muted" }, what), name,
     make("span", { class: "num" }, [tally(count), us > 0 ? duration(us) : null].filter(Boolean).join(" \u00b7 ")));
-  const source = payload.resource_blast?.rows?.reduce((a, b) => (b.blast_count > a.blast_count ? b : a));
+  const source = payload.resource_blast?.rows?.reduce((a, b) => (b.blast_count > (a?.blast_count ?? 0) ? b : a), null);
   const tied = (all, top) => (all.filter((one) => one === top).length > 1 ? "One of the widest" : "The widest");
   const section = make("section", { "data-section": "rebuilds", "data-toc-label": "Blast radius" },
     make("h2", {}, "What does one element rebuild?"), make("div", { class: "asked" }, label, " ", box, names), said, bar, of,

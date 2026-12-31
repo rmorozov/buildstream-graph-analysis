@@ -51,7 +51,11 @@ reader is at the box, so the page does not hold each of them once more.
 | a link does not carry the name | the same, a link |
 | a link's name is not read | the same |
 | paper does not name the element | the same, paper |
+| the widest source of an empty list | the same, shares no source |
 
 On paper the box prints nothing, so *11 other elements rebuild* did not say of which. The sentence now starts with the name there.
+
+The last was found in review of the pull request: a build no two elements of which share a source publishes `resource_blast.rows` empty, and reducing it left a
+reader with *Could not load this run* and no page.
 
 **Deviation from the Required Fix:** none.

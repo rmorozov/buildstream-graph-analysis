@@ -74,6 +74,22 @@ _PAPER = """(() => { const said = document.querySelector(".reach-said");
   return { uid: said.dataset.element, before: getComputedStyle(said, "::before").content, box: document.querySelector("input.reach-ask").checkVisibility() }; })()"""
 
 
+_UNSHARED = """(async () => { await new Promise((d) => setTimeout(d, 400)); const n = document.querySelector('section[data-section="rebuilds"]');
+  return { said: n?.querySelector(".reach-said").textContent, most: n?.querySelectorAll(".reach-most > li").length, chapters: document.querySelectorAll("section.chapter").length }; })()"""
+
+
+def _unshared(uri, into):
+    """`uri`'s page over a build no two elements of which share a source: the capture publishes the list, empty."""
+    text = Path(uri.removeprefix("file://")).read_text(encoding="utf-8")
+    at = re.search(r'id="bga-report">(.*?)</script>', text, re.S)
+    said = json.loads(at.group(1))
+    said["resource_blast"] = {**(said.get("resource_blast") or {}), "rows": []}
+    into.write_text(
+        text[: at.start(1)] + json.dumps(said).replace("<", "\\u003c") + text[at.end(1) :], encoding="utf-8"
+    )
+    return into.as_uri()
+
+
 @pytest.fixture(scope="module")
 def got(tmp_path_factory):
     """A build its path sets, one its builders set, an eleven-element one, and one whose host was sampled."""
@@ -101,6 +117,7 @@ def got(tmp_path_factory):
                 900,
             ),
         }
+        kept["unshared"] = browser.measure(_unshared(uris["small"], root / "unshared.html"), _UNSHARED, 1440, 900)
         kept["paper"] = browser.measure(uris["path"], _PAPER, 718, 900, media="print")
         yield kept
 
@@ -286,3 +303,10 @@ def _verdict(**fields):
 )
 def test_the_machine_s_verdict_is_a_yes_or_a_no(fields, said):
     assert _verdict(**fields) == said
+
+
+@needs_browser
+def test_a_build_whose_elements_share_no_source_still_has_its_page(got):
+    """The capture publishes the shared sources as an empty list, and the widest of none is not a row."""
+    seen = got["unshared"]
+    assert seen["chapters"] > 4 and seen["most"] == 1 and "rebuild" in seen["said"], seen

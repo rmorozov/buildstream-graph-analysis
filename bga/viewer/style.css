@@ -317,7 +317,8 @@ h4 { font-size: var(--font-body); font-weight: 600; margin: var(--space-4) 0 var
    row takes the heading's margins (below), the heading keeps its name. */
 .section-head > h2, .section-head > h3, .chapter-head > h2 { margin: 0; min-width: 0; }
 .muted { color: var(--muted); }
-code, pre, .num { font-family: var(--font-mono); }
+code, pre { font-family: var(--font-mono); }
+.num { font-variant-numeric: tabular-nums; }
 /* `UX-1153`: a header or a sentence beside a number is words, not digits. */
 th.num, .num .description, .num .run-advice { font-family: var(--font-sans); }
 /* `UX-1153` (§1d): a command is one line; it scrolls inside its own box. */
@@ -458,11 +459,10 @@ section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row[open] { margin-bottom: var(--space-4); }
 /* `UX-4495`: a question and its answer on one line, its figures under it. */
 section.chapter > section:not([hidden]):has(> .answer-row) { border-top: .5px solid var(--line); }
-section.chapter > section:not([hidden]):has(> .answer-row):not(:has(+ section > .answer-row)) { border-bottom: .5px solid var(--line); margin-bottom: var(--space-4); }
 section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { margin-top: var(--space-3); }
 .answer-row { margin: 0; }
 .answer-row > summary { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3);
-  align-items: baseline; padding: var(--space-3) 0; color: var(--fg); }
+  align-items: baseline; padding: var(--space-3) var(--space-8) var(--space-3) 0; color: var(--fg); }
 .answer-row > summary > .section-answer { font-size: var(--font-body); margin: 0; }
 .answer-row > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
 .answer-row[open] > summary::before { content: "\25be"; }
@@ -579,8 +579,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .draw-axis:not([data-layout]) { height: 3.2em; }
   .draw-tick:nth-child(even) { top: 1.6em; }
   .decomposition .draw-axis, .draw-axis[data-layout] { height: auto; flex-wrap: wrap; }
-  .chapter-head { flex-wrap: wrap; }
-  .chapter-head > h2 { order: 1; flex-basis: 100%; }
 }
 details { margin: var(--space-1) 0; }
 /* `UX-1025` (styleguide §6e.13): one disclosure glyph pair, ▸ closed
@@ -715,12 +713,8 @@ button.chapter-open { margin-left: auto; flex: none; white-space: nowrap; }
 }
 @media screen and (max-width: 60rem) {
   section.chapter[data-open="false"] { grid-template-columns: 1rem minmax(0, 1fr); }
-  section.chapter[data-open="false"] > .chapter-head > h2 { order: 0; }
   section.chapter[data-open="false"] > .chapter-findings { grid-column: 2; }
   section.chapter[data-open="false"] > p.chapter-answer { grid-column: 2; color: var(--muted); }
-}
-button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
-  color: var(--fg); border-color: var(--fg);
 }
 /* Paper has no interaction at all, so a folded chapter would print as
    a heading over nothing. Everything opens for print - the fold is a
@@ -1473,7 +1467,6 @@ section:has(> .row-menu) { position: relative; }
 /* The shape says it too: a triangle, a diamond, a dot. */
 .answer-row .grade:is([data-grade="critical"], [data-grade="high"]) { background: var(--bad-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .answer-row .grade:is([data-grade="warning"], [data-grade="medium"]) { background: var(--warn-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8); }
 .row-menu { position: absolute; top: var(--space-2); right: 0; margin: 0; }
 .row-menu > summary { display: grid; place-items: center; border-radius: 8px; }
 .row-menu > summary::before, .row-menu[open] > summary::before { content: none; }

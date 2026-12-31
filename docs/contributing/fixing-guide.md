@@ -262,6 +262,8 @@ bga/slot_memory.py     how many jobs fit in the host's memory, from a capture's 
 bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/work_kinds.py      the --left replay: programs as kinds of work, and less of one (UX-4664)
+bga/recipes.py         what the page of one recipe reads (UX-4664)
 bga/split_whatif.py    the --split question: one element as interface and implementation, priced both ways
 bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
@@ -393,7 +395,7 @@ bga/viewer/element.js    the element object - one element, everything known
                          about it; split out of views.js (UX-337)
 bga/viewer/outline.js    the parts of the page, their questions and sections, as data
 bga/viewer/part_first.js, bga/viewer/part_time.js, bga/viewer/part_machine.js,
-bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js
+bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js, bga/viewer/recipe.js
                          one file for each part of the page
 bga/viewer/many.html, bga/viewer/many_page.js
                          the page for all builds of a project (UX-4663)

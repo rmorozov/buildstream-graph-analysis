@@ -445,9 +445,9 @@ export function ensureElementSection(payload, root, uid, options = {}) {
     ?? root.querySelector?.(`#${id}`);
   if (existing) return existing;
   const { investigate = null, quantity: format = (v) => String(v),
-          bounded = null } = options;
+          bounded = null, recipe = false } = options;
   const record = elementFactsFor(payload, uid);
-  const section = elementSection({ ...record, said: elementStandsOut(payload).get(uid) }, placesOf(root).get(uid), investigate, format, bounded);
+  const section = elementSection({ ...record, recipe, said: elementStandsOut(payload).get(uid) }, placesOf(root).get(uid), investigate, format, bounded);
   section.setAttribute("data-on-demand", "true");
   if (!record.rows.length && !record.findings.length) {
     // UX-278 item 2: an anchor that resolves to a block saying the run
@@ -586,7 +586,7 @@ function placesOf(root) {
  */
 export function renderElementSections(payload, root, options = {}) {
   const { investigate = null, quantity: format = (v) => String(v),
-          bounded = null } = options;
+          bounded = null, recipe = false } = options;
   const said = elementStandsOut(payload);
   const facts = elementFacts(payload);
   if (!facts.size) return [];
@@ -602,7 +602,7 @@ export function renderElementSections(payload, root, options = {}) {
     // UX-1200: a ranked card lists what it blocks and depends on, as the on-demand card does.
     // UX-1267: and the map rows the on-demand card shows, folded.
     const maps = mapRows(payload, record.element, new Set(record.rows.map((row) => row.field)));
-    sections.push(elementSection({ ...record, maps, said: said.get(record.element), lists: listsFor(payload, record.element, record.lists) },
+    sections.push(elementSection({ ...record, recipe, maps, said: said.get(record.element), lists: listsFor(payload, record.element, record.lists) },
                                  places.get(record.element),
                                  investigate, format, bounded));
   }
@@ -752,7 +752,10 @@ function elementSection(record, places, investigate, format, bounded = null) {
     peak > 0 ? `largest process ${format(peak, "bytes")}` : null].filter(Boolean);
   const named = record.findings.length;
   const inFindings = named ? el("a", { href: `#${elementAnchor(uid)}`, "data-role": "in-findings" }, `in ${plural(named, "finding")}`) : null;
-  if (said.length || named) section.append(el("p", { class: "facts muted" }, said.join(" \u00b7 "), said.length && named ? " \u00b7 " : null, inFindings));
+  // `UX-4665`: a built one has a page of its own, to try less of its work on.
+  const itsPage = record.recipe && took?.value > 0 ? el("a", { href: `#${elementAnchor(uid).replace("element-", "recipe-")}`, "aria-label": `Open its page: ${uid}` }, "Open its page") : null;
+  const facts = [said.join(" \u00b7 "), inFindings, itsPage].filter(Boolean).flatMap((one, at) => at ? [" \u00b7 ", one] : [one]);
+  if (facts.length) section.append(el("p", { class: "facts muted" }, ...facts));
   section.append(controls);
 
   // `UX-1156`: a block whose every pair, as shown, an earlier one shows is a clause on its label.

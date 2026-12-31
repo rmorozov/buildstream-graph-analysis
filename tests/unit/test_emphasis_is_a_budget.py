@@ -111,6 +111,8 @@ class TestOneAccentAndNoSecondPalette:
     SET_BY_THE_PAGE = {
         "w": "element.js sets it per horizon bar, sections.js per column of durations",
         "from": "views.js sets it per bar of the critical path (UX-4623)",
+        "x": "recipe.js sets it per dot of the map (UX-4665)",
+        "y": "recipe.js sets it per dot of the map (UX-4665)",
         "at": "drawings.js sets it per decomposition tick (UX-1153)",
         "all": "pairs.js sets it per column of the graph (UX-4634)",
         "built": "pairs.js sets it per column of the graph (UX-4634)",

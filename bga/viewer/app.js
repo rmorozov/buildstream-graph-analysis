@@ -41,6 +41,7 @@ import { partTime } from "./part_time.js";
 import { partTrust, renderInvestigation } from "./part_trust.js";
 import { partMachine } from "./part_machine.js";
 import { fillRows, fillWhenIdle } from "./rows.js";
+import { wireRecipes } from "./recipe.js";
 
 const PAGE_PARTS = [partCompare, partTime, partMachine, partElements, partTrust];
 // `UX-337`: the two chapters that moved out of `views.js`. Named
@@ -728,12 +729,13 @@ async function boot() {
     // UX-203: the *compare* document: an analyze one has neither the band nor the candidate's length.
     const comparison = await optional(run, "compare");
 
-    const ask = (query, of = "whatif") => async (value) => {
-      const response = await fetch(`${of}.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}${runQuery().replace("?", "&")}`);
+    const asking = async (of, pairs) => {
+      const response = await fetch(`${of}.json?${pairs.map((pair) => pair.map(encodeURIComponent).join("=")).join("&")}${runQuery().replace("?", "&")}`);
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error ?? response.status);
       return answer;
     };
+    const ask = (query, of = "whatif") => (value) => asking(of, [value].flat().map((one) => [query, one]));
     // `UX-4496`: the plan as bars with a box each. A prefix of it is published; any other choice is asked of a
     // server, or shown as the command where there is none (`UX-230`, `UX-199`).
     const horizon = contained(document, "horizon", "report.json", () => renderHorizon(payload, served()
@@ -792,7 +794,7 @@ async function boot() {
     // cross-reference is read off the rendered document, so a section
     // added later joins it with no edit here.
     for (const node of renderElementSections(payload, root, {
-      quantity, bounded,
+      quantity, bounded, recipe: offered(run, "recipes"),
       investigate: run.has_timeline
         ? (uid) => investigateButton({ title: `bga: ${uid}`, element: uid },
                                      investigate)
@@ -854,8 +856,15 @@ async function boot() {
       document, storage: served() ? safeStorage() : null,
       enclosing: (open) => { setAllOpen(root, open); seatCards(root); } });
     const contents = toc(root, { document });
+    // `UX-4665`: its listeners go first, so the report stands again before `popstate` puts the reader back in it.
+    const recipes = wireRecipes({ root, payload, run, later: (name) => optional(run, name), ask: served() ? (pairs) => asking("whatif", pairs) : null });
     if (contents) {
-      wireJumpBox(document.getElementById("run-search"), root, payload, { navigate });
+      wireJumpBox(document.getElementById("run-search"), root, payload, { navigate: (push) => {
+        navigate(push);
+        // A section has no address of its own here, so the recipe's goes with its page.
+        if (document.body.dataset.page) window.history.replaceState(null, "", location.pathname + location.search);
+        recipes.leave();
+      } });
       // UX-211: the link that shows what I was looking at.
       const see = el("button", { type: "button", "data-role": "see-json" }, "See this run as JSON");
       see.addEventListener("click", () => {
@@ -907,7 +916,7 @@ async function boot() {
     // Inspect anchor inside the report, and a pasted `#element-…` on a
     // fresh load or a `hashchange`.
     const elementOptions = {
-      quantity, bounded,
+      quantity, bounded, recipe: offered(run, "recipes"),
       investigate: run.has_timeline
         ? (uid) => investigateButton({ title: `bga: ${uid}`, element: uid },
                                      investigate)
@@ -1089,6 +1098,7 @@ async function boot() {
     wireFocusAndMarks(root, document, { payload, store, schema: schemas[store?.schema] });
     applyView(root, splitHash(location.hash).query);
     wireViewState(root, { location, history: window.history });
+    await recipes.route();
   } catch (error) {
     // UX-335: this is the *load* failure - a report that will not parse
     // is not a report, and there is nothing to render around. It is

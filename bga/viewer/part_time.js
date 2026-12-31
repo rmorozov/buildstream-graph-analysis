@@ -1,5 +1,4 @@
 // `UX-4650`, `UX-4658`: part B of the page, where the time went.
-import { labelFor, shellLine } from "./controls.js";
 import { TERMS, el, elementLink, quantity, tally } from "./format.js";
 import { alsoFound, asked, rowsOf, wholeTable } from "./findings.js";
 import { programIs } from "./pairs.js";
@@ -15,7 +14,7 @@ const bare = (uid) => String(uid).split(/[/:]/).pop().replace(/\.bst$/, "");
 const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
 function path(context) {
-  const { payload, run, served, ask } = context;
+  const { payload } = context;
   const rows = [...(payload.critical_path_detail ?? [])], took = rows.filter((row) => row.duration_us > 0);
   if (!rows.length) return null;
   const { chain, span_us: span } = payload.build_over_time ?? {};
@@ -30,14 +29,12 @@ function path(context) {
       : { from: starts.get(row), to: starts.get(row) + (row.share_of_path ?? 0) };
   };
   const top = [...took].sort((a, b) => b.duration_us - a.duration_us), still = rows.length - took.length;
-  const edge = renderEdgeWhatIf(payload, served ? ask("drop_edge") : null, { run: run?.command_run });
   return asked({ id: "critical_path_detail", readers: ["R1"], question: "What is on the critical path?", also: ["critical-path-drawn"], json: ["critical_path_detail"],
     findings: ["time-concentration", "criticality", "unread-gating-chain"],
     answer: top.length ? `${many(took.length, "element")}; the longest is ${bare(top[0].element_uid)}, ${duration(top[0].duration_us)}.` : `${many(rows.length, "element")}, and none took any time.`,
     body: () => [top.length ? barList(top.map((row) => ({ label: elementLink(row.element_uid), segments: [place(row)], value: duration(row.duration_us),
       aside: typeof row.share_of_path === "number" ? quantity(row.share_of_path, "share") : "" })), { head: ["Element", "Took", "Of the path"] }) : null,
-    still && top.length ? note(`A bar stands where the element ran. ${many(still, "more element")} on the path took no time in this run.`) : null,
-    edge] }, context);
+    still && top.length ? note(`A bar stands where the element ran. ${many(still, "more element")} on the path took no time in this run.`) : null] }, context);
 }
 
 function programs(context) {
@@ -187,44 +184,3 @@ export const partTime = {
     return [...rowsOf([path, programs, heavies, lengths, lost, cached], context), alsoFound("time", context.payload.findings), timelineQueries(context)];
   },
 };
-
-// UX-1357: price dropping a chain edge; served, bga replays it; offline, the command.
-export function renderEdgeWhatIf(payload, ask = null, options = {}) {
-  const chain = (payload?.critical_path_detail ?? []).map((entry) => entry.element_uid);
-  if (chain.length < 2) return null;
-  const select = el("select", { "data-role": "edge-whatif-edge" }, chain.slice(1).map((succ, i) =>
-    el("option", { value: String(i) }, `${chain[i]} → ${succ}`)));
-  select.value = String(chain.length - 2);
-  const label = el("label", {}, "Price dropping the chain edge ");
-  labelFor(label, select, "edge-whatif");
-  const answer = el("p", { "data-role": "edge-whatif-answer", "data-source": "none", "aria-live": "polite" });
-  const pruned = el("p", { "data-role": "edge-whatif-pruned" });
-  const settle = (source, text, names = "") => {
-    answer.setAttribute("data-source", source);
-    answer.textContent = text;
-    pruned.textContent = names;
-  };
-  const show = () => {
-    if (!ask) return settle("command", shellLine(["bga", "whatif", options.run ?? "RUN", "--drop-edge", chain[select.value], chain[+select.value + 1]]));
-    settle("asking", "Asking bga…");
-    Promise.resolve(ask([chain[select.value], chain[+select.value + 1]])).then(({ edges } = {}) => {
-      const p = edges?.projected;
-      if (!p) return settle("refused", (edges?.refusals ?? []).map((r) => r.sentence).join(" "));
-      const at = +select.value;
-      const reads = (to) => `the replay reads ${duration(p.baseline_makespan_us)} → ${duration(to)} `
-        + `(observed ${duration(payload.total_duration_us)})`;
-      const counts = `${p.elements_before} → ${p.elements_after} elements`;
-      // UX-3422: where the drop prunes and the edge can move to runtime, that figure first.
-      const priced = typeof p.kept_elements_us !== "number"
-        ? `${reads(p.makespan_after_us)}, ${counts}.`
-        : `${reads(p.kept_elements_us)} with it as a runtime edge, all ${p.elements_before} elements still built. `
-          + `Deleted outright: ${duration(p.baseline_makespan_us)} → ${duration(p.makespan_after_us)}, ${counts}.`;
-      settle("server", `Without ${chain[at]} → ${chain[at + 1]} ${priced} A priced question for the recipe `
-        + "author, not a removal verdict: bga cannot know why the edge exists.",
-      p.pruned.length ? `Pruned ${plural(p.pruned.length, "element")}: ${p.pruned.join(", ")}.` : "");
-    }, (error) => settle("error", String(error?.message ?? error)));
-  };
-  const button = el("button", { type: "button" }, ask ? "Price it" : "Show the command");
-  button.addEventListener?.("click", show);
-  return el("div", { "data-role": "edge-whatif" }, el("p", {}, label, select, " ", button), answer, pruned);
-}

@@ -45,6 +45,7 @@ export * from "../bga/viewer/many_page.js";
 export * from "../bga/viewer/part_elements.js";
 export * from "../bga/viewer/part_compare.js";
 export * from "../bga/viewer/part_trust.js";
+export * from "../bga/viewer/recipe.js";
 export * from "../bga/viewer/perfetto_questions.js";
 export * from "../bga/viewer/outline.js";
 export * from "../bga/viewer/chapters.js";

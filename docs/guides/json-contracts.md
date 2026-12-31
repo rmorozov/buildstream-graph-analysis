@@ -189,7 +189,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **932 keys** today, and
+its own nine buckets are not. The surface is **936 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -775,8 +775,8 @@ with the edges and without them, and `kept_us` on the kept figure's terms
 closure. On the freedesktop-sdk cold capture,
 `components/doxygen.bst components/libxml2.bst` reads 3 h 45 min -> 2 h 52 min,
 126 -> 99 elements. A priced question for the recipe author, never a
-removal verdict: the tool cannot know why an edge exists. The page's chain
-card asks the same question for any edge of the chain.
+removal verdict: the tool cannot know why an edge exists. The page of
+one recipe asks it for anything the recipe needs, as `left` below.
 
 **Splitting an element** (`UX-1803`). `--split UID` adds a `split` object:
 `interface` (the name given to the new element), `assumed` (its build time, the
@@ -790,6 +790,16 @@ run did not build; `runtime_half_assumed`, the moved consumers whose edge does
 not say whether it is a run-time one too;
 `still_rekeyed`, the moved consumers any change still builds again; and the
 critical path and the replayed makespan before and after.
+
+**Less of one kind of work** (`UX-4664`). `--left KIND=SHARE` (the page asks
+`whatif.json?elements=UID&left=KIND%3DSHARE`, `left` once per kind) adds a `left` object and makes no element
+instant, so the document's own `projected` is `null`. It holds `kinds`, the share left of each; `every_element`, true
+where no element was named; `dropped`, the edges that go with it; `refusals`, where no program of an element was read;
+and `projected`, one replay of the run at its own `builders` in the order it started its elements:
+`baseline_makespan_us`, `makespan_after_us` and `saving_us`, signed; `chain_us` and `chain_after_us`, the critical path
+before and after, and `entering`, what it then takes in; `pruned` and `kept_elements_us` as for a dropped edge;
+`elements`, each that gets shorter with its `duration_us` and `after_us`; and `not_read`, the built elements that keep
+their length because no program of theirs was read.
 
 `bga whatif --schema` prints the whole shape without needing a run.
 

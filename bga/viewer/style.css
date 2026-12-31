@@ -1714,3 +1714,51 @@ section.chapter > section[data-section]:not([hidden]):has(> .answer-row:not([ope
 .dots-middle { top: 0; bottom: 0; width: 2px; background: var(--fg); }
 
 /* == one recipe: `recipe.js` == */
+body[data-page="recipe"] > :is(.toc, footer, #report) { display: none; }
+body[data-page="recipe"] #run-goto { visibility: hidden; }
+#recipe { grid-column: 1 / -1; width: 100%; max-width: 62rem; justify-self: center; }
+#recipe h2 { margin: var(--space-4) 0 0; overflow-wrap: anywhere; outline: none; }
+#recipe h3 { margin: 0 0 var(--space-2); }
+#recipe section { background: var(--card); border-radius: 12px; padding: var(--space-3) var(--space-4); margin: var(--space-4) 0; }
+#recipe section > h3 + .note { margin-top: 0; }
+#recipe .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; max-width: 46rem; }
+.recipe-choose { display: flex; gap: var(--space-2); margin: var(--space-2) 0; }
+.recipe-choose > input { flex: 1; min-width: 0; }
+.recipe-when .bar-line { grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5.5rem; }
+.trial-command, .trial-command > code { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.names > li > a { text-decoration: none; }
+.trial-command > button { margin-left: var(--space-2); }
+.recipe-when > .bar-line { border-top: 0; padding: 0; }
+#recipe .ends { display: flex; justify-content: space-between; max-width: none; margin: 0; font-size: var(--font-small); color: var(--muted); }
+.track > [data-tone="usual"] { width: 2px; background: var(--fg); }
+.work-lines[data-tried] > .bar-line { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 5rem 3rem 13rem; }
+.work-left { display: flex; align-items: center; gap: var(--space-2); }
+.work-left > input { flex: 1; min-width: 0; min-height: var(--hit-min); accent-color: var(--accent); }
+.work-left > small { width: 4.5rem; font-size: var(--font-small); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.recipe-trial { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-6); }
+.recipe-trial > p { grid-column: 1 / -1; margin: var(--space-2) 0 0; }
+.recipe-trial > div > p { margin: 0; }
+.trial-length { font-size: var(--font-h1); font-weight: 600; font-variant-numeric: tabular-nums; }
+#recipe ul.names { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+.names button { background: none; color: var(--accent); padding: 0 var(--space-2); min-width: max(1.5rem, var(--hit-min)); }
+.names li:has([aria-pressed="true"]) > a { text-decoration: line-through; color: var(--muted); }
+.recipe-map { position: relative; height: 18rem; margin: var(--space-6) var(--space-4) var(--space-7) var(--space-2); border-bottom: 1px solid var(--line); cursor: pointer; }
+.recipe-map > * { position: absolute; left: calc(100% * var(--x)); bottom: calc(100% * var(--y)); white-space: nowrap; font-size: var(--font-small); }
+.map-dot { width: .6rem; height: .6rem; transform: translate(-50%, 50%); border-radius: 50%; background: var(--muted); opacity: .75; print-color-adjust: exact; }
+.map-dot[data-tone="time"] { background: var(--accent-mark); }
+.map-dot[data-tone="this"], .key-mark[data-tone="this"] { background: var(--fg); opacity: 1; }
+.map-dot[data-tone="this"] { width: 1rem; height: 1rem; z-index: 1; }
+.map-name { margin-left: var(--space-3); transform: translateY(50%); color: var(--muted); pointer-events: none; }
+.map-name[data-end] { transform: translate(calc(-100% - var(--space-6)), 50%); }
+.map-name[data-this] { color: var(--fg); font-weight: 600; }
+.map-tick { transform: translate(-50%, 125%); color: var(--muted); }
+.map-top { left: 0; bottom: 100%; color: var(--muted); }
+@media screen and (max-width: 60rem) {
+  .work-lines[data-tried] > .bar-line { grid-template-columns: minmax(0, 1fr) auto 3rem; }
+  .bar-line > .work-left { grid-column: 1 / -1; grid-row: 3; }
+  .map-name:not([data-this]) { display: none; }
+  .recipe-when .bar-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .recipe-when > .bar-line > :first-child { display: none; }
+  #recipe .ends { grid-column: 1 / -1; }
+}
+@media print { .recipe-choose, .work-left, #recipe .view-line, .names button { display: none; } }

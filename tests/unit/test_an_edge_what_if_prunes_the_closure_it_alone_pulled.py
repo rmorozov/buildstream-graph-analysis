@@ -8,11 +8,13 @@ chain; dropping the edge removes it.
 
 import json
 import os
-import shutil
 import subprocess
 import sys
+import threading
 
 import pytest
+
+from tests.browser import NO_BROWSER, Browser, find_chrome
 
 S = 1_000_000
 BUILD = {
@@ -189,75 +191,39 @@ def test_every_requested_target_keeps_what_it_still_needs(tmp_path):
     assert (projected["elements_before"], projected["elements_after"]) == (5, 3)
 
 
-node = shutil.which("node")
-
-_HARNESS = """
-globalThis._makeNode ??= (await import(process.env.BGA_DOM_SHIM)).makeNode;
-globalThis._installDocument ??= (await import(process.env.BGA_DOM_SHIM)).installDocument;
-_installDocument();
-const views = await import("./tests/viewer.mjs");
-const asked = [];
-const ask = __SERVED__ ? (edge) => { asked.push(edge); return Promise.resolve(__ANSWER__); } : null;
-const block = views.renderEdgeWhatIf(__PAYLOAD__, ask, { run: "RUN" });
-const find = (role) => { let hit = null;
-  (function walk(m) { if (!m || hit) return; if (m.attrs?.["data-role"] === role) { hit = m; return; }
-    (m.children ?? []).forEach(walk); })(block); return hit; };
-const text = (n) => n.textContent ?? "";
-const button = (function walk(m) { if (!m) return null; if (m.tagName === "button") return m;
-  for (const c of m.children ?? []) { const h = walk(c); if (h) return h; } return null; })(block);
-(button.listeners.click ?? []).forEach((f) => f());
-await new Promise((r) => setTimeout(r, 0));
-const answer = find("edge-whatif-answer");
-console.log(JSON.stringify({ asked, source: answer.attrs["data-source"], answer: text(answer), live: answer.attrs["aria-live"],
-  pruned: text(find("edge-whatif-pruned")), edge: find("edge-whatif-edge").value }));
-"""
+#: `UX-4665`: the box under the critical path is the recipe page's: any dependency is tried there, one on the path or not.
+_TRY = """(async () => {
+  const wait = async (find) => { for (let i = 0; i < 200 && !find(); i += 1) await new Promise((go) => setTimeout(go, 25)); return find(); };
+  const cross = await wait(() => document.querySelector('#recipe [aria-label="Try without doc.bst"]'));
+  const said = document.querySelector('[data-role="trial-answer"]');
+  const asked = [], real = window.fetch;
+  window.fetch = (url, ...rest) => { asked.push(String(url)); return real(url, ...rest); };
+  cross.click();
+  await wait(() => !["none", "asking"].includes(said.dataset.source));
+  return { asked, source: said.dataset.source, answer: said.textContent, live: said.getAttribute("aria-live"), pressed: cross.getAttribute("aria-pressed"),
+    build: document.querySelector('[data-role="trial-build"]').textContent, command: document.querySelector("#recipe .next-command").textContent };
+})()"""
 
 
-@pytest.mark.skipif(node is None, reason="node is not installed")
-@pytest.mark.parametrize("served", [True, False])
-def test_the_chain_card_prices_a_chain_edge(run, served):
-    chain = [{"element_uid": uid} for uid in ("h3.bst", "doc.bst", "app.bst")]
-    payload = {"critical_path_detail": chain, "total_duration_us": 41 * S}
-    answer = json.loads(_whatif(run, "--drop-edge", *DOC_EDGE, "--format", "json"))
-    script = (
-        _HARNESS.replace("__PAYLOAD__", json.dumps(payload))
-        .replace("__SERVED__", "true" if served else "false")
-        .replace("__ANSWER__", json.dumps(answer))
+@pytest.mark.skipif(not find_chrome(), reason=NO_BROWSER)
+def test_the_page_prices_a_dependency(run):
+    """What the card under the path said, for the run on screen (styleguide §4d), in `UX-3422`'s order: with it as a runtime dependency first, then deleted outright."""
+    import tools.bga_view as view
+
+    httpd, url = view.serve(str(run), port=0, documents=dict(view.payloads(str(run))))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with Browser(find_chrome()) as browser:
+            state = browser.measure(f"{url.rstrip('/')}/#recipe-app-bst", _TRY)
+    finally:
+        httpd.shutdown()
+    assert state["asked"] == ["whatif.json?elements=app.bst&left=rest%3D1&drop_edge=doc.bst&drop_edge=app.bst"]
+    assert state["source"] == "server" and state["live"] == "polite" and state["pressed"] == "true"
+    assert state["answer"].startswith(
+        "As a runtime dependency, with everything still built, the build goes from 41.0 s to 40.0 s. "
+        "Deleted outright, to 5.0 s."
     )
-    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    state = json.loads(out.stdout)
-    assert state["edge"] == "1"
-    if served:
-        assert state["asked"] == [list(DOC_EDGE)] and state["source"] == "server"
-        assert "41.0 s → 5.0 s" in state["answer"] and "8 → 3 elements" in state["answer"]
-        assert "not a removal verdict" in state["answer"]
-        # A printout drops the select, so the answer names the edge; a reader hears it (aria-live).
-        assert state["answer"].startswith("Without doc.bst → app.bst ") and state["live"] == "polite"
-        assert state["pruned"] == "Pruned 5 elements: doc.bst, h1.bst, h2.bst, h3.bst, rt.bst."
-    else:
-        assert state["source"] == "command" and state["answer"] == "bga whatif RUN --drop-edge doc.bst app.bst"
-
-
-@pytest.mark.skipif(node is None, reason="node is not installed")
-def test_the_chain_card_shows_the_runtime_figure_first_where_it_has_one():
-    """UX-3422: the page's card leads with what the command leads with."""
-    chain = [{"element_uid": uid} for uid in ("h3.bst", "doc.bst", "app.bst")]
-    projected = {
-        "baseline_makespan_us": 41 * S,
-        "makespan_after_us": 5 * S,
-        "kept_elements_us": 33 * S,
-        "elements_before": 8,
-        "elements_after": 3,
-        "pruned": ["doc.bst"],
-    }
-    script = (
-        _HARNESS.replace("__PAYLOAD__", json.dumps({"critical_path_detail": chain, "total_duration_us": 41 * S}))
-        .replace("__SERVED__", "true")
-        .replace("__ANSWER__", json.dumps({"edges": {"projected": projected}}))
-    )
-    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    said = json.loads(out.stdout)["answer"]
-    assert said.startswith("Without doc.bst → app.bst the replay reads 41.0 s → 33.0 s (observed 41.0 s) with it as a ")
-    assert "all 8 elements still built. Deleted outright: 41.0 s → 5.0 s, 8 → 3 elements." in said
+    assert "bga cannot know why the recipe needs it." in state["answer"]
+    assert "No longer built: doc.bst, h1.bst, h2.bst and 2 more." in state["answer"]
+    assert state["build"] == "41.0 s \u2192 40.0 s"
+    assert state["command"].endswith("--element app.bst --left rest=1 --drop-edge doc.bst app.bst")

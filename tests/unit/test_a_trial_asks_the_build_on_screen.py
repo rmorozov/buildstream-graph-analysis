@@ -24,6 +24,16 @@ _PRESS = """(async () => {
   return asked;
 })()"""
 
+#: `UX-4664`: a recipe's trial goes the same way; the server's answer here is no `whatif`, so only the question is read.
+_TRY = """(async () => {
+  const asked = [], real = window.fetch;
+  window.fetch = (url, ...rest) => { asked.push(String(url)); return real(url, ...rest); };
+  const wait = async (find) => { for (let i = 0; i < 100 && !find(); i += 1) await new Promise((go) => setTimeout(go, 50)); return find(); };
+  (await wait(() => document.querySelector('#recipe [aria-label^="Try without"]'))).click();
+  await wait(() => asked.length);
+  return asked;
+})()"""
+
 
 @pytest.fixture(scope="module")
 def served(tmp_path_factory):
@@ -55,3 +65,12 @@ def test_the_page_names_the_run_it_shows(served):
         assert asked and all(f"&run={EARLIER}" in one for one in asked), asked
         asked = [one for one in browser.measure(f"{url}/", _PRESS, 1440, 900) if "blast.json" in one]
         assert asked and not any("run=" in one for one in asked), asked
+
+
+@pytest.mark.skipif(not find_chrome(), reason=NO_BROWSER)
+def test_a_recipes_trial_names_the_run_it_shows(served):
+    url, _ = served
+    with Browser(find_chrome()) as browser:
+        for query, named in ((f"?run={EARLIER}", True), ("", False)):
+            asked = [one for one in browser.measure(f"{url}/{query}#recipe-app-bst", _TRY) if "whatif.json" in one]
+            assert asked and all((f"&run={EARLIER}" in one) == named for one in asked), asked

@@ -24,6 +24,7 @@ import tempfile
 import time
 import warnings
 
+import descriptors
 import pytest
 
 from tools.vcpu import lab, runcg, topology
@@ -116,7 +117,11 @@ if a.get("sample_hold"):
         open(a["state"] + ".sampling", "a").close()
         time.sleep(a["sample_hold"])
     lab.Sampler._sample = slow
-if a.get("silent"):
+def hush(self, *_):
+    raise lab.Silent("planted")
+if a.get("silent") == "mark":
+    lab.Driver.mark = hush
+elif a.get("silent"):
     lab.Driver.unheard = lambda self: lab.Silent("planted")
 lb = Walk(a["topo"], a["out"], capture_cmd=[sys.executable, a["planter"]], quiet_wait=0, jitter=0.0, env=a["env"])
 if a["mode"] == "start":
@@ -305,6 +310,12 @@ SILENT = pytest.mark.parametrize("silent", [0, pytest.param(1, marks=pytest.mark
 
 
 @pytest.fixture
+def tmp_path(memory_path):
+    """`UX-4642`: on no disk. The lab's meter writes ten times a second in the loop that answers."""
+    return memory_path
+
+
+@pytest.fixture
 def rig(tmp_path, lab_cgroup):
     made = []
 
@@ -339,7 +350,8 @@ def test_a_fault_at_each_boundary_leaves_nothing_the_lab_started(rig, step, sig,
         assert st["control"].startswith(st["ctl"] + "/"), "the meter's socket is outside the lab's control dir"
 
 
-@SILENT
+@pytest.mark.filterwarnings("ignore:lab attempt")
+@pytest.mark.parametrize("silent", ["", "drop", "mark"])
 def test_a_capture_planting_300_orphans_and_a_nested_one_names_each_in_outlived_and_none_lives(rig, tmp_path, silent):
     """A4, v4.4 F1: every orphan is a member by birth; C6 names them, cgroup.kill takes them, populated 0, rmdir."""
     rigs = []
@@ -347,16 +359,18 @@ def test_a_capture_planting_300_orphans_and_a_nested_one_names_each_in_outlived_
     def make(attempt):
         rigs.append(rig(base=tmp_path / str(attempt), orphans=300, nested=ROOT))
         r = rigs[-1]
-        proc = r.launch(r.args(silent=attempt < silent))
+        proc = r.launch(r.args(silent=silent if attempt == 0 else ""))
         _, err = finish(proc, 120)
         assert proc.returncode == 0, err[-1500:]
-        assert len(r.planted()) == 300 + 2 * ROOT and r.left() == []
-        return json.loads((r.out / r.name / "lab.json").read_text())["runs"][0]
+        run = json.loads((r.out / r.name / "lab.json").read_text())["runs"][0]
+        started = 0 if run["refused"] == ["mark"] else 300 + 2 * ROOT  # a refused mark starts no build
+        assert len(r.planted()) == started and r.left() == [], run
+        return run
 
     heard(make)
     st, planted = rigs[-1].read(), rigs[-1].planted()
     assert sorted(o["pid"] for o in st["outlived"]) == sorted(planted), "an orphan was born outside the run's cgroup"
-    assert st["unreaped"] == [] and len(rigs) > silent
+    assert st["unreaped"] == [] and len(rigs) > bool(silent)
 
 
 def test_a_term_while_the_sampler_holds_its_section_exits_143(rig):
@@ -727,7 +741,7 @@ def nobody(lab_cgroup, staged):
     os.mkdir(sub)
     for name in [sub, *(os.path.join(sub, f) for f in os.listdir(sub))]:
         os.chown(name, NOBODY, NOBODY)
-    base = pathlib.Path(tempfile.mkdtemp(prefix="bw-", dir="/tmp"))
+    base = pathlib.Path(tempfile.mkdtemp(prefix="bw-", dir=descriptors.in_memory() or "/tmp"))
     os.chmod(base, 0o755)
     rigs = []
     yield sub, base, rigs, staged

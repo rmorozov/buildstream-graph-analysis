@@ -46,7 +46,7 @@ import time
 import pytest
 import token_fault
 from _pytest.junitxml import xml_key
-from descriptors import descriptors, pipes_let_go, pool_fifos  # noqa: F401
+from descriptors import descriptors, memory_path, pipes_let_go, pool_fifos  # noqa: F401
 from tiers import LARGE, MEDIUM, PAGE, PLACED_FLOOR_S, WIDE
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))

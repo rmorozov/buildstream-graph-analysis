@@ -9,7 +9,9 @@ import contextlib
 import fcntl
 import gc
 import os
+import pathlib
 import stat
+import tempfile
 import threading
 
 import pytest
@@ -59,6 +61,25 @@ def pool_fifos(request):
     yield
     if own := request.node.funcargs.get("tmp_path"):
         _let_go(lambda name, _ino: name.startswith(f"{own}/"), before)
+
+
+def in_memory():
+    """A directory on no disk, or None: `/dev/shm` where it takes a program."""
+    shm = "/dev/shm"
+    with contextlib.suppress(OSError):
+        if os.access(shm, os.W_OK | os.X_OK) and not os.statvfs(shm).f_flag & os.ST_NOEXEC:
+            return shm
+    return None
+
+
+@pytest.fixture
+def memory_path(tmp_path_factory):
+    """`UX-4642`: `tmp_path` for a file whose helper must answer in seconds: a disk that stalls holds its writes for as long."""
+    if not (shm := in_memory()):
+        yield tmp_path_factory.mktemp("memory")
+        return
+    with tempfile.TemporaryDirectory(prefix="bga-test-", dir=shm, ignore_cleanup_errors=True) as held:
+        yield pathlib.Path(held)
 
 
 @pytest.fixture

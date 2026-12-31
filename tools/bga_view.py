@@ -1007,7 +1007,8 @@ EXPORT_BUDGET_B = 8 * 1024 * 1024
 #: UX-4627..4629: 208,000 -> 213,000 - elements by what a fix saves, a box that says what one change rebuilds and a verdict on the machine read 212,699 B.
 #: UX-4630..4632: 213,000 -> 218,000 - why each fix is slow, the CPU by program and where an element's time went read 216,234 B.
 #: UX-4633..4635: 218,000 -> 223,000 - findings in their chapters, the graph drawn and what was checked read 220,854 B.
-PAGE_BUDGET_B = 223_000
+#: UX-4650..4665: 223,000 -> 203,000 - packed styles and one shape a row left the page, the recipe page included, at 193,361 B.
+PAGE_BUDGET_B = 203_000
 # The trace is the one part that can be dropped without losing the
 # report, so it is the one part with its own ceiling.
 #

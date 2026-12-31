@@ -41,6 +41,8 @@ _YEAR = {
     "after": {"builds": 81, "build_us": 2_700_000_000_000},
     "elements": {},
 }
+#: The all-builds page: its height shut at 1,440 px, words, controls and nodes (`UX-4663`; 1,220 / 775 / 36 / 604 read on 123 builds).
+LIMITS = {"tall": 2000, "words": 1500, "controls": 100, "nodes": 1500}
 _LOOK = """(async () => {
   const wait = async (find) => { for (let i = 0; i < 200 && !find(); i += 1) await new Promise((go) => setTimeout(go, 50)); return Boolean(find()); };
   const at = (id) => document.querySelector(`#${id} [data-role="section-answer"]`)?.textContent ?? null;
@@ -48,6 +50,8 @@ _LOOK = """(async () => {
   out.first = { worst: at("worst"), year: at("year"), line: document.getElementById("year-line")?.textContent ?? null };
   await fetch("release-the-year");
   await wait(() => document.getElementById("year"));
+  out.size = { tall: document.documentElement.scrollHeight, words: document.body.textContent.split(/\\s+/).length,
+    controls: document.querySelectorAll("a, button, input, select, summary").length, nodes: document.querySelectorAll("body *").length };
   document.querySelectorAll("details").forEach((one) => { one.open = true; });
   out.after = { year: at("year"), moves: at("moves"), line: document.getElementById("year-line") };
   out.astray = [...document.querySelectorAll(".dots > span")].filter((one) => {
@@ -114,4 +118,6 @@ def test_the_page_is_drawn_before_the_year_is_made(slow, width):
     assert got["after"]["year"] == "1,200 of 2,000 changes rebuilt something, 150 of them half of the graph."
     assert got["after"]["moves"].startswith("app.bst: keep its old output") and "At most 250 h" in got["after"]["moves"]
     assert got["after"]["line"] is None and (got["wide"], got["astray"]) == (0, 0)
+    if width == 1440:
+        assert {name: got["size"][name] for name in LIMITS if got["size"][name] > LIMITS[name]} == {}, got["size"]
     assert got["home"] == "index.html?run=20260102T000000Z", "the way back forgot the build it came from"

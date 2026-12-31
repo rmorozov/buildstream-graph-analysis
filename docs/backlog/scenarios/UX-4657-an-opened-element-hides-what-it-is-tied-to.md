@@ -1,6 +1,6 @@
 # UX-4657: an opened element hides what it is tied to and never says what became of it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-4656 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R2 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-4656 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R2 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_an_opened_element_says_what_became_of_it.py`
 

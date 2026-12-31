@@ -1,6 +1,6 @@
 # UX-4656: what if I change it is asked in three boxes, away from the elements
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-4651, UX-4652 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R1, R2, R3 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-4651, UX-4652 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R1, R2, R3 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_every_list_of_elements_is_one_table.py`
 

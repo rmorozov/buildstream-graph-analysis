@@ -724,6 +724,15 @@ class TestTheRunsCgroup:
         assert runcg.members(cg) == [proc.pid]
         assert json.loads(proc.communicate()[0]) == [0, 1, 2, 3]  # 3 is listdir's own
 
+    def test_an_ack_asked_onto_a_number_in_use_leaves_that_file_alone(self, cg):
+        """UX-4643: `dup2` closed the other's file, or was refused EBUSY while a thread was opening one there."""
+        theirs = os.open(os.devnull, os.O_RDONLY)
+        try:
+            assert runcg.spawn(cg, [sys.executable, "-c", ""], ack_fd=theirs).wait() == 0
+            assert os.readlink(f"/proc/self/fd/{theirs}") == os.devnull
+        finally:
+            os.close(theirs)
+
     def test_a_probe_dir_without_cgroup_kill_refuses_naming_the_kernel(self, lab_cgroup):
         """v4.6 8: before 5.14 mkdir works and cgroup.kill is absent; the refusal comes before any run."""
         mine = "bga-lab-{}-{}-{}-p".format(*runcg.identity())

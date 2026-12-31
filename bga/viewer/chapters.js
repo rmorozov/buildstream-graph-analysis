@@ -260,15 +260,11 @@ export const CHAPTERS = [
     // because "act" reaches this chapter and "prove" does not.
     sections: ["overview", "attribution", "attribution_hints",
                // `UX-4490`: a block that repeats a drawing stands under it, `TWINS`.
-               "critical-path-drawn", "critical_path_detail", "horizon",
+               "critical-path-drawn", "critical_path_detail",
+               // `UX-414`, `UX-4631`: where the time went *inside* the elements, one program a row.
+               "binary_cost", "horizon",
                "optimization_horizon", "joint_saving", "latent_heavies",
                "cache", "fetch_build_overlap", "wall_clock_share_us", "task_durations_us",
-               // `UX-414`: where the time went *inside* an element -
-               // one call count per binary, which is this chapter's
-               // question at the program level rather than the
-               // element's. Unchaptered since `UX-370`, for the same
-               // fixture reason `restructuring` was.
-               "binary_cost",
                "element_duration_distribution", "pipeline_overhead"],
     // The run's wall-clock and the biggest thing it went on, named by
     // the attribution split rather than by this file's opinion.
@@ -876,13 +872,13 @@ export function foldTwins(root, make) {
 
 /** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it.
  *  A block that carries its chapter's drawing stays open. */
-const DRAWN = new Set(["utilization_envelope", "element_duration_distribution"]);
+const DRAWN = new Set(["utilization_envelope", "binary_cost"]);
 export function foldAnswers(root, make) {
   for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
     const heading = section.querySelector("h2, h3");
     const said = [...section.children].find((node) => /^(section-answer|status)$/.test(node.getAttribute("data-role")))
       ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
-    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .histogram"))) continue;
+    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs"))) continue;
     const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
     // The shim has no `childNodes`.
     if (said.childNodes) answer.append(...said.childNodes); else answer.textContent = said.textContent;
@@ -969,7 +965,7 @@ export function foldParts(root, make) {
       // A part whose sentence its question already says holds the figures behind it.
       const [whole, own] = [lead, part].map((one) => row(one)?.querySelector(".section-answer"));
       if (whole && own?.textContent && whole.textContent.includes(own.textContent)) own.textContent = "The figures behind it.";
-      (row(lead) ?? lead).append(part);
+      (row(lead) ?? (key === "binary_cost" ? [...lead.children].find((node) => node.className === "rest") : null) ?? lead).append(part);
     }
   }
   gatherTwins(sectionOf, root.querySelector?.(".plan-why"), make);

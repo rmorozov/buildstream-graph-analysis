@@ -82,10 +82,10 @@ def test_every_row_carries_its_wall_time_and_the_table_draws_it(heavy):
 
 _PAGE = """(() => {
   const answer = document.querySelector('#binary_cost .section-answer')?.textContent ?? '';
-  const fold = document.querySelector('section[data-element="%s"] details[data-fold="binaries"]');
-  const names = [...(fold?.querySelectorAll(':scope > table td[data-column="binary"]') ?? [])]
-    .map((n) => n.getAttribute('data-raw'));
-  return { answer, shown: names.length, more: fold?.querySelector(':scope > p[data-more]')?.dataset.more ?? null,
+  const ran = document.querySelector('section[data-element="%s"] [data-role="what-ran"]');
+  const names = [...(ran?.querySelectorAll('.programs > li') ?? [])].map((n) => n.dataset.program);
+  const all = document.querySelector('#binary_cost > details > summary')?.textContent ?? '';
+  return { answer, all, shown: names.length, more: ran?.querySelector(':scope > p[data-more]')?.dataset.more ?? null,
            first: names[0] ?? null };
 })()"""
 
@@ -98,18 +98,16 @@ def test_the_page_counts_the_capture_and_the_card_the_element(heavy):
     with Browser(find_chrome()) as browser:
         seen = browser.measure(f"{heavy['uri']}#{anchor}", _PAGE % widest, 1440, 900)
     by_binary = json.loads(heavy["plane2"].read_text(encoding="utf-8"))["by_binary"]
-    assert seen["answer"].startswith(f"{len(by_binary)} binaries ran"), (seen["answer"], len(by_binary))
+    assert seen["all"].startswith(f"All {len(by_binary)} binaries"), (seen["all"], len(by_binary))
     costliest = max(
         (row for row in heavy["report"]["binary_cost"] if row["element"] == widest), key=lambda r: r["cpu_us"]
     )
-    assert (seen["shown"], seen["more"], seen["first"]) == (5, str(whole - 5), costliest["binary"]), seen
+    assert (seen["shown"], seen["more"], seen["first"]) == (4, str(whole - 4), costliest["binary"]), seen
 
 
 #: The card's "+N more" pressed: what `binary_cost` then holds, and where it sits.
 _FOLLOW = """(async () => {
-  const fold = document.querySelector('section[data-element="%s"] details[data-fold="binaries"]');
-  fold.open = true;
-  const link = fold.querySelector(':scope > p[data-more] a');
+  const link = document.querySelector('section[data-element="%s"] [data-role="what-ran"]').querySelector(':scope > p[data-more] a');
   link.click();
   await new Promise((done) => setTimeout(done, 1200));
   return { href: link.getAttribute('href'), ...%s };

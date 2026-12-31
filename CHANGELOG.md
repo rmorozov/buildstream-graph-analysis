@@ -115,6 +115,9 @@ next cut would be (`UX-1078`).
 - **The element table stands by what a fix saves** (`UX-4627`) where the critical path sets the build's length, and says how many elements save nothing. Its tools are one
   line; Copy, the number of rows and the help are behind **⋯**. The column that said what stands out of an element is gone; its card says it.
 - **"What if I change this?" answers in the page** (`UX-4628`): type an element and read how many others rebuild and how much build work that is. A copied link keeps it.
+- **Each fix says why it is slow** (`UX-4630`): under its name, what the element took, the program that took most of its CPU, and the cores it kept busy where it was granted more.
+- **"What was the CPU doing?"** (`UX-4631`) replaces the row that named one binary: six programs in plain words with their share of the CPU and the element that spent most of it.
+- **An opened element says where its time went** (`UX-4632`): what it ran and waited for a core, its four costliest programs, and one line of figures. The rest is in *All figures*.
 - **"Was the machine used well?" says yes, mostly or no** (`UX-4629`) where the host was sampled, with the cores over time first.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.

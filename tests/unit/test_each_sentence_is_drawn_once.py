@@ -85,7 +85,7 @@ _MEASURE = (
   const pairsOf = (dl) => [...dl.querySelectorAll(":scope > dt")].map((dt) => flat(`${dt.textContent}=${dt.nextElementSibling?.textContent}`));
   const blocksTwice = [];
   let evidence = 0;
-  for (const fold of document.querySelectorAll("details.join-evidence")) {
+  for (const fold of document.querySelectorAll("details[data-fold='element-maps']")) {
     const lists = [...fold.querySelectorAll(":scope > dl.pairs")].map(pairsOf);
     evidence += lists.length;
     lists.forEach((mine, at) => {
@@ -98,11 +98,11 @@ _MEASURE = (
   const counted = [...document.querySelectorAll(".density-label")].map((n) => flat(n.textContent)).filter((t) => /\d+ rows?\b/.test(t));
   // UX-1163: the five strings the round-155 walk read more than once, each as its own count.
   const seen = (n) => n.checkVisibility({ visibilityProperty: true });
-  const CLAIMS = { dominant_binary: "cpu-concentration", serial_binary: "serialization-point" };
+  const CLAIMS = { dominant_binary: '[data-role="what-ran"]', serial_binary: '[data-advice="serialization-point"]' };
   const said = {
     evidenceLabel: [...document.querySelectorAll("p[data-evidence]")].filter((p) => seen(p)
       && p.getAttribute("data-evidence").split(" ").every((k) => p.closest("section")
-        .querySelector(`[data-advice="${CLAIMS[k]}"]`))).map((p) => flat(p.textContent)),
+        .querySelector(CLAIMS[k]))).map((p) => flat(p.textContent)),
     sampleFloor: [...document.querySelectorAll(".table-tools .density-sentence")].filter(seen)
       .map((n) => flat(n.textContent)).filter((t) => /sample floor|too few/i.test(t)),
     rowCount: [...document.querySelectorAll(".table-tools")].filter(seen).flatMap((tools) => {
@@ -127,7 +127,7 @@ _MEASURE = (
       return b.hidden || (!b.textContent && table && shown < Number(table.getAttribute("data-rows")));
     }).map((b) => b.closest(".table-tools").parentNode.querySelector("table[data-table]")?.dataset.table),
   };
-  const reach = { claims: document.querySelectorAll("section[data-element] [data-advice='cpu-concentration']").length,
+  const reach = { claims: document.querySelectorAll("section[data-element] [data-role='what-ran']").length,
     tools: document.querySelectorAll(".table-tools").length, ticks: document.querySelectorAll(".decomposition .draw-tick").length,
     gates: document.querySelectorAll("#confidence table").length,
     bounded: document.querySelectorAll(".table-tools .badge:not(:empty)").length };

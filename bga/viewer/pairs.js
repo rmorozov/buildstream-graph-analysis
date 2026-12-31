@@ -522,3 +522,25 @@ export function renderPairs(key, object, hint = {}, node = undefined,
   return el("section", { "data-section": key, "data-rail": heading(key, hint).rail },
                         ...parts);
 }
+
+//: `UX-4631`: what a program is, for a reader who does not build compilers; a name not listed is said as it is.
+const PROGRAMS = {
+  cc1: "C compiler", cc1plus: "C++ compiler", lto1: "link-time optimization", rustc: "Rust compiler", clang: "C and C++ compiler", "clang++": "C++ compiler",
+  as: "assembler", ld: "linker", "ld.bfd": "linker", "ld.gold": "linker", "ld.lld": "linker", collect2: "linker driver", javac: "Java compiler", go: "Go tool",
+};
+export const programIs = (binary) => (Object.hasOwn(PROGRAMS, binary) ? PROGRAMS[binary] : null);
+
+/** `UX-4631`, `UX-4632`: programs by the CPU they took, each a bar against the first; `note` says one more thing of a row. */
+export function programRows(rows, share, note) {
+  const most = Math.max(1, ...rows.map((row) => row.cpu_us ?? 0));
+  return el("ol", { class: "programs" }, rows.map((row) => {
+    const bar = el("span", {});
+    bar.style.setProperty("--w", String((row.cpu_us ?? 0) / most));
+    const [is, part] = [programIs(row.binary), share(row)];
+    return el("li", { "data-program": row.binary, "data-cpu-us": String(row.cpu_us) },
+      el("span", { class: "program" }, row.name ?? row.binary, is && el("span", { class: "muted" }, ` ${is}`)),
+      el("span", { class: "reach", "aria-hidden": "true" }, bar),
+      el("span", { class: "num" }, typeof part === "number" ? quantity(part, "share") : ""), el("span", { class: "num" }, quantity(row.cpu_us, "duration_us")),
+      el("span", { class: "muted" }, note(row)));
+  }));
+}

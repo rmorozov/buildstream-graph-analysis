@@ -125,8 +125,6 @@ def test_the_answer_sentence_and_the_table_name_row_zero(tmp_path):
     )
     assert result.returncode == 0, result.stderr[-3000:]
     seen = json.loads(result.stdout)
-    # 9 calls is the run's count from `by_binary`, not the 6 its pair rows hold.
-    assert seen["answer"] == "3 binaries ran in 2 elements; cc cost the most, 9 calls, 7.0 s of CPU in 2 elements.", (
-        seen
-    )
+    # `UX-4631`: the run's CPU from `by_binary`, not its pair rows'.
+    assert seen["answer"] == "One binary took 99.9% of the 7.0 s of CPU: cc.", seen
     assert seen["first"] == "cc", seen

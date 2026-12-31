@@ -24,6 +24,9 @@ _CARD = r"""
   location.hash = CARD;
   await wait(1500);
   const card = document.getElementById(CARD);
+  // `UX-4632`: what a card is tied to is in its fold, which a reader opens before the press.
+  card.querySelector("[data-fold='element-ties']").open = true;
+  await wait(300);
   scrollBy(0, card.getBoundingClientRect().top - OFFSET);
   await wait(500);
   const before = card.getBoundingClientRect().top;
@@ -40,7 +43,7 @@ _CARD = r"""
 
 #: `UX-4486`: the cards after a card are rows, so the page ends before the last one can stand at -320; the first can.
 CASES = {
-    "dependency": ("element-toolchain-bst", -320, "a[href^='#element-']"),
+    "dependency": ("element-toolchain-bst", -320, "[data-fold='element-ties'] a[href^='#element-']"),
     "more": ("element-toolchain-bst", -516, "a[href^='#elements~']"),
 }
 

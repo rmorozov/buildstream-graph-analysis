@@ -547,7 +547,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Why this order"
+    "text": "Why this order, and how to run the commands"
   },
   {
     "exception": null,
@@ -792,17 +792,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "More figures \u00b7 # level, # rows"
+    "text": "Connections \u00b7 #"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "Connections \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Connections \u00b7 # level, # row"
+    "text": "All figures \u00b7 # level, # rows"
   },
   {
     "exception": null,
@@ -1335,19 +1330,19 @@
     "text": "Which dependency edges are never read?"
   },
   {
-    "exception": null,
+    "exception": "acronym",
     "role": "heading",
-    "text": "How much of this run came from the cache?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Which binaries cost this build its time?"
+    "text": "What was the CPU doing?"
   },
   {
     "exception": null,
     "role": "heading",
     "text": "What does configuring cost, before anything is built?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "How much of this run came from the cache?"
   },
   {
     "exception": null,
@@ -1467,16 +1462,6 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Task"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Wall-clock share"
-  },
-  {
-    "exception": null,
-    "role": "button",
     "text": "Binary"
   },
   {
@@ -1498,6 +1483,16 @@
     "exception": null,
     "role": "button",
     "text": "Wall"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Task"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Wall-clock share"
   },
   {
     "exception": null,
@@ -1570,6 +1565,16 @@
     "text": "Where the time went as # figures"
   },
   {
+    "exception": "acronym",
+    "role": "summary",
+    "text": "What was the CPU doing?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What does configuring cost, before anything is built?"
+  },
+  {
     "exception": null,
     "role": "summary",
     "text": "How much of this run came from the cache?"
@@ -1582,17 +1587,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Which binaries cost this build its time?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What does configuring cost, before anything is built?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "As percentiles"
+    "text": "How are this run's element durations spread?"
   },
   {
     "exception": null,
@@ -1618,16 +1613,6 @@
     "exception": null,
     "role": "summary",
     "text": "How are fan-ins spread across this graph?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What Plane # saw \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Binaries \u00b7 # level, # rows"
   },
   {
     "exception": null,
@@ -1705,14 +1690,14 @@
     "text": "Which dependency edges are never read?"
   },
   {
-    "exception": null,
+    "exception": "acronym",
     "role": "rail-entry",
-    "text": "How much of this run came from the cache?"
+    "text": "What was the CPU doing?"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "Which binaries cost this build its time?"
+    "text": "How much of this run came from the cache?"
   },
   {
     "exception": null,
@@ -1878,26 +1863,6 @@
     "exception": null,
     "role": "th",
     "text": "Native jobs"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Binary"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Calls"
-  },
-  {
-    "exception": "acronym",
-    "role": "th",
-    "text": "CPU"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Wall"
   },
   {
     "exception": null,

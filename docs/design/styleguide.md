@@ -2255,7 +2255,7 @@ the element, what fixing it saves, what it took and what it rebuilds (§3s).
 A column that only another view draws still answers the filter box.
 
 **A card says what is wrong first** (`UX-4621`): its advice, gravest first,
-then up to six figures, its buttons, and the rest in folds.
+then where its time went (§3t), its buttons, and the rest in folds.
 
 **A question stands once** (`UX-4622`). A question that is part of another
 stands under it (`PARTS`), out of the rail and found by *Jump to*. Two or
@@ -2327,6 +2327,33 @@ it, and the rest of the question is one fold.
 share of the build a core stood idle with work to do is the measure: *Yes* to
 a tenth, *No* from a half, *Mostly* between. The drawing stands first, then
 the longest wait of a core, and the figures and stretches are one line.
+
+## 3t. Why it is slow, beside what to do (round 374)
+
+Measured on round 373's page of the same build: the plan named six elements
+and gave no reason for any; the 5.8 hours of CPU stood as one line and a
+table of 3,628 rows; and an opened element gave two sentences, six figures
+and four folds before a reader could say what it had spent its time on.
+
+**A row of the plan says why it is slow** (`UX-4630`, `whySlow`): what the
+element took, the program that took most of its CPU, and the cores it kept
+busy where it kept under half of what it was granted. A step about an element
+of the plan is behind the plan's one line, with what ranked the fixes and what
+*RUN* stands for; a step about anything else stays in sight.
+
+**The CPU stands by program** (`UX-4631`, `drawPrograms`): six rows and the
+others together, the bar against the first, the share of all CPU, and the
+element that spent most of it. A program is said in plain words where
+`PROGRAMS` knows it and by its name alone where it does not. The sentence
+names the ones that took half, up to three. How long elements took is a row
+with its answer.
+
+**An opened element says where its time went** (`UX-4632`): what its
+processes ran and waited for a core, as a sentence and one bar in two parts;
+its four costliest programs; and one line that places it. Advice either
+drawing states is not a line too. Every figure is in *All figures*, and what
+it is tied to, its findings included, in *Connections*. What the capture did
+not measure is left out, never said as nothing.
 
 ## 3i. The header budget (round 115)
 
@@ -2732,6 +2759,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3q | `test_an_element_opens_inside_its_table.py` | `UX-4620`, `UX-4621`, `UX-4622`, `UX-4623` |
 | §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
 | §3s | `test_the_page_answers_what_to_fix_and_change.py`, `test_a_new_control_class_lands_declared.py` | `UX-4627`, `UX-4628`, `UX-4629` |
+| §3t | `test_a_fix_says_why_it_is_slow.py` | `UX-4630`, `UX-4631`, `UX-4632` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

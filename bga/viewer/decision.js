@@ -759,6 +759,7 @@ export function renderDecision(payload, investigate = null, copy = null,
   // Where the path does not set the length, its plan is a question of its own, under the ranked fixes.
   const plan = headline.diagnosis === "chain_bound" ? options.plan?.querySelector("ol.horizon") : null;
   const seats = new Map([...plan?.children ?? []].map((row) => [row.getAttribute("data-element"), row]));
+  const planned = [...seats.keys()];
   const ranked = el("ol", { class: "actions" });
   const why = options.plan && el("details", { class: "rest plan-why", "data-fold": "rest" }, el("summary", {}, plan ? "Why this order" : "What if I fix these?"), plan ? ranked : options.plan);
 
@@ -865,7 +866,13 @@ export function renderDecision(payload, investigate = null, copy = null,
   } else if (options.plan) fix.append(options.plan);
 
   const later = loose.filter((step) => lead <= steps.indexOf(step)).map((step) => stepRow(step, copy, payload, options.reportSchema));
-  if (plan && actions.length) { if (later.length) options.plan.append(el("ol", { class: "actions" }, later)); }
+  // `UX-4630`: a step about an element of the plan is behind the plan's one line, for its row already says why; any other stands under it.
+  if (plan && actions.length) {
+    const about = loose.filter((step) => lead <= steps.indexOf(step)).map((step) => planned.some((uid) => `${step.argv?.join(" ")} ${step.reason}`.includes(uid)));
+    for (const [box, some] of [[why, later.filter((_, at) => about[at])], [options.plan, later.filter((_, at) => !about[at])]]) {
+      if (some.length) box.append(el("ol", { class: "actions" }, some));
+    }
+  }
   else list.append(...later);
   if (!list.children.length) list.remove(); else if (!list.parentElement) fix.prepend(list);
   if (steps.length) {
@@ -876,7 +883,9 @@ export function renderDecision(payload, investigate = null, copy = null,
     if (first) first.className = "copy-step primary";
     // UX-2854: a page that travels names the run by this word, and says what it stands for.
     if (steps.some((step) => step.argv?.includes("RUN"))) {
-      fix.append(el("p", { class: "muted", "data-role": "run-word" },
+      const held = plan && actions.length ? why : null;
+      if (held) held.children[0].textContent = "Why this order, and how to run the commands";
+      (held ?? fix).append(el("p", { class: "muted", "data-role": "run-word" },
                     "RUN in a command stands for this capture's run directory on your machine: ",
                     "the one that holds graph.json and trace.json."));
     }

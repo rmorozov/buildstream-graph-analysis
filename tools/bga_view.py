@@ -164,6 +164,8 @@ ASSETS = (
     "part_compare.js",
     "part_trust.js",
     # `UX-4663`: the page for all builds, a page of its own that no saved file carries.
+    "many.html",
+    "many_page.js",
     "perfetto_questions.js",
 )
 # `UX-1127`: the file name comes from this table, never from the request's text.

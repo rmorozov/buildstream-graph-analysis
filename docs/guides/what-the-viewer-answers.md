@@ -129,8 +129,9 @@ to be a new aggregate over runs, not a better view of one.
 The rest of this document is about one snapshot. Two of the page's
 answers are not:
 
-- **"What changed since last time?"** — the noise band and the store
-  trend, which read the runs *around* this one.
+- **"What changed since last time?"** — the elements that moved, what
+  was rebuilt for nothing, the usual range and the builds beside this
+  one, which read the runs *around* this one.
 - **"Show me that other run"** — the rail's run picker. `bga view` is
   started on one snapshot and serves any snapshot in that project's
   store, so moving between them is a click and not a restart. The
@@ -159,9 +160,13 @@ It matches on *any* part of a uid rather than a prefix, because an
 element is `layer07/mod123.bst` and the layer is rarely the part a
 reader remembers.
 
-What this does *not* make the page is a cross-run analyser. Comparing
-many runs is `bga snapshot --list` and the store aggregate; the picker
-moves the same single-run report from one snapshot to another.
+The picker moves the same single-run report from one snapshot to
+another. Questions about all the builds have a page of their own,
+`many.html`, linked under "What changed since last time?": how long a
+build takes on each machine, how many machines a day needs, what a year
+of changes cost and what to change first (`UX-4663`). It draws from the
+store at once and asks for the year, which replays the project's git
+log, after that.
 
 ## What the page will not do, on purpose
 

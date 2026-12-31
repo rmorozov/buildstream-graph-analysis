@@ -790,6 +790,8 @@ MEDIUM = (
     # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.
     "tests/unit/test_the_compare_step_says_how_it_judges.py",  # 2.2s
     "tests/unit/test_a_blast_is_what_the_cache_keys_say.py",  # 2.7s
+    # `UX-4663`: three pages over a store of copied runs, and one replay of a git log. Alone, -n 0: 3.4s.
+    "tests/unit/test_the_year_loads_after_the_page.py",  # 3.4s
     # `UX-3415`: real `bga compare` runs over written run directories. Alone, -n 0: 5.3s.
     "tests/unit/test_a_verdict_is_beyond_its_control_groups_noise.py",  # 5.3s
     # `UX-2757`: past the large floor on CI's record, under it alone, -n 0.

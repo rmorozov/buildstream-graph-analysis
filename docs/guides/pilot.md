@@ -84,7 +84,7 @@ the comment even where its elements together pass, and so is one that is slower 
 ([which builds count](ci-comment.md#which-earlier-builds-count)). `report`
 prints the comment, appends one line to `PILOT_KEEP_DIR/verdicts.tsv`,
 and exits 0 whatever the verdict. With no
-kept build that counts, the comment says **NOT JUDGED** and why.
+kept build that counts, as for the first of a class, the comment says **NOT JUDGED** and why.
 
 The script and the pinned commit go together: when you copy a newer
 script, move `PILOT_BGA_COMMIT` too. An older `bga` does not know `--elements-from-class`, and the comment then says NOT JUDGED.
@@ -205,7 +205,7 @@ What it reads:
   rate supplies, are the control for the `captured` ones.
 - **What judged, and its false alarms**: `verdicts.tsv` holds one
   line per report — stamp, type, variant, `elements`, `band` (the total
-  alone) or `none` (neither), exit code. Lines of older scripts can say `rule`.
+  alone was read, or it failed and the elements did not) or `none` (neither), exit code. Lines of older scripts can say `rule`.
   An exit 4 on a change your team judges inert is a false alarm.
 - **Whether the windows are right**: `PILOT_ELEMENT_WINDOW` and
   `PILOT_BAND_WINDOW` against the same tree, re-run on kept bundles.
@@ -257,8 +257,9 @@ The third night was slowed in an element that builds beside others, and took onl
 What it does not see:
 
 - **An element that waits**, on a network, a lock or a `sleep`, or that lost its `-j` and builds on one core: it
-  uses the same CPU time. The comment names it by the clock, where it took 1.75 times its usual time and 5 s more, and no review fails;
-  it did in 8 of 8 such reviews, and in none of 47 reviews with nothing slowed ([round 356](../audits/round-356.md)).
+  uses the same CPU time. The comment names it by the clock, where it took 1.75 times its usual time and 5 s more, and no review fails
+  for that alone. One that built just what earlier builds built can still fail by its total or its efficiency. The clock
+  named it in 8 of 8 such reviews, and in none of 47 reviews with nothing slowed ([round 356](../audits/round-356.md)).
   In a nightly the efficiency gate sees the idle machine.
   The same holds for an element whose CPU time the capture mostly misses, as one that builds with Go.
 - **A slowdown of half the elements or more**, such as a slower compiler, reads as
@@ -267,6 +268,10 @@ What it does not see:
 - **One small element** in a large build moves the sum too little. The
   comment names it where it took 1.25 times its usual CPU time and 5 s more.
 - **A build of one or two elements** is not judged.
+
+**A class whose builds take under 30 s is not one to enforce** (`UX-4342`). The efficiency gate's limit of 5 points was read on builds
+of 24 s and more, and there and in the total a second that comes and goes is over the limit of a build of 8 s: 2 of 17 such
+builds were red with nothing slowed. `bga pilot-results` says so under `can enforce`.
 
 ## Not in the kit
 

@@ -790,7 +790,7 @@ export function strip(distribution, {
 //: `element_duration_distribution`'s p50/p90 (20 points) while
 //: dropping p50 against the wide min/p10 merge (16 points) - a plain
 //: percentage bound cannot pass both without seeing the text.
-const STRIP_LABEL_GAP_PCT_PER_CHAR = 1.5;
+const STRIP_LABEL_GAP_PCT_PER_CHAR = .8;
 
 /** UX-863: where the strip's labelled marks sit, as percentages - the
  *  `STRIP_LABELED` set (min, p10, p50, p90, p99, max), minus whichever
@@ -810,8 +810,9 @@ function stripTicks(marks, format) {
     build("max", marks.max),
   ].filter(Boolean);
   const merged = mergeTicks(raw).filter(Boolean);
-  const fits = (a, b) => (b.at - a.at) >=
-    (a.label.length + b.label.length) * STRIP_LABEL_GAP_PCT_PER_CHAR;
+  // `UX-4492`: a label is drawn with its mark's name, ` (p10)`, which the stylesheet adds.
+  const wide = (tick) => tick.label.length + (tick.names.length === 1 ? tick.name.length + 3 : 0);
+  const fits = (a, b) => (b.at - a.at) >= (wide(a) + wide(b)) * STRIP_LABEL_GAP_PCT_PER_CHAR;
   const kept = [merged[0]];                      // min (or its merge) stays
   for (let i = 1; i < merged.length - 1; i++) {   // interior candidates
     if (fits(kept[kept.length - 1], merged[i])) kept.push(merged[i]);

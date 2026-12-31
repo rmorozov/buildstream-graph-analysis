@@ -62,7 +62,6 @@ import { tally, title } from "./format.js";
 // than one category - a failed Plane 2 process is
 // `native-process,failed`, which `= 'native-process'` would miss, and
 // missing exactly the failures is the wrong thing to be blind to.
-const PLANE_1 = "bst-builder";
 const PLANE_2 = "native-process";
 
 export const QUESTIONS = [

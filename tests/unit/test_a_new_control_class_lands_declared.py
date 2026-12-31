@@ -62,7 +62,8 @@ REGISTRY = {
     "button.copy-view": (r"^Copy ", "§4c"),
     "button.describe": (r"^\?$", "§2b"),  # the described-value affordance
     "button.focus-this": (r"^Focus", "§4c"),
-    "button.json-toggle": (r"View as JSON", "§1"),
+    "button.fold-more.more-rows": (r"^Show [\d,]+ more rows$", "§3o"),  # UX-4491
+    "button.json-toggle": (r"^\{ \}$", "§3o"),
     "button.mark-this": (r".+", "§4c"),
     "button.th-sort": (r".+", "§6e.8"),  # UX-1190: a sortable header
     "button.toc-title": (r"^Sections$", "§3c"),  # UX-1058

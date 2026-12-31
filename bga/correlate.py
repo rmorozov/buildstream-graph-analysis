@@ -170,6 +170,8 @@ _REDUNDANCY_NOTABLE_S = 1.0
 _SERIALIZATION_NOTABLE_SHARE = _REDUNDANCY_NOTABLE_SHARE
 _SERIALIZATION_NOTABLE_S = 1.0
 
+_LOOKS_THE_SAME = "a dependency needed only at run time, or read only by a short static program, looks identical here"
+
 # UX-72: evidence classes, strongest first. A measured 81%-of-CPU binary
 # and an explicitly hedged dependency candidate must not print as two
 # identically-weighted bullets - round 9's join printed eight rows that
@@ -968,9 +970,8 @@ def _grouped_shared_line(finding_id: str, entries: list[dict], text: str) -> Opt
         return (
             f"opened no file staged by {spread} declared build dependencies each "
             f"({total} edges across the {count}) — worth checking whether those "
-            f"edges are needed at build time; this is evidence, not a verdict (a "
-            f"runtime-only dependency looks identical here). Per-element lists are "
-            f"in --format json"
+            f"edges are needed at build time; this is evidence, not a verdict "
+            f"({_LOOKS_THE_SAME}). Per-element lists are in --format json"
         )
 
     # peak-memory and redundant-operation carry per-element figures whose
@@ -1594,7 +1595,7 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None, slots_ra
                 f"opened no file staged by {count} declared build {plural} "
                 f"({names}) — worth checking whether the edge is needed at "
                 f"build time, or only at runtime; this is evidence, not a "
-                f"verdict (a runtime-only dependency looks identical here)",
+                f"verdict ({_LOOKS_THE_SAME})",
             )
         )
 
@@ -4006,9 +4007,8 @@ def _restructuring_lines(result: dict) -> list[str]:
             lines.append(f"    {named} in --format json, under restructuring.")
         lines.append(
             "    Worth checking whether those edges are needed at build time: each "
-            "one is evidence, not a verdict (a runtime-only dependency looks "
-            "identical here), and the projection is a replay of this run's "
-            "durations, not a re-capture."
+            f"one is evidence, not a verdict ({_LOOKS_THE_SAME}), and the "
+            "projection is a replay of this run's durations, not a re-capture."
         )
         lines.append("")
     return lines

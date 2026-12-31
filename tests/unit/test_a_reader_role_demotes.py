@@ -135,6 +135,8 @@ _DRIVE = r"""
         .map((s) => s.getAttribute("data-section")),
       folded: sections.filter(
         (s) => s.getAttribute("data-collapsed") === "true" || s.querySelector(":scope > .element-row:not([open])")
+               // `UX-4490`: a repeat stays one line under its drawing, promoted or not.
+               || (!s.hasAttribute("data-promoted") && s.querySelector(":scope > .twin-row:not([open])"))
                || s.closest('section.chapter[data-open="false"]'))
         .map((s) => s.getAttribute("data-section")),
       tagged: sections.filter(

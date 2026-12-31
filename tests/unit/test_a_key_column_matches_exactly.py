@@ -252,14 +252,14 @@ def test_a_column_answers_to_its_singular(seen):
 def test_a_word_naming_no_column_applies_nothing_and_says_so(seen):
     for query, word in (("share > 50%", "share"), ("level = 12", "level")):
         got = seen["walk"][f"elements {query}"]
-        assert got["badge"] == "25 of 1,202" and len(got["binaries"]) == 25, (query, got)
+        assert got["badge"] == "10 of 1,202" and len(got["binaries"]) == 10, (query, got)
         assert got["invalid"] == "true" and f"“{word}”" in (got["unread"] or ""), (query, got)
 
 
 @needs_browser
 def test_the_badge_states_one_population(seen):
     got = seen["walk"]["elements layer1"]
-    assert 25 < got["matched"] < 1202 and got["badge"] == f"25 of {got['matched']:,} matched", got
+    assert 10 < got["matched"] < 1202 and got["badge"] == f"10 of {got['matched']:,} matched", got
     badges = [said["badge"] for page in ("walk", "heavy") for said in seen[page].values()]
     assert badges and all(badge.count(" of ") <= 1 for badge in badges), badges
 
@@ -290,7 +290,7 @@ def test_a_column_s_whole_displayed_name_reads_as_that_column(seen):
 @needs_browser
 def test_a_clause_not_applied_filters_nothing(seen):
     got = seen["walk"]["elements blast radius > 10min"]
-    assert got["badge"] == "25 of 1,202" and len(got["binaries"]) == 25, got
+    assert got["badge"] == "10 of 1,202" and len(got["binaries"]) == 10, got
     assert "“blast radius”" in (got["unread"] or ""), got
 
 
@@ -301,7 +301,7 @@ def test_a_clause_s_stray_name_words_are_said_back(seen):
     leaves = sum(bool(row.get("is_leaf")) for row in seen["walk_report"]["elements"]["blast_radius"].values())
     assert got["elements is leaf:yes"]["matched"] == leaves > 0 and got["elements is leaf:yes"]["unread"] is None, got
     stray = got["elements is a leaf:yes"]
-    assert stray["badge"] == "25 of 1,202" and "\u201cis a leaf\u201d" in (stray["unread"] or ""), stray
+    assert stray["badge"] == "10 of 1,202" and "\u201cis a leaf\u201d" in (stray["unread"] or ""), stray
     mixed = got["elements layer1 leaf:yes"]
     assert 0 < mixed["matched"] < leaves and mixed["unread"] is None, mixed
 

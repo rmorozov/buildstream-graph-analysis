@@ -38,9 +38,11 @@ _BUILD = {
 #: `copy-rows`/`top-n` joined on UX-1055 (`structured.js` builds
 #: `copy-rows` first, `top-n` last in `.table-tools`'s own DOM, so
 #: Tab order matches - CSS `order` alone would not).
+#: `UX-4492`: a `?` has two places, each held - the head's right end, and the left edge above a block with no head.
 PLACEMENT = (
     "button.collapse",
-    "button.describe",
+    "button.describe in a head",
+    "button.describe over a block",
     "button.json-toggle",
     "button.chapter-open",
     "button.copy-rows",
@@ -167,7 +169,8 @@ _DOCUMENT = (
     "button.collapse": head,
     "button.json-toggle": head,
     // `UX-1157`: the door sits just before the `dl` it describes.
-    "button.describe": (n) => head(n) || n.closest("h2, h3, h4")
+    "button.describe in a head": head,
+    "button.describe over a block": (n) => head(n) ? null : n.closest("h2, h3, h4")
       || (n.nextElementSibling?.matches("dl") ? n.nextElementSibling : n.parentNode),
     "button.chapter-open": (n) => n.closest(".chapter-head"),
     // `UX-1055`: the block is the tool row itself, not the whole table
@@ -180,7 +183,7 @@ _DOCUMENT = (
   const placement = {};
   for (const [cls, find] of Object.entries(blockOf)) {
     placement[cls] = [];
-    for (const n of $(cls)) {
+    for (const n of $(cls.split(" ")[0])) {
       const b = find(n);
       if (!b) continue;
       const r = n.getBoundingClientRect(), br = b.getBoundingClientRect();
@@ -383,7 +386,7 @@ def test_every_control_class_a_head_or_row_holds_is_placed(walked, label, size):
     a class together reds nothing on their own - this reads the page's
     own heads and tool rows instead, so a dropped class still shows."""
     census = walked[label, size]["census"]
-    unplaced = sorted(set(census) - set(PLACEMENT))
+    unplaced = sorted(set(census) - {cls.split(" ")[0] for cls in PLACEMENT})
     assert not unplaced, (
         f"{label} at {_page(size)}: {unplaced} sit in a section head, "
         f"chapter head or table row but are not in PLACEMENT (styleguide "

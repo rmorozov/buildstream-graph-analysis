@@ -234,8 +234,9 @@ export const CHAPTERS = [
     // was lifted, and each named here rather than left to its rail,
     // because "act" reaches this chapter and "prove" does not.
     sections: ["overview", "attribution", "attribution_hints",
-               "critical_path_detail", "critical-path-drawn", "horizon",
-               "optimization_horizon", "latent_heavies", "joint_saving",
+               // `UX-4490`: a block that repeats a drawing stands under it, `TWINS`.
+               "critical-path-drawn", "critical_path_detail", "horizon",
+               "optimization_horizon", "joint_saving", "latent_heavies",
                "cache", "fetch_build_overlap", "wall_clock_share_us", "task_durations_us",
                // `UX-414`: where the time went *inside* an element -
                // one call count per binary, which is this chapter's
@@ -803,6 +804,29 @@ function chipsInto(tag, words) {
   }));
 }
 
+/** `UX-4490`: a block whose figures the page already draws, and the drawing it stands under. */
+export const TWINS = {
+  headline: "decision", attribution: "overview", critical_path_detail: "critical-path-drawn",
+  optimization_horizon: "horizon", joint_saving: "horizon",
+};
+
+/** Each twin on the page beside its drawing becomes one shut line: its question, and what is under it. */
+export function foldTwins(root, make) {
+  for (const [key, drawing] of Object.entries(TWINS)) {
+    const section = root.querySelector?.(`[data-section="${key}"]`);
+    const heading = section?.querySelector?.("h3");
+    if (!heading || !root.querySelector?.(`[data-section="${drawing}"]`)) continue;
+    const rows = section.querySelector("table")?.getAttribute("data-rows");
+    const figures = section.querySelectorAll("dt").length;
+    const many = (n, noun) => `${quantity(n, "count")} ${noun}${n === 1 ? "" : "s"}`;
+    const said = rows ? `as a table of ${many(Number(rows), "row")}` : `as ${many(figures, "figure")}`;
+    const held = [...section.children];
+    const row = make("details", { class: "twin-row", "data-fold": "twin" }, make("summary", {}, heading, " ", make("span", { class: "muted" }, said)));
+    row.append(...held.filter((node) => node !== heading));
+    section.append(row);
+  }
+}
+
 export function applyRole(root, role) {
   const chosen = role || null;
   const sections = [...(root?.querySelectorAll?.("section[data-section]") ?? [])];
@@ -912,8 +936,8 @@ export function revealAndLand(node, behavior, at) {
   const mine = landing += 1;
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
-  // `UX-4484`, `UX-4486`: a link to a finding or an element opens its row.
-  const row = (node?.className === "finding" || node?.hasAttribute?.("data-element")) && node.querySelector?.(":scope > details");
+  // `UX-4484`, `UX-4486`, `UX-4490`: a link to a finding, an element or a twin opens its row.
+  const row = (node?.className === "finding" || node?.hasAttribute?.("data-element") || TWINS[node?.id]) && node.querySelector?.(":scope > details");
   if (row) row.open = true;
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");

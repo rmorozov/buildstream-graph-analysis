@@ -379,3 +379,27 @@ def test_invalidation_roots_still_work_on_a_genuine_incremental_pair():
     )
     assert [r["element_uid"] for r in result["invalidation_roots"]] == ["core.bst"]
     assert result["churned_count"] == 0
+
+
+def test_a_build_of_hundreds_of_targets_names_a_few_and_counts_the_rest():
+    """UX-4465: a build of 389 elements printed one line of 11,451 characters."""
+
+    def said(count):
+        cache = {
+            "hit_share": 0.5,
+            "built_elements": count,
+            "cached_elements": count,
+            "target_closure": {
+                "targets": [f"components/_private/element-{n:03d}.bst" for n in range(count)],
+                "hit_share": 0.5,
+                "cached": count,
+                "elements": 2 * count,
+            },
+        }
+        finding = findings_by_id(compute_findings(_Result(cache)))["cache-hit-ratio"]
+        return next(line for line in finding["detail"] if "it is" in line)
+
+    assert "-000.bst's own closure it is 50.0%" in said(1)
+    assert "-002.bst's own closure it is" in said(3) and "asked for" not in said(3)
+    long = said(389)
+    assert len(long) < 400 and "the 389 elements asked for" in long and "386 more" in long, long

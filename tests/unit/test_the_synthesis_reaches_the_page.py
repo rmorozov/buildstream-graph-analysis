@@ -205,7 +205,7 @@ class TestOnThePage:
         assert seen["rail"] == "act"
 
     def test_the_edges_render_as_a_named_table(self, seen):
-        assert seen["edgeRows"] == 18, seen["edgeRows"]
+        assert seen["edgeRows"] == 10, seen["edgeRows"]
         assert "Staged by" in seen["headers"] and "Never read by" in seen["headers"], seen["headers"]
 
     def test_the_page_prints_the_terminal_s_triple(self, seen, spoken):

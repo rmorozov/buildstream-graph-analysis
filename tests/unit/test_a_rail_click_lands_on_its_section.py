@@ -265,11 +265,13 @@ class TestARailClickLandsUnderTheHeader:
         lands at 89 again, 56/5 (3 runs alike). `UX-1254`'s `agent_sizing` adds
         one link that lands under the header: 62, 57/5. `UX-2440`'s longer `cpu_time` lead lands it: 58/4.
         `UX-4483` folds `overview` into the time chapter, one more link that lands: 63, 59/4.
-        `UX-4486`: the cards are rows, so the last two of them now stand where the page ends: 63, 57/6."""
+        `UX-4486`: the cards are rows, so the last two of them now stand where the page ends: 63, 57/6.
+        `UX-4490`, `UX-4491`: ten rows and one-line sections shorten the foot, and `cpu_time` lands at 118: 56/7."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (63, 57, 6)
+        assert (len(landings), len(under), len(at_end)) == (63, 56, 7)
         assert sorted(row["id"] for row in at_end) == [
+            "cpu_time",
             "document_shape",
             "element-all-bst",
             "element-codegen-bst",

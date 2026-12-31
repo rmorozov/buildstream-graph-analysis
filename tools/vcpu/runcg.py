@@ -106,13 +106,9 @@ def present(cg, files=FILES) -> list:
 def spawn(cg, argv, ack_fd=None, **popen):
     """Popen `argv` born inside `cg`, or refused `shim_join` without the shim's ack; the caller holds a section."""
     r, w = os.pipe()
-    if ack_fd is not None and ack_fd != w:
-        if r == ack_fd:
-            r, old = os.dup(r), r
-            os.close(old)
-        os.dup2(w, ack_fd, inheritable=False)
-        os.close(w)
-        w = ack_fd
+    if ack_fd is not None:  # at that number or above: a number asked for by name can be another thread's (UX-4643)
+        low, w = w, fcntl.fcntl(w, fcntl.F_DUPFD_CLOEXEC, ack_fd)
+        os.close(low)
     try:
         proc = subprocess.Popen(
             [sys.executable, "-I", "-S", "-c", SHIM, str(cg), str(w), *argv], pass_fds=(w,), **popen

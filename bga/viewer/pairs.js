@@ -6,11 +6,11 @@
  */
 import { plainValue, served } from "./primitives.js";
 import { COLUMNS, DIRECTION, QUESTION, PRESETS, INLINE, KEYED_BY, KEYED_BY_ELEMENT, KEYED_BY_TASK_UID, KEY_PATH, LEAD,
-         attachBlockDoor, childNode, dataKeyed, describedTerm, el, guessQuantity, heading,
+         CEILING, attachBlockDoor, childNode, dataKeyed, describedTerm, el, guessQuantity, heading,
          hintsOf, adviceFor, keyAsShown, pathTrail, quantity, quantityFor, sectionHead,
          tally, title } from "./format.js";
 import { identify, labelFor } from "./controls.js";
-import { applyPreset, boundPairs, sortable } from "./tables.js";
+import { applyPreset, boundPairs, plural, sortable } from "./tables.js";
 import { TABLE_OPENS_BOUNDED_ABOVE, buildTable, oneRecord, renderStructured,
          renderText } from "./structured.js";
 
@@ -49,7 +49,7 @@ import { TABLE_OPENS_BOUNDED_ABOVE, buildTable, oneRecord, renderStructured,
  * without the signals renders exactly as it did.
  */
 export function elementSignalTable(elements, node, join = null,
-                                   joinNode = undefined) {
+                                   joinNode = undefined, saves = null) {
   const present = Object.keys(elements ?? {}).filter(
     (name) => elements[name] && typeof elements[name] === "object"
               && !Array.isArray(elements[name]));
@@ -117,10 +117,17 @@ export function elementSignalTable(elements, node, join = null,
 
   const rows = [...byElement.values()];
   if (!rows.length) return null;
+  // `UX-4627`: beside the element's name, so the order the table opens in is the column read first.
+  for (const row of rows) {
+    if (!saves?.size) break;
+    row[SAVES] = saves.get(row.element) || null;
+    if (saves.get(row.element) === null) UNPRICED.add(row);
+  }
   const columns = [...new Set(rows.flatMap(Object.keys))]
-    .filter((name) => name !== "element");
+    .filter((name) => name !== "element" && name !== SAVES);
   const hint = {
     [COLUMNS]: [{ key: "element", title: "Element" },
+                ...saves?.size ? [{ key: SAVES, title: "Fixing it saves", quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
                 ...columns.map((name) => {
                   // `UX-835`: no blanket "count" here - `mapTable`'s
                   // record branch above already learned this default
@@ -147,6 +154,48 @@ export function elementSignalTable(elements, node, join = null,
                        { key: "blocks", title: "Blocks", drawn: false }, { key: "downstream", drawn: false });
   }
   return { rows, hint, merged: present, joined: joinedIn };
+}
+
+const SAVES = "realizable_saving_us";
+
+//: `UX-4627`: rows of the path past the ones `bga` prices (`REALIZABLE_SAVING_CANDIDATES`): what a fix saves is not known, which is not none.
+const UNPRICED = new WeakSet();
+
+/** `UX-4627`: what fixing each element takes off the build, `null` where it was not priced; empty where the critical path does not set its length. */
+function elementSaves(payload) {
+  const path = payload?.headline?.diagnosis === "chain_bound" ? payload.critical_path_detail ?? [] : [];
+  if (!path.some((one) => one[SAVES] > 0)) return new Map();
+  return new Map(path.filter((one) => one.duration_us > 0).map((one) => [one.element_uid, one[SAVES] ?? null]));
+}
+
+/** `UX-4620`: what the report says of each element in a few words: what fixing it is worth, its gravest advice, its place on the path. */
+export function elementStandsOut(payload) {
+  const said = new Map();
+  const add = (uid, text) => {
+    if (!uid || !text) return;
+    const had = said.get(uid);
+    said.set(uid, had ? `${had} \u00b7 ${text[0].toLowerCase()}${text.slice(1)}` : `${text[0].toUpperCase()}${text.slice(1)}`);
+  };
+  const path = payload?.critical_path_detail ?? [];
+  // A saving under a hundredth of the path stands out from nothing.
+  const least = path.reduce((sum, one) => sum + (one.duration_us ?? 0), 0) / 100;
+  for (const [uid, us] of [...(payload?.headline?.top_actions ?? []).map((one) => [one.element_uid, one.saving_us]),
+    ...path.map((one) => [one.element_uid, one.realizable_saving_us])]) {
+    if (us > 0 && us >= least && !said.has(uid)) add(uid, `saves up to ${quantity(us, "duration_us")}`);
+  }
+  for (const { element, recommendations } of payload?.element_join ?? []) {
+    const graded = (grade) => recommendations?.find((one) => one.text && String(one.severity).toLowerCase() === grade);
+    const one = graded("high") ?? graded("medium");
+    add(element, (one?.note ?? one?.text)?.split(/ \u2014 | \(/)[0].replace(/^(and )?(runs at (only )?)?/i, "").replaceAll("`", ""));
+  }
+  for (const [uid, { observed_critical: on } = {}] of Object.entries(payload?.elements?.criticality_probability ?? {})) {
+    if (on === true && !said.has(uid)) add(uid, "on the critical path");
+  }
+  const on = new Set(path.map((one) => one.element_uid));
+  for (const [uid, us] of Object.entries(payload?.elements?.element_durations ?? {})) {
+    if (on.size && !on.has(uid) && us >= least && !said.has(uid)) add(uid, "off the critical path");
+  }
+  return said;
 }
 
 //: `UX-1194`: each task's own duration, drawn as a column of the task table it is keyed like.
@@ -202,7 +251,7 @@ export function taskSignalTable(rows, hint, payload, root) {
  * also names `element_durations`, which every run carries, so any
  * "some column is present" rule keeps offering it.
  */
-export function presetTable(key, rows, presets, hint, node, payload) {
+export function presetTable(key, rows, presets, hint, node, payload, help = null) {
   const carried = new Set(rows.flatMap(Object.keys));
   // Every column the preset declares as its subject, or it is not
   // offered. A preset with no `requires` is unaffected, which is all of
@@ -226,8 +275,13 @@ export function presetTable(key, rows, presets, hint, node, payload) {
                      `${preset.name} (${tally(view.total)})`));
   }
   const body = el("div", { class: "preset-body" });
+  let opened = false;
 
+  const read = new Set((hint[COLUMNS] ?? []).filter((spec) => spec.drawn === false
+    || rows.some((row) => (row[spec.key ?? spec] ?? null) !== null && typeof row[spec.key ?? spec] !== "object")));
   const draw = (name) => {
+    // `UX-4620`: the cards open in the old table leave it first.
+    body.dispatchEvent?.(new Event("bga:redraw", { bubbles: true }));
     const entry = usable.find((e) => e.preset.name === name) ?? usable[0];
     const { preset, view } = entry;
     // The columns this view shows, in the order it names them - and
@@ -238,25 +292,40 @@ export function presetTable(key, rows, presets, hint, node, payload) {
     const columns = preset.columns.filter((column) => present.has(column));
     const viewHint = {
       ...hint,
-      [COLUMNS]: (hint[COLUMNS] ?? []).filter(
-        (spec) => spec.drawn === false || columns.includes(typeof spec === "string" ? spec : spec.key)),
+      // `UX-4620`: a column this view leaves out is still read by the box: `downstream > 100` in any view.
+      [COLUMNS]: (hint[COLUMNS] ?? []).filter((spec) => read.has(spec) || columns.includes(spec.key ?? spec)).map((spec) => (spec.drawn === false || columns.includes(spec.key ?? spec) ? spec : { ...spec, drawn: false, elsewhere: true })),
       [QUESTION]: preset.question ?? hint[QUESTION],
     };
     const built = buildTable("elements", view.shown, viewHint, node);
     built.table.setAttribute("data-preset", preset.name);
     // `UX-366`: **the caption says how big this view is; the badge
-    // says how much of it is shown** - one fact each, and the only
-    // pair that cannot go stale, because the limit moves the
-    // shown-count and this is drawn once. See
-    // `test_all_rows_means_all_rows.py`.
-    body.replaceChildren(
-      el("p", { class: "muted" },
-         // UX-1173: the view whose question is the section's heading does not say it again.
-         preset.question && preset.question !== hint[QUESTION] ? `${preset.question} ` : "",
-         view.total >= rows.length
-           ? `all ${tally(rows.length)} elements`
-           : `${tally(view.total)} of ${tally(rows.length)} elements`),
-      built.tools, built.table);
+    // says how much of it is shown**. `UX-4627`: a view of every element says neither; its name in the list does.
+    const asked = preset.question && preset.question !== hint[QUESTION] ? `${preset.question} ` : "";
+    const cut = view.total < rows.length ? `${tally(view.total)} of ${tally(rows.length)} elements` : "";
+    // `UX-4627`: what a reader needs less often than the rows is one press away, so the tools are one line.
+    const { tools } = built;
+    if (tools.querySelector(".table-filter")) {
+      const rest = el("div", { class: "tools-rest", id: `more-${key}`, hidden: !opened },
+        help, ...[...tools.children].filter((one) => one.matches?.(".copy-rows, .density, .top-n")));
+      const more = el("button", { type: "button", class: "tools-more", "aria-expanded": String(opened), "aria-controls": rest.id,
+        "aria-label": `More for this table: ${title(key)}`, title: "Copy the rows, choose how many, and what to type" }, "\u22ef");
+      more.addEventListener("click", () => {
+        opened = rest.hidden;
+        rest.hidden = !opened;
+        more.setAttribute("aria-expanded", String(opened));
+      });
+      tools.append(more, rest);
+    }
+    const others = entry === usable[0] && tools.querySelector(".top-n") && rows.filter((row) => typeof row.element_durations === "number" && !row[SAVES] && !UNPRICED.has(row)).length;
+    const unpriced = rows.filter((row) => UNPRICED.has(row)).length;
+    const byTime = others && carried.has(SAVES) ? el("button", { type: "button", class: "link by-time" }, "See them by time") : null;
+    byTime?.addEventListener("click", () => built.table.querySelector('th[data-column="element_durations"] button')?.click());
+    body.replaceChildren(...[
+      tools, asked || cut ? el("p", { class: "muted" }, asked, cut) : null, built.table,
+      byTime ? el("p", { class: "muted saves-nothing" }, `${plural(others, "other element")} built: making one faster saves nothing now. `,
+        unpriced ? `${tally(unpriced)} more on the critical path ${unpriced === 1 ? "is" : "are"} not priced. ` : null, byTime) : null,
+    ].filter(Boolean));
+    body.dispatchEvent?.(new Event("bga:rows", { bubbles: true }));
   };
   select.addEventListener("change", () => draw(select.value));
   draw(usable[0].preset.name);
@@ -291,7 +360,7 @@ export function renderPairs(key, object, hint = {}, node = undefined,
     .map(([element, detail]) => ({ ...detail, element }));
   const joined = key === "elements"
     ? elementSignalTable(object, node, [...(payload?.element_join ?? []), ...leaves],
-                         childNode(root, "element_join"))
+                         childNode(root, "element_join"), elementSaves(payload))
     : null;
   const merged = new Set(joined?.merged ?? []);
   // `UX-1143`: the declared answer is drawn first, as a sentence, and not again as a pair.
@@ -423,17 +492,16 @@ export function renderPairs(key, object, hint = {}, node = undefined,
     // declares views over it. The unfiltered union is still one of
     // them ("All elements"), so nothing became unreachable - it stopped
     // being the only thing on offer.
-    const views = presetTable("elements", joined.rows, hint[PRESETS],
-                              joined.hint, node, payload);
     // `UX-829` (styleguide §1b): `fan_in[uid].direct` draws no column; the lead names the filter keys that read it.
     const help = joined.hint[COLUMNS].find((spec) => spec.help)?.help;
     // A filter token is typed as written: drawn as itself, not a label.
     const leadText = [`One row per element, joined from ${joined.merged.length} signals`, help ? "; " : "",
       ...(help ?? "").split(/(\w+:X)/).map((part, i) => (i % 2 ? el("code", { "data-raw": part }, part) : part)), "."];
+    const views = presetTable("elements", joined.rows, hint[PRESETS],
+                              joined.hint, node, payload, el("p", { class: "muted" }, leadText));
     if (views) {
       parts.push(el("div", { class: "map-table", "data-bounded": "map",
                              "data-joined": joined.merged.join(",") },
-                    el("p", { class: "muted" }, leadText),
                     views.node));
     } else {
       const { table, tools } = buildTable("elements", joined.rows,
@@ -445,7 +513,12 @@ export function renderPairs(key, object, hint = {}, node = undefined,
     }
   }
   // `UX-419`: a map grows with the payload too, and had no bound at all.
-  parts.push(door, list, boundPairs(list, TABLE_OPENS_BOUNDED_ABOVE));
+  const bound = boundPairs(list, TABLE_OPENS_BOUNDED_ABOVE);
+  // `UX-4620`: under the element table, what ranks the same elements is one press away.
+  if (joined && rows.length) {
+    parts.push(el("details", { class: "rest", "data-fold": "rest", "data-levels": "1", "data-rows": rows.length },
+      el("summary", {}, `Rankings \u00b7 1 level, ${rows.length === 1 ? "1 row" : `${rows.length} rows`}`), door, list, bound));
+  } else parts.push(door, list, bound);
   return el("section", { "data-section": key, "data-rail": heading(key, hint).rail },
                         ...parts);
 }

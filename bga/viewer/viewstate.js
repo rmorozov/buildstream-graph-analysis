@@ -52,10 +52,13 @@ const foldKey = (node) => {
   return MANY.has(key) ? `${key}@${foldOwner(node)}` : key;
 };
 
-/** `UX-4490`: every open fold by name, and the page put back to no more than those. */
+/** `UX-4490`: every open fold by name, and the page put back to no more than those; `UX-4620`: a kept card opens again. */
 export const openFolds = (root) => [...(root.querySelectorAll?.(FOLDS) ?? [])].filter((node) => node.open).map(foldKey);
 export function shutFolds(root, kept) {
-  for (const node of root.querySelectorAll?.(FOLDS) ?? []) if (node.open && !kept.includes(foldKey(node))) node.open = false;
+  for (const node of root.querySelectorAll?.(FOLDS) ?? []) {
+    const key = foldKey(node), keep = kept.includes(key);
+    if (node.open ? !keep : keep && key.startsWith("element@")) node.open = keep;
+  }
 }
 
 export function splitHash(hash = "") {
@@ -100,6 +103,10 @@ export function captureView(root) {
     // UX-1158: a control at its opening value says nothing.
     if (key && select.value !== select.children?.[0]?.value) params.set(`v.${key}`, select.value);
   }
+
+  // `UX-4628`: the element asked about, once it is not the one the page opened on.
+  const ask = root.querySelector?.("input.reach-ask");
+  if (ask && ask.value !== ask.opening) params.set("w", ask.value);
 
   // `UX-372`: who the reader said they are. View state by the same
   // argument as everything else here - "here is the report, read as
@@ -215,6 +222,10 @@ export function applyView(root, query, { dispatch } = {}) {
     fire(select, "change");
     applied.push(`v:${key}`);
   }
+
+  const ask = root.querySelector?.("input.reach-ask");
+  const about = params.get("w") ?? ask?.opening;
+  if (ask && ask.value !== about) { ask.value = about; fire(ask, "input"); applied.push("w"); }
 
   // `UX-372`. A reader this run does not offer is not applied, for the
   // reason the view above gives: a link from a run with capacity

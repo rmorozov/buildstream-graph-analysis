@@ -87,7 +87,7 @@ export const STATED = new WeakMap();
 export function parseQuery(text, specs = [], labels = {}) {
   const names = columnNames(specs, labels);
   // `UX-1194`: a bare threshold never reads a share column, nor one stated above the table.
-  const primary = specs.find((spec) => spec?.quantity && spec.numeric !== false && !spec.share && !spec.stated);
+  const primary = specs.find((spec) => spec?.quantity && spec.numeric !== false && !spec.share && !spec.stated && spec.drawn !== false);
   const exact = [];
   const thresholds = {};
   const unread = [];
@@ -138,17 +138,23 @@ export function parseQuery(text, specs = [], labels = {}) {
     const read = carried.length === 1 ? carried[0] : spec;
     const parsed = read?.quantity ? parseThreshold(`${op} ${bound}`, read.quantity) : null;
     if (parsed) thresholds[read.key] = parsed;
-    else unread.push({ clause, column: null, share: name || primary ? null : specs.find((s) => s?.share)?.key ?? null });
+    // Said back in the reader's own words, which the phrases above joined.
+    else unread.push({ clause: String(text).includes(clause) ? clause : clause.replaceAll("_", " "), column: null, share: name || primary ? null : specs.find((s) => s?.share)?.key ?? null });
   }
   rest += said.slice(from);
   return { text: rest.replace(/\s+/g, " ").trim(), exact, thresholds, unread };
 }
 
+/** `UX-4620`: a row's own record, for the columns its view does not draw. */
+export const RECORDS = new WeakMap();
+const undrawnValue = (tr, column) => RECORDS.get(tr)?.[column] ?? null;
+const undrawnSaid = (raw) => ({ raw, shown: typeof raw === "boolean" ? (raw ? "yes" : "no") : raw });
+
 /** Does a row's key cell - its published value or the word it shows - equal (or start with) the clause's value? */
 function matchesKey(tr, clause, stated = {}) {
   if (clause.reach) return clause.reach.has(tr.getAttribute("data-element")?.toLowerCase());
   const cell = [...tr.children].find((td) => td.getAttribute("data-column") === clause.column);
-  const said = cell ? { raw: cell.getAttribute("data-raw"), shown: cell.textContent } : stated[clause.column];
+  const said = cell ? { raw: cell.getAttribute("data-raw"), shown: cell.textContent } : stated[clause.column] ?? undrawnSaid(undrawnValue(tr, clause.column));
   const raw = String(said?.raw ?? "");
   // `UX-1214`: an undrawn list column matches any one of its members.
   const listed = tr.getAttribute(`data-list-${clause.column}`);
@@ -232,6 +238,11 @@ export function rowText(tr) {
 // and the export ships the payload rather than the rendered DOM.
 const HELD = new WeakMap();
 
+/** `UX-4620`: the row an open element card stands in; no row of the table's own. */
+export const CARD_ROW = "card-row";
+/** The rows of `body` were laid out again: what stands between them finds its place. */
+const laid = (body) => body?.dispatchEvent?.(new Event("bga:rows", { bubbles: true }));
+
 /**
  * Every **own** row of `body`, shown or held out, in the table's order.
  *
@@ -242,7 +253,7 @@ export function everyRow(body) {
   const state = HELD.get(body);
   if (state?.out.size) return state.order;
   // `UX-1210`: a head-and-tail fold's stub is no row - never sorted, bounded, counted or copied.
-  const order = childrenNamed(body, "tr").filter((tr) => tr.className !== "fold-row");
+  const order = childrenNamed(body, "tr").filter((tr) => tr.className !== "fold-row" && tr.className !== CARD_ROW);
   if (body) HELD.set(body, { order, out: new Set() });
   return order;
 }
@@ -272,6 +283,7 @@ function showOnly(body, order, shown) {
   // `UX-1210`: a filtered, bounded or sorted table has left the listing order its fold was drawn on.
   for (const tr of childrenNamed(body, "tr")) if (tr.className === "fold-row") tr.hidden = true;
   HELD.set(body, { order, out });
+  laid(body);
 }
 
 /** Record a new order for the table, leaving the held rows held. */
@@ -279,6 +291,7 @@ export function reorder(body, order) {
   const out = HELD.get(body)?.out ?? new Set();
   for (const tr of order) if (!out.has(tr)) body.append?.(tr);
   HELD.set(body, { order, out });
+  laid(body);
 }
 
 /**
@@ -293,6 +306,7 @@ export function showAlso(body, rows) {
   if (!state) return;
   for (const tr of rows) state.out.delete(tr);
   for (const tr of state.order) if (!state.out.has(tr)) body.append?.(tr);
+  laid(body);
 }
 
 /**
@@ -355,7 +369,7 @@ export function applyFilters(table, options = {}) {
       for (const [column, threshold] of Object.entries(thresholds)) {
         const cell = [...tr.children].find(
           (td) => td.getAttribute("data-column") === column);
-        if (!passes(cell ? cell.getAttribute("data-raw") : stated[column]?.raw ?? null, threshold)) {
+        if (!passes(cell ? cell.getAttribute("data-raw") : stated[column]?.raw ?? undrawnValue(tr, column), threshold)) {
           keep = false;
           break;
         }
@@ -453,7 +467,7 @@ export function drawBars(table, column, rows) {
   const drawn = new Map(most > 0 && !values.some((v) => v < 0)
     ? cells.map((td, i) => [td, values[i]]).filter(([, value]) => Number.isFinite(value)) : []);
   // A cell that keeps its bar is not cleared first, so a focus and its undo leave the same markup.
-  for (const td of table.querySelectorAll?.("td[data-bar]") ?? []) if (!drawn.has(td)) { td.removeAttribute("data-bar"); td.style?.removeProperty?.("--bar"); }
+  for (const td of table.querySelectorAll?.("td[data-bar]") ?? []) if (!drawn.has(td) && ownBody(table) === td.parentNode?.parentNode) { td.removeAttribute("data-bar"); td.style?.removeProperty?.("--bar"); }
   for (const [td, value] of drawn) {
     td.setAttribute("data-bar", "");
     td.style?.setProperty?.("--bar", (value / most).toFixed(3));
@@ -701,11 +715,12 @@ export function applyPreset(preset, rows, payload, key = "element") {
   const sort = preset.sort;
   if (sort && !preset.from) {
     const sign = (sort.direction ?? "desc") === "asc" ? 1 : -1;
-    const of = (row) => {
-      const value = row?.[sort.column];
-      return typeof value === "number" ? value : -Infinity;
+    const by = (column) => (a, b) => {
+      const [x, y] = [a, b].map((row) => (typeof row?.[column] === "number" ? row[column] : -Infinity));
+      return x === y ? 0 : sign * (x - y);
     };
-    chosen.sort((a, b) => sign * (of(a) - of(b)));
+    const [first, then] = [by(sort.column), by(sort.then)];
+    chosen.sort((a, b) => first(a, b) || then(a, b));
   }
   return { rows: chosen, total: chosen.length,
            shown: preset.bound ? chosen.slice(0, preset.bound) : chosen };

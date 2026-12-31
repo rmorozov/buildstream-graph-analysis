@@ -260,7 +260,8 @@ class TestNoLabelPrintsWhatItsValueCarries:
         # ever merges; what it is here for is the rule above silently
         # dropping terms, and 190 still catches that.
         # `UX-4488`: 188 on `golden`, a pair an answer says is no longer a row under it.
-        assert len(drawn) >= 185, f"{label}: only {len(drawn)} labelled terms on the page"
+        # `UX-4495`: 178, ten more pairs said by the ten new answers over them.
+        assert len(drawn) >= 175, f"{label}: only {len(drawn)} labelled terms on the page"
 
 
 @needs_node

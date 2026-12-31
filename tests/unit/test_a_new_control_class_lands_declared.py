@@ -44,7 +44,7 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 REGISTRY = {
     "a": (r".+", "UX-216"),  # a plain citation link
     "a.element": (r".+", "UX-216"),  # a generic element-name link
-    "a.from.muted": (r"^from: ", "§1e"),  # a runbook step's citation
+    "a.from": (r"\w", "§1e"),  # where a published step came from, by its name
     "a.inspect": (r"^⌕$", "§1a"),  # bga:role's generic Inspect link
     "a.path-box": (r".+", "§3c"),  # the critical chain, folded
     # `a.runbook-link` (UX-669) retired by `UX-1146`: `next_steps` is the
@@ -53,12 +53,12 @@ REGISTRY = {
     # action, and `renderWhyRanked`'s disclosure is the one both
     # fixtures' actions always have something to say in.
     "button": (r".+", "§4d"),  # the Perfetto handoff button
-    "button.chapter-open": (r"^[▸▾] Sections · \d+$", "§3c"),  # UX-1044
+    "button.chapter-open": (r"^▸$|^▾ Sections · \d+$", "§3c"),  # UX-1044, UX-4623
     "button.collapse": (r"^[▾▸]$", "§3c"),
     "button.copy-rows": (r"^Copy \d+ rows?$", "§3d"),
     "button.copy-sql": (r"^Copy ", "§4c"),
-    "button.copy-step": (r"^Copy command$", "§4c"),
-    "button.copy-step.primary": (r"^Copy command$", "§6e.5"),  # UX-1027
+    "button.copy-step": (r"^Copy (bga [a-z-]+|command)$", "§4c"),
+    "button.copy-step.primary": (r"^Copy (bga [a-z-]+|command)$", "§6e.5"),  # UX-1027
     "button.copy-view": (r"^Copy ", "§4c"),
     "button.describe": (r"^\?$", "§2b"),  # the described-value affordance
     "button.focus-this": (r"^Focus", "§4c"),
@@ -73,6 +73,7 @@ REGISTRY = {
     "button[type=button]": (r"^(Price it|Show the command)$", "UX-1357"),  # the chain card's edge what-if
     "input.copy-markdown": (r".*", "§4c"),
     "input.table-filter": (r".+", "§3d"),
+    "input.reach-ask": (r".*", "§3s"),  # the element a change is asked about
     "input[type=checkbox]": (r".*", "UX-219"),  # the what-if boxes
     "input[type=search]": (r".+", "UX-223"),  # the jump box
     "select": (r".+", "UX-1357"),  # the chain edge the what-if drops

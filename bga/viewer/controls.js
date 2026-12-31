@@ -151,15 +151,14 @@ export const shellLine = (argv) => argv.map((word) => (word === "<target>" || /^
  * own (double-click a cell, or Copy rows), and a fourth copy control
  * per row is the clutter `UX-284` measured rather than a fix.
  */
-export function commandLine(argv, { make = el, copy = null, deps = {} } = {}) {
+export function commandLine(argv, { make = el, copy = null, label = "Copy command", deps = {} } = {}) {
   const text = Array.isArray(argv) ? shellLine(argv) : String(argv ?? "");
   if (!text) return [];
   const code = make("code", { class: "next-command", "data-argv": text });
   code.textContent = text;
   if (!copy) return [code];
-  const label = "Copy command";
   const button = make("button", {
-    type: "button", class: "copy-step", "data-copies": "command",
+    type: "button", class: "copy-step", "data-copies": "command", "data-argv": text,
     "aria-label": `${label}: ${text}`,
     title: "Copy this command to the clipboard, ready to run" });
   button.textContent = label;

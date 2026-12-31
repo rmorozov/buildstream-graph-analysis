@@ -31,7 +31,7 @@ _READ = r"""
   }
   for (const fold of document.querySelectorAll("details")) fold.open = true;
   const own = (t) => [...(t.querySelector(":scope > thead > tr")?.children ?? [])];
-  const rows = (t) => [...t.querySelector(":scope > tbody").children].filter((tr) => !tr.hidden);
+  const rows = (t) => [...t.querySelector(":scope > tbody").children].filter((tr) => !tr.hidden && !tr.matches(".card-row"));  // `UX-4620`: an open card is no row
   const raw = (tr, column) => [...tr.children].find((td) => td.getAttribute("data-column") === column)
     ?.getAttribute("data-raw") ?? "";
   const out = { heads: [], openings: [], presses: [] };

@@ -22,24 +22,28 @@ _READ = r"""
   const kids = (n) => [...n.children];
   await frames(10);
   const findings = document.getElementById("findings");
-  const later = findings.querySelector("details.later-findings");
+  // `UX-4625`: every finding is under its topic's row.
+  const topics = [...findings.querySelectorAll("details.topic")], later = topics.at(-1);
   const loose = kids(findings).filter((n) => n.matches("article.finding"));
-  const found = { loose: loose.length, high: later ? later.querySelectorAll('[data-severity="high"], [data-severity="critical"]').length : 0,
-    held: later ? later.querySelectorAll("article.finding").length : 0, said: later?.querySelector("summary").textContent ?? "",
+  const found = { loose: loose.length, topics: topics.map((topic) => ({ open: topic.open, said: topic.querySelector("summary > .num").textContent,
+      grades: [...topic.querySelectorAll("article.finding")].map((one) => one.dataset.severity), badge: topic.querySelector(".badge").textContent.toLowerCase() })),
     title: findings.querySelector("h3").textContent };
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
   await frames(20);
   __FULL__
-  const twins = [...document.querySelectorAll("details.twin-row")].map((d) => {
+  const twins = [...document.querySelectorAll("details.twin-row:not(.answer-row)")].map((d) => {
     const s = d.closest("section[data-section]");
     const shut = !d.open && s.getBoundingClientRect().height;
-    return { key: s.dataset.section, shut, order: kids(s.parentElement).filter((n) => n.dataset.section).map((n) => n.dataset.section),
+    return { key: s.dataset.section, shut, under: s.parentElement.closest("section[data-section]")?.dataset.section ?? null,
       said: d.querySelector("summary").textContent };
   });
   const jump = document.querySelector("#critical_path_detail details.twin-row");
   location.hash = "#critical_path_detail";
   await frames(20);
   const linked = jump?.open ?? null;
+  // `UX-4495`: a block with an answer is a shut row; its table and its tools are read with it open.
+  for (const d of document.querySelectorAll("details.answer-row")) d.open = true;
+  await frames(3);
   const own = (t) => [...t.tBodies].flatMap((b) => [...b.rows]).filter((r) => !r.hidden && !r.matches(".fold-row"));
   const tables = [...document.querySelectorAll("table[data-table]")].filter((t) => t.checkVisibility()).map((t) => {
     const tools = t.parentElement.querySelector(":scope > .table-tools"), more = t.nextElementSibling;
@@ -56,22 +60,23 @@ _READ = r"""
   pick?.click();
   await frames(3);
   const opened = table && { before, after: own(table).length, total: Number(table.dataset.rows), left: pick.hidden };
-  const heads = [...document.querySelectorAll("section[data-section] > .section-head")].filter((h) => h.checkVisibility()).map((h) => {
+  const heads = [...document.querySelectorAll("section[data-section] > .section-head, .answer-row > .section-head")].filter((h) => h.checkVisibility()).map((h) => {
     const at = (s) => h.querySelector(`:scope > ${s}`)?.getBoundingClientRect();
     const title = at("h3"), json = h.querySelector(":scope > .json-toggle");
-    const line = title && ["button.collapse", "button.describe", "button.json-toggle"].map(at).filter(Boolean)
+    const line = h.parentElement.matches(".answer-row") || title && ["button.collapse", "button.describe", "button.json-toggle"].map(at).filter(Boolean)
       .every((r) => r.top < title.bottom && r.bottom > title.top && r.top < title.top + 24);
-    return { id: h.parentElement.id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],
+    return { id: h.closest("section").id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],
       stray: kids(h.parentElement).some((n) => n.matches("button.describe")) };
   });
-  const door = [...document.querySelectorAll(".section-head > button.describe")].find((b) => b.closest("section").querySelector(":scope > details.rest"));
+  const door = [...document.querySelectorAll(".section-head > button.describe")].find((b) => !b.closest("section").parentElement.closest("details:not([open])")
+    && b.closest("section").querySelector(":scope > details:is(.rest, .answer-row)"));
   door?.click();
   await frames(2);
   const box = door?.closest("section");
-  const doored = door && { open: box.querySelector(":scope > details.rest").open,
+  const doored = door && { open: box.querySelector(":scope > details:is(.rest, .answer-row)").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
   const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
-  const all = (open) => later.open === open && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
+  const all = (open) => topics.every((topic) => topic.open === open) && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
   const last = later.querySelector("article.finding[id]");
   location.hash = `#${last.id}`;
   await frames(20);
@@ -115,30 +120,31 @@ WIDTHS = pytest.mark.parametrize("width", [1440, 390])
 
 
 @WIDTHS
-def test_the_findings_open_on_their_gravest_and_count_the_rest(got, width):
+def test_the_findings_open_on_their_topics_gravest_and_count_the_rest(got, width):
     found = got[width]["found"]
-    assert found["high"] == 0 and found["loose"] >= 5, found
-    assert f"({found['loose'] + found['held']})" in found["title"], found
-    assert found["said"].startswith(f"More findings \u00b7 {found['held']}: "), found
-    counts = [int(part.split()[0]) for part in found["said"].split(": ")[1].split(", ")]
-    assert sum(counts) == found["held"] > 1, found
+    assert found["loose"] == 0 and 2 <= len(found["topics"]) <= 5, found
+    assert f"({sum(len(topic['grades']) for topic in found['topics'])})" in found["title"], found
+    rank = ["critical", "high", "medium", "low", "info"].index
+    for topic in found["topics"]:
+        assert not topic["open"] and topic["said"].split()[-1] == str(len(topic["grades"])), topic
+        assert rank(topic["badge"]) == min(map(rank, topic["grades"])), topic
 
 
 @WIDTHS
 def test_a_repeat_is_one_line_under_its_drawing_and_a_link_opens_it(got, width):
     twins = {twin["key"]: twin for twin in got[width]["twins"]}
     drawn = {
-        "attribution": "overview",
+        "attribution": "critical-path-drawn",
         "critical_path_detail": "critical-path-drawn",
-        "optimization_horizon": "horizon",
+        "optimization_horizon": "decision",
     }
     assert set(drawn) <= set(twins), twins
     for key, twin in twins.items():
         assert twin["shut"] and twin["shut"] < (40 if width == 1440 else 70), twin
         assert " as " in twin["said"], twin
         if key in drawn:
-            order = [k for k in twin["order"] if k not in twins or k == key]
-            assert order.index(key) == order.index(drawn[key]) + 1, (key, order)
+            # `UX-4624`, `UX-4626`: in the one line of figures of the question that draws it.
+            assert twin["under"] == drawn[key], twin
     assert got[width]["linked"] is True
 
 
@@ -157,7 +163,7 @@ def test_a_card_names_and_lands_a_row_its_table_holds_back(got, width):
 @WIDTHS
 def test_a_table_opens_on_ten_rows_and_says_how_many_more(got, width):
     long = [t for t in got[width]["tables"] if t["total"] > 12 and not t["chain"]]
-    assert len(long) == 3, long
+    assert len(long) == 5, long
     for table in long:
         assert table["shown"] == 10, table
         assert table["strip"] or not table["bars"], table

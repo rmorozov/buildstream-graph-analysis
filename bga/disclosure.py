@@ -600,6 +600,7 @@ POLICIES = {
         "reused_commands.logs_unread": "C",
         "project_refs_provenance.path": "A",
         "project_refs_provenance.sha256": "E",
+        "build_outcome.cut_elements[]": "A",
         "build_outcome.failed_count": "C",
         "build_outcome.failed_elements[]": "A",
         "build_outcome.interrupted": "C",

@@ -312,7 +312,9 @@ class TestEveryFocusableClassShowsTheRingForReal:
 #: precondition; `TestEnterOpensTheFoldEnterReached` is what already
 #: holds "opens it with Enter" as its own claim.
 _OPEN_EVERY_CHAPTER = (
-    '(() => { for (const b of document.querySelectorAll("button.chapter-open")) b.click(); return null; })()'
+    '(() => { for (const b of document.querySelectorAll("button.chapter-open")) b.click(); '
+    # `UX-4495`: a table is under its block's own row.
+    'for (const d of document.querySelectorAll("details.answer-row")) d.open = true; return null; })()'
 )
 
 _READ_EXPAND = r"""

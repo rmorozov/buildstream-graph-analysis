@@ -62,7 +62,7 @@ def test_a_declared_rate_is_read_with_its_source(tmp_path):
 _SHOWN = r"""
 (() => [...document.querySelectorAll('#decision li.action:has(> details.why-ranked)')].map((row) => {
   row.querySelector("details.why-ranked").open = true;
-  return [":scope > .core-hours", ".core-hours-narrow"].map((one) => row.querySelector(one)?.getClientRects().length > 0);
+  return [":scope > .core-hours", "details .core-hours"].map((one) => row.querySelector(one)?.getClientRects().length > 0);
 }))()
 """
 
@@ -132,10 +132,10 @@ def test_the_page_shows_the_core_hours_with_no_setting(served):
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
-def test_a_phone_reads_the_core_hours_in_the_why(served):
-    """A line of its own pushed the next step past the travel budget with CI's wider font."""
+def test_the_core_hours_are_in_the_why(served):
+    """`UX-4494`: an estimate, on a phone and on a desk; a line of its own pushed the next step past the travel budget."""
     assert served["shown"][390] and set(map(tuple, served["shown"][390])) == {(False, True)}, served["shown"]
-    assert set(map(tuple, served["shown"][1440])) == {(True, False)}, served["shown"]
+    assert set(map(tuple, served["shown"][1440])) == {(False, True)}, served["shown"]
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
@@ -204,9 +204,10 @@ def test_the_page_prices_a_saving_in_core_hours_as_the_terminal_does(rate, cores
 def test_no_setting_puts_a_currency_on_the_page(tmp_path, monkeypatch):
     from tools.bga_view import export
 
-    monkeypatch.setenv("BGA_RATE", "90 ZZZ/machine-hour")
+    monkeypatch.setenv("BGA_RATE", "90 Zorkmid/machine-hour")
     export(str(REPO / "tests/fixtures/macro_micro/run"), str(tmp_path / "page.html"))
-    assert "ZZZ" not in (tmp_path / "page.html").read_text(encoding="utf-8")
+    # A word, since three letters turn up by chance in the packed module.
+    assert "Zorkmid" not in (tmp_path / "page.html").read_text(encoding="utf-8")
 
 
 def test_the_served_manifest_carries_the_declared_rate(tmp_path):

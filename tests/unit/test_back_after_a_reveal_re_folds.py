@@ -73,7 +73,7 @@ _BACK = {"read": '__j.traverse("back")'}
 _STEPS = [
     {"read": _HELPERS},
     {"read": "__j.settled()"},  # initial
-    *_follow("#graph_summary"),  # first
+    *_follow("#restructuring"),  # first
     *_follow("#confidence"),  # second
     _BACK,  # back_once
     _BACK,  # back_twice
@@ -84,14 +84,14 @@ _STEPS = [
     *_follow("#elements~v.elements=Critical%20path"),
     _BACK,  # rail_back
     # The reader shuts the revealed chapter, then leaves by another link.
-    *_follow("#graph_summary"),
-    {"read": 'document.querySelector("[data-chapter-open=elements]").click(); __j.settled()'},
+    *_follow("#restructuring"),
+    {"read": 'document.querySelector("[data-chapter-open=change]").click(); __j.settled()'},
     *_follow("#confidence"),
     _BACK,  # shut_back
     {
         "read": '[...document.querySelectorAll("button")].find((n) => n.textContent.trim() === "Expand all").click(); __j.settled()'
     },
-    *_follow("#graph_summary"),
+    *_follow("#restructuring"),
     _BACK,  # expanded_back
 ]
 _NAMES = [
@@ -128,7 +128,8 @@ class TestBackUnwindsAReveal:
     def test_the_click_opens_a_folded_chapter(self, journey):
         """Non-vacuity: the reveal back() must undo happened."""
         # `UX-4483`: four - `overview` moved to the chapter that asks where the time went.
-        assert journey["initial"] == {"y": 0, "chapters": 1, "sections": 4}, journey
+        # `UX-4624`: six - what ranked the fixes stands inside the decision.
+        assert journey["initial"] == {"y": 0, "chapters": 1, "sections": 6}, journey
         assert journey["first"]["chapters"] == 2 and journey["first"]["y"] > 0, journey
 
     def test_one_back_after_one_click_restores_the_resting_page(self, journey):
@@ -147,7 +148,7 @@ class TestBackUnwindsAReveal:
         assert journey["rail_back"] == journey["initial"], journey
 
     def test_back_does_not_re_reveal_the_entry_anchor(self, journey):
-        """The entry's own `#graph_summary` must not reopen what the reader shut."""
+        """The entry's own `#restructuring` must not reopen what the reader shut."""
         assert journey["shut"]["chapters"] == 1, journey
         assert journey["shut_back"]["chapters"] == 1, journey
 

@@ -778,6 +778,8 @@ LARGE = (
     "tests/unit/test_a_dtlto_backend_holds_one_token.py",  #   18.0s
     "tests/unit/test_a_dead_cache_server_is_named_before_the_build.py",  #   17.6s
     "tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py",  #   15.0s
+    # `UX-4627`: 22.6s.
+    "tests/unit/test_the_page_answers_what_to_fix_and_change.py",  # 22.6s
 )
 
 MEDIUM = (
@@ -1298,6 +1300,12 @@ MEDIUM = (
     # `UX-1155`: 6.31 / 6.33s.
     "tests/unit/test_an_accessible_name_says_what_it_acts_on.py",  #  6.3s
     "tests/unit/test_a_page_says_each_thing_once.py",  #  3.9s
+    # `UX-4620`: 7.0s.
+    "tests/unit/test_an_element_opens_inside_its_table.py",  #  7.0s
+    # `UX-4624`: 13.1s alone.
+    "tests/unit/test_the_page_opens_on_one_plan.py",  # 13.1s
+    # `UX-4495`: 11.4s.
+    "tests/unit/test_a_chapter_is_questions_and_answers.py",  # 13.0s
     # `UX-1156`: 3.28 / 3.30s.
     "tests/unit/test_each_sentence_is_drawn_once.py",  #  3.3s
     # `UX-1158`: 10.11 / 10.59s.

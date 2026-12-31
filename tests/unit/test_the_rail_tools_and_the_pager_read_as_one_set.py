@@ -74,13 +74,16 @@ _FOLDS = r"""
     const [one, two] = [row.querySelector(":scope > .join-evidence"),
                         row.querySelector(':scope > details[data-fold="binaries"]')];
     if (!one || !two) continue;
+    // `UX-4621`: two to four folds share the line, so an opened one stands under the whole of it.
+    const folds = [...row.children].filter((node) => node.matches("details"));
     card.closest("section.chapter")?.setAttribute("data-open", "true");
     card.removeAttribute("hidden");
     for (const opened of [two, one]) {
       opened.open = true;
       await wait(50);
       out.push({ uid: card.getAttribute("data-element"), opened: opened.getAttribute("data-fold"),
-                 dx: Math.round(two.getBoundingClientRect().left - one.getBoundingClientRect().left) });
+                 dx: Math.round(opened.getBoundingClientRect().left - Math.min(...folds.map((fold) => fold.getBoundingClientRect().left))),
+                 under: folds.slice(0, folds.indexOf(opened)).every((fold) => fold.getBoundingClientRect().bottom <= opened.getBoundingClientRect().top + 1) });
       opened.open = false;
     }
   }
@@ -113,7 +116,8 @@ _CLICKED = r"""
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const links = [...document.querySelectorAll(".toc [data-toc]")].map((a) => a.getAttribute("href"));
   // Short, as `_STEP` makes it: the mark passes it once the press has landed.
-  for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head)")) n.style.display = "none";
+  for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head, .answer-row), #latent_heavies > .answer-row > :not(summary)")) n.style.display = "none";
+  document.querySelector("#latent_heavies > .answer-row > summary").style.cssText = "height: 20px; padding: 0; overflow: hidden";
   document.querySelector('.toc [href="#latent_heavies"]').click();
   await wait(1000);
   // `UX-4490`: a landing keeps its mark, so the page moves a little for the mark to pass.
@@ -205,15 +209,20 @@ _NARROW = r"""
 })()
 """
 
-_NOTE = r"""
-(() => {
-  const note = document.querySelector("[data-elided]");
-  const tables = [...document.querySelectorAll("table")].filter((t) => t.querySelector("[data-element]"));
-  return { note: Boolean(note),
-           card: note?.closest("section[data-element]")?.getAttribute("data-element") ?? null,
-           last: [...document.querySelectorAll("section[data-element]")].at(-1)?.getAttribute("data-element"),
-           above: tables.filter((t) => t.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).length,
-           tables: tables.length };
+#: `UX-4620`: a row with no card of its own yet opens one, so no line says elements go without.
+_BARE = r"""
+(async () => {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  document.querySelector("[data-all='false']").click();
+  await wait(800);
+  const has = (uid) => [...document.querySelectorAll("section[data-element]")].find((one) => one.getAttribute("data-element") === uid);
+  const rows = [...document.querySelectorAll('#elements table[data-table="elements"] > tbody > tr[data-element]')];
+  const row = rows.find((one) => !has(one.getAttribute("data-element")));
+  const uid = row?.getAttribute("data-element");
+  row?.querySelector("a[href^='#element-']")?.click();
+  await wait(800);
+  return { note: Boolean(document.querySelector("[data-elided]")), uid: uid ?? null,
+           under: row?.nextElementSibling?.querySelector("section[data-element]")?.getAttribute("data-element") ?? null };
 })()
 """
 
@@ -273,14 +282,15 @@ def test_the_markdown_box_is_its_label_s_line(browser, uris, label, width):
 def test_an_opened_card_fold_sits_under_its_sibling(browser, uris):
     got = browser.measure(uris["macro_micro"], _FOLDS, width=1440, height=900)
     assert got, "a card with both Plane 2 folds"
-    assert [f for f in got if f["dx"] != 0] == [], got
+    assert [f for f in got if f["dx"] != 0 or not f["under"]] == [], got
 
 
 @needs_browser
 @pytest.mark.parametrize("width", [1440, 390])
 def test_rail_next_visits_every_entry_in_order(browser, uris, width):
     got = browser.measure(uris["big"], _STEP, width=width, height=844)
-    assert "#joint_saving" in got["want"], got
+    # `UX-4624`: `joint_saving` stands inside the decision, so the entry after `latent_heavies` is this one.
+    assert "#wall_clock_share_us" in got["want"], got
     assert got["seen"] == got["want"], got
 
 
@@ -314,7 +324,7 @@ def test_back_after_the_narrow_rail_s_expand_all_lands_the_reader_s_anchor(brows
 
 
 @needs_browser
-def test_the_elided_line_sits_under_the_tables_it_names(browser, uris):
-    got = browser.measure(uris["big"], _NOTE, width=1440, height=900)
-    assert got["note"] and got["card"] == got["last"], got
-    assert got["above"] == got["tables"] > 0, got
+def test_an_element_with_no_card_opens_one_under_its_row(browser, uris):
+    got = browser.measure(uris["big"], _BARE, width=1440, height=900)
+    assert got["uid"] and got["under"] == got["uid"], got
+    assert not got["note"], got

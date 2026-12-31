@@ -310,6 +310,11 @@ class RunContext:
         return list(self.build_outcome.get("failed_elements", []))
 
     @property
+    def cut_elements(self) -> list[str]:
+        """`UX-4469`: elements whose task the stop ended; `[]` also where an older capture counts them failed."""
+        return list((self.build_outcome or {}).get("cut_elements") or [])
+
+    @property
     def interrupted(self) -> bool:
         """Was this build stopped by the user before it finished?
 
@@ -526,6 +531,9 @@ class Graph:
     # cached here so `compute_reachability`'s five call sites share it -
     # never serialized (excluded from repr/eq).
     reachability_closure_cache: Optional[Any] = field(default=None, repr=False, compare=False)
+    # UX-4468: `bga.graph.waits.what_ran` of the run; None where no trace is known, and every build edge gates.
+    ran: Optional[Any] = field(default=None, repr=False, compare=False)
+    gating_cache: Optional[list] = field(default=None, repr=False, compare=False)
 
 
 @dataclass

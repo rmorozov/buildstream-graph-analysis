@@ -48,6 +48,8 @@ _FILTER = r"""
   // Opened, so what the tools offer is visible to read.
   const shut = tools.closest('section.chapter[data-open="false"]');
   shut?.querySelector("[data-chapter-open]").click();
+  // `UX-4495`: and the block's own row.
+  for (let fold = tools.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
   await turn();
   const rows = () => [...table.tBodies[0].rows].filter((tr) => !tr.hidden);
   const read = () => ({

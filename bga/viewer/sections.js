@@ -26,10 +26,10 @@ import { commandLine } from "./controls.js";
 import { renderProvenance } from "./decision.js";
 import { GRADE_EXHIBIT, SERIES_MIN_POINTS, decomposition, interval, lanes, strip } from "./drawings.js";
 import { resolvePath } from "./element.js";
-import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
+import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, linkNames, elementLink, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
 import { matches } from "./nav.js";
 import { handOff } from "./perfetto.js";
-import { findingAnchor, plainValue, served } from "./primitives.js";
+import { duration, findingAnchor, plainValue, served } from "./primitives.js";
 import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
@@ -113,27 +113,6 @@ export function renderFindingEvidence(evidence, node = undefined, said = new Set
             door, list);
 }
 
-// `UX-216`: a finding's element links to its section; `data-element` feeds the cross-reference.
-const elementLink = (uid) => el("a", { href: `#${cssId(uid)}`, "data-element": uid },
-                                el("code", {}, uid));
-
-// UX-1249: each element a detail line names becomes its link there, once; `named` collects them.
-function linkNames(line, uids, named) {
-  const sorted = [...uids].filter((uid) => uid).sort((a, b) => b.length - a.length);
-  if (!sorted.length) return [line];
-  const quoted = sorted.map((uid) => uid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const parts = [];
-  let last = 0;
-  for (const match of line.matchAll(new RegExp(`(?<![\\w./-])(?:${quoted.join("|")})(?![\\w/-])`, "g"))) {
-    if (named.has(match[0])) continue;
-    named.add(match[0]);
-    parts.push(line.slice(last, match.index), elementLink(match[0]));
-    last = match.index + match[0].length;
-  }
-  parts.push(line.slice(last));
-  return parts.filter((part) => part !== "");
-}
-
 // UX-1249: detail rows that differ only in the one element each names are one row naming them all.
 function mergeRows(lines, uids) {
   const out = [], at = new Map();
@@ -154,27 +133,51 @@ function renderStep(step) {
   return step?.why_none ? el("p", { class: "step muted" }, `No step: ${step.why_none}`) : null;
 }
 
-//: `UX-4490`: the rows a reader meets at first; every High one is among them.
+//: `UX-4625`: past this many a list of findings is topics.
 const FINDINGS_OPEN = 5;
 
-/** `UX-4490`: the rows past the first ones, behind one control that counts them by severity. */
-function foldLater(section, also) {
-  const rows = [...section.children].filter((node) => node.className === "finding");
-  const open = Math.max(FINDINGS_OPEN, rows.findLastIndex?.((node) => /^(critical|high)$/.test(node.getAttribute("data-severity"))) + 1 || 0);
-  // A fold that hides one row costs more than the row.
-  const later = rows.slice(open);
-  if (later.length < 2) return null;
-  const counts = new Map();
-  for (const node of later) counts.set(node.getAttribute("data-severity"), (counts.get(node.getAttribute("data-severity")) ?? 0) + 1);
-  const noted = also?.querySelectorAll("article").length ?? 0;
-  const said = [...counts].map(([severity, n]) => `${n} ${severity}`).concat(noted ? `${noted} also noted` : []);
-  const fold = el("details", { class: "later-findings", "data-fold": "later-findings" },
-    el("summary", {}, `More findings \u00b7 ${later.length + noted}: ${said.join(", ")}`), ...later);
-  // Under this fold already, so no second one: a heading.
-  if (also) fold.append(el("div", { class: "also-noted" }, el("h4", {}, also.children[0].textContent), ...[...also.children].slice(1)));
-  also?.remove?.();
-  section.append(fold);
-  return fold;
+//: `UX-4625`: what each finding is about; one this page has not met is about the run.
+export const TOPICS = [
+  ["The critical path", ["time-concentration", "joint-saving", "latent-heavies", "pruning-edge", "criticality", "slot-saving-ranking",
+    "unread-gating-chain"]],
+  ["The cores", ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "costliest-binary",
+    "configure-share", "configure-tax", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape"]],
+  ["What a change rebuilds", ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural",
+    "shared-source-blast", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "upstream-exposure", "foundation-candidates",
+    "consolidate-by-co-change", "merge-candidate", "merge-not-indicated", "split-by-co-change", "split-candidate"]],
+  ["The schedule", ["certified-headroom", "execution-bound", "wait-category", "builders-starve-chain", "chain-graph", "mesh-graph", "graph-width",
+    "memory-envelope", "slot-memory", "swap-observed", "capacity-recommendation", "remote-execution-whatif", "efficiency-score"]],
+  ["This run", ["run-mode-incremental", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "junction-cache-gap",
+    "artifact-weight", "build-failed", "failed-task-time", "confidence", "native-finding-on-every-element"]],
+];
+const topicOf = (id) => (TOPICS.find(([, ids]) => ids.includes(id)) ?? TOPICS.at(-1))[0];
+
+/** `UX-4625`: the findings as one row a topic, in the order their first ones came: its worst severity, that finding's words, how many. */
+function groupTopics(section) {
+  const cards = [...section.children].filter((node) => node.className === "finding");
+  const topics = new Map();
+  let topic = null;
+  for (const card of cards) {
+    // A note stands with the card it is on.
+    if (!card.getAttribute("data-note-of") || !topic) topic = topicOf(card.getAttribute("data-finding-id"));
+    if (!topics.has(topic)) topics.set(topic, []);
+    topics.get(topic).push(card);
+  }
+  for (const [name, held] of topics) {
+    const severity = held[0].getAttribute("data-severity");
+    const high = held.filter((card) => /^(critical|high)$/.test(card.getAttribute("data-severity"))).length;
+    const fold = el("details", { class: "topic", "data-fold": "topic", "data-topic": name, "data-severity": severity },
+      el("summary", {}, el("span", { class: "badge" }, title(severity)), el("b", {}, name),
+        el("span", { class: "topic-lead" }, held[0]._title), el("span", { class: "muted num" }, high > 1 ? `${high} high of ${held.length}` : String(held.length))),
+      ...held);
+    // UX-921: a card past the bound is a shell until its topic opens.
+    const write = (all) => held.forEach((card) => { if (all || !card.hidden) card._hydrate?.(); });
+    fold.addEventListener?.("toggle", () => write(false));
+    // `UX-413`: a topic is bounded as the list was; Show all writes the rest.
+    boundCards(fold, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
+      ?.querySelector("button")?.addEventListener("click", () => write(true));
+    section.append(fold);
+  }
 }
 
 // UX-1249: an Info finding with no step, its notes with it, folds under "Also noted".
@@ -198,7 +201,8 @@ export function renderFindings(findings, investigate = null, node = undefined,
   }
   const quiet = groups.filter((group) => group.every(noted));
   const ordered = [...groups.filter((group) => !group.every(noted)), ...quiet].flat();
-  const folded = new Set(quiet.flat());
+  const grouped = findings.length > FINDINGS_OPEN;
+  const folded = new Set(grouped ? [] : quiet.flat());
   const also = folded.size
     ? el("details", { class: "also-noted", "data-fold": "also-noted" },
          el("summary", {}, `Also noted · ${folded.size}`))
@@ -224,6 +228,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
       ? el("details", { class: "finding-row", "data-fold": "finding" },
            el("summary", {}, head, step ? el("span", { class: "step-line muted" }, `Next: ${step}`) : null))
       : article;
+    article._title = finding.title ?? finding.id ?? "";
     if (row) article.append(body); else article.append(head);
     // `UX-1143`: a section on this page draws the evidence, so the card links there instead.
     const drawnIn = finding.section && payload?.[finding.section]
@@ -281,11 +286,13 @@ export function renderFindings(findings, investigate = null, node = undefined,
     if (index < bound) article._hydrate();
     (folded.has(finding) ? also : section).append(article);
   });
+  if (grouped) {
+    groupTopics(section);
+    return section;
+  }
   if (also) section.append(also);
   //: `UX-413`: cards are bounded like rows - see `boundCards`.
-  const later = foldLater(section, also);
   const control = boundCards(section, "article.finding", bound, "finding");
-  if (later && control) later.append(control);
   // UX-921: Show all hydrates every shell too - already-hydrated cards
   // no-op, `_hydrate` having cleared itself.
   control?.querySelector("button")?.addEventListener("click",
@@ -574,10 +581,11 @@ function renderEmptySection(key, hint, node, sentence = null) {
     // The mark the rail reads, so the map of the report matches the
     // report on every run rather than only on the full ones.
     "data-empty": "true",
+    // A refusal's own sentence says why there is no answer, which is not a search that found none.
+    "data-nothing": sentence ? null : "true",
   }, sectionHead(key, hint));
   section.append(el("p", { class: "empty-population" },
-                    sentence ?? (`Nothing to report here for this run \u2014 the `
-                    + `analysis ran and found none.`)));
+                    sentence ?? "The analysis ran and found none."));
   // **No schema sentence here**, though an empty section is exactly
   // where a reader would want one. `UX-346` made the rule that a
   // description renders beside its value only when the contract
@@ -882,7 +890,9 @@ export function renderSummary(payload, hints) {
   }
   const door = attachBlockDoor(list, doors);
   return el("section", { "data-section": "summary" },
-            el("h2", {}, "Run"), door, list);
+            el("h2", {}, "Run"),
+            payload.schema ? el("p", { class: "section-answer", "data-role": "section-answer" },
+                                `One run's analysis, written as ${payload.schema}.`) : null, door, list);
 }
 
 const many = (n, noun, plural = `${noun}s`) =>
@@ -944,6 +954,38 @@ function coresOverTime(payload) {
     twin: [["Stretch", "From", "Took"], [...listed("A core idle", idle), ...listed("Overcommitted", over)]] });
 }
 
+/** `UX-4496`: how many elements took how long, over fixed steps a reader can say; the percentiles are under it. */
+const STEPS_US = [1e5, 1e6, 1e7, 6e7, 3e8, 9e8, 3.6e9];
+function drawDurations(section, value, payload) {
+  const took = Object.values(payload?.elements?.element_durations ?? {}).filter((us) => typeof us === "number");
+  if (took.length !== value?.n || took.length < SERIES_MIN_POINTS) return;
+  const said = (us) => duration(us).replace(".0 ", " ");
+  // A step under a two-thousandth of the longest is no step here.
+  const steps = STEPS_US.filter((us) => us >= Math.max(...took) / 2000);
+  const bins = [0, ...steps].map((from, at) => ({ from, to: steps[at] ?? Infinity,
+    name: !from ? `under ${said(steps[0])}` : steps[at] ? `${said(from)} to ${said(steps[at])}` : `${said(from)} or more` }))
+    .map((bin) => ({ ...bin, held: took.filter((us) => us >= bin.from && us < bin.to) }));
+  const drawn = bins.slice(bins.findIndex((bin) => bin.held.length), bins.findLastIndex((bin) => bin.held.length) + 1);
+  if (drawn.length < 2) return;
+  const all = took.reduce((a, b) => a + b, 0), most = Math.max(...drawn.map((bin) => bin.held.length));
+  const long = drawn.map((bin) => { const held = took.filter((us) => us >= bin.from);
+    return { from: bin.from, n: held.length, share: held.reduce((a, b) => a + b, 0) / all }; })
+    .reverse().find((tail) => tail.n && tail.share >= 0.5);
+  const kids = [...section.children].slice(1);
+  if (all && long?.from) {
+    section.append(el("p", { class: "section-answer", "data-role": "section-answer" }, `${tally(long.n)} of ${many(took.length, "element")} took ${said(long.from)} or more, `
+      + `and that is ${quantity(long.share, "share")} of all the time elements took.`));
+  }
+  section.append(el("div", { class: "histogram", role: "img", "aria-label": `Elements by how long they took: ${drawn.map((bin) => `${bin.name}, ${bin.held.length}`).join("; ")}.` },
+    drawn.map((bin) => {
+      const column = el("span", { class: "histogram-bar" });
+      column.style.setProperty("--w", String(bin.held.length / most));
+      return el("div", { "data-count": String(bin.held.length) }, el("span", { class: "num" }, tally(bin.held.length)), column, el("span", { class: "muted" }, bin.name));
+    })));
+  const fold = el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, "As percentiles"), ...kids);
+  section.append(fold);
+}
+
 /** `UX-4488`: a block's figures under its answer, one press away; paper and the browser's find open it. */
 const REST_ABOVE = 4;
 function foldRest(section, kids, label) {
@@ -983,9 +1025,26 @@ function foldFigures(section, key, value, payload) {
     const own = doored ? [door, ...kids.slice(kids.indexOf(list))] : kids.slice(kids.indexOf(list));
     foldRest(section, own, `All ${terms} figures`);
   }
+  if (key === "element_duration_distribution") drawDurations(section, value, payload);
   const drawn = key === "utilization_envelope" ? coresOverTime(payload) : null;
-  if (drawn) section.insertBefore(drawn, [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null);
+  if (!drawn) return;
+  const after = [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null;
+  section.insertBefore(drawn, after);
+  // `UX-4629`: the longest wait of a core is what the drawing's second row is read for.
+  const waited = stretchCount(payload, "underutilized_share") === null ? null
+    : stretchesSentence(payload.underutilized_intervals, payload, "underutilized_share", () => "A core stood idle with work to do:");
+  if (waited) section.insertBefore(el("p", { class: "muted" }, waited.replace(/: (The|One)/, (hit) => hit.toLowerCase())), after);
 }
+
+/** The row with the most of `key`, said by `say(row, its figure, whether another has as much)`; `null` with none measured. */
+function heaviest(rows, key, say) {
+  const measured = (Array.isArray(rows) ? rows : []).filter((row) => typeof row?.[key] === "number");
+  if (!measured.length) return null;
+  const top = measured.reduce((a, b) => (b[key] > a[key] ? b : a));
+  return say(top, quantity(top[key], "duration_us"), measured.some((row) => row !== top && row[key] === top[key]));
+}
+const spread = (value, say) => (typeof value?.deciles?.p50 === "number" && typeof value.max === "number"
+  ? say(tally(value.deciles.p50), tally(value.max)) : null);
 
 /**
  * `UX-1151`: each Plane 2 section's answer, one sentence read off
@@ -994,17 +1053,98 @@ function foldFigures(section, key, value, payload) {
  */
 export const SECTION_ANSWERS = {
   // `UX-4488`: one for every block of figures that has something to say.
-  utilization_envelope: (value) => (value?.available ? value.headline : value?.absence) ?? null,
+  utilization_envelope: (value) => (value?.available ? value.headline : value?.absence?.replace(/^./, (first) => first.toUpperCase())) ?? null,
   underutilized_intervals: (rows, payload) => stretchesSentence(rows, payload, "underutilized_share",
     (share) => `At least one core stood idle for ${share} of the sampled build while a task ran or was ready.`),
   overcommitted_intervals: (rows, payload) => stretchesSentence(rows, payload, "overcommitted_share",
     (share) => `The host was overcommitted for ${share} of the sampled build: load above its cores, or pages written to swap.`),
   provenance: (rows) => (Array.isArray(rows) && rows.length > 1
     ? `This report makes ${many(rows.length, "claim")}. Each has its rule, and the fields it was read from where it names them.` : null),
-  occupancy(value) {
+  // `UX-4495`: and one for each block that opened on its figures alone.
+  latent_heavies: (rows) => heaviest(rows, "duration_us", (top, took, tied) => `${tied ? "One of the heaviest" : "The heaviest"}, ${top.element_uid}, took ${took}. It is off the critical path and in no ranking.`),
+  wall_clock_share_us(value) {
+    const rows = Object.entries({ ...value }).map(([task, us]) => ({ task: task.split("|")[0], us }));
+    return heaviest(rows, "us", (top, took, tied) => (top.us > 0 ? `${top.task} held ${tied ? "as much as any" : "the most"}: ${took}, with the time it shared split between the tasks that ran.` : null));
+  },
+  pipeline_overhead(value) {
+    const { total_us: total, fraction_of_horizon: share, phases } = value ?? {};
+    if (typeof total !== "number" || typeof share !== "number") return null;
+    return `${quantity(total, "duration_us")}, ${quantity(share, "share")} of the run`
+      + (heaviest(phases, "elapsed_us", (top, took, tied) => (tied || !top.elapsed_us ? "" : `; the longest part was \u201c${top.phase}\u201d, ${took}`)) ?? "") + ".";
+  },
+  configure_phase(value) {
+    const { available, configure_cpu_us: cpu, configure_share: share } = value ?? {};
+    return available && cpu === 0 ? "Plane 2 saw no CPU spent on it."
+      : available && typeof cpu === "number" && typeof share === "number"
+        ? `At least ${quantity(cpu, "duration_us")} of CPU, ${quantity(share, "share")} of all that Plane 2 saw.` : null;
+  },
+  by_binary: (rows) => heaviest(rows, "cpu_us", (top, took, tied) => (tied ? null : `${top.binary} took the most CPU: ${took}, in ${many(top.elements, "element")}.`)),
+  agent_sizing(value) {
+    const { builders, cores, memory } = value ?? {};
+    if (typeof builders?.recommended !== "number") return null;
+    return [many(builders.recommended, "builder"),
+      typeof cores?.average === "number" ? `${cores.average.toFixed(1)} cores on average` : null,
+      memory?.bound === "upper" && typeof memory.bytes === "number" ? `at most ${bytes(memory.bytes)} of memory` : null,
+    ].filter(Boolean).join(", ") + ".";
+  },
+  graph_summary(value) {
+    const { best_case_speedup: best, bottleneck_count: waists } = value ?? {};
+    return typeof best === "number" && typeof waists === "number"
+      ? `With unlimited capacity and a critical path that took no time, it would be ${best.toFixed(2)} times as fast; `
+        + `everything funnels through ${waists ? many(waists, "element") : "no one element"}.` : null;
+  },
+  deferrability(value) {
+    const { recommended_deferrals: leaves, total_deferrable_work_us: work } = value ?? {};
+    if (!Array.isArray(leaves) || typeof work !== "number") return null;
+    return leaves.length ? `${many(leaves.length, "element")} recommended for later; all that could wait is ${quantity(work, "duration_us")} of work.`
+      : "No element is recommended for later.";
+  },
+  batch_opportunities(value) {
+    if (!Array.isArray(value?.groups)) return null;
+    return value.groups.length ? `${many(value.groups.length, "group")} of elements would save time fixed together.`
+      : "No group of elements was found that saves time fixed together.";
+  },
+  consolidation_candidates: (rows) => (rows?.length
+    ? `${many(rows.length, "group")} of elements ${rows.length === 1 ? "is" : "are"} always used together, and each could be one element.` : null),
+  leaf_analysis(value) {
+    const leaves = Object.keys(value?.leaves_detail ?? {}).length, later = value?.deferrable_count;
+    return leaves && typeof later === "number"
+      ? `${many(leaves, "element")}; ${later ? tally(later) : "none"} of them could be built later or not at all.` : null;
+  },
+  blast_radius_distribution: (value) => spread(value, (half, most) => `At least half of the elements have ${half} or fewer downstream; the most is ${most}.`),
+  fan_in_distribution: (value) => spread(value, (half, most) => `At least half of the elements pull in ${half} or fewer; the most is ${most}.`),
+  confidence(value) {
+    const { primary, band } = value ?? {};
+    return typeof primary === "number" ? `${quantity(primary, "share")} over all${band ? `: ${band}` : ""}.` : null;
+  },
+  timestamp_agreement(value) {
+    const { tasks_compared: all, tasks_shorter_than_bst: short, worst_shortfall_us: worst } = value ?? {};
+    if (typeof all !== "number" || typeof short !== "number") return null;
+    // The shortfall is published below zero.
+    return short ? `The log's own stamps give ${tally(short)} of ${many(all, "task")} less time than BuildStream does`
+      + (worst ? `, by ${quantity(Math.abs(worst), "duration_us")} at most.` : ".")
+      : `The log's own stamps give none of ${many(all, "task")} less time than BuildStream does.`;
+  },
+  resource_pressure(value) {
+    const { measured, unmeasured } = value ?? {};
+    return typeof measured === "number" && typeof unmeasured === "number"
+      ? `The counters were read for ${tally(measured)} of ${many(measured + unmeasured, "process", "processes")}.` : null;
+  },
+  run_instance(value, payload) {
+    const { started_at: at, host_manifest: host } = value ?? {};
+    return at ? `${at}${host?.cpu_model ? `, on ${host.cpu_model}${host.cpu_count ? ` with ${many(host.cpu_count, "core")}` : ""}` : ""}${payload?.producer?.version ? `, by ${payload.producer.tool} ${payload.producer.version}` : ""}.`
+      : Object.keys(value ?? {}).length ? "This capture does not say when it ran." : null;
+  },
+  producer: (value) => (value?.tool && value.version ? `${value.tool} ${value.version}.` : null),
+  document_shape(value) {
+    const { leaves, deepest_depth: deep } = value ?? {};
+    return typeof leaves === "number" && typeof deep === "number" ? `${many(leaves, "value")}, ${many(deep, "level")} deep at most.` : null;
+  },
+  occupancy(value, payload) {
     const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
     return typeof mean === "number" && typeof peak === "number"
-      ? `${mean.toFixed(1)} tasks ran at once on average, ${tally(peak)} at most.` : null;
+      ? [`${mean.toFixed(1)} tasks ran at once on average, ${tally(peak)} at most.`,
+        SECTION_ANSWERS.ready_queue(payload?.ready_queue, payload)].filter(Boolean).join(" ") : null;
   },
   utilisation(value) {
     const { useful_share: useful, idle_share: idle, wasted_share: wasted } = value ?? {};
@@ -1155,6 +1295,13 @@ function linkAnswerBinary(lead, name) {
   lead.replaceChildren(text.slice(0, at), link, text.slice(at + name.length));
 }
 
+//: `UX-4622`: the answers that say a search found nothing.
+const FOUND_NOTHING = {
+  deferrability: (value) => value.recommended_deferrals?.length === 0,
+  batch_opportunities: (value) => value.groups?.length === 0,
+  leaf_analysis: (value) => value.deferrable_count === 0,
+};
+
 /** The answer as the section's first block; the pairs it restates are dropped. */
 function leadWith(section, key, value, payload) {
   // `UX-1156`: a member an answer reads is a member it says.
@@ -1173,6 +1320,7 @@ function leadWith(section, key, value, payload) {
   const lead = el("p", { class: "section-answer", "data-role": "section-answer",
                          "data-said": dropped.join(" ") }, said);
   section.insertBefore(lead, head.nextSibling ?? null);
+  if (FOUND_NOTHING[key]?.(value)) section.setAttribute("data-nothing", "true");
   if (key === "binary_cost") linkAnswerBinary(lead, payload?.by_binary?.[0]?.binary);
   // A pair the lead or a sibling count already says; the census reads `data-said`.
   if (Array.isArray(value?.cpu_disagreements) && !value.cpu_disagreements.length) {

@@ -47,6 +47,7 @@ PLACEMENT = (
     "button.chapter-open",
     "button.copy-rows",
     "select.top-n",
+    "button.tools-more",
 )
 #: A class dropped from here *and* PLACEMENT reds nothing on its own -
 #: the census below (`test_every_control_class_a_head_or_row_holds_is_placed`)
@@ -79,17 +80,25 @@ DX_ONLY = ("button.copy-rows", "select.top-n")
 #: stands between the verdict and the first Copy (`UX-4482`; macro_micro 390 J1 466 -> 896). J3 and J4 wheel less.
 #: `UX-4488` re-bases all four J2s: a block's ? is with its figures, under the press that opens them; `UX-4486`'s rows halve J3's wheel.
 #: macro_micro 390 J2 is 17.15 in Inter and 17.72 in DejaVu Sans, which CI draws; two landings at once made it 18.81 and 20.47.
+#: `UX-4494`, `UX-4495` re-base all four, the larger of Inter and DejaVu Sans: rows halve the opened page, so J3's wheel is a third and
+#: the next chapter's button is often on screen, a longer hop in place of a scroll (1440 J3 5.64 -> 13.75 bits, 18,115 -> 6,915 px).
+#: `UX-4623` re-bases both_scale 390 J3 (3.47 -> 4.12, DejaVu Sans): a shut chapter's button is its glyph; the whole row takes the press, which this walk does not count.
+#: and macro_micro 1440 J3 (13.75 -> 17.41 bits in Inter, 12.99 in DejaVu Sans): one more next chapter is on screen, so a hop stands for a scroll (6,915 -> 5,755 px).
+#: `UX-4625` re-bases three J2s and both_scale 1440 J3 (one hop), the larger of the two fonts: the findings are five rows, so their landing is the page's end and { } moves when it opens.
 MEASURED = {
-    ("macro_micro", 1440): {"J1": (4.58, 0), "J2": (23.28, 0), "J3": (5.64, 18115), "J4": (12.44, 7348)},
-    ("macro_micro", 390): {"J1": (2.11, 896), "J2": (17.72, 1524), "J3": (2.7, 25365), "J4": (7.69, 11622)},
-    ("both_scale", 1440): {"J1": (4.79, 0), "J2": (23.32, 1949), "J3": (6.47, 22364), "J4": (12.28, 6203)},
-    ("both_scale", 390): {"J1": (2.07, 965), "J2": (17.18, 2321), "J3": (3.45, 30269), "J4": (9.26, 8136)},
+    ("macro_micro", 1440): {"J1": (4.83, 0), "J2": (22.75, 0), "J3": (17.41, 5755), "J4": (11.34, 0)},
+    ("macro_micro", 390): {"J1": (2.37, 459), "J2": (15.67, 0), "J3": (2.87, 11693), "J4": (8.07, 0)},
+    ("both_scale", 1440): {"J1": (4.9, 0), "J2": (21.25, 0), "J3": (14.75, 7729), "J4": (11.68, 1779)},
+    ("both_scale", 390): {"J1": (2.41, 616), "J2": (14.22, 0), "J3": (4.12, 12610), "J4": (9.25, 3365)},
 }
 HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10
 #: Chapters no section of which offers ?, JSON and fold together. `change`'s one-row
 #: `restructuring` holds nested tables, so it stays a table (`UX-1152`'s fixer).
-UNOFFERED = {"macro_micro": ["change"], "both_scale": ["compare"]}
+UNOFFERED = {"macro_micro": ["change"], "both_scale": ["change", "compare"]}
+
+#: `UX-4627`: only a table long enough for a filter box has "more tools".
+UNBOXED = {("macro_micro", "button.tools-more")}
 
 #: `UX-1160`: every section laid out - an unrendered one is 600 px of
 #: `contain-intrinsic-size`, not the geometry a reader scrolls through.
@@ -179,6 +188,7 @@ _DOCUMENT = (
     // never the table's height, so the row is what "one place" means.
     "button.copy-rows": (n) => n.closest(".table-tools"),
     "select.top-n": (n) => n.closest(".table-tools"),
+    "button.tools-more": (n) => n.closest(".table-tools"),
   };
   const placement = {};
   for (const [cls, find] of Object.entries(blockOf)) {
@@ -270,7 +280,8 @@ _RAIL = (
     folded = nav.getAttribute("data-folded");
   }
   const cid = __CHAPTER__;
-  const DOORS = ["button.describe", "button.json-toggle", "button.collapse"];
+  // `UX-4495`: a question's row folds by its own line.
+  const DOORS = ["button.describe", "button.json-toggle", "button.collapse, .answer-row > summary"];
   let walked = true;
   const j = await journey(async () => {
     await hop("rail row", nav.querySelector(`button.toc-chapter-open[data-toc-chapter="${cid}"]`));
@@ -290,7 +301,7 @@ _RAIL = (
     await hop("?", own("button.describe"));
     await hop("JSON", own("button.json-toggle"));
     await hop("JSON (close)", own("button.json-toggle"));
-    await hop("fold", own("button.collapse"));
+    await hop("fold", own(DOORS[2]));
   });
   j.folded = folded;
   j.walked = walked;
@@ -364,6 +375,9 @@ def test_a_control_class_sits_at_one_place(walked, label, size, cls):
     placement = walked[label, size]["placement"]
     assert placement["shut"] == 0, f"{label}: J3 left chapters shut"
     rows = placement["classes"][cls]
+    if (label, cls) in UNBOXED:
+        assert rows == [], f"{label} grew a filter box; drop its row here"
+        return
     assert rows, f"{label} at {_page(size)}: no visible {cls} in its block"
     dx = min(spread([r["left"] for r in rows]), spread([r["right"] for r in rows]))
     dy = spread([r["top"] for r in rows])

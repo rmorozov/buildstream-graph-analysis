@@ -947,7 +947,11 @@ EXPORT_BUDGET_B = 8 * 1024 * 1024
 #: UX-4480..4485: 170,000 -> 178,000, owner card 2026-12-30 - the first screen, findings rows and rail read 174,976 B.
 #: UX-4486..4489: 178,000 -> 182,000 - element rows, the cores over time and an answer a section read 180,294 B.
 #: UX-4490..4492: 182,000 -> 187,000 - repeats folded under their drawings, bars and one-row heads read 186,216 B with every way in reaching them.
-PAGE_BUDGET_B = 187_000
+#: UX-4494..4497: 187,000 -> 193,000 - an answer a block and a drawing of each spread read 192,376 B.
+#: UX-4620..4623: 193,000 -> 203,000 - an element open in its row, what stands out of it, each question once and a path to scale read 202,221 B.
+#: UX-4624..4626: 203,000 -> 208,000 - one plan of fixes, findings in topics and one line of figures read 207,241 B.
+#: UX-4627..4629: 208,000 -> 213,000 - elements by what a fix saves, a box that says what one change rebuilds and a verdict on the machine read 212,699 B.
+PAGE_BUDGET_B = 213_000
 # The trace is the one part that can be dropped without losing the
 # report, so it is the one part with its own ceiling.
 #

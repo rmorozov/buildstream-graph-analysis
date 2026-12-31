@@ -190,6 +190,7 @@ class TestTheChainDrawn:
         out = _render("renderCriticalPath", payload)
         detail = payload["critical_path_detail"]
         assert len(out["boxes"]) == len(detail)
+        start = 0.0
         by_uid = {e["element_uid"]: e for e in detail}
         widths = set()
         for box in out["boxes"]:
@@ -197,9 +198,11 @@ class TestTheChainDrawn:
             assert float(box["share"]) == published, box
             # The style carries the same number, so the *drawing* is the
             # published share rather than a coincidence in an attribute.
-            grow = float(_decl(box["style"], "flex-grow"))
-            assert grow == pytest.approx(published * 1000), box
-            widths.add(box["style"])
+            # `UX-4623`: a bar on one scale, each from where the last ended.
+            assert float(_decl(box["style"], "--w").rstrip("%")) == pytest.approx(published * 100), box
+            assert float(_decl(box["style"], "--from").rstrip("%")) == pytest.approx(start * 100), box
+            start += published
+            widths.add(_decl(box["style"], "--w"))
         assert len(widths) > 1, "every box is the same width - nothing is drawn"
 
     def test_a_run_with_no_chain_draws_nothing(self):
@@ -222,7 +225,8 @@ class TestTheChainDrawn:
         ]
         out = _render("renderCriticalPath", {"critical_path_detail": detail})
         # `UX-2924`: `folded` is the first stretch's own count; the five longest stand between six stretches, eleven rows.
-        assert out["hidden_before"] == 1202 - 5, out["hidden_before"]
+        # `UX-4623`: seven stand between eight.
+        assert out["hidden_before"] == 1202 - 7, out["hidden_before"]
         assert out["folded"] == 39, out["folded"]
         # Clicked: the middle appears between the two ends rather than
         # sending the reader elsewhere.
@@ -368,7 +372,7 @@ function find(root, className) {
 
 const box = (n) => ({ element: n.attrs["data-element"],
                       share: n.attrs["data-share"],
-                      style: n.attrs["style"] ?? "",
+                      style: (n.children ?? []).find((c) => c.className === "path-track")?.children[0].attrs["style"] ?? "",
                       href: n.attrs["href"] ?? null,
                       hidden: n.hidden });
 const hiddenCount = () => collect(node, "path-box", box)

@@ -367,7 +367,8 @@ a third click into the common path reddens before a reader meets
 it. Folds inside content (the labeled fold, the chain's middle) do
 not count against the budget — they are depth, not navigation — but
 their counts must be visible (§3a.1), so the reader spends clicks
-knowingly.
+knowingly. A part of a question and an element's card (§3q) are such
+depth, one press past what holds them.
 
 ## 4. Color and emphasis: the budget
 
@@ -391,17 +392,17 @@ the measurements:
 
    | job | grade | channel | selectors |
    |---|---|---|---|
-   | 1 links | accent | color | `a` |
-   | 2 hover | accent | border | `button:hover` `button.primary:hover` `.investigate button:hover` `.path-box:hover` `.chip:hover` |
+   | 1 links | accent | color | `a` `.path-box > .path-name` |
+   | 2 hover | accent | border | `button:hover` `button.primary:hover` `.investigate button:hover` `.chip:hover` |
    | 3 a toggle that is on | accent | border, box-shadow | `button[aria-pressed="true"]` |
    | 4 the current focus (§6e.8) | accent | outline | `a:focus-visible` `button:focus-visible` `input:focus-visible` `select:focus-visible` `summary:focus-visible` `[tabindex]:focus-visible` `code.next-command:focus-visible` `section[data-jumped="true"]` `[data-jumped="true"]` `.jump-hits li[data-active="true"] > button` |
    | 4 the current focus | accent | border | `.focus-bar` `.mark-summary` |
-   | 5 decision and promotion (rule 7) | accent | border | `.reader-lead` `section[data-promoted]` |
+   | 5 decision and promotion (rule 7) | accent | border | `.reader-lead` `section[data-promoted]` `.ask` |
    | 6 info and low severity | accent | border | `.finding[data-severity="info"]` `.finding[data-severity="low"]` `.advice[data-severity="info"]` `.advice[data-severity="low"]` |
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
    | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.topic > summary > .badge::before` `.reach > span` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -786,7 +787,7 @@ column re-read in round 73:
                  elements   landed   opened    words   controls    nodes
 golden                  4    3,800   15,618    7,144        427    2,498
 macro_micro            11    5,965   31,804   12,002        750    5,686
-budget, to 50 elts             3,600   15,000   14,400        908    7,900
+budget, to 50 elts             2,800    8,000   14,400        908    7,900
 
 scale               1,202    4,763   26,242   36,542      1,941   24,294
 budget, to 4,000 elts          7,000   32,000   41,000      2,300   27,500
@@ -813,7 +814,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          3,600   18,000   15,050      1,235    8,750
+budget, to 4,100 elts          2,800   10,000   15,500      1,235    8,750
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -997,6 +998,16 @@ Spacing, not new blocks; 129 of headroom.
 table, 2,108 (`golden`) to 3,395 px (`xl_both`). The compact bounds went to
 3,600 and 3,900, on 3,544 and 3,699, and the opened heights to 15,000
 (14,091) and 18,000 (16,872).
+
+`UX-4494` to `UX-4497` moved it to 2,800 (`xl_both` 2,579 in CI's font): one
+list of fixes and steps, and a still-open finding on one line. A row a block
+took the 4,100 class's opened height to 10,000 (8,882); the rows' answers
+took its words to 15,200 (15,052).
+
+`UX-4620` to `UX-4623`: an element opens in its table and a part of a question
+stands shut under it, so the small class's opened height went to 8,000
+(`macro_micro` 7,224). What stands out of a row and the shut chapters' answers
+took the 4,100 class's words to 15,500 (`xl_both` 15,353).
 
 `UX-1023` (§6e.10) split the landed bound itself by size class: at
 390x844 the compact class measures 8,308 px (`golden`) and 11,193
@@ -2189,10 +2200,9 @@ listed four times, 13 findings stood open, and a table opened on 40 rows.
 **A section that holds the figures of a drawing, or a list the decision
 has already drawn, is one line under it** (`TWINS`, `UX-4490`): its
 question and "as a table of N rows". It stays a section: its link, its
-rail row, its JSON door, find-in-page and paper reach it. Expand all opens
-every fold of these three kinds, and Back shuts what it opened. The
-findings open on the first five, and on every High one; "N more" counts
-the rest by severity.
+JSON door, find-in-page and paper reach it. Expand all opens every fold of
+these kinds, and Back shuts what it opened. Up to five findings are a list;
+more stand in topics (§3r).
 
 **A table opens on ten rows, and at twelve or fewer it opens whole**
 (`UX-4491`). "Show N more rows" under it is the next step where the table has
@@ -2204,6 +2214,119 @@ keeps its own bound: whole at 80, folded in its middle past that.
 **A section's head is one row** (`UX-4492`): arrow, question, readers, then
 `?` and `{ }` at its right edge, with no border until they are pointed at
 or focused. A section with nothing to say is one line.
+
+## 3p. A chapter is questions with their answers (round 368)
+
+Measured on the same build with every chapter open: 17,327 px at 1440 and
+26,701 at 390, most of it blocks of a head, a line and a fold.
+
+**The decision is one list** (`UX-4494`). A published step stands in the row
+of the fix it runs; one that runs no listed fix keeps its place as a row of
+its own. A row holds the copy control of its own command, the first of them
+filled, and the command itself is in the row's *Why*. The page writes a
+command for a fix only in the shape of a step the payload publishes.
+
+**A block with an answer is one row**: its question, then what this run
+says, beside it at 1440 and under it at 390 (`foldAnswers`, `UX-4495`). The
+figures are under the row. A block with no answer to give stands open, and
+so does the one that carries its chapter's drawing (`DRAWN`). A sentence in
+`SECTION_ANSWERS` is read off published fields; where one is absent there
+is no sentence, a tie is said as a tie, and none is said as none.
+
+**A drawing shows a comparison or it is not drawn** (`UX-4496`). The build's
+time is one bar, split by the published buckets, longest first, with a key
+that holds each figure. The plan and the choice of fixes are one tool: each
+bar is the critical path with that fix and every one above it, so a box left
+out dims the bars from it on. Element durations are counted over fixed
+steps, from the first step that holds one to the last.
+
+## 3q. One list of elements, and each question once (round 371)
+
+Measured on the same build with every chapter open: 45 questions, eleven of
+them answered "none", and each element twice, in a table and in a list of
+cards under it.
+
+**An element opens inside its table** (`UX-4620`). Its row is the head of its
+card, and a press on the name opens the card under the row and shuts it
+again; the page does not move and the browser's history gains nothing. A
+card moves with its row through a sort, a page or another view, and stands
+after the table while its row is not drawn. The main view draws four columns:
+the element, what fixing it saves, what it took and what it rebuilds (§3s).
+A column that only another view draws still answers the filter box.
+
+**A card says what is wrong first** (`UX-4621`): its advice, gravest first,
+then up to six figures, its buttons, and the rest in folds.
+
+**A question stands once** (`UX-4622`). A question that is part of another
+stands under it (`PARTS`), out of the rail and found by *Jump to*. Two or
+more searches of one chapter that found nothing are one line, *Checked, and
+nothing found*, which says what was looked for.
+
+**A shut chapter is one row** (`UX-4623`): its question and an answer worth
+reading without opening it; the row is the press. The critical path is drawn
+in the order it ran, each bar to scale from where the one before it ended,
+with the short ones between two long ones as one row. From an hour up a
+duration is said in hours and minutes, on the page and in a finding.
+
+## 3r. One plan, findings in topics (round 372)
+
+Measured on round 371's page of the same build: the fixes stood on the
+first screen and again, in another order, with their boxes and bars in the
+time chapter; the dependency worth twice any of them came after them; 26
+findings read as one list; and a bar of the wall clock was one colour from
+end to end.
+
+**The fixes are the plan** (`UX-4624`). Where the critical path sets the
+build's length, *What to fix first* is the published plan: a box, the
+element, a bar and the length the path is left with, and the copy control of
+the fix's command. The sentence over them says what the ticked ones leave,
+from and to. A dependency worth more than any fix is asked above them, with
+the command that replays the build without it. What ranked the fixes, what
+each saves alone, and the plan's tables are one fold, *Why this order*.
+Where the path does not set the length the ranked list leads as before, and
+the plan is a fold under it, *What if I fix these?*.
+
+**Past five, findings stand in topics** (`UX-4625`, `TOPICS`). A topic is one
+row: its gravest severity, its name, the words of its first finding, and how
+many it holds, how many of them High where that is more than one, and how
+many are new since the run before. A link to a finding opens its topic. A
+finding the table does not hold stands under *This run*.
+
+**A bar of one colour is a sentence** (`UX-4626`, `ONE_COLOUR`). Where one part
+is 90% of the wall clock or more, the chapter's sentence says every part and
+no bar is drawn. The figures and tables behind the path are one line under
+it.
+
+## 3s. An order that answers, a question with a box, a verdict (round 373)
+
+Measured on round 372's page of the same build: six of the first ten rows of
+*Which element should I look at?* were off the critical path, under five bands
+of controls; *What if I change this?* gave a command to copy though the page
+held every element's reach; and *Was the machine used well?* said
+"overcommitted" four times and neither yes nor no.
+
+**The element table stands by what a fix saves** (`UX-4627`). Where the
+critical path sets the build's length, the main view draws the element, what
+fixing it saves at most, what it took and what it rebuilds, the largest saving
+first; an element whose fix saves nothing says *none*. A line under the rows
+says how many built elements those are, with a way to see them by time.
+Elsewhere no saving is claimed and the order is time. What an element's
+advice is, its card says.
+
+**A table with a box has one line of tools** in the element views: the view,
+the box, the count, the pager and **⋯**, which holds Copy, the column's shape,
+the number of rows and what the box reads.
+
+**A question about one element has a box** (`UX-4628`, `renderRebuilds`). It
+opens on the first fix, else on the element that rebuilds most, and answers
+from published counts: how many others rebuild and what that work took here.
+A name that is none or many says so. The widest element and source stand under
+it, and the rest of the question is one fold.
+
+**A chapter that asks yes or no answers it** (`UX-4629`, `WELL_USED`). The
+share of the build a core stood idle with work to do is the measure: *Yes* to
+a tenth, *No* from a half, *Mostly* between. The drawing stands first, then
+the longest wait of a core, and the figures and stretches are one line.
 
 ## 3i. The header budget (round 115)
 
@@ -2605,6 +2728,10 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3m | `test_a_finding_is_a_row.py` | `UX-4484` |
 | §3n | `test_an_element_card_is_a_row.py` | `UX-4486`, `UX-4488` |
 | §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py` | `UX-4490`, `UX-4491`, `UX-4492` |
+| §3p | `test_a_chapter_is_questions_and_answers.py` | `UX-4494`, `UX-4495`, `UX-4496` |
+| §3q | `test_an_element_opens_inside_its_table.py` | `UX-4620`, `UX-4621`, `UX-4622`, `UX-4623` |
+| §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
+| §3s | `test_the_page_answers_what_to_fix_and_change.py`, `test_a_new_control_class_lands_declared.py` | `UX-4627`, `UX-4628`, `UX-4629` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

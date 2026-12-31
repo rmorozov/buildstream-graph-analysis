@@ -23,8 +23,12 @@ import contextlib
 import io
 import json
 import pathlib
+from types import SimpleNamespace
 
 import pytest
+
+from bga.cli import _compiler_offload_projection
+from bga.ingest.models import Element, Graph
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "tests" / "fixtures" / "macro_micro"
@@ -127,3 +131,19 @@ class TestTheTwoFiguresAreNotInvented:
         got = finding["evidence"]["compiler_offload"]
         assert got["wall_us_before"] == pytest.approx(path_us)
         assert got["wall_us_after"] == pytest.approx(want_after)
+
+
+@pytest.mark.parametrize("cpu_s, left_s", ((200, 40), (10, 80)), ids=("another chain is next", "its fetch stays"))
+def test_only_the_compiler_leaves_the_path(cpu_s, left_s):
+    """UX-4468: a path that was all compiler left 0 ms, with another chain of 40 s beside it. Of the path's 90 s, 30 are a fetch."""
+    graph = Graph([Element(uid=uid) for uid in ("cc.bst", "py.bst")], [])
+    by_cpu = [{"binary": "cc1plus", "cpu_us": cpu_s * 10**6}, {"binary": "sh", "cpu_us": 5_000_000}]
+    result = SimpleNamespace(
+        plane2_report={"binary_cost": {"cc.bst": {"by_cpu": by_cpu}}},
+        signals={
+            "critical_path_detail": [{"element_uid": "cc.bst", "duration_us": 90_000_000}],
+            "element_durations": {"cc.bst": 60_000_000, "py.bst": 40_000_000},
+        },
+    )
+    said = _compiler_offload_projection(result, graph)
+    assert (said["wall_us_before"], said["wall_us_after"]) == (90_000_000, left_s * 10**6)

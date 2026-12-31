@@ -109,7 +109,7 @@ export function subsections(section, doc) {
       const link = doc.createElement("a");
       link.href = `#${head.getAttribute("id")}`;
       link.setAttribute("data-toc-sub", head.getAttribute("data-rail-sub"));
-      link.textContent = String(head.textContent ?? "").trim();
+      link.textContent = String(head.getAttribute("aria-label") ?? head.textContent ?? "").trim();
       item.append(link);
       list.append(item);
     }
@@ -335,11 +335,11 @@ export function collapsible(root, { document: doc, storage,
     all(shut) {
       // The enclosing layer first when opening, so the sections it
       // holds are on screen by the time they are told to open; and
-      // last when shutting, for the same reason in reverse.
+      // last either way: a card just opened is seated by it (`UX-4620`).
       if (!shut) enclosing?.(true);
       restore(shut ? [...toggles.keys()] : []);
-      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row, .later-findings, .rest)") ?? []) card.open = !shut;
-      if (shut) enclosing?.(false);
+      for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row, .topic, .rest)") ?? []) card.open = !shut;
+      enclosing?.(!shut);
     },
   };
 }
@@ -384,6 +384,10 @@ export function toc(root, { document: doc, controls } = {}) {
     const section = root.querySelector?.(`[data-section="${key}"]`)
       ?? [...(root.children ?? [])].find(
         (n) => n.getAttribute?.("data-section") === key);
+    // `UX-4620`: an element is a row of its table, not a section of the page.
+    if (section?.hasAttribute?.("data-element")) continue;
+    // `UX-4622`: nor is a part of a question, which stands under it.
+    if (section?.parentNode?.closest?.("section[data-section]")) continue;
     const id = section?.getAttribute?.("data-chapter")
       ?? chapterFor(key, section?.getAttribute?.("data-rail"));
     grouped.get(grouped.has(id) ? id : UNCHAPTERED.id).push(key);
@@ -876,14 +880,27 @@ export function scrollspy(root, nav, { observer } = {}) {
     }
     return started ?? on[0];
   };
+  // `UX-4499`: near the foot the page ends before what was pressed reaches the line, so the address says where "here" is.
+  const named = (view) => {
+    const id = view?.location?.hash?.slice(1).split("~")[0];
+    return id ? targets.find((s) => s.id === id || s.closest?.("section.chapter")?.id === id) : null;
+  };
+  // Already there: nothing scrolls, so no observer speaks.
+  nav.addEventListener?.("click", (event) => {
+    if (event.target?.closest?.("a[data-toc], [data-toc-chapter]")) setTimeout(() => { if (atFoot(root.ownerDocument?.defaultView)) mark(); }, 0);
+  });
+  const atFoot = (view) => {
+    const page = root.ownerDocument?.documentElement;
+    return page && view && page.scrollHeight - view.innerHeight - view.scrollY <= 1;
+  };
   const mark = () => {
     // Document order: `targets` is in document order and `visible` is a
     // set, so filtering here rather than iterating the set is what makes
     // "the last one that has started" mean anything.
     const on = targets.filter((s) => visible.has(s));
-    const current = on.length
-      ? here(on, root.ownerDocument?.defaultView?.innerHeight ?? 900)
-      : null;
+    const view = root.ownerDocument?.defaultView;
+    const pressed = atFoot(view) ? named(view) : null;
+    const current = on.includes(pressed) ? pressed : on.length ? here(on, view?.innerHeight ?? 900) : null;
     for (const link of links.values()) {
       link.removeAttribute("data-current");
       link.removeAttribute("aria-current");

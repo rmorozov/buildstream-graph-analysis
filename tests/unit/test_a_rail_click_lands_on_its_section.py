@@ -266,18 +266,23 @@ class TestARailClickLandsUnderTheHeader:
         one link that lands under the header: 62, 57/5. `UX-2440`'s longer `cpu_time` lead lands it: 58/4.
         `UX-4483` folds `overview` into the time chapter, one more link that lands: 63, 59/4.
         `UX-4486`: the cards are rows, so the last two of them now stand where the page ends: 63, 57/6.
-        `UX-4490`, `UX-4491`: ten rows and one-line sections shorten the foot, and `cpu_time` lands at 118: 56/7."""
+        `UX-4490`, `UX-4491`: ten rows and one-line sections shorten the foot, and `cpu_time` lands at 118: 56/7.
+        `UX-4495`, `UX-4496`: one line a block shortens the foot again, and the two pickers of fixes are one: 62, 49/13.
+        `UX-4622`, `UX-4623`: a part of a question left the rail and the foot is rows: 34, 25/9.
+        `UX-4624`, `UX-4626`: the figures behind the plan and the path left the rail too: 28, 19/9."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (63, 56, 7)
+        assert (len(landings), len(under), len(at_end)) == (28, 19, 9), sorted(row["id"] for row in at_end)
         assert sorted(row["id"] for row in at_end) == [
+            "blast_radius_distribution",
             "cpu_time",
-            "document_shape",
-            "element-all-bst",
-            "element-codegen-bst",
-            "peak_memory",
-            "producer",
+            "nothing-elements",
+            "restructuring",
+            "run_instance",
+            "serialization_point_risks",
+            "timestamp_agreement",
             "utilization_envelope",
+            "violations",
         ]
 
     #: `scroll-margin-top` is `--head + .5rem`. `UX-828` shrank the
@@ -325,13 +330,18 @@ class TestARailClickIntoAFoldLandsUnderTheHeader:
         )
 
     def test_the_two_known_folds_are_the_ones_measured(self, fold_landings):
-        """Pasted, so a third fold target does not silently join the
-        passing set unmeasured."""
-        assert sorted(row["id"] for row in fold_landings) == ["restructuring--edges", "restructuring--projection"]
+        """Pasted, so another fold target does not silently join the
+        passing set unmeasured. `UX-4622`: the identity section's parts are two more."""
+        assert sorted(row["id"] for row in fold_landings) == [
+            "restructuring--edges",
+            "restructuring--projection",
+            "run_instance--contracts",
+            "run_instance--host-manifest",
+        ]
 
     def test_the_landing_is_the_header_and_not_merely_close(self, fold_landings):
         low, high = TestARailClickLandsUnderTheHeader.BAND
-        tops = sorted({row["top"] for row in fold_landings})
+        tops = sorted({row["top"] for row in fold_landings if row["fromEnd"] != 0})
         assert tops and low <= min(tops) and max(tops) <= high, tops
 
 
@@ -376,7 +386,7 @@ _TWICE = r"""
   const wait = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((r) => requestAnimationFrame(r)); };
   const press = (id) => document.querySelector(`nav.toc a[href="#${id}"]`).click();
   await wait(20);
-  press(document.querySelector("section[data-element]").id);
+  press(document.querySelector("#restructuring, #graph_metrics").id);
   await wait(__GAP__);
   press("binary_cost");
   await wait(60);

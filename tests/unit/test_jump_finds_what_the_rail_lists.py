@@ -96,11 +96,12 @@ _LAND = r"""
     ? document.getElementById(`element-${key.replace(/[^\w-]+/g, "-")}`)
     : document.querySelector(`${location.hash.split("~")[0]} [data-binary="${key}"]`);
   const section = parseFloat(getComputedStyle(at?.closest("section[data-section]") ?? document.body).scrollMarginTop);
-  const tools = at?.tagName === "TR" ? at.closest("table")?.parentNode?.querySelector(":scope > .table-tools") : null;
+  // `UX-4620`: a card under its row lands with the row below the table's tools.
+  const tools = at?.tagName === "TR" || at?.closest("tr.card-row") ? at.closest("table")?.parentNode?.querySelector(":scope > .table-tools") : null;
   const stuck = tools && getComputedStyle(tools).position === "sticky" ? tools.getBoundingClientRect().bottom : 0;
   const table = at?.tagName === "TR" ? at.closest("table") : null;
   const shown = table ? [...table.querySelectorAll(":scope > tbody > tr")].filter((r) => r.offsetParent).length : null;
-  return { kind: KIND, rail, key, stuck: Math.round(stuck), shown, top: Math.round(at?.getBoundingClientRect().top ?? -1),
+  return { kind: KIND, rail, key, stuck: Math.round(stuck), shown, top: Math.round((at?.closest("tr.card-row")?.previousElementSibling ?? at)?.getBoundingClientRect().top ?? -1),
            margin: Math.round(Math.max(section, stuck)), section: Math.round(section), fromEnd: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
            tag: at?.tagName ?? null, hash: location.hash.split("~")[0] };
 })()
@@ -178,4 +179,6 @@ class TestJumpFindsWhatTheRailLists:
         assert len(opened) == 2 and all(t["rail"] == "false" for t in opened), opened
         for t in opened:
             assert t["tag"] == "TR" and t["hash"] == "#by_binary" and t["shown"] == 1, t
-            assert abs(t["top"] - max(t["section"], t["stuck"])) <= 8 and 0 < t["stuck"] <= t["top"] + 1, t
+            # `UX-4495`: rows shorten the chapter, so a landing near the foot is where the page ends, still under the tools.
+            assert abs(t["top"] - max(t["section"], t["stuck"])) <= 8 or t["fromEnd"] == 0 and t["top"] < 850, t
+            assert 0 < t["stuck"] <= t["top"] + 1, t

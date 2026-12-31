@@ -97,12 +97,13 @@ def test_the_page_asks_beside_the_list(tmp_path):
         seen = opened.measure(
             page.as_uri(),
             """(() => {
-              const list = document.querySelector("#decision ol.actions");
+              // `UX-4624`: the plan, with what ranked it in the fold under it.
+              const list = document.querySelector("#decision .plan-why ol.actions"), plan = document.querySelector("#decision ol.horizon");
               const asked = document.querySelector('#decision [data-role="top-question"]');
               return { worth: [...list.querySelectorAll('[data-field="saving_us"]')].map((node) => Number(node.dataset.raw)),
-                       after: list.nextElementSibling === asked, text: asked?.textContent,
+                       above: Boolean(asked && plan && asked.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING), text: asked?.textContent,
                        link: document.querySelector(asked?.querySelector("a").getAttribute("href")) !== null };
             })()""",
         )
     assert seen["worth"] == sorted(seen["worth"], reverse=True) and len(seen["worth"]) == 3
-    assert seen["after"] and seen["link"] and seen["text"].startswith("Worth asking: Does d.bst need m.bst"), seen
+    assert seen["above"] and seen["link"] and seen["text"].startswith("Does d.bst need m.bst"), seen

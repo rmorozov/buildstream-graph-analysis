@@ -178,6 +178,10 @@ const draw = (key, rows) => {
       cards: all(section, (n) => n.tagName === "article").length,
       cards_shown: all(section, (n) => n.tagName === "article")
         .filter((card) => !card.hidden).length,
+      // `UX-4625`: past five findings each is under its topic's shut row, so what a press shows is one topic's.
+      topics: all(section, (n) => n.attrs?.["data-fold"] === "topic")
+        .map((fold) => [all(fold, (n) => n.tagName === "article").filter((card) => !card.hidden).length,
+                        all(fold, (n) => n.tagName === "article").length]),
       // `UX-419`: and a map's pairs, which are neither rows nor cards.
       // A `<dt>` and its `<dd>` are one thing to a reader, so the
       // count is of terms.
@@ -281,6 +285,8 @@ DRAWN_AS = (("shown", "rows"), ("cards_shown", "cards"), ("pairs_shown", "pairs"
 
 def _seen(leg):
     """`(visible, total)` for whichever shape this leg drew, or None."""
+    if leg.get("topics"):
+        return max(shown for shown, _ in leg["topics"]), sum(held for _, held in leg["topics"])
     for visible, total in DRAWN_AS:
         if leg.get(total):
             return leg.get(visible, 0), leg[total]
@@ -530,7 +536,10 @@ class TestMany:
             if key in self.UNBOUNDED or not seen or seen[0] == seen[1]:
                 continue
             badges = legs["many"].get("badges") or []
-            if not any(f" of {MANY}" in badge for badge in badges):
+            # `UX-4625`: a topic's own badge says how many of its own.
+            topics = legs["many"].get("topics")
+            whole = [held for shown, held in topics if shown < held] if topics else [MANY]
+            if not all(any(f" of {count}" in badge for badge in badges) for count in whole):
                 silent[key] = badges
         assert silent == {}, silent
 

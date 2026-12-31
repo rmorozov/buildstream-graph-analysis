@@ -3200,15 +3200,12 @@ _ELEMENT_PRESETS = [
         "question": "Which element should I look at?",
         "columns": [
             "element",
+            "realizable_saving_us",
             "element_durations",
-            "unweighted_depth",
-            "downstream_count",
             "rebuild_count",
-            "is_leaf",
-            "observed_critical",
-            "element_kind",
         ],
-        "sort": {"column": "element_durations", "direction": "desc"},
+        # `UX-4627`: what fixing it saves, where the path sets the length; then, and elsewhere, what it took.
+        "sort": {"column": "realizable_saving_us", "direction": "desc", "then": "element_durations"},
     },
     {
         "name": "Critical path",
@@ -3384,10 +3381,9 @@ _STRUCTURAL_TABLES = {
             "deferrable_leaves": {QUANTITY: "count", "description": "Leaf elements nothing downstream is waiting on."},
             "best_case_speedup": {
                 QUANTITY: "ratio",
-                "description": "How much faster an unlimited-"
-                "capacity replay of this graph "
-                "would be. A multiplier, and a "
-                "ceiling rather than a plan.",
+                "description": "How much faster this graph would be with unlimited "
+                "capacity and critical-path elements that took no time. "
+                "A multiplier, and a ceiling rather than a plan.",
             },
         },
     },
@@ -3668,7 +3664,8 @@ _STRUCTURAL_TABLES = {
             },
             "best_case_speedup": {
                 QUANTITY: "ratio",
-                "description": "How much faster an unlimited-capacity replay would be. A ceiling, not a plan.",
+                "description": "How much faster it would be with unlimited capacity and "
+                "critical-path elements that took no time. A ceiling, not a plan.",
             },
             "top_opportunities": {
                 GROWS: False,
@@ -3866,7 +3863,7 @@ _SIGNALS_TABLES = {
             {"key": "share_of_path", "title": "Share of path", "quantity": "share", "sortable": True},
             {
                 "key": "realizable_saving_us",
-                "title": "Realizable",
+                "title": "Fixing it saves",
                 "quantity": "duration_us",
                 "sortable": True,
                 "description": "What removing this element entirely would take off the makespan, not off the path.",
@@ -5153,7 +5150,7 @@ _ANALYZE_HINTS = {
         },
     },
     "capacity_recommendation": {
-        QUESTION: 'What should the capacity be, and what decides it?',
+        QUESTION: 'How many builders, and what decides it?',
         RAIL: 'act',
         "description": "The four constraints on `--builders` intersected: "
         "what the graph can use, what the host's cores can "
@@ -7021,7 +7018,7 @@ _LIFTED_HINTS = {
     "ready_queue": ('prove', 'How much ready work had not started?'),
     "leaf_analysis": ('investigate', 'Which elements does nothing wait on?'),
     "element_duration_distribution": ('investigate', "How are this run's element durations spread?"),
-    "blast_radius_distribution": ('investigate', 'How are blast radii spread across this graph?'),
+    "blast_radius_distribution": ('investigate', 'How far does a change reach?'),
     "fan_in_distribution": ('investigate', 'How are fan-ins spread across this graph?'),
 }
 

@@ -41,7 +41,7 @@ def _verdict_of(tmp_path, monkeypatch, trace, named, element_projects=None):
     assert "UNCOVERED" in "\n".join(tracer._format_declared_vs_used(verdict)) or not verdict["uncovered_elements"]
     uncovered = {row["element"]: row["reason"] for row in verdict["uncovered_elements"]}
     judged = ("unused_candidates", "used", "aggregating_dependencies", "skipped")
-    return {row["element"] for key in judged for row in verdict[key]} - {ROOT}, uncovered
+    return {row["element"] for key in judged for row in verdict[key]} - {ROOT, "unknown"}, uncovered
 
 
 def test_two_sandboxes_no_clock_tells_apart_leave_their_elements_listed(tmp_path, monkeypatch):

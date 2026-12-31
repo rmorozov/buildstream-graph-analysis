@@ -56,6 +56,7 @@
  * not exist: no hex literal lives outside this stylesheet, and a guard
  * holds that. */
 :root {
+  color-scheme: dark; /* `UX-4623`: the browser's own boxes and lists follow the page. */
   --fg: #e6e6e6;
   --muted: #9a9a9a;
   --line: #333;
@@ -141,6 +142,7 @@ html { font-family: var(--font-sans); }
  * not. Same token names, same jobs, different values (styleguide §5). */
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --fg: #1a1a1a; --muted: #666; --line: #e2e2e2; --bg: #fff;
     --panel: #fafafa;
     --warn: #9a6400; --bad: #aa1111; --good: #176b2c; --accent: #2b5797;
@@ -157,6 +159,7 @@ html { font-family: var(--font-sans); }
  * them relies on color alone (§4.3). */
 @media print {
   :root {
+    color-scheme: light;
     --fg: #1a1a1a; --muted: #666; --line: #e2e2e2; --bg: #fff;
     --panel: #fafafa;
     --warn: #9a6400; --bad: #aa1111; --good: #176b2c; --accent: #2b5797;
@@ -413,7 +416,8 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
 .finding-row > summary { display: grid; grid-template-columns: 1rem minmax(0, 1fr); padding: var(--space-2) 0; color: var(--fg); }
 .finding-row > summary::before { color: var(--muted); }
 .finding-row > summary > .title { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0 var(--space-2); align-items: baseline; font-weight: 400; }
-.finding-row > summary > .title > .badge:not(:first-child) { grid-column: 2; justify-self: start; }
+/* After the title: a second badge before it left the title the first column, a word a line. */
+.finding-row > summary > .title > .badge:not(:first-child) { order: 1; grid-column: 2; justify-self: start; }
 .finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row > summary > .title { font-weight: 600; }
 .finding-row .title > .badge:first-child { border: 0; padding: 0; background: none; font-weight: 400; }
 .finding-row .title > .badge:first-child::before {
@@ -431,27 +435,79 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
   .finding-row > summary > .step-line { margin-left: 0; }
   .finding > .finding-row > :not(summary) { margin-left: var(--space-4); }
 }
-/* `UX-4486`: an element's card is a row - its name, what it took, what fixing it is worth, its gravest advice. */
+/* `UX-4486`, `UX-4620`: an element opens under its row of the table; where its row is not drawn, its card carries its own. */
 section.chapter > section[data-element] { margin: 0; }
-.element-row { margin: 0; border-top: 1px solid var(--line); }
+.element-row { margin: 0; border-bottom: 1px solid var(--line); }
 .element-row > summary {
-  display: grid; grid-template-columns: 1rem minmax(0, 18rem) 5rem 11rem minmax(0, 1fr); gap: 0 var(--space-3);
+  display: grid; grid-template-columns: 1rem minmax(0, 18rem) 5rem minmax(0, 1fr); gap: 0 var(--space-3);
   align-items: baseline; padding: var(--space-2) 0;
 }
 .element-row > summary > h3 { margin: 0; font-size: var(--font-body); color: var(--fg); overflow-wrap: anywhere; }
 .element-row > summary > .took { color: var(--fg); text-align: right; }
 .element-row > summary > .why { font-size: var(--font-small); }
-.element-row > :not(summary) { margin-left: var(--space-5); }
+.element-row > :not(summary) { margin-left: var(--space-5); margin-right: var(--space-4); }
 .element-row > :last-child:not(summary) { margin-bottom: var(--space-4); }
+.card-row > td { padding: var(--space-2) 0 0; white-space: normal; background: var(--panel); }
+.card-row .element-row { border: 0; }
+.card-row .element-row > summary { display: none; }
+.key-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 40%), 1fr)); gap: var(--space-2) var(--space-6); margin-block: var(--space-3); }
+.key-figures dt { font-size: var(--font-small); color: var(--muted); }
+.key-figures dd { margin: 0; text-align: left; }
+table[data-table="elements"] > tbody > tr > td[data-column="element"] { cursor: pointer; }
+table[data-table="elements"] td > a.inspect { margin: 0 var(--space-2) 0 0; }
 @media screen and (min-width: 80rem) {
   .element-row dl.pairs { grid-template-columns: repeat(3, max-content minmax(0, 1fr)); max-width: none; }
 }
-@media (max-width: 60rem) {
+@media screen and (max-width: 60rem) {
   .element-row > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; }
-  .element-row > summary > :is(.worth, .why) { grid-column: 2 / -1; font-size: var(--font-small); }
+  .element-row > summary > .why { grid-column: 2 / -1; }
   .element-row > summary > span:empty { display: none; }
   .element-row > :not(summary) { margin-left: var(--space-4); }
+  /* A phone's row is the element and what it took, with what stands out under them. */
+  table[data-preset="All elements"] > * > tr { display: flex; flex-wrap: wrap; align-items: baseline; border-bottom: 1px solid var(--line); }
+  table[data-preset="All elements"] > * > tr > * { border: 0; }
+  table[data-preset="All elements"] > * > tr > :first-child { flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 7rem); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  table[data-preset="All elements"] > * > tr > :nth-child(2) { margin-left: auto; }
+  table[data-preset="All elements"] > thead > tr > :nth-child(n + 3) { display: none; }
+  table[data-preset="All elements"] > tbody > tr > :nth-child(n + 3) { padding-top: 0; font: inherit; font-size: var(--font-small); color: var(--muted); }
+  table[data-preset="All elements"] > tbody > tr > :nth-child(3) { padding-left: var(--space-6); }
+  table[data-preset="All elements"] td[data-column="element_durations"]:nth-child(n + 3)::before { content: "took "; }
+  table[data-preset="All elements"] td[data-column="rebuild_count"]::before { content: "rebuilds "; }
+  table[data-preset="All elements"] > tbody > .card-row > td { flex: 1 0 100%; max-width: 100%; }
 }
+/* `UX-4627`: the view, the box, the count and the rest on one line; what is needed less often under it. */
+.preset-table { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
+.preset-table > .preset-body { display: contents; }
+.preset-table > .preset-bar { padding: var(--space-1) 0; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.preset-body > :not(.table-tools) { grid-column: 1 / -1; }
+.preset-body > p { margin: var(--space-1) 0; font-size: var(--font-small); }
+table[data-preset="All elements"] { display: table; width: 100%; }
+@media screen and (min-width: 60rem) { table[data-preset="All elements"] td[data-bar] { width: 40%; } }
+.tools-more { margin-left: auto; }
+td[data-column="realizable_saving_us"] { text-align: right; }
+.tools-rest { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.tools-rest[hidden] { display: none; }
+.tools-rest > p { flex: 1 0 100%; margin: 0; }
+@media (max-width: 60rem) {
+  .preset-table { grid-template-columns: minmax(0, 1fr); }
+  .preset-table > .preset-bar { position: static; }
+  .preset-table .table-filter { width: 6rem; min-width: 0; flex: 1 1 6rem; }
+  .preset-table .table-pager button { white-space: nowrap; }
+}
+/* `UX-4628`: one element's reach, answered where it is asked. */
+.asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
+.asked > input { font: inherit; flex: 0 1 24rem; min-width: 0; padding: var(--space-1) var(--space-2); background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 3px; }
+.reach-said { font-size: var(--font-h2); margin: var(--space-3) 0 var(--space-2); overflow-wrap: anywhere; }
+.reach { height: .75rem; max-width: 46rem; background: var(--panel); }
+.reach > span { display: block; height: 100%; width: calc(100% * var(--w, 0)); background: var(--accent-mark); }
+@media print { .reach { display: none; } .reach-said:not([data-element=""])::before { content: "If I change " attr(data-element) ": "; } }
+.reach-of { font-size: var(--font-small); margin: var(--space-1) 0 var(--space-3); }
+.reach-most { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.reach-most > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.reach-most > li > :nth-child(2) { justify-self: start; overflow-wrap: anywhere; }
+.reach-most > li > :first-child { font-size: var(--font-small); }
+@media (max-width: 60rem) { .reach-most > li { grid-template-columns: minmax(0, 1fr) auto; } .reach-most > li > :first-child { grid-column: 1 / -1; } }
+section.chapter[data-chapter="change"][data-open="true"]:has([data-section="rebuilds"]) > .chapter-answer { display: none; }
 /* `UX-4490`: a block that repeats the drawing above it is one line until it is asked for. */
 section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row { margin: var(--space-1) 0 0; }
@@ -460,12 +516,49 @@ section.chapter > section:has(> .twin-row) { margin: 0; }
 @media (max-width: 60rem) { .twin-row > summary { display: list-item; } .twin-row > summary > h3 { display: inline; } }
 .twin-row > .section-head { margin: 0; }
 .twin-row[open] { margin-bottom: var(--space-4); }
-.later-findings { border-top: 1px solid var(--line); padding-top: var(--space-1); }
+/* `UX-4495`: a question and its answer on one line, its figures under it. */
+section.chapter > section:not([hidden]):has(> .answer-row) { border-top: 1px solid var(--line); }
+section.chapter > section:not([hidden]):has(> .answer-row):not(:has(+ section > .answer-row)) { border-bottom: 1px solid var(--line); margin-bottom: var(--space-4); }
+section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { margin-top: var(--space-3); }
+.answer-row { margin: 0; }
+.answer-row > summary { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3);
+  align-items: baseline; padding: var(--space-3) 0; color: var(--fg); }
+.answer-row > summary > .section-answer { font-size: var(--font-body); margin: 0; }
+.answer-row > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
+.answer-row[open] > summary::before { content: "\25be"; }
+.answer-row > summary > h3 { font-size: var(--font-small); color: var(--muted); }
+.answer-row > :not(summary) { margin-left: calc(var(--space-4) + var(--space-3)); }
+/* Paper draws no arrow, so its column goes with it. */
+@media print { table[data-table="elements"] td > a.inspect { display: none; } table[data-table="elements"] th { overflow-wrap: normal; word-break: normal; } }
+@media print { .answer-row > summary { display: block; padding: var(--space-1) 0; } .answer-row > :not(summary) { margin-left: 0; } }
+@media screen and (max-width: 60rem) {
+  .answer-row > summary { grid-template-columns: 1rem minmax(0, 1fr); }
+  .answer-row > summary > .section-answer { grid-column: 2; }
+  .answer-row > :not(summary) { margin-left: 0; }
+}
+/* `UX-4625`: a topic is a row, and its findings are the rows under it. */
+.topic { border-top: 1px solid var(--line); margin: 0; }
+.topic > summary { display: grid; grid-template-columns: 1rem 5rem minmax(0, 11rem) minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-2) 0; color: var(--fg); }
+.topic > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
+.topic[open] > summary::before { content: "\25be"; }
+.topic > summary > b { font-weight: 500; }
+.topic > summary > .num { font-family: var(--font-sans); font-size: var(--font-small); }
+.topic > summary > .badge { border: 0; padding: 0; background: none; color: var(--muted); }
+.topic > summary > .badge::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 1px; margin-right: var(--space-2); background: var(--accent-mark); print-color-adjust: exact; }
+.topic:is([data-severity="critical"], [data-severity="high"]) > summary > .badge::before { background: var(--bad-mark); }
+.topic:is([data-severity="warning"], [data-severity="medium"]) > summary > .badge::before { background: var(--warn-mark); }
+.topic > .finding { margin-left: var(--space-4); }
+.topic[open] > .finding:last-child { margin-bottom: var(--space-3); }
+@media screen and (max-width: 40rem) {
+  .topic > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; }
+  .topic > summary > :is(.badge, .topic-lead) { grid-column: 2 / -1; }
+  .topic > summary > b { grid-row: 1; grid-column: 2; }
+  .topic > summary > .num { grid-row: 1; grid-column: 3; }
+  .topic > .finding { margin-left: 0; }
+}
 /* `UX-4488`: what an answer rests on, one press under it. */
 .rest > summary { font-size: var(--font-small); }
 .curve { margin: var(--space-3) 0; }
-.whatif-choices { list-style: none; padding: 0; }
-.whatif-choice { display: flex; align-items: center; gap: var(--space-2); }
 td > a:not(.inspect) { justify-content: flex-start; }
 /* A name and its link stay on one line where the column is narrow. */
 @media (max-width: 60rem) { td > a.inspect { display: inline; padding: var(--space-1); } }
@@ -488,9 +581,9 @@ section[data-section="blast"] > code.next-command + button { margin-left: var(--
   border-left-color: var(--accent);
 }
 /* A card's two Plane 2 folds share one line while closed. */
-.join-evidence, details[data-fold="binaries"] { display: inline-block; vertical-align: top; margin-block: 0; margin-right: var(--space-4); }
+.join-evidence, details:is([data-fold="binaries"], [data-fold="element-maps"], [data-fold="element-ties"]) { display: inline-block; vertical-align: top; margin-block: 0; margin-right: var(--space-4); }
 /* `UX-1203`: an opened one sits under its sibling. */
-.join-evidence[open], details[data-fold="binaries"][open] { display: block; }
+.join-evidence[open], details:is([data-fold="binaries"], [data-fold="element-maps"], [data-fold="element-ties"])[open] { display: block; }
 .join-evidence > p { margin: var(--space-2) 0 var(--space-1); }
 
 .finding .title { font-weight: 600; }
@@ -547,13 +640,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .pairs dd + dt { margin-top: var(--space-2); }
   /* `UX-1157`: a header wraps between words, and a table of tables stacks its cells. */
   th, td { white-space: normal; font-size: var(--font-small); padding: var(--space-1); }
-  table:has(td table) > * > tr, table:has(td table) > * > tr > * { display: block; }
+  table:not([data-table="elements"]):has(td table) > * > tr, table:not([data-table="elements"]):has(td table) > * > tr > * { display: block; }
   /* `UX-1171`: a stacked cell names its column; a step's entrants take its whole row. */
-  table:has(td table) > * > tr > td::before { content: attr(data-label); display: block; color: var(--muted); }
-  table:has(td table) > thead { display: none; }
+  table:not([data-table="elements"]):has(td table) > * > tr > td::before { content: attr(data-label); display: block; color: var(--muted); }
+  table:not([data-table="elements"]):has(td table) > thead { display: none; }
   td.num { white-space: nowrap; }
   main code:not(pre code) { display: inline-block; vertical-align: bottom; }
-  .horizon-step > .horizon-entering { grid-column: 1 / -1; }
   /* `UX-1164`: no tick label, part or question is cut. */
   .draw-axis:not([data-layout]) { height: 3.2em; }
   .draw-tick:nth-child(even) { top: 1.6em; }
@@ -766,6 +858,22 @@ p.chapter-answer {
   max-width: 62ch;
 }
 button.chapter-open { margin-left: auto; flex: none; white-space: nowrap; }
+/* `UX-4623`: a shut chapter is one row - its question, and what this run answers. */
+@media screen {
+  section.chapter[data-open="false"] { margin: 0; border-top: 1px solid var(--line); padding: var(--space-3) 0; cursor: pointer;
+    display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3); align-items: baseline; }
+  section.chapter[data-open="false"] > .chapter-head { display: contents; }
+  /* Its hidden sections are found and landed on in place, so they keep the page's width. */
+  section.chapter[data-open="false"] > section { grid-column: 1 / -1; }
+  section.chapter[data-open="false"] > .chapter-head > h2 { grid-column: 2; font-size: var(--font-body); }
+  section.chapter[data-open="false"] > .chapter-head > button { grid-column: 1; grid-row: 1; border-color: transparent; background: transparent; padding: 0 var(--space-2); margin-left: calc(var(--space-2) * -1); justify-self: start; }
+  section.chapter[data-open="false"] > p.chapter-answer { grid-column: 3; margin: 0; max-width: none; color: var(--fg); }
+}
+@media screen and (max-width: 60rem) {
+  section.chapter[data-open="false"] { grid-template-columns: 1rem minmax(0, 1fr); }
+  section.chapter[data-open="false"] > .chapter-head > h2 { order: 0; }
+  section.chapter[data-open="false"] > p.chapter-answer { grid-column: 2; color: var(--muted); }
+}
 button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   color: var(--fg); border-color: var(--fg);
 }
@@ -796,6 +904,8 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   body, td, th { overflow-wrap: anywhere; }
   /* A narrow table's header breaks between words (`anywhere` gave "Duratio/n" at 390); a wide one's must fit the sheet. */
   table:not(:has(> thead > tr > th:nth-child(4))) > thead th { overflow-wrap: break-word; }
+  /* `UX-4624`: the figures behind the decision stand in its narrower column. */
+  .decision :is(td, th) { padding: var(--space-1); }
   .description { display: block !important; }
   /* An exhibit's twin prints open, so its values reach paper (§2b: hover is never the only door). */
   table.twin-table { display: table !important; }
@@ -808,19 +918,23 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   tr[data-fold-middle] { display: table-row !important; }
   tr.fold-row { display: none !important; }
   /* `UX-1210`: the chain's folded boxes print; its More button does not. */
-  .path-box[hidden] { display: flex !important; }
+  .path-box[hidden] { display: grid !important; }
   /* `UX-2933`: a card's short pairs stand two abreast on a sheet. */
   @media (min-width: 40rem) {
     #decision dl.pairs, section[data-element] dl.pairs { grid-template-columns: repeat(2, minmax(0, 11rem) minmax(0, 1fr)); }
     #decision dd + dt, section[data-element] dd + dt { margin-top: 0; }
   }
-  section[data-print="held"] { display: none !important; }
+  [data-print="held"] { display: none !important; }
   /* `UX-4482`: a mark made of a background is a mark on paper too. */
-  .lane-mark, .saving-bar > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
+  .lane-mark, .saving-bar > span, .path-track > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
   .finding-row > summary, .element-row > summary { display: block; }
   .element-row > summary > span { margin-left: var(--space-3); }
   /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
   .lanes > .draw-twin { display: none; }
+  /* `UX-4624`: so would the tables behind the fixes, whose rows say them. */
+  .plan-why > section { display: none; }
+  /* Under a plan, what an element measured prints once, on its card, and a finding once, below. */
+  .plan ~ .plan-why :is(.why-facts, .why-finding, .why-shared) { display: none; }
 }
 @media screen { .print-only { display: none; } }
 
@@ -847,6 +961,16 @@ section[data-jumped="true"], [data-jumped="true"] {
 /* UX-202: the overview waterfall. Bars are a reading of published
    numbers - the printed value beside each is the field itself. */
 /* `UX-1153`: the bar is capped so a value stays within reach of its label. */
+/* `UX-4496`: the build as one bar, a span a bucket, and the key that says each. */
+.split { display: flex; gap: var(--space-1); height: 1.6rem; margin: var(--space-3) 0 var(--space-2); }
+.split > span { flex: 0 1 0; min-width: 3px; background: var(--muted); }
+.split > span:first-child { background: var(--accent-mark); }
+.split-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); font-size: var(--font-small); }
+.histogram { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 var(--space-2); max-width: 44rem; margin: var(--space-3) 0; }
+.histogram > div { display: flex; flex-direction: column; justify-content: end; align-items: center; text-align: center; font-size: var(--font-small); }
+.histogram-bar { width: 100%; height: calc(var(--w) * var(--draw-exhibit-h)); min-height: 1px; background: var(--accent-mark); }
+.histogram .muted { min-height: 2.6em; }
+@media (max-width: 60rem) { .histogram .muted { min-height: 4.2em; } }
 .wf-row { display: grid; grid-template-columns: 13rem minmax(0, 30rem) 6rem;
           align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
 .wf-label { font-size: var(--font-small); }
@@ -879,7 +1003,7 @@ main table table { display: table; max-width: none; overflow: visible; }
 main code, main pre { overflow-wrap: anywhere; max-width: 100%; }
 /* `UX-1164`: a query scrolls in its box; a table of tables wraps its headers. */
 main pre { overflow-x: auto; }
-table:has(td table) th { white-space: normal; }
+table:not([data-table="elements"]):has(td table) th { white-space: normal; }
 input.table-filter { max-width: 100%; }
 
 /* UX-254: below this there is no room for two columns, so the page
@@ -961,16 +1085,25 @@ h3.category { letter-spacing: .04em;
 
 /* UX-206: the chain, drawn. A list with widths - flex-grow carries the
    published share, so nothing here is a layout algorithm. */
-.path-strip { display: flex; gap: var(--space-1); align-items: stretch;
-              margin: var(--space-2) 0; flex-wrap: wrap; }
-.path-box { flex-basis: 0; min-width: 6.5rem; padding: var(--space-1) var(--space-2);
-            background: var(--panel); border: 1px solid var(--line);
-            border-radius: 3px; text-decoration: none; color: inherit;
-            display: flex; flex-direction: column; gap: 0; }
-.path-box:hover { border-color: var(--accent); }
-.path-name { font-size: var(--font-small); overflow-wrap: anywhere; }
-.path-time { font-size: var(--font-small); color: var(--muted); }
-.path-more { align-self: center; }
+.path-strip { margin: var(--space-2) 0; }
+.path-box, button.path-more { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5rem 10rem; gap: 0 var(--space-3);
+  align-items: center; padding: var(--space-1) 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none;
+  width: 100%; text-align: left; font: inherit; color: var(--fg); text-decoration: none; }
+/* A row that shows more is the page's one dashed kind of control (§6d), its edge drawn clear and its line as the rows' own. */
+button.path-more { color: var(--muted); font-size: var(--font-small); padding: 0 var(--space-2); margin: 0 calc(var(--space-2) * -1); width: calc(100% + 2 * var(--space-2));
+  min-height: 2.1rem; border: 1px dashed transparent; border-radius: 3px; background: linear-gradient(var(--line), var(--line)) var(--space-2) 0 / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
+button.path-more > :first-child::before { content: "\25b8\00a0"; }
+.path-box > .path-name { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
+.path-track { position: relative; height: .75rem; }
+.path-track > span { position: absolute; top: 0; bottom: 0; left: var(--from); width: var(--w); min-width: 2px; background: var(--accent-mark); }
+.path-more > .path-track > span { background: var(--muted); }
+.path-time { text-align: right; }
+.path-worth { font-size: var(--font-small); color: var(--muted); }
+@media (max-width: 60rem) {
+  .path-box, button.path-more { grid-template-columns: minmax(0, 1fr) auto; }
+  .path-track { grid-column: 1 / -1; grid-row: 2; margin: var(--space-1) 0; }
+  .path-worth { grid-column: 1 / -1; }
+}
 
 /* And the blast answer as an indented hierarchy - padding is the
    published depth. */
@@ -993,45 +1126,33 @@ h3.category { letter-spacing: .04em;
 .decision .section-head { margin-top: var(--space-6); }
 .decision > h3, .decision > h4 { margin-top: var(--space-6); }
 .decision > h4 { align-self: end; margin-bottom: var(--space-2); }
-@media screen and (min-width: 60rem) {
-  /* No weight of its own: a table opened in focus hides this section with a plain rule. */
-  :where(.decision:not([data-collapsed="true"], [data-unfocused="true"])) {
-    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: var(--space-8); align-items: start;
-  }
-  /* The two columns stand past every block above them, however many a run has; an empty row has no height. */
-  .decision > * { grid-column: 1 / -1; }
-  .decision > :is(.section-head, h3), .decision > .decision-fix { grid-column: 1; }
-  .decision > h4, .decision > .decision-next { grid-column: 2; }
-  .decision > :is(.section-head, h3), .decision > h4 { grid-row: 20; }
-  .decision > .decision-fix, .decision > .decision-next { grid-row: 21; }
-}
+/* `UX-4494`: one list, a fix or a step a row: name, saving bar and saving, then why and the command to copy. */
 .decision .actions { margin: 0; padding: 0; list-style: none; }
-.decision .action { padding: var(--space-3) 0; border-top: 1px solid var(--line); display: flex; gap: 0 var(--space-2);
-                    align-items: baseline; flex-wrap: wrap; }
-.decision .action .worth { color: var(--muted); font-size: var(--font-small); }
-.decision .action > :is(a, [data-field="step"]) + .worth { margin-left: auto; color: var(--fg); font-family: var(--font-sans); }
-.decision .action .took { font-family: var(--font-sans); }
-.saving-bar { flex-basis: 100%; height: .5rem; margin: var(--space-1) 0; position: relative; background: var(--panel); }
+.decision .actions > li { padding: var(--space-2) 0; border-top: 1px solid var(--line); display: grid; align-items: baseline;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: var(--space-1) var(--space-5); }
+.decision .actions > li > :is(a, [data-field="step"]) { grid-column: 1; justify-self: start; }
+.decision .actions .worth { color: var(--muted); font-size: var(--font-small); }
+.decision .actions > li > .worth { grid-column: 1 / 3; font-family: var(--font-sans); }
+.decision .actions > li > :is(a, [data-field="step"]) + .worth { grid-column: 3; grid-row: 1; justify-self: end; color: var(--fg); }
+.saving-bar { grid-column: 2; grid-row: 1; align-self: center; height: .5rem; position: relative; background: var(--panel); }
 .saving-bar > span { position: absolute; top: 0; bottom: 0; left: 0; background: var(--line); }
 .saving-bar > span + span { background: var(--accent-mark); }
-.decision .action .why { font-size: var(--font-small); }
-/* UX-3735: on a phone the core-hours are in the Why, not on a line of their own that pushes the next step down. */
-.decision .action .core-hours-narrow { display: none; }
-@media screen and (max-width: 60rem) {
-  .decision .action:has(> details.why-ranked) > .core-hours { display: none; }
-  .decision .action .core-hours-narrow { display: block; }
+.decision .actions > li > .copy-step { grid-column: 3; grid-row: 2; justify-self: end; }
+.decision-fix > p { margin: var(--space-2) 0; }
+.decision-fix > [data-role="run-word"] { font-size: var(--font-small); }
+.decision .actions > li:not(:has(> :is(.from, a, [data-field="step"]))) > .copy-step { grid-row: 1; }
+.decision .actions .why { font-size: var(--font-small); margin: 0; }
+.decision .actions > li > .why { grid-column: 1 / 3; }
+.decision .actions > li > .from { grid-column: 1 / -1; }
+.decision .actions > li > details { grid-column: 1 / -1; }
+@media screen and (min-width: 40rem) { .decision .actions > li:not(:has(> .why)) > details { grid-column: 1 / 3; grid-row: 2; } }
+.decision .actions details > .next-command { display: block; margin: var(--space-1) 0; }
+@media screen and (max-width: 40rem) {
+  .decision .actions > li { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); }
+  .decision .actions > li > :is(a, [data-field="step"]) + .worth { grid-column: 2; }
+  .saving-bar, .decision .actions > li > :is(.worth, .why) { grid-column: 1 / -1; grid-row: auto; }
+  .decision .actions > li > .copy-step { grid-column: 1 / -1; grid-row: auto; justify-self: start; }
 }
-/* `UX-1152`: every Why opens on a row of its own, below its element - not beside it where there is room. */
-.decision .action > details.why-ranked[open] { flex-basis: 100%; }
-/* UX-669 (§1e): the runbook. Three blocks a reader reads downward -
-   why, the command, where it came from - so the command keeps its own
-   line however long it is, and the citation does not trail the Copy
-   button. */
-.next-steps { margin: 0; padding-left: var(--space-5); }
-.next-step { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
-.next-step > .copy-step { margin-left: var(--space-2); }
-.next-step .why { margin: 0 0 var(--space-1); font-size: var(--font-small); }
-.next-step .from { display: block; font-size: var(--font-small); margin-top: 0; }
 /* UX-372: the reader says who they are, and gets their own lever.
    UX-668: the control moved into the header's identity line, so this
    is inline now rather than a block above the panel. */
@@ -1132,11 +1253,15 @@ button.toc-chapter-open:hover { color: var(--fg); }
 ol.horizon { list-style: none; margin: 0; padding: 0; }
 .horizon-step {
   display: grid;
-  grid-template-columns: minmax(9rem, 14rem) 1fr auto;
-  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 19rem) minmax(0, 1fr) 6rem auto;
+  gap: 0 var(--space-3);
   align-items: center;
-  padding: var(--space-1) 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
 }
+.horizon-step > input { margin: 0; }
+.horizon-label { min-width: 0; overflow-wrap: anywhere; }
+.horizon-track { background: var(--panel); }
 .horizon-bar {
   display: block;
   height: 0.75rem;
@@ -1149,9 +1274,35 @@ ol.horizon { list-style: none; margin: 0; padding: 0; }
   background: var(--accent-mark);
   border-radius: 2px;
 }
-.horizon-value { font-variant-numeric: tabular-nums; }
-.horizon-entering { grid-column: 2 / -1; font-size: var(--font-small); }
-.horizon-total { font-weight: 600; margin-top: var(--space-2); }
+.horizon-value { font-variant-numeric: tabular-nums; text-align: right; }
+.horizon-step > .worth { grid-column: 3 / 5; color: var(--muted); font-size: var(--font-small); }
+.horizon-step > .copy-step { grid-column: -2; }
+.horizon-step[data-out="true"] > :is(.horizon-track, .horizon-value) { opacity: 0.3; }
+.plan > p { margin: var(--space-2) 0; }
+.plan > .muted { font-size: var(--font-small); }
+@media screen and (max-width: 40rem) {
+  .horizon-step { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .horizon-value { grid-row: 1; grid-column: 3; }
+  .horizon-step > :is(.horizon-track, .worth, .copy-step) { grid-column: 2 / -1; }
+  .horizon-track { margin: var(--space-1) 0; }
+  .horizon-step > .copy-step { justify-self: start; }
+}
+/* A box, a button and a marker print none, so their columns go. */
+@media print {
+  .topic > summary { grid-template-columns: 5rem minmax(0, 11rem) minmax(0, 1fr) auto; }
+  .horizon-step { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 6rem; }
+  .horizon-step > .worth { grid-column: 2 / -1; }
+  .horizon-bar { print-color-adjust: exact; }
+}
+/* `UX-4624`: the one dependency worth asking about, above the fixes. */
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--space-3); align-items: center;
+  background: var(--panel); border-left: 3px solid var(--accent); padding: var(--space-3); margin: var(--space-2) 0 var(--space-4); }
+.ask > p { margin: 0; overflow-wrap: anywhere; }
+.ask > p + .worth { white-space: nowrap; font-family: var(--font-sans); }
+.ask code { font: inherit; }
+.ask > .muted { grid-column: 1; font-size: var(--font-small); }
+@media screen and (max-width: 40rem) { .ask { grid-template-columns: minmax(0, 1fr) auto; } .ask > .copy-step { grid-row: 3; grid-column: 1; justify-self: start; margin-top: var(--space-2); } .ask > .muted { grid-column: 1 / -1; } }
+.whatif-answer { margin-top: var(--space-2); }
 
 /* UX-222: focus dims, never removes. The reader has to be able to see
    what they are not looking at, and the document underneath stays
@@ -1420,6 +1571,8 @@ header > .home a:hover { text-decoration: underline; }
    of the viewport, where the header would cover them (`UX-255` made the
    header sticky, and `--head` is what every anchor already reads). */
 section > .table-tools, .twin-row > .table-tools { top: var(--head, 5.5rem); }
+/* UX-4622: a question gives the edge up to an open part's own tools. */
+.table-tools:has(~ section > details[open]) { position: static; }
 
 /* UX-302: the "view as JSON" toggle - §1's second deliberate raw-JSON
    site, and the only one the reader opens on purpose. Quiet in the
@@ -1462,7 +1615,7 @@ button.json-toggle {
 .section-head > button.describe { margin-left: auto; flex: none; }
 .section-head > button.describe + button.json-toggle { margin-left: 0; }
 /* `UX-4492`: a question this run answers with "none" is one quiet line. */
-:where(section.chapter) > :where(section[data-empty="true"]) { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+:where(section.chapter) > :where(section[data-empty="true"]:not(:has(> .answer-row))) { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
 section[data-empty="true"] > .section-head { margin: 0; }
 section[data-empty="true"] :is(h3, p.empty-population) { font-size: var(--font-small); font-weight: 400; margin: 0; }
 /* `UX-4492`: compact keeps the title beside its arrow, the readers under it. */
@@ -1531,10 +1684,10 @@ button.json-toggle:hover { color: var(--fg); }
 @media (max-width: 60rem) { .table-tools .density { width: 100%; } }
 .table-tools .density { margin: 0; }
 @media (min-width: 60rem) {
-  .table-tools .density { flex: 1 1 14rem; min-width: 0; flex-wrap: nowrap; white-space: nowrap; }
-  .table-tools .density-strip { flex: 0 1 6rem; min-width: 3rem; }
+  .table-tools .density { flex: 1 1 14rem; min-width: min-content; flex-wrap: nowrap; white-space: nowrap; } /* UX-4498: never under its own words */
+  .table-tools .density-strip { flex: 1 1 3rem; width: 3rem; max-width: 6rem; }
   .table-tools > :is(button.copy-rows, select.top-n) { align-self: center; }
-  .table-tools .uniform-columns { margin: 0; flex: 1 1 12rem; max-width: max-content; }
+  .table-tools .uniform-columns { margin: 0; flex: 1 1 9rem; max-width: max-content; }
 }
 button.more-rows { margin: 0 0 var(--space-4); }
 table:has(+ button.more-rows) { margin-bottom: 0; }
@@ -1736,3 +1889,6 @@ p.run-advice {
 #actions-fallback > a, #actions-download > a { display: inline; }
 dl.pairs > dt[data-none] + dd > .description { display: block; margin: var(--space-1) 0 0; }
 dl.pairs > dt[data-none] + dd > .description::before { content: attr(data-label) ": "; }
+/* `UX-4622`: the parts of a question stand under it, a step in. */
+.answer-row > section, section.chapter > section > section:has(> .answer-row) { border-top: 1px solid var(--line); }
+.answer-row .answer-row { margin: 0; }

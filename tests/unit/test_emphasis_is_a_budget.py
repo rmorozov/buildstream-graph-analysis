@@ -109,7 +109,8 @@ class TestOneAccentAndNoSecondPalette:
     # that sets it. A custom property nothing declares anywhere is the
     # `--muted-bg` defect; one the *page* sets at runtime is a channel.
     SET_BY_THE_PAGE = {
-        "w": "views.js sets it per horizon bar",
+        "w": "element.js sets it per horizon bar, sections.js per column of durations",
+        "from": "views.js sets it per bar of the critical path (UX-4623)",
         "at": "drawings.js sets it per decomposition tick (UX-1153)",
     }
 

@@ -34,6 +34,8 @@ import sys
 
 import pytest
 
+from bga.shown import duration
+
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 
@@ -70,6 +72,12 @@ def report():
     return json.loads(proc.stdout)
 
 
+def _path_now(report):
+    """The critical path before the first fix: what is left after it, and what it saved."""
+    first = report["optimization_horizon"][0]
+    return first["makespan_after_us"] + first["saving_us"]
+
+
 @pytest.fixture(scope="module")
 def drawn(report):
     script = (
@@ -81,28 +89,24 @@ def drawn(report):
       else {{
         const rows = all(section, (n) => n.className === "horizon-step").map((li) => {{
           const bar = all(li, (n) => n.attrs["data-role"] === "bar")[0];
-          const entering = all(li, (n) => n.attrs["data-role"] === "entering")[0];
           return {{
             element: li.attrs["data-element"] ?? null,
             makespan: li.attrs["data-makespan-after-us"],
             saving: li.attrs["data-saving-us"] ?? null,
-            style: bar.attrs.style,
-            entering: entering
-              ? all(entering, (n) => n.tagName === "a").map((a) => a.textContent)
-              : [],
-            enteringHrefs: entering
-              ? all(entering, (n) => n.tagName === "a").map(href) : [],
+            style: bar?.attrs.style ?? null,
             hrefs: all(li, (n) => n.tagName === "a").map(href),
           }};
         }});
-        const total = all(section, (n) => n.attrs["data-role"] === "horizon-total")[0];
+        const total = all(section, (n) => n.attrs["data-role"] === "whatif-answer")[0];
         console.log(JSON.stringify({{
           rows,
+          entering: all(section, (n) => n.attrs["data-entering"]).map((line) => ({{ after: line.children[0].textContent,
+            uids: line.attrs["data-entering"].split(","), hrefs: all(line, (n) => n.tagName === "a").map(href) }})),
           section: section.attrs["data-section"],
           total: total ? {{
             text: text(total),
-            cumulative: total.attrs["data-cumulative-saving-us"],
-            of: total.attrs["data-total-us"],
+            left: total.attrs["data-makespan-us"],
+            of: section.attrs["data-total-us"],
           }} : null,
         }}));
       }}
@@ -117,18 +121,18 @@ def drawn(report):
 
 @needs_node
 class TestEveryWidthIsAPublishedMakespan:
-    def test_one_row_per_published_step_plus_now(self, report, drawn):
+    def test_one_row_per_published_step(self, report, drawn):
         steps = report["optimization_horizon"]
-        assert len(drawn["rows"]) == len(steps) + 1, "one row per step, plus the run as it stands"
+        assert len(drawn["rows"]) == len(steps), "one row per step"
 
-    def test_the_first_row_is_the_run_as_it_stands(self, report, drawn):
-        now = drawn["rows"][0]
-        assert now["element"] is None
-        assert now["makespan"] == str(report["total_duration_us"])
+    def test_the_answer_starts_from_the_path_as_it_stands(self, report, drawn):
+        """`UX-4496`, `UX-4624`: the bars are the critical path, so they start from the path, not the longer run around it."""
+        assert f"from {duration(_path_now(report))} to " in drawn["total"]["text"]
+        assert _path_now(report) != report["total_duration_us"], "fixture no longer discriminates; pick another"
 
     def test_each_bar_carries_the_payloads_own_makespan(self, report, drawn):
         steps = report["optimization_horizon"]
-        for step, row in zip(steps, drawn["rows"][1:]):
+        for step, row in zip(steps, drawn["rows"]):
             assert row["element"] == step["element_uid"]
             assert row["makespan"] == str(step["makespan_after_us"]), row
 
@@ -140,7 +144,7 @@ class TestEveryWidthIsAPublishedMakespan:
         guard that failed on that would be testing number formatting
         rather than the drawing.
         """
-        total = report["total_duration_us"]
+        total = _path_now(report)
         for row in drawn["rows"]:
             width = _decl(row["style"], "--w")
             assert width.endswith("%"), row
@@ -152,7 +156,7 @@ class TestEveryWidthIsAPublishedMakespan:
         published makespan differs from `total - cumulative_saving`."""
         total = report["total_duration_us"]
         steps = report["optimization_horizon"]
-        for step, row in zip(steps, drawn["rows"][1:]):
+        for step, row in zip(steps, drawn["rows"]):
             naive = total - step["cumulative_saving_us"]
             assert step["makespan_after_us"] != naive, "fixture no longer discriminates; pick another"
             assert row["makespan"] != str(naive), row
@@ -160,10 +164,16 @@ class TestEveryWidthIsAPublishedMakespan:
 
 @needs_node
 class TestTheDrawingNamesWhatEntersThePath:
+    """`UX-4496`: a line a step, in one fold under the plan."""
+
     def test_entering_is_exactly_the_payloads(self, report, drawn):
         steps = report["optimization_horizon"]
-        for step, row in zip(steps, drawn["rows"][1:]):
-            assert row["entering"] == list(step.get("entering") or []), row
+        assert [line["uids"] for line in drawn["entering"]] == [s["entering"] for s in steps if s.get("entering")], (
+            drawn["entering"]
+        )
+        assert [line["after"] for line in drawn["entering"]] == [
+            f"after {s['element_uid']}: " for s in steps if s.get("entering")
+        ], drawn["entering"]
 
     def test_the_fixture_has_a_step_that_enters(self, report):
         """Otherwise the guard above passes over four empty lists."""
@@ -171,33 +181,26 @@ class TestTheDrawingNamesWhatEntersThePath:
         assert entering, "the fixture must have at least one entering element"
 
     def test_entering_elements_link_to_their_sections(self, drawn):
-        seen = 0
-        for row in drawn["rows"]:
-            for target in row["enteringHrefs"]:
-                assert target.startswith("#element-"), target
-                seen += 1
-        assert seen, "no entering links were rendered"
+        targets = [target for line in drawn["entering"] for target in line["hrefs"]]
+        assert targets, "no entering links were rendered"
+        assert all(target.startswith("#element-") for target in targets), targets
 
     def test_the_step_element_links_to_its_section(self, drawn):
-        for row in drawn["rows"][1:]:
+        for row in drawn["rows"]:
             assert any(h.startswith("#element-") for h in row["hrefs"]), row
 
 
 @needs_node
 class TestTheTotalIsPublishedValuesOnly:
-    def test_the_total_reads_the_last_steps_cumulative_saving(self, report, drawn):
+    def test_the_total_reads_the_last_steps_makespan(self, report, drawn):
         last = report["optimization_horizon"][-1]
-        assert drawn["total"]["cumulative"] == str(last["cumulative_saving_us"])
+        assert drawn["total"]["left"] == str(last["makespan_after_us"])
         assert drawn["total"]["of"] == str(report["total_duration_us"])
 
     def test_the_share_is_that_over_the_total(self, report, drawn):
         last = report["optimization_horizon"][-1]
         share = last["cumulative_saving_us"] / report["total_duration_us"] * 100
-        assert f" off the critical path, {share:.0f}% of the run's " in drawn["total"]["text"], drawn["total"]
-
-    def test_the_count_is_the_number_of_published_steps(self, report, drawn):
-        steps = report["optimization_horizon"]
-        assert f"{len(steps)} fixes" in drawn["total"]["text"]
+        assert f", {share:.1f}% of the build." in drawn["total"]["text"], drawn["total"]
 
     def test_the_total_is_read_and_not_re_added(self):
         """Asserted on a synthetic payload, and the reason is worth saying.
@@ -240,9 +243,8 @@ class TestTheTotalIsPublishedValuesOnly:
           const {{ renderHorizon }} = await import("./tests/viewer.mjs");
           const section = renderHorizon({json.dumps(payload)});
           const total = all(section,
-            (n) => n.attrs["data-role"] === "horizon-total")[0];
+            (n) => n.attrs["data-role"] === "whatif-answer")[0];
           console.log(JSON.stringify({{
-            cumulative: total.attrs["data-cumulative-saving-us"],
             text: text(total),
           }}));
         '''
@@ -252,8 +254,7 @@ class TestTheTotalIsPublishedValuesOnly:
         )
         assert result.returncode == 0, result.stderr
         out = json.loads(result.stdout)
-        assert out["cumulative"] == "15", out
-        assert "off the critical path, 15% of the run's" in out["text"], out
+        assert ", 15.0% of the build." in out["text"], out
 
 
 @needs_node

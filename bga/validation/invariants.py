@@ -95,7 +95,7 @@ def compute_confidence(
     cached_on_critical_path: list[str] = []
     if run_context is not None and run_context.run_mode == 'incremental':
         built = run_context.built_element_count
-        if not run_context.failed_elements and built == len(elements_with_tasks):
+        if not run_context.failed_elements and not run_context.cut_elements and built == len(elements_with_tasks):
             cached_on_critical_path = [uid for uid in critical_path if uid not in elements_with_tasks]
 
     measured_critical_path = [uid for uid in critical_path if uid not in set(cached_on_critical_path)]
@@ -401,6 +401,8 @@ def compute_confidence(
 
     confidence = min(provenance_score, coverage_score, model_score, attribution_score)
 
+    cut = set(run_context.cut_elements) if run_context is not None else set()  # UX-4469: stopped, not failed
+    thrown_away = [t for t in normalized_tasks if t.failed and t.task_key.element_uid not in cut]
     confidence_dict = {
         'primary': confidence,
         'provenance_score': provenance_score,
@@ -425,8 +427,8 @@ def compute_confidence(
         # on a capture with no recorded statuses, which is not the same
         # as a run with no failures and is why `run_mode`-style
         # "unrecorded" handling applies to the *span* field, not here.
-        'failed_task_count': sum(1 for t in normalized_tasks if t.failed),
-        'failed_task_us': sum(t.finish_us - t.start_us for t in normalized_tasks if t.failed),
+        'failed_task_count': len(thrown_away),
+        'failed_task_us': sum(t.finish_us - t.start_us for t in thrown_away),
         'critical_path_cached': cached_on_critical_path,
         'dominator_coverage': dominator_coverage,
         'blame_chain_coverage': blame_chain_coverage,

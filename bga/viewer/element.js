@@ -14,10 +14,11 @@
  * `ReferenceError` in `boot()` and rendered empty for several rounds.
  */
 import { identify, labelFor, shellLine } from "./controls.js";
-import { elementsDrawn, plural } from "./tables.js";
-import { CEILING, COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
-         title } from "./format.js";
+import { CARD_ROW, elementsDrawn, ownBody, plural } from "./tables.js";
+import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
+         quantity, title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
+import { elementStandsOut } from "./pairs.js";
 import { joinHash } from "./viewstate.js";
 import {
   SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue,
@@ -33,6 +34,7 @@ import {
 import { declareReaders, renderBand, verdictMarker,
          verdictMarkers } from "./views.js";
 import { sectionLabel } from "./nav.js";
+import { isOpen } from "./chapters.js";
 
 // -------------------------------------------------- the element object
 //
@@ -180,10 +182,11 @@ function joinDetail(record, entry) {
     record.advice.push({
       id: advice.id ?? "",
       severity: String(advice.severity ?? "info").toLowerCase(),
-      text: advice.note ?? advice.text[0].toUpperCase() + advice.text.slice(1),
+      text: (advice.note ?? advice.text).replace(/^and /i, "").replace(/^./, (c) => c.toUpperCase()),
       path: `element_join[element=${entry.element}].recommendations`,
     });
   }
+  record.advice.sort(byGrade); // `UX-4621`: a card starts with what is wrong.
   for (const [key, label, fields] of JOIN_EVIDENCE) {
     const held = entry[key];
     if (!held) continue;
@@ -217,6 +220,8 @@ function joinDetail(record, entry) {
   }
 }
 
+const GRADES = ["critical", "high", "medium", "low", "info"];
+const byGrade = (one, two) => GRADES.indexOf(one.severity) - GRADES.indexOf(two.severity);
 export function elementFacts(payload) {
   const facts = new Map();
   const touch = (uid) => {
@@ -445,7 +450,7 @@ export function ensureElementSection(payload, root, uid, options = {}) {
   const record = elementFactsFor(payload, uid);
   const places = new Set();
   for (const [named, key] of elementsDrawn(root)) if (named === uid) places.add(key);
-  const section = elementSection(record, places, investigate, format, bounded);
+  const section = elementSection({ ...record, said: elementStandsOut(payload).get(uid) }, places, investigate, format, bounded);
   section.setAttribute("data-on-demand", "true");
   if (!record.rows.length && !record.findings.length) {
     // UX-278 item 2: an anchor that resolves to a block saying the run
@@ -474,7 +479,7 @@ const SOURCES = [
   ["critical_path_detail", "element_uid", [
     ["share_of_path", null, "share"],
     ["duration_us", null, "duration_us"],
-    ["realizable_saving_us", "Realizable", "duration_us"],
+    ["realizable_saving_us", "Fixing it saves", "duration_us"],
     ["element_kind", null, null]]],
   ["optimization_horizon", "element_uid", [
     ["makespan_after_us", null, "duration_us"]]],
@@ -573,6 +578,7 @@ const CLAIMED_BY = { dominant_binary: "cpu-concentration", serial_binary: "seria
 export function renderElementSections(payload, root, options = {}) {
   const { investigate = null, quantity: format = (v) => String(v),
           bounded = null } = options;
+  const said = elementStandsOut(payload);
   const facts = elementFacts(payload);
   if (!facts.size) return [];
 
@@ -590,7 +596,7 @@ export function renderElementSections(payload, root, options = {}) {
     // UX-1200: a ranked card lists what it blocks and depends on, as the on-demand card does.
     // UX-1267: and the map rows the on-demand card shows, folded.
     const maps = mapRows(payload, record.element, new Set(record.rows.map((row) => row.field)));
-    sections.push(elementSection({ ...record, maps, lists: listsFor(payload, record.element, record.lists) },
+    sections.push(elementSection({ ...record, maps, said: said.get(record.element), lists: listsFor(payload, record.element, record.lists) },
                                  places.get(record.element),
                                  investigate, format, bounded));
   }
@@ -601,24 +607,15 @@ export function renderElementSections(payload, root, options = {}) {
     sections[ELEMENTS_PRINTED - 1].append(el("p", { class: "muted print-only", "data-print-held": String(held.length) },
       `${plural(held.length, "more element card")} on the page, not printed.`));
   }
-  if (all.length > ELEMENTS_SHOWN) {
-    // UX-187: an elision names its count and never pretends to be the
-    // whole list.
-    const note = document.createElement("p");
-    note.className = "muted";
-    note.setAttribute("data-elided", String(all.length - ELEMENTS_SHOWN));
-    note.textContent =
-      `${all.length - ELEMENTS_SHOWN} more elements are named in the tables `
-      + `above and do not have their own section.`;
-    // `UX-1203`: under the last section, which `chapters()` moves; a loose node stayed atop the report.
-    sections.at(-1).append(note);
-  }
   return sections;
 }
 
 const shown = (row, format) => (typeof row.value === "number" ? format(row.value, row.kind) : plainValue(row.value));
 // An element's rows as one `dl.pairs`; a Plane 2 row carries its `data-path`. A row with `help` is
 // described as any pair is, the block owning the `?` door (`UX-1021`).
+// `UX-4621`: what a card opens on, in the order a reader decides by.
+const KEY_FIGURES = ["share_of_path", "saving_us", "makespan_after_us", "cores_busy", "cpu_us", "peak_rss_bytes", "rebuild_count",
+  "slack", "weighted_duration_us", "downstream_count", "unweighted_depth"];
 function pairList(rows, format) {
   const doors = [];
   const list = el("dl", { class: "pairs" }, rows.flatMap((row) => {
@@ -672,15 +669,6 @@ function elementSection(record, places, investigate, format, bounded = null) {
     press(ELEMENT_MARK_LABELS[mark],
           { class: "mark-this", "data-mark-element": uid, "data-mark-value": mark });
   }
-  section.append(controls);
-
-  if (record.rows.length) section.append(...pairList(record.rows, format));
-  if (record.maps?.length) {
-    section.append(el("details", { "data-fold": "element-maps", "data-levels": "1", "data-rows": record.maps.length },
-      el("summary", {}, `Across the run · 1 level, ${plural(record.maps.length, "row")}`),
-      pairList(record.maps, format)));
-  }
-
   // `UX-356` (§1b): the sentence the analyzer wrote for this reader,
   // above the evidence it rests on and above the findings that name
   // the element. It is the finished advice, so it reads at the grade
@@ -699,6 +687,30 @@ function elementSection(record, places, investigate, format, bounded = null) {
     badge.textContent = title(advice.severity);
     line.append(badge, document.createTextNode(` ${advice.text}`));
     section.append(line);
+  }
+
+  // `UX-1156`: named and linked; the finding's sentence is drawn once, on its own card.
+  if (record.findings.length) {
+    section.append(el("p", { class: "finding-ref muted" }, "Findings: ", record.findings
+      .flatMap((finding, at) => [at ? " \u00b7 " : null, findingLink(finding)])));
+  }
+
+  // `UX-4621`: six figures a reader decides by, the row's own duration aside; the rest in one fold.
+  const figures = [...record.rows, ...record.maps ?? []].filter((one, at, all) => one.field !== "element_durations"
+    && all.findIndex((two) => two.field === one.field) === at);
+  const key = KEY_FIGURES.map((field) => figures.find((one) => one.field === field)).filter(Boolean).slice(0, 6);
+  const others = figures.filter((one) => !key.includes(one));
+  if (key.length) {
+    const [list, door] = pairList(key, format).reverse();
+    list.className = "key-figures";
+    const cells = [...list.children];
+    list.replaceChildren(...cells.flatMap((dt, at) => (at % 2 ? [] : [el("div", {}, dt, cells[at + 1])])));
+    section.append(...door ? [door, list] : [list]);
+  }
+  section.append(controls);
+  if (others.length) {
+    section.append(el("details", { "data-fold": "element-maps", "data-levels": "1", "data-rows": others.length },
+      el("summary", {}, `${key.length ? "More figures" : "Figures"} \u00b7 1 level, ${plural(others.length, "row")}`), pairList(others, format)));
   }
 
   // The Plane 2 evidence behind those sentences. Folded, because it is
@@ -750,13 +762,14 @@ function elementSection(record, places, investigate, format, bounded = null) {
       rest && el("p", { class: "muted", "data-more": more }, rest)));
   }
 
+  const ties = [];
   // `UX-302`'s mapping: a short scalar array is an inline list, not a
   // table and not a `<pre>`.
   for (const named of record.lists ?? []) {
     const line = el("p", { class: "muted", "data-list": named.key }, `${named.label}: `);
     const folded = bounded?.(named.key, named.items);
-    section.append(line);
-    if (folded) section.append(folded);
+    ties.push(line);
+    if (folded) ties.push(folded);
     // `UX-1159`: a Plane 2 flag reads as its phrase; a name stays copyable; UX-1200: a fan_in uid is a link.
     else line.append(...named.items.flatMap((item) => [", ", FAN_IN_LISTS.has(named.key)
       ? el("a", { href: `#${elementAnchor(item)}`, "data-raw": item }, item)
@@ -790,45 +803,102 @@ function elementSection(record, places, investigate, format, bounded = null) {
     enters.textContent = `Fixing this puts ${folded
       ? plural(record.entering.length, "element")
       : record.entering.join(", ")} on the critical path.`;
-    section.append(enters);
-    if (folded) section.append(folded);
-  }
-
-  // `UX-1156`: named and linked; the finding's sentence is drawn once, on its own card.
-  if (record.findings.length) {
-    section.append(el("p", { class: "finding-ref muted" }, "Findings: ", record.findings
-      .flatMap((finding, at) => [at ? " · " : null, findingLink(finding)])));
+    ties.push(enters);
+    if (folded) ties.push(folded);
   }
 
   // The card's own Binaries fold is `binary_cost`'s rows for this element; "Also in" does not name it twice.
   const where = [...(places ?? [])].filter((place) => !(ran.length > 1 && [place].flat()[0] === "binary_cost"));
   if (where.length) {
     const named = where.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    section.append(el("p", { class: "where muted" }, "Also in: ",
+    ties.push(el("p", { class: "where muted" }, "Also in: ",
       named.flatMap(([key, name], at) => [el("a", { href: `#${key}`, "data-where": key }, name),
                                       at < named.length - 1 ? " · " : ""])));
+  }
+
+  // `UX-4621`: what it is tied to, and where else the report names it, behind one press.
+  if (ties.length) {
+    const lines = ties.filter((node) => node.tagName === "P").length;
+    section.append(el("details", { "data-fold": "element-ties", "data-levels": "1", "data-rows": lines },
+      el("summary", {}, `Connections \u00b7 1 level, ${plural(lines, "row")}`), ...ties));
   }
 
   if (investigate) {
     const button = investigate(uid);
     if (button) section.append(button);
   }
-  // `UX-4486` (§3n): a card is a row - what the element took, what fixing it is worth, its gravest advice - and its body opens.
-  const row = (field) => record.rows.find((one) => one.field === field);
-  const took = row("duration_us"), worth = row("saving_us");
-  // The gravest it has, the first of its grade.
-  const first = ["high", "medium"].map((grade) => record.advice?.find((one) => one.severity === grade)).find(Boolean) ?? record.advice?.[0];
+  // `UX-4486` (§3n): a card is a row - what the element took and what stands out - and its body opens.
+  const took = record.rows.find((one) => one.field === "duration_us") ?? record.maps?.find((one) => one.field === "element_durations");
   const [, ...body] = [...section.children];
   const card = el("details", { class: "element-row", "data-fold": "element" }, el("summary", {}, heading,
     el("span", { class: "took num" }, took ? shown(took, format) : null),
-    el("span", { class: "worth muted", title: worth ? CEILING : null }, worth ? `saves up to ${shown(worth, format)}` : null),
-    first ? el("span", { class: "why muted", "data-severity": first.severity }, first.text.split(" \u2014 ")[0].replace(/^And (.)/, (_, c) => c.toUpperCase())) : null), ...body);
+    el("span", { class: "why muted" }, record.said ?? null)), ...body);
   section.append(card);
   return section;
 }
 
 /** `UX-4486`: where a card's own content goes. */
 export const cardBody = (section) => [...(section?.children ?? [])].find((node) => node.className === "element-row") ?? section;
+
+const cardsOf = (root) => [...(root?.querySelectorAll?.("section[data-element]") ?? [])]
+  .filter((section) => cardBody(section) !== section);
+
+const PLACE = new WeakMap();
+let placed = 0;
+/**
+ * `UX-4620`: an open card stands under its own row of the element table; one whose row
+ * is not drawn, after the table. A shut card is out of sight and find still reaches it.
+ * `home` takes every card out of the table, before a view redraws it.
+ */
+export function seatCards(root, home = false) {
+  for (const section of cardsOf(root)) if (!PLACE.has(section)) PLACE.set(section, placed += 1);
+  const table = root?.querySelector?.('#elements table[data-table="elements"]');
+  const body = ownBody(table);
+  const drawn = new Map(ownBody(table) ? [...body.children].filter((tr) => tr.hasAttribute("data-element"))
+    .map((tr) => [tr.getAttribute("data-element"), tr]) : []);
+  const chapter = root?.querySelector?.('section.chapter[data-chapter="elements"]');
+  for (const section of cardsOf(root)) {
+    const open = Boolean(cardBody(section).open);
+    const row = open && !home ? drawn.get(section.getAttribute("data-element")) : null;
+    let seat = section.parentNode?.parentNode?.className === CARD_ROW ? section.parentNode.parentNode : null;
+    if (row) {
+      seat ??= el("tr", { class: CARD_ROW }, el("td", { colSpan: row.children.length }));
+      if (row.nextElementSibling !== seat) row.after(seat);
+      if (section.parentNode !== seat.children[0]) seat.children[0].append(section);
+      section.removeAttribute("hidden");
+      continue;
+    }
+    if (seat) {
+      // Back where it stood among the cards on the shelf, so Focus and back leaves the page as it was.
+      const shelf = cardsOf(root).filter((one) => one.parentNode?.parentNode?.className !== CARD_ROW);
+      const next = shelf.find((one) => PLACE.get(one) > PLACE.get(section));
+      if (next) next.parentNode.insertBefore(section, next);
+      else if (shelf.length) shelf.at(-1).after(section);
+      else (chapter ?? root).append(section);
+      seat.remove();
+    }
+    if (open && isOpen(chapter)) section.removeAttribute("hidden");
+    else section.setAttribute("hidden", "until-found");
+  }
+  const up = new Set(cardsOf(root).filter((section) => cardBody(section).open).map((section) => section.getAttribute("data-element")));
+  for (const [uid, tr] of drawn) {
+    const link = tr.querySelector("a.inspect");
+    link?.setAttribute("aria-expanded", String(up.has(uid)));
+    if (link) link.textContent = up.has(uid) ? "\u25be" : "\u25b8";
+  }
+}
+
+/** `UX-4620`: a press on an element's name in the element table opens it there and shuts it again, and moves nothing else. The row, or null. */
+export function pressedRow(event) {
+  const cell = event.target?.closest?.('#elements table[data-table="elements"] > tbody > tr[data-element] > td[data-column="element"]');
+  // A name past 160 characters is a fold with a press of its own.
+  const own = event.target?.closest?.("details, button, input, select, a:not(.inspect)");
+  return !cell || cell.contains(own) || event.ctrlKey || event.metaKey || event.shiftKey || String(globalThis.getSelection?.() ?? "") ? null : cell.parentNode;
+}
+
+/** The row an open card stands under, which is where a link to it lands. */
+export const seatOf = (section) => (section?.parentNode?.parentNode?.className === CARD_ROW
+  ? section.parentNode.parentNode.previousElementSibling : null);
 
 // UX-225's vocabulary, spelled here so `views.js` keeps importing
 // nothing. A guard asserts it is the same closed set `focus.js`
@@ -925,58 +995,46 @@ export function renderCulprits(compare, schema = null) {
  * There is no third path. A subset the page cannot read and cannot ask
  * about renders the question, never a guess.
  */
-export function renderWhatIf(payload, ask = null, options = {}) {
+export function renderHorizon(payload, ask = null, options = {}) {
   const steps = payload?.optimization_horizon ?? [];
-  // `UX-2931`: the ranked fixes first, then the chain's plan; the plan's own order is what a prefix is read by.
+  const total = payload?.total_duration_us;
+  // `UX-2931`: the chain's plan in its own order, then a ranked fix it does not hold.
   const ranked = (payload?.headline?.top_actions ?? []).map((action) => action?.element_uid).filter(Boolean);
   const plan = steps.map((step) => step.element_uid);
-  const choices = [...new Set([...ranked, ...plan])];
-  if (!choices.length) return null;
+  const choices = [...new Set([...plan, ...ranked])];
+  if (!choices.length || !total) return null;
   const run = options.run ?? "RUN";
 
-  const section = document.createElement("section");
-  section.className = "whatif";
-  section.setAttribute("data-section", "whatif");
-  section.setAttribute("data-toc-label", "Choose the fixes");
-  const heading = document.createElement("h2");
-  heading.textContent = "Choose the fixes";
-  section.append(heading);
-  // `UX-650`: R1, derived rather than argued - the whole section is
-  // `payload.optimization_horizon`, and that key joins to R1 in
-  // `schemas._SECTION_READERS` through the `joint-saving`
-  // finding.
-  declareReaders(section, ["R1"]);
-
-  const list = document.createElement("ul");
-  list.className = "whatif-choices";
-  const chosen = new Set();
-  const boxes = [];
-  for (const uid of choices) {
-    const row = document.createElement("li");
-    row.className = "whatif-choice";
-    row.setAttribute("data-element", uid);
-    const box = document.createElement("input");
-    box.setAttribute("type", "checkbox");
-    box.setAttribute("data-whatif-element", uid);
-    const label = document.createElement("label");
-    label.textContent = uid;
-    // UX-334: the label points at its box. It sat *beside* it with no
-    // `for`, which is a label that names nothing - the element name is
-    // not clickable and the checkbox has no accessible name at all.
-    labelFor(label, box, `whatif-${uid}`);
-    row.append(box, label);
+  // `UX-4624`: the plan of "What to fix first", which `renderDecision` seats; the address it had still lands on it.
+  const section = el("div", { id: "horizon", class: "plan", "data-role": "plan", "data-total-us": String(total) });
+  const list = el("ol", { class: "horizon" });
+  // The critical path as it stands, which the bars below shorten: the run's own length is another figure where capacity binds.
+  const now = steps.length ? steps[0].makespan_after_us + steps[0].saving_us : total;
+  const chosen = new Set(plan);
+  const boxes = choices.map((uid, at) => {
+    const box = el("input", { type: "checkbox", "data-whatif-element": uid });
+    box.checked = chosen.has(uid);
+    const row = horizonRow({ box, element: uid, total: now, makespanUs: steps[at]?.makespan_after_us, saving: steps[at]?.saving_us });
     list.append(row);
-    boxes.push([box, uid]);
+    return [box, uid, row];
+  });
+  // `UX-4496`: one tool, so the anchor the choices had lands on its answer.
+  const answer = el("p", { id: "whatif", class: "whatif-answer", "data-role": "whatif-answer", "aria-live": "polite" });
+  section.append(answer, list);
+  if (steps.length) section.append(el("p", { class: "muted" }, "Each bar is the critical path with that fix and every one above it."));
+  // Why the savings stop adding up: what each step puts on the path.
+  const joins = steps.filter((step) => step.entering?.length);
+  if (joins.length) {
+    section.append(el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, "What joins the critical path after each fix"),
+      joins.map((step) => el("p", { class: "muted", "data-entering": step.entering.join(",") }, el("span", {}, `after ${step.element_uid}: `),
+        options.bounded?.("entering", step.entering) ?? step.entering.flatMap((uid, at) => [at ? ", " : "", el("a", { class: "element", href: `#${elementAnchor(uid)}` }, uid)])))));
   }
-  section.append(list);
-
-  const answer = document.createElement("p");
-  answer.className = "whatif-answer";
-  answer.setAttribute("data-role", "whatif-answer");
-  section.append(answer);
 
   const show = () => {
-    const selected = [...new Set([...plan, ...choices])].filter((uid) => chosen.has(uid));
+    const selected = choices.filter((uid) => chosen.has(uid));
+    // A bar is that fix on top of every one above it, so one left out leaves the rest of the bars unsaid.
+    const out = plan.findIndex((uid) => !chosen.has(uid));
+    boxes.forEach(([, , row], at) => row.setAttribute("data-out", String(out >= 0 && at >= out)));
     if (!selected.length) {
       answer.setAttribute("data-source", "none");
       answer.removeAttribute("data-makespan-us");
@@ -985,13 +1043,13 @@ export function renderWhatIf(payload, ask = null, options = {}) {
     }
     const published = publishedPrefix(payload, selected);
     if (published !== null) {
+      const saving = steps[selected.length - 1].cumulative_saving_us;
       answer.setAttribute("data-source", "published");
       answer.setAttribute("data-field",
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `If these took no time, the critical path would drop to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
-        + `${plural(selected.length, "step")} of the plan.`;
+        `If the ticked ones took no time, the critical path would drop from ${duration(now)} to ${duration(published)}${saved(saving)}${saving > 0 ? `, ${quantity(saving / total, "share")} of the build` : ""}.`;
       return;
     }
     if (!ask) {
@@ -1019,7 +1077,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         const priced = projected.at_builders ?? projected;
         const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `If these took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+        answer.textContent = `If the ticked ones took no time, the ${projected.at_builders ? "replayed build" : "critical path"} would ${after > before ? "rise" : "drop"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1035,8 +1093,31 @@ export function renderWhatIf(payload, ask = null, options = {}) {
       show();
     });
   }
-  show();
+  // `UX-2841`: where capacity sets the wall the path's saving is not the build's, and no server is asked before a press.
+  if (steps.length && publishedPrefix(payload, plan) === null) {
+    answer.setAttribute("data-source", "published");
+    answer.textContent = `These would take ${duration(steps.at(-1).cumulative_saving_us)} off the critical path. This build waits on its capacity, `
+      + "so the build itself may save less: change a box to price a choice.";
+  } else show();
   return section;
+}
+
+function horizonRow({ box = null, element = null, makespanUs, total, saving }) {
+  const measured = typeof makespanUs === "number";
+  const row = el("li", { class: "horizon-step", "data-element": element, "data-makespan-after-us": measured ? String(makespanUs) : null,
+                         "data-saving-us": typeof saving === "number" ? String(saving) : null });
+  const name = el("span", { class: "horizon-label" }, element ? el("a", { class: "element", href: `#${elementAnchor(element)}` }, element) : "now");
+  if (box) {
+    box.setAttribute("aria-label", `Fix ${element}`);
+    row.append(box);
+  }
+  row.append(name);
+  if (!measured) return row;
+  const bar = el("span", { class: "horizon-bar", "data-role": "bar" });
+  // A proportion of a published total; `setProperty`, as a custom property has no CSSOM alias (`UX-263`).
+  bar.style.setProperty("--w", `${(makespanUs / total) * 100}%`);
+  row.append(el("span", { class: "horizon-track" }, bar), el("span", { class: "horizon-value" }, duration(makespanUs)));
+  return row;
 }
 
 /** `UX-2931`: the published saving beside the total it leaves; a replay that ends later says so. */
@@ -1112,130 +1193,6 @@ export function renderEdgeWhatIf(payload, ask = null, options = {}) {
   return el("div", { "data-role": "edge-whatif" }, el("p", {}, label, select, " ", button), answer, pruned);
 }
 
-export function renderHorizon(payload, bounded = null) {
-  const steps = payload?.optimization_horizon ?? [];
-  const total = payload?.total_duration_us;
-  if (!steps.length || !total) return null;
-
-  const section = document.createElement("section");
-  section.setAttribute("data-section", "horizon");
-  section.setAttribute("data-toc-label", "What if I fix these");
-  section.setAttribute("data-total-us", String(total));
-  const heading = document.createElement("h2");
-  heading.textContent = "What if I fix these";
-  section.append(heading);
-  // `UX-650`: R1, the same derivation as `whatif` - this is
-  // `payload.optimization_horizon` as a plan, and that key joins to R1.
-  declareReaders(section, ["R1"]);
-
-  const list = document.createElement("ol");
-  list.className = "horizon";
-
-  // The run as it stands, so the bars below have something to shorten.
-  list.append(horizonRow({
-    label: "now", makespanUs: total, total,
-    element: null, saving: null, entering: [],
-  }));
-
-  let taken = [];
-  for (const step of steps) {
-    taken = taken.concat([step.element_uid]);
-    list.append(horizonRow({
-      label: taken.length === 1
-        ? `fix ${step.element_uid}`
-        : `+ fix ${step.element_uid}`,
-      makespanUs: step.makespan_after_us,
-      total,
-      element: step.element_uid,
-      saving: step.saving_us,
-      entering: step.entering ?? [],
-    }, bounded));
-  }
-  section.append(list);
-
-  // The total, from the last step's own published cumulative saving.
-  // Not a sum computed here - the payload already decided what the
-  // sequence is worth, and re-adding it would be a second answer.
-  const last = steps[steps.length - 1];
-  const cumulative = last?.cumulative_saving_us;
-  if (cumulative !== null && cumulative !== undefined) {
-    const summary = document.createElement("p");
-    summary.className = "horizon-total";
-    summary.setAttribute("data-role", "horizon-total");
-    summary.setAttribute("data-cumulative-saving-us", String(cumulative));
-    summary.setAttribute("data-total-us", String(total));
-    const share = (cumulative / total) * 100;
-    summary.textContent =
-      `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → up to ${duration(cumulative)} off the critical path, ${share.toFixed(0)}% of the run's ${duration(total)}`;
-    section.append(summary);
-  }
-  return section;
-}
-
-function horizonRow({ label, makespanUs, total, element, saving, entering },
-                    bounded = null) {
-  const row = document.createElement("li");
-  row.className = "horizon-step";
-  // The published value, on the element, so a guard can check the
-  // drawing against the payload without reading computed style.
-  row.setAttribute("data-makespan-after-us", String(makespanUs));
-  if (element) row.setAttribute("data-element", element);
-  if (saving !== null && saving !== undefined) {
-    row.setAttribute("data-saving-us", String(saving));
-  }
-
-  const name = document.createElement("span");
-  name.className = "horizon-label";
-  if (element) {
-    const link = document.createElement("a");
-    link.className = "element";
-    link.setAttribute("href", `#${elementAnchor(element)}`);
-    link.textContent = element;
-    name.append(document.createTextNode(label.startsWith("+") ? "+ fix " : "fix "),
-                link);
-  } else {
-    name.textContent = label;
-  }
-
-  const bar = document.createElement("span");
-  bar.className = "horizon-bar";
-  bar.setAttribute("data-role", "bar");
-  // One division, UX-202's rule: a proportion of a published total, not
-  // a quantity derived in the page.
-  // A custom property has no CSSOM alias, so `setProperty` is the
-  // only route that is not a style attribute (`UX-263`).
-  bar.style.setProperty("--w", `${(makespanUs / total) * 100}%`);
-
-  const value = document.createElement("span");
-  value.className = "horizon-value";
-  value.textContent = duration(makespanUs);
-
-  row.append(name, bar, value);
-
-  // What joins the critical path once this step is taken. The reason
-  // the savings stop adding up, and the reason this is a plan.
-  if (entering.length) {
-    const note = document.createElement("span");
-    note.className = "horizon-entering muted";
-    note.setAttribute("data-role", "entering");
-    note.append(document.createTextNode("→ "));
-    const folded = bounded?.("entering", entering);
-    if (folded) note.append(folded);
-    else entering.forEach((uid, i) => {
-      if (i) note.append(document.createTextNode(", "));
-      const link = document.createElement("a");
-      link.className = "element";
-      link.setAttribute("href", `#${elementAnchor(uid)}`);
-      link.textContent = uid;
-      note.append(link);
-    });
-    note.append(document.createTextNode(
-      entering.length === 1 ? " enters the path" : " enter the path"));
-    row.append(note);
-  }
-  return row;
-}
 
 // UX-226: what happened to this element since last time.
 //

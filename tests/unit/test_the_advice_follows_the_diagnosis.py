@@ -160,13 +160,14 @@ def test_a_copied_key_is_named_as_the_card_names_it():
 
 
 _WHATIF = {
+    "total_duration_us": 110 * S,
     "headline": {
         "diagnosis": "capacity_bound",
         "top_actions": [{"step": "Raise"}, {"element_uid": "off.bst"}, {"element_uid": "b.bst"}],
     },
     "optimization_horizon": [
-        {"element_uid": "a.bst", "makespan_after_us": 80 * S, "cumulative_saving_us": 20 * S},
-        {"element_uid": "b.bst", "makespan_after_us": 70 * S, "cumulative_saving_us": 30 * S},
+        {"element_uid": "a.bst", "saving_us": 20 * S, "makespan_after_us": 80 * S, "cumulative_saving_us": 20 * S},
+        {"element_uid": "b.bst", "saving_us": 10 * S, "makespan_after_us": 70 * S, "cumulative_saving_us": 30 * S},
     ],
 }
 
@@ -179,20 +180,20 @@ _WHATIF = {
          "makespan_after_us": 88 * S, "saving_us": 12 * S}}, "saving 12.0 s"),
         ("capacity_bound", "off.bst", {"at_builders": {"builders": 2, "baseline_makespan_us": 100 * S,
          "makespan_after_us": 101 * S, "saving_us": -S}}, "1.0 s longer"),
-        ("chain_bound", "a.bst", None, "saving 20.0 s"),
+        ("chain_bound", "b.bst", None, "saving 20.0 s"),
     ],
     ids=["replay", "worse", "published"],
 )  # fmt: skip
 def test_the_what_if_offers_the_ranked_fixes_and_says_the_saving(diagnosis, pick, projected, said):
     payload = {**_WHATIF, "headline": {**_WHATIF["headline"], "diagnosis": diagnosis}}
-    out = _node(f"""const {{ renderWhatIf }} = await import("./bga/viewer/element.js");
-      const section = renderWhatIf({json.dumps(payload)}, async () => ({{ projected: {json.dumps(projected)} }}));
+    out = _node(f"""const {{ renderHorizon }} = await import("./bga/viewer/element.js");
+      const section = renderHorizon({json.dumps(payload)}, async () => ({{ projected: {json.dumps(projected)} }}));
       const boxes = all(section, (n) => n.attrs["data-whatif-element"]);
       boxes.find((n) => n.attrs["data-whatif-element"] === "{pick}").listeners.change[0]();
       await new Promise((r) => setTimeout(r, 0));
       console.log(JSON.stringify({{ offered: boxes.map((n) => n.attrs["data-whatif-element"]),
         said: all(section, (n) => n.attrs["data-role"] === "whatif-answer")[0].textContent }}));""")
-    assert out["offered"] == ["off.bst", "b.bst", "a.bst"]
+    assert out["offered"] == ["a.bst", "b.bst", "off.bst"], "the plan in its order, then a ranked fix it does not hold"
     assert said in out["said"], out["said"]
 
 
@@ -213,3 +214,25 @@ def test_the_headline_table_names_each_fix_and_its_worth():
     assert "Run with 6 builders" in rows[0]["cells"][0]
     assert [row["cells"][1] for row in rows] == ["60.0 s", "5.0 s", "4.0 s"], rows
     assert not any("none" in cell.lower() for row in rows for cell in row["cells"]), rows
+
+
+@needs_node
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_command_stands_in_the_row_of_the_fix_it_runs_and_no_other(tmp_path, order):
+    """`UX-4494`: two capacity fixes share one finding, and the first one's command was drawn on both."""
+    result = _core_bound(tmp_path, ["big.bst"], recommended_builders=3)
+    headline = compute_headline(result)
+    steps = compute_next_steps(result, headline)
+    fixes = [action for action in headline["top_actions"] if action.get("step")]
+    assert len(fixes) == 2 and len({fix["finding_id"] for fix in fixes}) == 1, fixes
+    owed = [[" ".join(s["argv"]) for s in steps if fix["step"] in s["reason"]] for fix in fixes][::order]
+    assert sorted(map(len, owed)) == [0, 1], steps
+    report = {"schema": schemas.ANALYZE, "headline": {**headline, "top_actions": fixes[::order]}, "next_steps": steps}
+    rows = _node(f"""const {{ renderDecision }} = await import("./bga/viewer/decision.js");
+      const every = (n) => [n, ...(n.children ?? []).flatMap(every)], attr = (n, name) => n.getAttribute?.(name);
+      const list = every(renderDecision({json.dumps(report)}, () => {{}}, {{}})).find((n) => attr(n, "id") === "decision-next");
+      console.log(JSON.stringify(list.children.map((li) => [li.textContent,
+        every(li).filter((n) => attr(n, "class") === "next-command").map((n) => attr(n, "data-argv"))])));""")
+    drawn = [next(argvs for text, argvs in rows if fix["step"] in text) for fix in fixes[::order]]
+    assert drawn == owed, rows
+    assert sorted(argv for _, argvs in rows for argv in argvs) == sorted(" ".join(s["argv"]) for s in steps), rows

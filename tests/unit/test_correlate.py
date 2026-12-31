@@ -467,7 +467,7 @@ def test_a_redundancy_worth_less_than_a_percent_of_the_element_is_not_a_step():
         ]
     )
     steps = _steps(correlate(_real_analysis(), big), CMAKE)
-    assert any("also run" in step and "20.4s" in step for step in steps)
+    assert any("also run" in step and "20.4 s" in step for step in steps)
 
 
 def test_aggregating_dependencies_are_counted_and_stated():

@@ -96,7 +96,8 @@ _HEADING_SCAN = """
 (() => {
   const px = (sel) => [...document.querySelectorAll(sel)]
     .map((n) => parseFloat(getComputedStyle(n).fontSize));
-  return {h2: px("h2"), h3: px("h3")};
+  // `UX-4623`: a shut chapter is a row, and its question is the row's own text.
+  return {h2: px('h2:not(section.chapter[data-open="false"] h2)'), h3: px("h3")};
 })()
 """
 

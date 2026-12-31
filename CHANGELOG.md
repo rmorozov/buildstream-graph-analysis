@@ -78,6 +78,14 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
 next cut would be (`UX-1078`).
 
+- **The critical path no longer runs through cached elements** (`UX-4468`). A build that finds an element in the cache does not wait for what that element was made from, and `bga` counted it as
+  a wait. On a build of six large elements the path was 121.6% of the time tasks ran, and is 71.3%. The path, the floors, the slack and the "fixing it saves" figures of a partly cached build can change;
+  a build with nothing cached reads as before, but for what a remote compiler would save: another chain than the critical path can now be what is left.
+- **A stopped build is called stopped** (`UX-4469`): the elements that a Ctrl-C or `--on-error terminate` cut short are no longer told as failures to look into. `build_outcome` names them in `cut_elements`,
+  and `failed_elements` holds only what failed by itself. A log extracted before still counts them as failed.
+- **The last elements of a stopped or failed build keep their processes** (`UX-4467`), where all elements share one `build-root`. A sandbox that nothing names is `unknown` in the Plane 2 report, no longer
+  the name of a folder.
+- **A process killed after an `exec` is one process** (`UX-4440`), no longer one for each program it ran.
 - **A dependency that a static program may have read is no longer called never read** (`UX-4344`). Without the spine nobody sees what such a program opens. Where 0.25 s of an element's CPU, or 5% and over 50 ms, is in no record, its unread
   dependencies are under `declared_vs_used.skipped` with the figure. A static program that uses less than that is still missed (`UX-4580`).
 - **`bga pilot-results` calls a class of builds under 30 s not ready to enforce** (`UX-4342`): there a second that comes and goes fails the total or the efficiency gate. No verdict changes.
@@ -90,6 +98,24 @@ next cut would be (`UX-1078`).
   The machine chapter draws the busy cores and the stretches with a core idle or too much work over the build (`UX-4487`).
 - **`bga view` says each thing once** (`UX-4490`, `UX-4492`): a section that repeats a drawing is one line under it, five findings stand open and the rest are counted, and a section's head is one quiet row.
   **A table opens on ten rows** (`UX-4491`), with a bar in the column it is sorted by, where it opened on 40.
+- **`bga view` asks and answers** (`UX-4495`): a block is one row, its question and what this run says, with the figures under it.
+  The fixes and the next steps are one list, each with its own command to copy (`UX-4494`). The build's time is one split bar, the plan carries the
+  boxes that choose its fixes, and element durations are counted by how long they took (`UX-4496`).
+- **Three faults of the page are gone**: a finding still open from an earlier run stood a word a line (`UX-4497`), a table's tools stood over
+  each other from 1,100 to 1,440 px (`UX-4498`), and the rail marked a neighbour of an entry pressed near the page's foot (`UX-4499`).
+- **`bga view` has one list of elements** (`UX-4620`): an element opens inside the table, under its row, and a new column says what stands out of it.
+  Its card starts with what is wrong, then its main figures (`UX-4621`). The main view draws fewer columns; the filter box still reads the ones left out.
+- **`bga view` asks each question once** (`UX-4622`): a question that is part of another stands under it, and what found nothing is one line a chapter.
+- **A shut chapter is one row with its answer, and the critical path is drawn in order and to scale** (`UX-4623`). From an hour up a duration reads `1 h 24 min`,
+  where it read `83.6 min`, on the page and in the text of a finding.
+- **`bga view` opens on one plan** (`UX-4624`): where the critical path sets the build's length, the fixes are one list with boxes and the length left after each,
+  and a dependency worth more than any of them is asked first, with its saving and its command. What ranked them is one fold.
+- **More than five findings stand in five topics** (`UX-4625`), each a row with its gravest severity, its first finding and its count.
+- **The time chapter is shorter** (`UX-4626`): a wall clock that is 90% or more one part is a sentence and no bar, and the figures and tables behind the path are one line.
+- **The element table stands by what a fix saves** (`UX-4627`) where the critical path sets the build's length, and says how many elements save nothing. Its tools are one
+  line; Copy, the number of rows and the help are behind **⋯**. The column that said what stands out of an element is gone; its card says it.
+- **"What if I change this?" answers in the page** (`UX-4628`): type an element and read how many others rebuild and how much build work that is. A copied link keeps it.
+- **"Was the machine used well?" says yes, mostly or no** (`UX-4629`) where the host was sampled, with the cores over time first.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.

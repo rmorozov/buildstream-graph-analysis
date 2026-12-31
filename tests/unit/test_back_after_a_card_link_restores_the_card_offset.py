@@ -18,6 +18,9 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 _CARD = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  // `UX-4620`: a card stands in the element table, so the page below it is drawn for it to be scrolled past.
+  document.querySelector("[data-all='false']").click();
+  await wait(1500);
   location.hash = CARD;
   await wait(1500);
   const card = document.getElementById(CARD);

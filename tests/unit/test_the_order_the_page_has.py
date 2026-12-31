@@ -338,7 +338,7 @@ class TestTheSkipCensus:
 # relative order.
 #
 #   the decision, then its evidence           UX-207
-#   the diagnosis narrative                   findings -> headline -> next_steps
+#   the diagnosis narrative                   headline, under the decision; then findings
 #   the query the narrative provokes          UX-285 item 3
 #   the analysis                              signals, structural, ...
 #   the identity, last                        UX-285 item 1
@@ -348,17 +348,17 @@ class TestTheSkipCensus:
 # the graph's shape - rather than the boxes they used to sit in.
 INTENDED_ORDER = [
     "decision",
+    "headline",  # `UX-4624`: the figures behind the decision, under it
     "evidence",
     "findings",
-    "headline",
     "blast",
     "overview",
     "elements",
     "graph_metrics",
-    "summary",
     "run_instance",
-    "producer",
+    "summary",
     "document_shape",
+    "producer",
 ]
 
 # What a run with a shared git repository has in it. Four elements, one
@@ -422,7 +422,7 @@ class TestThePageReadsInTheOrderItShould:
         about the artifact rather than about the run, and it closes the
         same chapter for the same reason `producer` does."""
         order = _boot_order()
-        assert order[-4:] == ["summary", "run_instance", "producer", "document_shape"], order[-7:]
+        assert order[-4:] == ["run_instance", "summary", "document_shape", "producer"], order[-7:]
 
     def test_the_element_sections_sit_above_the_identity(self):
         """`UX-216` appends one section per element *after* `render`
@@ -432,7 +432,7 @@ class TestThePageReadsInTheOrderItShould:
         order = _boot_order()
         elements = [at for at, key in enumerate(order) if key.startswith("element-")]
         assert elements, "no element sections rendered; nothing checked"
-        assert max(elements) < order.index("summary"), order[-8:]
+        assert max(elements) < order.index("run_instance"), order[-8:]
 
     def test_the_blast_control_sits_with_the_findings(self):
         """Item 3. `next_steps` rather than `findings` itself, because
@@ -442,7 +442,7 @@ class TestThePageReadsInTheOrderItShould:
         `bga blast <target>` as the command to run."""
         order = _boot_order()
         # `UX-1146`: `next_steps` is drawn in the decision panel, not as a section.
-        assert order.index("blast") == order.index("headline") + 1, order[:10]
+        assert order.index("rebuilds") == order.index("findings") + 1, order[:10]
 
     def test_the_control_sits_beside_the_table_when_there_is_one(self):
         """The clause the item could not check when it was filed: both

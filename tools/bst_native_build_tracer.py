@@ -3493,16 +3493,20 @@ def _tag_is_a_name(row: dict, elements: Set, sole: Set) -> bool:
     return tag in sole and (_holds_the_whole_name(row, elements) or len(_spelled_by(str(tag), elements)) == 1)
 
 
-def _shared_tags(rows: Iterable[dict], elements: Set) -> dict:
-    """UX-3582: `{sandbox: "unknown"}` for each of `rows`, which nothing names, whose tag two elements' names end in: the
-    shim wrote on its records what is the whole name of one."""
-    return {
-        str(row.get("invocation_id")): "unknown"
-        for row in rows
-        if row.get("dir_tag") in elements
-        and not _holds_the_whole_name(row, elements)
-        and len(_spelled_by(str(row.get("dir_tag")), elements)) > 1
-    }
+def _not_a_name(nameless: Iterable[dict], elements: Set, rows: Iterable[dict] = ()) -> dict:
+    """`{sandbox: "unknown"}` for each of `nameless` whose tag two elements' names end in: the shim wrote on its records
+    what is the whole name of one (UX-3582). And for one whose tag, on each of its `rows`, is a folder's name: the shared
+    build root's, or a source folder's (UX-4467)."""
+    if not elements:
+        return {}
+    named = {str(row.get("invocation_id")) for row in rows if ".bst" in str(row.get("dir_tag"))}
+    out = {}
+    for row in nameless:
+        tag, sandbox = str(row.get("dir_tag") or "unknown"), str(row.get("invocation_id"))
+        shared = tag in elements and not _holds_the_whole_name(row, elements) and len(_spelled_by(tag, elements)) > 1
+        if shared or (tag != "unknown" and ".bst" not in tag and sandbox not in named):
+            out[sandbox] = "unknown"
+    return out
 
 
 def _rows_of_the_rowless(rows: list, left: dict) -> list:
@@ -7075,11 +7079,11 @@ def _at_the_logs_end(open_by_key: dict, readings: dict, positions: Optional[arra
             if positions is not None:
                 positions.append(_OPEN_AT + pending[0]["_at"])  # said last, as the open ones
             yield forks.onto(_closed_record(pending, left, left), key)
-            continue
-        for start_ev in pending:
+        elif pending:
             if positions is not None:
-                positions.append(_OPEN_AT + start_ev["_at"])
-            yield forks.onto(_open_record(start_ev, start_ev, 1), key)
+                positions.append(_OPEN_AT + pending[0]["_at"])
+            # UX-4440: one process, whatever it execed
+            yield forks.onto(_open_record(pending[0], pending[-1], len(pending)), key)
 
 
 def _closed_record(pending: list[dict], ev: dict, left: Optional[dict] = None) -> dict:
@@ -10871,7 +10875,8 @@ class _SandboxDurations:
 
 _RUNNING_COMMANDS_RE = re.compile(r"^\[[^\]]*\] START\s+.*: Running commands$")
 _STARTED_RE = re.compile(r"^\[[^\]]*\] START ")
-_BUILD_END_RE = re.compile(r"^\[[^\]]*\] (?:SUCCESS|FAILURE) .*: Build$")
+#: A job's last line: `Build`, or the text of what failed it (UX-4467), whose line has the key; no block follows either.
+_BUILD_END_RE = re.compile(r"^\[[^\]]*\] (?:(?:SUCCESS|FAILURE) .*: Build$|FAILURE \[[^\]]*\] .*\.bst: )")
 DIGEST_SPAN_TOLERANCE_S = 1.0  # past the logged BUILD end
 START_LINE_TOLERANCE_S = 1.5  # before its START line: `bst`'s 1 s print tick and the wrapper's 0.46 s (UX-3426, UX-64)
 
@@ -13101,7 +13106,7 @@ def _summarize_records(
     resolved, reused = _name_the_split(rows, windows, resolved, by_tag)
     reused_pids = set(shared) | set(windows)
     nameless = _nameless_sandboxes(rows, resolved, elements, sole, reused_pids)
-    resolved = {**(resolved or {}), **unsaid} if (unsaid := _shared_tags(nameless, elements)) else resolved
+    resolved = {**(resolved or {}), **unsaid} if (unsaid := _not_a_name(nameless, elements, rows)) else resolved
 
     named_sandboxes.update(resolved or {})
 
@@ -13118,7 +13123,11 @@ def _summarize_records(
         # UX-1439: each sandbox shard folds its own records, in a worker when it has one; the parent merges.
         fold = Plane2Fold.merge(records.fold(resolved), cpu_windows)
         del records
-        fold.recc.attach(rows, recc_cost.read_sidecar(invocation_log_path), resolved, reused, elements)  # UX-1808
+        ids = Counter(str(row.get("invocation_id")) for row in rows)
+        named_pids = {
+            pid: el for pid, el in (resolved or {}).items() if el != "unknown" or (ids[pid] == 1 and pid not in reused)
+        }
+        fold.recc.attach(rows, recc_cost.read_sidecar(invocation_log_path), named_pids, reused, elements)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)

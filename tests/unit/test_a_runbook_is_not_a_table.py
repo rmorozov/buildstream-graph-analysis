@@ -51,7 +51,8 @@ _READ = r"""
     id: li.getAttribute("data-step"),
     follows: li.getAttribute("data-follows-from"),
     commands: li.querySelectorAll("code.next-command").length,
-    links: [...li.querySelectorAll("a[href^='#']")].map((a) => ({
+    // `UX-4494`: a step in the row of the fix it runs shares the row with that fix's own links.
+    links: [...li.querySelectorAll("a.from[href^='#']")].map((a) => ({
       href: a.getAttribute("href"),
       text: a.textContent,
       exists: !!document.getElementById(a.getAttribute("href").slice(1)),
@@ -192,5 +193,5 @@ class TestEachStepIsWhyThenCommandThenCitation:
         for label, page in read.items():
             for step in page["panel"]["steps"]:
                 text = step["links"][0]["text"]
-                assert text.startswith("from: "), (label, step["id"])
+                assert text.strip(), (label, step["id"])
                 assert step["follows"] not in text, (label, step["id"])

@@ -359,7 +359,7 @@ class TestTheDocumentEndsWithItsIdentity:
           section.removeAttribute("hidden");
       }
       // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll("details.finding-row")) row.open = true;
+      for (const row of document.querySelectorAll("details:is(.topic, .finding-row)")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const box = (name) => {
@@ -375,11 +375,14 @@ class TestTheDocumentEndsWithItsIdentity:
                          "document_shape", "findings",
                          "headline", "next_steps", "blast"])
         out[key] = box(key);
+      // `UX-4628`: the control is the box the chapter opens on; the full answer is a fold under it.
+      out.blast = box("rebuilds") ?? out.blast;
       // Everything below the identity group, by pixel rather than by
       // DOM order - the two agree on a page laid out in one column,
       // and disagreeing is itself worth knowing.
       // The last of the group, which `UX-344` made `document_shape`.
-      const last = out["document_shape"] ?? out["producer"];
+      // `UX-4622`: the other three stand under `run_instance`.
+      const last = out["run_instance"] ?? out["producer"];
       out.below = last === null ? [] :
         [...document.querySelectorAll("main section[data-section]")]
           .filter((n) => n.getBoundingClientRect().bottom + window.scrollY
@@ -555,7 +558,7 @@ class TestChaptersCostNoHeight:
           section.removeAttribute("hidden");
       }
       // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll("details.finding-row")) row.open = true;
+      for (const row of document.querySelectorAll("details:is(.topic, .finding-row)")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const titles = [...document.querySelectorAll("h2.chapter-title")];
@@ -660,7 +663,7 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
-      for (const row of document.querySelectorAll("details.finding-row")) row.open = true;
+      for (const row of document.querySelectorAll("details:is(.topic, .finding-row)")) row.open = true;
       for (let y = 0; y < document.documentElement.scrollHeight;
            y += window.innerHeight) {
         window.scrollTo(0, y);

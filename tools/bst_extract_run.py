@@ -67,6 +67,7 @@ from .bst_log_to_chrome_trace import (
 from .bst_show_to_graph import extract_graph
 from .chrome_trace_to_bga_trace import (
     chrome_events_to_bga_spans,
+    cut_elements,
     failed_elements,
     invocation_wall_clock,
 )
@@ -951,16 +952,19 @@ def extract_run(
     # did not record it", so that captures taken before this existed are
     # never mistaken for known-good runs.
     failed = failed_elements(converter.trace_events)
+    cut = cut_elements(converter.trace_events)
     run_context["build_outcome"] = {
         "failed_elements": failed,
         "failed_count": len(failed),
+        "cut_elements": cut,
         "replayed_failures": sorted(set(failed) & converter.cached_failures),
         # UX-157: an interrupted build is incomplete for exactly the same
         # reason a failed one is - elements that never ran contribute no
         # time, so its duration is not a measurement. Recorded as its own
         # flag rather than as a fake failed element, because nothing
         # *failed*; the user stopped it.
-        "interrupted": bool(interrupted or converter.cut_builds),  # UX-2682: a log with no end is no finished build's
+        # UX-2682: a log with no end is no finished build's. UX-4469: `--on-error terminate` cuts too, by a failure.
+        "interrupted": bool(interrupted or converter.cut_builds or converter.stopped or (cut and not failed)),
     }
     # UX-185: whether the machine slept while this ran. Read from the
     # wrapper's own clock pair, so a log kept and extracted later still
@@ -1018,6 +1022,11 @@ def extract_run(
             f"{len(failed)} element(s) FAILED in this build "
             f"({', '.join(failed[:5])}{', ...' if len(failed) > 5 else ''}) - "
             "the analysis below describes a build that did not succeed"
+        )
+    if cut:
+        warnings.append(
+            f"{len(cut)} element(s) were cut short when the build stopped "
+            f"({', '.join(cut[:5])}{', ...' if len(cut) > 5 else ''}); none of them failed by itself"
         )
 
     # Run identity (P1-37): embedded identically into all three files so

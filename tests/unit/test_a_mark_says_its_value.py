@@ -76,6 +76,9 @@ _NARROW = r"""
   for (const pre of document.querySelectorAll(".investigate pre.query")) pre.removeAttribute("hidden");
   await new Promise((done) => setTimeout(done, 100));
   const box = document.querySelector("[data-role=query-element]");
+  // `UX-4622`, `UX-4623`: the box is inside a shut row until its row is open.
+  document.querySelectorAll("section.chapter").forEach((c) => c.setAttribute("data-open", "true"));
+  for (let n = box; n; n = n.parentElement) { if (n.tagName === "DETAILS") n.open = true; n.removeAttribute("hidden"); }
   const cs = box && getComputedStyle(box);
   const ctx = new OffscreenCanvas(1, 1).getContext("2d");
   if (box) ctx.font = cs.font;

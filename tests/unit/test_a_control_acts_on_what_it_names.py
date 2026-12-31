@@ -53,7 +53,7 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 #: against opening every chapter by hand as the reference.
 _FOLDS = (
     """
-(() => {
+(async () => {
   // `UX-399`: this file's claim is that two routes reach the *same
   // document*, so it measures the fully laid-out one. With
   // `content-visibility: auto` on, `scrollHeight` is an estimate that
@@ -98,7 +98,9 @@ _FOLDS = (
   // `UX-4490`: a table whose figures are drawn above it opens by its own line.
   for (const row of document.querySelectorAll(".twin-row:not([open]) > summary")) row.click();
   // Its figures and the findings past the first ones open by theirs.
-  for (const row of document.querySelectorAll(":is(.rest, .later-findings):not([open]) > summary")) row.click();
+  for (const row of document.querySelectorAll(":is(.rest, .topic):not([open]) > summary")) row.click();
+  // `UX-4620`: a row pressed open says so in a task of its own, and the card then takes its place.
+  await new Promise((done) => setTimeout(done, 100));
   const byHand = state();
 
   rail("Collapse all").click();
@@ -288,7 +290,8 @@ _FOCUS = """
   // `hidden="until-found"` now, not only the box's `data-open`.
   for (const box of document.querySelectorAll("section.chapter")) {
     box.setAttribute("data-open", "true");
-    for (const section of box.querySelectorAll(":scope > section[data-section]"))
+    // `UX-4620`: a shut card stays out of sight in an open chapter too.
+    for (const section of box.querySelectorAll(":scope > section[data-section]:not([data-element])"))
       section.removeAttribute("hidden");
   }
   const deepest = [...document.querySelectorAll("button.focus-this")]
@@ -453,7 +456,9 @@ class TestTheControlsSayWhatTheyDo:
 
     def test_no_collapse_button_is_unnamed(self, census, label):
         out = census[label]
-        assert out["collapse"] > 20, out  # the walk found them
+        # `UX-4495`: a block with an answer opens on its own row, so the button is on the blocks that stand open.
+        # `UX-4624`, `UX-4625`: the plan and the topics are folds of their own.
+        assert out["collapse"] >= 6, out
         assert out["unnamed"] == 0, (
             f"{label}: {out['unnamed']} of {out['collapse']} collapse buttons have no accessible name"
         )

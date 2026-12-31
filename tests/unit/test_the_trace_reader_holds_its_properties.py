@@ -175,12 +175,8 @@ def _processes(writes):
         if not starts:
             unmatched += 1
             continue
-        after = heard[heard.index(own[-1]) + 1 :]
-        reused = any(w.kind == "START" and (w.life.inv, w.life.pid) == (life.inv, life.pid) for w in after)
-        # UX-4440: without an END, and the pid not used again, each image is read as a process of its own
-        for images in [starts] if end or reused else [[start] for start in starts]:
-            who = (str(life.inv), life.element, life.pid, images[0].ts, end)
-            out[who, " ".join(images[-1].said), len(images)] += 1
+        who = (str(life.inv), life.element, life.pid, starts[0].ts, end)  # one process, ended or not (UX-4440)
+        out[who, " ".join(starts[-1].said), len(starts)] += 1
     return out, unmatched
 
 

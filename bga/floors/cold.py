@@ -20,6 +20,7 @@ in, and its output is merged into floors under cold-prefixed keys only
 by the caller (bga/analyzer.py::_compute_floors).
 """
 
+import dataclasses
 import logging
 from collections import defaultdict
 from typing import Optional
@@ -159,7 +160,9 @@ def compute_cold_floor(
 
     # Weighted longest path using resolved cold durations - reuse the
     # same algorithm as T-infinity,observed (Part 15.1).
-    cold_length, cold_path = compute_critical_path(graph, cold_duration_by_element)
+    # UX-4468: a cold build has nothing in the cache, so every build edge gates it.
+    everything_builds = dataclasses.replace(graph, ran=None, gating_cache=None)
+    cold_length, cold_path = compute_critical_path(everything_builds, cold_duration_by_element)
 
     path_has_unavailable = any(uid in unavailable_elements for uid in cold_path)
 

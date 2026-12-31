@@ -359,7 +359,7 @@ class TestTheReportHasChapters:
         # `UX-344`: and `document_shape`, which says how deep the
         # document itself turned out to be - a fact about the artifact,
         # like the producer stamp above it.
-        assert out["chapters"][-1]["members"] == ["summary", "run_instance", "producer", "document_shape"]
+        assert out["chapters"][-1]["members"] == ["run_instance", "summary", "document_shape", "producer"]
 
     def test_the_blast_control_sits_with_the_table_it_answers(self):
         """`UX-285`'s other outcome. The chapter's declared order puts

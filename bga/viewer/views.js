@@ -22,7 +22,7 @@ import { SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
 // one. `controls.js` imports nothing, which is why this module may use
 // it where it may not use `app.js` - see the note below.
 import { commandLine, identify, labelFor } from "./controls.js";
-import { TERMS, el, tally } from "./format.js";
+import { ONE_COLOUR, TERMS, el, tally } from "./format.js";
 import { plural } from "./tables.js";
 // `UX-337`: the primitives the chapters share. Extracted because the
 // chapters were *not* acyclic without them - see `primitives.js`.
@@ -566,6 +566,63 @@ export function distributionNote(aggregate) {
   return aggregate.refusal?.sentence ?? null;
 }
 
+/**
+ * `UX-4628`: "what if I change this", answered in place from the counts the payload holds for every element.
+ *
+ * Opens on the first fix of the report, else on the element that rebuilds most; `null` where no reach was published.
+ */
+export function renderRebuilds(payload, make) {
+  const reach = Object.entries(payload?.elements?.blast_radius ?? {}).filter(([, one]) => typeof one?.rebuild_count === "number");
+  if (!reach.length) return null;
+  const known = new Map(reach);
+  const cost = (us) => (us > 0 ? `${duration(us)} of measured build work` : "");
+  const most = reach.reduce((a, b) => (b[1].rebuild_count > a[1].rebuild_count ? b : a));
+  const box = make("input", { type: "search", class: "reach-ask", autocomplete: "off", placeholder: "an element" });
+  box.setAttribute("list", "rebuilds-names");
+  box.setAttribute("spellcheck", "false");
+  identify(box, "rebuilds");
+  const label = make("label", {}, "If I change");
+  labelFor(label, box, "rebuilds");
+  const names = make("datalist", { id: "rebuilds-names" });
+  const said = make("p", { class: "reach-said", role: "status" });
+  const bar = make("div", { class: "reach", "aria-hidden": "true" }, make("span", {}));
+  const of = make("p", { class: "muted reach-of" });
+  const answer = () => {
+    const typed = box.value.trim();
+    const like = known.has(typed) ? [typed] : reach.map(([uid]) => uid).filter((uid) => typed && uid.toLowerCase().includes(typed.toLowerCase()));
+    const uid = like.length === 1 ? like[0] : null;
+    said.setAttribute("data-element", uid ?? "");
+    bar.hidden = of.hidden = !uid;
+    if (!uid) {
+      said.textContent = !typed ? "Type an element's name." : like.length ? `${tally(like.length)} elements have \u201c${typed}\u201d in their name: go on typing, or pick one.`
+        : `No element has \u201c${typed}\u201d in its name.`;
+      return;
+    }
+    const { rebuild_count: count, weighted_duration_us: us } = known.get(uid);
+    said.replaceChildren(make("strong", { "data-raw": String(count) }, count ? `${plural(count, "other element")} rebuild${count === 1 ? "s" : ""}` : "No other element rebuilds"), count && us > 0 ? `, ${cost(us)}.` : ".");
+    bar.children[0].style?.setProperty?.("--w", String(count / known.size));
+    of.textContent = `${tally(count)} of ${tally(known.size)}${uid === typed ? "" : `, for ${uid}`}.`;
+  };
+  box.value = box.opening = payload.headline?.top_actions?.find((one) => known.has(one?.element_uid))?.element_uid ?? most[0];
+  answer();
+  // A name each only once a reader is at the box: a graph's names are most of its page.
+  box.addEventListener("focus", () => { if (!names.children.length) names.append(...reach.map(([uid]) => make("option", { value: uid }))); });
+  box.addEventListener("input", answer);
+  const row = (what, name, count, us) => make("li", {}, make("span", { class: "muted" }, what), name,
+    make("span", { class: "num" }, [tally(count), us > 0 ? duration(us) : null].filter(Boolean).join(" \u00b7 ")));
+  const source = payload.resource_blast?.rows?.reduce((a, b) => (b.blast_count > (a?.blast_count ?? 0) ? b : a), null);
+  const tied = (all, top) => (all.filter((one) => one === top).length > 1 ? "One of the widest" : "The widest");
+  const section = make("section", { "data-section": "rebuilds", "data-toc-label": "Blast radius" },
+    make("h2", {}, "What does one element rebuild?"), make("div", { class: "asked" }, label, " ", box, names), said, bar, of,
+    make("ul", { class: "reach-most" },
+      most[1].rebuild_count ? row(`${tied(reach.map(([, one]) => one.rebuild_count), most[1].rebuild_count)} element`,
+        make("a", { href: `#${elementAnchor(most[0])}`, "data-raw": most[0] }, most[0]), most[1].rebuild_count, most[1].weighted_duration_us) : null,
+      source?.blast_count ? row(`${tied(payload.resource_blast.rows.map((one) => one.blast_count), source.blast_count)} source`,
+        make("span", { "data-raw": source.identity }, source.identity), source.blast_count, source.measured_us) : null));
+  declareReaders(section, ["R2"]);
+  return section;
+}
+
 // ---------------------------------------------------------- blast box
 //
 // The search box is a *transport*: it hands the target to the server,
@@ -648,6 +705,7 @@ export function renderBlastOffline(payload, copy, make) {
     (entry) => Array.isArray(entry?.argv) && entry.argv[1] === "blast");
   // `UX-282`'s rule: the difference between this page and a served one
   // is stated *inside* the section, not in its name.
+  section.append(make("p", { class: "section-answer", "data-role": "section-answer" }, "Copy a command that asks it of an element."));
   section.append(make("p", { class: "muted" },
     step
       ? "The search box asks a server, and an exported report has none — "
@@ -778,48 +836,28 @@ export function renderOverview(payload) {
   // question. `floors` carries R1/R3/R4 in the join, but those are the
   // floors' readers and this draws four of their bars among twelve.
 
-  section.append(bar("Total duration", total, total,
-                     { "data-field": "total_duration_us" }));
-
-  // UX-207: the largest segments stay visible and the tail folds -
-  // **with no viewer-summed "Other" row.** A grouped figure would be a
-  // number the pipeline never published, which is the one thing this
-  // drawing is not allowed to invent. Ordering is by published value;
-  // the fold hides rows, it does not merge them.
-  const drawn = WATERFALL
-    .map((entry) => ({ entry, value: attribution[entry.key] }))
-    .filter((row) => typeof row.value === "number" && row.value !== 0)
-    .sort((a, b) => b.value - a.value);
-  const head = drawn.slice(0, OVERVIEW_SHOWN);
-  const tail = drawn.slice(OVERVIEW_SHOWN);
-  const segment = (row) => bar(row.entry.label, row.value, total, {
-    "data-field": `attribution.${row.entry.key}`,
-    // UX-199's anchors: each segment points at the section that
-    // explains it.
-    "data-section-link": "attribution",
-  });
-  for (const row of head) section.append(segment(row));
-  if (tail.length) {
-    const fold = document.createElement("details");
-    fold.className = "overview-tail";
-    fold.setAttribute("data-folded", String(tail.length));
-    fold.setAttribute("data-fold", "overview-tail");
-    const summary = document.createElement("summary");
-    summary.textContent = `${tail.length} smaller categor${tail.length === 1 ? "y" : "ies"}`;
-    fold.append(summary);
-    for (const row of tail) fold.append(segment(row));
-    section.append(fold);
+  // `UX-4496`: one bar, a span a published bucket, longest first, and a key that says each - none summed (UX-207).
+  const parts = WATERFALL.map((entry) => ({ ...entry, value: attribution[entry.key] }))
+    .filter((part) => typeof part.value === "number" && part.value > 0).sort((a, b) => b.value - a.value);
+  const drawn = el("div", { class: "split", role: "img",
+    "aria-label": `${duration(total)}: ${parts.map((part) => `${part.label} ${duration(part.value)}`).join(", ")}.` });
+  for (const part of parts) {
+    const span = el("span", { title: `${part.label}: ${duration(part.value)}`, "data-field": `attribution.${part.key}` });
+    span.style.flexGrow = String(part.value / total);
+    drawn.append(span);
   }
+  // `UX-4626`: a bar one part fills to `ONE_COLOUR` says what the chapter's sentence does.
+  if (!(parts[0]?.value / total >= ONE_COLOUR)) section.append(drawn);
+  section.append(el("ul", { class: "split-key" }, parts.map((part) => el("li", { "data-section-link": "attribution" },
+    el("span", { class: "num", "data-field": `attribution.${part.key}`, "data-raw": String(part.value) }, duration(part.value)), " ", el("span", { class: "muted" }, part.label)))));
 
   const floors = payload?.floors;
   if (floors) {
-    const sub = document.createElement("h3");
-    sub.textContent = "And the floors underneath it";
-    section.append(sub);
+    const under = [bar("Total duration", total, total, { "data-field": "total_duration_us" })];
     for (const entry of FLOORS) {
       const value = floors[entry.key];
       if (typeof value !== "number") continue;
-      section.append(bar(entry.label, value, total, {
+      under.push(bar(entry.label, value, total, {
         "data-field": `floors.${entry.key}`,
         "data-section-link": "floors",
       }));
@@ -827,7 +865,7 @@ export function renderOverview(payload) {
     // `UX-1269`: the waits, the chain and the floors' gaps drawn together; folded, as the 390 travel budget is spent.
     const para = (role, text) => el("p", { "data-role": role }, text);
     const relate = el("details", { class: "overview-relation", "data-fold": "overview-relation" },
-      el("summary", {}, "How these figures relate"),
+      el("summary", {}, "The floors underneath it, and how these figures relate"), ...under,
       para("chain-relation", `${TERMS.execution_on_chain_us} is the path that set this finish; `
         + `${TERMS.t_infinity_observed} is the graph's longest.`),
       para("wait-relation", `${TERMS.scheduling_gap_us} is the wall clock beyond ${TERMS.t_infinity_observed}; `
@@ -1018,7 +1056,7 @@ export const INCOMPLETE = {
 // and one chain folded at two different places would be two chains.
 export const PATH_HEAD = 6;
 export const PATH_TAIL = 3;
-const PATH_ROWS = PATH_HEAD + PATH_TAIL + 2;
+const PATH_ROWS = PATH_HEAD + PATH_TAIL + 6;
 
 /** `UX-2924`: a chain's runs in chain order - an element drawn at rest, or a stretch folded behind one control.
  *  The longest are drawn, at most `PATH_HEAD + PATH_TAIL`, in at most `PATH_ROWS` rows with their folds. */
@@ -1067,7 +1105,7 @@ export function renderCriticalPath(payload) {
   section.setAttribute("data-section", "critical-path-drawn");
   section.setAttribute("id", "critical-path-drawn");
   const heading = document.createElement("h2");
-  heading.textContent = "The chain, drawn";
+  heading.textContent = "The critical path, in order";
   section.append(heading);
   // `UX-650`: R1 - every box carries its `realizable_saving_us` and the
   // strip is ordered by `share_of_path`, so what this draws is "which
@@ -1080,15 +1118,25 @@ export function renderCriticalPath(payload) {
   strip.className = "path-strip";
   strip.setAttribute("data-elements", String(detail.length));
 
+  // `UX-4623`: to scale and in order - a bar starts where the one before it ended, on the published shares.
+  const starts = [];
+  let gone = 0;
+  for (const entry of detail) { starts.push(gone); gone += share(entry); }
   for (const run of foldPath(detail)) {
-    if (!run.folded) { strip.append(pathBox(detail[run.at])); continue; }
-    const hidden = run.folded.map((at) => pathBox(detail[at]));
+    if (!run.folded) { strip.append(pathBox(detail[run.at], starts[run.at])); continue; }
+    const hidden = run.folded.map((at) => pathBox(detail[at], starts[at]));
     for (const box of hidden) { box.hidden = true; strip.append(box); }
     const more = document.createElement("button");
     more.className = "path-more";
     more.setAttribute("type", "button");
     more.setAttribute("data-folded", String(hidden.length));
-    more.textContent = foldedLabel(run);
+    const sum = (read) => run.folded.reduce((total, at) => total + (read(detail[at]) || 0), 0);
+    const short = document.createElement("span");
+    short.textContent = run.idle ? foldedLabel(run) : `Show ${hidden.length} more`;
+    more.append(short, pathBar(starts[run.folded[0]], sum(share)));
+    const took = pathTime(sum((entry) => entry.duration_us));
+    if (!run.idle) more.append(took);
+    more.setAttribute("aria-label", `${short.textContent}${run.idle ? "" : `, ${took.textContent} together`}`);
     // In place: the fold opens between the two ends rather than
     // scrolling the reader somewhere else.
     more.addEventListener("click", () => {
@@ -1101,16 +1149,29 @@ export function renderCriticalPath(payload) {
   return section;
 }
 
-function pathBox(entry) {
+const share = (entry) => Math.max(0, Number(entry?.share_of_path) || 0);
+function pathBar(from, width) {
+  const track = document.createElement("span");
+  track.className = "path-track";
+  const bar = document.createElement("span");
+  bar.style.setProperty("--from", `${from * 100}%`);
+  bar.style.setProperty("--w", `${width * 100}%`);
+  track.append(bar);
+  return track;
+}
+function pathTime(us) {
+  const time = document.createElement("span");
+  time.className = "path-time num";
+  time.textContent = duration(us ?? 0);
+  return time;
+}
+
+function pathBox(entry, from = 0) {
   const box = document.createElement("a");
   box.className = "path-box";
   box.setAttribute("data-element", entry.element_uid ?? "");
   box.setAttribute("data-share", String(entry.share_of_path ?? 0));
   box.setAttribute("data-duration-us", String(entry.duration_us ?? 0));
-  // The width is the published share, read not computed. `min-width`
-  // in the stylesheet keeps a 0.1% element clickable.
-  box.style.flexGrow =
-    `${Math.max(0, Number(entry.share_of_path) || 0) * 1000}`;
   // UX-199's anchors: the drawing points back at the section that
   // explains it. UX-216: and that is now the *element's* section
   // rather than the whole signals block - a reader who clicks a box
@@ -1123,10 +1184,15 @@ function pathBox(entry) {
     if (i) name.append(document.createElement("wbr"));
     name.append(part);
   });
-  const time = document.createElement("span");
-  time.className = "path-time num";
-  time.textContent = duration(entry.duration_us ?? 0);
-  box.append(name, time);
+  const time = pathTime(entry.duration_us);
+  box.append(name, pathBar(from, share(entry)), time);
+  // A saving under a hundredth of the path is not worth its words.
+  if (entry.realizable_saving_us > 0 && entry.realizable_saving_us * share(entry) >= entry.duration_us / 100) {
+    const worth = document.createElement("span");
+    worth.className = "path-worth";
+    worth.textContent = `saves up to ${duration(entry.realizable_saving_us)}`;
+    box.append(worth);
+  }
 
   // UX-208 item 1: the popover, read from the published entry. Every
   // line here is a field - there is no fixture on which a recomputed
@@ -1142,12 +1208,6 @@ function pathBox(entry) {
   ].filter(Boolean).join(" \u00b7 ");
   box.setAttribute("title", detail);
   box.setAttribute("data-popover", detail);
-  if (entry.element_kind) {
-    const badge = document.createElement("span");
-    badge.className = "kind";
-    badge.textContent = entry.element_kind;
-    box.append(badge);
-  }
   // UX-834: three stacked spans glue into one run with no separator -
   // the accessible name is the same three values, comma-joined.
   box.setAttribute("aria-label",

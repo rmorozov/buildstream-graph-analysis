@@ -49,6 +49,7 @@ _READ = r"""
       rail: rail.textContent, railName: name(rail),
       railCurrent: rail.closest("li[data-chapter]").hasAttribute("data-current"),
       dxl: r.left - head.left, dxr: head.right - r.right, dy: r.top - head.top,
+      row: r.left - box.getBoundingClientRect().left, rowY: r.top - box.getBoundingClientRect().top,
     };
   });
   const folded = read();
@@ -88,9 +89,11 @@ class TestBothControlsSayOneThing:
         assert any(row["railCurrent"] for row in measured["pressed"]), measured["pressed"]
 
     def test_both_controls_carry_the_same_count(self, measured):
+        """`UX-4623`: a shut chapter is one row, so its control shows a glyph and names the count."""
         for state in ("folded", "opened"):
             for row in measured[state]:
-                assert _count(row["doc"]) and _count(row["doc"]) == _count(row["rail"]), (state, row)
+                said = row["doc"] if row["open"] else row["docName"].split(":")[0]
+                assert _count(said) and _count(said) == _count(row["rail"]), (state, row)
 
     def test_each_accessible_name_holds_the_chapter_title(self, measured):
         rows = measured["folded"] + measured["opened"]
@@ -117,10 +120,22 @@ class TestTheDocumentFoldSitsAtOnePlace:
     def test_the_control_ends_at_the_chapter_heads_right_edge(self, measured):
         """At every width: 390 wraps each title, so a spread alone could
         pass a control that merely trails a long title."""
-        rows = measured["folded"] + measured["opened"]
+        rows = [row for row in measured["folded"] + measured["opened"] if row["open"]]
         assert rows, measured
         off = [(row["id"], round(row["dxr"], 1)) for row in rows if abs(row["dxr"]) > EDGE]
         assert off == [], off
+
+    def test_a_shut_chapters_control_starts_its_row(self, measured):
+        """`UX-4623`: every shut chapter's glyph stands at one place, the left end of its row."""
+        rows = [row for row in measured["folded"] if not row["open"]]
+        assert len(rows) > 1, measured
+        off = [
+            (row["id"], row["row"], row["rowY"])
+            for row in rows
+            if abs(row["row"]) > SPREAD or not 0 <= row["rowY"] <= SPREAD
+        ]
+        assert off == [], off
+        assert max(row["row"] for row in rows) - min(row["row"] for row in rows) <= EDGE, rows
 
 
 if __name__ == "__main__":  # pragma: no cover

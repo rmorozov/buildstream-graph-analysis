@@ -329,6 +329,11 @@ let incomplete = null, banner = "", incompleteCount = 0;
                 link: n.attrs["data-section-link"] ?? null,
                 raw: value ? value.attrs["data-raw"] : null });
   }
+  // `UX-4496`: the split bar's key, a line a bucket.
+  if (n.tagName === "li" && n.attrs["data-section-link"] === "attribution") {
+    const figure = n.children.find((x) => classes(x).includes("num"));
+    bars.push({ field: figure.attrs["data-field"], link: n.attrs["data-section-link"], raw: figure.attrs["data-raw"] });
+  }
   if (n.attrs && n.tagName === "dd" && n.attrs["data-field"]) {
     rows.push({ field: n.attrs["data-field"], value: n.textContent });
   }

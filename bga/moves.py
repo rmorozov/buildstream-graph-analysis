@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from . import schemas
-from .churn import history
+from .churn import Churn, history
 from .coupling import SHARED_FILE
 from .graph.edg import _popcount
 from .move_replay import Reading, Replayer, State
@@ -390,13 +390,14 @@ def read(
     targets=(),
     options: Optional[dict] = None,
     asked: Optional[Asked] = None,
+    churn: Optional[Churn] = None,
 ) -> dict:
-    """The document: `bga churn`'s window, and the moves ranked over it."""
+    """The document: `bga churn`'s window, and the moves ranked over it; `churn` is that window already replayed."""
     from .edge_whatif import native_report_beside
 
     asked = asked or Asked()
     run_dir, pair = asked.run_dir, asked.pair
-    churn = history(project, since, targets, options, run_dir)
+    churn = churn or history(project, since, targets, options, run_dir)
     names = {element["name"] for element in churn.document["elements"]}
     built = {uid: us for uid, us in run_times(run_dir)[0].items() if uid in names} if run_dir else {}
     cost = churn.document["rebuild_cost"]

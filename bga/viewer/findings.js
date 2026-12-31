@@ -1,5 +1,5 @@
 // `UX-4650`: what bga found - a finding, its evidence, its seat under a question, the verdict of a comparison.
-import { commandLine } from "./controls.js";
+import { commandLine, contained } from "./controls.js";
 import {
   INLINE, READER_LABELS, attachBlockDoor, childNode, describedTerm, el,
   elementLink, findingLink, heading, hintsOf, linkNames, pathLabel,
@@ -9,7 +9,7 @@ import { handOff } from "./perfetto.js";
 import { duration, findingAnchor, plainValue } from "./primitives.js";
 import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
 import { recordSource, sectionJson } from "./rawjson.js";
-import { TABLE_OPENS_BOUNDED_ABOVE, foldedList } from "./structured.js";
+import { TABLE_OPENS_BOUNDED_ABOVE, foldedList, showTable } from "./structured.js";
 import { boundCards, copy, plural } from "./tables.js";
 import { GRADES } from "./chapters.js";
 import { investigationsFor } from "./trace_context.js";
@@ -147,6 +147,12 @@ export function serve(node, keys, { payload, schemas }, own = []) {
   return node;
 }
 
+/** The menu of a row over `held`, the payload's own values by key: null when there are none. */
+const copies = (held) => {
+  const keys = Object.keys(held);
+  return keys.length ? [{ label: "Copy as JSON", run: () => copy(sectionJson(keys.length === 1 ? held[keys[0]] : held)) }] : null;
+};
+
 /**
  * `UX-4658`: a `row` that some findings answer: `{ id, question, answer, findings, also, json, grade, readers, body }`.
  *
@@ -157,12 +163,24 @@ export function asked({ id, question, answer, findings = [], also = [], json = [
   const { payload } = context, held = findings.flatMap((one) => (payload?.findings ?? []).filter((finding) => finding.id === one));
   const kept = json.filter((key) => payload?.[key] !== undefined && payload[key] !== null), worst = held.map((one) => String(one.severity ?? "info").toLowerCase());
   const node = row({ id, question, answer: String(answer).replace(/[^.?!]$/, "$&."), grade: grade ?? GRADES.find((one) => worst.includes(one)) ?? null, body,
-    menu: kept.length ? [{ label: "Copy as JSON", run: () => copy(sectionJson(kept.length === 1 ? payload[kept[0]] : Object.fromEntries(kept.map((key) => [key, payload[key]])))) }] : null });
+    menu: copies({ ...Object.fromEntries(kept.map((key) => [key, payload[key]])), ...(held.length ? { findings: held } : {}) }) });
   // The cards stand under the drawing, which is made when the row opens.
-  node.children[0].append(...findings.map(foundCard).filter(Boolean));
+  // A note stays under the card it is on.
+  const notes = (id) => [...document.querySelectorAll?.(`article.finding[data-note-of="${id}"]`) ?? []].map((one) => one.getAttribute("data-finding-id"));
+  node.children[0].append(...findings.flatMap((one) => [one, ...notes(one)]).map(foundCard).filter(Boolean));
   node.querySelector("h3").append(...also.map((name) => el("span", { id: name })));
   return serve(node, json, context, readers);
 }
+
+/** `UX-4658`: a link to a whole table in the list of every figure, which it draws. */
+export function wholeTable(key, text) {
+  const link = el("a", { href: `#table-${key}` }, text);
+  link.addEventListener?.("click", () => showTable(document, key));
+  return el("p", { class: "note" }, link);
+}
+
+/** A part's rows in order; one that cannot be drawn says so in its place, and the rest stand. */
+export const rowsOf = (makes, context) => makes.map((make) => contained(document, make.name, "report.json", () => make(context)));
 
 /** `UX-4651`: what a part found and does not draw, as its last row: `shown` are the ids the part says itself; null when that is all of them. */
 export function alsoFound(chapter, findings, shown = []) {
@@ -172,7 +190,7 @@ export function alsoFound(chapter, findings, shown = []) {
   if (!cards.length) return null;
   // A note whose finding stands in a row above is nobody's lead.
   const holder = el("div", { class: "also-found" }, cards), lead = cards.find((card) => !card.getAttribute("data-note-of")) ?? cards[0];
-  const made = row({ id: `also-${chapter}`, question: "Also found", grade: lead.getAttribute("data-severity"), answer: `${cards.length} more: ${lead._title}`, body: holder });
+  const made = row({ id: `also-${chapter}`, question: `Also found on ${ABOUT[chapter]}`, grade: lead.getAttribute("data-severity"), answer: `${cards.length} more: ${lead._title}`, body: holder, menu: copies({ findings: cards.map((card) => card._finding) }) });
   boundFound(holder, cards, made);
   // Inside the heading: a link to where they stood opens the row.
   made.querySelector("h3").append(el("span", { id: `findings-${chapter}` }), ...seat.querySelectorAll("#findings"));

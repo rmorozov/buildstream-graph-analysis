@@ -108,8 +108,7 @@ limit 25;`,
     // that a key nothing asks about is a key nobody finds.
     returns: [
       ["graph_depth", "the level — the longest path in edges from a "
-                      + "source, which is what `parallelism.levels` "
-                      + "decomposes by"],
+                      + "source"],
       ["elements", "how many distinct elements sit at that level"],
       ["seconds", "their total task duration"],
       ["on_path", "how many of them are on the critical path"],
@@ -642,33 +641,6 @@ export function copyButton(make, text, deps = {}, noun = "query", of) {
   return button;
 }
 
-/** Render the questions as a page section. Used by the export and by
- *  `sql.html`, so the two cannot drift. */
-/** `UX-348`: the query the section is worked through, before the
- *  library. Chosen because its answer is the figure the report's own
- *  attribution table is made of, so a reader can check the page against
- *  the timeline with one paste. */
-export const WORKED_EXAMPLE = "element-time";
-
-/**
- * `UX-348`: the handoff, and one query worked through.
- *
- * Measured on the exported report when this was filed: 216 px, four
- * `details` holding thirteen queries, **none of them open**, under one
- * paragraph of instructions - the smallest section in its chapter, for
- * the capability the tool is most distinguished by. Nothing on the page
- * showed what a query *returns*, which is the one thing a reader cannot
- * get from SQL they have not run yet.
- *
- * So the section leads with what the handoff is, then one query in
- * full - its sentence, its SQL, a copy button, and the columns that
- * come back - and only then the library. The four category folds stay
- * closed: they are the library, not the pitch.
- *
- * The example's answer is *declared*, never illustrated. A sample
- * result would be some other run's numbers pasted into this one, which
- * is the shape of lie this repository spends most of its guards on.
- */
 /**
  * `UX-395`: the tables a canned query needs beyond `slice`, and which
  * trace format carries them.

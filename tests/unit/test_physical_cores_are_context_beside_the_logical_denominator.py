@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import pathlib
+import re
 import shutil
 import sys
 
@@ -129,4 +130,4 @@ def test_the_page_names_both(tmp_path, physical, said):
     uri = pages.export_uri(_run(tmp_path, physical), tmp_path / "out")
     with Browser(chrome) as browser:
         text = browser.measure(uri, "document.body.textContent.replace(/\\s+/g, ' ')", 1440, 900)
-    assert f"· {said}" in text
+    assert re.search(rf"[·,] {re.escape(said)}", text)

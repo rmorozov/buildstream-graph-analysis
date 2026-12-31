@@ -77,11 +77,10 @@ POPULATION_FLOOR = 5
 #: unanswered until somebody counted them.
 SHAPES = {
     "attribution": (
-        "decomposition",
-        "`UX-361`'s instrument: eight published buckets of a published "
-        "total, summing to it exactly (43,200,000 + 2,717,000 + 216,000 "
-        "= 46,133,000 = `total_duration_us`), so the page lays out "
-        "numbers it was handed.",
+        "bars",
+        "`UX-4651`'s list of bars, drawn by `UX-4658`: a line for each bucket "
+        "outside building, by size, each bar measured against the largest; the "
+        "critical path's own bucket is the question above it.",
     ),
     "blast_radius_distribution": (
         "density strip",
@@ -226,7 +225,7 @@ class TestTheCensusIsTheAnswer:
         appearing here without that reasoning being revisited fails.
         """
         drawn = {instrument for instrument, _why in SHAPES.values() if instrument}
-        assert drawn <= {"sparkline", "density strip", "decomposition", "interval"}, drawn
+        assert drawn <= {"sparkline", "density strip", "decomposition", "interval", "bars"}, drawn
 
     def test_the_ranked_maps_are_decided_rather_than_pending(self):
         """`UX-411` closes as a decision, and a decision that is not
@@ -274,6 +273,7 @@ def drawn(tmp_path_factory):
     if find_chrome() is None:
         pytest.skip(NO_BROWSER)
     look = """(() => {
+      for (const row of document.querySelectorAll("details.answer-row")) { row.open = true; row.dispatchEvent(new Event("toggle")); }
       const out = {};
       // `UX-864`: a bare `.density`/`svg` also matches `columnStrip`'s
       // annotation-grade shape, which any long table with a declared
@@ -284,7 +284,7 @@ def drawn(tmp_path_factory):
       for (const s of document.querySelectorAll("section[data-section]")) {
         out[s.getAttribute("data-section")] = Boolean(
           s.querySelector('figure, .density.exhibit, .decomposition.exhibit, '
-                          + '.series.exhibit, .interval.exhibit'));
+                          + '.series.exhibit, .interval.exhibit, .answer-row > .answer-body .bar-lines, .answer-row > div .bar-lines'));
       }
       return out;
     })()"""

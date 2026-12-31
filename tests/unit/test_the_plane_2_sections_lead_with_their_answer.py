@@ -29,15 +29,8 @@ NO_PLANE_2 = "this page carries no Plane 2 report"
 ONE_CONCURRENCY = "this page draws fewer than two concurrencies"
 NO_BINARY_COST = "this page has no binary_cost section"
 
-# `duration_resolution` is published only when a span rounded to zero, `cache` only where the log says what it did.
-ABSENT_WHEN_NONE = {
-    "macro_micro": {"duration_resolution", "resource_pressure"},
-    # A generated run reads no counters and carries no wrapped log to time the tasks a second way.
-    "two_plane": {"cache", "resource_pressure", "timestamp_agreement"},
-}
-# Read off the module, so a section given an answer is held to it with no hand list.
-_ANSWERS = (REPO / "bga/viewer/sections.js").read_text().split("export const SECTION_ANSWERS = {")[1]
-PLANE2 = tuple(re.findall(r"^  (\w+)\(", _ANSWERS.split("\n};")[0], re.M))
+#: `UX-4659`: the rows that stand where the sections did, each a question with its answer beside it.
+PLANE2 = ("by_binary", "capacity_recommendation", "utilization_envelope", "peak_memory")
 
 _MEASURE = (
     pages.FULL_LAYOUT_JS
@@ -66,6 +59,8 @@ _MEASURE = (
       (child) => !/^(H3|SUMMARY)$/.test(child.tagName) && !child.classList.contains("section-head"));
     const text = first ? first.textContent.trim() : "";
     out.sections[id] = { first: first ? first.tagName + "." + first.className : null, text };
+    const fold = section.querySelector(":scope > .answer-row");
+    if (fold) { fold.open = true; fold.dispatchEvent(new Event("toggle")); }
     const pairs = [...section.querySelectorAll(":scope > dl.pairs > dt, :scope > :is(.rest, .answer-row) > dl.pairs > dt")].map(
       (dt) => ({ label: dt.textContent.trim(), value: value(dt) }));
     for (let i = 0; i < pairs.length; i++) {
@@ -81,7 +76,7 @@ _MEASURE = (
     const dt = document.querySelector(`dt[data-key="${key}"]`);
     if (dt) out.concurrency[key] = dt.textContent.trim();
   }
-  const cost = document.getElementById("binary_cost");
+  const cost = document.getElementById("table-binary_cost");
   if (cost) {
     const drawn = [...cost.querySelectorAll("table[data-table] > thead th")];
     const select = cost.querySelector("select.top-n");
@@ -110,7 +105,7 @@ def measured(request, tmp_path_factory):
     into = tmp_path_factory.mktemp(f"u1151-{request.param}")
     uri = _two_plane(into) if request.param == "two_plane" else pages.export_uri(pages.FIXTURES[request.param], into)
     with Browser(chrome) as opened:
-        result = opened.measure(uri, _MEASURE)
+        result = opened.measure(uri, _MEASURE.replace("(() => {", "(() => { " + pages.EVERY_TABLE_JS, 1))
     result["label"] = request.param
     return result
 
@@ -120,7 +115,7 @@ class TestThePlane2SectionsLeadWithTheirAnswer:
     def test_the_two_plane_pages_carry_every_plane_2_section(self, measured):
         if measured["label"] == "golden":
             pytest.skip(NO_PLANE_2)
-        want = set(PLANE2) - ABSENT_WHEN_NONE.get(measured["label"], set())
+        want = set(PLANE2)
         assert set(measured["sections"]) == want, measured["sections"]
 
     def test_each_plane_2_section_opens_with_a_sentence(self, measured):
@@ -129,9 +124,6 @@ class TestThePlane2SectionsLeadWithTheirAnswer:
             for key, seen in measured["sections"].items()
             if not re.match(r"P\.|SPAN\.section-answer", seen["first"] or "") or not seen["text"].endswith(".")
         }
-        # `UX-4635`: this one opens on its checks, each a sentence with its mark.
-        if bad.get("confidence", {}).get("first") == "DIV.trust":
-            assert re.match(r"All \d+ recorded tasks were timed", bad.pop("confidence")["text"])
         assert bad == {}, (measured["label"], bad)
 
     def test_no_section_says_one_number_twice(self, measured):

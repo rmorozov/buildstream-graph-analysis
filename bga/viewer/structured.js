@@ -14,6 +14,7 @@
  * comments and strings stripped and then read, rather than trusted.
  */
 import { plainValue, served } from "./primitives.js";
+import { fillRows } from "./rows.js";
 import { COPY_FORMAT_MIRROR, readCopyFormat } from "./viewstate.js";
 import {
   COLUMNS, COMMAND, DISTRIBUTION, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_ELEMENTS,
@@ -828,9 +829,26 @@ function foldTheMiddle(table, total, { runs, noun = "rows" }) {
   }
 }
 
+/** `UX-4660`: table `key` in the list of every figure, drawn; from then on it is where a link to `key` lands. */
+export function showTable(doc, key) {
+  if (!doc.getElementById(`table-${key}`)) fillRows(doc);
+  const seat = doc.getElementById(`table-${key}`);
+  seat?.querySelector("button[data-show]")?.click();
+  return seat;
+}
+
+/** The tables that the view in a link is about. */
+export function showNamed(doc, query) {
+  for (const name of new URLSearchParams(query ?? "").keys()) {
+    const path = /^[fnpsv]\./.test(name) ? name.slice(2).split(".") : [];
+    // A table inside a cell is named under its own table's path.
+    while (path.length && !showTable(doc, path.join("."))) path.pop();
+  }
+}
+
 /** `UX-1177`: narrow section `id`'s table to `query`, as a reader typing it would. */
 export function filterSection(doc, id, query) {
-  const box = doc.getElementById(id)?.querySelector("input.table-filter");
+  const box = (showTable(doc, id) ?? doc.getElementById(id))?.querySelector("input.table-filter");
   if (!box) return;
   box.value = query;
   box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -873,7 +891,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   // `UX-1177`: a phrase - "levels.1.elements" reads "Level 1 elements"; a published name keeps its case.
   const parts = key.split(".");
   // `UX-1197`: the task table's tools are named for its tasks, not for the share it also holds.
-  const named = parts.length === 1 && specs.some((spec) => spec?.role === KEYED_BY_TASK_UID) ? "Tasks" : parts.map((part, i) => {
+  const named = parts.length === 1 && specs.some((spec) => spec?.role === KEYED_BY_TASK_UID) && key !== "task_durations_us" ? "Tasks" : parts.map((part, i) => {
     const said = title(part, guessQuantity(part));
     const word = i && said !== part ? said.toLowerCase() : said;
     return /^\d+$/.test(parts[i + 1] ?? "") ? word.replace(/s$/, "") : word;

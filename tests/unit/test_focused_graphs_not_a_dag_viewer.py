@@ -174,46 +174,94 @@ class TestTheDepthThatHadToBePublished:
         assert any(c["key"] == "depth" and c["quantity"] == "count" for c in columns), columns
 
 
+#: `UX-4658`: the chain is the first row of the time part, a bar an element, longest first.
+_CHAIN = """
+import fs from "node:fs";
+const { installDocument } = await import(process.env.BGA_DOM_SHIM);
+installDocument();
+const { partTime } = await import("./tests/viewer.mjs");
+const payload = JSON.parse(fs.readFileSync(%s, "utf-8"));
+const row = partTime.draw({ payload, run: {}, served: false, ask: () => null }).find((node) => node?.id === "critical_path_detail");
+const all = (n, pred, out = []) => { if (pred(n)) out.push(n); for (const c of n?.children ?? []) all(c, pred, out); return out; };
+const named = (cls) => all(row, (n) => n.className === cls);
+let out = { rendered: Boolean(row) };
+if (row) {
+  const fold = row.querySelector("details");
+  fold.open = true;
+  fold.dispatchEvent({ type: "toggle" });
+  const bars = () => named("bar-line").map((line) => {
+    const link = line.querySelector("a"), bar = all(line, (n) => n.attrs?.["data-tone"])[0];
+    return { element: link.textContent, href: link.getAttribute("href"), from: Number(bar.style.getPropertyValue("--from")), wide: Number(bar.style.getPropertyValue("--w")) };
+  });
+  out.boxes = bars();
+  const more = named("more-lines")[0];
+  out.more = more?.textContent ?? null;
+  more?.click();
+  out.boxes_after = bars().length;
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def _chain(payload):
+    with tempfile.TemporaryDirectory() as scratch:
+        path = os.path.join(scratch, "payload.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        return _node(_CHAIN % json.dumps(path))
+
+
 @needs_node
 class TestTheChainDrawn:
     @pytest.mark.parametrize("run,target", RUNS)
     def test_the_widths_are_the_published_share(self, run, target):
         """The acceptance's mutation: uniform widths reddens.
 
-        `UX-213`: and it now reddens on the committed fixture too. This
-        guard was pinned to the real capture, so `flex-grow: 1` passed
-        everywhere the capture was absent - which is everywhere but one
-        container. The golden chain's three shares are distinct
-        (0.43 / 0.36 / 0.21), which is all the property needs.
+        `UX-213`: on the committed fixture too, whose three shares are
+        distinct (0.43 / 0.36 / 0.21). With no drawing over time each bar
+        starts where the one before it on the path ended (`UX-4623`).
         """
         payload = _analyze(run)
-        out = _render("renderCriticalPath", payload)
-        detail = payload["critical_path_detail"]
-        assert len(out["boxes"]) == len(detail)
-        start = 0.0
+        payload.pop("build_over_time", None)
+        detail = [e for e in payload["critical_path_detail"] if e["duration_us"]]
+        out = _chain(payload)
+        starts, start = {}, 0.0
+        for entry in payload["critical_path_detail"]:
+            starts[entry["element_uid"]] = start
+            start += entry["share_of_path"]
         by_uid = {e["element_uid"]: e for e in detail}
-        widths = set()
+        longest = sorted(detail, key=lambda e: -e["duration_us"])
+        assert [box["element"] for box in out["boxes"]] == [e["element_uid"] for e in longest][: len(out["boxes"])]
         for box in out["boxes"]:
-            published = by_uid[box["element"]]["share_of_path"]
-            assert float(box["share"]) == published, box
-            # The style carries the same number, so the *drawing* is the
-            # published share rather than a coincidence in an attribute.
-            # `UX-4623`: a bar on one scale, each from where the last ended.
-            assert float(_decl(box["style"], "--w").rstrip("%")) == pytest.approx(published * 100), box
-            assert float(_decl(box["style"], "--from").rstrip("%")) == pytest.approx(start * 100), box
-            start += published
-            widths.add(_decl(box["style"], "--w"))
-        assert len(widths) > 1, "every box is the same width - nothing is drawn"
+            assert box["wide"] == pytest.approx(by_uid[box["element"]]["share_of_path"]), box
+            assert box["from"] == pytest.approx(starts[box["element"]]), box
+        assert len({box["wide"] for box in out["boxes"]}) > 1, "every box is the same width - nothing is drawn"
+
+    def test_a_bar_stands_where_its_element_ran(self):
+        payload = {
+            "critical_path_detail": [
+                {"element_uid": "a.bst", "duration_us": 30, "share_of_path": 0.75},
+                {"element_uid": "b.bst", "duration_us": 10, "share_of_path": 0.25},
+            ],
+            "build_over_time": {
+                "span_us": 100,
+                "chain": [
+                    {"element_uid": "a.bst", "start_offset_us": 20, "duration_us": 30},
+                    {"element_uid": "b.bst", "start_offset_us": 60, "duration_us": 10},
+                ],
+            },
+        }
+        assert [(box["from"], box["wide"]) for box in _chain(payload)["boxes"]] == [
+            pytest.approx((0.2, 0.3)),
+            pytest.approx((0.6, 0.1)),
+        ]
 
     def test_a_run_with_no_chain_draws_nothing(self):
-        out = _render("renderCriticalPath", {})
-        assert out["rendered"] is False
+        assert _chain({})["rendered"] is False
 
     def test_a_long_chain_folds_and_the_fold_opens_in_place(self):
-        """At 1,202 elements - the scale probe's size - the chain is not
-        a drawing, and the middle is where a reader stops looking. This
-        view's input *is* `critical_path_detail`, so the published field
-        at that length is the 1,202-element case for it."""
+        """At 1,202 elements the chain is not a drawing: the longest eight are
+        in sight and a press puts the next 60 under them."""
         detail = [
             {
                 "element_uid": f"element-{i}.bst",
@@ -223,41 +271,24 @@ class TestTheChainDrawn:
             }
             for i in range(1202)
         ]
-        out = _render("renderCriticalPath", {"critical_path_detail": detail})
-        # `UX-2924`: `folded` is the first stretch's own count; the five longest stand between six stretches, eleven rows.
-        # `UX-4623`: seven stand between eight.
-        assert out["hidden_before"] == 1202 - 7, out["hidden_before"]
-        assert out["folded"] == 39, out["folded"]
-        # Clicked: the middle appears between the two ends rather than
-        # sending the reader elsewhere.
-        assert out["hidden_after"] == 0
-        assert out["boxes_after"] == 1202
+        out = _chain({"critical_path_detail": detail})
+        assert len(out["boxes"]) == 8 and out["more"] == "Show 60 more of 1202"
+        assert out["boxes_after"] == 68
 
     def test_a_short_chain_is_not_folded(self):
-        out = _render(
-            "renderCriticalPath",
-            {
-                "critical_path_detail": [
-                    {"element_uid": "a.bst", "duration_us": 10, "share_of_path": 0.5},
-                    {"element_uid": "b.bst", "duration_us": 10, "share_of_path": 0.5},
-                ]
-            },
-        )
-        assert out["folded"] is None
-        assert out["hidden_before"] == 0
+        detail = [
+            {"element_uid": "a.bst", "duration_us": 10, "share_of_path": 0.5},
+            {"element_uid": "b.bst", "duration_us": 10, "share_of_path": 0.5},
+        ]
+        out = _chain({"critical_path_detail": detail})
+        assert out["more"] is None and len(out["boxes"]) == 2
 
     @pytest.mark.parametrize("run,target", RUNS)
     def test_each_box_links_to_the_element_it_names(self, run, target):
-        """`UX-206` pointed every box at `#signals` - the section that
-        explains the drawing. `UX-216` points each one at the *element*
-        instead, deliberately: a reader who clicks a box asked about
-        that element, not about the table it came from, and the element
-        now has a section of its own to arrive at.
-
-        Asserted per box against the uid it draws, so a box linking to
-        some other element's section is a failure rather than a
-        rounding of the old promise."""
-        out = _render("renderCriticalPath", _analyze(run))
+        """`UX-216`: a reader who presses a name asked about that element,
+        not about the table it came from. Asserted per bar against the uid
+        it draws, so a link to some other element is a failure."""
+        out = _chain(_analyze(run))
         assert out["boxes"], "the chain drew nothing"
         for box in out["boxes"]:
             expected = "element-" + re.sub(r"[^\w-]+", "-", box["element"])
@@ -360,36 +391,9 @@ function collect(root, className, fn) {
   })(root);
   return found;
 }
-function find(root, className) {
-  let hit = null;
-  (function walk(n) {
-    if (!n || hit) return;
-    if (n.className === className) { hit = n; return; }
-    (n.children ?? []).forEach(walk);
-  })(root);
-  return hit;
-}
-
-const box = (n) => ({ element: n.attrs["data-element"],
-                      share: n.attrs["data-share"],
-                      style: (n.children ?? []).find((c) => c.className === "path-track")?.children[0].attrs["style"] ?? "",
-                      href: n.attrs["href"] ?? null,
-                      hidden: n.hidden });
-const hiddenCount = () => collect(node, "path-box", box)
-  .filter((b) => b.hidden).length;
-
-const before = hiddenCount();
-const more = find(node, "path-more");
-collect(node, "path-more", (n) => n).forEach((n) => (n.listeners.click ?? []).forEach((f) => f()));
-const after = hiddenCount();
 
 console.log(JSON.stringify({
   rendered: Boolean(node),
-  boxes: node ? collect(node, "path-box", box) : [],
-  boxes_after: node ? collect(node, "path-box", box).length : 0,
-  folded: more ? Number(more.attrs["data-folded"]) : null,
-  hidden_before: before,
-  hidden_after: after,
   rows: node ? collect(node, "blast-row", (n) => ({
     element: n.attrs["data-element"],
     depth: n.attrs["data-depth"],

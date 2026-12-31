@@ -65,6 +65,9 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
 _LOOK = r"""
 (() => {
+  // `UX-4660`: the capture's own row says what it did not keep, as it opens.
+  const fold = document.querySelector("#run_instance details");
+  if (fold) { fold.open = true; fold.dispatchEvent(new Event("toggle")); }
   const box = (el) => el ? Math.round(el.getBoundingClientRect().height) : null;
   const button = document.getElementById("perfetto");
   const actions = document.getElementById("actions");

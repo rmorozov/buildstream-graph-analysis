@@ -107,11 +107,12 @@ export function barList(rows, { shown = 8, more = null, head = null } = {}) {
   const list = el("ul", { class: "bar-lines" }, lines.slice(0, shown));
   const named = head && el("div", { class: "bar-line bar-head", "aria-hidden": "true" }, el("span", {}, head[0]), el("span"), el("span", {}, head[1]), el("span", {}, head[2] ?? ""));
   if (lines.length <= shown) return el("div", {}, named, list);
-  const button = el("button", { type: "button", class: "more-lines" });
+  const button = el("button", { type: "button", class: "more-lines", "data-noun": "rows" });
   let drawn = shown;
   const offer = () => {
-    if (drawn >= lines.length) button.remove();
-    else button.textContent = lines.length - drawn > STEP ? `Show ${STEP} more of ${lines.length}` : more ?? `Show all ${lines.length}`;
+    if (drawn >= lines.length) return button.remove();
+    button.setAttribute("data-folded", String(lines.length - drawn));
+    button.textContent = lines.length - drawn > STEP ? `Show ${STEP} more of ${lines.length}` : more ?? `Show all ${lines.length}`;
   };
   button.addEventListener?.("click", () => {
     const first = lines[drawn];

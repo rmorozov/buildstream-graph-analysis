@@ -268,11 +268,15 @@ const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
 
 const root = make("div");
 app.render(payload, schema, root);
-// The views `boot()` appends after `render()` - the chain, the
-// decision panel, the blast tree - because those draw most of the
+// The rows `boot()` draws after `render()` - the chain in its part
+// of the page, the decision panel, the blast tree - because those draw most of the
 // element names and a harness that skipped them would measure the
 // wrong document.
-for (const node of [views.renderCriticalPath(payload),
+const path = views.partTime.draw({ payload, run: {}, served: false, ask: () => null }).find((node) => node?.id === "critical_path_detail");
+const fold = path.querySelector("details");
+fold.open = true;
+fold.dispatchEvent({ type: "toggle" });
+for (const node of [path,
                     views.renderDecision(payload, null),
                     views.renderBlastTree(payload)]) {
   if (node) root.append(node);

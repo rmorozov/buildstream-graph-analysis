@@ -71,13 +71,13 @@ LAYOUT_FOLDS = {
     "provenance": "one prose block: why this verdict. No depth to announce",
     "why-ranked": "one ranked reason, one block each - same",
     "long-text": "`UX-269`'s truncation: it shows the string it cut, and the rest is the same string",
-    "question-group": "counted already, in its own summary - `scheduling (3)`",
+    "row-menu": "a list of actions on its row (`UX-4650`). No depth to announce",
     "also-noted": "counted already, in its own summary - `Also noted · 4`, one level of cards (`UX-1249`)",
     "twin-row": "counted already, in its own summary - `as a table of 5 rows` (`UX-4490`)",
     "finding-row": "one finding behind its severity, title and next step (`UX-4484`). No depth to announce",
     "element-row": "one element behind its name, time and worth (`UX-4486`). No depth to announce",
     "rest": "counted already, in its own summary - `All 8 figures`, `4 stretches` (`UX-4488`)",
-    "overview-relation": "three sentences on how the overview's figures relate (`UX-1269`). No depth to announce",
+    "question": "one question for the trace viewer, its SQL and the control that runs it (`UX-4658`). No depth to announce",
 }
 
 
@@ -388,10 +388,13 @@ class TestTheDepthWalk:
 
     def test_the_evidence_fold_is_one_of_the_counting_ones(self, pages):
         """Named, because it is what the pass found. A regression here
-        is a fold going quiet again, not a class disappearing."""
+        is a fold going quiet again, not a class disappearing.
+
+        `UX-4660`: the values it held are lines of the list of every
+        figure, so the folds named here are the ones its tables draw."""
         for name, page in pages.items():
-            evidence = [f for f in page["folds"] if f["cls"] == "evidence-detail"]
-            assert evidence, f"{name} has no evidence fold at all"
+            evidence = [f for f in page["folds"] if f["cls"] == "map"]
+            assert evidence, f"{name} folds no published value at all"
             for fold in evidence:
                 assert fold["levels"] and int(fold["rows"]) > 0, (name, fold)
 

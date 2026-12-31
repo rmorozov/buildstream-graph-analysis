@@ -1,54 +1,19 @@
-// `UX-4650`: part C of the page, how the machine was used.
+// `UX-4650`, `UX-4659`: part C of the page, how the machine was used.
 import { lanes } from "./drawings.js";
-import { bytes, el, heading, quantity, sectionHead, tally, title } from "./format.js";
+import { bytes, el, elementLink, quantity, tally } from "./format.js";
+import { alsoFound, asked, rowsOf, wholeTable } from "./findings.js";
+import { duration } from "./primitives.js";
+import { barList, key, note } from "./rows.js";
+import { renderStructured } from "./structured.js";
 import { plural } from "./tables.js";
 import { many } from "./views.js";
 
-/** `UX-1254`: each row a published value and a link to the section it was read off. */
-export function sizingCard(value, hint) {
-  const row = (field, said, src) => el("li", { "data-field": field }, said, src ? " \u2014 " : null,
-    src ? el("a", { href: `#${src}`, "data-section-link": src }, title(src)) : null);
-  const { builders: b = {}, cores: c, memory: m } = value;
-  const of = (n, text) => (typeof n === "number" ? text.replace("#", tally(n)) : null);
-  // UX-1274: a ceiling at the sweep's top is where the range stopped, not a knee.
-  const edge = typeof b.swept_to === "number" && b.graph_ceiling >= b.swept_to;
-  return el("section", { "data-section": "agent_sizing", "data-rail": heading("agent_sizing", hint).rail },
-    sectionHead("agent_sizing", hint), el("ul", {},
-    row("builders", "Builders: " + [of(b.recommended, "# recommended"), of(b.graph_ceiling, edge ? "no knee within #" : "the graph allows #"),
-      of(b.observed, "this run had #")].filter(Boolean).join("; "), b.source),
-    c ? row("cores", `Cores: ${c.average.toFixed(2)}${typeof c.host === "number" ? ` of ${tally(c.host)}` : ""} busy on average`, c.source) : null,
-    c?.peak_source ? row("cores_peak", `Cores: ${c.peak.toFixed(2)} busy at p95`, c.peak_source) : null,
-    // UX-1272: an element's envelope peak is a ceiling; one process's peak times builders bounds nothing.
-    m ? row("memory", m.bound === "upper"
-      ? `Memory: at most ${bytes(m.bytes)}, if all ${tally(m.builders)} builders peak together at `
-        + `${bytes(m.per_element_bytes)} (memory envelope)`
-      : `Memory: ${tally(m.builders)} builders × the largest single process (${bytes(m.per_element_bytes)}) = `
-        + `${bytes(m.bytes)}; not a bound: an element ran several processes at once and their summed memory `
-        + `was not recorded`, m.source) : null),
-    // The recommendation's caveat is drawn once, in the section the builders row links.
-    value.absence ? el("p", { class: "empty-population" }, value.absence) : null);
-}
-
 /** `UX-4487`: how many stretches there were, or `null` where the table lists samples: an analysis from before it
  * published the count. The table is cut at `envelope.INTERVALS_MAX`, so the count can be more than its rows. */
-export const stretchCount = (payload, key) => payload?.utilization_envelope?.[key.replace("_share", "_stretches")] ?? null;
-
-/** `UX-4487`: how much of the sampled build the stretches cover, and the longest. */
-export function stretchesSentence(rows, payload, key, what) {
-  const share = payload?.utilization_envelope?.[key], count = stretchCount(payload, key);
-  if (!Array.isArray(rows) || !rows.length || typeof share !== "number") return null;
-  const covered = what(quantity(share, "share"));
-  if (count === null) return covered;
-  const longest = rows.reduce((a, b) => (b.duration_us > a.duration_us ? b : a));
-  const tied = rows.filter((row) => row.duration_us === longest.duration_us).length > 1;
-  const on = longest.building?.length === 1 ? `, and only ${longest.building[0].element} had a task in it` : "";
-  const among = count > rows.length ? ` of the ${rows.length} listed` : "";
-  return `${covered} ${tied ? `One of the longest${among || " stretches"}` : `The longest${among || " stretch"}`} took `
-    + `${quantity(longest.duration_us, "duration_us")}, from ${quantity(longest.start_offset_us, "duration_us")} on${on}.`;
-}
+const stretchCount = (payload, key) => payload?.utilization_envelope?.[key.replace("_share", "_stretches")] ?? null;
 
 /** `UX-4487`: the busy cores and both kinds of stretch on the build's own time axis. */
-export function coresOverTime(payload) {
+function coresOverTime(payload) {
   const { build_over_time: ran, occupancy, utilization_envelope: read } = payload ?? {};
   const from = occupancy?.horizon_start_us, span = ran?.span_us;
   if (!ran?.busy_cores?.length || typeof from !== "number" || !read?.available) return null;
@@ -69,22 +34,112 @@ export function coresOverTime(payload) {
     twin: [["Stretch", "From", "Took"], [...listed("A core idle", idle), ...listed("Overcommitted", over)]] });
 }
 
-/** The answer of each block of this part, read off published fields. */
-export const MACHINE_ANSWERS = {
-  // `UX-4488`: one for every block of figures that has something to say.
-  utilization_envelope: (value) => (value?.available ? value.headline : value?.absence?.replace(/^./, (first) => first.toUpperCase())) ?? null,
-  underutilized_intervals: (rows, payload) => stretchesSentence(rows, payload, "underutilized_share",
-    (share) => `At least one core stood idle for ${share} of the sampled build while a task ran or was ready.`),
-  overcommitted_intervals: (rows, payload) => stretchesSentence(rows, payload, "overcommitted_share",
-    (share) => `The host was overcommitted for ${share} of the sampled build: load above its cores, or pages written to swap.`),
-  agent_sizing(value) {
-    const { builders, cores, memory } = value ?? {};
-    if (typeof builders?.recommended !== "number") return null;
-    return [many(builders.recommended, "builder"),
-      typeof cores?.average === "number" ? `${cores.average.toFixed(1)} cores on average` : null,
-      memory?.bound === "upper" && typeof memory.bytes === "number" ? `at most ${bytes(memory.bytes)} of memory` : null,
-    ].filter(Boolean).join(", ") + ".";
-  },
+const LIMIT = { CPU: "the cores are", graph: "the dependencies are", memory: "the memory is" };
+const ALLOWS = { CPU: ["The cores", "can feed"], graph: ["The dependencies", "can use"], memory: ["The memory", "holds"], host_cores: ["The host's cores", "allow"] };
+
+/** `UX-4659`: the replayed length by number of builders, the run's own marked, up to the count past which nothing more changes. */
+function sweepBars({ sweep, builders, sweep_binding: knee }) {
+  const last = Math.max(builders ?? 1, knee?.builders ?? sweep.findIndex((us) => us === sweep.at(-1)) + 1), same = last + 1 < sweep.length && sweep.slice(last).every((us) => us === sweep.at(-1)), shown = same ? sweep.slice(0, last + 1) : sweep;
+  const most = Math.max(...sweep);
+  const rises = shown.some((us, at) => at && us > shown[at - 1]);
+  return [el("p", { class: "note" }, "The length of this build, replayed with each number of builders:"),
+    barList(shown.map((us, at) => ({ label: `${at + 1}${at === shown.length - 1 && same ? ` to ${tally(sweep.length)}` : ""}`, note: at + 1 === builders ? "as now" : null,
+      segments: [{ to: us / most, tone: at + 1 === builders ? "time" : "rest" }], value: duration(us) })), { shown: 40, head: ["Builders", "Replayed", ""] }),
+    note(`A replay is not a build: read the differences only. From ${tally(builders)} up it leaves out that elements slow each other down, so more builders look better than they would be.`
+      + (rises ? ` Below ${tally(builders)} it takes off the time elements waited for a core, read from this one run, so a row can be longer than the one above it. That is the model, not the machine.` : ""))];
+}
+
+function builders(context) {
+  const { payload } = context, { capacity_recommendation: advice, agent_sizing: sizing, occupancy, utilisation, capacity_verdict: verdict } = payload;
+  if (!advice && !sizing && !occupancy && !verdict) return null;
+  const { recommended_builders: use, builders: had, binding_constraint: limit, constraints = [], sweep } = advice ?? {};
+  return asked({ id: "capacity_recommendation", question: "How many builders should it have?", also: ["agent_sizing", "capacity_verdict", "occupancy", "ready_queue", "utilisation"],
+    json: ["capacity_recommendation", "agent_sizing", "capacity_verdict", "occupancy", "ready_queue", "utilisation"], findings: ["capacity-recommendation", "builders-starve-chain"],
+    answer: typeof use === "number" ? `${tally(use)}${use === had ? ", as now" : typeof had === "number" ? `, not ${tally(had)}` : ""}${LIMIT[limit] ? `: ${LIMIT[limit]} the limit` : ""}.`
+      : sizing?.absence ?? MACHINE_ANSWERS.occupancy(occupancy, payload) ?? "This run does not say.",
+    // UX-1274: a ceiling at the sweep's top is where the range stopped, not a knee.
+    body: () => [...constraints.filter((one) => typeof one.allows === "number").map((one) => {
+      const [who, does] = ALLOWS[one.name] ?? [one.name, "allows"];
+      return el("p", {}, `${who} ${does} ${tally(one.allows)}${one.name === "graph" && one.allows >= sweep?.length ? " or more" : ""}`, el("span", { class: "muted" }, ` ${one.reason}`));
+    }), ...(sweep?.length > 1 ? sweepBars(advice) : []),
+    // `UX-1254`: what the capture's own verdict and slots say, where no sweep does.
+    ...[typeof use === "number" ? sizing?.absence : null, verdict?.verdict, MACHINE_ANSWERS.occupancy(occupancy, payload), MACHINE_ANSWERS.utilisation(utilisation)].filter(Boolean).map((said) => note(said))] }, context);
+}
+
+function coresAsked(context) {
+  const { payload } = context, rows = (Array.isArray(payload.element_join) ? payload.element_join : []).filter((row) => row.runq_us > 0 && row.cpu_us > 0);
+  if (!rows.length) return null;
+  const starved = payload.findings?.find((finding) => finding.id === "jobs-starved")?.evidence;
+  const top = [...rows].sort((a, b) => b.runq_us - a.runq_us).slice(0, 8), all = (row) => row.cpu_us + row.runq_us, most = Math.max(...top.map(all));
+  return asked({ id: "cores-asked", question: "Did elements get the cores they asked for?", json: ["element_join"], findings: ["jobs-starved"],
+    answer: starved?.element_count ? `No: ${tally(starved.element_count)} asked for ${many(starved.requested_jobs, "job")} and mostly waited for a free core.`
+      : `Mostly: the longest wait for a core was ${duration(top[0].runq_us)}, in ${top[0].element}.`,
+    body: () => [el("p", {}, key("time", "ran on a core"), key("rest", "ready, and waiting for one")),
+      barList(top.map((row) => ({ label: elementLink(row.element), segments: [{ to: row.cpu_us / most }, { from: row.cpu_us / most, to: all(row) / most, tone: "rest" }],
+        value: duration(row.cpu_us), aside: duration(row.runq_us) })), { head: ["Element", "Ran", "Waited"] }),
+      note("Added up over the processes of each element, so it can be longer than the element took."),
+      rows.length > top.length ? wholeTable("element_join", `All ${many(rows.length, "element")} that waited`) : null] }, context);
+}
+
+function idleCores(context) {
+  const { payload } = context, { utilization_envelope: read, underutilized_intervals: idle = [], overcommitted_intervals: over, build_over_time: ran } = payload;
+  if (!read) return null;
+  const share = read.underutilized_share, count = stretchCount(payload, "underutilized_share"), span = ran?.span_us;
+  const rows = [...idle ?? []].sort((a, b) => b.duration_us - a.duration_us);
+  const absence = read.absence?.replace(/^./, (first) => first.toUpperCase());
+  const beside = ({ building = [], ready_not_dispatched: ready = [] }) => el("span", {}, building.length ? elementLink(building[0].element) : "nothing",
+    building.length > 1 ? ` and ${tally(building.length - 1)} more` : "", ready.length ? el("small", {}, ` ${tally(ready.length)} ready`) : null);
+  return asked({ id: "utilization_envelope", question: "When did a core stand idle?", also: ["underutilized_intervals", "overcommitted_intervals"],
+    json: ["utilization_envelope", "underutilized_intervals", "overcommitted_intervals"], findings: ["host-saturated", "disk-wait", "cpu-stolen"],
+    grade: !read.available ? null : share > WELL_USED ? "medium" : null,
+    answer: !read.available ? absence ?? "The cores were not sampled in this run." : !rows.length ? "Never, while an element ran or was ready."
+      : `${quantity(share, "share")} of the build${count === null ? "" : `, in ${many(count, "stretch", "stretches")}; the longest${count > rows.length ? " listed" : ""} took ${duration(rows[0].duration_us)}`}.`,
+    body: () => [coresOverTime(payload), rows.length && span ? barList(rows.slice(0, 8).map((row) => ({ label: beside(row),
+      segments: [{ from: row.start_offset_us / span, to: (row.start_offset_us + row.duration_us) / span, tone: "warn" }], value: duration(row.duration_us),
+      aside: `${row.busy_cores.toFixed(1)} of ${plural(row.capacity_cores, "core")}` })), { head: ["Building then", "For", "Busy"] }) : null,
+    rows.length > 8 ? wholeTable("underutilized_intervals", count > rows.length ? `The ${tally(rows.length)} costliest of ${tally(count)} stretches` : `All ${tally(rows.length)} ${count === null ? "samples" : "stretches"}`) : null,
+    over?.length ? note(`For ${quantity(read.overcommitted_share, "share")} of it the host had more to run than cores, or was writing to swap.`) : null] }, context);
+}
+
+function memory(context) {
+  const { payload } = context, held = payload.findings?.find((finding) => finding.id === "memory-envelope")?.evidence, sized = payload.agent_sizing?.memory;
+  const swapped = payload.utilization_envelope?.swapped_bytes, largest = MACHINE_ANSWERS.peak_memory(payload);
+  const has = typeof held?.envelope_bytes === "number";
+  // UX-1272: one process's peak for each builder bounds nothing, in either direction.
+  const said = typeof sized?.bytes !== "number" ? null : sized.bound === "upper" ? `At most ${bytes(sized.bytes)} for ${many(sized.builders, "builder")}.`
+    : `${many(sized.builders, "builder")} \u00d7 the largest single process (${bytes(sized.per_element_bytes)}) = ${bytes(sized.bytes)}; not a bound.`;
+  if (!has && !largest && !said) return null;
+  return asked({ id: "peak_memory", question: "Is there enough memory?", also: ["resource_pressure"], json: ["peak_memory", "resource_pressure"], findings: ["memory-envelope", "slot-memory", "swap-observed"],
+    answer: has ? `${held.fits === false ? "No" : "Yes"}: ${many(held.builders, "builder")} peak near ${bytes(held.envelope_bytes)} of ${bytes(held.host_memory_bytes)}.` : largest ?? said,
+    body: () => [typeof held?.share_of_host === "number" ? barList([{ label: many(held.builders, "builder"), segments: [{ to: Math.min(1, held.share_of_host), tone: held.fits === false ? "bad" : "time" }],
+      value: quantity(held.share_of_host, "share"), aside: "of the memory" }]) : null,
+    held?.first_builders_that_does_not_fit ? note(`${many(held.first_builders_that_does_not_fit, "builder")} of this shape would not fit. ${many(held.elements_measured, "element")} were measured.`) : null,
+    has && largest ? note(largest) : null, said && (has ? sized.builders !== held.builders : largest) ? note(said) : null, swapped > 0 ? note(`${bytes(swapped)} went to and from swap.`) : null] }, context);
+}
+
+function remote(context) {
+  const held = context.payload.findings?.find((finding) => finding.id === "remote-execution-whatif")?.evidence;
+  const ways = [["Whole elements sent away", held?.unbounded_builders], ["Compiles sent away", held?.compiler_offload]].filter(([, way]) => typeof way?.wall_us_after === "number");
+  if (!ways.length) return null;
+  const most = Math.max(...ways.map(([, way]) => way.wall_us_before));
+  return asked({ id: "remote-execution", question: "Would remote execution help?", findings: ["remote-execution-whatif"],
+    answer: `At most: ${ways.map(([what, way]) => `${duration(way.wall_us_after)} with ${what.toLowerCase()}`).join(", ")}.`,
+    body: () => [barList(ways.map(([label, way]) => ({ label, note: way.assumption, segments: [{ to: way.wall_us_after / most }, { from: way.wall_us_after / most, to: way.wall_us_before / most, tone: "rest" }],
+      value: duration(way.wall_us_after), aside: `from ${duration(way.wall_us_before)}` })), { head: ["", "At most", ""] })] }, context);
+}
+
+function pool(context) {
+  const value = context.payload.jobserver;
+  if (!value || !Object.keys(value).length) return null;
+  const { tokens_idle_share: idle, tokens_starved_share: starved, pool_ceiling: ceiling } = value;
+  return asked({ id: "jobserver", question: "Did the shared job slots help?", json: ["jobserver"], findings: ["pool-escape"],
+    answer: typeof idle === "number" && typeof starved === "number" ? `${typeof ceiling === "number" ? `Of ${many(ceiling, "slot")}, some` : "Some slots"} lay free beside an idle core for ${quantity(idle, "share")} of the build; none was left for ${quantity(starved, "share")}.`
+      : `This run had ${typeof ceiling === "number" ? many(ceiling, "slot") : "a pool"}.`,
+    body: () => renderStructured("jobserver", value, {}, context.schemas?.[context.payload.schema]?.properties?.jobserver) }, context);
+}
+
+/** The answers a row of this part says as a sentence, read off published fields. */
+const MACHINE_ANSWERS = {
   occupancy(value, payload) {
     const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
     return typeof mean === "number" && typeof peak === "number"
@@ -98,45 +153,26 @@ export const MACHINE_ANSWERS = {
     return `Counting a running task as one core, ${quantity(useful, "share")} of the capacity went on work that was kept`
       + (wasted > 0 ? `, ${quantity(wasted, "share")} on work that was thrown away` : "") + `, and ${quantity(idle, "share")} had no task.`;
   },
-  floors(value) {
-    const spare = value?.certified_headroom;
-    if (typeof spare !== "number") return null;
-    return "With every task as long as it was, no schedule on the same resources finishes "
-      + (spare > 0 ? `more than ${quantity(spare, "duration_us")} sooner.` : "sooner.");
-  },
   ready_queue(value, payload) {
     const { nonzero_fraction: share, peak_depth: peak } = value ?? {};
     if (typeof share !== "number" || payload?.ready_queue?.counts !== "builder_free") return null;
     return share > 0 ? `Ready work waited beside a free slot for ${quantity(share, "share")} of the build, `
       + `${many(peak, "task")} at once at most.` : "Ready work never waited beside a free slot.";
   },
-  peak_memory(value, payload) {
-    const rows = (Array.isArray(payload?.element_join) ? payload.element_join : [])
-      .filter((row) => typeof row?.peak_rss_bytes === "number");
-    if (!rows.length) {
-      return "No element published a per-process peak, so there is no figure here.";
-    }
-    const top = rows.reduce(
-      (a, b) => (b.peak_rss_bytes > a.peak_rss_bytes ? b : a));
-    return `No single process exceeded ${bytes(top.peak_rss_bytes)}; `
-      + `the largest ran in ${top.element}.`;
-  },
-  resource_pressure(value) {
-    const { measured, unmeasured } = value ?? {};
-    return typeof measured === "number" && typeof unmeasured === "number"
-      ? `The counters were read for ${tally(measured)} of ${many(measured + unmeasured, "process", "processes")}.` : null;
+  peak_memory(payload) {
+    const rows = (Array.isArray(payload?.element_join) ? payload.element_join : []).filter((row) => typeof row?.peak_rss_bytes === "number");
+    if (!rows.length) return null;
+    const top = rows.reduce((a, b) => (b.peak_rss_bytes > a.peak_rss_bytes ? b : a));
+    return `No single process exceeded ${bytes(top.peak_rss_bytes)}; the largest ran in ${top.element}.`;
   },
 };
+
+//: `UX-4629`: the share of the build a core may stand idle with work to do and the machine still be well used.
+const WELL_USED = 0.1;
 
 /** The answer that stands beside this part's question while it is shut. */
 export const partMachine = {
   id: "machine",
-  // What the run was given and how much of it was used - the two
-  // numbers the chapter's own verdict is computed from.
-  // `UX-678`: `sweep_memory_builders`/`sweep_binding` render generically
-  // as structured data on this section; naming the memory bound in this
-  // sentence is out of this track.
-  // `UX-4623`: how its cores went, where the host was sampled.
   answer({ payload }) {
     // `UX-4629`: a yes or a no first, from how long a core stood idle with work to do.
     const { available, overcommitted_share: over, underutilized_share: idle, swapped_bytes: swapped } = payload?.utilization_envelope ?? {};
@@ -158,9 +194,10 @@ export const partMachine = {
       ? `${quantity(slots, "count")} builder slots, ` : "")
       + `${quantity(used, "share")} of their time used.`;
   },
+  // The older blocks these rows say in one place each.
+  sections: ["capacity_recommendation", "agent_sizing", "occupancy", "utilisation", "capacity_verdict", "ready_queue", "utilization_envelope", "underutilized_intervals",
+    "overcommitted_intervals", "jobserver", "peak_memory", "resource_pressure"],
+  draw(context) {
+    return [...rowsOf([builders, coresAsked, idleCores, memory, remote, pool], context), alsoFound("machine", context.payload.findings)];
+  },
 };
-
-// The chapters, in the order the document reads. Each names the
-// question it answers, and holds the sections that answer it.
-//: `UX-4629`: the share of the build a core may stand idle with work to do and the machine still be well used.
-const WELL_USED = 0.1;

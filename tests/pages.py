@@ -88,6 +88,22 @@ FULL_LAYOUT_JS = (
     '{ content-visibility: visible !important; }</style>");'
 )
 
+EVERY_TABLE_JS = (
+    '{ const fold = document.querySelector("#figures > details.answer-row"); '
+    'if (fold) { fold.open = true; fold.dispatchEvent(new Event("toggle")); } '
+    'for (const show of document.querySelectorAll("#figures button[data-show]")) show.click(); }'
+)
+
+
+def every_table(script) -> str:
+    """`UX-4660`: `script`, an expression, over a page whose every table is drawn.
+
+    A population the page draws as bars has its whole table in the list of
+    every figure, drawn on its press: a guard over a table reads it there.
+    """
+    return f"(async () => {{ {EVERY_TABLE_JS} await new Promise((done) => setTimeout(done)); return {script.strip().rstrip(';')}; }})()"
+
+
 #: The committed fixtures every browser guard walks, by the label they
 #: all already used. One definition, so a fixture added tomorrow reaches
 #: every guard that parametrises over this rather than none of them.
@@ -605,7 +621,10 @@ def heavy_binary_run(into) -> pathlib.Path:
 #: `UX-1142`: every door a reader can open, opened - each block's `?`
 #: clicked, every `details` open, every folded chapter and section
 #: lifted. Statements, for the head of a guard's own expression.
-OPEN_EVERY_DOOR_JS = """
+# `UX-4660`: and each table the page draws as bars, shown.
+OPEN_EVERY_DOOR_JS = (
+    EVERY_TABLE_JS
+    + """
   document.querySelectorAll('button.describe[aria-expanded="false"]').forEach((b) => b.click());
   document.querySelectorAll('.description[hidden]').forEach((n) => { n.hidden = false; });
   document.querySelectorAll('section[data-section][data-collapsed]').forEach(
@@ -616,6 +635,7 @@ OPEN_EVERY_DOOR_JS = """
   document.querySelectorAll('section.chapter > section[data-section]').forEach(
     (n) => { n.style.contentVisibility = 'visible'; });
 """
+)
 
 #: The visible text nodes after `OPEN_EVERY_DOOR_JS`, never a script,
 #: a style or the JSON door: `{text, code, header}` per node.

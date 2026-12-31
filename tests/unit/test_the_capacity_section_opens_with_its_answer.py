@@ -9,6 +9,7 @@ Styleguide §6.
 
 import functools
 import pathlib
+import re
 import shutil
 import sys
 
@@ -35,14 +36,16 @@ _READ = r"""
   const card = document.getElementById("finding-capacity-recommendation");
   card?._hydrate?.();
   const label = (dt) => { const c = dt.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); };
-  const own = section ? [...section.querySelectorAll(":scope > :is(.rest, .answer-row) > dl.pairs > dt")].map(label) : [];
+  // `UX-4659`: the question's row says its figures in sentences and bars; each one by its name is in the list of every figure.
+  const own = section ? [...section.querySelectorAll(":scope > .answer-row :is(.bar-name, dt)")].filter((n) => !n.closest("article")).map(label) : [];
+  document.querySelector("#figures .more-lines")?.click();
+  const counted = document.querySelector('[data-figure="capacity_recommendation.recommended_builders"] [data-raw]')?.dataset.raw ?? null;
   const links = [...document.querySelectorAll("a[data-section-link]")].map((a) => ({
     href: a.getAttribute("href"), resolves: Boolean(document.getElementById(a.getAttribute("href").slice(1))) }));
   return {
     section: Boolean(section),
     lead: section?.querySelector(":scope > .answer-row > summary > .section-answer")?.textContent ?? null,
-    pairs: section ? [...section.querySelectorAll(":scope > :is(.rest, .answer-row) > dl.pairs > dt")].map(
-      (dt) => [label(dt), dt.nextElementSibling?.querySelector("[data-raw]")?.dataset.raw ?? null]) : [],
+    counted,
     own,
     card: Boolean(card),
     cardTerms: card ? [...card.querySelectorAll("dt")].map(label) : [],
@@ -73,7 +76,7 @@ def uris(tmp_path_factory):
 @pytest.fixture(scope="module")
 def read(browser, uris):
     return {
-        (label, width): browser.measure(uri, _READ, width, height)
+        (label, width): browser.measure(uri, pages.every_table(_READ), width, height)
         for label, uri in uris.items()
         for width, height in VIEWPORTS
     }
@@ -86,8 +89,9 @@ def test_the_section_opens_with_a_sentence_naming_the_count(read, label, width):
     got = read[(label, width)]
     assert got["section"], f"{label}: no capacity section to read"
     assert got["lead"], f"{label} @{width}: the section's first block is not its answer"
-    recommended = dict(got["pairs"])["Recommended builders"]
-    assert f" {recommended} builder" in got["lead"] or f" to {recommended}:" in got["lead"], (recommended, got["lead"])
+    recommended = got["counted"]
+    assert recommended, label
+    assert re.match(rf"{recommended}\b", got["lead"]), (recommended, got["lead"])
 
 
 @needs_browser

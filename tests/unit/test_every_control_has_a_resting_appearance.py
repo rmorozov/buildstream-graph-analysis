@@ -28,7 +28,7 @@ UA-default surface            0                   0
 ```
 
 **Four grades, not three.** The item asked for three; the page has four,
-and the fourth is `GRADES["text"]` - `fold-more` and `path-more`,
+and the fourth is `GRADES["text"]` - `fold-more` and `more-lines`,
 blue words with no ground (`UX-4652`) because they show more of what is
 already on the page rather than acting on it: a grade, not one control's
 exception. Deleting a real distinction to reach a number would be the
@@ -260,7 +260,7 @@ class TestNoControlIsTheBrowsers:
 #: `UX-834`: the disclosure buttons this repository already gives
 #: `aria-expanded` (round 115's design review), plus `twin-toggle` -
 #: named explicitly because it is the one the review found missing.
-#: `path-more` is excluded on purpose: it reveals once and hides
+#: `more-lines` is excluded on purpose: it reveals once and hides
 #: itself rather than toggling back, so it is not this shape.
 DISCLOSURE_BUTTONS = (
     "button.collapse",
@@ -282,8 +282,10 @@ DISCLOSURE_JS = (
     "  const restored = button.getAttribute('aria-expanded'); "
     "  out[sel] = {before, after, restored}; "
     "} "
-    "const box = document.querySelector('a.path-box'); "
-    "out['a.path-box'] = box ? box.getAttribute('aria-label') : null; "
+    "const path = document.querySelector('#critical_path_detail > details'); "
+    "path.open = true; path.dispatchEvent(new Event('toggle')); "
+    "out.path = [...path.querySelectorAll('.bar-line:not(.bar-head)')].map((line) => "
+    "  [line.querySelector('a').textContent, line.querySelector('.bar-value').textContent, line.querySelector('.bar-aside').textContent]); "
     "return JSON.stringify(out); })()"
 )
 
@@ -291,7 +293,7 @@ DISCLOSURE_JS = (
 @pytest.fixture(scope="module")
 def disclosures(tmp_path_factory):
     """Every named disclosure button's `aria-expanded`, clicked twice,
-    plus `a.path-box`'s `aria-label` - on the same two pages `drawn`
+    plus the path's lines (`UX-4658`), each value in a cell of its own - on the same two pages `drawn`
     boots, so a fold (`scale`, folded past `PATH_HEAD+PATH_TAIL`) and
     an unfolded path (`macro_micro`) are both read. No `chrome`/`node`
     guard here: `TestDisclosuresAndLinksAreLegible`'s own `@needs_browser`
@@ -330,12 +332,13 @@ class TestDisclosuresAndLinksAreLegible:
         for name, found in disclosures.items():
             assert found.get("button.twin-toggle") is not None, name
 
-    def test_path_box_name_separates_its_three_values(self, disclosures):
+    def test_a_path_line_separates_its_three_values(self, disclosures):
         for name, found in disclosures.items():
-            label = found.get("a.path-box")
-            assert label, name
-            parts = [part.strip() for part in label.split(",")]
-            assert len(parts) >= 2 and all(parts), (name, label)
+            assert found["path"], name
+            for parts in found["path"]:
+                assert len(parts) == 3 and all(part.strip() for part in parts), (name, parts)
+                # Its name alone is what the link says, so nothing is glued to it.
+                assert parts[1].strip() not in parts[0], (name, parts)
 
 
 #: UX-1051 (styleguide §6d's sixth grade, **form-control**): the tokens

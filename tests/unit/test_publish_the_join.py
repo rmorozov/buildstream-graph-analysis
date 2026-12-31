@@ -364,21 +364,26 @@ class TestOnePlaneIsNotAJoin:
 _RENDER = r"""
 const shim = await import(process.env.BGA_DOM_SHIM);
 shim.installDocument();
-const sections = await import("%(sections)s");
+const { partTrust } = await import("%(viewer)s");
 const flat = (n, out = []) => {
   out.push(n);
   for (const c of n.children ?? []) flat(c, out);
   return out;
 };
 const read = (value) => {
-  const s = sections.renderSection("element_join_coverage", value, {},
-                                   undefined);
-  if (!s) return { rendered: false };
-  const nodes = flat(s);
-  return { rendered: true, empty: s.attrs?.["data-empty"] ?? null,
-           sentence: nodes.filter((n) => n.className === "empty-population")
-             .map((n) => n.textContent)[0] ?? null,
-           tags: [...new Set(nodes.map((n) => n.tagName))] };
+  // `UX-4660`: the block's figures are lines of the list of every figure, and the check above it says there was no Plane 2.
+  const payload = { schema: "x", element_join_coverage: value, confidence: { task_coverage: 1, task_count: 11 },
+                    ...(value.plane2_elements ? { plane2_coverage: { processes: 5 } } : {}) };
+  const rows = partTrust.draw({ payload, schemas: {} }).filter(Boolean);
+  const list = rows.find((n) => n.id === "figures"), fold = list.querySelector("details");
+  fold.open = true;
+  fold.dispatchEvent({ type: "toggle" });
+  const said = {};
+  for (const n of flat(list)) {
+    const path = n.attrs?.["data-figure"] ?? "";
+    if (path.startsWith("element_join_coverage.")) said[path.split(".")[1]] = n.children[2].textContent;
+  }
+  return { said, checks: rows.find((n) => n.attrs?.["data-section"] === "confidence").textContent };
 };
 console.log(JSON.stringify({
   noPlane2: read({ joined_elements: 0, plane1_elements: 11,
@@ -397,7 +402,7 @@ def rendered():
     import pathlib as _pathlib
 
     repo = _pathlib.Path(__file__).resolve().parents[2]
-    script = _RENDER % {"sections": (repo / "bga/viewer/sections.js").as_uri()}
+    script = _RENDER % {"viewer": (repo / "tests/viewer.mjs").as_uri()}
     done = subprocess.run(
         [_node, "--input-type=module", "-e", script], capture_output=True, text=True, cwd=str(repo), timeout=60
     )
@@ -415,22 +420,20 @@ class TestAJoinWithNoPlaneTwoSaysSo:
 
     def test_the_zero_coverage_block_carries_the_sentence(self, rendered):
         out = rendered["noPlane2"]
-        assert out["rendered"], out
-        assert out["empty"] == "true", out
-        assert out["sentence"], "no sentence where the zeros were"
-        assert out["sentence"].startswith("Plane 2 not captured"), out["sentence"]
+        assert "Nothing was read inside the elements" in out["checks"], out
+        assert out["said"]["plane2_elements"] == "not captured", out
 
     def test_it_draws_no_zeros_to_be_read_as_measurements(self, rendered):
         """The other half: the numbers go, they are not annotated."""
-        assert "dd" not in rendered["noPlane2"]["tags"], rendered["noPlane2"]["tags"]
+        said = rendered["noPlane2"]["said"]
+        assert said["plane1_elements"] == "11" and "0" not in said.values(), said
 
     def test_a_real_join_is_untouched(self, rendered):
         """So the rule is a distinction rather than a section that never
         renders its numbers."""
         out = rendered["joined"]
-        assert out["empty"] is None, out
-        assert out["sentence"] is None, out
-        assert "dd" in out["tags"], out["tags"]
+        assert "Nothing was read" not in out["checks"], out
+        assert out["said"]["joined_elements"] == "9" and out["said"]["aggregating_dependency_pairs"] == "0", out
 
 
 class TestTheUndeclaredGateIsLoadBearing:

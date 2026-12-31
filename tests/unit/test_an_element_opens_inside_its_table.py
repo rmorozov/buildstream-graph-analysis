@@ -88,8 +88,11 @@ _READ = r"""
   const nothing = [...document.querySelectorAll('[data-section^="nothing-"]')].map((n) => ({ key: n.dataset.section, held: n.querySelectorAll("section").length,
     said: n.querySelector(".section-answer").textContent.split(" \u00b7 ").length, height: n.getBoundingClientRect().height }));
   const loners = [...document.querySelectorAll("section.chapter")].map((n) => [...n.children].filter((k) => k.hasAttribute("data-nothing")).length);
-  const bars = [...document.querySelectorAll(".path-track > span")].map((n) => {
-    const at = getComputedStyle(n); return [parseFloat(at.getPropertyValue("--from")), parseFloat(at.getPropertyValue("--w"))]; });
+  // `UX-4658`: a line an element, each at its place along the path.
+  document.querySelector("#critical_path_detail > details").dispatchEvent(new Event("toggle"));
+  document.querySelector("#critical_path_detail .more-lines")?.click();
+  const bars = Object.fromEntries([...document.querySelectorAll("#critical_path_detail .bar-line:not(.bar-head)")].map((n) => {
+    const at = getComputedStyle(n.querySelector(".track > span")); return [n.querySelector("a").textContent, [parseFloat(at.getPropertyValue("--from")), parseFloat(at.getPropertyValue("--w"))]]; }));
   const wide = document.documentElement.scrollWidth - innerWidth;
   // A long name wraps before the time beside it.
   const long = rows()[0], link = long.querySelector('td[data-column="element"]');
@@ -210,15 +213,16 @@ class TestAnElementOpensInsideItsTable:
     def test_the_path_is_drawn_in_order_and_to_scale(self, got, width):
         bars = got[width]["bars"]
         path = got[width]["payload"]["path"]
-        assert len(bars) >= len(path) > 2, bars
-        at = 0.0
-        for row in path:
-            here = [
-                bar for bar in bars if abs(bar[0] - at * 100) < 0.01 and abs(bar[1] - row["share_of_path"] * 100) < 0.01
-            ]
-            assert here, (row["element_uid"], at, bars)
-            at += row["share_of_path"]
-        assert abs(at - 1) < 0.01 and got[width]["wide"] <= 0
+        # `UX-4658`: a line an element that took any time, where it ran, as long as it took.
+        took = [row for row in path if row["duration_us"]]
+        assert len(took) > 2 and set(bars) == {row["element_uid"] for row in took}, bars
+        places = [bars[row["element_uid"]] for row in took]
+        assert places == sorted(places), places
+        longest = max(row["duration_us"] for row in took)
+        widest = max(long for _, long in places)
+        for row, (start, long) in zip(took, places):
+            assert abs(long / widest - row["duration_us"] / longest) < 0.01 and start >= 0 and start + long < 1.001, row
+        assert got[width]["wide"] <= 0
 
 
 _HOURS = r"""

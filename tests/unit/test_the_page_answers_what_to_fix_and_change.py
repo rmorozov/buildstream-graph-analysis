@@ -68,7 +68,7 @@ _READ = r"""
   }
   const lead = document.querySelector('section.chapter[data-chapter="machine"]'), cores = document.querySelector('section[data-section="utilization_envelope"]');
   const machine = { answer: lead.querySelector(".chapter-answer").textContent, first: [...lead.children].find((n) => n.dataset.section)?.dataset.section, drawn: Boolean(cores.querySelector(".lanes")),
-    waited: [...cores.children].filter((n) => n.matches("p") && n.checkVisibility()).map((n) => n.textContent), fold: [...cores.querySelectorAll(":scope > details.rest section")].map((n) => n.dataset.section) };
+    waited: [cores.querySelector("summary")].filter((n) => n.checkVisibility()).map((n) => n.textContent), stretches: cores.querySelectorAll(".bar-lines > .bar-line").length };
   return { landed, others, byTime, other, asked, machine, wide: document.documentElement.scrollWidth - innerWidth };
 })()
 """
@@ -273,14 +273,14 @@ def test_a_link_carries_the_element_asked_about(got):
 @_WIDTHS
 def test_the_machine_s_chapter_opens_on_its_drawing(got, width):
     seen, said = got["sampled", width]["machine"], got["sampled", width]["payload"]
-    assert seen["drawn"] and seen["first"] == "utilization_envelope"
+    assert seen["drawn"] and seen["first"] == "capacity_recommendation"  # `UX-4659`: the builders, then the cores
     assert re.match(r"(Yes|Mostly|No): \d+\.\d of 4 cores were busy on average", seen["answer"]), seen["answer"]
     longest = max(said["underutilized_intervals"], key=lambda row: row["duration_us"])
     assert len(seen["waited"]) == 1 and shown.duration(longest["duration_us"]) in seen["waited"][0].replace(
         "\u00a0", " "
     )
-    assert seen["waited"][0].startswith("A core stood idle with work to do: ")
-    assert "underutilized_intervals" in seen["fold"]
+    assert seen["waited"][0].startswith("When did a core stand idle?")
+    assert seen["stretches"] >= min(8, len(said["underutilized_intervals"]))
     plain = got["small", width]["machine"]
     assert not plain["drawn"] and plain["first"] == "capacity_recommendation" and "builder slots" in plain["answer"]
 

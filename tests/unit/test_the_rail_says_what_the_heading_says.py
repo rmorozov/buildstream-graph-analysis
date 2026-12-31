@@ -163,6 +163,14 @@ _PALETTE = """
     const hit = offered().find(([jump]) => jump === key);
     out.push({ key, heading, palette: hit ? hit[1] : null });
   }
+  // `UX-4660`: a table is a line of the list of every figure, reached by the name on that line.
+  for (const line of document.querySelectorAll("#figures .tables > li")) {
+    const [part, name] = [...line.children].map((n) => n.textContent.trim()), heading = part === "Run" ? name : `${part} \u203a ${name}`;
+    box.value = heading;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    const hit = offered().find(([jump]) => jump === line.id);
+    out.push({ key: line.id, heading, palette: hit ? hit[1] : null, rail: null });
+  }
   box.value = "";
   box.dispatchEvent(new Event("input", { bubbles: true }));
   return out;

@@ -83,16 +83,15 @@ _LAND = r"""
     [...document.querySelectorAll(".jump-hits button[data-jump]")].find((b) => b.getAttribute("data-jump") === key)
       ?.click();
   };
-  const rows = [...document.querySelectorAll('table[data-table="binary_cost"] > tbody > tr[data-binary]')];
+  // `UX-4660`: no binary has a row at rest: its table is drawn as the jump lands, bounded, so a late name is one the bound leaves out.
   const names = [];
   for (let i = 0; !names.length && i < 1000; i += 1) {
-    jump.value = `lognormal-${String(i).padStart(3, "0")}`;
+    jump.value = `lognormal-${String(KIND === "unmounted" ? 999 - i : i).padStart(3, "0")}`;
     jump.dispatchEvent(new Event("input", { bubbles: true }));
     names.push(...[...document.querySelectorAll(".jump-hits button[data-jump^='lognormal-']")]
       .map((b) => b.getAttribute("data-jump")).filter((name) => !document.querySelector(`[data-binary="${name}"]`)));
   }
-  const key = { element: rows[rows.length - 1]?.getAttribute("data-element"),
-                binary: rows[rows.length - 1]?.getAttribute("data-binary"), unmounted: names[0] }[KIND];
+  const key = KIND === "element" ? [...document.querySelectorAll("#elements [data-element]")].pop()?.getAttribute("data-element") : names[0];
   // `UX-1260`: the side list beside the report as it is pressed.
   const rail = Boolean(document.querySelector(".toc")?.checkVisibility());
   press(key);
@@ -170,7 +169,7 @@ class TestJumpFindsWhatTheRailLists:
                 target
             )
         # `UX-1225`: a binary lands on its own table filtered to it, so its tools sit above the row, not over it.
-        assert all(t["hash"] == "#by_binary" for t in landed if t["tag"] == "TR"), landed
+        assert all(t["hash"] == "#table-by_binary" for t in landed if t["tag"] == "TR"), landed
         rows = [t for t in landed if t["tag"] == "TR"]
         assert rows, landed
         # `UX-1235`: the stuck tools are measured, not the hash: their bottom clears the row, one row is shown.
@@ -181,7 +180,7 @@ class TestJumpFindsWhatTheRailLists:
         rows = [t for t in landed if t["kind"] != "element"]
         assert len(rows) == 2 and all(t["rail"] for t in rows), rows
         for t in rows:
-            assert t["tag"] == "TR" and t["hash"] == "#by_binary" and t["shown"] == 1, t
+            assert t["tag"] == "TR" and t["hash"] == "#table-by_binary" and t["shown"] == 1, t
             # `UX-4495`: rows shorten the chapter, so a landing near the foot is where the page ends, still under the tools.
             assert abs(t["top"] - max(t["section"], t["stuck"])) <= 8 or t["fromEnd"] == 0 and t["top"] < 850, t
             assert 0 < t["stuck"] <= t["top"] + 1, t

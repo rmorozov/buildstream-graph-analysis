@@ -26,9 +26,6 @@ export const QUANTITY = "bga:quantity";
 
 export const SEVERITY = "bga:severity";
 
-//: `UX-4626`: the share of the wall clock from which one part fills the bar.
-export const ONE_COLOUR = 0.9;
-
 /** What every "saves up to" rests on (`UX-4486`). */
 export const CEILING = "How much shorter the critical path is if this element takes no time. A smaller fix shortens it by that or less.";
 
@@ -497,7 +494,8 @@ export function cssId(uid) {
 
 // `UX-216`: a finding's element links to its section; `data-element` feeds the cross-reference.
 export const elementLink = (uid) => el("a", { href: `#${cssId(uid)}`, "data-element": uid },
-                                el("code", {}, uid));
+  // `UX-1172`: a long name breaks after a `/`, not inside a token.
+  el("code", {}, String(uid).split(/(?<=\/)/).flatMap((part, i) => (i ? [el("wbr"), part] : [part]))));
 
 // UX-1249: each element a detail line names becomes its link there, once; `named` collects them.
 export function linkNames(line, uids, named) {

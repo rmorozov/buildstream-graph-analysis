@@ -316,7 +316,9 @@ class TestEveryFocusableClassShowsTheRingForReal:
 _OPEN_EVERY_CHAPTER = (
     '(() => { for (const b of document.querySelectorAll("button.chapter-open")) b.click(); '
     # `UX-4495`: a table is under its block's own row.
-    'for (const d of document.querySelectorAll("details.answer-row")) d.open = true; return null; })()'
+    'for (const d of document.querySelectorAll("details.answer-row")) d.open = true; '
+    # `UX-4660`: and a table the page draws as bars is in the list of every figure.
+    f"{pages.EVERY_TABLE_JS} return null; }})()"
 )
 
 _READ_EXPAND = r"""

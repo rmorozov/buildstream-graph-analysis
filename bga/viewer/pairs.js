@@ -562,21 +562,6 @@ const PROGRAMS = {
 };
 export const programIs = (binary) => (Object.hasOwn(PROGRAMS, binary) ? PROGRAMS[binary] : null);
 
-/** `UX-4631`, `UX-4632`: programs by the CPU they took, each a bar against the first; `note` says one more thing of a row. */
-export function programRows(rows, share, note) {
-  const most = Math.max(1, ...rows.map((row) => row.cpu_us ?? 0));
-  return el("ol", { class: "programs" }, rows.map((row) => {
-    const bar = el("span", {});
-    bar.style.setProperty("--w", String((row.cpu_us ?? 0) / most));
-    const [is, part] = [programIs(row.binary), share(row)];
-    return el("li", { "data-program": row.binary, "data-cpu-us": String(row.cpu_us) },
-      el("span", { class: "program" }, row.name ?? row.binary, is && el("span", { class: "muted" }, ` ${is}`)),
-      el("span", { class: "reach", "aria-hidden": "true" }, bar),
-      el("span", { class: "num" }, typeof part === "number" ? quantity(part, "share") : ""), el("span", { class: "num" }, quantity(row.cpu_us, "duration_us")),
-      el("span", { class: "muted" }, note(row)));
-  }));
-}
-
 /** `UX-4634`: the graph by depth over every dependency: how many elements each level has, how many were built, whether the critical path stands on it. */
 export function graphLevels(payload) {
   const depth = Object.entries(payload?.elements?.unweighted_depth ?? {}), ran = payload?.[TASK_DURATIONS];
@@ -619,8 +604,8 @@ export function drawLevels(payload) {
       levels.some((one) => one.path) ? key("path", "the critical path") : null, per > 1 ? key("per", `a bar is ${per} levels, as wide as the widest of them`) : null));
 }
 
-/** `UX-4635`: what was checked of this run and what to watch for, one a row; `captured` says when and where. */
-export function trustChecks(payload, captured) {
+/** `UX-4635`: what was checked of this run and what to watch for, one a row. */
+export function trustChecks(payload) {
   const { task_coverage: timed, task_count: tasks, hard_gates: gates, failed_task_count: failed, run_identity_available: named, run_mode: mode, critical_path_cached: reused } = payload?.confidence ?? {};
   const rows = [], say = (good, text, detail) => rows.push(el("li", { "data-good": String(good) }, el("span", { class: "mark", role: "img", "aria-label": good ? "Good" : "Watch for" }),
     el("span", {}, text), el("span", { class: "muted" }, detail ?? "")));
@@ -633,7 +618,7 @@ export function trustChecks(payload, captured) {
   const { measured_processes: read, unmeasured_processes: lost } = payload?.cpu_time ?? {};
   if (typeof read === "number" && typeof lost === "number" && read + lost > 0) {
     say(read / (read + lost) >= 0.9, `CPU was read for ${quantity(read / (read + lost), "share")} of recorded processes`, `${tally(read)} of ${tally(read + lost)}`);
-  } else if (!payload?.plane2_coverage) say(false, "Nothing was read inside the elements", "This run has no Plane 2, so no program is named");
+  } else if (!payload?.plane2_coverage) say(false, "Nothing was read inside the elements", payload?.plane2_absence ?? "This run has no Plane 2, so no program is named");
   const passed = Object.values(gates ?? {}), good = passed.filter(Boolean).length, { apart, unfit, stopped } = doubts(payload);
   if (passed.length) {
     say(good === passed.length && !apart, good < passed.length || apart ? "The records contradict each other" : "The records agree with each other",
@@ -646,5 +631,11 @@ export function trustChecks(payload, captured) {
     say(false, "It was not a full build", reused?.length ? `${plural(reused.length, "element")} of the critical path came from the cache; a clean build makes ${reused.length === 1 ? "it" : "them"} too`
       : "Some elements came from the cache; a clean build makes them too");
   } else if (mode === "unknown") say(false, "Whether it was a full build is not recorded");
-  return rows.length ? el("div", { class: "trust" }, el("ul", { class: "checks" }, rows), captured ? el("p", { class: "muted captured" }, `Captured ${captured}`) : null) : null;
+  const { joined_elements: inside, plane2_elements: seen } = payload?.element_join_coverage ?? {}, { element_count: brief, epsilon_us: grid } = payload?.duration_resolution ?? {};
+  const built = payload?.cache?.built_elements;
+  if (seen > 0 && typeof inside === "number") {
+    say(!(built > inside), `Programs were read inside ${plural(inside, "element")}`, built > inside ? `${tally(built)} were built; the others ran none, or none that could be read` : null);
+  }
+  if (brief > 0) say(false, `${plural(brief, "element")} took less than the clock can tell`, `Under half of ${quantity(grid, "duration_us")}, so ${brief === 1 ? "it reads" : "they read"} as zero`);
+  return rows.length ? el("div", { class: "trust" }, el("ul", { class: "checks" }, rows)) : null;
 }

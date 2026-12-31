@@ -32,7 +32,11 @@ _KEYS = """
     const key = b.getAttribute("data-json-toggle");
     return { key, title: b.title, ariaLabel: b.getAttribute("aria-label") };
   });
-  return { spans: spans.length, toggles };
+  // `UX-4658`: a question's row copies its JSON from its own menu, which is named for the question.
+  const menus = [...document.querySelectorAll(".answer-row")].flatMap((row) => {
+    const menu = row.parentElement.querySelector(":scope > .row-menu");
+    return menu ? [{ asks: row.querySelector("h3").textContent.trim(), name: menu.querySelector("summary").getAttribute("aria-label") }] : []; });
+  return { spans: spans.length, toggles, menus };
 })()
 """
 
@@ -51,6 +55,8 @@ class TestTheKeyStaysOffTheHeading:
 
     def test_every_toggle_carries_its_key(self, measured):
         toggles = measured["toggles"]
-        assert len(toggles) >= 30, len(toggles)
+        assert len(toggles) >= 10 and len(measured["menus"]) >= 5, (len(toggles), measured["menus"])
+        unnamed = [menu for menu in measured["menus"] if menu["asks"] not in (menu["name"] or "")]
+        assert not unnamed, unnamed
         missing = [t for t in toggles if t["key"] not in t["title"]]
         assert not missing, missing

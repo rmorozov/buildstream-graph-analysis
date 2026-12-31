@@ -56,7 +56,11 @@ _TEXT = r"""
     const t = node.data.trim();
     if (/(?<![\w.])\d{4,}(\.\d)? h\b/.test(t) || /(?<![\w.])\d{4,}\.\d+×/.test(t)) found.push(t.slice(0, 60));
   }
-  const started = [...document.querySelectorAll("dt, th, label")]
+  // `UX-4660`: a figure of the list, found by its name.
+  const search = document.querySelector("#figures input[type=search]");
+  search.value = "started at";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  const started = [...document.querySelectorAll("#figures .figures > li > span")]
     .find((n) => /Started at/.test(n.textContent));
   return { found, started: started?.parentElement?.textContent.replace(/\s+/g, " ") ?? null };
 })()
@@ -102,9 +106,9 @@ class TestAnInstantIsNotADuration:
     def test_no_value_reads_an_epoch_as_hours_or_a_ratio_as_thousands(self, tmp_path_factory):
         uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path_factory.mktemp("instant"))
         with Browser(chrome) as browser:
-            seen = browser.measure(uri, _TEXT)
+            seen = browser.measure(uri, pages.every_table(_TEXT))
         assert seen["found"] == []
-        assert re.search(r"Started at, since the epoch\s*\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC", seen["started"] or ""), (
+        assert re.search(r"Started at, since the epoch.*?\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC", seen["started"] or ""), (
             seen
         )
 

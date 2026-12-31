@@ -392,7 +392,7 @@ the measurements:
 
    | job | grade | channel | selectors |
    |---|---|---|---|
-   | 1 links and text controls | accent | color | `a` `.path-box > .path-name` `button.fold-more` `button.path-more` `.more-lines` `.fix-line .copy-text` |
+   | 1 links and text controls | accent | color | `a` `button.fold-more` `.more-lines` `.fix-line .copy-text` |
    | 2 hover | accent | border | `button:hover` `.investigate button:hover` `.chip:hover` |
    | 3 a toggle that is on | accent | border, box-shadow | `button[aria-pressed="true"]` |
    | 4 the current focus (§6e.8) | accent | outline | `a:focus-visible` `button:focus-visible` `input:focus-visible` `select:focus-visible` `summary:focus-visible` `[tabindex]:focus-visible` `code.next-command:focus-visible` `section[data-jumped="true"]` `[data-jumped="true"]` `.jump-hits li[data-active="true"] > button` |
@@ -401,7 +401,7 @@ the measurements:
    | 6 info and low severity | accent | border | `.finding[data-severity="info"]` `.finding[data-severity="low"]` `.advice[data-severity="info"]` `.advice[data-severity="low"]` |
    | 7 drawing marks | accent-mark | fill | `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 7 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.series.exhibit .spark-point` |
-   | 7 drawing marks | accent-mark | background | `.wf-fill` `.lane-mark` `td[data-bar]` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.reach > span` `.answer-row > summary .grade` `.track > span` `.fix-line > .track > [data-tone="rest"]` `.key-mark` `.dot` |
+   | 7 drawing marks | accent-mark | background | `.wf-fill` `.lane-mark` `td[data-bar]` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.grade` `.track > span` `.fix-line > .track > [data-tone="rest"]` `.key-mark` `.dot` |
    | 7 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -784,7 +784,7 @@ column re-read in round 73:
                  elements   landed   opened    words   controls    nodes
 golden                  4    3,800   15,618    7,144        427    2,498
 macro_micro            11    5,965   31,804   12,002        750    5,686
-budget, to 50 elts             2,800    8,000   14,400        908    7,900
+budget, to 50 elts             2,800    5,300   10,900        620    5,250
 
 scale               1,202    4,763   26,242   36,542      1,941   24,294
 budget, to 4,000 elts          7,000   32,000   41,000      2,300   27,500
@@ -811,7 +811,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          2,800   10,000   15,500      1,235    8,750
+budget, to 4,100 elts          2,800    5,000   11,000        650    5,500
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -1439,7 +1439,7 @@ out of a real browser rather than out of this file.
 |---|---|---|
 | **standing** | `--muted-bg`, solid, 8px | a control you press on purpose — copy, investigate, the rail's steps |
 | **quiet** | transparent, solid, 8px | an inline toggle beside something it must not compete with — a fold, a chapter, a JSON door |
-| **text** | transparent, solid, 8px, **`--accent` words** | shows more of what is already here, or copies one line: `fold-more`, `path-more`, `more-lines`, `copy-text` (`UX-4652`; dashed until then) |
+| **text** | transparent, solid, 8px, **`--accent` words** | shows more of what is already here, or copies one line: `fold-more`, `more-lines`, `copy-text` (`UX-4652`; dashed until then) |
 | **door** | transparent, solid, **50%** | `UX-317`'s circular `?` |
 | **form-control** | `--muted-bg`, solid, 8px | every `select` and text `input` at rest — the query builder, the view picker, the run picker (`UX-1051`) |
 
@@ -2284,9 +2284,8 @@ the plan is a fold under it, *What if I fix these?*.
 gravest severity, the words of its first finding and how many it holds. The
 groups were topics of their own; §3u seats them in the chapters.
 
-**A bar of one colour is a sentence** (`UX-4626`, `ONE_COLOUR`). Where one part
-is 90% of the wall clock or more, the chapter's sentence says every part and
-no bar is drawn. The figures and tables behind the path are one line under
+**A bar of one colour is a sentence** (`UX-4626`). The chapter's
+sentence says every part of the wall clock, and no bar repeats it (`UX-4658`). The figures and tables behind the path are one line under
 it.
 
 ## 3s. An order that answers, a question with a box, a verdict (round 373)
@@ -2656,7 +2655,7 @@ and holds each path to it, both ways.
 | `element_join[].unused_dependencies` | reveal | element list |
 | `optimization_horizon[].entering` | reveal | element list, per step |
 | `element_join[].recommendations` | table | element list |
-| `findings[].evidence.steps[].entering` | JSON door | `findings`' door |
+| `findings[].evidence.steps[].entering` | JSON door | the menu of the row its finding stands in |
 | `restructuring[].elements` | JSON door | `restructuring`'s door |
 | `element_join[].aggregating_dependencies` | not drawn | by construction |
 | `element_join[].worst_redundancy.elements` | not drawn | by construction |
@@ -2770,7 +2769,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 |---|---|---|
 | §1 | `test_the_mapping_is_law.py` | named |
 | §1a | `test_a_command_renders_as_a_command.py`, `test_a_counted_figure_is_derived.py`, `test_a_new_control_class_lands_declared.py`, `test_the_contract_names_its_vocabulary.py`, `test_the_vocabulary_has_the_shape.py` | |
-| §1b | `test_the_page_names_who_held_a_job_slot.py`, `test_the_host_series_names_what_slowed_it.py`, `test_the_merge_carries_every_field.py`, `test_a_finding_says_whether_it_is_new_since_the_baseline.py`, `test_a_traced_elements_binaries_reach_the_page.py`, `test_a_low_cores_busy_chain_element_is_recommended.py`, `test_analyze_finds_the_report_beside_a_capture.py`, `test_physical_cores_are_context_beside_the_logical_denominator.py`, `test_a_build_tool_source_reach_is_expected.py` |  |
+| §1b | `test_the_page_names_who_held_a_job_slot.py`, `test_the_host_series_names_what_slowed_it.py`, `test_the_merge_carries_every_field.py`, `test_a_finding_says_whether_it_is_new_since_the_baseline.py`, `test_a_traced_elements_binaries_reach_the_page.py`, `test_a_low_cores_busy_chain_element_is_recommended.py`, `test_analyze_finds_the_report_beside_a_capture.py`, `test_physical_cores_are_context_beside_the_logical_denominator.py`, `test_a_build_tool_source_reach_is_expected.py`, `test_every_figure_is_in_one_list.py` |  |
 | §1c | `test_the_first_finding_is_an_action.py`, `test_findings_are_listed_by_severity.py`, `test_the_binary_question_has_a_binary_total.py`, `test_the_page_checks_its_verdicts_agree.py`, `test_the_hero_leads_with_the_largest_saving.py` |  |
 | §1d | `test_a_next_step_names_the_run_by_its_snapshot.py`, `test_every_finding_publishes_its_step.py`, `test_a_controls_words_fit_and_stand_apart.py` | `UX-429`'s `test_a_command_renders_as_a_command.py` also holds it and cites §1 and §1a, not §1d |
 | §1e | `test_a_new_control_class_lands_declared.py`, `test_a_runbook_is_not_a_table.py`, `test_the_decision_is_said_once.py` | |
@@ -2778,7 +2777,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §2a | `test_a_drawing_is_graded.py`, `test_a_new_control_class_lands_declared.py`, `test_emphasis_is_a_budget.py`, `test_the_page_conforms_to_its_sections.py`, `test_the_report_you_can_attach.py`, `test_the_views_that_draw.py`, `test_the_vocabulary_has_the_shape.py`, `test_a_segment_label_never_overprints_its_neighbour.py` | |
 | §2b | `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_a_new_control_class_lands_declared.py`, `test_the_page_conforms_to_its_sections.py`, `test_the_report_is_read_not_decoded.py`, `test_the_report_you_can_attach.py`, `test_a_printed_filtered_table_states_its_filter.py`, `test_print_fits_the_sheet_and_prints_no_dead_apparatus.py`, `test_print_opens_every_fold_and_drops_its_controls.py` | |
 | §2c | | `UX-350`'s `test_the_shape_channel_is_built.py` built the channel and cites §2 |
-| §2d | `test_the_vocabulary_has_the_shape.py`, `test_the_builder_sweep_is_drawn.py`, `test_the_build_is_drawn_over_time.py`, `test_the_first_screen_fits_any_build.py` | |
+| §2d | `test_the_vocabulary_has_the_shape.py`, `test_the_builder_sweep_is_drawn.py`, `test_the_build_is_drawn_over_time.py`, `test_the_first_screen_fits_any_build.py`, `test_the_builders_are_read_off_the_sweep.py` | |
 | §2e | `test_a_ranked_card_shows_the_map_rows.py` | `UX-1267`: the map rows ride the ranked card, in a closed fold |
 | §2f | `test_a_distribution_twin_draws_every_mark.py` | |
 | §3 | `test_the_tools_scale_with_the_table.py`, `test_one_click_from_investigation.py` | named |
@@ -2801,7 +2800,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
 | §3s | `test_the_page_answers_what_to_fix_and_change.py` | `UX-4627`, `UX-4628`, `UX-4629` |
 | §3t | `test_a_fix_says_why_it_is_slow.py` | `UX-4630`, `UX-4631`, `UX-4632` |
-| §3u | `test_findings_stand_with_their_question.py` | `UX-4633`, `UX-4634`, `UX-4635` |
+| §3u | `test_findings_stand_with_their_question.py`, `test_every_finding_has_a_seat.py` | `UX-4633`, `UX-4634`, `UX-4635` |
 | §3v | `test_every_row_is_one_kind.py`, `test_the_year_loads_after_the_page.py`, `test_an_opened_element_says_what_became_of_it.py`, `test_every_list_of_elements_is_one_table.py` | `UX-4651` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |

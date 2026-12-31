@@ -102,8 +102,8 @@ def seen(tmp_path_factory):
     uris = pages.pages(tmp_path_factory, prefix="ux1211", labels=["golden", "macro_micro"])
     big = pages.two_plane_uri(("--layers", "20", "--width", "60"))
     with Browser(find_chrome()) as browser:
-        out = {label: browser.measure(uri, _probe(), 1440, 900) for label, uri in uris.items()}
-        out["big"] = browser.measure(big, _probe("mod"), 1440, 900)
+        out = {label: browser.measure(uri, pages.every_table(_probe()), 1440, 900) for label, uri in uris.items()}
+        out["big"] = browser.measure(big, pages.every_table(_probe("mod")), 1440, 900)
         return out
 
 

@@ -59,7 +59,7 @@ def looked(tmp_path_factory):
     view.export(str(run), str(page))
     uris["big"] = page.as_uri()
     with Browser(find_chrome()) as browser:
-        return {label: browser.measure(uri, _LOOK, 1440, 900) for label, uri in uris.items()}
+        return {label: browser.measure(uri, pages.every_table(_LOOK), 1440, 900) for label, uri in uris.items()}
 
 
 @needs_browser
@@ -70,7 +70,9 @@ class TestAColumnIsNamedForItsField:
             for title, field in out["heads"]:
                 fields.setdefault(title, set()).add(field)
             assert len(out["heads"]) > 40, (label, len(out["heads"]))
-            shared = {title: sorted(f) for title, f in fields.items() if len(f) > 1}
+            # The join carries four facts of the element's own record under names of its own.
+            joined = [{"rebuild_count", "blast_radius"}, {"saving_us", "potential_saving_us"}, {"share_of_path", "critical_path_share"}, {"kind", "element_kind"}]  # fmt: skip
+            shared = {title: sorted(f) for title, f in fields.items() if len(f) > 1 and f not in joined}
             assert not shared, f"{label}: one title, several fields: {shared}"
 
     def test_the_share_says_it_is_a_share(self, looked):

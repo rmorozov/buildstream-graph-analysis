@@ -33,15 +33,13 @@ import { plainValue } from "./primitives.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
 import { LIFTED_SECTION, drawnRecord, filterSection, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
-import { drawLevels, renderPairs, taskSignalTable, trustChecks } from "./pairs.js";
+import { drawLevels, renderPairs, taskSignalTable } from "./pairs.js";
 import { columnCells } from "./tables.js";
 import { joinHash } from "./viewstate.js";
-import { PLANE2_NOT_CAPTURED, REST_ABOVE, foldRest, many } from "./views.js";
+import { REST_ABOVE, foldRest } from "./views.js";
 import { renderFindings, renderVerdict } from "./findings.js";
-import { MACHINE_ANSWERS, coresOverTime, sizingCard, stretchCount, stretchesSentence } from "./part_machine.js";
-import { TIME_ANSWERS, drawDurations, drawPrograms } from "./part_time.js";
+import { TIME_ANSWERS } from "./part_time.js";
 import { ELEMENTS_ANSWERS } from "./part_elements.js";
-import { TRUST_ANSWERS } from "./part_trust.js";
 import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, OBJECT_INLINE_FIELDS } from "./cells.js";
 
 /**
@@ -294,22 +292,10 @@ function mapSectionLabels(box, key, hint, node, payload, titles) {
 export function renderSection(key, value, hint = {}, node = undefined,
                               investigate = null, payload = undefined,
                               root = undefined) {
-  if (key in DRAWN_ELSEWHERE) return null;
   const elsewhere = FIELDS_DRAWN_ELSEWHERE[key];
   if (elsewhere && value && typeof value === "object" && !Array.isArray(value)) {
     value = Object.fromEntries(
       Object.entries(value).filter(([name]) => !(name in elsewhere)));
-  }
-  if (key === "agent_sizing" && value) return sizingCard(value, hint);
-  // `UX-536`: **a join with no Plane 2 in it is not a measurement of
-  // zero.** The evidence line already says these words on the same
-  // condition; the section presenting the zeros said nothing, under a
-  // heading that names two planes.
-  if (key === "element_join_coverage" && value
-      && Number(value.plane2_elements) === 0) {
-    return renderEmptySection(key, hint, node,
-      `${PLANE2_NOT_CAPTURED} for this run, so the two planes have `
-      + `nothing to agree on \u2014 these are not zeros that were measured.`);
   }
   // `UX-388`: empty is rendered, absent is not - and what tells them
   // apart is the *contract*, not the value. A declared collection with
@@ -495,33 +481,11 @@ export function renderSummary(payload, hints) {
 function foldFigures(section, key, value, payload) {
   const kids = [...(section?.children ?? [])];
   const under = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
-  if (key === "provenance") {
-    if (under && kids.length > under) foldRest(section, kids.slice(under), `All ${many(value.length, "claim")}`);
-    return;
-  }
-  if (key === "confidence") {
-    const checks = trustChecks(payload, payload?.run_instance?.started_at && SECTION_ANSWERS.run_instance(payload?.run_instance, payload));
-    if (checks) section.insertBefore(checks, kids[under] ?? null);
-  }
   if (key === "graph_metrics") {
     const drawn = under && kids.length > under ? drawLevels(payload) : null;
     if (!drawn) return;
     section.insertBefore(drawn, kids[under]);
     foldRest(section, kids.slice(under), "Figures of the graph");
-    return;
-  }
-  if (key === "binary_cost") {
-    if (under && kids.length > under) drawPrograms(section, kids.slice(under), payload);
-    return;
-  }
-  const [first, share] = { underutilized_intervals: ["costliest", "underutilized_share"],
-                           overcommitted_intervals: ["longest", "overcommitted_share"] }[key] ?? [];
-  if (first) {
-    const from = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
-    const count = stretchCount(payload, share), rows = value.length;
-    if (from && kids.length > from) foldRest(section, kids.slice(from), count === null ? many(rows, "sample")
-      : count > rows ? `The ${rows} ${first} of ${many(count, "stretch", "stretches")}`
-        : `${many(rows, "stretch", "stretches")}${rows > 1 ? `, the ${first} first` : ""}`);
     return;
   }
   const said = kids.some((node) => /section-(answer|lead)|exhibit/.test(String(node.className ?? "")));
@@ -539,15 +503,6 @@ function foldFigures(section, key, value, payload) {
     const own = doored ? [door, ...kids.slice(kids.indexOf(list))] : kids.slice(kids.indexOf(list));
     foldRest(section, own, `All ${terms} figures`);
   }
-  if (key === "element_duration_distribution") drawDurations(section, value, payload);
-  const drawn = key === "utilization_envelope" ? coresOverTime(payload) : null;
-  if (!drawn) return;
-  const after = [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null;
-  section.insertBefore(drawn, after);
-  // `UX-4629`: the longest wait of a core is what the drawing's second row is read for.
-  const waited = stretchCount(payload, "underutilized_share") === null ? null
-    : stretchesSentence(payload.underutilized_intervals, payload, "underutilized_share", () => "A core stood idle with work to do:");
-  if (waited) section.insertBefore(el("p", { class: "muted" }, waited.replace(/: (The|One)/, (hit) => hit.toLowerCase())), after);
 }
 
 /**
@@ -556,22 +511,8 @@ function foldFigures(section, key, value, payload) {
  * `null` where the fields are not there to say it.
  */
 export const SECTION_ANSWERS = {
-  ...TIME_ANSWERS, ...MACHINE_ANSWERS, ...ELEMENTS_ANSWERS, ...TRUST_ANSWERS,
+  ...TIME_ANSWERS, ...ELEMENTS_ANSWERS,
 };
-
-/** `UX-1261`: the binary the cost answer names links to its own by_binary row, filtered to it. */
-function linkAnswerBinary(lead, name) {
-  if (typeof name !== "string" || !name) return;
-  const text = lead.textContent;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const at = text.search(new RegExp(`(?<![\\w.+-])${escaped}(?![\\w.+-])`));
-  if (at < 0) return;
-  const query = `binary:${name}`;
-  const link = el("a", { href: joinHash("by_binary", new URLSearchParams({ "f.by_binary": query }).toString()),
-                         title: `${name}'s row in by binary` }, name);
-  link.addEventListener?.("click", () => filterSection(document, "by_binary", query));
-  lead.replaceChildren(text.slice(0, at), link, text.slice(at + name.length));
-}
 
 //: `UX-4622`: the answers that say a search found nothing.
 const FOUND_NOTHING = {
@@ -599,7 +540,6 @@ function leadWith(section, key, value, payload) {
                          "data-said": dropped.join(" ") }, said);
   section.insertBefore(lead, head.nextSibling ?? null);
   if (FOUND_NOTHING[key]?.(value)) section.setAttribute("data-nothing", "true");
-  if (key === "binary_cost") linkAnswerBinary(lead, payload?.by_binary?.[0]?.binary);
   // A pair the lead or a sibling count already says; the census reads `data-said`.
   if (Array.isArray(value?.cpu_disagreements) && !value.cpu_disagreements.length) {
     dropped.push("cpu_disagreements");
@@ -620,27 +560,25 @@ function leadWith(section, key, value, payload) {
   }
 }
 
-export function render(payload, schema, root, investigate = null) {
+/** `UX-4660`: one published key as the page draws it, wherever it stands; the critical path folds by its own numbers (`UX-270`). */
+export function sectionOf(key, payload, schema, investigate = null) {
+  return key === LIFTED_SECTION ? liftedCriticalPath(payload, schema)
+    : renderSection(key, payload[key], hintsOf(schema?.properties?.[key]), schema?.properties?.[key], investigate, payload, schema);
+}
+
+/** `drawn` are the keys whose block a part of the page replaces (`UX-4658`), so none is built to be thrown away. */
+export function render(payload, schema, root, investigate = null, drawn = []) {
   const hints = {};
   for (const [key, sub] of Object.entries(schema?.properties ?? {})) {
     const hint = hintsOf(sub);
     if (Object.keys(hint).length) hints[key] = hint;
   }
-  const nodes = schema?.properties ?? {};
 
   root.replaceChildren();
   for (const banner of renderVerdict(payload)) root.append(banner);
   for (const [key, value] of Object.entries(payload)) {
-    if (key === "schema" || key in TERMINAL_ONLY) continue;
-    // UX-270: the critical path is the one table that grows with *path
-    // depth* rather than element count, so it folds by the chain's own
-    // numbers. `UX-344` made it a key of the document rather than a row
-    // of `signals`, which is what it was already drawn as - this is the
-    // fold, kept, now that the section arrives on its own.
-    const section = key === LIFTED_SECTION
-      ? liftedCriticalPath(payload, schema)
-      : renderSection(key, value, hints[key] ?? {}, nodes[key],
-                      investigate, payload, schema);
+    if (key === "schema" || key in TERMINAL_ONLY || key in DRAWN_ELSEWHERE || drawn.includes(key)) continue;
+    const section = sectionOf(key, payload, schema, investigate);
     // `UX-302`: what this section was rendered *from*, so the "view as
     // JSON" toggle has a published value to show rather than a
     // re-serialisation of the DOM. Only the schema-driven sections get
@@ -651,7 +589,7 @@ export function render(payload, schema, root, investigate = null) {
     if (section) foldFigures(section, key, value, payload);
     if (section) root.append(recordSource(section, value));
   }
-  const summary = renderSummary(payload, hints);
+  const summary = drawn.includes("summary") ? null : renderSummary(payload, hints);
   if (summary) {
     root.append(recordSource(summary, Object.fromEntries(
       Object.entries(payload).filter(

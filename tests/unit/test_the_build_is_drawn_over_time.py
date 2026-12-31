@@ -200,7 +200,19 @@ _SAID = r"""
 const { installDocument } = await import(process.env.BGA_DOM_SHIM);
 installDocument();
 const { SECTION_ANSWERS } = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
-process.stdout.write(JSON.stringify(JSON.parse(process.env.BGA_ASK).map(([key, value, payload]) => SECTION_ANSWERS[key](value, payload))));
+const { partMachine, partTime } = await import(process.env.BGA_REPO + "/tests/viewer.mjs");
+// `UX-4658`, `UX-4659`: a value of the time or machine part is read off the row its question is.
+const ROW = { floors: "attribution", utilisation: "capacity_recommendation", ready_queue: "capacity_recommendation", cache: "cache", underutilized_intervals: "utilization_envelope" };
+const said = ([key, value, more]) => {
+  if (!ROW[key]) return SECTION_ANSWERS[key](value, more);
+  const payload = { attribution: {}, occupancy: { average_concurrency: 1, peak_concurrency: 1 }, [key]: value, ...more };
+  const row = [partTime, partMachine].flatMap((part) => part.draw({ payload, run: {}, schemas: {}, ask: () => null })).find((one) => one?.id === ROW[key]);
+  const fold = row.querySelector("details");
+  fold.open = true;
+  fold.dispatchEvent({ type: "toggle" });
+  return row.textContent;
+};
+process.stdout.write(JSON.stringify(JSON.parse(process.env.BGA_ASK).map(said)));
 """
 
 
@@ -219,6 +231,8 @@ def _stretch(at, took, *building):
         "start_offset_us": at * 10**6,
         "duration_us": took * 10**6,
         "building": [{"element": uid} for uid in building],
+        "busy_cores": 1.0,
+        "capacity_cores": 4,
     }
 
 
@@ -226,21 +240,18 @@ def _stretch(at, took, *building):
 def test_a_stretch_is_named_only_where_the_analysis_counts_them():
     """`UX-4487`: a table without the count lists samples, `build_over_time` or not; one that is cut names the longest it lists."""
     rows = [_stretch(4, 2), _stretch(6, 3, "a.bst")]
-    old = {"build_over_time": {}, "utilization_envelope": {"overcommitted_share": 0.5}}
-    new = {"utilization_envelope": {"overcommitted_share": 0.5, "overcommitted_stretches": 2}}
-    cut = {"utilization_envelope": {"overcommitted_share": 0.5, "overcommitted_stretches": 57}}
-    tied = [*rows, _stretch(20, 3)]
-    key = "overcommitted_intervals"
-    covered = (
-        "The host was overcommitted for 50.0% of the sampled build: load above its cores, or pages written to swap."
-    )
-    assert _said([key, rows, old], [key, rows, new], [key, rows, cut], [key, tied, new], [key, [], new]) == [
-        covered,
-        f"{covered} The longest stretch took 3.0 s, from 6.0 s on, and only a.bst had a task in it.",
-        f"{covered} The longest of the 2 listed took 3.0 s, from 6.0 s on, and only a.bst had a task in it.",
-        f"{covered} One of the longest stretches took 3.0 s, from 6.0 s on, and only a.bst had a task in it.",
-        None,
-    ]
+    idle = {"available": True, "underutilized_share": 0.5, "overcommitted_share": 0}
+    old = {"build_over_time": {"span_us": 40 * 10**6}, "utilization_envelope": idle}
+    new = {**old, "utilization_envelope": {**idle, "underutilized_stretches": 2}}
+    cut = {**old, "utilization_envelope": {**idle, "underutilized_stretches": 57}}
+    key = "underutilized_intervals"
+    samples, both, listed, none = _said([key, rows, old], [key, rows, new], [key, rows, cut], [key, [], new])
+    assert "50.0% of the build." in samples and "stretch" not in samples, samples
+    assert "50.0% of the build, in 2 stretches; the longest took 3.0 s." in both, both
+    assert "50.0% of the build, in 57 stretches; the longest listed took 3.0 s." in listed, listed
+    assert "Never, while an element ran or was ready." in none, none
+    # What was building in a stretch is its bar's own name, the longest first.
+    assert both.index("a.bst") < both.index("nothing"), both
 
 
 _CHAIN = {"members": ["a.bst", "b.bst"], "weighted_duration_us": 5_000_000}
@@ -312,24 +323,28 @@ _CHAIN = {"members": ["a.bst", "b.bst"], "weighted_duration_us": 5_000_000}
         (
             "cache",
             {"built_elements": 6, "cached_elements": 2, "hit_share": 0.25},
-            "6 elements built and 2 restored from the cache, 25.0% of the two together.",
+            "2 elements; 6 were built.The cache answered for 25.0% of the two together.",
         ),
-        ("cache", {"built_elements": 6, "cached_elements": None, "hit_share": None}, None),
+        ("cache", {"built_elements": 6, "cached_elements": None, "hit_share": None}, "This run does not say."),
     ],
 )
 def test_an_answer_says_what_its_field_measures(key, value, sentence):
     """`UX-4488`: the unit, the denominator and the assumption are the field's own; a tie is said, a missing figure is no answer."""
-    assert _said([key, value, {}]) == [sentence]
+    [said] = _said([key, value, {}])
+    if sentence is None:
+        assert "of the capacity" not in said and "no schedule on the same" not in said, said
+    else:
+        # The shim reads a figure set inside a sentence after it.
+        assert all(part in said for part in sentence.split(" 2.0 s ")), said
 
 
 @needs_node
 def test_the_ready_queue_answers_only_where_it_counts_free_builders():
     value = {"nonzero_fraction": 0.1, "peak_depth": 3}
-    free, all_ready = ({"ready_queue": {"counts": counts}} for counts in ("builder_free", "dependency_ready"))
-    assert _said(["ready_queue", value, free], ["ready_queue", value, all_ready]) == [
-        "Ready work waited beside a free slot for 10.0% of the build, 3 tasks at once at most.",
-        None,
-    ]
+    value = {**value, "counts": "builder_free"}
+    counted, silent = _said(["ready_queue", value, {}], ["ready_queue", {**value, "counts": "dependency_ready"}, {}])
+    assert "Ready work waited beside a free slot for 10.0% of the build, 3 tasks at once at most." in counted, counted
+    assert "Ready work" not in silent, silent
 
 
 _DOTS = r"""

@@ -233,7 +233,11 @@ const SETTLE_CEILING_MS = 20000;
         // No backticks in here - this is inside a template literal.
         if (root.dataset.bgaBoots === "1"
             || document.getElementById("report")) {
-          return { booting: true, done: root.dataset.bgaBooted === "1" };
+          if (root.dataset.bgaBooted !== "1") return { booting: true, done: false };
+          // UX-4658: a shut row's body is made when the browser is idle, which on a loaded machine is after
+          // the page's own word. A row added later may stay unread, so the wait is 2 s at most.
+          window.bgaBootedAt ??= performance.now();
+          return { booting: true, done: !document.querySelector("details[data-unread]") || performance.now() - window.bgaBootedAt > 2000 };
         }
         return { booting: false, n: document.body?.innerHTML.length ?? 0 };
       })()`,

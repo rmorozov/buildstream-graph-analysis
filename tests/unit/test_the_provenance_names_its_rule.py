@@ -99,42 +99,34 @@ def _typeset(text):
 
 
 _LOOK = """
-(() => {
+(async () => {
   for (const box of document.querySelectorAll("section.chapter")) {
     box.setAttribute("data-open", "true");
   }
   for (const fold of document.querySelectorAll("details")) fold.open = true;
   for (const more of document.querySelectorAll("button.more-rows")) if (!more.hidden) more.click();  // `UX-4491`
+  await new Promise((done) => setTimeout(done, 50));  // `UX-4660`: a row makes its lines as it opens
+  for (const more of document.querySelectorAll(":is(#provenance, #figures) button.more-lines")) more.click();
   const section = document.querySelector('[data-section="provenance"]');
   const main = document.querySelector("main") || document.body;
   return {
     exists: Boolean(section),
-    tables: section ? section.querySelectorAll("table").length : 0,
-    blocks: [...(section?.querySelectorAll("details.provenance") ?? [])]
-      .map((block) => ({
-        claim: block.getAttribute("data-provenance"),
-        levels: block.getAttribute("data-levels"),
-        rows: block.getAttribute("data-rows"),
-        summary: (block.querySelector("summary")?.textContent || "").trim(),
-        refs: block.querySelectorAll("dl.evidence-refs dt").length,
-        rule: (block.querySelector("p.rule")?.textContent || "").trim(),
-        observed: block.querySelector("p.rule")
-          ?.getAttribute("data-observed") ?? null,
-        name: block.querySelector("p.rule")?.getAttribute("data-rule") ?? null,
-        module: block.querySelector("p.rule")?.getAttribute("data-module") ?? null,
-        why: (block.querySelector("p.why")?.textContent || "").trim(),
-        unpublished: (block.querySelector("p.unpublished")?.textContent
-                      || "").trim(),
-        hover: block.querySelector("p.rule")?.getAttribute("title") ?? null,
-        unpublishedHover: block.querySelector("p.unpublished")?.getAttribute("title") ?? "",
-        labels: Object.fromEntries([...block.querySelectorAll("dl.evidence-refs dt")]
-          .map((dt) => [dt.getAttribute("data-path"), dt.textContent.trim()])),
-        document: block.getAttribute("data-document"),
+    lists: section ? section.querySelectorAll("ul.statements").length : 0,
+    blocks: [...(section?.querySelectorAll("li[data-provenance]") ?? [])]
+      .map((line) => ({
+        claim: line.getAttribute("data-provenance"),
+        named: line.children[0].textContent.trim(),
+        why: line.children[1].textContent.trim(),
+        rests: (line.children[2]?.textContent ?? "").trim(),
+        hover: (line.children[2]?.getAttribute("title") ?? "").split(", ").filter(Boolean),
+        rule: line.getAttribute("data-rule"),
+        module: line.getAttribute("data-module"),
+        document: line.getAttribute("data-document"),
       })),
     text: main.textContent || "",
     raws: [...main.querySelectorAll("[data-raw]")]
       .map((n) => n.getAttribute("data-raw")),
-    hovers: [...(section?.querySelectorAll("details.provenance [title]") ?? [])]
+    hovers: [...(section?.querySelectorAll("li[data-provenance] [title]") ?? [])]
       .flatMap((n) => n.getAttribute("title").split(", ")),
   };
 })()
@@ -248,53 +240,42 @@ class TestTheSectionIsAnIndexAndItsRecords:
             f"{label}: the blocks do not match the published claims"
         )
 
-    def test_the_index_table_survives(self, browser, booted, label):
-        """`UX-338`'s relationship, not its violation: the two-column
-        index over the claims is what the schema declares and what a
-        reader scans, and the blocks are the detail under it. A fix
-        that replaced the table would be a different design and should
-        say so rather than arrive."""
+    def test_the_claims_are_one_list(self, browser, booted, label):
+        """`UX-4660`: the index over the claims and the blocks under it
+        are one list, a claim and its rule on each line; nothing
+        is folded deeper, so §3a.1 has no depth to announce."""
         out = browser.measure(booted[label], _LOOK, 1440, 900)
-        assert out["tables"] == 1, out["tables"]
+        assert out["lists"] == 1, out["lists"]
+        for block, record in zip(out["blocks"], _records(label)):
+            # `UX-1020`: the label reads sentence case, not the raw kebab-case claim id.
+            assert block["named"] == record["claim"].replace("-", " ").replace("_", " ").capitalize(), block
 
     def test_each_block_names_its_rule_and_where_it_lives(self, browser, booted, label):
         out = browser.measure(booted[label], _LOOK, 1440, 900)
         named = 0
         for block, record in zip(out["blocks"], _records(label)):
-            rule = record["rule"]
+            rule, said = record["rule"], block["why"] + " " + block["rests"]
             # A record can publish a module and a sentence and no named
-            # threshold - six of macro_micro's twelve do, because the
-            # claim is computed rather than gated. The module is on the
-            # page either way; the name is where there is one.
+            # threshold, because the claim is computed rather than gated.
             assert rule.get("module") or "", rule
-            assert block["module"] == rule["module"], (block, rule)
-            assert rule["module"] not in block["rule"], (block, rule)
-            assert _typeset(record["rule"].get("sentence", "")) == _typeset(block["why"]), block
+            assert block["module"] == rule["module"] and rule["module"] not in said, (block, rule)
+            assert _typeset(rule.get("sentence") or "Computed, with no rule.") == _typeset(block["why"]), block
+            assert ("Line: " in block["rests"]) == bool(rule.get("name")), block
             if rule.get("name"):
                 named += 1
-                assert block["name"] == rule["name"], (block, rule)
-                assert rule["name"] not in block["rule"], (block, rule)
-            else:
-                assert "No named threshold" in block["rule"], block
+                assert block["rule"] == rule["name"] and rule["name"] not in said, (block, rule)
             if rule.get("observed_path"):
-                # In the *text*, not only in `data-observed`. A
-                # mutation that dropped the path from the rendered
-                # comparison and left the attribute passed the first
-                # draft of this clause - and the value is reachable
-                # elsewhere on the page as an `evidence[].path`, so the
-                # coverage clause could not see it either. The claim is
-                # that the block says which number the rule compared -
-                # `UX-1159`: by the label its evidence row carries, with
-                # the path on the hover rather than in the text.
-                assert block["labels"][rule["observed_path"]] in block["rule"], (block, rule)
-                assert rule["observed_path"] not in block["rule"], (block, rule)
-                assert block["observed"] == rule["observed_path"] == block["hover"], block
+                # The line says which number the rule compared by its label, the path on the hover (`UX-1159`).
+                assert rule["observed_path"] in block["hover"] and rule["observed_path"] not in said, (block, rule)
+                assert re.match(rf"(Line|Needs): \w.* {re.escape(rule['comparison'])}", block["rests"]), block
         assert named, f"{label}: no record publishes a named rule"
 
     def test_each_evidence_row_carries_its_path(self, browser, booted, label):
         out = browser.measure(booted[label], _LOOK, 1440, 900)
         for block, record in zip(out["blocks"], _records(label)):
-            assert block["refs"] == len(record.get("evidence") or []), (block, record.get("evidence"))
+            rests = record.get("evidence") or []
+            assert {ref["path"] for ref in rests} <= set(block["hover"]), (block, rests)
+            assert ("Read from: " in block["rests"]) == bool(rests), block
 
     def test_the_unpublished_inputs_are_stated(self, browser, booted, label):
         """`UX-329`'s rule - absence is stated, never drawn - on the one
@@ -305,38 +286,13 @@ class TestTheSectionIsAnIndexAndItsRecords:
         seen = 0
         for block, record in zip(out["blocks"], _records(label)):
             missing = record.get("unpublished_inputs") or []
-            if not missing:
-                assert block["unpublished"] == "", block
-                continue
-            seen += 1
+            assert ("not in this report: " in block["rests"]) == bool(missing), (block, missing)
+            seen += bool(missing)
             # `UX-1159`: stated by its label, the name itself on the hover.
-            assert block["unpublishedHover"].split(", ") == missing, (block, missing)
-            for name in missing:
-                assert name not in block["unpublished"], (block, name)
+            assert set(missing) <= set(block["hover"]), (block, missing)
+            assert not any(name in block["rests"] for name in missing), block
         if label == "macro_micro":
             assert seen, "no record on this page names an unpublished input"
-
-
-@needs_browser
-@pytest.mark.medium
-@pytest.mark.parametrize("label", sorted(pages.FIXTURES))
-class TestTheBlockAnnouncesItsDepth:
-    """§3a.1 reaches this fold like every other. Twelve folds reading
-    "Why" name nothing; each says whose claim it is and how much is
-    behind it."""
-
-    def test_each_block_counts_its_evidence(self, browser, booted, label):
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        for block, record in zip(out["blocks"], _records(label)):
-            rows = len(record.get("evidence") or [])
-            assert block["levels"] == "1", block
-            assert int(block["rows"]) == rows, block
-            assert (f"{rows} row" in block["summary"]) == bool(rows), block  # `UX-4490`: none is not announced
-            # `UX-1020`: the label reads sentence case, not the raw
-            # kebab-case claim id (`format.js`'s `title`).
-            claim = record.get("claim", "")
-            label_text = claim.replace("-", " ").replace("_", " ").capitalize()
-            assert label_text in block["summary"], block
 
 
 if __name__ == "__main__":  # pragma: no cover

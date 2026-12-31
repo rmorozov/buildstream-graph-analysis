@@ -59,7 +59,8 @@ def _page(into, count):
 def seen(tmp_path_factory):
     with Browser(chrome) as opened:
         yield {
-            count: opened.measure(_page(tmp_path_factory.mktemp(f"rows{count}"), count), READ) for count in (3, 26, 40)
+            count: opened.measure(_page(tmp_path_factory.mktemp(f"rows{count}"), count), pages.every_table(READ))
+            for count in (3, 26, 40)
         }
 
 

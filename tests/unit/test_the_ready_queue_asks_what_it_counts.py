@@ -25,14 +25,20 @@ BACKLOG = ("capacity bound", "nowhere to run", "waiting to start")
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
 
 _READ = r"""
-(() => {
-  const s = document.getElementById('ready_queue');
+(async () => {
+  // `UX-4659`, `UX-4660`: the row on the builders says the share, and the list of every figure what was counted.
+  const s = document.getElementById('ready_queue')?.closest('section');
   if (!s) return null;
-  const dd = s.querySelector('dt[data-key="counts"] + dd');
+  const list = document.querySelector('#figures > details'), box = list.querySelector('input[type=search]');
+  if (!box) { list.open = true; await new Promise((done) => setTimeout(done, 50)); }
+  const find = list.querySelector('input[type=search]');
+  find.value = 'ready_queue';
+  find.dispatchEvent(new Event('input', { bubbles: true }));
+  const line = document.querySelector('[data-figure="ready_queue.counts"]');
   return { heading: s.querySelector('h1,h2,h3,h4')?.textContent ?? '',
-           counts: dd?.querySelector('[data-raw]')?.textContent ?? '',
-           gloss: dd?.querySelector('[data-describes="counts"]')?.textContent ?? '',
-           text: s.textContent };
+           counts: line?.querySelector('[data-raw]')?.textContent ?? '',
+           gloss: line?.querySelector('small')?.textContent ?? '',
+           text: s.textContent + [...document.querySelectorAll('[data-figure^="ready_queue"]')].map((n) => n.textContent).join(' ') };
 })()
 """
 

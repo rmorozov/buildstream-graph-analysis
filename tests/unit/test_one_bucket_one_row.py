@@ -82,26 +82,26 @@ def seen(tmp_path_factory):
       const of = (key) => {
         const s = document.querySelector(`section[data-section="${key}"]`);
         if (!s) return null;
+        // `UX-4658`: a bucket is a bar of the row and its sentence stands under the bar's own name.
         // Paired, not two lists: a rendering that collected the
         // sentences at the foot of the section would give the same
         // two counts and is the two-section defect at half the
         // distance. Found by the mutation that did exactly that and
         // left every clause green.
         const rows = [];
-        for (const term of s.querySelectorAll("dt")) {
-          const value = term.nextElementSibling;
+        for (const bar of s.querySelectorAll(".bar-lines > .bar-line")) {
+          const note = bar.querySelector(".bar-name small");
           rows.push({
-            key: term.getAttribute("data-key"),
-            label: (term.textContent || "").replace(/\\s*\\?\\s*$/, "").trim(),
-            advice: [...(value?.querySelectorAll("p.run-advice") ?? [])]
-              .map((p) => (p.textContent || "").trim()),
+            key: bar.querySelector("[data-field]").getAttribute("data-field").split(".")[1],
+            label: (bar.querySelector(".bar-name").textContent || "").replace(note?.textContent ?? "", "").trim(),
+            advice: note ? [note.textContent.trim()] : [],
           });
         }
         return {
           rows,
           labels: rows.map((r) => r.label),
           advice: rows.flatMap((r) => r.advice),
-          loose: [...s.querySelectorAll("p.run-advice")].length,
+          loose: [...s.querySelectorAll(".bar-lines small")].length,
         };
       };
       return { attribution: of("attribution"),
@@ -132,6 +132,12 @@ def _typeset(hint):
     return hint.strip().replace("`", "")
 
 
+def _lost(payload):
+    """The advice of each bucket that lost time: a bucket at zero has no bar, and the chain itself is the row above."""
+    hints = payload["attribution_hints"]
+    return {k: hints[k] for k, us in payload["attribution"].items() if us > 0 and k != "execution_on_chain_us"}
+
+
 @pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
 class TestOneSection:
     def test_the_hints_have_no_section_of_their_own(self, seen):
@@ -144,8 +150,9 @@ class TestOneSection:
         The count of explained buckets must not drop - which is the
         one way this fix could look right and be a deletion.
         """
-        assert len(seen["attribution"]["advice"]) == len(payload["attribution_hints"]), seen["attribution"]["advice"]
-        for bucket, hint in payload["attribution_hints"].items():
+        lost = _lost(payload)
+        assert len(seen["attribution"]["advice"]) == len(lost) > 1, seen["attribution"]["advice"]
+        for bucket, hint in lost.items():
             assert any(_typeset(hint) in shown for shown in seen["attribution"]["advice"]), bucket
 
     def test_the_advice_is_on_the_row_of_its_bucket(self, seen, payload):
@@ -159,12 +166,12 @@ class TestOneSection:
         rows = seen["attribution"]["rows"]
         assert rows, seen
         assert seen["attribution"]["loose"] == len(seen["attribution"]["advice"]), (
-            "a `run-advice` paragraph is in the section but not inside any bucket's `<dd>`"
+            "a sentence is in the list but on no bucket's bar"
         )
         for row in rows:
             assert len(row["advice"]) == 1, row
         # Each bucket's own sentence, matched by the key it sits under (`UX-1269`: the label is `TERMS`').
-        for bucket, hint in payload["attribution_hints"].items():
+        for bucket, hint in _lost(payload).items():
             mine = [row for row in rows if row["key"] == bucket]
             assert mine, (bucket, [row["key"] for row in rows])
             assert mine[0]["advice"] == [_typeset(hint)], mine[0]
@@ -173,7 +180,7 @@ class TestOneSection:
         """`UX-351`, on the eight labels that never got the sweep."""
         offenders = [label for label in seen["attribution"]["labels"] if label.endswith(UNIT_SUFFIXES)]
         assert offenders == [], offenders
-        assert "Execution on the chain" in seen["attribution"]["labels"]
+        assert "Before the first task" in seen["attribution"]["labels"]
 
 
 class TestItIsDeclaredRatherThanSniffed:

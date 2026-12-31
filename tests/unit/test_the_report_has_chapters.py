@@ -312,9 +312,9 @@ class TestTheReportHasChapters:
     #: so a section filed under the wrong heading is invisible to every
     #: other clause here. Both of these carry `bga:rail: act`, which
     #: `RAIL_CHAPTER` sends to "Where did the time go?" - right for
-    #: `binary_cost`, wrong for `restructuring`, which is a list of
-    #: dependency edges to delete, asked with the elements they join.
-    PLANE2_CHAPTERS = {"restructuring": "elements", "binary_cost": "time"}
+    #: `by_binary` (`UX-4658`: `binary_cost` until its row was folded into it), wrong for `restructuring`, which is a list of
+    #: dependency edges to delete.
+    PLANE2_CHAPTERS = {"restructuring": "elements", "by_binary": "time"}
 
     def test_the_two_plane_sections_are_where_they_answer(self):
         where = dict(_boot_chapters(source=MACRO_MICRO)["all"])
@@ -328,7 +328,7 @@ class TestTheReportHasChapters:
         exactly the ones golden does not have."""
         one = {key for key, _ in _boot_chapters(source=GOLDEN)["all"]}
         two = {key for key, _ in _boot_chapters(source=MACRO_MICRO)["all"]}
-        assert {"restructuring", "binary_cost"} <= two - one, (
+        assert {"restructuring", "by_binary"} <= two - one, (
             f"the two-plane fixture adds {sorted(two - one)}, which does "
             f"not include the sections this leg was added for"
         )
@@ -362,12 +362,12 @@ class TestTheReportHasChapters:
         # `UX-344`: and `document_shape`, which says how deep the
         # document itself turned out to be - a fact about the artifact,
         # like the producer stamp above it.
-        assert out["chapters"][-1]["members"][-5:] == [
-            "summary",
+        # `UX-4660`: both are lines of the list of every figure, under what was captured.
+        assert out["chapters"][-1]["members"][-4:] == [
+            "provenance",
+            "also-believe",
             "run_instance",
-            "producer",
-            "document_shape",
-            "findings-believe",
+            "figures",
         ], out["chapters"][-1]
 
     def test_the_blast_control_sits_with_the_table_it_answers(self):

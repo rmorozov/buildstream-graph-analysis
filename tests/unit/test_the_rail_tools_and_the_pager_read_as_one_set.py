@@ -160,6 +160,7 @@ _HISTORY = r"""
   out.forward = [open() === expanded];
   await go(1);
   out.forward.push(open() === collapsed);
+  EVERY_TABLE
   const box = document.querySelector(".table-tools input.table-filter");
   if (!box) return { ...out, box: null };
   const link = (id) => { const a = document.querySelector("main a").cloneNode(true); a.href = `#${id}`; document.body.append(a); a.click(); };
@@ -296,7 +297,7 @@ def test_a_step_after_a_pressed_question_goes_to_the_one_after_it(browser, uris,
 @needs_browser
 @pytest.mark.parametrize("label", ["golden", "macro_micro", "big"])
 def test_expand_and_collapse_push_one_entry_and_back_drops_the_filter(browser, uris, label):
-    got = browser.measure(uris[label], _HISTORY, width=1440, height=900)
+    got = browser.measure(uris[label], _HISTORY.replace("EVERY_TABLE", pages.EVERY_TABLE_JS), width=1440, height=900)
     assert got["expand"] == got["collapse"] == "pushed", got
     assert got["back"] == ["expanded", True, "start", True], got
     assert got["forward"] == [True, True], got

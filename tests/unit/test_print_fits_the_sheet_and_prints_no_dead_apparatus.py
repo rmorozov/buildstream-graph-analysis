@@ -64,7 +64,7 @@ def printed(tmp_path_factory):
         uris[label] = pages.in_place_uri(make(into), into, f"{label}.html")
     with Browser(chrome) as browser:
         got = {
-            (label, w): browser.measure(uri, _READ, w, h, media="print")
+            (label, w): browser.measure(uri, pages.every_table(_READ), w, h, media="print")
             for label, uri in uris.items()
             for w, h in WIDTHS
         }
@@ -106,7 +106,8 @@ class TestPrintFitsTheSheetAndPrintsNoDeadApparatus:
         assert not out["uncounted"], f"{case}: held-back counts unprinted: {out['uncounted']}"
 
     def test_the_two_plane_page_has_what_the_claims_are_about(self, printed):
-        """The five claims above are empty on a page with no summary, description or count."""
+        """The five claims above are empty on a page with no summary, description or count.
+        `UX-4660`: a figure's own sentence is under its name in the list, so fewer stand behind a door."""
         for w, _ in WIDTHS:
             out = printed[("two_plane", w)]
-            assert out["summaries"] >= 40 and out["descriptions"] >= 100 and out["counts"] >= 2, out
+            assert out["summaries"] >= 40 and out["descriptions"] >= 60 and out["counts"] >= 2, out

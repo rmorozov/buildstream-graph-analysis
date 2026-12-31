@@ -131,6 +131,7 @@ _COMPARE_TEXT = r"""
   const text = document.body.innerText;
   return {
     notes: [...document.querySelectorAll("[data-role=uniform-columns]")].map((n) => n.textContent),
+    moved: document.getElementById("culprits")?.textContent ?? "",
     negMs: text.match(/-\d{4,} ms/g) ?? [],
   };
 })()
@@ -157,10 +158,9 @@ def test_the_constant_column_sentence_says_both_runs_not_presence_both(two_plane
     uri, _ = two_plane
     with Browser(chrome) as browser:
         seen = browser.measure(uri, _COMPARE_TEXT)
-    said = [n for n in seen["notes"] if "both" in n]
-    assert said, seen["notes"]
-    assert not [n for n in seen["notes"] if re.search(r"Presence|[a-z]+_[a-z]+", n)], seen["notes"]
-    assert any("In both runs" in n for n in said), said
+    assert "in both builds" in seen["moved"], seen["moved"][:300]
+    # `UX-4661`: the comparison is lines, so its views say it, and no note does.
+    assert not [n for n in [*seen["notes"], seen["moved"]] if re.search(r"[Pp]resence|\b[a-z]+_[a-z]+\b", n)], seen
     assert seen["negMs"] == [], seen["negMs"]
 
 

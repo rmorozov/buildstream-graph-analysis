@@ -34,7 +34,7 @@ import { copy, elementsDrawn } from "./tables.js";
 import { render } from "./sections.js";
 import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
 import { decisionInvestigation, investigate, investigateButton, markSince, seatFindings, traceUrl } from "./findings.js";
-import { partCompare, renderBand, renderBandUnavailable, renderCulprits, renderTrend } from "./part_compare.js";
+import { partCompare } from "./part_compare.js";
 import { partElements } from "./part_elements.js";
 import { renderDecision, renderEdgeWhatIf, renderHorizon } from "./part_first.js";
 import { partTime, renderCriticalPath, renderOverview } from "./part_time.js";
@@ -711,33 +711,8 @@ async function boot() {
     // given.
     render(payload, schemas[payload.schema], root,
            run.has_timeline ? investigate : null);
-    // UX-196: the three views, each only when its payload is there.
-    //
-    // UX-203: from the *compare* document, which is what `renderBand`
-    // has always needed - it reads `baseline_band` and
-    // `candidate.total_duration_us`, neither of which an analyze
-    // document has. Handing it `payload` meant it returned null every
-    // time, so the band had never rendered for any user. `bga view`
-    // now serves the comparison against the run before this one.
+    // UX-203: the *compare* document: an analyze one has neither the band nor the candidate's length.
     const comparison = await optional(run, "compare");
-    const band = comparison && contained(
-      document, "band", "compare.json", () => renderBand(comparison));
-    if (band) {
-      root.append(band);
-    } else if (run.comparison_unavailable) {
-      // `UX-725`: the auto-picked baseline was refused (`UX-55`), not
-      // merely absent - the page says so, once, where the band would
-      // have been.
-      root.append(renderBandUnavailable(run.comparison_unavailable));
-    }
-    // UX-221: and which elements put the candidate where the band says
-    // it is. The band states the verdict, this states the cause, and
-    // `chapters.js` is what puts them in that order - see the note on
-    // `renderDecision` below.
-    const culprits = comparison && contained(
-      document, "culprits", "compare.json",
-      () => renderCulprits(comparison, schemas[comparison.schema]));
-    if (culprits) root.append(culprits);
 
     // UX-202: the overview above the sections, and the evidence header
     // above even that - what the capture can support, before any
@@ -845,18 +820,6 @@ async function boot() {
       }
       root.append(node);
     }
-    // UX-212: the schema, so the trend draws the shape the *contract*
-    // assigns each verdict. UX-234: and the distribution the points
-    // came from, drawn behind them from published figures only.
-    const trend = store && contained(
-      document, "store_trend", "store.json",
-      // `UX-528`: the loader for the whole listing, injected the way
-      // `copy` is - `views.js` imports nothing. The server offers
-      // `store-all.json` only when the page's own copy is windowed, so
-      // this resolves to `null` on a store the page holds entire.
-      () => renderTrend(store, schemas[store.schema], aggregate,
-                        () => optional(run, "store-all")));
-    if (trend) root.append(trend);
     // UX-199: the export used to strip the link to the questions page
     // and leave nothing behind it - functionality lost rather than
     // moved. They are inlined here instead, from the same module

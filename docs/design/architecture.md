@@ -241,7 +241,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   them into seven chapters, each named for a question the reader has -
   and the sections that answer it are the ones whose published
   `bga:question` is a spelling of that question. The table is in the
-  viewer rather than the schema because fourteen of the forty-eight
+  viewer rather than the schema because fifteen of the forty-eight
   sections are built by the page and published by no contract;
   `bga:rail` is the fallback, so a payload key added later lands in
   the chapter its rail already names. The rail lists the chapters and
@@ -292,7 +292,8 @@ description, and this table's job is only to say which one to open.
 | `part_time.js` | where the time went: the drawings over time, the critical path and the answers of the time blocks (`UX-4650`) |
 | `part_machine.js` | how the machine was used: the sizing card and the answers of its blocks (`UX-4650`) |
 | `part_elements.js` | the elements, and what a change to one rebuilds: the blast box and tree (`UX-4650`) |
-| `part_compare.js` | what changed since an earlier run: the band, the trend and what caused a regression (`UX-4650`) |
+| `part_compare.js` | what changed since an earlier run: the elements that moved, what was rebuilt for nothing, the usual range and the builds beside it (`UX-4661`) |
+| `many_page.js` | the page for all builds, `many.html`: lengths by machine, machines for a day, a year of changes, what to change first (`UX-4663`) |
 | `part_trust.js` | what each statement rests on: evidence, provenance and the investigation context (`UX-229`, `UX-4650`) |
 | `perfetto_questions.js` | the query library drawn; `questions.js` holds it as data (`UX-4650`) |
 | `cells.js` | what a column is, and how a small value reads inside a cell; split from `structured.js` by `UX-4651` |

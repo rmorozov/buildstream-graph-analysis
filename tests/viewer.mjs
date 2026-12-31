@@ -41,6 +41,7 @@ export * from "../bga/viewer/findings.js";
 export * from "../bga/viewer/part_first.js";
 export * from "../bga/viewer/part_time.js";
 export * from "../bga/viewer/part_machine.js";
+export * from "../bga/viewer/many_page.js";
 export * from "../bga/viewer/part_elements.js";
 export * from "../bga/viewer/part_compare.js";
 export * from "../bga/viewer/part_trust.js";

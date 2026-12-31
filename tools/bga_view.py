@@ -39,7 +39,8 @@ import sys
 import threading
 import urllib.parse
 import webbrowser
-from typing import Optional
+from collections.abc import Iterable
+from typing import Any, Callable, Optional
 
 from bga import plane2 as _plane2_shape
 from bga import scratch as scratch_dirs
@@ -163,6 +164,9 @@ ASSETS = (
     "part_elements.js",
     "part_compare.js",
     "part_trust.js",
+    # `UX-4663`: the page for all builds, a page of its own that no saved file carries.
+    "many.html",
+    "many_page.js",
     "perfetto_questions.js",
 )
 # `UX-1127`: the file name comes from this table, never from the request's text.
@@ -536,7 +540,7 @@ def analysis_note(run: str, reanalyse: bool = False) -> dict:
     return analysis_source(stored, reanalyse or stored is None)
 
 
-def _offered(documents: dict[str, dict]) -> list[str]:
+def _offered(documents: Iterable[str]) -> list[str]:
     """The payload names the page may load, from the table it will be given.
 
     `UX-334`: keyed by *name* - "compare" - because that is what
@@ -647,6 +651,29 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
         return store_listing(project, window)
     except OSError:
         return None
+
+
+def later_payloads(run: str, baseline: Optional[str] = None, listing: Optional[dict] = None) -> dict[str, Callable]:
+    """`UX-4661`: what a page may ask for after it is drawn, by url, each with the call that makes it.
+
+    Offered from a file test, a count and a look for git; `year.json` reads the pair's document where there is one.
+    """
+    from bga import other_builds, run_store
+
+    offered: dict[str, Callable] = {}
+    against = baseline or predecessor(run)
+    if against and other_builds.pair_recorded(against, run):
+        offered["cutoff.json"] = lambda made: other_builds.pair(against, run)
+    project = run_store.project_root(os.path.abspath(run))
+    if project is None:
+        return offered
+    if listing and sum(1 for row in listing.get("snapshots") or [] if not row.get("incomplete_reason")) > 1:
+        offered["many.json"] = lambda made, held=listing: other_builds.store(project, held)
+    if other_builds.has_year(project):
+        offered["year.json"] = lambda made: other_builds.year(
+            project, run, other_builds.targets(run), made("cutoff.json") if "cutoff.json" in offered else None
+        )
+    return offered
 
 
 def build_rate_note(run: str) -> Optional[dict]:
@@ -1608,6 +1635,11 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         for name, body in payloads(run, reanalyse=reanalyse, notes=notes).items()
     }
     documents["report"] = named_here(documents["report"], run, elsewhere=True)
+    asked = later_payloads(run).get("cutoff.json")
+    if asked:
+        # `UX-4662`: a pair the command refuses to read leaves the saved page without the row.
+        with contextlib.suppress(Exception):
+            documents["cutoff"] = asked(None)
     # `UX-342`: after the payloads and before the manifest - it has to
     # see what is being embedded, and `_offered` has to see it.
     documents["schemas"] = schemas_payload(documents)
@@ -1801,6 +1833,23 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     sibling_runs: dict[str, str] = {}
     sibling_documents: dict[str, dict[str, dict]] = {}
     sibling_lock: Optional[threading.Lock] = None
+    # `UX-4661`: per run root, what a page may ask for later, and what was made: a document or why there is none.
+    later: dict[str, dict[str, Callable]] = {}
+    later_made: dict[tuple[str, str], tuple[Optional[dict], str]] = {}
+    later_locks: dict[tuple[str, str], Any] = {}
+    listing: Optional[dict] = None
+
+    def _made(self, root: str, name: str) -> tuple[Optional[dict], str]:
+        """One later document, made once: two tabs asking at once wait for the same one."""
+        key = (root, name)
+        with self.later_locks.setdefault(key, threading.Lock()):
+            if key not in self.later_made:
+                try:
+                    made = self.later[root][name](lambda other: self._made(root, other)[0]), ""
+                except Exception as error:
+                    made = None, str(error)
+                self.later_made[key] = made
+            return self.later_made[key]
 
     def _root_for(self, raw: str) -> str:
         """The directory of the run `?run=` names, or this one's (`UX-4653`: a trial asks the build on screen)."""
@@ -1837,6 +1886,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 for shared in ("store.json", "store-aggregate.json"):
                     if shared in self.documents:
                         built.setdefault(shared, self.documents[shared])
+                self.later[target] = later_payloads(target, listing=self.listing)
                 built.setdefault(
                     "run.json",
                     dict(
@@ -1844,7 +1894,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                         run=os.path.abspath(target),
                         name=os.path.basename(os.path.abspath(target)),
                         command_run=run_named(target),
-                        payloads=_offered(built),
+                        payloads=_offered({**built, **self.later[target]}),
                         # A trace belongs to the snapshot this server was
                         # started on; offering one for a run it is not
                         # serving would be the dead affordance `UX-194`
@@ -1887,6 +1937,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         serving = self._for_run(raw)
         if path in serving:
             return self._json(serving[path])
+        root = self._root_for(raw)
+        if path in self.later.get(root, ()):
+            document, why = self._made(root, path)
+            return self._refuse(422, why) if document is None else self._json(document)
         if path in self.blobs:
             # `UX-194`: already gzipped on disk-in-memory, and served
             # with its own type rather than Content-Encoding, because
@@ -2187,6 +2241,9 @@ def serve(
         if aggregate is not None:
             documents.setdefault("store-aggregate.json", aggregate)
 
+    listing = documents.get("store-all.json") or store
+    later = later_payloads(run, baseline, listing)
+
     # UX-296: the timeline is *not* built here. Startup asks whether one
     # could exist - a file test - and the first request for the bytes is
     # what renders them, into a file the handler streams. Building it
@@ -2207,7 +2264,7 @@ def serve(
             # red lines in every console on every boot, which is three
             # lines of noise a real error has to be spotted among. The
             # server already knows the answer here; it just never said it.
-            "payloads": _offered(documents),
+            "payloads": _offered({**documents, **later}),
             # `UX-533`: which analysis is behind `report.json` - the stored
             # one this capture published, or this build's.
             "analysis": analysis_note(run, reanalyse),
@@ -2249,7 +2306,7 @@ def serve(
 
     siblings = {
         row["stamp"]: os.path.join(row["path"], RUN_SUBDIR)
-        for row in ((store or {}).get("snapshots") or [])
+        for row in ((listing or {}).get("snapshots") or [])
         if row.get("has_run") and row.get("path")
     }
     handler = type(
@@ -2261,6 +2318,10 @@ def serve(
             "sibling_runs": siblings,
             "sibling_documents": {},
             "sibling_lock": threading.Lock(),
+            "later": {os.path.abspath(run): later},
+            "later_made": {},
+            "later_locks": {},
+            "listing": listing,
             "trace_run": os.path.abspath(run) if offered else None,
             "trace_scratch": scratch_dirs.make("bga-serve-")
             if offered

@@ -192,6 +192,19 @@ def _class_model(label: str, samples: list[float], builders: int, arrivals_per_d
     return entry
 
 
+def _samples(listing: dict) -> tuple[dict[str, list[float]], int]:
+    """The finished runs' durations by host class, and how many runs are none."""
+    by_class: dict[str, list[float]] = {}
+    excluded = 0
+    for row in listing.get("snapshots") or []:
+        if row.get("incomplete_reason") or row.get("total_duration_us") is None:
+            excluded += 1
+            continue
+        label = row.get("host_class") or store_aggregate.UNKNOWN_HOST_CLASS
+        by_class.setdefault(label, []).append(row["total_duration_us"])
+    return by_class, excluded
+
+
 def model(listing: dict, builders: int, arrivals_per_day: float) -> dict:
     """Utilization and waiting per host class, over one `store/v1`.
 
@@ -204,15 +217,7 @@ def model(listing: dict, builders: int, arrivals_per_day: float) -> dict:
     if arrivals_per_day <= 0:
         raise ValueError("the arrival rate must be greater than 0")
 
-    by_class: dict[str, list[float]] = {}
-    excluded = 0
-    for row in listing.get("snapshots") or []:
-        if row.get("incomplete_reason") or row.get("total_duration_us") is None:
-            excluded += 1
-            continue
-        label = row.get("host_class") or store_aggregate.UNKNOWN_HOST_CLASS
-        by_class.setdefault(label, []).append(row["total_duration_us"])
-
+    by_class, excluded = _samples(listing)
     mixed = len(by_class) > 1
     classes = [_class_model(label, by_class[label], builders, arrivals_per_day, mixed) for label in sorted(by_class)]
     document = {
@@ -241,6 +246,46 @@ def model(listing: dict, builders: int, arrivals_per_day: float) -> dict:
             ),
         }
     return document
+
+
+# How many finished runs a kind of machine needs before a fleet of it is worth a line, and where the search stops.
+FLEET_RUNS = 10
+FLEET_MAX = 500
+
+
+def fleets(listing: dict, rates: tuple, target_wait_us: float) -> list[dict]:
+    """`UX-4662`: per kind of machine and arrival rate, the fewest builders whose average wait is within the target.
+
+    `model`'s own arithmetic over one builder count after another, with the two counts on either side of the answer.
+    The target is the caller's; `builders` is null where `FLEET_MAX` machines do not reach it."""
+    found = []
+    by_class, _ = _samples(listing)
+    for label, samples in by_class.items():
+        if len(samples) < FLEET_RUNS:
+            continue
+        mean_us = service_time(samples)["mean_us"]
+        entry: dict = {"host_class": label, "runs": len(samples), "mean_us": mean_us, "rates": []}
+        for rate in rates:
+            fewest = max(1, int(rate * mean_us / MICROSECONDS_PER_DAY))
+            read = {count: _fleet(label, samples, count, rate) for count in range(max(1, fewest - 2), fewest)}
+            answer = None
+            for count in range(fewest, FLEET_MAX + 1):
+                read[count] = _fleet(label, samples, count, rate)
+                wait = read[count]["wait_us"]
+                if answer is None and wait is not None and wait <= target_wait_us:
+                    answer = count
+                if answer and count == answer + 2:
+                    break
+            rows = [read[count] for count in sorted(read) if answer and abs(count - answer) <= 2]
+            entry["rates"].append({"arrivals_per_day": rate, "builders": answer, "rows": rows})
+        found.append(entry)
+    return sorted(found, key=lambda entry: (entry["mean_us"], entry["host_class"]))
+
+
+def _fleet(label: str, samples: list[float], builders: int, rate: float) -> dict:
+    entry = _class_model(label, samples, builders, rate, mixed=False)
+    answers = {answer["name"]: answer["value"] for answer in entry["answers"]}
+    return {"builders": builders, "utilization": answers["utilization"], "wait_us": answers.get("wait_us")}
 
 
 def _used(document: dict) -> list[str]:

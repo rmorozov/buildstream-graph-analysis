@@ -356,35 +356,27 @@ const text = (n) => (n.children ?? []).reduce(
 
 @needs_node
 class TestTheStripReadsThePayload:
-    """`UX-1188`: the strip is one table over `element_deltas.rows`, its cells the payload's."""
+    """`UX-1188`, `UX-4661`: three lists over `element_deltas.rows`, each in the payload's order, its figures the payload's."""
 
     @staticmethod
     def _render(comparison):
         script = (
             _SHIM
             + f'''
-          const {{ renderCulprits }} = await import("./tests/viewer.mjs");
-          const section = renderCulprits({json.dumps(comparison.to_dict())},
-                                         {json.dumps(schemas.schema(schemas.COMPARE))});
-          const cell = (tr, column) => all(tr, (n) => n.tagName === "td"
-            && n.attrs["data-column"] === column)[0];
-          const items = all(section, (n) => n.tagName === "tr" && n.attrs["data-element"]).map((tr) => {{
-            const link = all(tr, (n) => n.tagName === "a")[0];
-            return {{
-              element: tr.attrs["data-element"],
-              verdict: cell(tr, "verdict_kind")?.attrs["data-raw"] ?? null,
-              presence: cell(tr, "presence")?.attrs["data-raw"] ?? null,
-              delta: cell(tr, "delta_us")?.attrs["data-raw"] || null,
-              href: link?.href ?? link?.attrs.href ?? "",
-            }};
-          }});
-          const caveat = all(section,
-            (n) => n.attrs["data-role"] === "not-banded")[0];
-          const counts = all(section,
-            (n) => n.attrs["data-role"] === "delta-counts")[0];
+          const {{ renderCulprits, fillRows }} = await import("./tests/viewer.mjs");
+          const section = renderCulprits({json.dumps(comparison.to_dict())});
+          fillRows(section);
+          const lists = {{}};
+          for (const view of all(section, (n) => n.attrs["data-view"])) {{
+            view.click();
+            lists[view.attrs["data-view"]] = all(section, (n) => n.attrs.class === "bar-line").map((line) => {{
+              const link = all(line, (n) => n.tagName === "a")[0];
+              return {{ element: link.attrs["data-element"], href: link.attrs.href, said: line.children.map(text) }};
+            }});
+          }}
           console.log(JSON.stringify({{
-            items, caveat: text(caveat), counts: text(counts),
-            section: section.attrs["data-section"],
+            lists, notes: all(section, (n) => n.attrs.class === "note").map(text),
+            answer: text(all(section, (n) => n.attrs["data-role"] === "section-answer")[0]),
           }}));
         '''
         )
@@ -398,40 +390,42 @@ class TestTheStripReadsThePayload:
         """Clause 4's mutation: a page sorting by its own computed delta
         would be a second comparison. Five rows, so the order can fail."""
         out = self._render(three_regressions)
-        ranked = [row["element_uid"] for row in three_regressions.element_deltas["rows"]]
-        assert [item["element"] for item in out["items"]] == ranked
+        rows = three_regressions.element_deltas["rows"]
+        ranked = [row["element_uid"] for row in rows if (row["delta_us"] or 0) > 0]
+        assert len(ranked) >= 3, ranked
+        assert [item["element"] for item in out["lists"]["slower"]] == ranked
 
     def test_every_element_links_to_its_section(self, four_cases):
         out = self._render(four_cases)
-        assert out["items"], "no rows rendered"
-        for item in out["items"]:
+        items = [item for held in out["lists"].values() for item in held]
+        assert len(items) == 4, items
+        for item in items:
             assert item["href"].startswith("#element-"), item
 
     def test_a_disappeared_element_is_not_shown_as_an_improvement(self, four_cases):
         out = self._render(four_cases)
-        gone = next(i for i in out["items"] if i["element"] == "gone.bst")
-        assert gone["presence"] == "disappeared"
-        assert gone["verdict"] == "not_comparable"
-        assert gone["delta"] is None
+        assert "gone.bst" not in [one["element"] for one in out["lists"]["faster"]]
+        gone = next(one for one in out["lists"]["one"] if one["element"] == "gone.bst")
+        assert gone["said"][0].endswith("gone") and gone["said"][2] == "", gone
 
     def test_the_strip_says_the_rows_are_not_banded(self, four_cases):
         out = self._render(four_cases)
-        assert "not judged against a noise band" in out["caveat"]
+        assert out["notes"][-1] == "Only the whole build is judged against its usual spread, not each element."
 
     def test_the_counts_are_the_payloads_own(self, four_cases):
         out = self._render(four_cases)
-        assert out["counts"] == "1 grew, 1 shrank, 1 appeared, 1 disappeared of 4 elements.", out["counts"]
+        assert out["answer"] == "Of 4 elements, 1 took longer, 1 shorter, 1 new, 1 gone.", out["answer"]
 
     @needs_node
     def test_the_counts_read_as_words(self, cached_and_removed):
         out = self._render(compare_runs(*cached_and_removed))
-        assert out["counts"] == "1 unchanged, 1 disappeared, 1 not built in candidate of 3 elements."
+        assert out["answer"] == "Of 3 elements, none took longer or shorter, 1 gone, 1 not built this time."
 
     def test_the_shown_figures_are_the_payloads_own(self, four_cases):
         """Nothing in the page subtracts anything."""
         out = self._render(four_cases)
-        slow = next(i for i in out["items"] if i["element"] == "slow.bst")
-        assert slow["delta"] == str(_row(four_cases, "slow.bst")["delta_us"])
+        slow = next(one for one in out["lists"]["slower"] if one["element"] == "slow.bst")
+        assert slow["said"][2] == f"+{_row(four_cases, 'slow.bst')['delta_us'] / 1000:.0f} ms", slow
 
     def test_a_comparison_with_no_deltas_renders_nothing(self):
         script = (

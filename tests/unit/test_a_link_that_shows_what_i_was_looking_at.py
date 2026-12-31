@@ -68,41 +68,22 @@ class TestTheMarkerVocabularyIsDeclared:
 
 
 @needs_node
-class TestTheTrendDrawsTheShapeTheSchemaAssigns:
+class TestTheTrendSaysTheVerdict:
+    """`UX-4661`: a build's verdict is a word on its own line, which `filter: grayscale` cannot take away."""
+
     def test_different_verdicts_differ_without_colour(self):
-        out = _node(_SHIM + _TREND % json.dumps(schemas.schema(schemas.STORE)))
-        markers = {row["verdict"]: row["marker"] for row in out["points"]}
-        assert markers["improved"] != markers["regressed"], markers
-        for kind, marker in markers.items():
-            assert marker == schemas.VERDICT_MARKERS[kind], (kind, marker)
-        # Asserted from the element, not from computed style: a
-        # stylesheet is exactly what `filter: grayscale` takes away.
-        for row in out["points"]:
-            assert row["tag"] in ("circle", "polygon"), row
-            if row["marker"].startswith("triangle") or row["marker"] == "diamond":
-                assert row["tag"] == "polygon", row
+        out = _node(_SHIM + _TREND)
+        assert out["verdicts"] == ["not comparable", "regressed", "improved"], out
 
-    def test_the_y_position_is_readable_whatever_the_shape(self):
-        """`data-cy` on every marker. Without it a guard on the y axis
-        has to know which verdict happened to draw a circle - which is
-        how this change first reddened an unrelated test."""
-        out = _node(_SHIM + _TREND % json.dumps(schemas.schema(schemas.STORE)))
-        ys = [float(row["cy"]) for row in out["points"]]
-        assert len(ys) == 3 and len(set(ys)) == 3, ys
+    def test_the_length_is_readable_whatever_the_verdict(self):
+        out = _node(_SHIM + _TREND)
+        assert out["lengths"] == ["100 ms", "200 ms", "300 ms"], out
+        assert out["tones"] == ["time"] * 3, "a colour says a verdict the word beside it already says"
 
-    def test_without_the_declaration_nothing_errors_and_nothing_lies(self):
-        """The acceptance's other half. A page handed no schema draws
-        one shape for everything rather than inventing an encoding of
-        its own."""
-        out = _node(_SHIM + _TREND % "null")
-        assert {row["marker"] for row in out["points"]} == {"circle"}
-
-    def test_the_band_rectangles_differ_without_colour(self):
+    def test_the_two_ranges_differ_without_colour(self):
         out = _node(_SHIM + _BAND)
-        assert out["observed"]["outline"] == "dashed"
-        assert out["band"]["outline"] == "solid"
-        assert out["observed"]["dash"], "the extent has no dash pattern"
-        assert out["band"]["dash"] is None, "both rectangles dash the same"
+        assert out["names"] == ["Usual range", "Earlier builds reached", "This build"], out
+        assert len(set(out["said"])) == 3, out
 
     def test_the_viewer_names_no_verdict_of_its_own(self):
         """`UX-214`'s lesson, applied before it could happen again: the
@@ -195,36 +176,31 @@ const all = (n, p, f = []) => { if (!n) return f; if (p(n)) f.push(n);
 
 _TREND = """
 const views = await import("./tests/viewer.mjs");
-const schema = %s;
 const rows = [
-  { stamp: "a", total_duration_us: 300, verdict_kind: "improved" },
-  { stamp: "b", total_duration_us: 200, verdict_kind: "regressed" },
-  { stamp: "c", total_duration_us: 100, verdict_kind: "not_comparable" },
+  { stamp: "a", total_duration_us: 300000, verdict_kind: "improved" },
+  { stamp: "b", total_duration_us: 200000, verdict_kind: "regressed" },
+  { stamp: "c", total_duration_us: 100000, verdict_kind: "not_comparable" },
 ];
-const node = views.renderTrend({ snapshots: rows }, schema);
-const points = all(node, (n) => n.attrs["data-marker"]).map((n) => ({
-  tag: n.tagName, marker: n.attrs["data-marker"], cy: n.attrs["data-cy"],
-  verdict: n.attrs["data-verdict"],
-}));
-console.log(JSON.stringify({ points }));
+const node = views.renderTrend({ snapshots: rows });
+views.fillRows(node);
+const lines = all(node, (n) => n.attrs.class === "bar-line");
+console.log(JSON.stringify({
+  verdicts: lines.map((n) => n.children[3].textContent), lengths: lines.map((n) => n.children[2].textContent),
+  tones: lines.map((n) => n.children[1].children[0].attrs["data-tone"]) }));
 """
 
 _BAND = """
 const views = await import("./tests/viewer.mjs");
 const node = views.renderBand({
-  baseline_band: { low_us: 99, high_us: 101, median_us: 100,
-                   observed_low_us: 90, observed_high_us: 200 },
-  candidate: { total_duration_us: 150 },
+  baseline_band: { low_us: 99000, high_us: 101000, median_us: 100000,
+                   observed_low_us: 90000, observed_high_us: 200000 },
+  candidate: { total_duration_us: 150000 },
 });
-const rect = (role) => all(node, (n) => n.attrs["data-role"] === role)[0];
-const read = (n) => ({ outline: n.attrs["data-outline"] ?? null,
-                       dash: n.attrs["stroke-dasharray"] ?? null });
-console.log(JSON.stringify({
-  observed: read(rect("observed")), band: read(rect("band")) }));
+views.fillRows(node);
+const lines = all(node, (n) => n.attrs.class === "bar-line");
+console.log(JSON.stringify({ names: lines.map((n) => n.children[0].textContent), said: lines.map((n) => n.children[3].textContent) }));
 """
 
-# One table, driven the way a reader drives it, then rebuilt from
-# scratch and restored from the fragment alone.
 _VIEWSTATE = """
 const app = await import("./tests/viewer.mjs");
 const vs = await import("./bga/viewer/viewstate.js");

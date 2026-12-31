@@ -400,9 +400,9 @@ the measurements:
    | 5 decision and promotion (rule 7) | accent | border | `.reader-lead` `section[data-promoted]` `.ask` |
    | 6 info and low severity | accent | border | `.finding[data-severity="info"]` `.finding[data-severity="low"]` `.advice[data-severity="info"]` `.advice[data-severity="low"]` |
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
-   | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
-   | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.reach > span` `.answer-row > summary .grade` `.track > span` `.key-mark` |
+   | 8 drawing marks | accent-mark | fill | `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
+   | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.series.exhibit .spark-point` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.reach > span` `.answer-row > summary .grade` `.track > span` `.key-mark` `.dot` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -1324,7 +1324,7 @@ paragraph below had aged by one module before anything read it.
 
 ```text
 $ git ls-files -- 'bga/viewer/*.js' | wc -l
-33                                  viewer modules
+34                                  viewer modules
 $ git grep -l 'el("table"' -- 'bga/viewer/*.js' | wc -l
 1                                   modules that construct a table
 ```
@@ -2808,7 +2808,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3s | `test_the_page_answers_what_to_fix_and_change.py`, `test_a_new_control_class_lands_declared.py` | `UX-4627`, `UX-4628`, `UX-4629` |
 | §3t | `test_a_fix_says_why_it_is_slow.py` | `UX-4630`, `UX-4631`, `UX-4632` |
 | §3u | `test_findings_stand_with_their_question.py` | `UX-4633`, `UX-4634`, `UX-4635` |
-| §3v | `test_every_row_is_one_kind.py` | `UX-4651` |
+| §3v | `test_every_row_is_one_kind.py`, `test_the_year_loads_after_the_page.py` | `UX-4651` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

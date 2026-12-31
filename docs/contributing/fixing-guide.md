@@ -253,6 +253,7 @@ bga/coupling.py        the ties that carry a change too far, each priced by cutt
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
 bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/moves.py           the ranked list of graph changes: candidates by reading, the greedy pick, the cutoff ceiling
+bga/other_builds.py    what the page asks for about other builds: the pair, the store, the year (UX-4662)
 bga/move_replay.py     the churn window replayed over a graph with some of those changes made
 bga/interface_churn.py how often a source repository's interface files change, and its version stamps
 bga/correlate.py       the two planes joined on element uid
@@ -394,6 +395,8 @@ bga/viewer/outline.js    the parts of the page, their questions and sections, as
 bga/viewer/part_first.js, bga/viewer/part_time.js, bga/viewer/part_machine.js,
 bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js
                          one file for each part of the page
+bga/viewer/many.html, bga/viewer/many_page.js
+                         the page for all builds of a project (UX-4663)
 bga/viewer/findings.js   its findings, and the verdict
 bga/viewer/perfetto_questions.js  the query library drawn
 bga/viewer/cells.js      what a column is, and a small value inside a cell

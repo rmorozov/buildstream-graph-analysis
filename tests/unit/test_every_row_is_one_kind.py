@@ -15,7 +15,7 @@ from tools.bga_view import _inline_module, _module_order
 
 #: The folds each part still builds by hand; a part redrawn in `js` leaves this table, and none joins it.
 _BY_HAND = {
-    "part_compare": 2,
+    "part_compare": 0,
     "part_elements": 0,
     "part_first": 3,
     "part_machine": 0,

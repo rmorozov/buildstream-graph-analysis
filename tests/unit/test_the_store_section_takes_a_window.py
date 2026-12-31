@@ -63,20 +63,20 @@ _LOOK = r"""
     return {
       options: select ? select.options.length : 0,
       typed: box ? box.querySelectorAll("[data-run-typed]").length : 0,
-      rows: trend ? trend.querySelectorAll("tbody tr").length : 0,
+      rows: trend ? trend.querySelectorAll(".bar-lines > li").length : 0,
       nodes: trend ? trend.querySelectorAll("*").length : 0,
       text: trend ? (trend.textContent || "").length : 0,
-      marks: trend ? trend.querySelectorAll("svg *").length : 0,
-      heading: trend ? (trend.querySelector("h2, h3")?.textContent ?? "") : "",
+      marks: trend ? trend.querySelectorAll(".track *").length : 0,
+      heading: trend ? (trend.querySelector("[data-role=section-answer]")?.textContent ?? "") : "",
       window: trend
-        ? (trend.querySelector('[data-role="store-window"]')?.textContent ?? "")
+        ? (trend.querySelector('[data-role="store-show-all"]')?.textContent ?? "")
         : "",
     };
   };
   return new Promise((done) => {
     const tick = () => {
       const now = read();
-      if (now.options || Date.now() > deadline) done(now);
+      if ((now.options && now.rows) || Date.now() > deadline) done(now);
       else setTimeout(tick, 50);
     };
     tick();
@@ -101,16 +101,11 @@ _SHOW_ALL = r"""
       }
       button.click();
       const settle = () => {
-        const all = trend()?.getAttribute("data-store-all");
+        const all = trend()?.querySelector("[data-store-all]")?.getAttribute("data-store-all");
         if (all || Date.now() > deadline) {
-          // UX-1169: the drawing still routes to the twin, and its toggle's name still resolves.
-          const to = document.getElementById(trend().querySelector("svg[aria-details]")?.getAttribute("aria-details"));
-          const ids = trend().querySelector(".twin-toggle")?.getAttribute("aria-labelledby")?.split(" ") ?? [];
-          done({ pressed: true, all: all ? Number(all) : 0,
-                 rows: trend().querySelectorAll("tbody tr").length,
-                 hidden: button.hidden === true,
-                 routed: (to?.querySelectorAll("tbody tr").length ?? -1) === Number(all),
-                 named: ids.length === 2 && ids.every((i) => document.getElementById(i)) });
+          const lines = [...trend().querySelectorAll(".bar-lines > li")];
+          done({ pressed: true, all: all ? Number(all) : 0, rows: lines.length, hidden: !button.isConnected,
+                 links: lines.filter((li) => li.querySelector("a[href^='?run=']")).length });
         } else setTimeout(settle, 50);
       };
       settle();
@@ -194,16 +189,14 @@ class TestThePageCostsTheSameAtAHundredAsAtTwelve:
                 f"{measure}: {big[measure]} at {PAST_IT} snapshots against {small[measure]} at {AT_THE_WINDOW}"
             )
 
-    def test_the_section_grows_by_its_own_sentence_and_nothing_else(self, stores):
+    def test_the_section_grows_by_its_own_control_and_nothing_else(self, stores):
         """Not "the same", which would be a window that hides that it is
-        one. Two nodes - the sentence and the control that opens the
-        rest - and the clause names them rather than allowing a
-        tolerance something else could grow into."""
+        one. One node, the control that opens the rest, named rather than
+        a tolerance something else could grow into."""
         small, big = stores[AT_THE_WINDOW]["page"], stores[PAST_IT]["page"]
-        assert big["nodes"] - small["nodes"] == 2, (
+        assert big["nodes"] - small["nodes"] == 1, (
             f"{big['nodes']} nodes at {PAST_IT} against {small['nodes']} at "
-            f"{AT_THE_WINDOW}; the difference should be the window's own "
-            f"sentence and its button"
+            f"{AT_THE_WINDOW}; the difference should be the window's own button"
         )
         assert big["window"], "the window says nothing about itself"
 
@@ -229,9 +222,9 @@ class TestTheRestAreReachable:
         assert out["rows"] == PAST_IT, f"the twin lists {out['rows']} rows after 'show all'"
         assert out["hidden"], "the control is still offering what it gave"
 
-    def test_after_show_all_the_drawing_routes_to_the_new_twin_and_its_toggle_keeps_its_name(self, stores):
+    def test_after_show_all_each_build_but_this_one_is_a_link_to_its_report(self, stores):
         out = stores[PAST_IT]["shown_all"]
-        assert out["routed"] and out["named"], out
+        assert out["links"] == PAST_IT - 1, out
 
     def test_a_stamp_past_the_window_can_be_typed(self, stores):
         assert stores[PAST_IT]["page"]["typed"] == 1, "no way to open a run the menu does not list"

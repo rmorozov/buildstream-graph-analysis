@@ -4,6 +4,8 @@
 
 **Guard:** `tests/unit/test_a_trial_asks_the_build_on_screen.py`
 
+**Raises:** `tools/bga_view.py` - `_root_for` finds the build a trial names, for both trials.
+
 ## Motivation
 
 `bga view` shows an earlier build with `?run=`. The box "what if I fix these" and the box "what rebuilds if I change this" then ask the server without naming the build, and the server answers for the newest one. The answer is right for a build the reader is not looking at, and nothing says so.

@@ -238,7 +238,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
 - **The document has chapters** (`UX-286`, round 39). Forty-eight
   sections averaging 0.24 screens, grouped by nothing, made the fragment
   the reader's only unit of navigation. `bga/viewer/chapters.js` groups
-  them into eight chapters, each named for a question the reader has -
+  them into seven chapters, each named for a question the reader has -
   and the sections that answer it are the ones whose published
   `bga:question` is a spelling of that question. The table is in the
   viewer rather than the schema because thirteen of the forty-eight
@@ -441,6 +441,13 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-31 (after `UX-4635`), covering one count in the chapter
+paragraph and this entry: the document has seven chapters, one fewer,
+since which run it is stands with what it can be believed on
+(`UX-4635`). No contract id moves. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **67 top-level properties**) and
+`bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-31 (after `UX-4628`), covering one count in the chapter
 table and this entry: the page builds thirteen of its sections itself,

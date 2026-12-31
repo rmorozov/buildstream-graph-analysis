@@ -782,6 +782,8 @@ LARGE = (
     "tests/unit/test_the_page_answers_what_to_fix_and_change.py",  # 22.6s
     # `UX-4630`: 18.8s.
     "tests/unit/test_a_fix_says_why_it_is_slow.py",  # 18.8s
+    # `UX-4633`: 34.5s.
+    "tests/unit/test_findings_stand_with_their_question.py",  # 34.5s
 )
 
 MEDIUM = (

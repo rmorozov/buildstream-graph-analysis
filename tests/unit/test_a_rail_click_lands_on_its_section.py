@@ -269,20 +269,18 @@ class TestARailClickLandsUnderTheHeader:
         `UX-4490`, `UX-4491`: ten rows and one-line sections shorten the foot, and `cpu_time` lands at 118: 56/7.
         `UX-4495`, `UX-4496`: one line a block shortens the foot again, and the two pickers of fixes are one: 62, 49/13.
         `UX-4622`, `UX-4623`: a part of a question left the rail and the foot is rows: 34, 25/9.
-        `UX-4624`, `UX-4626`: the figures behind the plan and the path left the rail too: 28, 19/9."""
+        `UX-4624`, `UX-4626`: the figures behind the plan and the path left the rail too: 28, 19/9.
+        `UX-4633`, `UX-4635`: the findings are in five chapters and the run's identity under its checks: 27, 21/6."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (28, 19, 9), sorted(row["id"] for row in at_end)
+        assert (len(landings), len(under), len(at_end)) == (27, 21, 6), sorted(row["id"] for row in at_end)
         assert sorted(row["id"] for row in at_end) == [
-            "blast_radius_distribution",
-            "cpu_time",
+            "confidence",
+            "findings-believe",
             "nothing-elements",
             "restructuring",
-            "run_instance",
             "serialization_point_risks",
-            "timestamp_agreement",
             "utilization_envelope",
-            "violations",
         ]
 
     #: `scroll-margin-top` is `--head + .5rem`. `UX-828` shrank the
@@ -331,12 +329,14 @@ class TestARailClickIntoAFoldLandsUnderTheHeader:
 
     def test_the_two_known_folds_are_the_ones_measured(self, fold_landings):
         """Pasted, so another fold target does not silently join the
-        passing set unmeasured. `UX-4622`: the identity section's parts are two more."""
+        passing set unmeasured. `UX-4622`: the identity section's parts are two more. `UX-4635`: they are under the checks, with the gates' and the figures' own."""
         assert sorted(row["id"] for row in fold_landings) == [
+            "confidence--contracts",
+            "confidence--hard-gates",
+            "confidence--host-manifest",
+            "confidence--static-census",
             "restructuring--edges",
             "restructuring--projection",
-            "run_instance--contracts",
-            "run_instance--host-manifest",
         ]
 
     def test_the_landing_is_the_header_and_not_merely_close(self, fold_landings):

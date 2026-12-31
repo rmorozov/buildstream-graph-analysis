@@ -99,6 +99,7 @@ globalThis._installDocument ??= (await import(process.env.BGA_DOM_SHIM)).install
 _installDocument();
 const app = await import(process.env.BGA_VIEWER);
 const chapters = await import(process.env.BGA_REPO + "/bga/viewer/chapters.js");
+const sections = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
 const format = await import(process.env.BGA_REPO + "/bga/viewer/format.js");
 const { readFileSync } = await import("node:fs");
 const payload = JSON.parse(readFileSync(process.env.BGA_PAYLOAD, "utf8"));
@@ -156,9 +157,15 @@ const sized = (key, n) => {
 const draw = (key, rows) => {
   const node = schema.properties?.[key];
   try {
-    const section = app.renderSection(
+    let section = app.renderSection(
       key, rows, app.hintsOf(node), node, null, payload);
     if (!section) return { drawn: false };
+    if (key === "findings") {  // `UX-4633`: seated by question, as `boot` does before the chapters
+      const page = document.createElement("main");
+      page.append(section);
+      sections.seatFindings(page);
+      if (!page.children.includes(section)) section = page;
+    }
     // The rows a reader can see. `foldTheMiddle` and the Top-N preset
     // both set `hidden` rather than removing the row, so that Ctrl-F,
     // the export and `Copy shown rows` keep seeing the whole table.
@@ -178,8 +185,8 @@ const draw = (key, rows) => {
       cards: all(section, (n) => n.tagName === "article").length,
       cards_shown: all(section, (n) => n.tagName === "article")
         .filter((card) => !card.hidden).length,
-      // `UX-4625`: past five findings each is under its topic's shut row, so what a press shows is one topic's.
-      topics: all(section, (n) => n.attrs?.["data-fold"] === "topic")
+      // `UX-4633`: past five findings each is in its chapter's section, so what a press shows is one section's.
+      topics: all(section, (n) => n.attrs?.["data-section"]?.startsWith("findings-"))
         .map((fold) => [all(fold, (n) => n.tagName === "article").filter((card) => !card.hidden).length,
                         all(fold, (n) => n.tagName === "article").length]),
       // `UX-419`: and a map's pairs, which are neither rows nor cards.

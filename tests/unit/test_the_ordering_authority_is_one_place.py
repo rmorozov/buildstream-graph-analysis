@@ -87,5 +87,7 @@ class TestOneMechanismDecidesTheOrder:
         assert len(declared) >= 6, declared
         first = [name.strip().strip('"') for name in declared[0].split(",") if name.strip()]
         assert first[0] == "decision", first
-        at = [first.index(name) for name in ("evidence", "findings", "headline") if name in first]
-        assert len(at) == 3 and at == sorted(at), first
+        at = [
+            first.index(name) for name in ("findings", "headline") if name in first
+        ]  # `UX-4635`: `evidence` stands with the checks
+        assert len(at) == 2 and at == sorted(at), first

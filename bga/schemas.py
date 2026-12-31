@@ -2948,7 +2948,7 @@ _EVIDENCE_FIELDS = {
     "swapped_out_pages": ("count", "Pages written to swap across the named windows — `pswpout`'s delta, summed."),
     "violation_count": (
         "count",
-        "Ordering violations in the recorded log. Each one weakens every timing conclusion drawn from it.",
+        "Ordering violations in the recorded log; each weakens the timings.",
     ),
     # Everything else.
     "envelope_bytes": ("bytes", "Peak resident memory the run would need at the recommended builder count."),
@@ -3331,24 +3331,21 @@ _STRUCTURAL_TABLES = {
         "properties": {
             "num_elements": {QUANTITY: "count", "description": "How many elements this run's graph holds."},
             "num_edges": {QUANTITY: "count", "description": "How many dependency edges this run's graph holds."},
-            "max_depth": {QUANTITY: "count", "description": "The longest chain of dependencies, counted in edges."},
+            "max_depth": {
+                QUANTITY: "count",
+                "description": "The longest chain of build dependencies, counted in edges. Runtime dependencies are left out.",
+            },
             "avg_fanin": {
                 QUANTITY: "ratio",
-                "description": "Direct dependencies per element, "
-                "averaged — equal to the average fan-out by "
-                "construction (|E|/|V|; every edge is "
-                "one in-edge and one out-edge).",
+                "description": "Direct dependencies per element, averaged; the average fan-out by construction (an edge is one in-edge and one out-edge).",
             },
             "avg_fanout": {
                 QUANTITY: "ratio",
-                "description": "Direct dependents per element, "
-                "averaged — equal to the average fan-in by "
-                "construction (|E|/|V|; every edge is "
-                "one in-edge and one out-edge).",
+                "description": "Direct dependents per element, averaged; the average fan-in by construction (an edge is one in-edge and one out-edge).",
             },
             "max_parallelism": {
                 QUANTITY: "count",
-                "description": "The most elements that could run at once given the graph alone.",
+                "description": "The most elements that could run at once given the build dependencies alone.",
             },
             "avg_parallelism": {
                 QUANTITY: "ratio",
@@ -3357,9 +3354,7 @@ _STRUCTURAL_TABLES = {
             "critical_path_length": {QUANTITY: "count", "description": "Elements on the chain, not its duration."},
             "critical_path_share": {
                 QUANTITY: "share",
-                "description": "The chain's length over the graph's "
-                "depth — how much of the shape the "
-                "chain accounts for.",
+                "description": "The chain's length over the graph's depth.",
             },
             "serialization_share": {
                 QUANTITY: "share",
@@ -6080,7 +6075,7 @@ _ANALYZE_HINTS = {
         },
     },
     "confidence": {
-        QUESTION: 'How confident is each part of this report?',
+        QUESTION: 'What was checked?',
         RAIL: 'prove',
         # `UX-361`: five published scores on one axis, so a reader sees
         # which one is the weak leg rather than reading five numbers
@@ -6106,9 +6101,7 @@ _ANALYZE_HINTS = {
             # the reader as bare numbers.
             "attribution_score": {
                 QUANTITY: "share",
-                "description": "How much of the makespan the attribution split "
-                "accounts for. Below one, the split is "
-                "describing part of the run.",
+                "description": "How much of the makespan the attribution split accounts for.",
             },
             "model_score": {
                 QUANTITY: "share",
@@ -6122,11 +6115,8 @@ _ANALYZE_HINTS = {
                 QUANTITY: "share",
                 "description": "The share of the task time this run "
                 "recorded that the normalised timeline "
-                "accounts for. Below one, some of the "
-                "recorded time did not survive "
-                "normalisation — start-clamping shrinks "
-                "a task that began before its "
-                "dependencies finished.",
+                "accounts for. A task that began before its "
+                "dependencies finished is shortened there.",
             },
             "critical_path_coverage": {
                 QUANTITY: "share",
@@ -6135,10 +6125,7 @@ _ANALYZE_HINTS = {
             "critical_path_cached": {
                 GROWS: "critical-path elements BuildStream reported cached (subset of the critical path, no cap)",
                 "items": {"type": "string", "description": "element uid"},
-                "description": "Which critical-path elements this "
-                "incremental run restored rather than "
-                "built — what the critical path's "
-                "coverage excludes.",
+                "description": "Which critical-path elements this incremental run restored rather than built.",
             },
             "dominator_coverage": {
                 QUANTITY: "share",
@@ -6158,8 +6145,7 @@ _ANALYZE_HINTS = {
             "task_count": {QUANTITY: "count", "description": "How many tasks this run recorded at all."},
             "failed_task_count": {
                 QUANTITY: "count",
-                "description": "Tasks that failed. A failed run is not a slow "
-                "run, and the two must not be read together.",
+                "description": "Tasks that failed; a failed run is not a slow one.",
             },
             "failed_task_us": {QUANTITY: "duration_us", "description": "Wall-clock spent on tasks that failed."},
             "explained_untracked_us": {
@@ -6175,15 +6161,11 @@ _ANALYZE_HINTS = {
             "band": {"description": "The score as a word, from the same thresholds the report's headline uses."},
             "coverage_score": {
                 QUANTITY: "share",
-                "description": "How much of the run the record accounts "
-                "for. A high score on a thin record still "
-                "means the record was thin.",
+                "description": "How much of the run the record accounts for.",
             },
             "task_coverage": {
                 QUANTITY: "share",
-                "description": "The share of tasks carrying the timings "
-                "this analysis needs. Tasks without them "
-                "are excluded, never assumed.",
+                "description": "The share of tasks carrying the timings this analysis needs; the others are left out.",
             },
         },
     },

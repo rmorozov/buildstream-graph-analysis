@@ -27,16 +27,6 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What this run supports"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Findings (#)"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "What if I change this?"
   },
   {
@@ -48,6 +38,11 @@
     "exception": null,
     "role": "heading",
     "text": "Blast radius"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Findings on a change (#)"
   },
   {
     "exception": null,
@@ -172,6 +167,11 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "Findings on the time (#)"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "What is big and off the chain?"
   },
   {
@@ -193,6 +193,11 @@
     "exception": null,
     "role": "heading",
     "text": "What does this run want from this host?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Findings on the machine (#)"
   },
   {
     "exception": null,
@@ -243,6 +248,11 @@
     "exception": null,
     "role": "heading",
     "text": "How wide can this graph run?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Findings on the graph (#)"
   },
   {
     "exception": null,
@@ -317,12 +327,7 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "How confident is each part of this report?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Why does bga believe this?"
+    "text": "What was checked?"
   },
   {
     "exception": null,
@@ -332,7 +337,17 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Which run is this?"
+    "text": "What this run supports"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Why does bga believe this?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Run"
   },
   {
     "exception": null,
@@ -347,12 +362,12 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "Run"
+    "text": "How deep is this document?"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "How deep is this document?"
+    "text": "Findings on this run (#)"
   },
   {
     "exception": null,
@@ -393,11 +408,6 @@
     "exception": null,
     "role": "button",
     "text": "\u25b8 How much of this can I believe? #"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "\u25b8 Which run is this? #"
   },
   {
     "exception": null,
@@ -462,12 +472,12 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy finding"
+    "text": "\u25b8"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "\u25b8"
+    "text": "Copy finding"
   },
   {
     "exception": null,
@@ -582,42 +592,17 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "What this run supports"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "The numbers behind that \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "HighThe critical path#.#% of the # ms critical path is # elements \u2014 chain-bound, not scheduler-bound# high of #"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "MediumThe schedule#.#% of wall-clock time is untracked tail (# ms) \u2014 the biggest wait category#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "MediumWhat a change rebuilds# other elements rebuild on the widest change, structural and foundation elements aside#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "InfoThis run#.#% confidence (high)#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "One element in full"
   },
   {
     "exception": null,
     "role": "summary",
     "text": "Blast radius"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Findings on a change (#)"
   },
   {
     "exception": null,
@@ -677,6 +662,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Findings on the time (#)"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "What is big and off the chain?"
   },
   {
@@ -688,6 +678,11 @@
     "exception": null,
     "role": "summary",
     "text": "What does this run want from this host?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Findings on the machine (#)"
   },
   {
     "exception": null,
@@ -738,6 +733,11 @@
     "exception": null,
     "role": "summary",
     "text": "How wide can this graph run?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Findings on the graph (#)"
   },
   {
     "exception": null,
@@ -802,12 +802,27 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "How confident is each part of this report?"
+    "text": "Every check, and its figures \u00b7 #"
   },
   {
     "exception": null,
     "role": "summary",
     "text": "Hard gates \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What did not add up?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What this run supports"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "The numbers behind that \u00b7 # level, # rows"
   },
   {
     "exception": null,
@@ -877,7 +892,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "What did not add up?"
+    "text": "Run"
   },
   {
     "exception": null,
@@ -897,12 +912,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Run"
+    "text": "How deep is this document?"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "How deep is this document?"
+    "text": "Findings on this run (#)"
   },
   {
     "exception": null,
@@ -936,28 +951,18 @@
   },
   {
     "exception": null,
-    "role": "rail-chapter",
-    "text": "\u25b8 Which run is this? #"
-  },
-  {
-    "exception": null,
     "role": "rail-entry",
     "text": "What to fix first"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What this run supports"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Findings (#)"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "What does one element rebuild?"
+  },
+  {
+    "exception": null,
+    "role": "rail-entry",
+    "text": "Findings on a change (#)"
   },
   {
     "exception": null,
@@ -973,6 +978,11 @@
     "exception": null,
     "role": "rail-entry",
     "text": "The critical path, in order"
+  },
+  {
+    "exception": null,
+    "role": "rail-entry",
+    "text": "Findings on the time (#)"
   },
   {
     "exception": null,
@@ -993,6 +1003,11 @@
     "exception": null,
     "role": "rail-entry",
     "text": "What does this run want from this host?"
+  },
+  {
+    "exception": null,
+    "role": "rail-entry",
+    "text": "Findings on the machine (#)"
   },
   {
     "exception": null,
@@ -1027,6 +1042,11 @@
   {
     "exception": null,
     "role": "rail-entry",
+    "text": "Findings on the graph (#)"
+  },
+  {
+    "exception": null,
+    "role": "rail-entry",
     "text": "What does everything wait on?"
   },
   {
@@ -1047,17 +1067,12 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "How confident is each part of this report?"
+    "text": "What was checked?"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What did not add up?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "When, and on what machine, was this captured?"
+    "text": "Findings on this run (#)"
   },
   {
     "exception": null,
@@ -1340,6 +1355,16 @@
     "text": "What does configuring cost, before anything is built?"
   },
   {
+    "exception": "acronym",
+    "role": "heading",
+    "text": "What did the whole build cost in CPU?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "What does a peak-memory figure here mean?"
+  },
+  {
     "exception": null,
     "role": "heading",
     "text": "How much of this run came from the cache?"
@@ -1440,16 +1465,6 @@
     "text": "How much of the build did the two planes agree on?"
   },
   {
-    "exception": "acronym",
-    "role": "heading",
-    "text": "What did the whole build cost in CPU?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What does a peak-memory figure here mean?"
-  },
-  {
     "exception": null,
     "role": "button",
     "text": "Staged by"
@@ -1527,31 +1542,6 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "HighThe critical path#.#% of the #.# s critical path is # elements \u2014 chain-bound, not scheduler-bound# high of #"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "MediumThe schedule#.#% of wall-clock time is untracked head (#.# s) \u2014 the biggest wait category#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Evidence \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "MediumThe cores#.# s on lib-b.bst at #.# of # granted cores busy (+# more chain elements)#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "InfoThis run#.#% cache hits \u2014 caches off: all # elements built from source, none reused#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Edges \u00b7 # levels, # rows"
   },
   {
@@ -1573,6 +1563,16 @@
     "exception": null,
     "role": "summary",
     "text": "What does configuring cost, before anything is built?"
+  },
+  {
+    "exception": "acronym",
+    "role": "summary",
+    "text": "What did the whole build cost in CPU?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What does a peak-memory figure here mean?"
   },
   {
     "exception": null,
@@ -1602,7 +1602,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Pinned elements \u00b7 # levels, # row"
+    "text": "Evidence \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Figures of the graph"
   },
   {
     "exception": null,
@@ -1613,6 +1618,16 @@
     "exception": null,
     "role": "summary",
     "text": "How are fan-ins spread across this graph?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Pinned elements \u00b7 # levels, # row"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Do the two planes agree about the clock?"
   },
   {
     "exception": null,
@@ -1652,11 +1667,6 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Do the two planes agree about the clock?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "How much did Plane # see?"
   },
   {
@@ -1668,16 +1678,6 @@
     "exception": null,
     "role": "summary",
     "text": "How much of the build did the two planes agree on?"
-  },
-  {
-    "exception": "acronym",
-    "role": "summary",
-    "text": "What did the whole build cost in CPU?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What does a peak-memory figure here mean?"
   },
   {
     "exception": null,
@@ -1723,26 +1723,6 @@
     "exception": null,
     "role": "rail-entry",
     "text": "What forces this run to serialize?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How far does a change reach?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Do the two planes agree about the clock?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much did Plane # see?"
-  },
-  {
-    "exception": "acronym",
-    "role": "rail-entry",
-    "text": "What did the whole build cost in CPU?"
   },
   {
     "exception": null,
@@ -2082,16 +2062,6 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "HighThe schedule#.#% of wall-clock time is resource wait (#.# min) \u2014 the biggest wait category#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "HighThe critical path#.# s at most from shortening layer#/mod#.bst, the largest: slots set the wall#"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Elements \u00b7 Level # \u00b7 # level, # rows"
   },
   {
@@ -2117,22 +2087,17 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Which durations could this run not express?"
+    "text": "Producer \u00b7 # levels, # rows"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "Producer \u00b7 # levels, # rows"
+    "text": "Which durations could this run not express?"
   },
   {
     "exception": null,
     "role": "rail-entry",
     "text": "What could be merged?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Which durations could this run not express?"
   },
   {
     "exception": null,

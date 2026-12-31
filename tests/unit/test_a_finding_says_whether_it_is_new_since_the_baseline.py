@@ -31,19 +31,18 @@ SHAPE = ("--layers", "4", "--width", "6")
 
 _MEASURE = r"""
 (() => {
-  const section = document.querySelector('[data-section="findings"]');
   const ids = (role) => {
-    const line = section?.querySelector(`[data-role="${role}"]`);
+    const line = document.querySelector(`[data-role="${role}"]`);
     return line ? [...line.querySelectorAll("[data-finding-id]")].map((s) => s.dataset.findingId) : [];
   };
   return {
-    cards: [...section.querySelectorAll("article.finding")].map((a) => ({
+    cards: [...document.querySelectorAll('[data-section^="findings"] article.finding')].map((a) => ({
       id: a.dataset.findingId, since: a.dataset.since ?? null,
       mark: a.querySelector(".badge.since")?.textContent ?? null })),
     resolved: ids("findings-resolved"),
     notCompared: ids("findings-not-compared"),
-    resolvedText: section?.querySelector('[data-role="findings-resolved"]')?.textContent ?? "",
-    notComparedText: section?.querySelector('[data-role="findings-not-compared"]')?.textContent ?? "",
+    resolvedText: document.querySelector('[data-role="findings-resolved"]')?.textContent ?? "",
+    notComparedText: document.querySelector('[data-role="findings-not-compared"]')?.textContent ?? "",
   };
 })()
 """

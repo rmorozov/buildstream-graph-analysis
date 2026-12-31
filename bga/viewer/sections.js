@@ -34,7 +34,7 @@ import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from 
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
 import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, TABLE_OPENS_BOUNDED_ABOVE, drawnRecord, filterSection, foldedList, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
-import { programIs, programRows, renderPairs, taskSignalTable } from "./pairs.js";
+import { drawLevels, graphLevels, programIs, programRows, renderPairs, taskSignalTable, trustChecks } from "./pairs.js";
 import { boundCards, columnCells, copy, plural } from "./tables.js";
 import { investigationsFor } from "./trace_context.js";
 import { joinHash } from "./viewstate.js";
@@ -133,51 +133,56 @@ function renderStep(step) {
   return step?.why_none ? el("p", { class: "step muted" }, `No step: ${step.why_none}`) : null;
 }
 
-//: `UX-4625`: past this many a list of findings is topics.
+//: `UX-4633`: past this many the findings stand in their chapters.
 const FINDINGS_OPEN = 5;
 
-//: `UX-4625`: what each finding is about; one this page has not met is about the run.
-export const TOPICS = [
-  ["The critical path", ["time-concentration", "joint-saving", "latent-heavies", "pruning-edge", "criticality", "slot-saving-ranking",
-    "unread-gating-chain"]],
-  ["The cores", ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "costliest-binary",
-    "configure-share", "configure-tax", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape"]],
-  ["What a change rebuilds", ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural",
-    "shared-source-blast", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "upstream-exposure", "foundation-candidates",
-    "consolidate-by-co-change", "merge-candidate", "merge-not-indicated", "split-by-co-change", "split-candidate"]],
-  ["The schedule", ["certified-headroom", "execution-bound", "wait-category", "builders-starve-chain", "chain-graph", "mesh-graph", "graph-width",
-    "memory-envelope", "slot-memory", "swap-observed", "capacity-recommendation", "remote-execution-whatif", "efficiency-score"]],
-  ["This run", ["run-mode-incremental", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "junction-cache-gap",
-    "artifact-weight", "build-failed", "failed-task-time", "confidence", "native-finding-on-every-element"]],
-];
-const topicOf = (id) => (TOPICS.find(([, ids]) => ids.includes(id)) ?? TOPICS.at(-1))[0];
+//: `UX-4633`: the chapter whose question each finding answers; one this page has not met is about what the run can be trusted for.
+export const ANSWERS_IN = {
+  time: ["time-concentration", "joint-saving", "latent-heavies", "pruning-edge", "criticality", "slot-saving-ranking", "unread-gating-chain",
+    "execution-bound", "wait-category", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "recc-cache-worth", "recc-compiled-elsewhere", "junction-cache-gap", "artifact-weight"],
+  machine: ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "costliest-binary", "configure-share",
+    "configure-tax", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape", "certified-headroom", "builders-starve-chain", "memory-envelope", "slot-memory",
+    "swap-observed", "capacity-recommendation", "remote-execution-whatif", "efficiency-score"],
+  change: ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural", "shared-source-blast", "upstream-exposure",
+    "foundation-candidates", "split-by-co-change", "split-candidate"],
+  elements: ["chain-graph", "mesh-graph", "graph-width", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "consolidate-by-co-change",
+    "merge-candidate", "merge-not-indicated"],
+  believe: ["run-mode-incremental", "build-failed", "failed-task-time", "confidence", "native-finding-on-every-element"],
+};
+const ABOUT = { change: "a change", time: "the time", machine: "the machine", elements: "the graph", believe: "this run" };
+const answersIn = (id) => Object.keys(ANSWERS_IN).find((chapter) => ANSWERS_IN[chapter].includes(id)) ?? "believe";
 
-/** `UX-4625`: the findings as one row a topic, in the order their first ones came: its worst severity, that finding's words, how many. */
-function groupTopics(section) {
-  const cards = [...section.children].filter((node) => node.className === "finding");
-  const topics = new Map();
-  let topic = null;
+/** `UX-4633`: a long list of findings leaves the first page: each stands in the chapter whose question it answers, worst first. */
+export function seatFindings(root) {
+  const whole = root.querySelector?.('section[data-section="findings"]');
+  const cards = [...(whole?.children ?? [])].filter((node) => node.className === "finding");
+  if (cards.length <= FINDINGS_OPEN) return;
+  const seats = new Map();
+  let seat = null;
   for (const card of cards) {
     // A note stands with the card it is on.
-    if (!card.getAttribute("data-note-of") || !topic) topic = topicOf(card.getAttribute("data-finding-id"));
-    if (!topics.has(topic)) topics.set(topic, []);
-    topics.get(topic).push(card);
+    if (!card.getAttribute("data-note-of") || !seat) seat = answersIn(card.getAttribute("data-finding-id"));
+    if (!seats.has(seat)) seats.set(seat, []);
+    seats.get(seat).push(card);
   }
-  for (const [name, held] of topics) {
+  for (const [chapter, held] of seats) {
     const severity = held[0].getAttribute("data-severity");
-    const high = held.filter((card) => /^(critical|high)$/.test(card.getAttribute("data-severity"))).length;
-    const fold = el("details", { class: "topic", "data-fold": "topic", "data-topic": name, "data-severity": severity },
-      el("summary", {}, el("span", { class: "badge" }, title(severity)), el("b", {}, name),
-        el("span", { class: "topic-lead" }, held[0]._title), el("span", { class: "muted num" }, high > 1 ? `${high} high of ${held.length}` : String(held.length))),
-      ...held);
-    // UX-921: a card past the bound is a shell until its topic opens.
+    const alike = /^(critical|high)$/.test(severity) ? held.filter((card) => card.getAttribute("data-severity") === severity).length : 1;
+    const section = el("section", { "data-section": `findings-${chapter}`, "data-severity": severity, "data-findings": held.length,
+      "data-worst": `${alike > 1 ? `${alike} ` : ""}${severity}` },
+    el("h2", {}, `Findings on ${ABOUT[chapter]} (${held.length})`),
+    el("p", { class: "section-answer", "data-role": "section-answer" }, el("span", { class: "badge" }, title(severity)), ` ${held[0]._title}`), ...held);
+    // UX-921: a card past the bound is a shell until its row opens.
     const write = (all) => held.forEach((card) => { if (all || !card.hidden) card._hydrate?.(); });
-    fold.addEventListener?.("toggle", () => write(false));
-    // `UX-413`: a topic is bounded as the list was; Show all writes the rest.
-    boundCards(fold, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
+    section.addEventListener?.("toggle", () => write(false), true);
+    // `UX-413`: bounded as the list was; Show all writes the rest.
+    boundCards(section, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
       ?.querySelector("button")?.addEventListener("click", () => write(true));
-    section.append(fold);
+    // `#findings`, in a link kept from before, lands on the worst of them.
+    if (chapter === [...seats.keys()][0]) section.children[0].append(el("span", { id: "findings" }));
+    root.append(recordSource(section, held.map((card) => card._finding)));
   }
+  whole.remove();
 }
 
 // UX-1249: an Info finding with no step, its notes with it, folds under "Also noted".
@@ -229,6 +234,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
            el("summary", {}, head, step ? el("span", { class: "step-line muted" }, `Next: ${step}`) : null))
       : article;
     article._title = finding.title ?? finding.id ?? "";
+    article._finding = finding;
     if (row) article.append(body); else article.append(head);
     // `UX-1143`: a section on this page draws the evidence, so the card links there instead.
     const drawnIn = finding.section && payload?.[finding.section]
@@ -286,10 +292,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
     if (index < bound) article._hydrate();
     (folded.has(finding) ? also : section).append(article);
   });
-  if (grouped) {
-    groupTopics(section);
-    return section;
-  }
+  if (grouped) return section;
   if (also) section.append(also);
   //: `UX-413`: cards are bounded like rows - see `boundCards`.
   const control = boundCards(section, "article.finding", bound, "finding");
@@ -1021,6 +1024,17 @@ function foldFigures(section, key, value, payload) {
     if (under && kids.length > under) foldRest(section, kids.slice(under), `All ${many(value.length, "claim")}`);
     return;
   }
+  if (key === "confidence") {
+    const checks = trustChecks(payload, payload?.run_instance?.started_at && SECTION_ANSWERS.run_instance(payload?.run_instance, payload));
+    if (checks) section.insertBefore(checks, kids[under] ?? null);
+  }
+  if (key === "graph_metrics") {
+    const drawn = under && kids.length > under ? drawLevels(payload) : null;
+    if (!drawn) return;
+    section.insertBefore(drawn, kids[under]);
+    foldRest(section, kids.slice(under), "Figures of the graph");
+    return;
+  }
   if (key === "binary_cost") {
     if (under && kids.length > under) drawPrograms(section, kids.slice(under), payload);
     return;
@@ -1190,7 +1204,14 @@ export const SECTION_ANSWERS = {
     return share > 0 ? `Ready work waited beside a free slot for ${quantity(share, "share")} of the build, `
       + `${many(peak, "task")} at once at most.` : "Ready work never waited beside a free slot.";
   },
-  graph_metrics(value) {
+  graph_metrics(value, payload) {
+    // `UX-4634`: counted over every dependency, as the drawing, the finding and the element table count.
+    const levels = graphLevels(payload);
+    if (levels) {
+      const on = levels.filter((one) => one.path).length;
+      return `${many(value?.num_elements ?? levels.reduce((sum, one) => sum + one.all, 0), "element")} in ${many(levels.length, "level")}, ${tally(Math.max(...levels.map((one) => one.all)))} in the widest.`
+        + (on ? ` The critical path stands on ${tally(on)} of the levels.` : "");
+    }
     const { num_elements: n, num_edges: edges, max_depth: depth, max_parallelism: wide } = value ?? {};
     return [n, edges, depth, wide].every((v) => typeof v === "number")
       ? `${many(n, "element")} and ${many(edges, "dependency", "dependencies")}, ${tally(depth)} on the longest chain; `

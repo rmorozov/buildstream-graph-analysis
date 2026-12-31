@@ -34,11 +34,11 @@ SHAPE = ("--layers", "20", "--width", "60")
 
 _CARDS = r"""
 (() => {
-  const section = document.querySelector('section[data-section="findings"]');
+  const seats = [...document.querySelectorAll('section[data-section^="findings-"]')];
   return {
-    topics: [...section.querySelectorAll(".topic")].map((fold) => ({ open: fold.open, count: fold.querySelector("summary > .num").textContent,
-      cards: fold.querySelectorAll("article.finding").length })),
-    cards: [...section.querySelectorAll("article.finding")].map((card) => {
+    seats: seats.map((seat) => ({ open: seat.querySelector(":scope > details").open, count: seat.querySelector("h3").textContent,
+      cards: seat.querySelectorAll("article.finding").length })),
+    cards: seats.flatMap((seat) => [...seat.querySelectorAll("article.finding")]).map((card) => {
       const fold = card.parentElement.closest("details");
       const said = card.cloneNode(true);
       // `UX-4484`: a row's title is the control that opens the card; the card is what it opens.
@@ -111,17 +111,11 @@ class TestFindingsSayEachThingOnce:
             for c in cards
             if c["atRest"] and not c["step"] and (heads.get(c["noteOf"]) or c)["severity"] == "info"
         ]
-        assert measured["topics"] and not any(topic["open"] for topic in measured["topics"]), (
-            label,
-            measured["topics"],
-        )
+        assert measured["seats"] and not any(seat["open"] for seat in measured["seats"]), (label, measured["seats"])
         assert idle == [], (label, idle)
 
     def test_the_fold_counts_what_it_holds(self, drawn):
         label, findings, measured = drawn
-        for topic in measured["topics"]:
-            assert topic["cards"] and topic["count"].split(" of ")[-1].split()[-1] == str(topic["cards"]), (
-                label,
-                topic,
-            )
-        assert sum(topic["cards"] for topic in measured["topics"]) == len(findings), (label, measured["topics"])
+        for seat in measured["seats"]:
+            assert seat["cards"] and f"({seat['cards']})" in seat["count"], (label, seat)
+        assert sum(seat["cards"] for seat in measured["seats"]) == len(findings), (label, measured["seats"])

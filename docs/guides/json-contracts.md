@@ -460,7 +460,7 @@ and `parallelism`:
 
 | key | what it is |
 |---|---|
-| `max_depth` | The longest chain of dependencies, counted in edges. |
+| `max_depth` | The longest chain of build dependencies, counted in edges. Runtime dependencies are left out. The levels of the element table count both. |
 | `avg_fanin`, `avg_fanout` | Direct dependencies and direct dependents per element, averaged — equal by construction, since every edge is one of each. |
 | `avg_parallelism` | Elements that could run at once, averaged over the graph's levels. |
 | `serialization_share` | How much of the graph has to run one thing after another. |

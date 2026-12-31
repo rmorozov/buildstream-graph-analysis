@@ -402,7 +402,7 @@ the measurements:
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
    | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.topic > summary > .badge::before` `.reach > span` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.reach > span` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -2202,7 +2202,7 @@ has already drawn, is one line under it** (`TWINS`, `UX-4490`): its
 question and "as a table of N rows". It stays a section: its link, its
 JSON door, find-in-page and paper reach it. Expand all opens every fold of
 these kinds, and Back shuts what it opened. Up to five findings are a list;
-more stand in topics (§3r).
+more stand in the chapters they answer (§3u).
 
 **A table opens on ten rows, and at twelve or fewer it opens whole**
 (`UX-4491`). "Show N more rows" under it is the next step where the table has
@@ -2286,11 +2286,9 @@ each saves alone, and the plan's tables are one fold, *Why this order*.
 Where the path does not set the length the ranked list leads as before, and
 the plan is a fold under it, *What if I fix these?*.
 
-**Past five, findings stand in topics** (`UX-4625`, `TOPICS`). A topic is one
-row: its gravest severity, its name, the words of its first finding, and how
-many it holds, how many of them High where that is more than one, and how
-many are new since the run before. A link to a finding opens its topic. A
-finding the table does not hold stands under *This run*.
+**Past five, findings stand in groups** (`UX-4625`), each a row with its
+gravest severity, the words of its first finding and how many it holds. The
+groups were topics of their own; §3u seats them in the chapters.
 
 **A bar of one colour is a sentence** (`UX-4626`, `ONE_COLOUR`). Where one part
 is 90% of the wall clock or more, the chapter's sentence says every part and
@@ -2354,6 +2352,35 @@ its four costliest programs; and one line that places it. Advice either
 drawing states is not a line too. Every figure is in *All figures*, and what
 it is tied to, its findings included, in *Connections*. What the capture did
 not measure is left out, never said as nothing.
+
+## 3u. Findings with their question, the graph, what was checked (round 375)
+
+Measured on round 374's page of the same build: 26 findings stood in five
+topics of the first chapter, away from the questions they answer; the graph's
+shape was seven figures and no drawing, and gave 70 levels where the
+element table gave 84; and whether to believe the report was four blocks in
+three chapters.
+
+**A finding stands in the chapter whose question it answers** (`UX-4633`,
+`ANSWERS_IN`, `seatFindings`), past five of them. Each chapter has one row,
+*Findings*, worst first. While the chapter is shut its row says how grave the
+worst is and how many there are; a critical one is said in its own words. The
+new ones since the run before are counted there. A finding the table does not
+hold stands with *How much of this can I believe?*. `#findings`, in an older
+link, opens the worst row.
+
+**A graph of eight levels or more is drawn** (`UX-4634`, `drawLevels`): a bar
+a level, as tall as the elements in it, the built part in the accent, a mark
+under each level the critical path stands on. Past 120 levels the bars are
+shared and say so. A level counts every dependency, as the element table does;
+the figures that count build dependencies alone are in the fold and say it.
+
+**One list says what was checked** (`UX-4635`, `trustChecks`): the tasks
+timed, the processes read, whether the records agree, and each reason for
+doubt, a mark and a sentence a row. The chapter's sentence says *High
+confidence* only where every built element was timed and no check failed. When,
+where and by what the run was captured is one line under it, and the rest is
+one fold.
 
 ## 3i. The header budget (round 115)
 
@@ -2760,6 +2787,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
 | §3s | `test_the_page_answers_what_to_fix_and_change.py`, `test_a_new_control_class_lands_declared.py` | `UX-4627`, `UX-4628`, `UX-4629` |
 | §3t | `test_a_fix_says_why_it_is_slow.py` | `UX-4630`, `UX-4631`, `UX-4632` |
+| §3u | `test_findings_stand_with_their_question.py` | `UX-4633`, `UX-4634`, `UX-4635` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

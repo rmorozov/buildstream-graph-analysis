@@ -168,7 +168,8 @@ def payload():
 def _homes(key, value, booted):
     """Every destination this key actually reaches, as names."""
     where = []
-    if key in booted["rendered"]:
+    # `UX-4633`: `findings` is drawn a chapter at a time, as `findings-time` and its like.
+    if key in booted["rendered"] or any(name.startswith(f"{key}-") for name in booted["rendered"] if key == "findings"):
         where.append("section")
     if value is None or not isinstance(value, (dict, list)):
         where.append(SCALAR_HOME)

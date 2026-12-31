@@ -285,9 +285,10 @@ share and renders as a percentage; `category_us: 2000` is microseconds
 and renders as a duration. A finding whose evidence key the schema does
 not describe renders it raw rather than guessing at a unit.
 
-More than five findings stand in topics, such as *The critical path* and *The
-cores*: a row says the gravest one and how many there are. Press it for the
-rest (`UX-4625`). A section that repeats a
+More than five findings stand with the question they answer: *Where did the
+time go?* holds the ones about the critical path, *Was the machine used well?*
+the ones about the cores. A shut chapter says how many it has and how grave the
+worst is; press that to read them (`UX-4633`). A section that repeats a
 drawing is one line under it, "as a table of N rows".
 
 ### A chapter is questions with their answers (`UX-4495`)
@@ -312,6 +313,19 @@ Where the critical path sets the build's length, the rows stand by what
 save nothing. An element past the 64 that `bga` prices says *not priced*.
 Where it does not, they stand by what they took (`UX-4627`).
 **⋯** holds Copy, the number of rows and what the box reads.
+
+### The shape of the graph (`UX-4634`)
+
+*What shape is this dependency graph?* draws one bar for each level: the first
+depends on nothing, and each stands on the one before. A tall bar is work that
+can run together; a run of short ones is a chain. The blue part was built in
+this run, and the marks under the bars are the critical path.
+
+### What was checked (`UX-4635`)
+
+*How much of this can I believe?* is a list with a mark a row: whether every
+task was timed, how many processes were read, whether the records agree, and
+what to watch for, such as a build that took some elements from the cache.
 
 ### What one change rebuilds (`UX-4628`)
 
@@ -502,7 +516,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 218,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 223,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 

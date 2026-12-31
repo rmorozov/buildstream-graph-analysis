@@ -129,6 +129,9 @@ class TestThePlane2SectionsLeadWithTheirAnswer:
             for key, seen in measured["sections"].items()
             if not re.match(r"P\.|SPAN\.section-answer", seen["first"] or "") or not seen["text"].endswith(".")
         }
+        # `UX-4635`: this one opens on its checks, each a sentence with its mark.
+        if bad.get("confidence", {}).get("first") == "DIV.trust":
+            assert re.match(r"All \d+ tasks were timed", bad.pop("confidence")["text"])
         assert bad == {}, (measured["label"], bad)
 
     def test_no_section_says_one_number_twice(self, measured):

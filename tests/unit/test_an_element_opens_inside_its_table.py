@@ -204,7 +204,8 @@ class TestAnElementOpensInsideItsTable:
         assert len(seen["shut"]) > 3 and seen["pressed"] == len(seen["shut"]) - 1, seen["pressed"]
         for box in seen["shut"]:
             assert box["text"] == "▸" and re.fullmatch(r"Sections · \d+: .+\?", box["label"]), box
-            assert box["answer"] and box["height"] < (90 if width == 1440 else 190), box
+            # `UX-4633`: a chapter's row says how many findings it holds, on a line of its own.
+            assert box["answer"] and box["height"] < (112 if width == 1440 else 212), box
 
     def test_the_path_is_drawn_in_order_and_to_scale(self, got, width):
         bars = got[width]["bars"]

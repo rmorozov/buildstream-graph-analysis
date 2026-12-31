@@ -1,6 +1,6 @@
 # UX-4520: what the job pool saves on a small host is not known, and nothing free was built beside it
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** the owner's question of 2026-12-30 about the long build with the pool (`UX-4460`) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the owner's question of 2026-12-30 about the long build with the pool (`UX-4460`) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** none — a reading, not code
 
@@ -43,3 +43,24 @@ Hosts of 8 cores and more (`UX-1280`), and the patched BuildStream (`--bst-patch
 ## Acceptance Test
 
 `docs/audits/round-364.md` has the table of every arm, each sentence of the expectation answered right or wrong, and the setting that a 4-core host should use.
+
+## Outcome (round 364, 2026-12-31) — 🟢 Done
+
+**Premise:** held that nothing free was built beside the pool; wrong that `--max-jobs 1` could stand in for it.
+
+Six jobs, 37 builds, all with exit 0 (run 52857388475). Ratios to the job's own `4x4`:
+
+```text
+           time   host CPU   peak memory
+4x4+pool   1.02   1.00       0.95
+4x1        1.50   0.79       0.93
+2x4+pool   1.00   0.98       0.96
+2x4        1.00   1.00       0.95
+2x2        1.04   0.90       0.90
+```
+
+A 4-core host should leave the pool off and use 2 or 4 builders with 4 jobs each. The table of every arm and the six sentences, three right and three wrong, are in [round 364](../../audits/round-364.md).
+
+No mutation: a reading, no guard. Each arm also kept every compile's CPU and wait, which `UX-2284` can fit its curve from.
+
+**Deviation:** `2x4` and `2x2` were added to the plan, so that `2x4+pool` is not credited for its two builders. Five builds of 42 were left out for time.

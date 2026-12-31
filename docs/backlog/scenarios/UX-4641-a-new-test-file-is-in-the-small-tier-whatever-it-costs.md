@@ -41,16 +41,18 @@ $ python3 -m pytest tests -m medium --collect-only -q      8210 before,  8210 af
 $ python3 -m pytest tests -m large --collect-only -q       6836 before,  6836 after
 ```
 
-What the tier takes, by where the line stands, and how much of it is files added since 2026-12-26:
+What the tier takes, by where the line stands, and how much of it is files added since `UX-3821`'s record:
 
 ```text
-line     small tier    from new files
-5 s      561 s         76 s
-2 s      274 s         18 s
-1 s      138 s          7 s
+$ python3 docs/audits/data/round-378/tier_lines.py 2df72e8bf23274145b7a66a537934a07134dc858 2026-12-26T09:10Z
+line     small tier    from new files    files it takes out
+5 s      561 s         76 s              0
+2 s      274 s         18 s              95
+1 s      138 s          7 s              188
 ```
 
-At 5 s the new files add about 15 s a day, against the 145 s a day of `UX-4640`: about six weeks to the 1,200 s line. The daily job then says to lower
+At 5 s the new files add 76 s in five days, 15 s a day: about six weeks to the 1,200 s line. Before, the tier went from 480 s (`UX-3821`) to 1,203 s
+(`UX-4640`) in the same five days, 145 s a day. The daily job then says to lower
 `RECORD_FLOOR_S`, and names the ten slowest files. 1 s would hold longer, and would take 188 more files out of the one run that has a single process.
 
 | # | mutation | reddened |

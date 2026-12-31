@@ -3,8 +3,7 @@
 Run on 2026-12-31 on `claude/project-thread-6rvlb8`, base main `fd234a26f`. The merge steward asked for it: main was red twice that day, on different tests of the job that runs the whole suite with BuildStream. Only tests change.
 
 ```text
-closed        UX-4604 (filed here, High)
-unused        UX-4640
+closed        UX-4604 (filed here, High), UX-4640 (filed here, Medium)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -22,6 +21,8 @@ A file that leaves more than ten files open is now red by its name, and so is a 
 
 A real build does not get there: under a caller with 1,100 open files, BuildStream starts the sandbox's process with 3.
 
+The daily timing run was red for another reason: the small tier had grown to 1,203 s on CI's record, and may take 1,200 s. 24 files of 5 s and more left it, and it is 561 s. It grows by about 145 s a day, so the line comes back in four to five days until new files are placed by their measured seconds.
+
 ## Checks
 
 - **8 of 8 mutations red**, in the task's Outcome.
@@ -37,4 +38,4 @@ A real build does not get there: under a caller with 1,100 open files, BuildStre
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | - | UX-4604 | one row filed and closed | 299k | 56 | 82.6 m | $4.92 |
+| session | opus-5-6 | - | UX-4604, UX-4640 | two rows filed and closed | 299k | 56 | 82.6 m | $4.92 |

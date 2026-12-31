@@ -147,7 +147,8 @@ class TestEverySectionCanBeLinkedTo:
         was written for; the rail order is asserted by
         `test_one_click_from_investigation.py`."""
         out = _boot(exported, tmp_path)
-        rendered = [s["key"] for s in out["sections"]]
+        # `UX-4620`, `UX-4622`: an element is a press on its row, a part of a question stands under it.
+        rendered = [s["key"] for s in out["sections"] if s["top"] and not s["key"].startswith("element-")]
         assert sorted(out["toc"]) == sorted(rendered), "the table of contents and the document disagree"
         assert len(out["toc"]) == len(set(out["toc"])), "a section is listed twice"
 
@@ -401,14 +402,14 @@ const liveControls = (n) => {
   })(n);
   return found;
 };
-(function walk(n) {
+(function walk(n, inside = false) {
   for (const c of n.children ?? []) {
     if (c.attrs["data-section"]) {
       sections.push({ key: c.attrs["data-section"], id: c.attrs.id ?? null,
                       collapsed: c.attrs["data-collapsed"] ?? null,
-                      inputs: liveControls(c) });
+                      top: !inside, inputs: liveControls(c) });
     }
-    walk(c);
+    walk(c, inside || Boolean(c.attrs["data-section"]));
   }
 })(report);
 

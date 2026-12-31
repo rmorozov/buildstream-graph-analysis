@@ -397,7 +397,8 @@ BUDGETS = (
     # Round 175 (owner card, ~2% over the reading): words 13,700 -> 14,200; review rework, same rule: controls 874 -> 908 (macro_micro 890).
     # `UX-1578`: words 14,200 -> 14,400 - the `upstream-exposure` finding's card (macro_micro 14,201 measured).
     # `UX-4491`: px 39,188 -> 15,000, ten rows a table: `macro_micro` 14,091.
-    (50, 15_000, 14_400, 908, 7_900),
+    # `UX-4620`, `UX-4622`, `UX-4623`: px 15,000 -> 8,000, cards in the table and shut parts: `macro_micro` 7,224.
+    (50, 8_000, 14_400, 908, 7_900),
     # `UX-1050`: px 36,500 -> 43,500, words 9,600 -> 13,200, nodes
     # 6,000 -> 7,500 on the 4,100 class: `xl_both` (Plane 2 and a store)
     # reads 42,982 px, 12,872 words, 7,209 nodes; Plane 2's cost is flat
@@ -419,7 +420,8 @@ BUDGETS = (
     # `UX-4482`, `UX-4484`: nodes 8,450 -> 8,750. `xl_both` reads 8,592: the picture, its table and a row round each finding.
     # `UX-4491`: px 46,822 -> 18,000 for the same: `xl_both` 16,872.
     # `UX-4495`: px 18,000 -> 10,000, a row a block: `xl_both` 8,882. Words 15,050 -> 15,200 (~1% over the reading): the rows' answers, 15,052.
-    (4_100, 10_000, 15_200, 1_235, 8_750),
+    # `UX-4620`..`UX-4623`: words 15,200 -> 15,500 (~1% over the reading): what stands out of a row and the shut chapters' answers, `xl_both` 15,353.
+    (4_100, 10_000, 15_500, 1_235, 8_750),
 )
 
 

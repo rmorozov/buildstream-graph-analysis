@@ -335,11 +335,11 @@ export function collapsible(root, { document: doc, storage,
     all(shut) {
       // The enclosing layer first when opening, so the sections it
       // holds are on screen by the time they are told to open; and
-      // last when shutting, for the same reason in reverse.
+      // last either way: a card just opened is seated by it (`UX-4620`).
       if (!shut) enclosing?.(true);
       restore(shut ? [...toggles.keys()] : []);
       for (const card of root.querySelectorAll?.("details:is(.element-row, .twin-row, .later-findings, .rest)") ?? []) card.open = !shut;
-      if (shut) enclosing?.(false);
+      enclosing?.(!shut);
     },
   };
 }
@@ -384,6 +384,10 @@ export function toc(root, { document: doc, controls } = {}) {
     const section = root.querySelector?.(`[data-section="${key}"]`)
       ?? [...(root.children ?? [])].find(
         (n) => n.getAttribute?.("data-section") === key);
+    // `UX-4620`: an element is a row of its table, not a section of the page.
+    if (section?.hasAttribute?.("data-element")) continue;
+    // `UX-4622`: nor is a part of a question, which stands under it.
+    if (section?.parentNode?.closest?.("section[data-section]")) continue;
     const id = section?.getAttribute?.("data-chapter")
       ?? chapterFor(key, section?.getAttribute?.("data-rail"));
     grouped.get(grouped.has(id) ? id : UNCHAPTERED.id).push(key);

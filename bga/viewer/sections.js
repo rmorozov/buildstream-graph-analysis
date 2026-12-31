@@ -574,10 +574,11 @@ function renderEmptySection(key, hint, node, sentence = null) {
     // The mark the rail reads, so the map of the report matches the
     // report on every run rather than only on the full ones.
     "data-empty": "true",
+    // A refusal's own sentence says why there is no answer, which is not a search that found none.
+    "data-nothing": sentence ? null : "true",
   }, sectionHead(key, hint));
   section.append(el("p", { class: "empty-population" },
-                    sentence ?? (`Nothing to report here for this run \u2014 the `
-                    + `analysis ran and found none.`)));
+                    sentence ?? "The analysis ran and found none."));
   // **No schema sentence here**, though an empty section is exactly
   // where a reader would want one. `UX-346` made the rule that a
   // description renders beside its value only when the contract
@@ -1039,7 +1040,7 @@ const spread = (value, say) => (typeof value?.deciles?.p50 === "number" && typeo
  */
 export const SECTION_ANSWERS = {
   // `UX-4488`: one for every block of figures that has something to say.
-  utilization_envelope: (value) => (value?.available ? value.headline : value?.absence) ?? null,
+  utilization_envelope: (value) => (value?.available ? value.headline : value?.absence?.replace(/^./, (first) => first.toUpperCase())) ?? null,
   underutilized_intervals: (rows, payload) => stretchesSentence(rows, payload, "underutilized_share",
     (share) => `At least one core stood idle for ${share} of the sampled build while a task ran or was ready.`),
   overcommitted_intervals: (rows, payload) => stretchesSentence(rows, payload, "overcommitted_share",
@@ -1116,9 +1117,9 @@ export const SECTION_ANSWERS = {
     return typeof measured === "number" && typeof unmeasured === "number"
       ? `The counters were read for ${tally(measured)} of ${many(measured + unmeasured, "process", "processes")}.` : null;
   },
-  run_instance(value) {
+  run_instance(value, payload) {
     const { started_at: at, host_manifest: host } = value ?? {};
-    return at ? `${at}${host?.cpu_model ? `, on ${host.cpu_model}${host.cpu_count ? ` with ${many(host.cpu_count, "core")}` : ""}` : ""}.`
+    return at ? `${at}${host?.cpu_model ? `, on ${host.cpu_model}${host.cpu_count ? ` with ${many(host.cpu_count, "core")}` : ""}` : ""}${payload?.producer?.version ? `, by ${payload.producer.tool} ${payload.producer.version}` : ""}.`
       : Object.keys(value ?? {}).length ? "This capture does not say when it ran." : null;
   },
   producer: (value) => (value?.tool && value.version ? `${value.tool} ${value.version}.` : null),
@@ -1126,10 +1127,11 @@ export const SECTION_ANSWERS = {
     const { leaves, deepest_depth: deep } = value ?? {};
     return typeof leaves === "number" && typeof deep === "number" ? `${many(leaves, "value")}, ${many(deep, "level")} deep at most.` : null;
   },
-  occupancy(value) {
+  occupancy(value, payload) {
     const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
     return typeof mean === "number" && typeof peak === "number"
-      ? `${mean.toFixed(1)} tasks ran at once on average, ${tally(peak)} at most.` : null;
+      ? [`${mean.toFixed(1)} tasks ran at once on average, ${tally(peak)} at most.`,
+        SECTION_ANSWERS.ready_queue(payload?.ready_queue, payload)].filter(Boolean).join(" ") : null;
   },
   utilisation(value) {
     const { useful_share: useful, idle_share: idle, wasted_share: wasted } = value ?? {};
@@ -1280,6 +1282,13 @@ function linkAnswerBinary(lead, name) {
   lead.replaceChildren(text.slice(0, at), link, text.slice(at + name.length));
 }
 
+//: `UX-4622`: the answers that say a search found nothing.
+const FOUND_NOTHING = {
+  deferrability: (value) => value.recommended_deferrals?.length === 0,
+  batch_opportunities: (value) => value.groups?.length === 0,
+  leaf_analysis: (value) => value.deferrable_count === 0,
+};
+
 /** The answer as the section's first block; the pairs it restates are dropped. */
 function leadWith(section, key, value, payload) {
   // `UX-1156`: a member an answer reads is a member it says.
@@ -1298,6 +1307,7 @@ function leadWith(section, key, value, payload) {
   const lead = el("p", { class: "section-answer", "data-role": "section-answer",
                          "data-said": dropped.join(" ") }, said);
   section.insertBefore(lead, head.nextSibling ?? null);
+  if (FOUND_NOTHING[key]?.(value)) section.setAttribute("data-nothing", "true");
   if (key === "binary_cost") linkAnswerBinary(lead, payload?.by_binary?.[0]?.binary);
   // A pair the lead or a sibling count already says; the census reads `data-said`.
   if (Array.isArray(value?.cpu_disagreements) && !value.cpu_disagreements.length) {

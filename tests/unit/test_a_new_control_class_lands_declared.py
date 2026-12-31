@@ -53,7 +53,7 @@ REGISTRY = {
     # action, and `renderWhyRanked`'s disclosure is the one both
     # fixtures' actions always have something to say in.
     "button": (r".+", "§4d"),  # the Perfetto handoff button
-    "button.chapter-open": (r"^[▸▾] Sections · \d+$", "§3c"),  # UX-1044
+    "button.chapter-open": (r"^▸$|^▾ Sections · \d+$", "§3c"),  # UX-1044, UX-4623
     "button.collapse": (r"^[▾▸]$", "§3c"),
     "button.copy-rows": (r"^Copy \d+ rows?$", "§3d"),
     "button.copy-sql": (r"^Copy ", "§4c"),

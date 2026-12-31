@@ -24,7 +24,7 @@ def duration(microseconds) -> str:
     if s < 90:
         return f"{s:.1f} s"
     m = s / 60
-    if m < 90:
+    if m < 59.95:
         return f"{m:.1f} min"
     hours, minutes = divmod(int(m + 0.5), 60)
     return f"{hours} h {minutes} min" if minutes else f"{hours} h"

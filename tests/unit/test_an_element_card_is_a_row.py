@@ -40,7 +40,8 @@ _READ = r"""
   cards[1].querySelector("[data-focus-element]").click();
   await frames(5);
   const focused = cards[1].querySelector("details.element-row").open;
-  const named = cards.every((s) => s.querySelector("summary").getBoundingClientRect().height > 0);
+  const drawn = [...document.querySelectorAll('#elements table[data-table="elements"] > tbody > tr[data-element]')];
+  const named = drawn.length > 5 && drawn.every((tr) => tr.getBoundingClientRect().height > 0);
   document.querySelector("[data-focus-element][aria-pressed=true]").click();
   all("Expand all");
   await frames(20);
@@ -49,7 +50,7 @@ _READ = r"""
   await frames(20);
   const collapsed = cards.every((s) => !s.querySelector("details.element-row").open);
   const rest = [...document.querySelectorAll("details.rest")].map((d) => ({ key: d.closest("[data-section]").dataset.section, open: d.open,
-    above: [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer/.test(n.className)
+    above: [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer|path-strip|map-table/.test(n.className)
       && n.textContent.trim().length > 20), pairs: d.querySelectorAll(":scope > dl > dt").length, said: d.querySelector("summary").textContent }));
   const loose = [...document.querySelectorAll('section.chapter:not([data-chapter="decide"]) > section[data-section]')].filter((s) => !s.dataset.element
     && [...s.children].some((n) => /section-(answer|lead)|exhibit/.test(n.className))
@@ -104,7 +105,8 @@ class TestAnElementCardIsARow:
     def test_the_rail_lists_a_cell_s_fold_only_by_its_row_s_name(self, got, width):
         entries = got[width]["entries"]
         assert got[width]["folded"] > 0, "no row of a time holds a fold here"
-        assert any(entry["cell"] for entry in entries) and not [entry for entry in entries if entry["timed"]], entries
+        # `UX-4622`: the tables with folds in their cells are parts of a question now; `_FOLDS` holds the naming.
+        assert entries and not [entry for entry in entries if entry["timed"]], entries
         names = [entry["name"] for entry in entries if entry["cell"]]
         assert len(names) == len(set(names)), names
 
@@ -154,7 +156,7 @@ def test_a_row_says_the_gravest_advice_its_card_has():
         ["node", "--input-type=module", "-e", _GRAVEST], capture_output=True, text=True, env=env, timeout=60
     )
     assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout) == ["High 2", "Medium 1", "Info 0"]
+    assert json.loads(done.stdout) == ["High 2", "Medium 1", ""]  # `UX-4620`: a note stands out of nothing
 
 
 _LINKED = r"""
@@ -191,9 +193,10 @@ _SAVINGS = r"""
   for (let i = 0; i < 10; i += 1) await new Promise((d) => requestAnimationFrame(d));
   const said = (css) => [...document.querySelectorAll(css)].map((n) => n.textContent.trim()).filter(Boolean);
   [...document.querySelectorAll("#horizon input[type=checkbox]")].findLast((box) => box.checked).click();
-  return { rows: said("details.element-row > summary > .worth"), fixes: said('.actions [data-field="saving_us"].worth'),
+  document.querySelector("[data-chapter-open=elements]").click();
+  return { rows: said('#elements td[data-column="stands_out"]').filter((t) => /save/i.test(t)).map((t) => t.toLowerCase()), fixes: said('.actions [data-field="saving_us"].worth'),
     picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
-    basis: [...document.querySelectorAll('details.element-row > summary > .worth, .actions [data-field="saving_us"].worth')].filter((n) => n.textContent).map((n) => n.title) };
+    basis: [...document.querySelectorAll('#elements th[data-column="stands_out"], .actions [data-field="saving_us"].worth')].filter((n) => n.textContent).map((n) => n.title) };
 })()
 """
 

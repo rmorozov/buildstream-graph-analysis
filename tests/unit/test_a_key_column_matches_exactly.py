@@ -54,6 +54,9 @@ _QUERY = r"""
 
 _STATIC = r"""
 (() => {
+  // `UX-4622`, `UX-4623`: a box inside a shut row has no width until its row is open.
+  for (const c of document.querySelectorAll("section.chapter")) c.setAttribute("data-open", "true");
+  for (const d of document.querySelectorAll("details")) d.open = true;
   const ctx = new OffscreenCanvas(10, 10).getContext("2d");
   const task = document.querySelector('section[data-section="wall_clock_share_us"]');
   return {
@@ -291,7 +294,7 @@ def test_a_column_s_whole_displayed_name_reads_as_that_column(seen):
 def test_a_clause_not_applied_filters_nothing(seen):
     got = seen["walk"]["elements blast radius > 10min"]
     assert got["badge"] == "10 of 1,202" and len(got["binaries"]) == 10, got
-    assert "“blast radius”" in (got["unread"] or ""), got
+    assert "“blast radius > 10min”" in (got["unread"] or ""), got  # `UX-4620`: read now, and it is no duration
 
 
 @needs_browser

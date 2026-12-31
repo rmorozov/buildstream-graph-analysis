@@ -53,7 +53,7 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 #: against opening every chapter by hand as the reference.
 _FOLDS = (
     """
-(() => {
+(async () => {
   // `UX-399`: this file's claim is that two routes reach the *same
   // document*, so it measures the fully laid-out one. With
   // `content-visibility: auto` on, `scrollHeight` is an estimate that
@@ -99,6 +99,8 @@ _FOLDS = (
   for (const row of document.querySelectorAll(".twin-row:not([open]) > summary")) row.click();
   // Its figures and the findings past the first ones open by theirs.
   for (const row of document.querySelectorAll(":is(.rest, .later-findings):not([open]) > summary")) row.click();
+  // `UX-4620`: a row pressed open says so in a task of its own, and the card then takes its place.
+  await new Promise((done) => setTimeout(done, 100));
   const byHand = state();
 
   rail("Collapse all").click();
@@ -288,7 +290,8 @@ _FOCUS = """
   // `hidden="until-found"` now, not only the box's `data-open`.
   for (const box of document.querySelectorAll("section.chapter")) {
     box.setAttribute("data-open", "true");
-    for (const section of box.querySelectorAll(":scope > section[data-section]"))
+    // `UX-4620`: a shut card stays out of sight in an open chapter too.
+    for (const section of box.querySelectorAll(":scope > section[data-section]:not([data-element])"))
       section.removeAttribute("hidden");
   }
   const deepest = [...document.querySelectorAll("button.focus-this")]

@@ -161,12 +161,12 @@ class TestInARealBrowser:
         look = r"""(async () => {
           const wait = () => new Promise((r) => setTimeout(r, 300));
           await wait();
-          const shown = [...document.querySelectorAll("section[data-section]")]
-            .filter((s) => s.getBoundingClientRect().height > 0);
+          const shown = [...document.querySelectorAll("section.chapter > section[data-section]")]
+            .filter((s) => s.getBoundingClientRect().height > 0 && !s.dataset.element);  // `UX-4622`: the rail lists these
           const mark = () => [...document.querySelectorAll(
             "[data-toc][data-current]")].map((a) => a.getAttribute("data-toc"));
           const out = { atTop: mark(), shown: shown.length, jumps: [] };
-          for (const target of [shown.at(-1), shown.at(-3)]) {
+          for (const target of [shown.at(1), shown.at(2)]) {  // `UX-4623`: the foot is short, so the last cannot reach the top
             target.scrollIntoView();
             await wait();
             out.jumps.push([target.getAttribute("data-section"), mark()]);

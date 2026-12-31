@@ -204,13 +204,13 @@ class TestItStaysASectionAndStaysBounded:
             assert banned not in source, f"{banned} is overlay machinery"
             assert banned not in css, f"{banned} is overlay machinery"
 
-    def test_the_element_sections_are_capped_with_a_named_elision(self):
+    def test_the_element_sections_are_capped(self):
         """`UX-187`'s rule. A 4,000-element report must not render
-        4,000 sections, and the elision must name its own count."""
+        4,000 sections. `UX-4620`: the element table lists every one and a press on
+        its row builds the card, so nothing is left out for a note to count."""
         out = _node(_ELISION)
         assert out["sections"] == out["shown"], out
-        assert out["elided"] == out["total"] - out["shown"], out
-        assert str(out["elided"]) in out["note"], out["note"]
+        assert out["elided"] == 0 and out["note"] == "" and out["total"] > out["shown"], out
 
     def test_the_sections_are_in_the_investigate_rail(self):
         out = _render(_report())
@@ -234,7 +234,7 @@ const payload = { critical_path_detail:
     share_of_path: 0.01, duration_us: 1000 })) };
 const nodes = views.renderElementSections(payload, make("div"), {});
 const sections = nodes.filter((n) => n.tagName === "section");
-const note = nodes.at(-1).children.find((n) => n.attrs["data-elided"]);
+const note = nodes.flatMap((n) => n.children).find((n) => n.attrs["data-elided"]);
 console.log(JSON.stringify({ total, shown: views.ELEMENTS_SHOWN,
   sections: sections.length, elided: Number(note?.attrs["data-elided"] ?? 0),
   note: note?.textContent ?? "" }));

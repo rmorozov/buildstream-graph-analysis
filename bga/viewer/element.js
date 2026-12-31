@@ -14,10 +14,11 @@
  * `ReferenceError` in `boot()` and rendered empty for several rounds.
  */
 import { identify, labelFor, shellLine } from "./controls.js";
-import { elementsDrawn, plural } from "./tables.js";
-import { CEILING, COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
+import { CARD_ROW, elementsDrawn, ownBody, plural } from "./tables.js";
+import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
          quantity, title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
+import { elementStandsOut } from "./pairs.js";
 import { joinHash } from "./viewstate.js";
 import {
   SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue,
@@ -33,6 +34,7 @@ import {
 import { declareReaders, renderBand, verdictMarker,
          verdictMarkers } from "./views.js";
 import { sectionLabel } from "./nav.js";
+import { isOpen } from "./chapters.js";
 
 // -------------------------------------------------- the element object
 //
@@ -180,10 +182,11 @@ function joinDetail(record, entry) {
     record.advice.push({
       id: advice.id ?? "",
       severity: String(advice.severity ?? "info").toLowerCase(),
-      text: advice.note ?? advice.text[0].toUpperCase() + advice.text.slice(1),
+      text: (advice.note ?? advice.text).replace(/^and /i, "").replace(/^./, (c) => c.toUpperCase()),
       path: `element_join[element=${entry.element}].recommendations`,
     });
   }
+  record.advice.sort(byGrade); // `UX-4621`: a card starts with what is wrong.
   for (const [key, label, fields] of JOIN_EVIDENCE) {
     const held = entry[key];
     if (!held) continue;
@@ -217,6 +220,8 @@ function joinDetail(record, entry) {
   }
 }
 
+const GRADES = ["critical", "high", "medium", "low", "info"];
+const byGrade = (one, two) => GRADES.indexOf(one.severity) - GRADES.indexOf(two.severity);
 export function elementFacts(payload) {
   const facts = new Map();
   const touch = (uid) => {
@@ -445,7 +450,7 @@ export function ensureElementSection(payload, root, uid, options = {}) {
   const record = elementFactsFor(payload, uid);
   const places = new Set();
   for (const [named, key] of elementsDrawn(root)) if (named === uid) places.add(key);
-  const section = elementSection(record, places, investigate, format, bounded);
+  const section = elementSection({ ...record, said: elementStandsOut(payload).get(uid) }, places, investigate, format, bounded);
   section.setAttribute("data-on-demand", "true");
   if (!record.rows.length && !record.findings.length) {
     // UX-278 item 2: an anchor that resolves to a block saying the run
@@ -573,6 +578,7 @@ const CLAIMED_BY = { dominant_binary: "cpu-concentration", serial_binary: "seria
 export function renderElementSections(payload, root, options = {}) {
   const { investigate = null, quantity: format = (v) => String(v),
           bounded = null } = options;
+  const said = elementStandsOut(payload);
   const facts = elementFacts(payload);
   if (!facts.size) return [];
 
@@ -590,7 +596,7 @@ export function renderElementSections(payload, root, options = {}) {
     // UX-1200: a ranked card lists what it blocks and depends on, as the on-demand card does.
     // UX-1267: and the map rows the on-demand card shows, folded.
     const maps = mapRows(payload, record.element, new Set(record.rows.map((row) => row.field)));
-    sections.push(elementSection({ ...record, maps, lists: listsFor(payload, record.element, record.lists) },
+    sections.push(elementSection({ ...record, maps, said: said.get(record.element), lists: listsFor(payload, record.element, record.lists) },
                                  places.get(record.element),
                                  investigate, format, bounded));
   }
@@ -601,24 +607,15 @@ export function renderElementSections(payload, root, options = {}) {
     sections[ELEMENTS_PRINTED - 1].append(el("p", { class: "muted print-only", "data-print-held": String(held.length) },
       `${plural(held.length, "more element card")} on the page, not printed.`));
   }
-  if (all.length > ELEMENTS_SHOWN) {
-    // UX-187: an elision names its count and never pretends to be the
-    // whole list.
-    const note = document.createElement("p");
-    note.className = "muted";
-    note.setAttribute("data-elided", String(all.length - ELEMENTS_SHOWN));
-    note.textContent =
-      `${all.length - ELEMENTS_SHOWN} more elements are named in the tables `
-      + `above and do not have their own section.`;
-    // `UX-1203`: under the last section, which `chapters()` moves; a loose node stayed atop the report.
-    sections.at(-1).append(note);
-  }
   return sections;
 }
 
 const shown = (row, format) => (typeof row.value === "number" ? format(row.value, row.kind) : plainValue(row.value));
 // An element's rows as one `dl.pairs`; a Plane 2 row carries its `data-path`. A row with `help` is
 // described as any pair is, the block owning the `?` door (`UX-1021`).
+// `UX-4621`: what a card opens on, in the order a reader decides by.
+const KEY_FIGURES = ["share_of_path", "saving_us", "makespan_after_us", "cores_busy", "cpu_us", "peak_rss_bytes", "rebuild_count",
+  "slack", "weighted_duration_us", "downstream_count", "unweighted_depth"];
 function pairList(rows, format) {
   const doors = [];
   const list = el("dl", { class: "pairs" }, rows.flatMap((row) => {
@@ -672,15 +669,6 @@ function elementSection(record, places, investigate, format, bounded = null) {
     press(ELEMENT_MARK_LABELS[mark],
           { class: "mark-this", "data-mark-element": uid, "data-mark-value": mark });
   }
-  section.append(controls);
-
-  if (record.rows.length) section.append(...pairList(record.rows, format));
-  if (record.maps?.length) {
-    section.append(el("details", { "data-fold": "element-maps", "data-levels": "1", "data-rows": record.maps.length },
-      el("summary", {}, `Across the run · 1 level, ${plural(record.maps.length, "row")}`),
-      pairList(record.maps, format)));
-  }
-
   // `UX-356` (§1b): the sentence the analyzer wrote for this reader,
   // above the evidence it rests on and above the findings that name
   // the element. It is the finished advice, so it reads at the grade
@@ -699,6 +687,30 @@ function elementSection(record, places, investigate, format, bounded = null) {
     badge.textContent = title(advice.severity);
     line.append(badge, document.createTextNode(` ${advice.text}`));
     section.append(line);
+  }
+
+  // `UX-1156`: named and linked; the finding's sentence is drawn once, on its own card.
+  if (record.findings.length) {
+    section.append(el("p", { class: "finding-ref muted" }, "Findings: ", record.findings
+      .flatMap((finding, at) => [at ? " \u00b7 " : null, findingLink(finding)])));
+  }
+
+  // `UX-4621`: six figures a reader decides by, the row's own duration aside; the rest in one fold.
+  const figures = [...record.rows, ...record.maps ?? []].filter((one, at, all) => one.field !== "element_durations"
+    && all.findIndex((two) => two.field === one.field) === at);
+  const key = KEY_FIGURES.map((field) => figures.find((one) => one.field === field)).filter(Boolean).slice(0, 6);
+  const others = figures.filter((one) => !key.includes(one));
+  if (key.length) {
+    const [list, door] = pairList(key, format).reverse();
+    list.className = "key-figures";
+    const cells = [...list.children];
+    list.replaceChildren(...cells.flatMap((dt, at) => (at % 2 ? [] : [el("div", {}, dt, cells[at + 1])])));
+    section.append(...door ? [door, list] : [list]);
+  }
+  section.append(controls);
+  if (others.length) {
+    section.append(el("details", { "data-fold": "element-maps", "data-levels": "1", "data-rows": others.length },
+      el("summary", {}, `${key.length ? "More figures" : "Figures"} \u00b7 1 level, ${plural(others.length, "row")}`), pairList(others, format)));
   }
 
   // The Plane 2 evidence behind those sentences. Folded, because it is
@@ -750,13 +762,14 @@ function elementSection(record, places, investigate, format, bounded = null) {
       rest && el("p", { class: "muted", "data-more": more }, rest)));
   }
 
+  const ties = [];
   // `UX-302`'s mapping: a short scalar array is an inline list, not a
   // table and not a `<pre>`.
   for (const named of record.lists ?? []) {
     const line = el("p", { class: "muted", "data-list": named.key }, `${named.label}: `);
     const folded = bounded?.(named.key, named.items);
-    section.append(line);
-    if (folded) section.append(folded);
+    ties.push(line);
+    if (folded) ties.push(folded);
     // `UX-1159`: a Plane 2 flag reads as its phrase; a name stays copyable; UX-1200: a fan_in uid is a link.
     else line.append(...named.items.flatMap((item) => [", ", FAN_IN_LISTS.has(named.key)
       ? el("a", { href: `#${elementAnchor(item)}`, "data-raw": item }, item)
@@ -790,45 +803,94 @@ function elementSection(record, places, investigate, format, bounded = null) {
     enters.textContent = `Fixing this puts ${folded
       ? plural(record.entering.length, "element")
       : record.entering.join(", ")} on the critical path.`;
-    section.append(enters);
-    if (folded) section.append(folded);
-  }
-
-  // `UX-1156`: named and linked; the finding's sentence is drawn once, on its own card.
-  if (record.findings.length) {
-    section.append(el("p", { class: "finding-ref muted" }, "Findings: ", record.findings
-      .flatMap((finding, at) => [at ? " · " : null, findingLink(finding)])));
+    ties.push(enters);
+    if (folded) ties.push(folded);
   }
 
   // The card's own Binaries fold is `binary_cost`'s rows for this element; "Also in" does not name it twice.
   const where = [...(places ?? [])].filter((place) => !(ran.length > 1 && [place].flat()[0] === "binary_cost"));
   if (where.length) {
     const named = where.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    section.append(el("p", { class: "where muted" }, "Also in: ",
+    ties.push(el("p", { class: "where muted" }, "Also in: ",
       named.flatMap(([key, name], at) => [el("a", { href: `#${key}`, "data-where": key }, name),
                                       at < named.length - 1 ? " · " : ""])));
+  }
+
+  // `UX-4621`: what it is tied to, and where else the report names it, behind one press.
+  if (ties.length) {
+    const lines = ties.filter((node) => node.tagName === "P").length;
+    section.append(el("details", { "data-fold": "element-ties", "data-levels": "1", "data-rows": lines },
+      el("summary", {}, `Connections \u00b7 1 level, ${plural(lines, "row")}`), ...ties));
   }
 
   if (investigate) {
     const button = investigate(uid);
     if (button) section.append(button);
   }
-  // `UX-4486` (§3n): a card is a row - what the element took, what fixing it is worth, its gravest advice - and its body opens.
-  const row = (field) => record.rows.find((one) => one.field === field);
-  const took = row("duration_us"), worth = row("saving_us");
-  // The gravest it has, the first of its grade.
-  const first = ["high", "medium"].map((grade) => record.advice?.find((one) => one.severity === grade)).find(Boolean) ?? record.advice?.[0];
+  // `UX-4486` (§3n): a card is a row - what the element took and what stands out - and its body opens.
+  const took = record.rows.find((one) => one.field === "duration_us") ?? record.maps?.find((one) => one.field === "element_durations");
   const [, ...body] = [...section.children];
   const card = el("details", { class: "element-row", "data-fold": "element" }, el("summary", {}, heading,
     el("span", { class: "took num" }, took ? shown(took, format) : null),
-    el("span", { class: "worth muted", title: worth ? CEILING : null }, worth ? `saves up to ${shown(worth, format)}` : null),
-    first ? el("span", { class: "why muted", "data-severity": first.severity }, first.text.split(" \u2014 ")[0].replace(/^And (.)/, (_, c) => c.toUpperCase())) : null), ...body);
+    el("span", { class: "why muted" }, record.said ?? null)), ...body);
   section.append(card);
   return section;
 }
 
 /** `UX-4486`: where a card's own content goes. */
 export const cardBody = (section) => [...(section?.children ?? [])].find((node) => node.className === "element-row") ?? section;
+
+const cardsOf = (root) => [...(root?.querySelectorAll?.("section[data-element]") ?? [])]
+  .filter((section) => cardBody(section) !== section);
+
+const PLACE = new WeakMap();
+let placed = 0;
+/**
+ * `UX-4620`: an open card stands under its own row of the element table; one whose row
+ * is not drawn, after the table. A shut card is out of sight and find still reaches it.
+ * `home` takes every card out of the table, before a view redraws it.
+ */
+export function seatCards(root, home = false) {
+  for (const section of cardsOf(root)) if (!PLACE.has(section)) PLACE.set(section, placed += 1);
+  const table = root?.querySelector?.('#elements table[data-table="elements"]');
+  const body = ownBody(table);
+  const drawn = new Map(ownBody(table) ? [...body.children].filter((tr) => tr.hasAttribute("data-element"))
+    .map((tr) => [tr.getAttribute("data-element"), tr]) : []);
+  const chapter = root?.querySelector?.('section.chapter[data-chapter="elements"]');
+  for (const section of cardsOf(root)) {
+    const open = Boolean(cardBody(section).open);
+    const row = open && !home ? drawn.get(section.getAttribute("data-element")) : null;
+    let seat = section.parentNode?.parentNode?.className === CARD_ROW ? section.parentNode.parentNode : null;
+    if (row) {
+      seat ??= el("tr", { class: CARD_ROW }, el("td", { colSpan: row.children.length }));
+      if (row.nextElementSibling !== seat) row.after(seat);
+      if (section.parentNode !== seat.children[0]) seat.children[0].append(section);
+      section.removeAttribute("hidden");
+      continue;
+    }
+    if (seat) {
+      // Back where it stood among the cards on the shelf, so Focus and back leaves the page as it was.
+      const shelf = cardsOf(root).filter((one) => one.parentNode?.parentNode?.className !== CARD_ROW);
+      const next = shelf.find((one) => PLACE.get(one) > PLACE.get(section));
+      if (next) next.parentNode.insertBefore(section, next);
+      else if (shelf.length) shelf.at(-1).after(section);
+      else (chapter ?? root).append(section);
+      seat.remove();
+    }
+    if (open && isOpen(chapter)) section.removeAttribute("hidden");
+    else section.setAttribute("hidden", "until-found");
+  }
+  const up = new Set(cardsOf(root).filter((section) => cardBody(section).open).map((section) => section.getAttribute("data-element")));
+  for (const [uid, tr] of drawn) {
+    const link = tr.querySelector("a.inspect");
+    link?.setAttribute("aria-expanded", String(up.has(uid)));
+    if (link) link.textContent = up.has(uid) ? "\u25be" : "\u25b8";
+  }
+}
+
+/** The row an open card stands under, which is where a link to it lands. */
+export const seatOf = (section) => (section?.parentNode?.parentNode?.className === CARD_ROW
+  ? section.parentNode.parentNode.previousElementSibling : null);
 
 // UX-225's vocabulary, spelled here so `views.js` keeps importing
 // nothing. A guard asserts it is the same closed set `focus.js`

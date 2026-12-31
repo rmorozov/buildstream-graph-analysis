@@ -73,6 +73,10 @@ def _journey(anchor, uid):
         # The page's own inspect link to the card, followed as a reader follows it.
         {"read": f"document.querySelector('a.inspect[href=\"#{anchor}\"]').click()"},
         {"wait": 300},
+        # `UX-4620`: the connections are a fold of the card.
+        {
+            "read": f"document.querySelector('section[data-element=\"{uid}\"] [data-fold=\"element-ties\"] > summary').click()"
+        },
         {"read": f"(() => {{ {more}.focus(); return {more}.getAttribute('aria-label'); }})()"},
         {"key": "Enter"},
         {"wait": 500},

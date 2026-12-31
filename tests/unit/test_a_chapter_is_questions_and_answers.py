@@ -34,7 +34,8 @@ _READ = r"""
   __FULL__
   const loose = [...document.querySelectorAll("section.chapter > section > :is(.section-answer, .section-lead)")]
     .map((n) => n.closest("[data-section]").dataset.section);
-  const answers = [...document.querySelectorAll("details.answer-row")].map((d) => {
+  // `UX-4622`: a part of a question is seen once its question is open.
+  const answers = [...document.querySelectorAll("section.chapter > section > details.answer-row")].map((d) => {
     const summary = d.querySelector(":scope > summary"), said = summary.querySelector(".section-answer");
     const [q, a] = [summary.querySelector("h3"), said].map((n) => n.getBoundingClientRect());
     return { key: d.closest("[data-section]").dataset.section, shut: !d.open, said: said.textContent, seen: said.checkVisibility(),

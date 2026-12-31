@@ -7,12 +7,15 @@ toolchain.bst's Downstream count is 1,201 and its direct dependents 1,200.
 Styleguide §3d.
 """
 
+import base64
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
+import zlib
 
 import pytest
 
@@ -38,8 +41,7 @@ _TYPED = r"""
              badge: tools.querySelector(".badge").textContent };
   };
   read("element:toolchain.bst");
-  const count = t.querySelector('tbody tr[data-element="toolchain.bst"] td[data-column="downstream_count"]');
-  return { count: Number(count?.getAttribute("data-raw")), downstream: read("downstream:toolchain.bst"),
+  return { downstream: read("downstream:toolchain.bst"),
            direct: read("depends_on:toolchain.bst"), help: box.title,
            bare: read("downstream > 1000"), named: read("downstream_count > 1000"),
            element: read("element > 1"), none: read("blocks > 1") };
@@ -56,8 +58,11 @@ def uri():
 def test_downstream_matches_the_downstream_count_and_depends_on_the_direct_ones(uri):
     with Browser(chrome) as browser:
         seen = browser.measure(uri, _TYPED)
-    assert seen["count"] == 1201, seen
-    assert seen["downstream"]["matched"] == seen["count"], seen
+    text = pathlib.Path(uri.removeprefix("file://")).read_text(encoding="utf-8")
+    packed = re.search(r'id="bga-report-gz">([^<]*)</script>', text)
+    published = json.loads(zlib.decompress(base64.b64decode(packed.group(1)), 47))
+    assert published["elements"]["downstream_count"]["toolchain.bst"] == 1201
+    assert seen["downstream"]["matched"] == 1201, seen
     assert "1,201" in seen["downstream"]["badge"], seen
     assert seen["direct"]["matched"] == 1200, seen
     assert "downstream:X" in seen["help"], seen

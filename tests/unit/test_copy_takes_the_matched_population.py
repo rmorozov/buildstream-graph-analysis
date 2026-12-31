@@ -52,6 +52,13 @@ _FILTERED = (
     await settle();
     out[needle || "cleared"] = { label, mounted, badge: tools.querySelector(".badge").textContent, copied };
   }
+  // `UX-4620`: the view that draws booleans.
+  const view = document.querySelector('select.preset-view[data-table="elements"]');
+  view.value = "Leaves";
+  view.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector("table[data-table=elements]").parentNode.querySelector(".copy-rows").click();
+  await settle();
+  out.leaves = copied;
   return out;
 })()
 """
@@ -130,8 +137,8 @@ def test_a_cleared_filter_copies_the_page_again(seen):
 
 @needs_browser
 def test_a_boolean_copies_as_a_boolean(seen):
-    rows = json.loads(seen["filtered"]["layer19"]["copied"])
-    for column in ("is_leaf", "observed_critical"):
+    rows = json.loads(seen["filtered"]["leaves"])
+    for column in ("is_structural_kind", "is_potentially_deferrable"):
         assert {type(row[column]) for row in rows} == {bool}, (column, rows[0])
 
 

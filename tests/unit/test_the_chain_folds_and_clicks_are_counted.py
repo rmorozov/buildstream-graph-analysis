@@ -242,6 +242,10 @@ const linked = new Set(links.map((n) => n.attrs["data-toc"]));
 const walked = all(root, (n) => n.attrs?.["data-section"]).map((s) => {
   const key = s.attrs["data-section"];
   const collapsed = s.attrs["data-collapsed"] === "true";
+  // `UX-4620`, `UX-4622`: an element is a press on its row, a part one on its question's.
+  let lead = s.attrs["data-element"] !== undefined ? "elements" : null;
+  for (let up = s.parentNode; !lead && up; up = up.parentNode) lead = up.attrs?.["data-section"] ?? null;
+  if (lead && linked.has(lead)) return { key, collapsed, part: true, cost: (railFolded ? 1 : 0) + 2 };
   if (!linked.has(key)) return { key, cost: null, why: "no rail entry" };
   // The rail's fold is one interaction, and only where it is folded.
   // Clicking the entry is the second. A section the reader has to
@@ -249,10 +253,11 @@ const walked = all(root, (n) => n.attrs?.["data-section"]).map((s) => {
   return { key, collapsed,
            cost: (railFolded ? 1 : 0) + 1 + (collapsed ? 1 : 0) };
 });
-const scored = walked.filter((w) => w.cost !== null);
+const scored = walked.filter((w) => w.cost !== null && !w.part);
 console.log(JSON.stringify({
   railFolded, chapters: chapters.length, sections: walked.length,
   unreachable: walked.filter((w) => w.cost === null).map((w) => w.key),
+  partWorst: Math.max(...walked.filter((w) => w.part).map((w) => w.cost)),
   worst: scored.length ? Math.max(...scored.map((w) => w.cost)) : 0,
   overBudget: scored.filter((w) => w.cost > __CLICK_BUDGET__).map((w) => [w.key, w.cost]),
   histogram: scored.reduce((h, w) => {
@@ -343,6 +348,8 @@ class TestTheClicksAreCounted:
         expected = {("golden", False): 1, ("golden", True): 2, ("macro_micro", False): 1, ("macro_micro", True): 2}
         measured = {key: out["worst"] for key, out in walks.items()}
         assert measured == expected, measured
+        # `UX-4620`, `UX-4622`: what stands inside a question is one press past it, never two.
+        assert {key: out["partWorst"] for key, out in walks.items()} == {key: n + 1 for key, n in expected.items()}
 
 
 # --------------------------------------------------------------------------
@@ -439,8 +446,10 @@ _DISTANCE = r"""
       id: c.getAttribute("data-chapter"),
       open,
       answer: c.querySelector(".chapter-answer")?.innerText ?? null,
-      control: c.querySelector(".chapter-open")?.innerText ?? null,
-      sections: c.querySelectorAll("[data-section]").length,
+      // `UX-4623`: a shut chapter's one press says its count to a pointer and to a screen reader.
+      control: c.querySelector(".chapter-open")?.title ?? null,
+      named: c.querySelector(".chapter-open")?.getAttribute("aria-label") ?? null,
+      sections: [...c.children].filter((n) => n.dataset.section && !n.dataset.element).length,
       headingScr: scr(c.querySelector(".chapter-title")
         .getBoundingClientRect().top + window.scrollY),
       firstSectionScr: inside,
@@ -523,6 +532,7 @@ class TestTheDistanceIsBudgetedToo:
             out = browser.measure(url, _DISTANCE, width=1440, height=900)
             for chapter in out["chapters"][1:]:
                 assert chapter["control"], (page, chapter["id"], "no control")
+                assert str(chapter["sections"]) in chapter["named"], (page, chapter)
                 assert str(chapter["sections"]) in chapter["control"], (
                     page,
                     chapter["id"],

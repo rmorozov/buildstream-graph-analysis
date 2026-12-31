@@ -334,7 +334,8 @@ def test_the_ready_queue_answers_only_where_it_counts_free_builders():
 
 _DOTS = r"""
 (async () => {
-  document.querySelector('[data-toc="parallelism"]').click();
+  document.querySelector('[data-toc="graph_metrics"]').click();
+  document.querySelector("#parallelism > details").open = true;
   for (let i = 0; i < 20; i += 1) await new Promise((d) => requestAnimationFrame(d));
   const line = document.querySelector(".series.exhibit svg.sparkline");
   const at = line.getScreenCTM();

@@ -997,7 +997,7 @@ export const INCOMPLETE = {
 // and one chain folded at two different places would be two chains.
 export const PATH_HEAD = 6;
 export const PATH_TAIL = 3;
-const PATH_ROWS = PATH_HEAD + PATH_TAIL + 2;
+const PATH_ROWS = PATH_HEAD + PATH_TAIL + 6;
 
 /** `UX-2924`: a chain's runs in chain order - an element drawn at rest, or a stretch folded behind one control.
  *  The longest are drawn, at most `PATH_HEAD + PATH_TAIL`, in at most `PATH_ROWS` rows with their folds. */
@@ -1046,7 +1046,7 @@ export function renderCriticalPath(payload) {
   section.setAttribute("data-section", "critical-path-drawn");
   section.setAttribute("id", "critical-path-drawn");
   const heading = document.createElement("h2");
-  heading.textContent = "The chain, drawn";
+  heading.textContent = "The critical path, in order";
   section.append(heading);
   // `UX-650`: R1 - every box carries its `realizable_saving_us` and the
   // strip is ordered by `share_of_path`, so what this draws is "which
@@ -1059,15 +1059,25 @@ export function renderCriticalPath(payload) {
   strip.className = "path-strip";
   strip.setAttribute("data-elements", String(detail.length));
 
+  // `UX-4623`: to scale and in order - a bar starts where the one before it ended, on the published shares.
+  const starts = [];
+  let gone = 0;
+  for (const entry of detail) { starts.push(gone); gone += share(entry); }
   for (const run of foldPath(detail)) {
-    if (!run.folded) { strip.append(pathBox(detail[run.at])); continue; }
-    const hidden = run.folded.map((at) => pathBox(detail[at]));
+    if (!run.folded) { strip.append(pathBox(detail[run.at], starts[run.at])); continue; }
+    const hidden = run.folded.map((at) => pathBox(detail[at], starts[at]));
     for (const box of hidden) { box.hidden = true; strip.append(box); }
     const more = document.createElement("button");
     more.className = "path-more";
     more.setAttribute("type", "button");
     more.setAttribute("data-folded", String(hidden.length));
-    more.textContent = foldedLabel(run);
+    const sum = (read) => run.folded.reduce((total, at) => total + (read(detail[at]) || 0), 0);
+    const short = document.createElement("span");
+    short.textContent = run.idle ? foldedLabel(run) : `Show ${hidden.length} more`;
+    more.append(short, pathBar(starts[run.folded[0]], sum(share)));
+    const took = pathTime(sum((entry) => entry.duration_us));
+    if (!run.idle) more.append(took);
+    more.setAttribute("aria-label", `${short.textContent}${run.idle ? "" : `, ${took.textContent} together`}`);
     // In place: the fold opens between the two ends rather than
     // scrolling the reader somewhere else.
     more.addEventListener("click", () => {
@@ -1080,16 +1090,29 @@ export function renderCriticalPath(payload) {
   return section;
 }
 
-function pathBox(entry) {
+const share = (entry) => Math.max(0, Number(entry?.share_of_path) || 0);
+function pathBar(from, width) {
+  const track = document.createElement("span");
+  track.className = "path-track";
+  const bar = document.createElement("span");
+  bar.style.setProperty("--from", `${from * 100}%`);
+  bar.style.setProperty("--w", `${width * 100}%`);
+  track.append(bar);
+  return track;
+}
+function pathTime(us) {
+  const time = document.createElement("span");
+  time.className = "path-time num";
+  time.textContent = duration(us ?? 0);
+  return time;
+}
+
+function pathBox(entry, from = 0) {
   const box = document.createElement("a");
   box.className = "path-box";
   box.setAttribute("data-element", entry.element_uid ?? "");
   box.setAttribute("data-share", String(entry.share_of_path ?? 0));
   box.setAttribute("data-duration-us", String(entry.duration_us ?? 0));
-  // The width is the published share, read not computed. `min-width`
-  // in the stylesheet keeps a 0.1% element clickable.
-  box.style.flexGrow =
-    `${Math.max(0, Number(entry.share_of_path) || 0) * 1000}`;
   // UX-199's anchors: the drawing points back at the section that
   // explains it. UX-216: and that is now the *element's* section
   // rather than the whole signals block - a reader who clicks a box
@@ -1102,10 +1125,15 @@ function pathBox(entry) {
     if (i) name.append(document.createElement("wbr"));
     name.append(part);
   });
-  const time = document.createElement("span");
-  time.className = "path-time num";
-  time.textContent = duration(entry.duration_us ?? 0);
-  box.append(name, time);
+  const time = pathTime(entry.duration_us);
+  box.append(name, pathBar(from, share(entry)), time);
+  // A saving under a hundredth of the path is not worth its words.
+  if (entry.realizable_saving_us > 0 && entry.realizable_saving_us * share(entry) >= entry.duration_us / 100) {
+    const worth = document.createElement("span");
+    worth.className = "path-worth";
+    worth.textContent = `saves up to ${duration(entry.realizable_saving_us)}`;
+    box.append(worth);
+  }
 
   // UX-208 item 1: the popover, read from the published entry. Every
   // line here is a field - there is no fixture on which a recomputed
@@ -1121,12 +1149,6 @@ function pathBox(entry) {
   ].filter(Boolean).join(" \u00b7 ");
   box.setAttribute("title", detail);
   box.setAttribute("data-popover", detail);
-  if (entry.element_kind) {
-    const badge = document.createElement("span");
-    badge.className = "kind";
-    badge.textContent = entry.element_kind;
-    box.append(badge);
-  }
   // UX-834: three stacked spans glue into one run with no separator -
   // the accessible name is the same three values, comma-joined.
   box.setAttribute("aria-label",

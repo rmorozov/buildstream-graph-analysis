@@ -164,7 +164,12 @@ console.log(JSON.stringify({
       .map((n) => n.attrs["data-toc"]));
     return all(root, (n) => n.attrs?.["data-section"]).map((s) => ({
       key: s.attrs["data-section"],
-      linked: linked.has(s.attrs["data-section"]),
+      linked: linked.has(s.attrs["data-section"]) || (() => {
+        // `UX-4620`, `UX-4622`: an element's way in is its row, a part's the question it stands under.
+        if (s.attrs["data-element"] !== undefined) return linked.has("elements");
+        for (let up = s.parentNode; up; up = up.parentNode) if (linked.has(up.attrs?.["data-section"])) return true;
+        return false;
+      })(),
       collapsed: s.attrs["data-collapsed"] === "true" }));
   })(),
   error: failure,

@@ -36,7 +36,7 @@ import { enterTableFocus, focusedTable, leaveTableFocus, registerFocusTarget }
   from "./tablefocus.js";
 import { parseQuery, applyFilters, badgeText, rowJson, jsonNames, cellText,
          copy, presetColumns, openingBound, plural, sortable, ownRows,
-         everyRow, ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, TABLE_OPENS_AT, drawBars, reorder }
+         everyRow, ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, TABLE_OPENS_AT, drawBars, reorder, CARD_ROW, RECORDS }
   from "./tables.js";
 import { PATH_HEAD, PATH_TAIL, foldPath, foldedLabel } from "./views.js";
 
@@ -699,6 +699,7 @@ export function buildTable(key, rows, hint = {}, node = undefined,
           : typeof raw === "string" ? renderText(column, raw, memberTitle(column, raw, node))
           : plainValue(raw)));
     }
+    if (undrawn.some((spec) => spec.elsewhere)) RECORDS.set(tr, row);
     if (Array.isArray(row?.[listed])) tr.setAttribute("data-elements", row[listed].join(" "));
     for (const spec of undrawn) if (Array.isArray(row?.[spec.key])) tr.setAttribute(`data-list-${spec.key}`, row[spec.key].join(" "));
     body.append(tr);
@@ -752,10 +753,13 @@ export function buildTable(key, rows, hint = {}, node = undefined,
       if (!raw) continue;
       const uid = uidColumn === taskColumn ? taskUid(raw).element : raw;
       tr.setAttribute("data-element", uid);
-      cell.append(el("a", { class: "inspect", href: `#${cssId(uid)}`,
-                            title: `Find ${uid} elsewhere in this report`,
-                            "aria-label": `Find ${uid}` },
-                     "\u2315"));
+      // `UX-4620`: in the element table the press opens the element under its row.
+      const opens = key === "elements";
+      const link = el("a", { class: "inspect", href: `#${cssId(uid)}`,
+                             title: opens ? `Open ${uid} here` : `Find ${uid} elsewhere in this report`,
+                             "aria-expanded": opens ? "false" : null,
+                             "aria-label": `${opens ? "Open" : "Find"} ${uid}` }, opens ? "\u25b8" : "\u2315");
+      if (opens) cell.prepend(link); else cell.append(link);
     }
   }
   // `UX-319` (styleguide §3a.1 + `UX-187`): an **ordered** listing folds
@@ -1050,7 +1054,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
       box.classList?.toggle?.("unparsed", bad);
       box.setAttribute("aria-invalid", String(bad));
       unread.hidden = !bad;
-      const heads = [...columns.map((spec) => labels[spec?.key] ?? spec?.title), ...undrawn.map((spec) => `${spec.key}:\u2026`)]
+      const heads = [...columns.map((spec) => labels[spec?.key] ?? spec?.title), ...undrawn.filter((spec) => !spec.elsewhere).map((spec) => `${spec.key}:\u2026`)]
         .filter(Boolean).join(", ");
       // `UX-1206`: a bare threshold on a table whose only quantity is a share says so, and how to name it.
       const shareOf = (key) => labels[key] ?? columns.find((spec) => spec?.key === key)?.title ?? key;
@@ -1325,7 +1329,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   // mean 1,202 listeners.
   table.addEventListener("dblclick", (event) => {
     const cell = event.target?.closest?.("td");
-    if (cell) copy(cellText(cell));
+    if (cell?.closest("table") === table && cell.parentNode.className !== CARD_ROW) copy(cellText(cell));
   });
 
   // UX-303 (styleguide §2): the shape of the column before its rows.

@@ -977,7 +977,10 @@ class TestARealRunThroughTheLab:
         meter = self._meter(lb, rig)
         run = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         records_ = lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl"))
-        charges = [r for r in records_ if r.get("row") == "charge"]
+        began = max(
+            n for n, r in enumerate(records_) if r.get("label") == run["id"]
+        )  # UX-4523: a refused try's rows stay
+        charges = [r for r in records_[began:] if r.get("row") == "charge"]
         assert [c["kind"] for c in charges] == ["cc1", "as"] and charges[0]["virtual_s"] > 1.9
         lag = run["harness"]["start_lag_p99_ms"]
         assert lag["label"] == "post-exec; spawn queue unmeasured"

@@ -792,9 +792,11 @@ export function compareDelta(comparison) {
   const share = read?.read_delta_share ?? comparison?.total_duration_delta_share;
   const delta = read?.read_delta_us ?? comparison?.deltas?.total_duration_us;
   if (typeof share !== "number" || typeof delta !== "number" || !BAND[comparison?.verdict_kind]) return null;
+  const said = `${duration(Math.abs(delta))} ${delta < 0 ? "faster" : "slower"}`;
+  // Twice as long or more is another build, not a percentage of this one.
+  if (share >= 1) return `${said} than the run before`;
   const pct = (share * 100).toFixed(1).replace(/^-(0\.0)$/, "$1");
-  return `${share > 0 && pct !== "0.0" ? "+" : ""}${pct}% (${duration(Math.abs(delta))} `
-    + `${delta < 0 ? "faster" : "slower"}) than the run before`;
+  return `${share > 0 && pct !== "0.0" ? "+" : ""}${pct}% (${said}) than the run before`;
 }
 
 function hiddenBy({ verdict_kind: kind, shift_discount: shift }) {

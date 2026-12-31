@@ -466,7 +466,7 @@ section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { mar
 .answer-row > summary > .section-answer { font-size: var(--font-body); margin: 0; }
 .answer-row > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
 .answer-row[open] > summary::before { content: "\25be"; }
-.answer-row > summary h3 { font-size: var(--font-small); color: var(--muted); }
+.answer-row > summary h3 { font-size: var(--font-small); font-weight: 400; color: var(--muted); }
 .answer-row > :not(summary) { margin-left: calc(var(--space-4) + var(--space-3)); }
 /* Paper draws no arrow, so its column goes with it. */
 @media print { table[data-table="elements"] td > a.inspect { display: none; } table[data-table="elements"] th { overflow-wrap: normal; word-break: normal; } }
@@ -1605,6 +1605,11 @@ section.chapter[data-chapter="decide"] > .chapter-head { position: absolute; wid
 .fix-card > :is(:first-child, .fix-head + .fix-lines) > .fix-line:first-child { border-top: 0; }
 .fix-line { grid-template-columns: 1.5rem minmax(0, 17rem) minmax(0, 1fr) 7rem 7rem 4.5rem; }
 .fix-line .copy-text { justify-self: end; }
+/* A step with no saving has the bar's room for its words. */
+@media screen {
+  .fix-line:has(> .fix-saves:empty):not(:has(> .track)) > .fix-name { grid-column: 2 / -2; }
+  .fix-line:has(> .fix-saves:empty):not(:has(> .track)) > .fix-name ~ span:empty { display: none; }
+}
 .fix-name > a { text-decoration: none; }
 .fix-name code { font: inherit; }
 .fix-line > :last-child { text-align: right; }
@@ -1692,7 +1697,13 @@ section.chapter > section[data-section]:not([hidden]):has(> .answer-row:not([ope
 .answer-row > summary > .section-head { display: flex; flex-wrap: wrap; margin: 0; }
 .many-first > h2 { margin: 0; font-size: var(--font-hero); }
 .fleet { margin: var(--space-4) 0; }
-#builds > section:has(> .answer-row) { border-top: .5px solid var(--line); }
+#builds .card, #builds > section:has(> .answer-row) { background: var(--card); padding: 0 var(--space-4); }
+#builds .card { border-radius: 12px; padding-block: var(--space-3); margin: var(--space-3) 0; }
+#builds > section > .answer-row { margin: 0; }
+#builds > section > .answer-row[open] { padding-bottom: var(--space-3); }
+#builds > section:has(> .answer-row) + section { border-top: .5px solid var(--line); }
+#builds > .many-first + section { border-radius: 12px 12px 0 0; }
+#builds > section:has(> .answer-row):last-child { border-radius: 0 0 12px 12px; }
 :is(#builds, [data-part="compare"]) .bar-name > small { display: block; }
 .view-line { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
 .view-line > input { flex: 1 1 12rem; min-width: 0; }

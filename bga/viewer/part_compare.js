@@ -158,6 +158,7 @@ const refusedBand = (why) => ({ question: "Is this build's length normal?", answ
 export function renderBandUnavailable(reason) {
   const section = safeRow("run.json", "band", () => refusedBand(reason));
   section.setAttribute("data-empty", "true");
+  section.querySelector(".section-answer")?.setAttribute("class", "section-answer empty-population");
   return declareReaders(section, ["R4"]);
 }
 

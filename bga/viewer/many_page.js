@@ -56,9 +56,9 @@ export function manyLengths({ builds, left_out: left, since, until, kinds }) {
     el("h2", {}, plural(builds, "build")),
     el("p", { class: "muted" }, `${since === until ? dayOf(since) : `${dayOf(since)} to ${dayOf(until)}`}.${left.count ? ` ${left.count} more did not finish and ${left.count === 1 ? "is" : "are"} not counted.` : ""}`),
     said,
-    kinds.length > 1 ? views(kinds.map(({ kind }, at) => [String(at), `${kind ?? "No kind given"}`]), "0", (at) => draw(Number(at)), "Kind of build") : null,
+    el("div", { class: "card" }, kinds.length > 1 ? views(kinds.map(({ kind }, at) => [String(at), `${kind ?? "No kind given"}`]), "0", (at) => draw(Number(at)), "Kind of build") : null,
     seat,
-    note(`Each mark is a build, the line is the middle one. A machine is measured on the builds it happened to get, so part of a difference is the work.${marks ? " The newest 60 of a machine are drawn; the figures are over all." : ""}`));
+    note(`Each mark is a build, the line is the middle one. A machine is measured on the builds it happened to get, so part of a difference is the work.${marks ? " The newest 60 of a machine are drawn; the figures are over all." : ""}`)));
 }
 
 export function manyWorst({ kinds }) {
@@ -181,7 +181,7 @@ async function drawMany(root) {
   let offered = [];
   try {
     offered = (await askFor("run")).payloads;
-    if (!offered.includes("many")) throw new Error("this project keeps fewer than two builds. `bga snapshot` keeps one more with each build.");
+    if (!offered.includes("many")) throw new Error("this project keeps fewer than two builds. A capture keeps one more: bga snapshot.");
     const many = await askFor("many");
     root.replaceChildren(...[manyLengths, manyWorst, manyFleet, manyTrend].map((make) => contained(document, make.name, "many.json", () => make(many))));
   } catch (error) {

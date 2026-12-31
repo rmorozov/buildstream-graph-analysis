@@ -22,7 +22,7 @@ console.log(JSON.stringify(rows.map((row) => {
   fillRows(row);
   return { id: row.attrs.id, shut, question: row.querySelector("h3").textContent, tones: all(row, (n) => n.attrs["data-tone"] && n.tagName === "span").map((n) => n.attrs["data-tone"]),
     from: all(row, (n) => n.style.getPropertyValue("--from") !== "").map((n) => Number(n.style.getPropertyValue("--from"))),
-    answer: row.querySelector("[data-role=section-answer]").textContent, lines: lines(row), links: all(row, (n) => n.tagName === "a").map((n) => n.attrs.href) };
+    answer: row.querySelector("[data-role=section-answer]").textContent, absent: row.querySelector("[data-role=section-answer]").attrs.class.includes("empty-population"), lines: lines(row), links: all(row, (n) => n.tagName === "a").map((n) => n.attrs.href) };
 })));
 """
 
@@ -99,6 +99,7 @@ def test_a_range_that_reaches_under_nothing_starts_at_nothing():
 def test_a_refusal_stands_where_the_answer_would():
     row = _drawn(run={"comparison_unavailable": "No earlier run is one to judge by."})["band"]
     assert row["answer"] == "It was not judged. No earlier run is one to judge by."
+    assert row["absent"], "an empty section's own sentence carries the mark the journey reads it by"
 
 
 def test_the_builds_are_newest_first_and_open_their_own_report():

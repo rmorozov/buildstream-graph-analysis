@@ -5,6 +5,8 @@ import pytest
 
 from tests.unit.test_bwrap_shim import _argv_with_jobs, _argv_without_jobs, _build_with_kind
 
+pytestmark = pytest.mark.usefixtures("pipes_let_go")
+
 NAME = "RECC_USE_JOBSERVER"
 
 

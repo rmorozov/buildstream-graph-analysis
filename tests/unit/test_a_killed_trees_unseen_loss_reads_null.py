@@ -26,7 +26,7 @@ from tools.bst_run_wrapped import Launched, run_wrapped
 from tools.jobserver import Pool, PoolSpec, _io, bst_scheduler, controller, keeper
 from tools.jobserver.controller import PoolController
 
-pytestmark = pytest.mark.timeout(120)
+pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("pipes_let_go")]
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CEILING, RECIPES, RECIPE_S, KILL_AT = 4, 4, 4, 1.5
 

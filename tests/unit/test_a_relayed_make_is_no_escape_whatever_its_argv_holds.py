@@ -28,7 +28,11 @@ from tools import bst_native_build_tracer as tracer
 from tools.native_trace import pool_escapes
 
 CC = shutil.which("cc") or shutil.which("gcc")
-pytestmark = [pytest.mark.timeout(300), pytest.mark.skipif(CC is None, reason="no C compiler on PATH")]
+pytestmark = [
+    pytest.mark.usefixtures("pipes_let_go"),
+    pytest.mark.timeout(300),
+    pytest.mark.skipif(CC is None, reason="no C compiler on PATH"),
+]
 SPACED = "NINJAFLAGS='-v -j8'"
 LONG = " ".join(f"V{i}={'x' * 60}" for i in range(70)) + " -j4"
 CUT = " ".join(f"V{i}={'x' * 60}" for i in range(140)) + " -j2"

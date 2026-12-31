@@ -103,19 +103,19 @@ bga snapshot --list --format json     # store/v1, what the trend draws
 The text listing and this JSON render from the same rows, so the
 drawing and the terminal cannot disagree about what is on disk.
 
-### What the page leads with (`UX-202`)
+### What the capture supports, and where the time went (`UX-202`)
 
-Above the sections, two things a list of tables could not say:
+Two things a list of tables could not say:
 
-- **The evidence header** — confidence and its band, Plane 2's
-  coverage, the host line, and the run's incompleteness. `UX-156`'s
-  tone: what this capture can and cannot support, stated *before* any
-  number is believed. A failed, interrupted or suspended run says so
-  here rather than in a banner floating above an otherwise ordinary
-  report.
-- **The overview waterfall** — the real duration, down through the
-  attribution gaps to the certified floors, each segment labelled with
-  its published number and linked to the section that explains it.
+- **The evidence header**: confidence and its band, Plane 2's
+  coverage, the host line, and the run's incompleteness. It stands
+  under *How much of this can I believe?* (`UX-4635`). A failed,
+  interrupted or suspended run also says so in a line at the top of
+  the page, before any number is read.
+- **Where the time went**: the real duration by part, under *Where
+  did the time go?*. One bar holds the parts, and where one of them is 90%
+  or more a sentence names each instead (`UX-4626`). The certified floors,
+  and how they relate, are a fold under it.
 
 **Every number in both is read from a published field.** Nothing is
 computed in the browser; the one division in the waterfall is a CSS
@@ -186,25 +186,28 @@ an issue still reads. The question is a schema declaration
 (`bga:question`), not a viewer table, so it reaches the text renderer
 too.
 
-The contents groups those sections into a rail rather than listing them
-in payload order:
+The rail lists them under the page's chapters, each a question too:
 
 ```text
-decide       what this run concluded, and what to fix first
-act          where the wall-clock went, which elements bind
-prove        the floors, the capacity verdict, what did not add up
-investigate  the graph's shape, one resource's blast radius
-raw          the capture's own identity
+What should I do?
+What if I change this?
+Where did the time go?
+Was the machine used well?
+Which elements, and how do they connect?
+How much of this can I believe?
 ```
 
+A run with an earlier one to compare has one more chapter for it. The
+schema also names a rail for each section (`decide`, `act`, `prove`,
+`investigate`, `raw`), which places one that no chapter names.
 A section whose schema declares no rail lands in `raw` — never nowhere.
 
 ### One click from investigation (`UX-208`)
 
 - A column can declare that it holds element uids (`role: "element"`),
-  and every row of such a table earns the same **Inspect** — jump to
-  that element elsewhere in the report, and open it in Perfetto where
-  there is a timeline. One loop in the renderer, no per-table code.
+  and every row of such a table earns the same mark, ⌕: it finds that
+  element elsewhere in the report. In the element table the mark is ▸ and
+  opens the element under its row. One loop in the renderer, no per-table code.
 - Critical-path boxes carry a popover with the element, its kind, its
   duration and its share, read from the published entry.
 - Every SQL block has a **Copy** button.
@@ -356,14 +359,13 @@ and *Mostly* between them. The cores over time stand first under it.
 
 ### Everything about one element, in one place (`UX-216`)
 
-Every element the report discusses gets a row: its name, what it took,
-what fixing it is worth and its gravest advice (`UX-4486`).
-It opens on its own section: what it holds of the critical path, what a fix is worth, what it rebuilds, and —
+Every element the report discusses has a section of its own, which opens
+under its row in the element table (`UX-4620`): what it holds of the critical path, what a fix is worth, what it rebuilds, and —
 where Plane 2 saw it — how busy the cores were, how many jobs it asked
 for and what it peaked at. The findings that name it are there, and so
 is what joins the critical path if you fix it.
 
-Every mention of an element links to it: a table row's **Inspect**, a
+Every mention of an element links to it: a table row's ⌕, a
 critical-path box, a finding's element list, a top action, a blast-tree
 row. A section says where else in the report the element appears, read
 from what the page actually drew.
@@ -414,8 +416,8 @@ how a thin viewer stops being one.
 
 ### Two drawings, and no DAG viewer (`UX-206`)
 
-- **The chain, drawn** — the critical path as a sequence of boxes whose
-  widths are the published `share_of_path`. A long chain keeps its
+- **The chain, drawn** — the critical path in the order it ran, each bar
+  from where the one before it ended, on one scale (`UX-4623`). A long chain keeps its
   longest elements, in chain order, in at most eleven rows; the rest
   fold where they stand and open in place (`UX-2924`).
 - **The blast tree** — a blast answer as an indented hierarchy, direct

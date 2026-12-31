@@ -784,6 +784,16 @@ LARGE = (
     "tests/unit/test_a_fix_says_why_it_is_slow.py",  # 18.8s
     # `UX-4633`: 34.5s.
     "tests/unit/test_findings_stand_with_their_question.py",  # 34.5s
+    # `UX-4640`: files of 15 s and more that joined the small tier by default. Seconds are CI's own record.
+    "tests/unit/test_the_report_fits_a_budget_per_process.py",  # 100.1s
+    "tests/unit/test_the_slots_an_element_held_are_named.py",  # 87.5s
+    "tests/unit/test_a_line_of_a_wrapper_waits_a_second_at_most.py",  # 83.7s
+    "tests/unit/test_a_ctrl_c_that_was_lost_is_told_again.py",  # 73.1s
+    "tests/unit/test_a_folder_holds_one_builds_files.py",  # 48.4s
+    "tests/unit/test_the_shell_bga_ships_is_linted.py",  # 34.7s
+    "tests/unit/test_a_makeflags_word_never_widens_an_ungated_make.py",  # 33.9s
+    "tests/unit/test_a_line_of_the_client_waits_a_second_at_most.py",  # 33.4s
+    "tests/unit/test_a_relayed_makes_flags_keep_every_byte.py",  # 25.4s
 )
 
 MEDIUM = (
@@ -1516,4 +1526,20 @@ MEDIUM = (
     "tests/unit/test_a_token_costs_a_bounded_number_of_operations.py",  #    5.3s
     "tests/unit/test_a_proc_less_middle_makes_inner_pools_are_named.py",  #    5.3s
     "tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py",  #    5.1s
+    # `UX-4640`: files of 5 s and more that joined the small tier by default. Seconds are CI's own record.
+    "tests/unit/test_a_signal_leaves_nothing_of_ours_behind.py",  # 14.4s
+    "tests/unit/test_no_output_nobody_reads_holds_a_capture.py",  # 13.3s
+    "tests/unit/test_a_good_build_outlives_its_books.py",  # 11.6s
+    "tests/unit/test_a_captures_edges_cost_no_build_and_say_what_is_so.py",  # 10.0s
+    "tests/unit/test_two_rounds_close_without_a_shared_line.py",  # 8.2s
+    "tests/unit/test_cpu_time_judges_a_review.py",  # 8.1s
+    "tests/unit/test_a_pool_the_host_refuses_costs_no_build.py",  # 7.5s
+    "tests/unit/test_a_tree_of_bundles_is_read_as_far_as_the_answer.py",  # 7.3s
+    "tests/unit/test_nine_messages_of_the_0_11_0_walk_say_what_is_so.py",  # 7.0s
+    "tests/unit/test_a_shells_own_forks_say_their_cpu.py",  # 5.8s
+    "tests/unit/test_a_samu_under_an_inherited_auth_is_an_escape_of_its_own.py",  # 5.8s
+    "tests/unit/test_the_toolchain_parameters_are_read_back.py",  # 5.7s
+    "tests/unit/test_the_sharing_test_reads_nothing_other_threads_change.py",  # 5.5s
+    "tests/unit/test_a_junctioned_decision_keeps_its_project.py",  # 5.4s
+    "tests/unit/test_a_relative_open_is_joined_to_its_cwd.py",  # 5.3s
 )

@@ -154,13 +154,17 @@ export function chapters(root, doc, payload, comparison = null, parts = []) {
 }
 
 /** `UX-4633`: a shut chapter says how many findings it holds and how bad the worst is; a critical one in its own words. */
+export const GRADES = ["critical", "high", "medium", "low", "info"];
 function sayFindings(box, doc) {
-  const held = [...box.children].find((node) => node.getAttribute("data-section")?.startsWith("findings-"));
-  if (!held || !doc || [...box.children].some((node) => node.className === "chapter-findings")) return;
-  const [severity, n] = [held.getAttribute("data-severity"), Number(held.getAttribute("data-findings"))];
-  const line = el("p", { class: "chapter-findings", "data-severity": severity }, el("span", { class: "badge" }, held.getAttribute("data-worst")),
-    severity === "critical" ? held.querySelector(".section-answer").textContent.replace(/^Critical /, " ") : null, " \u00b7 ",
-    el("a", { href: `#findings-${box.getAttribute("data-chapter")}` }, `${quantity(n, "count")} finding${n === 1 ? "" : "s"}`));
+  // `UX-4656`: some stand in the rows that answer with them; a short list whole on the first page is not a chapter's.
+  const cards = [...(box.querySelectorAll?.('article.finding') ?? [])].filter((card) => !card.closest('[data-section="findings"]'));
+  if (!cards.length || !doc || [...box.children].some((node) => node.className === "chapter-findings")) return;
+  const graded = (one) => cards.filter((card) => card.getAttribute("data-severity") === one);
+  const severity = GRADES.find((one) => graded(one).length) ?? "info", worst = graded(severity), id = `findings-${box.getAttribute("data-chapter")}`;
+  const line = el("p", { class: "chapter-findings", "data-severity": severity },
+    el("span", { class: "badge" }, `${worst.length > 1 && /^(critical|high)$/.test(severity) ? `${worst.length} ` : ""}${severity}`),
+    severity === "critical" ? ` ${worst[0]._title}` : null, " \u00b7 ",
+    el("a", { href: `#${box.querySelector(`#${id}, [data-section="${id}"]`) ? id : worst[0].id}` }, `${quantity(cards.length, "count")} finding${cards.length === 1 ? "" : "s"}`));
   box.insertBefore(line, [...box.children].find((node) => node.hasAttribute("data-section")));
 }
 

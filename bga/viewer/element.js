@@ -21,7 +21,7 @@ import { joinHash } from "./viewstate.js";
 import { duration, elementAnchor, plainValue, svg } from "./primitives.js";
 import { GRADE_ANNOTATION, SCALE, nameDrawing, titled, valueRoute } from "./drawings.js";
 import { sectionLabel } from "./nav.js";
-import { isOpen } from "./chapters.js";
+import { GRADES, isOpen } from "./chapters.js";
 import { verdictMarker, verdictMarkers } from "./views.js";
 // The three the derivation named, and the whole of what this chapter
 // takes from the one above it. `UX-650` adds the fourth: the tag a
@@ -215,7 +215,6 @@ function joinDetail(record, entry) {
 }
 
 const coresOf = (payload) => payload?.run_instance?.host_manifest?.cpu_count ?? null;
-const GRADES = ["critical", "high", "medium", "low", "info"];
 const byGrade = (one, two) => GRADES.indexOf(one.severity) - GRADES.indexOf(two.severity);
 export function elementFacts(payload) {
   const facts = new Map();

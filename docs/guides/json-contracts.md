@@ -971,7 +971,7 @@ no end, `cut_elements`, the ones whose task BuildStream says it stopped, which d
 
 ### Why this one is ranked first (`UX-227`)
 
-Each top action in the decision panel carries a **Why #n** fold: the
+Each top action has a **Why #n** fold, under *Why this order* in the decision panel: the
 rule that ranked it (read from that finding's `provenance` record), what
 this run measured about the element, the findings that name it, and how
 it has moved across the store.

@@ -43,7 +43,7 @@ def _unshare():
 
 
 UNSHARE = _unshare()
-pytestmark = pytest.mark.timeout(60)
+pytestmark = [pytest.mark.timeout(60), pytest.mark.usefixtures("pipes_let_go")]
 needs_pidns = pytest.mark.skipif(UNSHARE is None, reason=NO_PIDNS)
 
 

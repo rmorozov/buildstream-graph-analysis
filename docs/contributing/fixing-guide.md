@@ -778,6 +778,7 @@ tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink;
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
+tests/descriptors.py       what a test leaves open is let go, and a file that leaves too much is named (UX-3828, UX-4604)
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
 tests/capture_cells.py     whole captures over a fake bst that ignores signals, and the seeded signal storm
 tests/linear.py            the size ratio on thread CPU, the least of twelve interleaved rounds - UX-2695

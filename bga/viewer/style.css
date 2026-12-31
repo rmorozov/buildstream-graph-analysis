@@ -280,7 +280,7 @@ button.primary:hover { border-color: var(--accent); }
    is set by app.js only when there is a rail to place, so a page
    without one keeps the single-column measure exactly as it was. */
 body[data-has-toc] {
-  max-width: 84rem;
+  max-width: 86rem;
   display: grid;
   grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
   grid-template-areas:
@@ -761,6 +761,8 @@ section.chapter { margin: var(--space-3) 0 0; padding: var(--space-1) var(--spac
   /* What stands in a card is on the card: its ground is the card's, its wells are the ground's. */
   --bg: var(--card); --panel: var(--well); }
 section.chapter:first-of-type { margin-top: 0; }
+/* `UX-4652`: on a phone the page's gutter pays for the card's, so what is read keeps its width. */
+@media (max-width: 40rem) { body { padding-inline: var(--space-3); } section.chapter { padding-inline: var(--space-3); } }
 /* `UX-1044`: the fold control sits at the head's right edge, first line. */
 .chapter-head {
   margin: 0; padding-top: var(--space-2);
@@ -1208,6 +1210,7 @@ dd td.num { white-space: nowrap; }
    Chromium's own menu size (13.3333px) rather than inheriting - the
    type-scale guard is what found it, not a visual read. */
 .preset-view, .preset-view option { font-size: var(--font-small); }
+@media (max-width: 60rem) { .preset-bar > .preset-view { max-width: calc(100% - 3.5rem); } }
 .blast-chips { margin: var(--space-1) 0; display: flex; gap: var(--space-1);
                align-items: baseline; flex-wrap: wrap; }
 .chip { font: inherit; font-size: var(--font-small); padding: 0 var(--space-2);

@@ -5,10 +5,12 @@
                                    (for UX-2284); invocation_correlation of plane2.json names a sandbox's element
 
 STOP_AT (epoch seconds): an arm that may not fit before it and the last arm is left out; the last arm, the first again, is kept.
+An arm that ended well leaves `exit` in its folder and is not built again; one that was stopped is (UX-4526).
 """
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -41,20 +43,29 @@ def build(project, name):
     arms = next(job for job in series["reviews"] if job["name"] == name)["arms"].split()
     stop, longest = float(os.environ["STOP_AT"]), 0.0
     for n, spec in enumerate(arms, 1):
+        out = Path("arms", f"{n}-{spec}").resolve()
+        if (out / "exit").exists():
+            print(f"arm {n} {spec}: built before", flush=True)
+            continue
         # --max-jobs 1 may take twice the longest arm so far, and the last arm has to follow.
         if 1 < n < len(arms) and time.time() + longest * (3 if spec.endswith("x1") else 2.2) > stop:
             print(f"arm {n} {spec}: left out, no time for it and the last one", flush=True)
             continue
-        if n > 1:
-            subprocess.run([sys.executable, STEPS, "again", project], check=True)
-        out = Path("arms", f"{n}-{spec}").resolve()
+        # the first arm too: a run before this one may have left its artifacts
+        subprocess.run([sys.executable, STEPS, "again", project], check=True)
+        if out.exists():
+            shutil.rmtree(out)
         out.mkdir(parents=True)
         began = time.time()
         code = capture(project, spec, out, series["target"])
         took = time.time() - began
         longest = max(longest, took)
+        if code == 0:
+            (out / "exit").write_text("0\n")
         free = os.statvfs(".")
-        print(f"arm {n} {spec}: exit {code}, {took:.0f} s, {free.f_bavail * free.f_frsize / 1e9:.0f} GB free", flush=True)
+        print(
+            f"arm {n} {spec}: exit {code}, {took:.0f} s, {free.f_bavail * free.f_frsize / 1e9:.0f} GB free", flush=True
+        )
 
 
 def units(raw, out):

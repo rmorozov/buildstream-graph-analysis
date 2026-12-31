@@ -11,7 +11,7 @@ import pytest
 from tests.unit import test_a_makes_own_width_is_a_ceiling_inside_the_pool as ceiling
 from tests.unit.test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool import helper, real_make  # noqa: F401
 
-pytestmark = pytest.mark.timeout(120)
+pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("pipes_let_go")]
 MAKEFILE = "include inc.mk\ninc.mk: ; @echo 'X := 1' > $@\nall: ; @echo ran X=$(X)\n"
 
 

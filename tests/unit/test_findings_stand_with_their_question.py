@@ -107,6 +107,9 @@ def _doubted(said):
         run_mode="incremental", task_coverage=0.5, failed_task_count=2, critical_path_cached=["core.bst"]
     )
     del said["elements"]["element_durations"]["codegen.bst"]
+    ran = said["task_durations_us"]
+    del ran["codegen.bst|BUILD|BUILD|0"]
+    ran["app.bst|FETCH|FETCH|0"] = ran.pop("app.bst|BUILD|BUILD|0")
     gates = said["confidence"]["hard_gates"]
     gates[next(iter(gates))] = False
     said["cpu_time"].update(measured_processes=10, unmeasured_processes=90)
@@ -214,7 +217,8 @@ class TestTheGraphIsDrawn:
     @pytest.mark.parametrize("name", ["path", "small", "doubted"])
     def test_one_count_of_levels_in_words_and_bars(self, got, name, width):
         page = got[name, width]
-        depth, built = page["payload"]["elements"]["unweighted_depth"], page["payload"]["elements"]["element_durations"]
+        depth = page["payload"]["elements"]["unweighted_depth"]
+        built = {key.split("|")[0] for key in page["payload"]["task_durations_us"] if "|BUILD|" in key}
         each = Counter(depth.values())
         on = {depth[row["element_uid"]] for row in page["payload"]["critical_path_detail"]}
         levels = page["levels"]
@@ -233,7 +237,7 @@ class TestTheGraphIsDrawn:
         assert levels["high"] > unit * max(each.values())
         assert levels["fold"] == [["Figures of the graph", False]]
         made = sum(uid in built for uid in depth)
-        assert levels["key"][0] == f"{made:,} built" and (made == len(depth)) == (name != "doubted")
+        assert levels["key"][0] == f"{made:,} built" and len(depth) - made == (2 if name == "doubted" else 0)
         assert made == len(depth) or levels["key"][1] == f"{len(depth) - made:,} not built in this run"
 
     def test_a_deep_graph_shares_its_bars(self, got, width):

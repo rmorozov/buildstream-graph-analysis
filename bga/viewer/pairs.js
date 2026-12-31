@@ -547,13 +547,16 @@ export function programRows(rows, share, note) {
 
 /** `UX-4634`: the graph by depth over every dependency: how many elements each level has, how many were built, whether the critical path stands on it. */
 export function graphLevels(payload) {
-  const depth = Object.entries(payload?.elements?.unweighted_depth ?? {}), built = payload?.elements?.element_durations ?? {};
+  const depth = Object.entries(payload?.elements?.unweighted_depth ?? {}), ran = payload?.[TASK_DURATIONS];
+  // An element that was only fetched has a duration too.
+  const built = new Set(ran ? Object.keys(ran).map((key) => key.split("|")).filter(([, kind]) => kind === "BUILD").map(([uid]) => uid)
+    : Object.keys(payload?.elements?.element_durations ?? {}));
   if (!depth.length) return null;
   const levels = [];
   for (const [uid, at] of depth) {
     while (levels.length <= at) levels.push({ all: 0, built: 0, path: false });
     levels[at].all += 1;
-    if (uid in built) levels[at].built += 1;
+    if (built.has(uid)) levels[at].built += 1;
   }
   for (const row of payload.critical_path_detail ?? []) {
     const at = payload.elements.unweighted_depth[row.element_uid];

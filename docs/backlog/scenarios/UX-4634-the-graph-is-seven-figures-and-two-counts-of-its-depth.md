@@ -47,10 +47,11 @@ figures in sight                              7             0, a drawing and one
 | a shared bar is the tallest of all | the same |
 | the figures stand loose | the same |
 | the sentence counts build dependencies alone | the same |
+| an element that was only fetched counts as built | the same |
 | a graph of three levels is drawn | `test_findings_stand_with_their_question.py`, a shallow graph is a sentence |
 | a bar a level at any depth | `test_findings_stand_with_their_question.py`, a deep graph shares its bars |
 | a shared bar does not say so | the same |
 
-*Every element is built* passed the first form: both builds of the guard built everything. A third has one that was not.
+*Every element is built* passed the first form: both builds of the guard built everything. A third has one that was not, and one that was only fetched, which a review of the pull request found counted.
 
 **Deviation from the Required Fix:** none.

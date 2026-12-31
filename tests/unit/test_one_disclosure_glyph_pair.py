@@ -3,7 +3,7 @@
 Measured on `main` at `98ab850`, booted: `▾` on the boxed section-fold
 button (`nav.js`), the browser's own `▶`/`▼` marker on every `<details>`
 - two glyphs for one idea. `style.css` now draws `▸`/`▾` on `summary`
-too, matching state; `renderProvenance`'s unlabeled folds (`decision.js`)
+too, matching state; `renderProvenance`'s unlabeled folds (`part_trust.js`)
 said "1 level, N rows" alone, which `test_the_fold_says_how_deep_it_goes.py`
 already guards at the data level (`data-levels`/`data-rows`) - this
 file is the rendered-label half.

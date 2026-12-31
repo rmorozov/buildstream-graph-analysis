@@ -4,13 +4,13 @@
  * Points down at `structured.js` for the table factory; nothing there
  * points back.
  */
-import { plainValue, served } from "./primitives.js";
+import { plainValue } from "./primitives.js";
 import { COLUMNS, DIRECTION, QUESTION, PRESETS, INLINE, KEYED_BY, KEYED_BY_ELEMENT, KEYED_BY_TASK_UID, KEY_PATH, LEAD,
          CEILING, attachBlockDoor, childNode, dataKeyed, describedTerm, el, guessQuantity, heading,
          hintsOf, adviceFor, keyAsShown, pathTrail, quantity, quantityFor, sectionHead,
          doubts, tally, title } from "./format.js";
 import { identify, labelFor } from "./controls.js";
-import { applyPreset, boundPairs, plural, sortable } from "./tables.js";
+import { applyPreset, boundPairs, plural } from "./tables.js";
 import { TABLE_OPENS_BOUNDED_ABOVE, buildTable, oneRecord, renderStructured,
          renderText } from "./structured.js";
 

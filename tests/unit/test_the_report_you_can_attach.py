@@ -1878,10 +1878,9 @@ class TestTheSizeDiscipline:
 
         html = open(exported[0], encoding="utf-8").read()
         page = view.page_half(html)
-        # `UX-1052`: the modules as the page carries them - gzipped.
-        accounted = len(view._module_blocks(view._viewer_module()).encode("utf-8"))
+        # `UX-1052`, `UX-4652`: the modules and the styles as the page carries them - in one gzip.
         css = open(os.path.join(view.ASSET_DIR, "style.css"), encoding="utf-8").read()
-        accounted += len(view._uncommented_css(css).encode("utf-8"))
+        accounted = len(view._module_blocks(view._viewer_module(), view._uncommented_css(css)).encode("utf-8"))
         accounted += len(open(os.path.join(view.ASSET_DIR, "index.html"), encoding="utf-8").read().encode("utf-8"))
         # The export rewrites the page around those bytes, so an exact
         # equality would be asserting the glue. Anything the modules do
@@ -2133,7 +2132,7 @@ globalThis.fetch = () => { throw new Error("the export fetched something"); };
 
 // `UX-1052`: the module travels gzipped; the loader inflates it the same way.
 const packed = html.match(/<script type="application\\/gzip" id="bga-module-gz">([^<]*)<\\/script>/)[1];
-@DECODE@const source = gunzipSync(bytes).toString("utf-8");
+@DECODE@const source = gunzipSync(bytes).toString("utf-8").split("\\0")[1];
 const mod = await import(
   "data:text/javascript;base64," + Buffer.from(
     source + "\\nexport { render, inlined, load };").toString("base64"));

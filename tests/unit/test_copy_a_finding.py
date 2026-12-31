@@ -26,6 +26,7 @@ import sys
 import pytest
 
 from bga import schemas, shown
+from tests.viewer_source import source
 
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
@@ -158,10 +159,9 @@ class TestThePageCopiesRatherThanWords:
     def test_the_viewer_never_builds_the_text(self):
         """Clause 2, asserted by reading the source rather than by the
         two happening to agree today - UX-214's lesson."""
-        # `UX-450`: the section walk moved to `sections.js`.
-        source = open(os.path.join(REPO, "bga/viewer/sections.js"), encoding="utf-8").read()
-        assert "finding.copy_text" in source
-        assert "BGA finding:" not in source, (
+        text = source("renderFindings")
+        assert "finding.copy_text" in text
+        assert "BGA finding:" not in text, (
             "the page is wording a finding; the text is published and must only be copied"
         )
 

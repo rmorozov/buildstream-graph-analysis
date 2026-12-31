@@ -231,12 +231,12 @@ def _chapter(document):
     """The page's own answer for the change chapter."""
     if not shutil.which("node"):
         pytest.skip("node is not installed")
-    module = json.dumps((REPO / "bga/viewer/chapters.js").as_uri())
+    module = json.dumps((REPO / "tests/viewer.mjs").as_uri())
     script = (
         f"const m = await import({module});"
         "const payload = JSON.parse(await new Response(process.stdin).text());"
-        "const chapter = m.CHAPTERS.find((c) => c.sections.includes('blast-tree'));"
-        "console.log(chapter.answer(payload));"
+        "console.log(m.CHAPTERS.find((c) => c.id === m.partChange.id).sections.includes('blast-tree')"
+        " ? m.partChange.answer({ payload }) : null);"
     )
     done = subprocess.run(
         ["node", "--input-type=module", "-e", script],

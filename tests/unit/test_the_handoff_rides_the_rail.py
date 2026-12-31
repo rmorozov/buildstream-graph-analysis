@@ -50,6 +50,8 @@ _AT_THE_BOTTOM = """(async () => {
   const settle = () => new Promise((go) => setTimeout(go, 300));
   const group = document.getElementById("actions-group");
   if (!group) return { found: false };
+  // `UX-4652`: the landed page is under two screens in one of the two fonts, so the end is that of every chapter open.
+  for (const one of document.querySelectorAll("section.chapter[data-open]")) one.setAttribute("data-open", "true");
   window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" });
   await settle();
   const box = group.getBoundingClientRect();

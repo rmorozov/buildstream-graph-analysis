@@ -88,8 +88,8 @@ ASSETS = (
     # and the machinery that turns a value into an interrogable
     # table.
     "element.js",
-    "decision.js",
     "format.js",
+    "cells.js",
     "structured.js",
     # UX-194: the Perfetto handoff and the canned-SQL page.
     # `UX-266`: each page's script is a *file*. They were inline
@@ -130,6 +130,10 @@ ASSETS = (
     # which is why the guard over this list now follows every
     # import from each entry module rather than naming three.
     "chapters.js",
+    # `UX-4650`: the parts, their questions and their sections, as data.
+    "outline.js",
+    # `UX-4651`: the shapes every part is drawn in.
+    "rows.js",
     # UX-302: the style guide's §1 dispatch table, and the "view
     # as JSON" toggle that is one of its two deliberate raw-JSON
     # sites. Served as well as inlined: a served page imports
@@ -151,6 +155,15 @@ ASSETS = (
     # `views.js` uses it - which `app.js` could not have provided
     # without the cycle its own note forbids.
     "controls.js",
+    # `UX-4650`: one file for each part of the page, and what bga found.
+    "findings.js",
+    "part_first.js",
+    "part_time.js",
+    "part_machine.js",
+    "part_elements.js",
+    "part_compare.js",
+    "part_trust.js",
+    "perfetto_questions.js",
 )
 # `UX-1127`: the file name comes from this table, never from the request's text.
 _ASSET_NAMES = {name: name for name in ASSETS}
@@ -1246,6 +1259,8 @@ _MODULE_DECODE = """\
   }
   const bytes = new Uint8Array(view.buffer, 0, 4 * words - short);
 """
+#: `UX-4652`: what paints before the stylesheet is inflated: the page's ground and its font, so nothing flashes.
+_FIRST_STYLE = '<style id="bga-style">:root{color-scheme:light dark;font-family:system-ui,sans-serif}</style>'
 _MODULE_LOADER = """\
 const report = document.getElementById("report");
 if (typeof DecompressionStream !== "function") {
@@ -1254,8 +1269,9 @@ if (typeof DecompressionStream !== "function") {
   report.removeAttribute("aria-busy");
 } else {
   const packed = document.getElementById("@ID@").textContent;
-@DECODE@  const code = await new Response(new Response(bytes).body
-    .pipeThrough(new DecompressionStream("gzip"))).text();
+@DECODE@  const [style, code] = (await new Response(new Response(bytes).body
+    .pipeThrough(new DecompressionStream("gzip"))).text()).split("\\0");
+  document.getElementById("bga-style").textContent = style;
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   try {
     await import(url);
@@ -1270,14 +1286,14 @@ def _viewer_module() -> str:
     return "\n".join(_inline_module(name) for name in _module_order())
 
 
-def _module_blocks(script: str) -> str:
-    """The gzipped module and the loader that runs it.
+def _module_blocks(script: str, style: str) -> str:
+    """The stylesheet and the module in one gzip, and the loader that applies the one and runs the other.
 
     `application/gzip`, not the data blocks' `application/octet-stream`:
     the module is page, and every page/data split reads that type.
     `mtime=0` so one tree exports one page.
     """
-    packed = base64.b85encode(gzip.compress(script.encode("utf-8"), 9, mtime=0)).decode().replace("<", ",")
+    packed = base64.b85encode(gzip.compress(f"{style}\0{script}".encode(), 9, mtime=0)).decode().replace("<", ",")
     return (
         f'<script type="application/gzip" id="{MODULE_BLOCK_ID}">'
         f'{packed}</script>\n'
@@ -1287,6 +1303,15 @@ def _module_blocks(script: str) -> str:
 
 def inflated_module(page: str) -> str:
     """The viewer module an exported `page` runs, inflated - its source."""
+    return _inflated(page)[1]
+
+
+def inflated_style(page: str) -> str:
+    """The stylesheet an exported `page` applies, inflated (`UX-4652`)."""
+    return _inflated(page)[0]
+
+
+def _inflated(page: str) -> list[str]:
     found = re.search(
         rf'<script type="application/gzip" id="{MODULE_BLOCK_ID}">'
         r'([^<]*)</script>',
@@ -1294,7 +1319,7 @@ def inflated_module(page: str) -> str:
     )
     if found is None:
         raise ValueError(f"no {MODULE_BLOCK_ID} block: not an export's page")
-    return gzip.decompress(base64.b85decode(found.group(1).replace(",", "<"))).decode("utf-8")
+    return gzip.decompress(base64.b85decode(found.group(1).replace(",", "<"))).decode("utf-8").split("\0")
 
 
 def _uncommented(text: str):
@@ -1734,9 +1759,9 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
             f'<script type="application/json" id="bga-trace">"data:application/gzip;base64,{encoded}"</script>'
         )
 
-    page = page.replace('<link rel="stylesheet" href="style.css">', f"<style>\n{style}\n</style>")
+    page = page.replace('<link rel="stylesheet" href="style.css">', _FIRST_STYLE)
     page = page.replace(
-        '<script type="module" src="app.js"></script>', "\n".join(blocks) + "\n" + _module_blocks(script)
+        '<script type="module" src="app.js"></script>', "\n".join(blocks) + "\n" + _module_blocks(script, style)
     )
     # Nothing may remain that would reach the network from a file:// page.
     page = page.replace(
@@ -1776,6 +1801,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     sibling_runs: dict[str, str] = {}
     sibling_documents: dict[str, dict[str, dict]] = {}
     sibling_lock: Optional[threading.Lock] = None
+
+    def _root_for(self, raw: str) -> str:
+        """The directory of the run `?run=` names, or this one's (`UX-4653`: a trial asks the build on screen)."""
+        wanted = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query).get("run", [""])[0]
+        return self.sibling_runs.get(wanted) or self.run_root
 
     def _for_run(self, raw: str) -> dict[str, dict]:
         """The documents for the run `?run=` names, or this one's.
@@ -1949,7 +1979,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             # string from a url is not something to hand a path walker.
             return self._refuse(400, "target is too long")
         try:
-            return self._json(blast_answer(self.run_root, target))
+            return self._json(blast_answer(self._root_for(raw), target))
         except Exception as error:
             return self._refuse(422, f"{target}: {error}")
 
@@ -1962,7 +1992,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._refuse(400, "too many elements, or a drop_edge without its SUCC")
         elements = [uid for uid in raw_elements.split(",") if uid.strip()]
         try:
-            return self._json(whatif_answer(self.run_root, elements, list(zip(names[::2], names[1::2]))))
+            return self._json(whatif_answer(self._root_for(raw), elements, list(zip(names[::2], names[1::2]))))
         except Exception as error:
             return self._refuse(422, str(error))
 

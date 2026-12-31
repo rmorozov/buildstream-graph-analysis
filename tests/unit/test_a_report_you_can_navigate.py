@@ -215,7 +215,7 @@ class TestTheExportKeepsItsFunctionality:
         # markup that no longer runs anything.
         script = open("bga/viewer/perfetto_page.js", encoding="utf-8").read()
         assert 'src="perfetto_page.js"' in page
-        assert 'from "./questions.js"' in script
+        assert 'from "./perfetto_questions.js"' in script
         # The redirect too: a page that named a question would be a
         # third copy, and it is the one place a merge could leave one.
         page = page + script + open("bga/viewer/sql.html", encoding="utf-8").read()

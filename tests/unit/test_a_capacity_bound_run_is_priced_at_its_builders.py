@@ -5,7 +5,6 @@ import heapq
 import json
 import shutil
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,9 +14,10 @@ from bga.findings import MAX_JOBS_ROWS_SHOWN, _max_jobs_advice_detail, compute_f
 from bga.report.text import _SWEEP_FIRST_ROWS, _priced_fixes, _sweep_rows_shown
 from bga.whatif import CONVENTION, CONVENTION_AT_BUILDERS, render
 from tests.fixtures import topologies
+from tests.viewer_source import home
 
 S = 1_000_000
-ELEMENT_JS = Path(__file__).resolve().parents[2] / "bga/viewer/element.js"
+ELEMENT_JS = home("publishedPrefix")
 
 
 def _full_slots():

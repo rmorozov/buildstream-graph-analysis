@@ -48,6 +48,8 @@ sys.path.insert(0, str(REPO / "tests"))
 import pages
 from browser import NO_BROWSER, Browser, find_chrome
 
+from tests.viewer_source import source
+
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
@@ -139,7 +141,8 @@ class TestThereIsOnePage:
         """`UX-204`'s single source, which a merge is exactly the
         operation that breaks."""
         script = (VIEWER / "perfetto_page.js").read_text(encoding="utf-8")
-        assert 'from "./questions.js"' in script
+        assert 'from "./perfetto_questions.js"' in script
+        assert 'from "./questions.js"' in source("renderQuestions")
 
     def test_nothing_writes_a_query_out_by_hand(self):
         """The drift `UX-204` closed, re-checked over every file this

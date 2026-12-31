@@ -295,6 +295,11 @@ class TestStatusToneIsNeverAlone:
         # still carries its sign.
         '.delta-mark[data-direction="better"]': "the marker glyph, and the signed value",
         '.delta-mark[data-direction="worse"]': "the marker glyph, and the signed value",
+        # `UX-4651`: a graded row's mark is a triangle, a diamond or a dot; a bar's tone is named by the key under it.
+        '.grade:is([data-grade="critical"], [data-grade="high"])': "a triangle, and the grade in words",
+        '.grade:is([data-grade="warning"], [data-grade="medium"])': "a diamond, and the grade in words",
+        ':is(.track > span, .key-mark)[data-tone="warn"]': "the key's words, and the bar's accessible name",
+        ':is(.track > span, .key-mark)[data-tone="bad"]': "the key's words, and the bar's accessible name",
         # `UX-212`'s markers, from the schema.
         ".trend-point.aliased": "data-marker",
         ".trend-point.incomplete": "data-marker",

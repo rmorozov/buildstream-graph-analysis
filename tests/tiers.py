@@ -1314,6 +1314,9 @@ MEDIUM = (
     # `UX-1155`: 6.31 / 6.33s.
     "tests/unit/test_an_accessible_name_says_what_it_acts_on.py",  #  6.3s
     "tests/unit/test_a_page_says_each_thing_once.py",  #  3.9s
+    # `UX-4651`, `UX-4653`: 2.5s and 2.0s, a browser each.
+    "tests/unit/test_every_row_is_one_kind.py",  #  2.5s
+    "tests/unit/test_a_trial_asks_the_build_on_screen.py",  #  2.0s
     # `UX-4620`: 7.0s.
     "tests/unit/test_an_element_opens_inside_its_table.py",  #  7.0s
     # `UX-4624`: 13.1s alone.

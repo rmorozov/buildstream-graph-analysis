@@ -133,7 +133,7 @@ export const shellLine = (argv) => argv.map((word) => (word === "<target>" || /^
 /**
  * `UX-429` (§1's command row): one command line, wherever one is drawn.
  *
- * Three sites rendered `next_steps[].argv`: `decision.js` and
+ * Three sites rendered `next_steps[].argv`: `part_first.js` and
  * `views.js` each hand-joined it with a space and hand-rolled a copy
  * button, and the table path did neither - so the same field read as a
  * runnable command in two places and as `bga, blast, elem.bst` in the

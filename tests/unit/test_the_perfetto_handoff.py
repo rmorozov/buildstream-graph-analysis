@@ -403,7 +403,7 @@ class TestTheCannedSql:
         # markup that no longer runs anything.
         script = open("bga/viewer/perfetto_page.js", encoding="utf-8").read()
         assert 'src="perfetto_page.js"' in page
-        assert 'from "./questions.js"' in script
+        assert 'from "./perfetto_questions.js"' in script
         assert "<pre><code>" not in page, (
             "the handoff page has a hand-written query again - it renders the module, or the two drift"
         )

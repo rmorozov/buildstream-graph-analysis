@@ -32,7 +32,7 @@ _SCRIPT = r"""
 globalThis._makeNode = (await import(process.env.BGA_DOM_SHIM)).makeNode;
 const { installDocument } = await import(process.env.BGA_DOM_SHIM);
 const document = installDocument();
-const sections = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
+const sections = Object.assign({}, await import(process.env.BGA_REPO + "/bga/viewer/sections.js"), await import(process.env.BGA_REPO + "/bga/viewer/findings.js"));
 const { cssId } = await import(process.env.BGA_REPO + "/bga/viewer/format.js");
 
 const walk = (n, keep, out = []) => {

@@ -19,6 +19,7 @@ import pytest
 
 from bga import schemas
 from tests import pages
+from tests.viewer_source import source
 
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
@@ -107,9 +108,9 @@ class TestTheTrendDrawsTheShapeTheSchemaAssigns:
         """`UX-214`'s lesson, applied before it could happen again: the
         shapes are a schema declaration, so there is no second list of
         verdict kinds in JavaScript to drift from `VERDICT_KINDS`."""
-        source = open("bga/viewer/views.js", encoding="utf-8").read()
+        text = source("renderTrend")
         for kind in schemas.VERDICT_KINDS:
-            assert kind not in source, f"{kind} is named in the viewer; the vocabulary belongs to the schema"
+            assert kind not in text, f"{kind} is named in the viewer; the vocabulary belongs to the schema"
 
 
 @needs_node

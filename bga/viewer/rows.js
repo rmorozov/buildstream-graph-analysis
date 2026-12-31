@@ -1,0 +1,132 @@
+// `UX-4651`: the shapes every part of the page is drawn in - a question's row, a bar, a list of bars, a fix, a menu.
+// Values arrive formatted and shares arrive as shares: nothing here reads a payload or works a number out.
+import { el } from "./format.js";
+
+const mark = (grade) => (grade ? el("span", { class: "grade", "data-grade": grade, role: "img", "aria-label": `${grade}:` }) : null);
+
+/**
+ * One question of the page: `{ id, question, answer, grade?, menu?, body }`, shut until it is asked for.
+ *
+ * A section with the shape `foldAnswers` gives a drawn block, so the outline, the rail, a link and paper read both alike.
+ * `body` is a node, a list of them, or a function that makes them the first time the row opens.
+ */
+export function row({ id, question, answer, grade = null, menu = null, body = null }) {
+  const fold = el("details", { class: "twin-row answer-row", "data-fold": "twin" },
+    el("summary", {}, el("h3", {}, question), " ", el("span", { class: "section-answer", "data-role": "section-answer" }, mark(grade), answer)));
+  if (typeof body === "function") {
+    fold.setAttribute("data-unread", "");
+    fold.addEventListener?.("toggle", () => fill(fold));
+    FILLERS.set(fold, body);
+  } else fold.append(...[body].flat().filter(Boolean));
+  return el("section", { "data-section": id, id, "data-rail": question, "data-severity": grade }, fold, menu?.length ? rowMenu(menu, question) : null);
+}
+
+const FILLERS = new WeakMap();
+
+function fill(fold) {
+  const body = FILLERS.get(fold);
+  if (!body) return;
+  FILLERS.delete(fold);
+  fold.removeAttribute("data-unread");
+  fold.append(...[body()].flat().filter(Boolean));
+}
+
+/** Make the bodies under `root` that nobody has opened yet: before paper, before everything is opened, before a link lands in one. */
+export function fillRows(root) {
+  for (const fold of root.querySelectorAll?.("details[data-unread]") ?? []) fill(fold);
+}
+
+/** The rest of the bodies once the page has drawn, so the browser's own search and paper meet them all. */
+export function fillWhenIdle(root) {
+  globalThis.addEventListener?.("beforeprint", () => fillRows(root));
+  (globalThis.requestIdleCallback ?? ((go) => go()))(() => fillRows(root));
+}
+
+/** What a row can do beside opening: `[{ label, copy? | run? }]` behind one button. */
+export function rowMenu(items, of) {
+  const list = el("div", { class: "menu-list" }, items.map(({ label, copy, run }) => {
+    const button = copy === undefined ? el("button", { type: "button" }, label) : copyText(label, copy);
+    if (run) button.addEventListener?.("click", run);
+    return button;
+  }));
+  const menu = el("details", { class: "row-menu", "data-fold": "menu" }, el("summary", { "aria-label": `More on: ${of}` }, "\u22ef"), list);
+  menu.addEventListener?.("focusout", (event) => { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
+  menu.addEventListener?.("keydown", (event) => {
+    if (event.key !== "Escape" || !menu.open) return;
+    event.stopPropagation();
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  });
+  return menu;
+}
+
+/** A button that copies `text` and says that it did. */
+export function copyText(label, text, of = null) {
+  const button = el("button", { type: "button", class: "copy-text", "data-copy": text, "aria-label": of ? `${label}: ${of}` : null }, label);
+  button.addEventListener?.("click", () => {
+    const wrote = globalThis.navigator?.clipboard?.writeText?.(text);
+    button.textContent = wrote ? "Copied" : "Select and copy";
+    setTimeout(() => { button.textContent = label; }, 1500);
+  });
+  return button;
+}
+
+/** A bar: `segments` are `{ from, to, tone }`, shares of the track from 0 to 1; `tone` is time, rest, warn or bad. */
+export function track(segments, name = null) {
+  return el("span", { class: "track", role: name ? "img" : null, "aria-label": name, "aria-hidden": name ? null : "true" }, segments.map(({ from = 0, to, tone = "time" }) => {
+    const part = el("span", { "data-tone": tone });
+    part.style?.setProperty?.("--from", String(from));
+    part.style?.setProperty?.("--w", String(Math.max(0, to - from)));
+    return part;
+  }));
+}
+
+/** One line of a list of bars: a name, its bar, its value and one thing beside it. */
+export function barRow({ label, note: said = null, segments, value, aside = null }) {
+  return el("li", { class: "bar-line" },
+    el("span", { class: "bar-name" }, label, said ? el("small", {}, " ", said) : null), track(segments),
+    el("span", { class: "bar-value" }, value), aside === null ? null : el("span", { class: "bar-aside" }, aside));
+}
+
+/** Bars, the first `shown` in sight and the rest one press away; `head` names the columns `[name, value, aside]`. */
+export function barList(rows, { shown = 8, more = null, head = null } = {}) {
+  const lines = rows.map((one) => (one.nodeType ? one : barRow(one)));
+  const list = el("ul", { class: "bar-lines" }, lines.slice(0, shown));
+  const named = head && el("div", { class: "bar-line bar-head", "aria-hidden": "true" }, el("span", {}, head[0]), el("span"), el("span", {}, head[1]), el("span", {}, head[2] ?? ""));
+  if (lines.length <= shown) return el("div", {}, named, list);
+  const button = el("button", { type: "button", class: "more-lines" }, more ?? `Show all ${lines.length}`);
+  button.addEventListener?.("click", () => {
+    list.append(...lines.slice(shown));
+    button.remove();
+    lines[shown].querySelector("a, button")?.focus();
+  });
+  return el("div", {}, named, list, button);
+}
+
+/** One fix: a tick to count it, what to fix and why, the bar of what it saves, the saving, the length after it, and its command. */
+export function fixRow({ check = null, name, why, segments = null, saves, then = null, copy = null }) {
+  return el("li", { class: "fix-line" }, el("span", {}, check), el("span", { class: "fix-name" }, name, why ? el("small", {}, why) : null),
+    segments ? track(segments) : el("span"), el("span", { class: "fix-saves" }, saves), el("span", { class: "fix-then" }, then),
+    copy ? copyText("Copy", copy, typeof name === "string" ? name : name?.textContent) : el("span"));
+}
+
+/** One choice of a few, as buttons in a row: `options` are `[value, label]`. */
+export function views(options, chosen, onPick, name = "Show") {
+  const seat = el("div", { class: "views", role: "group", "aria-label": name });
+  const press = (value) => {
+    for (const button of seat.children) button.setAttribute("aria-pressed", String(button.getAttribute("data-view") === value));
+  };
+  seat.append(...options.map(([value, label]) => {
+    const button = el("button", { type: "button", "data-view": value }, label);
+    button.addEventListener?.("click", () => { press(value); onPick(value); });
+    return button;
+  }));
+  press(chosen);
+  return seat;
+}
+
+/** A key to a drawing: the colour's `tone` and what it is. */
+export const key = (tone, text) => el("span", { class: "key" }, el("span", { class: "key-mark", "data-tone": tone, "aria-hidden": "true" }), text);
+
+/** A sentence under a drawing: what it leaves out, or how it was counted. */
+export const note = (...said) => el("p", { class: "note" }, ...said);

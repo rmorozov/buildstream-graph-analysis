@@ -13,6 +13,7 @@ from bga import shown
 from bga.findings import SEVERITY_HIGH, SEVERITY_INFO, _opportunity_findings, compute_findings
 from bga.structural.analyzer import ElementDependencyGraph, StructuralAnalyzer
 from tests.unit.test_a_capacity_bound_run_is_priced_at_its_builders import _analyzed, _full_slots
+from tests.viewer_source import source
 
 REPO = Path(__file__).resolve().parents[2]
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -182,6 +183,6 @@ console.log(JSON.stringify({json.dumps(list(_SPELLED))}.map((us) => [duration(us
 
 @needs_node
 def test_the_first_action_says_its_saving_as_the_findings_do():
-    source = (REPO / "bga" / "viewer" / "decision.js").read_text(encoding="utf-8")
-    assert "saves up to ${duration(action.saving_us)}" in source
+    text = source("renderDecision")
+    assert "saves up to ${duration(action.saving_us)}" in text
     assert not [p.name for p in (REPO / "bga" / "viewer").glob("*.js") if "function seconds(" in p.read_text("utf-8")]

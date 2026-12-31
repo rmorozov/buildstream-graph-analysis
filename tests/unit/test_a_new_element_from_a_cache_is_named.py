@@ -129,7 +129,7 @@ def test_an_element_both_runs_have_is_not_in_it(tmp_path, capsys):
 def test_the_page_names_it_beside_the_lead_and_without_one(pair):
     document, *_ = pair(1 * S, {"new.bst": TOOK})
     script = (
-        "import {compareLead} from './bga/viewer/chapters.js';"
+        "import { compareLead } from './bga/viewer/findings.js';"
         f"const c = {json.dumps(document)}; console.log(compareLead(c));"
         "console.log(compareLead({...c, verdict_kind: 'different_work'}));"
         "console.log(compareLead({...c, reused_alone: {elements: {}, partly: {'part.bst': 'candidate'}}}));"

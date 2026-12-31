@@ -33,9 +33,9 @@
 import { served } from "./primitives.js";
 import { quantity, title } from "./format.js";
 import { GRADE_ANNOTATION, columnStrip } from "./drawings.js";
+import { columnCells } from "./tables.js";
 // `UX-526`: the rows a bound holds out are out of the document,
 // so "every value in this column" is a call rather than a query.
-import { columnCells } from "./tables.js";
 
 /** The controls §1 names. The value is the guide's own wording. */
 export const CONTROLS = Object.freeze({

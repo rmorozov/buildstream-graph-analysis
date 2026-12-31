@@ -65,6 +65,8 @@ sys.path.insert(0, str(REPO / "tests"))
 from browser import NO_BROWSER, Browser, find_chrome
 from pages import export_uri, snapshot_copy
 
+from tests.viewer_source import source
+
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
@@ -224,9 +226,9 @@ class TestTheScaleIsTheOnlySourceOfGeometry:
         """`${H}` passes the scan above only because `H` itself is
         assigned from `SCALE` - asserted here rather than assumed, or
         the scan has a hole shaped like a local variable."""
-        source = (VIEWER / "views.js").read_text(encoding="utf-8")
-        assigns = re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", source)
-        assert assigns, "no figure height assigned in views.js"
+        text = source("renderBand", "renderCriticalPath")
+        assigns = re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", text)
+        assert assigns, "no figure height assigned in the drawn parts"
         for expr in assigns:
             assert "SCALE[" in expr, f"a figure's height is a local constant, not the scale: {expr}"
 

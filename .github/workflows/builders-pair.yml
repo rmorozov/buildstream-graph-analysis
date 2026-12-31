@@ -71,6 +71,7 @@ jobs:
           kill -INT -- -$pid; wait $pid || true
           test ! -e ~/pool/cores/smoke-local/done
           $local ~/pool
+          lscpu; grep . /sys/devices/system/cpu/cpu*/topology/{core_id,thread_siblings_list}
           for own in ~/.cache/buildstream ~/.config/buildstream ~/.local/share/buildstream; do test ! -e "$own"; done
 
   # The project's cache answers slowly from some hosts, so one free job pulls the base for all and hands it on.

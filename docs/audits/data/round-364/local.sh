@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UX-4526: three freedesktop-sdk changes, each built seven ways on your own machine, with the job pool and without.
 #   local.sh DIR            all three steps below; run it again after a stop, and it goes on at the build it had begun
-#   local.sh DIR prepare    downloads about 20 GB and builds nothing you wait for: fdsdk, its cache, bga and BuildStream
+#   local.sh DIR prepare    downloads fdsdk's cache, bga and BuildStream, 20 GB on the disk; about 15 minutes
 #   local.sh DIR run        the builds, about 4 hours; leave the machine alone meanwhile
 #   local.sh DIR result     the table, and DIR/result-<cpus>.tar.xz with the captures
 # CPUS=cores (default) uses one thread of each real core; CPUS=all uses every thread. CHANGES names jobs of series.json.
@@ -111,13 +111,13 @@ from pathlib import Path
 
 first = {}
 for cpu in sorted(os.sched_getaffinity(0)):
-    where = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
-    core = tuple((where / name).read_text() for name in ("physical_package_id", "core_id"))
+    # core_id is 0 for every CPU of some virtual machines
+    core = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list").read_text()
     first.setdefault(cpu if sys.argv[1] == "all" else core, cpu)
 print(",".join(map(str, first.values())))
 PY
     )
-    echo "CPUs used: $list"
+    echo "CPUs used: $list, of the $(nproc) here"
     echo "load before the start: $(cut -d' ' -f1 /proc/loadavg) (under 1 is best: other work falsifies the times)"
     for name in "${CHANGES[@]}"; do
         out=$DIR/$CPUS/$name

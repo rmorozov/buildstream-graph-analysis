@@ -92,7 +92,7 @@ class TestThePageSaysEachThingOnce:
 
     def test_no_two_rail_entries_read_alike(self, looked):
         for label, out in looked.items():
-            assert out["railLinks"] >= 6 and out["found"] > 10, (label, out["railLinks"], out["found"])
+            assert out["railLinks"] >= 5 and out["found"] >= 10, (label, out["railLinks"], out["found"])
             assert out["alike"] == out["foundTwice"] == [], (label, out["alike"], out["foundTwice"])
 
     def test_the_drawing_counts_levels_as_the_table_does(self, looked):

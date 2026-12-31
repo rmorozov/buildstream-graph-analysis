@@ -461,7 +461,8 @@ class TestTheControlsSayWhatTheyDo:
         out = census[label]
         # `UX-4495`: a block with an answer opens on its own row, so the button is on the blocks that stand open.
         # `UX-4624`, `UX-4625`: the plan and the topics are folds of their own.
-        assert out["collapse"] >= 6, out
+        # `UX-4661`: how builds changed is a page of its own, and its open block went with it.
+        assert out["collapse"] >= 5, out
         assert out["unnamed"] == 0, (
             f"{label}: {out['unnamed']} of {out['collapse']} collapse buttons have no accessible name"
         )

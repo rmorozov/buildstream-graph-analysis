@@ -427,7 +427,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "# more fix"
+    "text": "Show # more fix"
   },
   {
     "exception": null,
@@ -1132,27 +1132,27 @@
   {
     "exception": null,
     "role": "option",
-    "text": "everyone"
+    "text": "Everyone"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "whoever speeds up elements"
+    "text": "Whoever speeds up elements"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "the owner of one recipe"
+    "text": "The owner of one recipe"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "the owner of the graph"
+    "text": "The owner of the graph"
   },
   {
     "exception": null,
     "role": "option",
-    "text": "whoever passes the build"
+    "text": "Whoever passes the build"
   },
   {
     "exception": "product name",
@@ -1382,7 +1382,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "# more fixes"
+    "text": "Show # more fixes"
   },
   {
     "exception": null,
@@ -1732,7 +1732,7 @@
   {
     "exception": null,
     "role": "option",
-    "text": "the owner of the machines"
+    "text": "The owner of the machines"
   },
   {
     "exception": "product name",

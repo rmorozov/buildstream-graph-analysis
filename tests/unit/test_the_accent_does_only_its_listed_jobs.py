@@ -1,4 +1,4 @@
-"""UX-1048: the accent does the eight jobs styleguide §4.2's table lists.
+"""UX-1048: the accent does the seven jobs styleguide §4.2's table lists.
 
 Static: the (grade, selector, channel) triples `style.css` spends
 `var(--accent)`/`var(--accent-mark)` on equal the table's, both ways.
@@ -32,7 +32,7 @@ needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 TOKEN = re.compile(r"var\(--(accent(?:-mark)?)\)")
 #: `UX-4483` took the accent off the decision's border; job 5 shows once a reader is picked.
-AT_REST = {1, 7, 8}
+AT_REST = {1, 7}
 MODES = ("dark", "light", "print")
 
 
@@ -118,8 +118,8 @@ def table_uses():
 
 
 class TestTheStylesheetSpendsTheAccentOnlyOnListedJobs:
-    def test_the_table_has_eight_jobs(self):
-        assert {row[0] for row in table_rows()} == set(range(1, 9))
+    def test_the_table_has_seven_jobs(self):
+        assert {row[0] for row in table_rows()} == set(range(1, 8))
 
     def test_every_accent_declaration_is_a_listed_job(self):
         assert sorted(css_uses() - table_uses()) == []

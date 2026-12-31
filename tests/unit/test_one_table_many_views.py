@@ -208,7 +208,8 @@ nav.toc(root, { document });
 const found = apply ? [] : nav.jumpTargets(root, payload).filter((one) => one.pick).map((one) => {
   one.pick();
   const link = `#${one.key}~${viewstate.captureView(root)}`, view = select.value;
-  return { name: one.text, view, link };
+  const shown = (select.children ?? []).find((o) => o.value === view)?.textContent;
+  return { name: one.text, view, shown, link };
 });
 
 console.log(JSON.stringify({
@@ -620,7 +621,7 @@ class TestAViewTravelsInTheLink:
         drawn = _page(payload)
         assert drawn["offered"] and [entry["view"] for entry in drawn["found"]] == drawn["offered"]
         for entry in drawn["found"]:
-            assert entry["name"].startswith(entry["view"]) and entry["link"].startswith("#elements~"), entry
+            assert entry["name"] == entry["shown"] and entry["link"].startswith("#elements~"), entry
             # The first view is the one a fresh page shows, so its link carries none.
             if entry["view"] != drawn["offered"][0]:
                 assert "v.elements=" + quote_plus(entry["view"]) in entry["link"], entry

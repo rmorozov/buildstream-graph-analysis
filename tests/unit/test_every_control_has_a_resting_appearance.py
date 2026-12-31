@@ -243,10 +243,9 @@ class TestNoControlIsTheBrowsers:
             moving = [one for one in looks if one[6] not in ("0s", "0s, 0s", "") or one[7] != "none"]
             assert moving == [], (name, moving[:2])
 
-    def test_at_most_one_primary_control_per_chapter(self, tmp_path_factory):
-        """UX-1027 (styleguide §6e.5): §6a's row, never decided until
-        this - a chapter with no runnable next step wears no primary
-        rather than a promoted lesser control."""
+    def test_no_control_is_filled_with_the_accent(self, tmp_path_factory):
+        """`UX-4655` (styleguide §6e.5): the fixes are rows of one kind,
+        so none of their buttons is louder than the rest (`UX-1027`: one a chapter)."""
         scale = scale_run(tmp_path_factory.mktemp("primary-scale"))
         pages = {
             "macro_micro": export_uri(MACRO, tmp_path_factory.mktemp("primary-macro")),
@@ -255,8 +254,7 @@ class TestNoControlIsTheBrowsers:
         with Browser(chrome) as opened:
             for name, uri in pages.items():
                 counts = _primary_per_chapter(uri, opened)
-                over = {k: v for k, v in counts.items() if v > 1}
-                assert over == {}, (name, over)
+                assert counts == {}, (name, counts)
 
 
 #: `UX-834`: the disclosure buttons this repository already gives

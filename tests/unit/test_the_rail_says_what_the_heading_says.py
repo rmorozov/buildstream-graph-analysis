@@ -101,7 +101,7 @@ class TestTheRailAsksWhatTheHeadingAsks:
         """The population, so nothing below can pass on an empty rail or
         on a rail whose entries all fell back to the key."""
         rows = booted[label]
-        assert len(rows) >= 6, len(rows)
+        assert len(rows) >= 5, len(rows)
         headed = [row for row in rows if row["heading"]]
         assert len(headed) == len(rows), [row["key"] for row in rows if not row["heading"]]
         asking = [row for row in rows if row["heading"].endswith("?")]

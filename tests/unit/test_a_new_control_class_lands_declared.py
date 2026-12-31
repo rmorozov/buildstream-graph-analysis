@@ -65,7 +65,7 @@ REGISTRY = {
     "button.focus-this": (r"^Show only this$", "§4c"),
     "button.fold-more.more-rows": (r"^Show [\d,]+ more rows$", "§3o"),  # UX-4491
     "button.json-toggle": (r"^\{ \}$", "§3o"),
-    "button.more-lines": (r"^(Show all \d+|\d+ more fix(es)?)$", "§3k"),  # UX-4651, `UX-4655`: the rest of a list
+    "button.more-lines": (r"^Show (all \d+|\d+ more fix(es)?)$", "§3k"),  # UX-4651, `UX-4655`: the rest of a list
     "button.th-sort": (r".+", "§6e.8"),  # UX-1190: a sortable header
     "button.twin-toggle": (r"^As (table|drawing)$", "§2a"),
     "button[data-all]": (r".+", "§3c"),  # Collapse all / Expand all

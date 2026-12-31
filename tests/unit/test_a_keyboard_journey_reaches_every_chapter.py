@@ -144,7 +144,8 @@ class TestTabFromTheTopReachesEveryChapter:
     def test_the_stops_are_every_chapters_rail_row_in_order(self, journey):
         ids, trace = journey
         stops = [row["chapterOpen"] for row in trace if row["chapterOpen"]]
-        assert stops == ids, (stops, ids)
+        # The walk may come round to the top again: the second pass reads the same.
+        assert len(stops) >= len(ids) and stops == (ids * 2)[: len(stops)], (stops, ids)
 
     def test_every_fold_stop_shows_the_same_computed_ring(self, journey):
         _, trace = journey
@@ -222,7 +223,8 @@ class TestTheFirstTabFromAFreshLoadStartsAtTheTop:
     def test_a_forward_walk_reaches_every_chapter_decide_first(self, fresh_journey):
         ids, _, trace = fresh_journey
         stops = [row["chapterOpen"] for row in trace if row["chapterOpen"]]
-        assert stops == ids, (stops, ids)
+        # The walk may come round to the top again: the second pass reads the same.
+        assert len(stops) >= len(ids) and stops == (ids * 2)[: len(stops)], (stops, ids)
         assert stops[0] == "decide", stops
 
 

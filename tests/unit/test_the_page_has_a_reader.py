@@ -460,7 +460,7 @@ class TestAReaderIsAShapeNotAHue:
     def test_every_reader_the_run_answers_is_a_choice_in_plain_words(self, shaped, label):
         out = shaped[label]
         assert len(out["leads"]) >= 4 and set(out["leads"]) <= set(out["given"]), out
-        assert out["words"][0] == "everyone" and len(set(out["words"])) == len(out["words"]), out
+        assert out["words"][0] == "Everyone" and len(set(out["words"])) == len(out["words"]), out
         assert not [word for word in out["words"] if re.match(r"R\d", word)], out
 
 

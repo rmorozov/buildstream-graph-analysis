@@ -1325,8 +1325,8 @@ MEDIUM = (
     # `UX-4651`, `UX-4653`: 2.5s and 2.0s, a browser each.
     "tests/unit/test_every_row_is_one_kind.py",  #  2.5s
     "tests/unit/test_a_trial_asks_the_build_on_screen.py",  #  2.0s
-    # `UX-4656`, `UX-4657`: 15.0s and 9.5s alone, two widths each.
-    "tests/unit/test_every_list_of_elements_is_one_table.py",  # 15.0s
+    # `UX-4656`, `UX-4657`: 9.5s each alone, two widths each.
+    "tests/unit/test_every_list_of_elements_is_one_table.py",  #  9.5s
     "tests/unit/test_an_opened_element_says_what_became_of_it.py",  #  9.5s
     # `UX-4620`: 7.0s.
     "tests/unit/test_an_element_opens_inside_its_table.py",  #  7.0s

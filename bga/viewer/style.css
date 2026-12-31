@@ -1632,7 +1632,7 @@ button.toc-chapter-open[aria-current="location"] { color: var(--fg); font-weight
 
 /* `UX-4655`: the length is the heading, so the chapter's own is for a screen reader, and the screen stands on the page. */
 /* UX-4654: going to the first question is going to the top of the page, whatever stands over it. */
-body[data-has-toc] section.chapter[data-chapter="decide"] { scroll-margin-top: calc(var(--head-full) + 3rem); }
+body[data-has-toc] section.chapter[data-chapter="decide"] { scroll-margin-top: calc(var(--head-full) + var(--space-8) + var(--space-4)); }
 section.chapter[data-chapter="decide"] { --bg: inherit; --panel: inherit; background: none; padding: 0; }
 section.chapter[data-chapter="decide"] > .chapter-head { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }

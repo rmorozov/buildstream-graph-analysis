@@ -55,7 +55,7 @@ def browser():
 
 
 @needs_browser
-@pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
+@pytest.mark.parametrize("width,height", [(1440, 700), (390, 844)])
 @pytest.mark.parametrize("hand", ["", "elements"])
 def test_back_after_collapse_all_reopens_what_it_folded(browser, big, hand, width, height):
     got = browser.measure(big, _COLLAPSE.replace("HAND", f'"{hand}"'), width=width, height=height)

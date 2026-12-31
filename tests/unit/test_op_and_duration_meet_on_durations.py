@@ -218,10 +218,15 @@ _CARD_TITLES = r"""
   await new Promise((done) => setTimeout(done, 200));
   const card = document.getElementById("element-layer10-mod010-bst");
   const out = {};
-  for (const key of ["is_leaf", "observed_critical"]) {
-    const th = [...document.querySelectorAll(`th[data-column="${key}"]`)].find((n) => !card?.contains(n));
-    out[key] = [card?.querySelector(`dd[data-field="${key}"]`)?.previousElementSibling?.textContent.trim() ?? null,
-                th ? (th.querySelector("button.th-sort") ?? th).textContent.trim() : null];
+  // `UX-4620`: the main view leaves a field to the view that asks for it, so each view is read.
+  const view = document.querySelector('select.preset-view[data-table="elements"]');
+  for (const option of [...view.options].map((one) => one.value)) {
+    view.value = option;
+    view.dispatchEvent(new Event("change", { bubbles: true }));
+    for (const th of document.querySelectorAll('#elements table[data-table="elements"] > thead > tr > th')) {
+      const field = card?.querySelector(`dd[data-field="${th.dataset.column}"]`);
+      if (field) out[th.dataset.column] = [field.previousElementSibling?.textContent.trim() ?? null, (th.querySelector("button.th-sort") ?? th).textContent.trim()];
+    }
   }
   return out;
 })()
@@ -265,7 +270,9 @@ def test_every_map_names_its_columns_once_in_header_cells_and_copy(maps, label):
 @needs_browser
 def test_a_field_reads_one_title_in_its_card_and_its_column(maps):
     # `UX-1207` follow-up: the card read "Is a leaf" where the column reads "Is leaf".
-    assert maps["card"] and all(card == column is not None for card, column in maps["card"].values()), maps["card"]
+    assert len(maps["card"]) >= 5 and all(card == column is not None for card, column in maps["card"].values()), maps[
+        "card"
+    ]
 
 
 @needs_browser

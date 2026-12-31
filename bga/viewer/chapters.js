@@ -1086,7 +1086,8 @@ export function revealAndLand(node, behavior, at) {
       const cur = node.getBoundingClientRect().top;
       const y = view.scrollY ?? 0;
       // A reader's scroll leaves the node where it was in the document; a fold opening above moves it.
-      if (moved || mine !== landing || (landed !== null && Math.abs(y - landed) > 1 && Math.abs(y + cur - landedAt) <= 1)) {
+      // `UX-4623`: so does a block that settles between a node above the view and the view, which is no reader.
+      if (moved || mine !== landing || (!(at < 0) && landed !== null && Math.abs(y - landed) > 1 && Math.abs(y + cur - landedAt) <= 1)) {
         release();
         return;
       }

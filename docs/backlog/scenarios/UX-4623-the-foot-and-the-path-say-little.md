@@ -47,5 +47,9 @@ says how many and how long. A shut chapter says what this run answers, and a pre
 | hours from 90 minutes up, on the page | the same, an hour |
 | hours from 90 minutes up, in the findings | the same |
 | the row of a shut chapter is no press | the same, a shut chapter |
+| a block that settles under the anchor counts as the reader | `test_forward_returns_to_the_offset_it_left.py`, 459 and 580 px off |
+
+CI found that last one: rows are far shorter than the 600 px a section is estimated at, so on `macro_micro` at 1,440 px Forward left
+`#overview` 459 px and `#capacity_recommendation` 580 px from where it was left (205 and 1 px before this round); both hold it now.
 
 **Deviation from the Required Fix:** none.

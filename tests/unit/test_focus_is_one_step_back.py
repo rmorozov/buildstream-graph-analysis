@@ -57,4 +57,5 @@ def test_focus_is_one_step_back(browser, big, width, height):
     got = browser.measure(big, _FOCUS, width=width, height=height)
     assert got["focused"] == "layer12/mod030.bst" and got["pushed"] == 1, got
     assert got["cleared"] and got["hash"] == "#element-layer12-mod030-bst", got
-    assert got["y"] > 4000 and abs(got["after"] - got["top"]) <= 1, got
+    # `UX-4620`: the card stands under its own row, not below the table.
+    assert got["y"] > 2000 and abs(got["after"] - got["top"]) <= 1, got

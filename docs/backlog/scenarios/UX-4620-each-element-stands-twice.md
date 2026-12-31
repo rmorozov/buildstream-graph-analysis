@@ -71,4 +71,5 @@ The doubled saving passed the guard's first form: it read a field this page's fi
 
 Limits: the page's own half of an export 193,000 to 203,000 bytes, 202,221 read, for all four tasks of the round.
 
-**Deviation from the Required Fix:** where an element's row is not on the page a card stands after the table, with its own head.
+**Deviation from the Required Fix:** where an element's row is not on the page a card stands after the table, with its own head. A link made
+before this round that sorts the main view by a column it no longer draws opens on that view's own sort.

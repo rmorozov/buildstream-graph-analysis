@@ -83,5 +83,10 @@ So the shim opens the pool at 3, and make gets that number.
 | M6 | the worker is not judged | `a full worker` |
 | M7 | `pipes_let_go` lets nothing go | `twelve let go` |
 | M8 | `pool_fifos` lets nothing go | `its own FIFOs`, `FIFOs of a harness` |
+| M9 | a number taken again waits for the first test's threads alone | `numbers taken again under a thread` |
+| M10 | any `/dev/null` at the number is closed | `a /dev/null of a test's own` |
+
+M9 and M10 are the outside review's finding on `6dd6be2b3`: a later test may close a number and open its own file there. A number now waits for the
+threads of every test that left it, and only the `/dev/null` put there by the clean-up is closed.
 
 **Deviation:** the whole suite on two workers with BuildStream was not run here; that job runs on main after the merge.

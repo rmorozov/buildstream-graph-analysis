@@ -6,6 +6,7 @@ real make aborts on a pool the worker opened. `tests/conftest.py` imports the fi
 
 import collections
 import contextlib
+import fcntl
 import gc
 import os
 import stat
@@ -15,7 +16,8 @@ import pytest
 
 MOST_A_FILE = 10  # left by one test file in one worker
 MOST_A_WORKER = 512  # held at the end of any file: half of what `select` takes
-_HELD: list = []  # (the test's threads, the numbers it left): `/dev/null` until those threads end
+_HELD: dict = {}  # a number left open: the threads of every test that left it; `/dev/null` until they end
+_OURS = os.O_RDWR | os.O_APPEND  # tells our `/dev/null` from one a test opened at the number since
 _LEFT: collections.Counter = collections.Counter()
 
 
@@ -35,12 +37,18 @@ def _let_go(wanted, before):
     for fd, name in standing().items():
         with contextlib.suppress(OSError):
             if stat.S_ISFIFO((at := os.fstat(fd)).st_mode) and wanted(name, at.st_ino):
-                with open(os.devnull, "r+b", buffering=0) as null:
-                    os.dup2(null.fileno(), fd, inheritable=False)
+                null = os.open(os.devnull, _OURS)
+                os.dup2(null, fd, inheritable=False)
+                os.close(null)
                 fds.append(fd)
     if fds:
         threads = [one for one in threading.enumerate() if one not in before and not hasattr(one, "harness")]
-        _HELD.append((threads, fds))
+        for fd in fds:
+            _HELD.setdefault(fd, []).extend(threads)
+
+
+def _is_ours(fd):
+    return standing().get(fd) == os.devnull and fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_APPEND
 
 
 @pytest.fixture(autouse=True)
@@ -74,12 +82,10 @@ def descriptors(request):
     """`UX-4604`: the numbers above are closed at the end of the file, once no thread of the test that left them runs."""
     before = standing()
     yield
-    for threads, fds in _HELD[:]:
-        if not any(one.is_alive() for one in threads):
-            _HELD.remove((threads, fds))
-            for fd in fds:
-                if standing().get(fd) == os.devnull:  # else its owner closed it since
-                    os.close(fd)
+    for fd in [fd for fd, threads in _HELD.items() if not any(one.is_alive() for one in threads)]:
+        del _HELD[fd]
+        if _is_ours(fd):  # else its owner closed it since
+            os.close(fd)
     left = {fd: name for fd, name in standing().items() if before.get(fd) != name}
     if len(left) > MOST_A_FILE:
         gc.collect()

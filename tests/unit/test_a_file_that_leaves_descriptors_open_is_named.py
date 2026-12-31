@@ -33,6 +33,17 @@ FIFOS = """for n in range(20):
         os.mkfifo(tmp_path / str(n)); KEPT.append(os.open(tmp_path / str(n), os.O_RDWR))"""
 PARKED = f"{FIFOS}\n    threading.Thread(target=GO.wait, daemon=True).start()"
 HARNESS = f"{FIFOS}\n    one = threading.Thread(target=GO.wait, daemon=True); one.harness = 1; one.start()"
+AGAIN = f"""{FIFOS}
+def test_it_again(tmp_path):
+    for fd in KEPT:
+        os.close(fd)
+    {FIFOS}
+    threading.Thread(target=GO.wait, daemon=True).start()"""
+TAKEN = f"""{FIFOS}
+def test_it_again():
+    for fd in KEPT:
+        os.close(fd)
+    KEPT[:] = [os.open(os.devnull, os.O_RDWR) for _ in range(8)]"""
 LET_GO = '@pytest.mark.usefixtures("pipes_let_go")'
 CELLS = {
     "ten": (PIPES.format(5), "", "pass", 10, None),
@@ -41,6 +52,8 @@ CELLS = {
     "its own FIFOs": (FIFOS, "", "pass", 0, None),
     "FIFOs a thread may read": (PARKED, "", "pass", 20, "test_first.py leaves 20 files open"),
     "FIFOs of a harness": (HARNESS, "", "pass", 0, None),
+    "numbers taken again under a thread": (AGAIN, "", "pass", 20, "test_first.py leaves 20 files open"),
+    "a /dev/null of a test's own": (TAKEN, "", "pass", 8, None),
     "a full worker": (
         PIPES.format(2),
         "",

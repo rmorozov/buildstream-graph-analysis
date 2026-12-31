@@ -1244,6 +1244,7 @@ dd td.num { white-space: nowrap; }
    Chromium's own menu size (13.3333px) rather than inheriting - the
    type-scale guard is what found it, not a visual read. */
 .preset-view, .preset-view option { font-size: var(--font-small); }
+@media (max-width: 60rem) { .preset-bar > .preset-view { max-width: calc(100% - 3.5rem); } }
 .blast-chips { margin: var(--space-1) 0; display: flex; gap: var(--space-1);
                align-items: baseline; flex-wrap: wrap; }
 .chip { font: inherit; font-size: var(--font-small); padding: 0 var(--space-2);

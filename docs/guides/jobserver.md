@@ -17,8 +17,9 @@ per arm, `examples/11-serial-giant/graviton_arms.sh`.
 | Independent parallel elements that already fill every core | 22.6s | 23.6s | +1.1s | `UX-1011`, run 36129369038 |
 | Serial chain of `-j1` elements | 30.25s | 30.46s | no change | `UX-679` |
 | 4-vCPU cloud runner (2 cores with SMT) | 235s | 233s | −1%, inside noise | `UX-1004` |
+| The same size of runner, three freedesktop-sdk changes of 39 to 86 elements | 1287s to 3394s | 1302s to 3421s | +2% (0% to +8%) | `UX-4520` |
 
-Medians of three except the last two rows, which are single pairs.
+Medians of three except the last three rows: two single pairs, and six pairs, each on one runner.
 
 ## A fast x86 desktop
 
@@ -85,7 +86,9 @@ That rule is for a **fat host**, one with more cores than the critical
 path's `max-jobs`. On a **small host** (cores at or below it) the chain
 alone fills the machine and auto has nothing to lend: the rule bottoms
 out at one builder. On a **serial chain** (`max-jobs` 1) auto has no
-width to give. In both, `bga analyze` proposes `--jobserver off`,
+width to give. On 4 vCPUs, 2 builders with 4 jobs each took the time of 4 with 4,
+with the pool or without it, and `--max-jobs 1` took 21% to 88% longer
+(`UX-4520`). In both, `bga analyze` proposes `--jobserver off`,
 `max-jobs` at most the cores, and the builders its capacity
 recommendation reads off this run's replay. It prints every approach
 beside the proposed one: off, auto at the cap, BuildStream's defaults
@@ -536,6 +539,8 @@ not be read whole (`UX-1641`).
 `make` and ninja (1.13 on) read the pool themselves, so the library that `bga` loads into them counts it there: each token read and given back,
 and the time in the call that waits for one with a job ready. A figure with `≥` or "at least" is what the tools that wrote one add up to, where another wrote none. cargo and rustc read the pool too and keep no count; what they
 held is in the line "Held by tools with no count or no element's name", taken from the tokens the controller counts four times a second.
+An element that waited and never held one reads `waited, got none`; `offered, not drawn` is one that never asked. When the pool
+had no slot, free or lent, for half of the build or more, a line says so: with as many builders as slots it opens with none.
 A waiting element is not one that loses by it: the wait is time in which one more job could have run.
 
 `jobserver_holds` and `jobserver_waits` are the medians and the longest of the tools `bga` wraps (a linker, `lto1`) alone; they are

@@ -106,6 +106,9 @@ next cut would be (`UX-1078`).
   'bst-builder' B event found". Each process is drawn under its element, and `cpu_time.per_element_series` of a new report is keyed by element there, where it was by folder (`UX-4462`).
 - **The time with fewer builders is no longer the sum of crowded builds** (`UX-1405`). `bga analyze --plane2` and `bga sweep --plane2` replayed a build with 4 builders at 1 builder with the times measured
   beside three others, which came out 45% to 131% too long on four real pairs. They now take off the time each element's processes waited for a core, and come within 10%. The `Builders:` line, the curve under the recommendation on the page and the recommended count can change: "keep 4" can become "lower to 3" or "to 2", which took the same time where it was measured. No field or flag changes.
+- **The report on a job pool says when the pool was empty** (`UX-4522`). With as many builders as slots it opens with none to lend; a build of 3.1 h ran so for 84% of its time and nothing said it.
+  Three optional keys in `analyze/v7`: `jobserver.pool_empty_share`, `jobserver.pool_opened_with` and `jobserver.pool_opening_bound`. An element that waited for a slot and never got one has the verdict `waited, got none` (`UX-4521`), where it was
+  `offered, not drawn`, which is now only one that never asked.
 - **An element that shares its cache key with another is no longer dropped from a capture** (`UX-4420`), when both build in the same second.
 - **The CPU of a shell's own forks is counted** (`UX-4463`). A `configure` script runs each `$( )` in a copy of its shell, whose time was in no figure: most of the 20% to 29% that elements like bison and
   man-db lacked. It is now in `cpu_us`, in the shell's row and in the configure phase, with the part in `forks_cpu_us`. So `cpu_us` of such an element grows in a new capture; a review is judged without the part, so no

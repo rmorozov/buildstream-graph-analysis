@@ -1373,8 +1373,25 @@ def _render_pipeline_overhead_section(result: AnalysisResult, section, by_kind, 
 
 
 # UX-1012: the draws first, then the offers; the rest read as their `joined`.
-_JOBSERVER_VERDICT_RANK = ("drew", "outside the pool", "offered, not drawn", None, "held", "pinned", "unknown_kind")
+_JOBSERVER_VERDICT_RANK = (
+    "drew",
+    "outside the pool",
+    "waited, got none",
+    "offered, not drawn",
+    None,
+    "held",
+    "pinned",
+    "unknown_kind",
+)
 _JOBSERVER_ROWS = 20
+_POOL_EMPTY_SAID = 0.5  # UX-4522: under half of the build the pool did lend, and the rows say to whom
+#: UX-4522: why a pool opens with no slot, by the bound the capture recorded; a zero alone does not say.
+_POOL_OPENED_EMPTY = {
+    "cores": ": the builders are no fewer than the CPUs, and each one's own job takes one",
+    "max_jobs": ": the project's own max-jobs is 1",
+    "cgroup": ": the build's memory limit leaves room for one job an element",
+    "typed": ", as --jobserver-seed asked",
+}
 
 
 def _jobserver_rank(item) -> tuple:
@@ -1440,7 +1457,17 @@ def _format_jobserver_table(block: dict) -> list[str]:
     lines += ["  " + "  ".join(f"{c:{a}{w}}" for c, a, w in zip(line, align, wide)).rstrip() for line in table]
     if len(rows) > _JOBSERVER_ROWS:
         lines.append(_elision(len(rows) - _JOBSERVER_ROWS, "--format json"))
-    return [*lines, *_jobserver_slot_lines(block, per_element), ""]
+    return [*lines, *_pool_empty_line(block), *_jobserver_slot_lines(block, per_element), ""]
+
+
+def _pool_empty_line(block: dict) -> list[str]:
+    empty = block.get("pool_empty_share") or 0
+    if empty < _POOL_EMPTY_SAID:
+        return []
+    why = ""
+    if block.get("pool_opened_with") == 0:
+        why = " It opened with none" + _POOL_OPENED_EMPTY.get(block.get("pool_opening_bound") or "", "") + "."
+    return [f"  The pool had no slot, free or lent, for {empty:.0%} of the build.{why}"]
 
 
 def _jobserver_slot_lines(block: dict, per_element: dict) -> list[str]:

@@ -34,7 +34,7 @@ def _verdicts(report, *less):
 def test_a_ninja_under_another_name_is_outside_and_the_rest_still_drew(report):
     told = _verdicts(report)
     assert told.pop(NINJA) == "outside the pool"
-    assert sorted(told.values()) == ["drew"] * 12 + ["offered, not drawn"] * 10
+    assert sorted(told.values()) == ["drew"] * 12 + ["offered, not drawn"] * 9 + ["waited, got none"]
 
 
 def test_an_element_whose_cargo_may_have_held_the_unnamed_slots_is_not_known(report):

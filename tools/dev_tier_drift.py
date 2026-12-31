@@ -293,11 +293,8 @@ def tier_for(seconds):
 
 
 def listed_tier(name):
-    if name in tiers.LARGE:
-        return "large"
-    if name in tiers.MEDIUM:
-        return "medium"
-    return "small"
+    """The tier the suite runs `name` in: its list, else CI's record (`UX-4641`)."""
+    return tiers.tier_of(name, tiers.ci_seconds())
 
 
 def drift(times):
@@ -309,9 +306,9 @@ def drift(times):
     re-measure ritual, because reporting it would fail on an ordinary
     fast run.
     """
-    found = []
+    found, known = [], tiers.ci_seconds()
     for name, seconds in times.items():
-        was, now = listed_tier(name), tier_for(seconds)
+        was, now = tiers.tier_of(name, known), tier_for(seconds)
         if RANK[now] > RANK[was]:
             found.append((name, seconds, was, now))
     return sorted(found, key=lambda row: -row[1])

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """UX-2757: does the small tier still fit the daily run's hang bound?
 
-The bound catches a hang only while an ordinary run ends well under it,
-and a new test file joins the small tier by default. This sums the
-tier's seconds on CI's own record and exits 1 past half the bound,
-naming the files whose seconds are the large tier's.
+The bound catches a hang only while an ordinary run ends well under it.
+A file of `RECORD_FLOOR_S` and more leaves the tier (`UX-4641`), so small
+ones grow it: exits 1 past half the bound, naming the slowest.
 
     python tools/dev_records.py fetch && python tools/dev_small_tier.py
 
@@ -22,11 +21,12 @@ import tiers
 
 from tools import dev_records
 
+NAMED = 10
+
 
 def small_tier(seconds):
-    """`{file: seconds}` for the recorded files no list names and the tree still has."""
-    listed = {*tiers.LARGE, *tiers.MEDIUM}
-    return {name: s for name, s in seconds.items() if name not in listed and (REPO / name).is_file()}
+    """`{file: seconds}` for the recorded files the tier runs and the tree still has."""
+    return {n: s for n, s in seconds.items() if tiers.tier_of(n, seconds) == "small" and (REPO / n).is_file()}
 
 
 def verdict(seconds, bound=tiers.SMALL_TIER_BACKSTOP_1P_S):
@@ -37,8 +37,8 @@ def verdict(seconds, bound=tiers.SMALL_TIER_BACKSTOP_1P_S):
         f"small tier: {len(seconds)} files, {total:.0f}s on CI's record; half the {bound:.0f}s bound is {bound / 2:.0f}s"
     ]
     if not fits:
-        lines.append("move what outgrew it to LARGE or MEDIUM in tests/tiers.py, timed alone:")
-        slow = sorted(((s, name) for name, s in seconds.items() if s >= tiers.LARGE_FLOOR_S), reverse=True)
+        lines.append(f"lower RECORD_FLOOR_S in tests/tiers.py from {tiers.RECORD_FLOOR_S:g}s; the slowest files:")
+        slow = sorted(((s, name) for name, s in seconds.items()), reverse=True)[:NAMED]
         lines += [f"  {s:7.1f}s  {name}" for s, name in slow]
     return fits, lines
 

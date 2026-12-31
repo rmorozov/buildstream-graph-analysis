@@ -93,12 +93,16 @@ A file moves tier when its *measurement* moves, not when it feels
 slower. Re-measure with the command above before editing either list.
 """
 
+import json
 import pathlib
 import re
 
 # Above this, a file is `large`. Below `MEDIUM_CEILING_S`, it is small.
 LARGE_FLOOR_S = 15.0
 MEDIUM_FLOOR_S = 1.0
+#: `UX-4641`: from here CI's record places a file that no list names. Lower it when `tools/dev_small_tier.py` is red.
+RECORD_FLOOR_S = 5.0
+RECORD = pathlib.Path(__file__).with_name("ci_reference.json")
 
 #: `UX-3820`: the junit properties `conftest.py` puts on a case, and the seconds under which it puts none.
 PAGE, WIDE, PLACED_FLOOR_S = "shared_page_s", "wide_fixture_s", 0.1
@@ -1536,3 +1540,19 @@ MEDIUM = (
     "tests/unit/test_a_junctioned_decision_keeps_its_project.py",  # 5.4s
     "tests/unit/test_a_relative_open_is_joined_to_its_cwd.py",  # 5.3s
 )
+
+
+def ci_seconds():
+    """`{file: seconds}` of CI's record, or nothing where it is not fetched: the lists alone place a file then."""
+    return json.loads(RECORD.read_text(encoding="utf-8"))["files"] if RECORD.is_file() else {}
+
+
+def tier_of(name, seconds):
+    """The tier of a file: the list that names it, else its `seconds` on CI's record, else small."""
+    if name in _LISTED:
+        return _LISTED[name]
+    took = seconds.get(name, 0.0)
+    return "large" if took >= LARGE_FLOOR_S else "medium" if took >= RECORD_FLOOR_S else "small"
+
+
+_LISTED = {**dict.fromkeys(MEDIUM, "medium"), **dict.fromkeys(LARGE, "large")}

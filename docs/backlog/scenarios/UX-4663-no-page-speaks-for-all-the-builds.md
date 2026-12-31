@@ -1,6 +1,6 @@
 # UX-4663: no page speaks for all the builds
 
-**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4662 | **Found by:** the comparison of the page with the commands, 2026-12-31, chosen by the owner | **Serves:** R2, R4 | **Topic:** viewer | **Area:** bga/viewer/many_page.js | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4662 | **Found by:** the comparison of the page with the commands, 2026-12-31, chosen by the owner | **Serves:** R2, R4 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_year_loads_after_the_page.py`
 **Raises:** `tools/bga_view.py` `bga/capacity_model.py` `bga/moves.py` - two more of those documents and the page's two files; the machines for three rates a day; a replay already made is read, not made again.

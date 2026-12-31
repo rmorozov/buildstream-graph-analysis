@@ -1,6 +1,6 @@
 # UX-4653: a trial answers for another build than the one on screen
 
-**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4652 | **Found by:** the plan of the new report page, 2026-12-31, read in code | **Serves:** R1, R3 | **Topic:** viewer | **Area:** tools/bga_view.py | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4652 | **Found by:** the plan of the new report page, 2026-12-31, read in code | **Serves:** R1, R3 | **Topic:** viewer | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_trial_asks_the_build_on_screen.py`
 

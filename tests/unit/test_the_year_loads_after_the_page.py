@@ -1,4 +1,7 @@
-"""`UX-4663`: the page for all builds is on screen before the year is worked out, and that work is done once while the server answers."""
+"""`UX-4663`: the page for all builds is on screen before the year is worked out, and that work is done once while the server answers.
+
+Styleguide §3v: its rows are the shapes every part is drawn in, and nothing runs over at 1,440 or 390 px.
+"""
 
 import concurrent.futures
 import json

@@ -172,7 +172,14 @@ _STORE_MARKS = r"""
     return { marks: marks.length,
              bare: marks.filter((m) => !m.querySelector(":scope > title")?.textContent.trim()).length };
   });
-  return { trend: drawn("svg.trend"), band: drawn("svg.band"),
+  // `UX-4661`: the band and the builds are lines, and a line prints its value beside its bar.
+  document.querySelectorAll("details").forEach((d) => { d.open = true; });
+  await new Promise((done) => setTimeout(done, 300));
+  const lines = (id) => [...document.querySelectorAll(`#${id}`)].map((row) => {
+    const marks = [...row.querySelectorAll(".bar-line:not(.bar-head)")];
+    return { marks: marks.length, bare: marks.filter((m) => !/\d+ (s|ms|min|h)\b/.test([...m.children].slice(1).map((c) => c.textContent).join(" "))).length };
+  });
+  return { trend: lines("store-trend"), band: lines("band"),
            history: drawn("[data-role=element-history][data-history=present] svg") };
 })()
 """.replace("GROUND", repr(GROUND))
@@ -189,4 +196,4 @@ def test_the_band_the_trend_and_the_history_title_every_mark_on_a_served_page(st
     for name, found in store_marks.items():
         assert found, f"{name}: not drawn on the served 4-run page"
         assert all(d["marks"] > 0 for d in found), f"{name}: a drawing with no marks: {found}"
-        assert all(d["bare"] == 0 for d in found), f"{name}: marks without their <title>: {found}"
+        assert all(d["bare"] == 0 for d in found), f"{name}: marks without their value: {found}"

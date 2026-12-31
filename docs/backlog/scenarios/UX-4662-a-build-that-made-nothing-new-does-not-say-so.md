@@ -1,6 +1,6 @@
 # UX-4662: a build that made nothing new does not say so
 
-**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4661 | **Found by:** the comparison of the page with the commands, 2026-12-31, chosen by the owner | **Serves:** R1, R2 | **Topic:** viewer | **Area:** tools/bga_view.py | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4661 | **Found by:** the comparison of the page with the commands, 2026-12-31, chosen by the owner | **Serves:** R1, R2 | **Topic:** viewer | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_rebuilt_for_nothing_is_cutoffs_answer.py`
 **Raises:** `tools/bga_view.py` - the documents a page asks for after it is drawn, each made once.

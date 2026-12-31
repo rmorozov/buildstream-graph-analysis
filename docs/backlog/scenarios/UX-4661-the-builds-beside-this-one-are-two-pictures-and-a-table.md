@@ -1,6 +1,6 @@
 # UX-4661: the builds beside this one are two pictures and a table
 
-**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4653 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R1, R4 | **Topic:** viewer | **Area:** bga/viewer/part_compare.js | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4653 | **Found by:** the plan of the new report page, 2026-12-31, chosen by the owner | **Serves:** R1, R4 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_builds_beside_this_one_are_rows.py`
 

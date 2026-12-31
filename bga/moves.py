@@ -382,6 +382,7 @@ class Asked:
     floor: float = FLOOR
     costs: Optional[dict] = None
     by: Optional[str] = None  # "time" or "builds"; time where there is any
+    churn: Optional[Churn] = None  # the window, where it is already replayed
 
 
 def read(
@@ -390,14 +391,13 @@ def read(
     targets=(),
     options: Optional[dict] = None,
     asked: Optional[Asked] = None,
-    churn: Optional[Churn] = None,
 ) -> dict:
-    """The document: `bga churn`'s window, and the moves ranked over it; `churn` is that window already replayed."""
+    """The document: `bga churn`'s window, and the moves ranked over it."""
     from .edge_whatif import native_report_beside
 
     asked = asked or Asked()
     run_dir, pair = asked.run_dir, asked.pair
-    churn = churn or history(project, since, targets, options, run_dir)
+    churn = asked.churn or history(project, since, targets, options, run_dir)
     names = {element["name"] for element in churn.document["elements"]}
     built = {uid: us for uid, us in run_times(run_dir)[0].items() if uid in names} if run_dir else {}
     cost = churn.document["rebuild_cost"]

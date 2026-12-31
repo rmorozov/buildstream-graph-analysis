@@ -185,7 +185,7 @@ def year(project: str, run: str, asked: tuple = (), pair_read: Optional[dict] = 
     """`bga churn` and `bga moves` over one replay of the last 365 days, in this run's build times."""
     replayed = churn.history(project, None, asked, None, run)
     document, cost = replayed.document, replayed.document["rebuild_cost"]
-    ranked = moves.read(project, None, asked, None, moves.Asked(run_dir=run, pair=pair_read), replayed)
+    ranked = moves.read(project, None, asked, None, moves.Asked(run_dir=run, pair=pair_read, churn=replayed))
     causes = {row["name"]: row for row in cost.get("causes") or []}
     counts = document["commits"]
     return {

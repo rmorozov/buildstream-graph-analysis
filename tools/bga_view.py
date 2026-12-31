@@ -39,6 +39,7 @@ import sys
 import threading
 import urllib.parse
 import webbrowser
+from collections.abc import Iterable
 from typing import Any, Callable, Optional
 
 from bga import plane2 as _plane2_shape
@@ -539,7 +540,7 @@ def analysis_note(run: str, reanalyse: bool = False) -> dict:
     return analysis_source(stored, reanalyse or stored is None)
 
 
-def _offered(documents: dict[str, dict]) -> list[str]:
+def _offered(documents: Iterable[str]) -> list[str]:
     """The payload names the page may load, from the table it will be given.
 
     `UX-334`: keyed by *name* - "compare" - because that is what
@@ -666,8 +667,8 @@ def later_payloads(run: str, baseline: Optional[str] = None, listing: Optional[d
     project = run_store.project_root(os.path.abspath(run))
     if project is None:
         return offered
-    if sum(1 for row in (listing or {}).get("snapshots") or [] if not row.get("incomplete_reason")) > 1:
-        offered["many.json"] = lambda made: other_builds.store(project, listing)
+    if listing and sum(1 for row in listing.get("snapshots") or [] if not row.get("incomplete_reason")) > 1:
+        offered["many.json"] = lambda made, held=listing: other_builds.store(project, held)
     if other_builds.has_year(project):
         offered["year.json"] = lambda made: other_builds.year(
             project, run, other_builds.targets(run), made("cutoff.json") if "cutoff.json" in offered else None

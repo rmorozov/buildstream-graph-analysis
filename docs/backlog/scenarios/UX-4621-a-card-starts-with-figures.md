@@ -28,14 +28,18 @@ The advice itself, which the analyzer writes.
 
 ## Outcome (round 371, 2026-12-31) — 🟢 Done
 
-An open card's first screen, the element with the most figures on the build of 131 elements:
+An open card's first screen, the element with the most figures on `fdsdk@798668ba`.
+The builds, the export and the command are those of `UX-4620`, whose `card_figures` counts them all and
+`card_figures_seen` those before any fold (macro: 13 of 36 before, 6 of 35 after):
 
 ```text
                        before                      after
 first                  its buttons                 its advice, high before medium
-then                   39 figures in one block     6 figures, then its buttons
+then                   16 figures of its 39        6 figures, then its buttons
 last                   its advice, 4 lines         32 more figures and the rest, in folds
 ```
+
+The acceptance test is `python3 -m pytest -q tests/unit/test_an_element_opens_inside_its_table.py`: 19 passed in 6.69 s.
 
 | mutation | reddened |
 |---|---|

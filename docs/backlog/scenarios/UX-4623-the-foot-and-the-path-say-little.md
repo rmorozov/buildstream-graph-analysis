@@ -6,7 +6,7 @@
 
 ## Motivation
 
-The shut chapters fill 565 px, 906 at 390 px, with a head, a line and a button each, and three of the lines restate a total. The critical path is drawn longest first with bars from one edge, so its order is lost. A duration of 84 minutes reads `83.6 min`.
+The shut chapters fill 465 px, 806 at 390 px, with a head, a line and a button each, and three of the lines restate a total. The critical path is drawn longest first with bars from one edge, so its order is lost. A duration of 84 minutes reads `83.6 min`.
 
 ## Decomposition
 
@@ -28,10 +28,15 @@ The figures behind an answer.
 
 ## Outcome (round 371, 2026-12-31) — 🟢 Done
 
+The builds, the export and the command are those of `UX-4620`, `foot` at 1,200 and 390 px on
+`fdsdk@798668ba` (macro: 465 and 760 before, 386 and 646 after):
+
 ```text
 a time of 83.6 min               before "83.6 min", now "1 h 24 min"
-the foot, six shut chapters      before 565 px and 906 at 390 px, now 431 and 762
+the foot, six shut chapters      before 465 px and 806 at 390 px, now 452 and 762
 ```
+
+The acceptance test is `python3 -m pytest -q tests/unit/test_an_element_opens_inside_its_table.py`: 19 passed in 6.69 s.
 
 The path is drawn in the order it ran on one scale, each bar from where the one before it ended; the elements between the longest are one line that
 says how many and how long. A shut chapter says what this run answers, and a press anywhere on its row opens it.

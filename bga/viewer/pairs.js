@@ -260,7 +260,7 @@ export function presetTable(key, rows, presets, hint, node, payload) {
   const body = el("div", { class: "preset-body" });
 
   const read = new Set((hint[COLUMNS] ?? []).filter((spec) => spec.drawn === false
-    || rows.some((row) => row[spec.key ?? spec] != null && typeof row[spec.key ?? spec] !== "object")));
+    || rows.some((row) => (row[spec.key ?? spec] ?? null) !== null && typeof row[spec.key ?? spec] !== "object")));
   const draw = (name) => {
     // `UX-4620`: the cards open in the old table leave it first.
     body.dispatchEvent?.(new Event("bga:redraw", { bubbles: true }));

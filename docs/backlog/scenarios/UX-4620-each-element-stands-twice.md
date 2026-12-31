@@ -29,15 +29,25 @@ What a card holds, and the other views of the table.
 
 ## Outcome (round 371, 2026-12-31) — 🟢 Done
 
-131 elements built, a page of 1,200 px and one of 390; `before` is round 368's page:
+How: `python3 -m tools.bga_view RUN --export page.html` on `4efc7360c` and on this change, then
+`PYTHONPATH=. python3 docs/audits/data/round-371/page_heights.py page.html`. The build is `fdsdk@798668ba` of round 352, 131 elements built.
+`macro` is `tests/fixtures/macro_micro`, which the tree carries.
 
 ```text
-px                       before    after
-landed, 1200              2,463    2,308
-landed, 390               4,360    4,181
-every chapter open, 1200  9,282    7,226
-every chapter open, 390  14,921   12,139
-paper, A4 pages              89       92
+                          fdsdk@798668ba        macro
+px                       before    after    before   after
+landed, 1200              2,431    2,298     2,251   2,051
+landed, 390               3,956    3,792     3,512   3,278
+every chapter open, 1200  9,413    7,323     8,334   6,991
+every chapter open, 390  14,346   11,529    12,519  10,690
+paper, A4 pages              89       92         -       -
+```
+
+Paper is Playwright's `page.pdf({format: "A4"})` of the same two exports, counted by `pdfinfo`. The acceptance test:
+
+```text
+$ python3 -m pytest -q tests/unit/test_an_element_opens_inside_its_table.py
+19 passed in 6.69s
 ```
 
 A long name ran into its time at 390 px in the first form. A press, a link, Back, Forward, Expand all, Focus, a sort, a page, a filter and another view were each tried with a card open. Four of them were wrong

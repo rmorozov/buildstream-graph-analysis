@@ -28,13 +28,16 @@ What a block says, and which blocks a run publishes.
 
 ## Outcome (round 371, 2026-12-31) — 🟢 Done
 
-Every chapter open, the build of 131 elements:
+Every chapter open, `fdsdk@798668ba`. The builds, the export and the command are those of `UX-4620`,
+whose `rows` counts the sections in sight in the chapters (macro: 55 before, 38 after):
 
 ```text
                                         before   after
-rows                                        45      25
+rows                                        59      37
 rows that say nothing was found, of them     5       1
 ```
+
+The acceptance test is `python3 -m pytest -q tests/unit/test_an_element_opens_inside_its_table.py`: 19 passed in 6.69 s.
 
 A part keeps its own address: a link, Jump to and Expand all open the question round it. Two tables one inside the other both kept their tools
 at the top of a phone, and the outer covered the row a jump had landed on; the outer now gives the edge up to an open part. A section that

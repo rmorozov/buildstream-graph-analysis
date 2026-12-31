@@ -23,13 +23,16 @@ bars that said nothing of when.
   said in hours.
 
 ```text
-131 elements built, px           before    after
-landed, 1200                      2,463    2,308
-landed, 390                       4,360    4,181
-every chapter open, 1200          9,282    7,226
-every chapter open, 390          14,921   12,139
-rows with every chapter open         45       25
+fdsdk@798668ba, px               before    after
+landed, 1200                      2,431    2,298
+landed, 390                       3,956    3,792
+every chapter open, 1200          9,413    7,323
+every chapter open, 390          14,346   11,529
+rows with every chapter open         59       37
 ```
+
+How: `python3 -m tools.bga_view RUN --export page.html` on `4efc7360c` and on this change, then
+`PYTHONPATH=. python3 docs/audits/data/round-371/page_heights.py page.html`. The build is `fdsdk@798668ba` of round 352, 131 elements built.
 
 Two limits went up: the page's own half of an export, 193,000 to 203,000 bytes, and the words of the 4,100-element class, 15,200 to 15,500. The
 50-element class's opened height went down, 15,000 to 8,000.

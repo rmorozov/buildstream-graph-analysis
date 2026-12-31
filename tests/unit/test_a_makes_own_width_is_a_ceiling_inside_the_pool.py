@@ -36,7 +36,7 @@ from tools.jobserver.controller import PoolController
 from tools.jobserver.ledger import summarize_jobserver_holds
 from tools.native_trace import bwrap_shim, pool_escapes
 
-pytestmark = pytest.mark.timeout(300)
+pytestmark = [pytest.mark.timeout(300), pytest.mark.usefixtures("pipes_let_go")]
 WRAPPERS = jobserver_peak.WRAPPERS
 SEED = b"abc"
 VERSIONS = {

@@ -8,6 +8,8 @@ from tests import jobserver_peak
 from tests.unit.test_bwrap_shim import _argv_with_jobs, _argv_without_jobs, _build_with_kind, _job_env_ops
 from tools.jobserver import shim_policy
 
+pytestmark = pytest.mark.usefixtures("pipes_let_go")
+
 CLIENT = {"available": True, "jobserver_client": True}
 HOLDER = {"available": True, "jobserver_client": False}
 POLICIES = [("meson", CLIENT), ("meson", HOLDER), ("manual", CLIENT), ("manual", None), ("cmake", None)]

@@ -472,7 +472,8 @@ section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { mar
 @media print { table[data-table="elements"] td > a.inspect { display: none; } table[data-table="elements"] th { overflow-wrap: normal; word-break: normal; } }
 @media print { .answer-row > summary { display: block; padding: var(--space-1) 0; } .answer-row > :not(summary) { margin-left: 0; } }
 @media screen and (max-width: 60rem) {
-  .answer-row > summary { grid-template-columns: 1rem minmax(0, 1fr); }
+  .answer-row > summary { grid-template-columns: 1rem minmax(0, 1fr); padding-right: 0; }
+  section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8); }
   .answer-row > summary > .section-answer { grid-column: 2; }
   .answer-row > :not(summary) { margin-left: 0; }
 }
@@ -588,7 +589,7 @@ summary { cursor: pointer; color: var(--muted); list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "\25b8\00a0"; }
 details[open] > summary::before { content: "\25be\00a0"; }
-footer { margin-top: calc(var(--space-8) + var(--space-4)); border-top: .5px solid var(--line); padding-top: var(--space-3); font-size: var(--font-small); }
+footer { padding-bottom: calc(var(--space-8) * 2); margin-top: calc(var(--space-8) + var(--space-4)); border-top: .5px solid var(--line); padding-top: var(--space-3); font-size: var(--font-small); }
 
 [data-role="blast-form"] { display: flex; gap: var(--space-2); margin: var(--space-2) 0; }
 [data-role="blast-form"] input { flex: 1 1 auto; padding: var(--space-1) var(--space-2);
@@ -699,6 +700,8 @@ p.chapter-answer {
   max-width: 62ch;
 }
 button.chapter-open { margin-left: auto; flex: none; white-space: nowrap; }
+/* On a phone the question has the whole row, and its fold the one over it. */
+@media screen and (max-width: 40rem) { .chapter-head { flex-wrap: wrap; } .chapter-head > h2 { order: 1; flex-basis: 100%; } section.chapter[data-open="false"] > .chapter-head > h2 { order: 0; } }
 /* `UX-4623`: a shut chapter is one row - its question, and what this run answers. */
 @media screen {
   section.chapter[data-open="false"] { padding: var(--space-3) var(--space-4); cursor: pointer;
@@ -1508,10 +1511,10 @@ section:has(> .row-menu) { position: relative; }
 @media print {
   .row-menu, .views, section.chapter[data-chapter="decide"] > .chapter-head { display: none; }
   /* Every fix is printed, on a line that needs no box to tick and no button. */
-  .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 0 minmax(0, 16rem) minmax(0, 1fr) 5rem 6rem; padding: var(--space-1) 0; }
+  .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 0 minmax(0, 14rem) minmax(0, 1fr) 5rem 6rem; padding: var(--space-1) 0; }
   .fix-card > .more-lines { display: none; }
   .fix-line { break-inside: avoid; }
-  .fix-line:not(:has(> .track)) > .fix-name { grid-column: 2 / -1; }
+  .fix-line:not(:has(> :is(.track, .fix-then))) > .fix-name { grid-column: 2 / -1; }
 }
 
 /* == the first screen: `part_first.js` == */

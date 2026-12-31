@@ -3,7 +3,7 @@
 # Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-364/ holds the series, arms.py and
 # run.txt, the jobs to run (none named: all), and round-344/ the steps. `arms` is the order of the builds; the first comes again
 # last, so what the runner itself drifted by is in the reading. In bst-perf-tools/bga-bench it runs the names that end in -8cores
-# on CodSpeed's Ryzen (UX-4524), which is paid by the minute: its steps' limits add up to 100 a job. Everywhere else it runs the other names.
+# on CodSpeed's Ryzen (UX-4524), which is paid by the minute: its steps' limits add up to about 95 a job. Everywhere else it runs the other names.
 name: Builders pair
 
 on:
@@ -35,8 +35,49 @@ jobs:
                | select((.name | endswith("-8cores")) == ($owner == "bst-perf-tools")) | {name}]
             ' --arg owner "$GITHUB_REPOSITORY_OWNER" "$REHEARSAL_SERIES")" >> "$GITHUB_OUTPUT"
 
-  pair:
+  # The project's cache answers slowly from some hosts, so one free job pulls the base for all and hands it on.
+  base:
     needs: series
+    if: needs.series.outputs.pairs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Prepare the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          tools/ci_apt.sh bubblewrap lzip zstd
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
+      - name: Clone freedesktop-sdk
+        timeout-minutes: 5
+        run: |
+          git init -q fdsdk
+          git -C fdsdk remote add origin https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
+          git -C fdsdk fetch -q --filter=blob:none --shallow-since=2026-10-15 origin release/26.08
+          git -C fdsdk checkout -q "$(jq -r .base "$REHEARSAL_SERIES")"
+          git -C fdsdk config user.email pair@localhost
+          git -C fdsdk config user.name pair
+      - name: Warm the cache
+        timeout-minutes: 90
+        run: python3 "$STEPS" warm fdsdk
+      - name: Pack it
+        run: |
+          du -sh cache
+          tar -c --use-compress-program='zstd -T0 -3' -f base.tar.zst cache state.json
+          ls -l base.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: base
+          path: base.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  pair:
+    needs: [series, base]
     if: needs.series.outputs.pairs != '[]'
     name: pair ${{ matrix.name }}
     strategy:
@@ -46,7 +87,7 @@ jobs:
     runs-on: ${{ github.repository_owner == 'bst-perf-tools' && 'codspeed-macro-x64-ryzen-9950x-ubuntu-24-04' || 'ubuntu-latest' }}
     timeout-minutes: 358
     steps:
-      - run: echo "STOP_AT=$(($(date +%s) + ${{ github.repository_owner == 'bst-perf-tools' && 74 || 335 }} * 60))" >> "$GITHUB_ENV"
+      - run: echo "STOP_AT=$(($(date +%s) + ${{ github.repository_owner == 'bst-perf-tools' && 73 || 335 }} * 60))" >> "$GITHUB_ENV"
       - name: The paid host has 8 CPUs or more for this job
         if: github.repository_owner == 'bst-perf-tools'
         run: nproc; grep Cpus_allowed_list /proc/self/status; test "$(nproc)" -ge 8
@@ -58,7 +99,7 @@ jobs:
         timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 6 || 15 }}
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
-          tools/ci_apt.sh bubblewrap lzip
+          tools/ci_apt.sh bubblewrap lzip zstd
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
           pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
@@ -74,14 +115,17 @@ jobs:
           git -C fdsdk checkout -q "$(jq -r .base "$REHEARSAL_SERIES")"
           git -C fdsdk config user.email pair@localhost
           git -C fdsdk config user.name pair
-      - name: Warm the cache
-        timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 12 || 90 }}
-        run: python3 "$STEPS" warm fdsdk
+      - uses: actions/download-artifact@v8
+        with:
+          name: base
+      - name: Unpack the base
+        timeout-minutes: 5
+        run: tar --use-compress-program='zstd -T0' -xf base.tar.zst && rm base.tar.zst
       - name: Make the change
         timeout-minutes: 5
         run: python3 "$STEPS" change fdsdk "${{ matrix.name }}"
       - name: Build it each way
-        timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 70 || 335 }}
+        timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 72 || 335 }}
         run: python3 docs/audits/data/round-364/arms.py build fdsdk "${{ matrix.name }}"
       # Sessions read a run by its log; artifacts are out of their reach.
       - name: Print the readings

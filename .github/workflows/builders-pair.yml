@@ -90,7 +90,11 @@ jobs:
       - run: echo "STOP_AT=$(($(date +%s) + ${{ github.repository_owner == 'bst-perf-tools' && 73 || 335 }} * 60))" >> "$GITHUB_ENV"
       - name: The paid host has 8 CPUs or more for this job
         if: github.repository_owner == 'bst-perf-tools'
-        run: nproc; grep Cpus_allowed_list /proc/self/status; test "$(nproc)" -ge 8
+        run: |
+          nproc; grep Cpus_allowed_list /proc/self/status
+          # which CPUs share a core's L2, and which share an L3: 16 CPUs may be 8 cores with two threads each
+          grep . /sys/devices/system/cpu/cpu*/cache/index[23]/shared_cpu_list /sys/devices/system/cpu/cpu*/topology/thread_siblings_list || true
+          test "$(nproc)" -ge 8
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
@@ -116,6 +120,7 @@ jobs:
           git -C fdsdk config user.email pair@localhost
           git -C fdsdk config user.name pair
       - uses: actions/download-artifact@v8
+        timeout-minutes: 8
         with:
           name: base
       - name: Unpack the base
@@ -134,6 +139,7 @@ jobs:
         run: tar -cJ arms | base64 -w 3000 | sed 's/^/PILOT:/'
       - uses: actions/upload-artifact@v7
         if: always()
+        timeout-minutes: 2
         with:
           name: pair-${{ matrix.name }}
           path: arms

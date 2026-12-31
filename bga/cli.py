@@ -920,8 +920,9 @@ def _compiler_offload_projection(result, graph) -> dict:
     }
 
 
-def _compiler_cpu_us(cost: dict) -> int:
-    rows = cost.get('by_cpu') or []
+def _compiler_cpu_us(cost) -> int:
+    """0 of a cost that cannot be read: a damaged report costs this figure and not the analysis."""
+    rows = (cost.get('by_cpu') if isinstance(cost, dict) else None) or []
     return sum(row.get('cpu_us') or 0 for row in rows if row.get('binary') in _COMPILER_LINKER_BINARIES)
 
 

@@ -58,6 +58,9 @@ OPEN_BY_DEFAULT = {
         "UX-4486: a card built because a reader asked for that one element, by a link or by its name; "
         "nothing of it is on the page as it lands"
     ),
+    "elementSection": (
+        "UX-4632: the card's *in 3 findings* opens the fold that names them, when a reader presses it; a card is built with both folds shut"
+    ),
 }
 
 
@@ -108,7 +111,9 @@ class TestTheOpenSetIsNamed:
         real page and all three come from this one site - the top
         action's chain, rendered once per top action. A card built on
         demand (`UX-4486`) opens on the reader's own press."""
-        assert set(_opening_sites(VIEWS)) == {"renderWhyRanked", "ensureElementSection"}, _opening_sites(VIEWS)
+        assert set(_opening_sites(VIEWS)) == {"renderWhyRanked", "ensureElementSection", "elementSection"}, (
+            _opening_sites(VIEWS)
+        )
 
     def test_each_exemption_carries_a_reason_and_its_item(self):
         for name, reason in OPEN_BY_DEFAULT.items():

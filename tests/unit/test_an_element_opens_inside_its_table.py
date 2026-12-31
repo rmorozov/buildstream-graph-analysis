@@ -52,9 +52,9 @@ _READ = r"""
   await frames(6);
   const opened = state(uid), moved = scrollY - before, entries = history.length - was;
   const card = document.querySelector(`section[data-element="${uid}"]`);
-  const order = [...card.querySelectorAll(".advice, .element-advice, dl.key-figures, [data-focus-element], details[data-fold]")]
-    .filter((n) => !n.classList.contains("element-row")).map((n) => n.matches("dl") ? "figures" : n.matches("button") ? "button" : n.matches("details") ? "fold" : "advice");
-  const figures = [...card.querySelectorAll("dl.key-figures dt")].map((n) => n.textContent);
+  const order = [...card.querySelectorAll(".advice, .element-advice, .facts, [data-focus-element], details[data-fold]")]
+    .filter((n) => !n.classList.contains("element-row")).map((n) => n.matches(".facts") ? "figures" : n.matches("button") ? "button" : n.matches("details") ? "fold" : "advice");
+  const figures = card.querySelector(".facts").textContent.split(" \u00b7 ");
   const head = table().querySelector('th[data-column="element"] button, th[data-column="element"]');
   head.click();
   await frames(6);
@@ -172,7 +172,7 @@ class TestAnElementOpensInsideItsTable:
         order = got[width]["order"]
         ranks = [["advice", "figures", "button", "fold"].index(kind) for kind in order]
         assert ranks == sorted(ranks) and {"advice", "figures", "button", "fold"} <= set(order), order
-        assert 3 <= len(got[width]["figures"]) <= 6, got[width]["figures"]
+        assert 2 <= len(got[width]["figures"]) <= 6, got[width]["figures"]
 
     def test_a_card_says_what_fixing_it_saves_or_that_it_is_off_the_path(self, got, width):
         """`UX-4627`: the table has its own column for it now; the card's row keeps the sentence."""

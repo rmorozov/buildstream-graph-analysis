@@ -29,12 +29,12 @@ import { resolvePath } from "./element.js";
 import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, linkNames, elementLink, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
 import { matches } from "./nav.js";
 import { handOff } from "./perfetto.js";
-import { duration, findingAnchor, plainValue, served } from "./primitives.js";
+import { duration, elementAnchor, findingAnchor, plainValue, served } from "./primitives.js";
 import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
 import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, TABLE_OPENS_BOUNDED_ABOVE, drawnRecord, filterSection, foldedList, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
-import { renderPairs, taskSignalTable } from "./pairs.js";
+import { programIs, programRows, renderPairs, taskSignalTable } from "./pairs.js";
 import { boundCards, columnCells, copy, plural } from "./tables.js";
 import { investigationsFor } from "./trace_context.js";
 import { joinHash } from "./viewstate.js";
@@ -986,6 +986,27 @@ function drawDurations(section, value, payload) {
   section.append(fold);
 }
 
+/** `UX-4631`: the CPU by program, the costliest first and the others together; the two tables are under it. */
+const PROGRAMS_DRAWN = 6;
+function drawPrograms(section, kids, payload) {
+  const ranked = programsByCpu(payload), all = cpuOf(payload, ranked);
+  if (ranked.length < 2 || !all) return;
+  const most = new Map();
+  for (const row of payload.binary_cost) if (row.cpu_us > (most.get(row.binary)?.cpu_us ?? 0)) most.set(row.binary, row);
+  const drawn = ranked.slice(0, PROGRAMS_DRAWN), others = ranked.slice(PROGRAMS_DRAWN), rest = payload.by_binary.length - PROGRAMS_DRAWN;
+  if (others.length) drawn.push({ binary: "", name: many(rest, "other"), cpu_us: others.reduce((sum, row) => sum + row.cpu_us, 0) });
+  const note = (row) => {
+    const top = most.get(row.binary);
+    if (!top) return "";
+    const name = el("a", { class: "element", href: `#${elementAnchor(top.element)}`, title: top.element }, top.element.split(/[/:]/).pop().replace(/\.bst$/, ""));
+    return el("span", {}, row.elements === 1 ? "all in " : `most: ${quantity(top.cpu_us, "duration_us")} in `, name);
+  };
+  section.insertBefore(programRows(drawn, (row) => row.cpu_us / all, note), kids[0]);
+  foldRest(section, kids, `All ${many(payload.by_binary.length, "binary", "binaries")}, and which element ran each`);
+}
+const programsByCpu = (payload) => (Array.isArray(payload?.by_binary) ? payload.by_binary : []).filter((row) => row.cpu_us > 0).sort((one, two) => two.cpu_us - one.cpu_us);
+const cpuOf = (payload, ranked) => Math.max(payload?.cpu_time?.total_cpu_us ?? 0, ranked.reduce((sum, row) => sum + row.cpu_us, 0));
+
 /** `UX-4488`: a block's figures under its answer, one press away; paper and the browser's find open it. */
 const REST_ABOVE = 4;
 function foldRest(section, kids, label) {
@@ -998,6 +1019,10 @@ function foldFigures(section, key, value, payload) {
   const under = kids.findIndex((node) => node.getAttribute?.("data-role") === "section-answer") + 1;
   if (key === "provenance") {
     if (under && kids.length > under) foldRest(section, kids.slice(under), `All ${many(value.length, "claim")}`);
+    return;
+  }
+  if (key === "binary_cost") {
+    if (under && kids.length > under) drawPrograms(section, kids.slice(under), payload);
     return;
   }
   const [first, share] = { underutilized_intervals: ["costliest", "underutilized_share"],
@@ -1252,6 +1277,15 @@ export const SECTION_ANSWERS = {
         + `${many(top.calls, "call")}.`;
     }
     const cost = `${many(top.calls, "call")}, ${quantity(top.cpu_us, "duration_us")} of CPU`;
+    // `UX-4631`: the few programs that took half the CPU, named for a reader who does not know them.
+    const ranked = programsByCpu(payload), all = cpuOf(payload, ranked);
+    let held = 0;
+    const half = ranked.findIndex((row) => (held += row.cpu_us) >= all / 2) + 1;
+    const called = ranked.slice(0, half).map((row) => (programIs(row.binary) ? `${row.binary} (${programIs(row.binary)})` : row.binary));
+    if (totals.length > 1 && half && half <= 3) {
+      return `${["One binary", "Two binaries", "Three binaries"][half - 1]} took ${quantity(held / all, "share")} of the ${quantity(all, "duration_us")} of CPU: `
+        + `${called.length > 1 ? `${called.slice(0, -1).join(", ")} and ` : ""}${called.at(-1)}.`;
+    }
     return totals.length === 1
       ? `One binary, ${top.binary}, ran in ${many(top.elements, "element")}: ${cost}.`
       : `${many(totals.length, "binary", "binaries")} ran in `

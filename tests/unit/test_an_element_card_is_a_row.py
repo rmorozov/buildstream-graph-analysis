@@ -51,7 +51,7 @@ _READ = r"""
   const collapsed = cards.every((s) => !s.querySelector("details.element-row").open);
   const rest = [...document.querySelectorAll("details.rest")].map((d) => ({ key: d.closest("[data-section]").dataset.section, open: d.open,
     // `UX-4626`: a fold in a fold stands under that one's own line.
-    above: d.parentElement.tagName === "DETAILS" || [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer|path-strip|map-table|reach-said|lanes|^plan$|^actions$/.test(n.className)
+    above: d.parentElement.tagName === "DETAILS" || [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer|path-strip|map-table|reach-said|lanes|trust|^plan$|^actions$/.test(n.className)
       && n.textContent.trim().length > 20), pairs: d.querySelectorAll(":scope > dl > dt").length, said: d.querySelector("summary").textContent }));
   const loose = [...document.querySelectorAll('section.chapter:not([data-chapter="decide"]) > section[data-section]')].filter((s) => !s.dataset.element
     && [...s.children].some((n) => /section-(answer|lead)|exhibit/.test(n.className))

@@ -537,7 +537,9 @@ class TestEveryNamedGrowerIsDrawnByItsBound:
             want = {"reveal": {"reveal"}, "table": {"table"}}.get(named[path], set())
             if where - want - {"door", "row"}:
                 wrong.append((path, named[path], sorted(where)))
-            door = path.split("[")[0].split(".")[0] in got["doors"]
+            door = path.split("[")[0].split(".")[0] in {
+                re.sub(r"^findings-.*", "findings", key) for key in got["doors"]
+            }  # `UX-4633`
             if named[path] in ("JSON door", "not drawn") and (door != (named[path] == "JSON door")):
                 wrong.append((path, named[path], "door" if door else "no door"))
         assert not wrong, wrong

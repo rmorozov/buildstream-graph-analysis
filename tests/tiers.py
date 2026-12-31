@@ -782,6 +782,8 @@ LARGE = (
     "tests/unit/test_the_page_answers_what_to_fix_and_change.py",  # 22.6s
     # `UX-4630`: 18.8s.
     "tests/unit/test_a_fix_says_why_it_is_slow.py",  # 18.8s
+    # `UX-4633`: 34.5s.
+    "tests/unit/test_findings_stand_with_their_question.py",  # 34.5s
     # `UX-4640`: files of 15 s and more that joined the small tier by default. Seconds are CI's own record.
     "tests/unit/test_the_report_fits_a_budget_per_process.py",  # 100.1s
     "tests/unit/test_the_slots_an_element_held_are_named.py",  # 87.5s

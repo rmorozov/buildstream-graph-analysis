@@ -54,7 +54,7 @@ import { renderQuestions } from "./questions.js";
 import { copy, elementsDrawn } from "./tables.js";
 import { strip } from "./drawings.js";
 import { decisionInvestigation, investigate, investigateButton, render,
-         renderVerdict, traceUrl } from "./sections.js";
+         renderVerdict, seatFindings, traceUrl } from "./sections.js";
 import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
 
 // `UX-1037` (§3k): a bespoke element list past the table bound is §1's own.
@@ -1002,6 +1002,7 @@ async function boot() {
     // a detail block per row.
     renderProvenanceRecords(payload, root, schemas[payload.schema]);
 
+    seatFindings(root);
     chapters(root, document, payload, comparison);
     markSince(root, comparison);
     for (const table of root.querySelectorAll?.("table") ?? []) nameTable(table);

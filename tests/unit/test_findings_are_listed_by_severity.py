@@ -26,9 +26,9 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 _RANK = {"critical": 0, "high": 1, "medium": 2, "info": 3}
 
 _MEASURE = r"""
-(() => [...document.querySelectorAll("#findings article.finding")].map(a => ({
+(() => [...document.querySelectorAll('[data-section^="findings"] article.finding')].map(a => ({
   id: a.dataset.findingId, severity: a.dataset.severity, noteOf: a.dataset.noteOf ?? null,
-  topic: a.closest(".topic")?.dataset.topic ?? null,
+  seat: a.closest("section").dataset.section,
 })))()
 """
 
@@ -55,14 +55,12 @@ class TestTheCardsAreInSeverityOrder:
 
     def test_no_card_outranks_the_one_above_it(self, drawn):
         label, cards = drawn
-        assert all(card["topic"] for card in cards) or len(cards) <= 5, (label, cards)
-        topics = {}
+        assert all(card["seat"] != "findings" for card in cards) or len(cards) <= 5, (label, cards)
+        seats = {}
         for card in cards:
             if not card["noteOf"]:
-                topics.setdefault(card["topic"], []).append(_RANK[card["severity"]])
-        assert all(ranks == sorted(ranks) for ranks in topics.values()), (label, topics)
-        leads = [ranks[0] for ranks in topics.values()]
-        assert leads == sorted(leads), (label, topics)
+                seats.setdefault(card["seat"], []).append(_RANK[card["severity"]])
+        assert all(ranks == sorted(ranks) for ranks in seats.values()), (label, seats)
 
     def test_a_note_sits_under_the_card_it_qualifies(self, drawn):
         label, cards = drawn

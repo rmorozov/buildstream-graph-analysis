@@ -109,6 +109,8 @@ _TOP = """(async () => {
   const bar = document.querySelector("nav.toc .toc-steps");
   const top = bar.querySelector('[data-step="top"]');
   const atRest = top.hidden;
+  // `UX-4633`: the page lands less than a screen past the first.
+  document.querySelector(".decision").style.paddingBottom = "1000px";
   window.scrollTo({ top: 4000, behavior: "instant" });
   await settle();
   const whenDown = top.hidden;
@@ -200,18 +202,18 @@ class TestTheStepFollowsTheDeclaredOrder:
         """Not the DOM's accident - `UX-235`'s order, via the rail.
 
         `UX-822` took `readers` out from between
-        `decision` and `evidence` - the header picker says its five
-        labels once now, not the section too - so `evidence` moves up
-        one step rather than the walk losing a step.
+        `decision` and what follows it - the header picker says its
+        five labels once now. `UX-4633` and `UX-4635` moved `findings`
+        and `evidence` out of the first chapter.
         """
         # `UX-1146`: `next_steps` is the decision's rail sub-entry, not a step.
         assert walked["order"][:6] == [
             "#decision",
-            "#evidence",
-            "#findings",
             "#rebuilds",
+            "#findings-change",
             "#restructuring",
             "#perfetto-questions",
+            "#critical-path-drawn",
         ], walked["order"][:6]
         assert walked["forward"] == walked["order"][1:7], walked["forward"]
 
@@ -226,9 +228,9 @@ class TestTheStepFollowsTheDeclaredOrder:
 
     def test_previous_walks_back(self, walked):
         # `UX-1146`: with `next_steps` off the walk, two steps back from
-        # the sixth press land on `#perfetto-questions`, then `#restructuring`;
+        # the sixth press land on `#critical-path-drawn`, then `#perfetto-questions`;
         # `UX-4483` moved `#overview` out of the first chapter, `UX-4624` `#headline` under the decision.
-        assert walked["back"] == ["#perfetto-questions", "#restructuring"], walked["back"]
+        assert walked["back"] == ["#critical-path-drawn", "#perfetto-questions"], walked["back"]
 
     def test_next_past_the_end_stops(self, walked):
         """Clamped, not wrapped.
@@ -318,10 +320,9 @@ class TestTheKeyboardReaches:
     def test_the_bracket_keys_step(self, uri):
         with Browser(find_chrome()) as browser:
             seen = browser.measure(uri, _KEYS, 1440, 900)
-        # Two presses of `]` from the top: `#evidence`, then `#findings` -
-        # `UX-822` took `#readers` out of the order.
-        assert seen["afterTwo"] == "#findings", seen
-        assert seen["afterBack"] == "#evidence", seen
+        # Two presses of `]` from the top: `#rebuilds`, then its findings (`UX-4633`).
+        assert seen["afterTwo"] == "#findings-change", seen
+        assert seen["afterBack"] == "#rebuilds", seen
 
     def test_they_are_ignored_while_typing(self, uri):
         """`]` is a character somebody may be typing into the palette,

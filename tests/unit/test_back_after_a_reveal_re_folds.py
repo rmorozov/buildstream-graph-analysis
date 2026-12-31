@@ -129,7 +129,8 @@ class TestBackUnwindsAReveal:
         """Non-vacuity: the reveal back() must undo happened."""
         # `UX-4483`: four - `overview` moved to the chapter that asks where the time went.
         # `UX-4624`: six - what ranked the fixes stands inside the decision.
-        assert journey["initial"] == {"y": 0, "chapters": 1, "sections": 6}, journey
+        # `UX-4633`: four again - the findings and the run's record stand in the chapters they answer.
+        assert journey["initial"] == {"y": 0, "chapters": 1, "sections": 4}, journey
         assert journey["first"]["chapters"] == 2 and journey["first"]["y"] > 0, journey
 
     def test_one_back_after_one_click_restores_the_resting_page(self, journey):
@@ -154,5 +155,5 @@ class TestBackUnwindsAReveal:
 
     def test_back_keeps_folds_the_reader_opened(self, journey):
         """`Expand all` then a click: back() re-folds nothing."""
-        assert journey["expanded"]["chapters"] == 7, journey
-        assert journey["expanded_back"]["chapters"] == 7, journey
+        assert journey["expanded"]["chapters"] == 6, journey  # `UX-4635`: the run's identity is no chapter of its own
+        assert journey["expanded_back"]["chapters"] == 6, journey

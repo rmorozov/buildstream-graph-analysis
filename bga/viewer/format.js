@@ -852,3 +852,11 @@ export function quantityFor(node, key) {
   }
   return guessed;
 }
+
+//: `UX-4635`: what `violations` holds besides records that disagree: a machine that did not fit the work, and a build that stopped.
+const UNFIT = new Set(["cpu_budget_exceeds_host_capacity", "resource_oversubscription", "resource_undersubscription", "dispatch_oversubscription", "memory_oversubscription"]);
+export function doubts(payload) {
+  const kinds = (payload?.violations ?? []).map((row) => (UNFIT.has(row?.type) ? "unfit" : row?.type === "build_failed" ? "stopped" : "apart"));
+  const count = (kind) => kinds.filter((one) => one === kind).length;
+  return { apart: count("apart"), unfit: count("unfit"), stopped: count("stopped") };
+}

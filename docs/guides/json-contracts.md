@@ -460,7 +460,7 @@ and `parallelism`:
 
 | key | what it is |
 |---|---|
-| `max_depth` | The longest chain of dependencies, counted in edges. |
+| `max_depth` | The longest chain of build dependencies, counted in edges. Runtime dependencies are left out. The levels of the element table count both. |
 | `avg_fanin`, `avg_fanout` | Direct dependencies and direct dependents per element, averaged — equal by construction, since every edge is one of each. |
 | `avg_parallelism` | Elements that could run at once, averaged over the graph's levels. |
 | `serialization_share` | How much of the graph has to run one thing after another. |
@@ -971,7 +971,7 @@ no end, `cut_elements`, the ones whose task BuildStream says it stopped, which d
 
 ### Why this one is ranked first (`UX-227`)
 
-Each top action in the decision panel carries a **Why #n** fold: the
+Each top action has a **Why #n** fold, under *Why this order* in the decision panel: the
 rule that ranked it (read from that finding's `provenance` record), what
 this run measured about the element, the findings that name it, and how
 it has moved across the store.

@@ -533,26 +533,14 @@ section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { mar
   .answer-row > summary > .section-answer { grid-column: 2; }
   .answer-row > :not(summary) { margin-left: 0; }
 }
-/* `UX-4625`: a topic is a row, and its findings are the rows under it. */
-.topic { border-top: 1px solid var(--line); margin: 0; }
-.topic > summary { display: grid; grid-template-columns: 1rem 5rem minmax(0, 11rem) minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-2) 0; color: var(--fg); }
-.topic > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
-.topic[open] > summary::before { content: "\25be"; }
-.topic > summary > b { font-weight: 500; }
-.topic > summary > .num { font-family: var(--font-sans); font-size: var(--font-small); }
-.topic > summary > .badge { border: 0; padding: 0; background: none; color: var(--muted); }
-.topic > summary > .badge::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 1px; margin-right: var(--space-2); background: var(--accent-mark); print-color-adjust: exact; }
-.topic:is([data-severity="critical"], [data-severity="high"]) > summary > .badge::before { background: var(--bad-mark); }
-.topic:is([data-severity="warning"], [data-severity="medium"]) > summary > .badge::before { background: var(--warn-mark); }
-.topic > .finding { margin-left: var(--space-4); }
-.topic[open] > .finding:last-child { margin-bottom: var(--space-3); }
-@media screen and (max-width: 40rem) {
-  .topic > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; }
-  .topic > summary > :is(.badge, .topic-lead) { grid-column: 2 / -1; }
-  .topic > summary > b { grid-row: 1; grid-column: 2; }
-  .topic > summary > .num { grid-row: 1; grid-column: 3; }
-  .topic > .finding { margin-left: 0; }
-}
+/* `UX-4633`: a chapter's findings are one row in it, and a line on its own row while it is shut. */
+:is(.chapter-findings, [data-section^="findings-"] .answer-row > summary) .badge { border: 0; padding: 0; background: none; color: var(--muted); }
+.chapter-findings .badge::before, [data-section^="findings-"] .answer-row > summary .badge::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 1px; margin-right: var(--space-2); background: var(--accent-mark); print-color-adjust: exact; }
+:is(.chapter-findings:is([data-severity="critical"], [data-severity="high"]), [data-section^="findings-"]:is([data-severity="critical"], [data-severity="high"]) .answer-row > summary) .badge::before { background: var(--bad-mark); }
+:is(.chapter-findings:is([data-severity="warning"], [data-severity="medium"]), [data-section^="findings-"]:is([data-severity="warning"], [data-severity="medium"]) .answer-row > summary) .badge::before { background: var(--warn-mark); }
+.chapter-findings > .badge { margin-right: 0; }
+.chapter-findings { margin: var(--space-1) 0 0; font-size: var(--font-small); color: var(--muted); }
+section.chapter[data-open="true"] > .chapter-findings { display: none; }
 /* `UX-4488`: what an answer rests on, one press under it. */
 .rest > summary { font-size: var(--font-small); }
 .curve { margin: var(--space-3) 0; }
@@ -864,11 +852,13 @@ button.chapter-open { margin-left: auto; flex: none; white-space: nowrap; }
   section.chapter[data-open="false"] > section { grid-column: 1 / -1; }
   section.chapter[data-open="false"] > .chapter-head > h2 { grid-column: 2; font-size: var(--font-body); }
   section.chapter[data-open="false"] > .chapter-head > button { grid-column: 1; grid-row: 1; border-color: transparent; background: transparent; padding: 0 var(--space-2); margin-left: calc(var(--space-2) * -1); justify-self: start; }
+  section.chapter[data-open="false"] > .chapter-findings { grid-column: 3; }
   section.chapter[data-open="false"] > p.chapter-answer { grid-column: 3; margin: 0; max-width: none; color: var(--fg); }
 }
 @media screen and (max-width: 60rem) {
   section.chapter[data-open="false"] { grid-template-columns: 1rem minmax(0, 1fr); }
   section.chapter[data-open="false"] > .chapter-head > h2 { order: 0; }
+  section.chapter[data-open="false"] > .chapter-findings { grid-column: 2; }
   section.chapter[data-open="false"] > p.chapter-answer { grid-column: 2; color: var(--muted); }
 }
 button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
@@ -982,6 +972,25 @@ section[data-jumped="true"], [data-jumped="true"] {
   .programs > li > .reach { grid-row: 2; grid-column: 1 / -1; margin: var(--space-1) 0; }
   .programs > li > :last-child, .element-row .programs > li > :last-child { grid-column: 1 / -1; text-align: left; }
 }
+/* `UX-4634`: the graph by level, the built part of each in the bar, the critical path under it. */
+.levels { background: var(--panel); border-radius: 4px; padding: var(--space-4); margin: var(--space-3) 0; }
+.levels-plot { display: flex; height: calc(var(--draw-exhibit-h) + 1rem); }
+.levels-plot > span { flex: 1 1 0; min-width: 0; border-right: 1px solid var(--panel); print-color-adjust: exact;
+  background: linear-gradient(var(--accent-mark) 0 0) bottom 1rem left / 100% calc(var(--built) * var(--draw-exhibit-h)) no-repeat,
+    linear-gradient(var(--muted) 0 0) bottom 1rem left / 100% calc(var(--all) * var(--draw-exhibit-h)) no-repeat; }
+.levels-plot > [data-on-path]::after { content: ""; display: block; height: .5rem; margin-top: calc(var(--draw-exhibit-h) + var(--space-2)); background: var(--fg); print-color-adjust: exact; }
+.levels-ends { display: flex; justify-content: space-between; font-size: var(--font-small); margin: var(--space-2) 0; }
+.levels-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); font-size: var(--font-small); }
+.levels-key > :not([data-kind="per"])::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); background: var(--muted); print-color-adjust: exact; }
+.levels-key > [data-kind="built"]::before { background: var(--accent-mark); }
+.levels-key > [data-kind="path"]::before { background: var(--fg); }
+/* `UX-4635`: what was checked, one a row. */
+.checks { list-style: none; margin: var(--space-3) 0 0; padding: 0; border-bottom: 1px solid var(--line); }
+.checks > li { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); align-items: baseline; }
+.checks > li > .mark::before { content: "\2713"; color: var(--good); }
+.checks > li[data-good="false"] > .mark::before { content: "!"; color: var(--warn); }
+.captured { padding: var(--space-2) 0 0; margin: 0 0 var(--space-3); font-size: var(--font-small); }
+@media (max-width: 60rem) { .checks > li { grid-template-columns: 1rem minmax(0, 1fr); } .checks > li > :last-child { grid-column: 2; } }
 .histogram { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 var(--space-2); max-width: 44rem; margin: var(--space-3) 0; }
 .histogram > div { display: flex; flex-direction: column; justify-content: end; align-items: center; text-align: center; font-size: var(--font-small); }
 .histogram-bar { width: 100%; height: calc(var(--w) * var(--draw-exhibit-h)); min-height: 1px; background: var(--accent-mark); }

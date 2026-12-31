@@ -10,6 +10,7 @@ import pytest
 
 import tools.bga_view as view
 from bga import shown
+from bga.findings import FINDING_READERS
 from tests import pages
 from tests.browser import NO_BROWSER, Browser, find_chrome
 from tests.unit.test_an_element_opens_inside_its_table import payload
@@ -46,16 +47,17 @@ _READ = r"""
   boxes[1]?.click();
   await frames(4);
   const back = answer();
-  const topic = (n) => ({ name: n.dataset.topic, open: n.open, severity: n.dataset.severity, lead: n.querySelector(".topic-lead").textContent, said: n.querySelector("summary > .num").textContent,
+  const topic = (n) => ({ name: n.dataset.section, open: n.querySelector(":scope > details").open, severity: n.dataset.severity, lead: n.querySelector(".section-answer").lastChild.textContent.trim(),
+    said: n.querySelector("h3").textContent, line: n.closest(".chapter").querySelector(":scope > .chapter-findings").textContent,
     ids: [...n.querySelectorAll("article.finding")].map((a) => a.dataset.findingId), empty: [...n.querySelectorAll("article.finding")].filter((a) => a._hydrate).length });
-  const topics = [...document.querySelectorAll("details.topic")].map(topic);
+  const topics = [...document.querySelectorAll('section[data-section^="findings-"]')].map(topic);
   const loose = document.querySelectorAll('[data-section="findings"] > article').length;
-  const last = [...document.querySelectorAll("details.topic article")].at(-1);
+  const last = [...document.querySelectorAll('section[data-section^="findings-"] article')].at(-1);
   location.hash = `#${last?.id}`;
   await wait(300);
-  const linked = last && { open: last.closest("details.topic").open, seen: last.checkVisibility(), top: last.getBoundingClientRect().top };
+  const linked = last && { open: last.closest("section").querySelector(":scope > details").open, seen: last.checkVisibility(), top: last.getBoundingClientRect().top };
   await frames(2);
-  const opened = last && topic(last.closest("details.topic"));
+  const opened = last && topic(last.closest("section"));
   const time = document.getElementById("chapter-time");
   time.querySelector("[data-chapter-open]").click();
   await frames(10);
@@ -74,7 +76,7 @@ _READ = r"""
 _PAPER = r"""
 (() => { const box = (n) => n.getBoundingClientRect();
   return { bars: [...document.querySelectorAll(".horizon-track")].map((n) => box(n).width), short: [...document.querySelectorAll(".horizon-value")].map((n) => box(n.parentElement).right - box(n).right),
-    lines: [...document.querySelectorAll(".horizon-value, .topic > summary > :is(.badge, .num)")].filter((n) => n.textContent).map((n) => box(n).height / parseFloat(getComputedStyle(n).lineHeight)) }; })()
+    lines: [...document.querySelectorAll(".horizon-value, [data-section^=\"findings-\"] .answer-row > summary .badge")].filter((n) => n.textContent).map((n) => box(n).height / parseFloat(getComputedStyle(n).lineHeight)) }; })()
 """
 
 
@@ -97,12 +99,12 @@ def got(tmp_path_factory):
         } | {"paper": browser.measure(uris["wide"], _PAPER, 718, 900, media="print")}
 
 
-def test_every_finding_has_one_topic():
+def test_every_finding_has_one_chapter():
     text = (REPO / "bga/viewer/sections.js").read_text(encoding="utf-8")
-    table = text.split("export const TOPICS = [", 1)[1].split("\n];", 1)[0]
+    table = text.split("export const ANSWERS_IN = {", 1)[1].split("\n};", 1)[0]
     held = re.findall(r'"([a-z0-9]+(?:-[a-z0-9]+)+|confidence|criticality)"', table)
-    assert len(held) == len(set(held)), "a finding under two topics"
-    assert set(held) == _declared_finding_ids()
+    assert len(held) == len(set(held)), "a finding under two chapters"
+    assert set(held) == _declared_finding_ids() | set(FINDING_READERS)
 
 
 @needs_browser
@@ -157,7 +159,7 @@ class TestThePageOpensOnOnePlan:
 @needs_browser
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("name", ["asked", "wide"])
-class TestFindingsStandInTopics:
+class TestFindingsStandInTheirChapters:
     def test_each_finding_is_under_one_shut_row(self, got, name, width):
         seen = got[name, width]
         findings = {row["id"]: row for row in seen["payload"]["findings"]}
@@ -166,18 +168,16 @@ class TestFindingsStandInTopics:
         for topic in seen["topics"]:
             first = findings[topic["ids"][0]]
             assert (topic["severity"], topic["lead"]) == (first["severity"], first["title"]), topic
-            high = sum(findings[uid]["severity"] in ("high", "critical") for uid in topic["ids"])
-            count = f"{high} high of {len(topic['ids'])}" if high > 1 else str(len(topic["ids"]))
-            assert re.fullmatch(rf"{count}(, \d+ new)?", topic["said"]), topic
+            assert f"({len(topic['ids'])})" in topic["said"], topic
 
-    def test_a_link_to_a_finding_opens_its_topic(self, got, name, width):
+    def test_a_link_to_a_finding_opens_its_chapter(self, got, name, width):
         seen = got[name, width]
         assert seen["linked"]["open"] and seen["linked"]["seen"] and 0 <= seen["linked"]["top"] < 900, seen["linked"]
         assert seen["opened"]["empty"] == 0
 
     def test_new_findings_are_counted_on_the_shut_row(self, got, name, width):
         diff = (got[name, width]["payload"].get("findings_diff") or {}).get("new") or []
-        told = sum(int(n) for topic in got[name, width]["topics"] for n in re.findall(r"(\d+) new", topic["said"]))
+        told = sum(int(n) for topic in got[name, width]["topics"] for n in re.findall(r"(\d+) new", topic["line"]))
         assert told == len(diff) if name == "asked" else told == 2
 
 

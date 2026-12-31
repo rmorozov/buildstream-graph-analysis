@@ -39,7 +39,7 @@
  * belongs to rather than in a bucket at the end.
  */
 
-import { ONE_COLOUR, el, quantity, title } from "./format.js";
+import { ONE_COLOUR, doubts, el, quantity, title } from "./format.js";
 import { duration, headRow } from "./primitives.js";
 
 /**
@@ -144,25 +144,27 @@ function leadOf(comparison) {
 /** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */
 export function markSince(root, comparison) {
   const diff = comparison?.findings_diff;
-  const section = root?.querySelector?.('[data-section="findings"]');
+  // `UX-4633`: one list, or one a chapter.
+  const seats = [...(root?.querySelectorAll?.('[data-section="findings"], [data-section^="findings-"]') ?? [])];
+  const section = seats.find((one) => one.querySelector("#findings")) ?? seats[0];
   if (!diff || !section) return;
   const since = new Map([
     ...(diff.new ?? []).map((row) => [row.id, { since: "new", text: "New since the run before" }]),
     ...(diff.persisting ?? []).map((row) => [row.id, { since: "persisting",
       text: `Still open · ${row.age_exact ? "" : "at least "}${quantity(row.age, "count")} runs` }]),
   ]);
-  for (const article of section.querySelectorAll("article.finding[data-finding-id]")) {
+  for (const article of seats.flatMap((one) => [...one.querySelectorAll("article.finding[data-finding-id]")])) {
     const mark = since.get(article.getAttribute("data-finding-id"));
     if (!mark || article.hasAttribute("data-since")) continue;
     article.setAttribute("data-since", mark.since);
     article.querySelector(".title .badge")?.after(
       el("span", { class: "badge since", "data-since": mark.since }, mark.text));
   }
-  // `UX-4625`: a shut topic says how many under it are new.
-  for (const topic of section.querySelectorAll("details.topic")) {
-    const fresh = topic.querySelectorAll('article[data-since="new"]').length;
-    const count = topic.querySelector("summary > .num");
-    if (fresh && count) count.textContent += `, ${fresh} new`;
+  // `UX-4633`: a shut chapter says how many of its findings are new.
+  for (const seat of seats) {
+    const fresh = seat.querySelectorAll('article[data-since="new"]').length;
+    const link = root.querySelector(`.chapter-findings a[href="#${seat.getAttribute("data-section")}"]`);
+    if (fresh && link) link.textContent += `, ${fresh} new`;
   }
   const line = (role, lead, rows) => {
     section.querySelector(`[data-role="${role}"]`)?.remove();
@@ -209,7 +211,7 @@ export const CHAPTERS = [
     // Ahead of `findings` because `UX-285`'s geometry - nothing but
     // the diagnosis between the findings and the blast control -
     // is a claim about what sits *after* them.
-    sections: ["decision", "evidence", "findings", "headline"],
+    sections: ["decision", "findings", "headline"],
   },
   {
     id: "change",
@@ -227,7 +229,7 @@ export const CHAPTERS = [
     // published it and it landed in "Everything else", because the
     // chapters guard's fixture is a single-plane run and this section
     // only exists when Plane 2 is present.
-    sections: ["rebuilds", "resource_blast", "blast", "blast-tree", "restructuring",
+    sections: ["rebuilds", "findings-change", "resource_blast", "blast", "blast-tree", "restructuring",
                "perfetto-questions"],
     // The widest change this graph can absorb, from `elements.blast_radius`
     // - the population the chapter's own first table ranks.
@@ -262,7 +264,7 @@ export const CHAPTERS = [
                // `UX-4490`: a block that repeats a drawing stands under it, `TWINS`.
                "critical-path-drawn", "critical_path_detail",
                // `UX-414`, `UX-4631`: where the time went *inside* the elements, one program a row.
-               "binary_cost", "horizon",
+               "binary_cost", "cpu_time", "findings-time", "horizon",
                "optimization_horizon", "joint_saving", "latent_heavies",
                "cache", "fetch_build_overlap", "wall_clock_share_us", "task_durations_us",
                "element_duration_distribution", "pipeline_overhead"],
@@ -288,7 +290,7 @@ export const CHAPTERS = [
     // what put it here rather than at the foot of the page under
     // "Everything else".
     // UX-1254, `UX-4622`: the builders first, with the sizing card under them - the chapter's answer for an agent's operator.
-    sections: ["capacity_recommendation", "agent_sizing", "occupancy", "utilisation", "floors", "capacity_verdict",
+    sections: ["capacity_recommendation", "agent_sizing", "findings-machine", "occupancy", "utilisation", "floors", "capacity_verdict",
                // `UX-344`: how much was runnable and not running is a
                // fact about the machine, not about an element - the one
                // lifted table whose rail points at the wrong chapter.
@@ -340,7 +342,7 @@ export const CHAPTERS = [
     // `UX-344`: `structural`'s nine tables, and the element population
     // itself. The namespace was one section holding nine; these are the
     // nine, in the order the document publishes them.
-    sections: ["elements", "graph_summary", "graph_metrics", "bottleneck",
+    sections: ["elements", "graph_metrics", "findings-elements", "graph_summary", "bottleneck",
                "parallelism", "sensitivity", "deferrability",
                "batch_opportunities", "consolidation_candidates",
                "serialization_point_risks", "leaf_analysis",
@@ -368,47 +370,28 @@ export const CHAPTERS = [
   {
     id: "believe",
     title: "How much of this can I believe?",
-    sections: ["confidence", "violations", "timestamp_agreement",
+    sections: ["confidence", "findings-believe", "violations", "evidence", "timestamp_agreement",
                // `UX-344`: every claim's chain, published once. It is
                // this chapter's question by construction.
                "provenance",
-               "plane2_coverage", "element_join_coverage"],
+               "plane2_coverage", "element_join_coverage",
+               // `UX-4635`: which run it is, and on what, is what its trust rests on; `UX-344`: `document_shape` is a fact about the document.
+               "summary", "run_instance", "producer", "document_shape"],
     // The one number this chapter exists to qualify, and the count
     // that most often explains it.
     answer(payload) {
       const primary = payload?.confidence?.primary;
       if (typeof primary !== "number") return null;
-      const violations = payload?.confidence?.ordering_violations;
-      const band = payload.confidence.band;
+      const { ordering_violations: violations, band, task_coverage: timed, hard_gates: gates } = payload.confidence;
+      const { apart, stopped } = doubts(payload);
+      if (band === "high" && timed === 1 && !apart && !stopped && Object.values(gates ?? { none: false }).every(Boolean)) {
+        return "High confidence: every recorded task was timed, and no check failed.";
+      }
       return `${band ? `${band[0].toUpperCase()}${band.slice(1)} confidence: ` : ""}${quantity(primary, "share")} of this report resolves to `
         + "this run's own record"
         + (typeof violations === "number" && violations > 0
             ? `, and ${quantity(violations, "count")} recorded orderings `
               + "contradict the graph." : ".");
-    },
-  },
-  {
-    id: "run",
-    title: "Which run is this?",
-    // `UX-285`: the identity is reference, and reference goes last.
-    // `UX-344`: `document_shape` is a fact about the document rather
-    // than about the run it describes, which is what this chapter holds.
-    sections: ["summary", "run_instance", "producer", "document_shape"],
-    // When it was taken, on what, and under which contract - the
-    // three questions this chapter's own blocks answer. Not the run
-    // identity hash: sixty-four characters of it is what the block
-    // itself is for, and a summary that pasted it would be the block.
-    answer(payload) {
-      const started = payload?.run_instance?.started_at;
-      const host = payload?.run_instance?.host_manifest?.cpu_model;
-      const contract = payload?.schema;
-      // The golden fixture's run instance carries a directory and
-      // nothing else, so this degrades rather than printing "as
-      // analyze/v3." as if it were a sentence.
-      const when = started
-        ? `Captured ${started}${host ? ` on ${host}` : ""}` : null;
-      if (when) return `${when}${contract ? `, written as ${contract}` : ""}.`;
-      return contract ? `Written as ${contract}.` : null;
     },
   },
 ];
@@ -421,7 +404,7 @@ export const RAIL_CHAPTER = {
   act: "time",
   investigate: "elements",
   prove: "believe",
-  raw: "run",
+  raw: "believe",
 };
 
 // The last chapter, for a section with no entry and no rail. It is not
@@ -509,10 +492,22 @@ export function chapters(root, doc, payload, comparison = null) {
     // `UX-1015`: also the point a newly-arrived section picks up the
     // chapter's own fold state, through the one setter.
     setOpen(box, isOpen(box));
+    sayFindings(box, doc);
     root.append(box);
     made.push(box);
   }
   return made;
+}
+
+/** `UX-4633`: a shut chapter says how many findings it holds and how bad the worst is; a critical one in its own words. */
+function sayFindings(box, doc) {
+  const held = [...box.children].find((node) => node.getAttribute("data-section")?.startsWith("findings-"));
+  if (!held || !doc || [...box.children].some((node) => node.className === "chapter-findings")) return;
+  const [severity, n] = [held.getAttribute("data-severity"), Number(held.getAttribute("data-findings"))];
+  const line = el("p", { class: "chapter-findings", "data-severity": severity }, el("span", { class: "badge" }, held.getAttribute("data-worst")),
+    severity === "critical" ? held.querySelector(".section-answer").textContent.replace(/^Critical /, " ") : null, " \u00b7 ",
+    el("a", { href: `#findings-${box.getAttribute("data-chapter")}` }, `${quantity(n, "count")} finding${n === 1 ? "" : "s"}`));
+  box.insertBefore(line, [...box.children].find((node) => node.hasAttribute("data-section")));
 }
 
 /**
@@ -872,13 +867,13 @@ export function foldTwins(root, make) {
 
 /** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it.
  *  A block that carries its chapter's drawing stays open. */
-const DRAWN = new Set(["utilization_envelope", "binary_cost"]);
+const DRAWN = new Set(["utilization_envelope", "binary_cost", "graph_metrics", "confidence"]);
 export function foldAnswers(root, make) {
   for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
     const heading = section.querySelector("h2, h3");
     const said = [...section.children].find((node) => /^(section-answer|status)$/.test(node.getAttribute("data-role")))
       ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
-    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs"))) continue;
+    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs, .levels, .checks"))) continue;
     const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
     // The shim has no `childNodes`.
     if (said.childNodes) answer.append(...said.childNodes); else answer.textContent = said.textContent;
@@ -896,17 +891,18 @@ export function foldAnswers(root, make) {
 
 /** `UX-4622`: a question and the ones that are parts of it, which stand under it. */
 export const PARTS = {
-  binary_cost: ["by_binary", "configure_phase"],
+  // A part of a part stands beside it, never under it: a press past its question, not two.
+  binary_cost: ["by_binary", "configure_phase", "cpu_time", "peak_memory"],
+  cpu_time: ["peak_memory"],
   capacity_recommendation: ["agent_sizing", "capacity_verdict"],
   occupancy: ["ready_queue", "utilisation"],
   utilization_envelope: ["underutilized_intervals", "overcommitted_intervals"],
-  graph_metrics: ["parallelism"],
-  sensitivity: ["graph_summary"],
+  graph_metrics: ["parallelism", "blast_radius_distribution", "fan_in_distribution"],
   blast_radius_distribution: ["fan_in_distribution"],
+  sensitivity: ["graph_summary"],
   confidence: ["provenance"],
   plane2_coverage: ["element_join_coverage", "resource_pressure"],
   timestamp_agreement: ["duration_resolution"],
-  cpu_time: ["peak_memory"],
   run_instance: ["producer", "summary", "document_shape"],
 };
 //: What each block looks for, said where it found none.
@@ -934,6 +930,16 @@ function gatherUnder(sectionOf, make) {
     asked.append(make("details", { class: "rest", "data-fold": "rest" },
       make("summary", {}, sectionOf("resource_blast") ? "Shared sources, and one element in full" : "One element in full"), ...wider));
   }
+  // `UX-4635`: the checks say it; the figures of each are in one fold.
+  const trust = sectionOf("confidence");
+  if (trust?.querySelector(".checks")) {
+    const each = [...trust.parentNode.children].filter((node) => node.hasAttribute("data-section") && node !== trust && !node.getAttribute("data-section").startsWith("findings-")
+      && (node.getAttribute("data-section") !== "violations" || node.querySelector(".empty-population")));
+    const own = [...trust.children].filter((node) => !/\b(section-head|trust)\b/.test(node.className) && !/^h/i.test(node.tagName));
+    if (each.length + own.length) {
+      trust.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Every check, and its figures \u00b7 ${each.length + 1}`), ...own, ...each));
+    }
+  }
   const cores = sectionOf("utilization_envelope");
   if (!cores?.querySelector(".lanes")) return;
   const chapter = cores.parentNode;
@@ -959,13 +965,14 @@ export function foldParts(root, make) {
   }
   for (const [key, parts] of Object.entries(PARTS)) {
     const lead = sectionOf(key);
-    if (!lead) continue;
+    // `UX-4635`: under the checks each stands on its own, for the same reason.
+    if (!lead || (["confidence", "run_instance", "plane2_coverage", "timestamp_agreement"].includes(key) && sectionOf("confidence")?.querySelector(".checks"))) continue;
     for (const part of parts.map(sectionOf)) {
       if (!part || !row(part)) continue;
       // A part whose sentence its question already says holds the figures behind it.
       const [whole, own] = [lead, part].map((one) => row(one)?.querySelector(".section-answer"));
       if (whole && own?.textContent && whole.textContent.includes(own.textContent)) own.textContent = "The figures behind it.";
-      (row(lead) ?? (key === "binary_cost" ? [...lead.children].find((node) => node.className === "rest") : null) ?? lead).append(part);
+      (row(lead) ?? (DRAWN.has(key) && key !== "utilization_envelope" ? [...lead.children].find((node) => node.className === "rest") : null) ?? lead).append(part);
     }
   }
   gatherTwins(sectionOf, root.querySelector?.(".plan-why"), make);
@@ -1085,6 +1092,8 @@ export function revealAndLand(node, behavior, at) {
   const mine = landing += 1;
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
+  // `UX-4635`: and a block the reader or a role shut around it.
+  for (let shut = node?.parentElement?.closest?.('[data-collapsed="true"]'); shut; shut = shut.parentElement?.closest?.('[data-collapsed="true"]')) foldSection(shut, false);
   // `UX-4484`, `UX-4486`, `UX-4490`: a link to a finding, an element or a twin opens its row.
   const row = (node?.className === "finding" || node?.hasAttribute?.("data-element") || node?.querySelector?.(":scope > details.twin-row")) && node.querySelector?.(":scope > details");
   if (row) row.open = true;

@@ -29,7 +29,8 @@ function fill(fold) {
   if (!body) return;
   FILLERS.delete(fold);
   fold.removeAttribute("data-unread");
-  fold.append(...[body()].flat().filter(Boolean));
+  // What stands in the row already, a finding's card, comes after its drawing.
+  fold.children[0].after(...[body()].flat().filter(Boolean));
 }
 
 /** Make the bodies under `root` that nobody has opened yet: before paper, before everything is opened, before a link lands in one. */

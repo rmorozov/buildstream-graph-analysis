@@ -114,10 +114,45 @@ def test_a_stalled_mirror_costs_one_try(mirror):
     done, calls, stalled, wall = mirror(stalls=1)
     assert done.returncode == 0, done.stdout + done.stderr
     assert len(stalled) == 1 and wall < 30
-    assert calls[-3:] == ["dpkg --configure -a", "apt-get update", "apt-get install -y strace time"]
+    assert calls[-3:] == [
+        "dpkg --configure -a",
+        "apt-get update",
+        "apt-get -o DPkg::Lock::Timeout=-1 install -y strace time",
+    ]
     assert calls.count("apt-get update") == 2
     left = [pid for pid in stalled if pathlib.Path(f"/proc/{pid}/cmdline").exists() and _runs(pid)]
     assert left == [], f"the stalled try left {left} running"
+
+
+LOCKED = "dpkg: error: dpkg database lock was locked by /usr/bin/dpkg process with pid 2664"
+
+
+def test_a_cut_try_waits_for_the_dpkg_it_left(tmp_path):
+    """UX-4603: the first install is cut while its dpkg unpacks, and that dpkg lives 2 s longer."""
+    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
+    bin_dir.mkdir()
+    _program(bin_dir, "sudo", 'exec "$@"')
+    held = f"[ -e {tmp_path}/pid ] && kill -0 $(cat {tmp_path}/pid) 2>/dev/null"
+    _program(bin_dir, "dpkg", f'if {held}; then echo "{LOCKED}" >&2; exit 2; fi\necho configured >> {calls}')
+    _program(
+        bin_dir,
+        "apt-get",
+        f"""case "$*" in *install*) ;; *) exit 0 ;; esac
+[ -e {tmp_path}/pid ] && echo installed >> {calls} && exit 0
+setsid sleep 6 >/dev/null 2>&1 & echo $! > {tmp_path}/pid
+sleep 600""",
+    )
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CI_APT_TRY_S": "4"}
+    done = subprocess.run([INSTALL, "strace"], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert calls.read_text().split() == ["configured", "configured", "installed"]
+
+
+def test_a_dpkg_that_fails_is_not_waited_for(mirror, tmp_path):
+    _program(tmp_path / "bin", "dpkg", f'echo "dpkg $*" >> {tmp_path}/calls; echo "broken database" >&2; exit 2')
+    done, calls, _stalled, _wall = mirror(stalls=0)
+    assert done.returncode == 1 and done.stderr.count("broken database") == 3, done.stderr
+    assert calls == ["dpkg --configure -a"] * 3
 
 
 def _runs(pid):

@@ -204,16 +204,17 @@ class TestTheStepFollowsTheDeclaredOrder:
         `UX-822` took `readers` out from between
         `decision` and what follows it - the header picker says its
         five labels once now. `UX-4633` and `UX-4635` moved `findings`
-        and `evidence` out of the first chapter.
+        and `evidence` out of the first chapter, `UX-4656` the findings on a
+        change to the elements.
         """
         # `UX-1146`: `next_steps` is the decision's rail sub-entry, not a step.
         assert walked["order"][:6] == [
             "#decision",
             "#rebuilds",
-            "#findings-change",
             "#restructuring",
             "#perfetto-questions",
             "#critical-path-drawn",
+            "#binary_cost",
         ], walked["order"][:6]
         assert walked["forward"] == walked["order"][1:7], walked["forward"]
 
@@ -228,9 +229,9 @@ class TestTheStepFollowsTheDeclaredOrder:
 
     def test_previous_walks_back(self, walked):
         # `UX-1146`: with `next_steps` off the walk, two steps back from
-        # the sixth press land on `#critical-path-drawn`, then `#perfetto-questions`;
+        # the sixth press land on `#binary_cost`, then `#critical-path-drawn`;
         # `UX-4483` moved `#overview` out of the first chapter, `UX-4624` `#headline` under the decision.
-        assert walked["back"] == ["#critical-path-drawn", "#perfetto-questions"], walked["back"]
+        assert walked["back"] == ["#binary_cost", "#critical-path-drawn"], walked["back"]
 
     def test_next_past_the_end_stops(self, walked):
         """Clamped, not wrapped.
@@ -320,8 +321,8 @@ class TestTheKeyboardReaches:
     def test_the_bracket_keys_step(self, uri):
         with Browser(find_chrome()) as browser:
             seen = browser.measure(uri, _KEYS, 1440, 900)
-        # Two presses of `]` from the top: `#rebuilds`, then its findings (`UX-4633`).
-        assert seen["afterTwo"] == "#findings-change", seen
+        # Two presses of `]` from the top: `#rebuilds`, then the next question (`UX-4656`).
+        assert seen["afterTwo"] == "#restructuring", seen
         assert seen["afterBack"] == "#rebuilds", seen
 
     def test_they_are_ignored_while_typing(self, uri):

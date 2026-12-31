@@ -281,89 +281,33 @@ console.log(JSON.stringify({{
 
 
 @needs_node
-class TestTheTwoComposedFiguresAlwaysHaveATwinAsTheirRoute:
-    """`views.js`'s `renderBand`/`renderTrend` - the two the Required
-    Fix's table says had "none today", so this row draws one for each.
-    Both always carry a twin, exhibit-only in name alone."""
+class TestTheTwoComposedFiguresSayTheirValuesInText:
+    """`renderBand`/`renderTrend`: `UX-4661` draws both as lines, so the name and the value of a bar are the
+    text on its line, and the bar itself is out of the accessibility tree rather than a picture with no name."""
 
-    def test_the_band_names_itself_and_routes_to_its_twin(self):
+    def _lines(self, call):
+        return _ok(f"""
+const mod = await import("./tests/viewer.mjs");
+const block = {call};
+mod.fillRows(block);
+console.log(JSON.stringify(all(block, (n) => n.attrs.class === "bar-line").map((n) => ({{
+  name: text(n.children[0]), said: n.children.slice(2).map(text).join(" ").trim(), hidden: n.children[1].attrs["aria-hidden"] ?? null }}))));
+""")
+
+    def test_the_band_says_its_values(self):
         compare = {
-            "baseline_band": {
-                "band_low_us": 100,
-                "band_high_us": 200,
-                "observed_low_us": 80,
-                "observed_high_us": 260,
-                "runs": [90, 150, 250],
-            },
+            "baseline_band": {"band_low_us": 100, "band_high_us": 200, "observed_low_us": 80, "observed_high_us": 260},
             "candidate": {"total_duration_us": 230},
         }
-        out = _ok(f"""
-const mod = await import("./tests/viewer.mjs");
-const block = mod.renderBand({json.dumps(compare)});
-const svg = all(block, (n) => n.attrs.role === "img")[0];
-const caption = all(block, (n) => n.attrs.class === "muted"
-                                && n.tagName === "p")[0];
-const route = all(block, (n) => n.attrs.id === svg.attrs["aria-details"])[0];
-console.log(JSON.stringify({{
-  label: svg.attrs["aria-label"] ?? null,
-  captionText: caption ? text(caption) : null,
-  routeIsTwin: Boolean(route && all(route, (n) => n.attrs["data-role"] === "drawing-twin").length),
-}}));
-""")
-        assert out["label"], out
-        assert out["label"] == out["captionText"], out
-        assert out["routeIsTwin"], out
+        lines = self._lines(f"mod.renderBand({json.dumps(compare)})")
+        assert len(lines) == 3 and all(one["name"] and one["said"] and one["hidden"] == "true" for one in lines), lines
 
-    def test_the_store_trend_names_itself_and_routes_to_its_twin(self):
-        store = {
-            "schema": "store/v1",
-            "project": "/p",
-            "count": 3,
-            "total_bytes": 6,
-            "snapshots": [
-                {
-                    "stamp": "a",
-                    "bytes": 1,
-                    "alias": None,
-                    "has_run": True,
-                    "incomplete_reason": None,
-                    "total_duration_us": 1000,
-                },
-                {
-                    "stamp": "b",
-                    "bytes": 2,
-                    "alias": "@prev",
-                    "has_run": True,
-                    "incomplete_reason": None,
-                    "total_duration_us": 3000,
-                },
-                {
-                    "stamp": "c",
-                    "bytes": 3,
-                    "alias": "@last",
-                    "has_run": True,
-                    "incomplete_reason": None,
-                    "total_duration_us": 2000,
-                },
-            ],
-        }
-        out = _ok(f"""
-const mod = await import("./tests/viewer.mjs");
-const block = mod.renderTrend({json.dumps(store)});
-const svg = all(block, (n) => n.attrs.role === "img")[0];
-const caption = all(block, (n) => (n.attrs.class || "").includes("muted")
-                                && n.tagName === "p"
-                                && !(n.attrs.class || "").includes("trend-distribution"))[0];
-const route = all(block, (n) => n.attrs.id === svg.attrs["aria-details"])[0];
-console.log(JSON.stringify({{
-  label: svg.attrs["aria-label"] ?? null,
-  captionText: caption ? text(caption) : null,
-  routeIsTwin: Boolean(route && all(route, (n) => n.attrs["data-role"] === "drawing-twin").length),
-}}));
-""")
-        assert out["label"], out
-        assert out["label"] == out["captionText"], out
-        assert out["routeIsTwin"], out
+    def test_the_store_trend_says_its_values(self):
+        rows = [
+            {"stamp": s, "incomplete_reason": None, "total_duration_us": us} for s, us in (("a", 1000), ("b", 3000))
+        ]
+        lines = self._lines(f"mod.renderTrend({json.dumps({'count': 2, 'snapshots': rows})})")
+        assert len(lines) == 2 and all(one["name"] and one["said"] and one["hidden"] == "true" for one in lines), lines
 
 
 # --------------------------------------------------------------------------

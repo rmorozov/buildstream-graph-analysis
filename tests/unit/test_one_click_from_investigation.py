@@ -364,21 +364,18 @@ class TestTheLongExplanationsMoveBehindAFold:
     the first version of this guard stayed green while the caption was
     replaced by the paragraph it was meant to retire."""
 
-    def test_the_trend_caption_is_the_declared_one_line_summary(self):
+    def test_the_trend_answers_in_one_line_and_says_what_did_not_finish(self):
         out = _node(_SHIM + _TREND_PROBE)
-        assert out["caption"] == ["3 snapshots · 2 not measurements"], out
-        assert len(out["folded"]) == 1, out["folded"]
-        assert "they are on disk, so they are on the chart" in out["folded"][0]
-        assert "failed" in out["folded"][0] and "interrupted" in out["folded"][0]
+        assert out["answer"] == "All 3: 100 ms to 100 ms.", out
+        assert "failed" in out["body"] and "interrupted" in out["body"] and out["body"].count("not finished") == 2, out
 
-    def test_the_band_caption_states_the_answer_and_folds_the_rest(self):
+    def test_the_band_states_the_answer_and_keeps_the_reason_in_its_body(self):
         out = _node(_SHIM + _BAND_PROBE)
-        assert out["caption"], out
-        assert out["caption"][0].endswith("so compare declines to call it."), out["caption"]
-        assert len(out["caption"][0]) < 160, "still a paragraph"
-        assert len(out["folded"]) == 1, out["folded"]
-        assert "Why this is not a regression" in out["folded"][0]
-        assert "UX-170 calls this the disputed region" in out["folded"][0]
+        assert out["answer"].startswith(
+            "It cannot be said: it is outside the usual range, but earlier builds went as far."
+        ), out
+        assert len(out["answer"]) < 160, "still a paragraph"
+        assert "too scattered" in out["body"] and "too scattered" not in out["answer"], out
 
 
 _SHIM = """
@@ -530,20 +527,18 @@ const all = (n, p, f = []) => { if (!n) return f; if (p(n)) f.push(n);
   (n.children ?? []).forEach((c) => all(c, p, f)); return f; };
 const text = (n) => (n.textContent ?? "")
   + (n.children ?? []).map(text).join("");
-console.log(JSON.stringify({
-  caption: all(node, (n) => n.className === "muted" && n.tagName === "p")
-    .map((n) => n.textContent),
-  folded: all(node, (n) => n.tagName === "details").map(text),
-}));
+views.fillRows(node);
+const answer = all(node, (n) => n.attrs["data-role"] === "section-answer")[0];
+console.log(JSON.stringify({ answer: text(answer), body: node.children[0].children.slice(1).map((n) => n.textContent).join(" ") }));
 """
 
 _TREND_PROBE = (
     """
 const views = await import("./tests/viewer.mjs");
 const rows = [
-  { run_id: "a", total_duration_us: 100, incomplete_reason: null },
-  { run_id: "b", total_duration_us: 120, incomplete_reason: "failed" },
-  { run_id: "c", total_duration_us: 110, incomplete_reason: "interrupted" },
+  { run_id: "a", total_duration_us: 100000, incomplete_reason: null },
+  { run_id: "b", total_duration_us: 120000, incomplete_reason: "failed" },
+  { run_id: "c", total_duration_us: 110000, incomplete_reason: "interrupted" },
 ];
 const node = views.renderTrend({ snapshots: rows });
 """
@@ -557,10 +552,10 @@ _BAND_PROBE = (
     """
 const views = await import("./tests/viewer.mjs");
 const node = views.renderBand({
-  baseline_band: { low_us: 99, high_us: 101, median_us: 100,
-                   observed_low_us: 100, observed_high_us: 200,
+  baseline_band: { low_us: 99000, high_us: 101000, median_us: 100000,
+                   observed_low_us: 100000, observed_high_us: 200000,
                    edges_outside_band: 1 },
-  candidate: { total_duration_us: 150 },
+  candidate: { total_duration_us: 150000 },
 });
 """
     + _PROBE_TAIL

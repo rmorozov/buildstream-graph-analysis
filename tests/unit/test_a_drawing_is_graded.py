@@ -65,8 +65,6 @@ sys.path.insert(0, str(REPO / "tests"))
 from browser import NO_BROWSER, Browser, find_chrome
 from pages import export_uri, snapshot_copy
 
-from tests.viewer_source import source
-
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
@@ -222,15 +220,15 @@ class TestTheScaleIsTheOnlySourceOfGeometry:
         ]
         assert not loose, f"a drawing's box is written out rather than read from the scale (styleguide §2a): {loose}"
 
-    def test_the_two_composed_figures_take_their_height_from_the_scale(self):
+    def test_no_figure_takes_its_height_from_a_local_constant(self):
         """`${H}` passes the scan above only because `H` itself is
         assigned from `SCALE` - asserted here rather than assumed, or
         the scan has a hole shaped like a local variable."""
-        text = source("renderBand", "renderCriticalPath")
-        assigns = re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", text)
-        assert assigns, "no figure height assigned in the drawn parts"
-        for expr in assigns:
-            assert "SCALE[" in expr, f"a figure's height is a local constant, not the scale: {expr}"
+        texts = [path.read_text(encoding="utf-8") for path in sorted(VIEWER.glob("*.js"))]
+        assert any('svg("svg"' in text for text in texts), "no figure is composed anywhere - the scan stopped working"
+        for text in texts:
+            for expr in re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", text):
+                assert "SCALE[" in expr, f"a figure's height is a local constant, not the scale: {expr}"
 
     def test_the_css_boxes_are_tokens(self):
         """The half a reader actually measures. A `rem` beside a drawing
@@ -245,8 +243,6 @@ class TestTheScaleIsTheOnlySourceOfGeometry:
         for selector in (
             ".sparkline",
             ".density-strip",
-            ".trend",
-            ".band",
             ".series.exhibit .sparkline",
             ".density.exhibit .density-strip",
         ):
@@ -826,97 +822,45 @@ class TestTheNamedDrawingsAreExhibitsOnTheRealPages:
 
 @needs_node
 class TestTheComposedFiguresAreExhibits:
-    """The store diagram and the compare band: bespoke drawings in
-    `views.js`, and the two the §2a pass had to reach outside
-    `drawings.js` for. The store diagram is the one the field pass called
+    """The store and the compare band: `UX-4661` draws both as lines of `rows.js`, so a value a reader wants
+    is text beside its bar, never held by the drawing alone. The field pass called the first of them
     "unreadable because everything is very small"."""
 
-    def _render(self, function, argument):
+    def _lines(self, function, argument):
         result = _js(f"""
 const mod = await import("./tests/viewer.mjs");
 const node = mod.{function}({argument});
-const svg = all(node, (n) => n.tagName === "svg")[0] ?? null;
+mod.fillRows(node);
 console.log(JSON.stringify({{
-  viewBox: svg ? svg.attrs.viewBox : null,
-  grade: svg ? (svg.attrs["data-grade"] ?? null) : null,
-  axis: all(node, (n) => n.attrs?.["data-role"] === "draw-axis").length,
-  twin: all(node, (n) => n.attrs?.["data-role"] === "drawing-twin")
-    .flatMap((t) => (t.children?.[1]?.children ?? []).map(
-      (tr) => (tr.children ?? []).map(text))),
+  drawn: all(node, (n) => n.tagName === "svg").length,
+  lines: all(node, (n) => n.attrs?.class === "bar-line").map((n) => (n.children ?? []).map(text)),
 }}));
 """)
         assert result.returncode == 0, result.stderr[-3000:]
-        return json.loads(result.stdout)
+        out = json.loads(result.stdout)
+        assert out["drawn"] == 0, "a drawing of its own came back, with a scale of its own"
+        return out["lines"]
 
-    def test_the_store_diagram_is_an_exhibit_at_the_scale(self):
-        store = {
-            "schema": "store/v1",
-            "project": "/p",
-            "count": 3,
-            "total_bytes": 6,
-            "snapshots": [
-                {
-                    "stamp": "a",
-                    "bytes": 1,
-                    "alias": None,
-                    "has_run": True,
-                    "incomplete_reason": None,
-                    "total_duration_us": 1000,
-                },
-                {
-                    "stamp": "b",
-                    "bytes": 2,
-                    "alias": "@prev",
-                    "has_run": True,
-                    "incomplete_reason": None,
-                    "total_duration_us": 3000,
-                },
-                {
-                    "stamp": "c",
-                    "bytes": 3,
-                    "alias": "@last",
-                    "has_run": True,
-                    "incomplete_reason": None,
-                    "total_duration_us": 2000,
-                },
-            ],
-        }
-        out = self._render("renderTrend", json.dumps(store))
-        assert out["grade"] == "exhibit"
-        # The scale's `spark`: a line over an order. It drew at 40.
-        assert out["viewBox"] == "0 0 100 60"
-        assert out["axis"] == 1
-        assert [row[0] for row in out["twin"]] == ["a", "b", "c"], out["twin"]
+    def test_each_build_of_the_store_says_its_length(self):
+        rows = [("a", None, 1000), ("b", "@prev", 3000), ("c", "@last", 2000)]
+        snapshots = [{"stamp": s, "alias": a, "incomplete_reason": None, "total_duration_us": us} for s, a, us in rows]
+        lines = self._lines("renderTrend", json.dumps({"schema": "store/v1", "count": 3, "snapshots": snapshots}))
+        assert [(line[0], line[2]) for line in lines] == [("c @last", "2 ms"), ("b @prev", "3 ms"), ("a", "1 ms")], (
+            lines
+        )
 
-    def test_the_band_is_an_exhibit_and_its_lanes_did_not_move(self):
-        """The band was never a size complaint, and this does not make
-        it one: its height is the same 74 it always drew at, read from
-        the scale's `figure` rather than from a `const H` beside the
-        drawing. What it gains is the grade and the twin."""
-        compare = {
-            "baseline_band": {
-                "band_low_us": 100,
-                "band_high_us": 200,
-                "observed_low_us": 80,
-                "observed_high_us": 260,
-                "runs": [90, 150, 250],
-            },
-            "candidate": {"total_duration_us": 230},
-        }
-        out = self._render("renderBand", json.dumps(compare))
-        assert out["grade"] == "exhibit"
-        assert out["viewBox"] == "0 0 100 74"
-        assert [row[0] for row in out["twin"]] == [
-            "candidate",
-            "band low",
-            "band high",
-            "observed low",
-            "observed high",
-            "baseline 1",
-            "baseline 2",
-            "baseline 3",
-        ]
-        assert [row[1] for row in out["twin"]] == ["230", "100", "200", "80", "260", "90", "150", "250"]
+    def test_the_band_says_every_edge_it_has(self):
+        band = {"band_low_us": 100, "band_high_us": 200, "observed_low_us": 80, "observed_high_us": 260}
+        ms = {key: value * 1000 for key, value in band.items()} | {"runs": [90_000, 150_000, 250_000]}
+        lines = self._lines(
+            "renderBand", json.dumps({"baseline_band": ms, "candidate": {"total_duration_us": 230_000}})
+        )
+        said = {line[0]: line[-1] for line in lines}
+        assert said == {
+            "Usual range": "100 ms to 200 ms",
+            "Earlier builds reached 90 ms, 150 ms, 250 ms": "80 ms to 260 ms",
+            "This build": "230 ms",
+        }, lines
 
 
 # --------------------------------------------------------------------------

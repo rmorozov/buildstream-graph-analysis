@@ -98,7 +98,8 @@ const store = JSON.parse(readFileSync(%(store)s, "utf8"));
 const text = (n) => (n.textContent ?? "") + (n.children ?? []).map(text).join("");
 let threw = null, trend = null, history = null;
 try {
-  const drawn = views.renderTrend(store, null, null);
+  const drawn = views.renderTrend(store);
+  if (drawn) views.fillRows(drawn);
   trend = drawn && { text: text(drawn),
                      unreadable: drawn.getAttribute("data-unreadable-rows") };
   const block = views.renderElementHistory(store, "work-a.bst", null);

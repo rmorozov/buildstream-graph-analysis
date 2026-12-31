@@ -164,7 +164,7 @@ def test_render_band_unavailable_writes_the_empty_section_vocabulary():
     out = json.loads(result.stdout)
     assert out["section"] == "band"
     assert out["empty"] == "true"
-    assert "No comparison band" in out["text"]
+    assert "It was not judged" in out["text"]
     assert "full run" in out["text"] and "incremental" in out["text"]
 
 
@@ -179,6 +179,6 @@ const mod = await import("./tests/viewer.mjs");
 const node = mod.renderBandUnavailable(%s);
 console.log(JSON.stringify({
   section: node.attrs["data-section"], empty: node.attrs["data-empty"],
-  text: node.children.map((c) => c.textContent ?? "").join(" "),
+  text: node.textContent,
 }));
 """

@@ -310,7 +310,10 @@ _BUILT_IN = tuple(
 #: The two shapes a section is constructed in, and the two the reader is
 #: declared in. `data-section` is the page's own key for a section
 #: (`UX-199`), so a new one cannot avoid this parse by spelling.
-_SITE = re.compile(r'"data-section"\s*[,:]\s*(?:"([^"]+)"|([^,}\)\n]+))')
+#: `UX-4661`: or as a row of `rows.js`, whose key is its `id`.
+_SITE = re.compile(
+    r'"data-section"\s*[,:]\s*(?:"([^"]+)"|([^,}\)\n]+))|\bsafeRow\("[^"]+", "([^"]+)"|\brow\(\{ id: "([^"]+)"'
+)
 _DECLARES = re.compile(r'declareReaders\([^,]+,\s*\[([^\]]*)\]\)')
 _UNMAPPED = re.compile(
     r"UX-650`?:\s*\*\*unmapped, deliberately\.\*\*"
@@ -335,7 +338,7 @@ def _sites():
         for index, start in enumerate(starts):
             end = starts[index + 1] if index + 1 < len(starts) else len(text)
             body = text[start:end]
-            keys = [(m.group(1) or m.group(2)).strip() for m in _SITE.finditer(body)]
+            keys = [next(filter(None, m.groups())).strip() for m in _SITE.finditer(body)]
             if not keys:
                 continue
             roles = [

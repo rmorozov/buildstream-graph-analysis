@@ -161,7 +161,9 @@ def read(request, tmp_path_factory):
     else:
         uri = pages.export_uri(pages.FIXTURES[request.param], tmp)
     with Browser(chrome) as opened:
-        return request.param, {width: opened.measure(uri, _READ, width=width, height=900) for width in (1440, 390, 240, 200)}
+        return request.param, {
+            width: opened.measure(uri, _READ, width=width, height=900) for width in (1440, 390, 240, 200)
+        }
 
 
 def _reader_text(out):

@@ -35,6 +35,9 @@ How: `python3 -m tools.bga_view RUN --export page.html` on round 374's page and 
 One limit went up: the page's own half of an export, 218,000 to 223,000 bytes (221,449 read). The largest page
 was over its 15,500 words twice, so twelve descriptions of the contract say it in fewer; it now reads 15,463.
 
+The round's rows took the count to 27 since review 77, past the bound of 25, so [review 78](architecture-review.md) rides this pull request: seven
+sentences of the guides still placed parts of the page where rounds 370 to 375 had moved them from.
+
 ## What each new sentence rests on
 
 A review of the pull request found three sentences that said more than the record holds, so every one the round added or reworded was read

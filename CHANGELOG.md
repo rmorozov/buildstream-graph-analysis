@@ -118,6 +118,9 @@ next cut would be (`UX-1078`).
 - **Each fix says why it is slow** (`UX-4630`): under its name, what the element took, the program that took most of its CPU, and the cores it kept busy where it was granted more.
 - **"What was the CPU doing?"** (`UX-4631`) replaces the row that named one binary: six programs in plain words with their share of the CPU and the element that spent most of it.
 - **An opened element says where its time went** (`UX-4632`): what it ran and waited for a core, its four costliest programs, and one line of figures. The rest is in *All figures*.
+- **Findings stand with the question they answer** (`UX-4633`): each chapter holds its own, and says how many and how grave while it is shut. They were five topics on the first screen.
+- **The graph is drawn** (`UX-4634`): a bar a level, what this run built, and where the critical path stands. Its depth and width are the element table's own; they were 70 and 40 beside 84 and 38.
+- **"How much of this can I believe?" is one list** (`UX-4635`) of what was checked and what to watch for. *Which run is this?* and *What this run supports* are in its fold.
 - **"Was the machine used well?" says yes, mostly or no** (`UX-4629`) where the host was sampled, with the cores over time first.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.

@@ -233,7 +233,7 @@ def test_a_reader_who_scrolls_during_the_landing_is_not_pulled_back(browser, uri
 def test_back_after_a_rail_link_or_expand_all_lands_where_the_reader_read(browser, uris, big, label, press, climb):
     drive = _RAILED.replace("PRESS", f'"{press}"').replace("CLIMB", f'"{climb}"')
     got = browser.measure({**uris, "big": big}[label], drive, width=390, height=844)
-    # `UX-4490`, `UX-4625`: golden's landed page is 3.3 screens at 390, and a reread is half way down it.
-    assert got["y"] > 1.1 * got["height"], got
+    # `UX-4490`, `UX-4633`: golden's landed page is 2.7 screens at 390, and a reread is half way down it.
+    assert got["y"] > 0.8 * got["height"], got
     assert abs(got["drift"]) <= LINE_PX, got
     assert got["rail"] == got["folded"] == "true", got

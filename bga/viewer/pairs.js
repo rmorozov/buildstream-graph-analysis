@@ -8,7 +8,7 @@ import { plainValue, served } from "./primitives.js";
 import { COLUMNS, DIRECTION, QUESTION, PRESETS, INLINE, KEYED_BY, KEYED_BY_ELEMENT, KEYED_BY_TASK_UID, KEY_PATH, LEAD,
          CEILING, attachBlockDoor, childNode, dataKeyed, describedTerm, el, guessQuantity, heading,
          hintsOf, adviceFor, keyAsShown, pathTrail, quantity, quantityFor, sectionHead,
-         tally, title } from "./format.js";
+         doubts, tally, title } from "./format.js";
 import { identify, labelFor } from "./controls.js";
 import { applyPreset, boundPairs, plural, sortable } from "./tables.js";
 import { TABLE_OPENS_BOUNDED_ABOVE, buildTable, oneRecord, renderStructured,
@@ -543,4 +543,76 @@ export function programRows(rows, share, note) {
       el("span", { class: "num" }, typeof part === "number" ? quantity(part, "share") : ""), el("span", { class: "num" }, quantity(row.cpu_us, "duration_us")),
       el("span", { class: "muted" }, note(row)));
   }));
+}
+
+/** `UX-4634`: the graph by depth over every dependency: how many elements each level has, how many were built, whether the critical path stands on it. */
+export function graphLevels(payload) {
+  const depth = Object.entries(payload?.elements?.unweighted_depth ?? {}), ran = payload?.[TASK_DURATIONS];
+  // An element that was only fetched, or whose build failed or was cut, has a duration too.
+  const broke = (payload?.violations ?? []).flatMap((row) => [...row?.failed_elements ?? [], ...row?.cut_elements ?? []]);
+  const built = new Set(Object.keys(ran ?? {}).map((key) => key.split("|")).filter(([uid, kind]) => kind === "BUILD" && !broke.includes(uid)).map(([uid]) => uid));
+  if (!depth.length) return null;
+  const levels = [];
+  for (const [uid, at] of depth) {
+    while (levels.length <= at) levels.push({ all: 0, built: 0, path: false });
+    levels[at].all += 1;
+    if (built.has(uid)) levels[at].built += 1;
+  }
+  for (const row of payload.critical_path_detail ?? []) {
+    const at = payload.elements.unweighted_depth[row.element_uid];
+    if (at !== undefined) levels[at].path = true;
+  }
+  return levels;
+}
+
+//: Fewer levels than this are said in the sentence; more than `LEVEL_BARS` share a bar, which shows the widest of them.
+const LEVELS_DRAWN = 8, LEVEL_BARS = 120;
+export function drawLevels(payload) {
+  const levels = graphLevels(payload);
+  if (!levels || levels.length < LEVELS_DRAWN) return null;
+  const per = Math.ceil(levels.length / LEVEL_BARS), most = Math.max(...levels.map((one) => one.all));
+  const bars = [];
+  for (let at = 0; at < levels.length; at += per) {
+    const held = levels.slice(at, at + per), widest = held.reduce((a, b) => (b.all > a.all ? b : a));
+    const bar = el("span", { "data-level": at + 1, "data-all": widest.all, "data-built": widest.built, "data-on-path": held.some((one) => one.path) ? "true" : null });
+    bar.style.setProperty("--all", String(widest.all / most));
+    bar.style.setProperty("--built", String(widest.built / most));
+    bars.push(bar);
+  }
+  const all = levels.reduce((sum, one) => sum + one.all, 0), made = levels.reduce((sum, one) => sum + one.built, 0);
+  const key = (kind, text) => el("li", { "data-kind": kind }, text);
+  return el("figure", { class: "levels" }, el("div", { class: "levels-plot", "aria-hidden": "true" }, bars),
+    el("div", { class: "levels-ends muted" }, el("span", {}, "depends on nothing"), el("span", {}, `level ${tally(levels.length)}`)),
+    el("ul", { class: "levels-key" }, made ? key("built", `${tally(made)} built`) : null, all > made ? key("rest", `${tally(all - made)} with no finished build recorded`) : null,
+      levels.some((one) => one.path) ? key("path", "the critical path") : null, per > 1 ? key("per", `a bar is ${per} levels, as wide as the widest of them`) : null));
+}
+
+/** `UX-4635`: what was checked of this run and what to watch for, one a row; `captured` says when and where. */
+export function trustChecks(payload, captured) {
+  const { task_coverage: timed, task_count: tasks, hard_gates: gates, failed_task_count: failed, run_identity_available: named, run_mode: mode, critical_path_cached: reused } = payload?.confidence ?? {};
+  const rows = [], say = (good, text, detail) => rows.push(el("li", { "data-good": String(good) }, el("span", { class: "mark", role: "img", "aria-label": good ? "Good" : "Watch for" }),
+    el("span", {}, text), el("span", { class: "muted" }, detail ?? "")));
+  if (typeof timed === "number") {
+    const { tasks_compared: compared, tasks_shorter_than_bst: short, worst_shortfall_us: worst } = payload.timestamp_agreement ?? {};
+    say(timed === 1, timed === 1 && tasks ? `${tasks === 1 ? "The one recorded task was" : `All ${tally(tasks)} recorded tasks were`} timed` : `${quantity(timed, "share")} of recorded tasks were timed`,
+      typeof compared !== "number" || typeof short !== "number" ? null : short ? `BuildStream's own clock reads longer on ${tally(short)}${worst ? `, by ${quantity(Math.abs(worst), "duration_us")} at most` : ""}`
+        : `BuildStream's own clock never reads longer${compared < tasks ? ` on the ${tally(compared)} compared` : ""}`);
+  }
+  const { measured_processes: read, unmeasured_processes: lost } = payload?.cpu_time ?? {};
+  if (typeof read === "number" && typeof lost === "number" && read + lost > 0) {
+    say(read / (read + lost) >= 0.9, `CPU was read for ${quantity(read / (read + lost), "share")} of recorded processes`, `${tally(read)} of ${tally(read + lost)}`);
+  } else if (!payload?.plane2_coverage) say(false, "Nothing was read inside the elements", "This run has no Plane 2, so no program is named");
+  const passed = Object.values(gates ?? {}), good = passed.filter(Boolean).length, { apart, unfit, stopped } = doubts(payload);
+  if (passed.length) {
+    say(good === passed.length && !apart, good < passed.length || apart ? "The records contradict each other" : "The records agree with each other",
+      `${tally(good)} of ${plural(passed.length, "check")} passed${apart ? `, ${plural(apart, "contradiction")} found` : ""}${named === false ? "; no run id to compare" : ""}`);
+  }
+  if (unfit) say(false, "The machine did not fit the work", `${plural(unfit, "warning")}`);
+  if (failed > 0) say(false, `${plural(failed, "task")} failed`, "What depends on them may be missing");
+  else if (stopped) say(false, "The build did not finish", "What it had not reached is not here");
+  if (mode === "incremental") {
+    say(false, "It was not a full build", reused?.length ? `${plural(reused.length, "element")} of the critical path came from the cache; a clean build makes ${reused.length === 1 ? "it" : "them"} too`
+      : "Some elements came from the cache; a clean build makes them too");
+  } else if (mode === "unknown") say(false, "Whether it was a full build is not recorded");
+  return rows.length ? el("div", { class: "trust" }, el("ul", { class: "checks" }, rows), captured ? el("p", { class: "muted captured" }, `Captured ${captured}`) : null) : null;
 }

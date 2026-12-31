@@ -56,11 +56,12 @@ def browser():
 
 @needs_browser
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
-@pytest.mark.parametrize("hand", ["", "findings"])
+@pytest.mark.parametrize("hand", ["", "elements"])
 def test_back_after_collapse_all_reopens_what_it_folded(browser, big, hand, width, height):
     got = browser.measure(big, _COLLAPSE.replace("HAND", f'"{hand}"'), width=width, height=height)
     assert got["before"] == ([hand] if hand else []), got
     assert got["during"] > 1, got
     assert got["after"] == got["before"], got
     # `UX-4494`, `UX-4625`: the landed page is 1,850 px with its findings folded, so its foot is nearer than 3,000.
-    assert got["y"] >= 900 and abs(got["back"] - got["y"]) <= 1, got
+    # `UX-4633`: 861 px of scroll at 1440, with the findings in their chapters.
+    assert got["y"] >= 800 and abs(got["back"] - got["y"]) <= 1, got

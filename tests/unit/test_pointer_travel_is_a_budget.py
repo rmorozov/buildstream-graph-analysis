@@ -95,7 +95,8 @@ HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10
 #: Chapters no section of which offers ?, JSON and fold together. `change`'s one-row
 #: `restructuring` holds nested tables, so it stays a table (`UX-1152`'s fixer).
-UNOFFERED = {"macro_micro": ["change"], "both_scale": ["change", "compare"]}
+#: `UX-4633`: the first chapter is the plan alone, which composes many keys and so has no JSON of its own.
+UNOFFERED = {"macro_micro": ["change", "decide"], "both_scale": ["change", "compare", "decide"]}
 
 #: `UX-4627`: only a table long enough for a filter box has "more tools".
 UNBOXED = {("macro_micro", "button.tools-more")}

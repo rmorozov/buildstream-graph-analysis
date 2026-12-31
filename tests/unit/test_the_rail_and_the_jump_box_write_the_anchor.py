@@ -76,6 +76,7 @@ _JUMP = (
     _WAIT
     + """(async () => {
   const box = document.getElementById("jump");
+  document.body.style.paddingBottom = "900px";  // `UX-4635`: `evidence` is in the last chapter, past the last screen's top
   const setter = Object.getOwnPropertyDescriptor(
     window.HTMLInputElement.prototype, "value").set;
   const search = async (mode) => {

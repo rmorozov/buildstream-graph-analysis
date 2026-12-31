@@ -56,8 +56,12 @@ const order = (section) => [...section.querySelectorAll("article.finding")]
 const render = (n) => {
   const section = sections.renderFindings(
     Array.from({ length: n }, (_, i) => finding(i)), null, undefined);
-  document.body.append(section);
-  return section;
+  // `UX-4633`: past five they are seated and bounded there, as `boot` does before the chapters.
+  const page = document.createElement("main");
+  page.append(section);
+  document.body.append(page);
+  sections.seatFindings(page);
+  return page;
 };
 
 const one = render(1);

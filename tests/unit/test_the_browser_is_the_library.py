@@ -161,6 +161,8 @@ class TestInARealBrowser:
         look = r"""(async () => {
           const wait = () => new Promise((r) => setTimeout(r, 300));
           await wait();
+          document.querySelector("#chapter-time [data-chapter-open]").click();  // `UX-4633`: the first chapter is one section
+          await wait();
           const shown = [...document.querySelectorAll("section.chapter > section[data-section]")]
             .filter((s) => s.getBoundingClientRect().height > 0 && !s.dataset.element);  // `UX-4622`: the rail lists these
           const mark = () => [...document.querySelectorAll(

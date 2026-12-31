@@ -33,7 +33,7 @@ _DRIVE = r"""
   press(B);
   await wait(900);
   // `UX-4624`, `UX-4631`: no block above an anchor changes its height by itself any more.
-  if (GROWN) document.querySelector("#findings").style.paddingBottom = `${GROWN}px`;
+  if (GROWN) document.querySelector(".decision").style.paddingBottom = `${GROWN}px`;
   await pop(() => history.back());
   await pop(() => history.back());
   await pop(() => history.forward());

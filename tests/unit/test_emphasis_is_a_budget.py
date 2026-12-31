@@ -112,6 +112,8 @@ class TestOneAccentAndNoSecondPalette:
         "w": "element.js sets it per horizon bar, sections.js per column of durations",
         "from": "views.js sets it per bar of the critical path (UX-4623)",
         "at": "drawings.js sets it per decomposition tick (UX-1153)",
+        "all": "pairs.js sets it per column of the graph (UX-4634)",
+        "built": "pairs.js sets it per column of the graph (UX-4634)",
     }
 
     def test_every_token_used_is_a_token_declared(self):

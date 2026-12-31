@@ -355,11 +355,18 @@ class TestTheReportHasChapters:
         """`UX-285`'s outcome, now a property of the chapter order
         rather than of a pass that moved three sections."""
         out = _boot_chapters()
-        assert out["chapters"][-1]["id"] == "run", out["chapters"][-1]
+        # `UX-4635`: the identity stands with what this run can be believed on.
+        assert out["chapters"][-1]["id"] == "believe", out["chapters"][-1]
         # `UX-344`: and `document_shape`, which says how deep the
         # document itself turned out to be - a fact about the artifact,
         # like the producer stamp above it.
-        assert out["chapters"][-1]["members"] == ["run_instance", "summary", "document_shape", "producer"]
+        assert out["chapters"][-1]["members"][-5:] == [
+            "summary",
+            "run_instance",
+            "producer",
+            "document_shape",
+            "findings-believe",
+        ], out["chapters"][-1]
 
     def test_the_blast_control_sits_with_the_table_it_answers(self):
         """`UX-285`'s other outcome. The chapter's declared order puts
@@ -422,7 +429,7 @@ class TestASectionTheTableDoesNotName:
         out = _late()
         assert out["loose"] == [], f"{out['loose']} ended up outside a chapter"
         assert out["home"] == "elements", out
-        assert out["last"] == "run", "the identity chapter no longer closes the document"
+        assert out["last"] == "believe", "the identity chapter no longer closes the document"
 
     def test_grouping_twice_changes_nothing(self):
         """`UX-278` files an element block into its chapter long after
@@ -430,7 +437,7 @@ class TestASectionTheTableDoesNotName:
         document that is already grouped."""
         sections = [["findings", "decide"], ["producer", "raw"], ["element-a-bst", None]]
         once = _group(sections)
-        assert [box["chapter"] for box in once] == ["decide", "elements", "run"]
+        assert [box["chapter"] for box in once] == ["decide", "elements", "believe"]
         assert [box["members"] for box in once] == [["findings"], ["element-a-bst"], ["producer"]]
 
 

@@ -569,7 +569,7 @@ function readerLead(payload, entry) {
   asked.textContent = entry.question ?? "";
   const said = document.createElement("p");
   const answer = document.createElement("a");
-  answer.setAttribute("href", "#findings");
+  answer.setAttribute("href", `#${findingAnchor(finding.id)}`);
   answer.textContent = finding.title ?? finding.id;
   said.append(answer);
   block.append(asked, said);

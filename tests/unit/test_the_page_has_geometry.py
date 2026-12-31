@@ -359,7 +359,9 @@ class TestTheDocumentEndsWithItsIdentity:
           section.removeAttribute("hidden");
       }
       // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll("details:is(.topic, .finding-row)")) row.open = true;
+      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, .finding-row)")) row.open = true;
+      // `UX-4635`: the identity is in the fold of the checks' figures.
+      for (const fold of document.querySelectorAll("[data-section='confidence'] details.figures")) fold.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const box = (name) => {
@@ -372,7 +374,7 @@ class TestTheDocumentEndsWithItsIdentity:
       // `UX-344`: `document_shape` closes the identity chapter, so it
       // is part of the group nothing may be drawn below.
       for (const key of ["summary", "run_instance", "producer",
-                         "document_shape", "findings",
+                         "document_shape", "findings-change",
                          "headline", "next_steps", "blast"])
         out[key] = box(key);
       // `UX-4628`: the control is the box the chapter opens on; the full answer is a fold under it.
@@ -381,11 +383,11 @@ class TestTheDocumentEndsWithItsIdentity:
       // DOM order - the two agree on a page laid out in one column,
       // and disagreeing is itself worth knowing.
       // The last of the group, which `UX-344` made `document_shape`.
-      // `UX-4622`: the other three stand under `run_instance`.
-      const last = out["run_instance"] ?? out["producer"];
+      const last = out["document_shape"] ?? out["producer"];
       out.below = last === null ? [] :
         [...document.querySelectorAll("main section[data-section]")]
-          .filter((n) => n.getBoundingClientRect().bottom + window.scrollY
+          .filter((n) => !n.dataset.section.startsWith("findings-") && n.dataset.section !== "confidence"  // `UX-4633`: the last chapter's own findings
+            && n.getBoundingClientRect().bottom + window.scrollY
                          > last.bottom + 1)
           .map((n) => n.dataset.section);
       return out;
@@ -471,19 +473,21 @@ class TestTheDocumentEndsWithItsIdentity:
         ```
         """
         out = browser.measure(report, self._WHERE, width, height)
-        gap = (out["blast"]["top"] - out["findings"]["bottom"]) / out["vh"]
+        gap = (
+            abs(out["findings-change"]["top"] - out["blast"]["bottom"]) / out["vh"]
+        )  # `UX-4633`: now under the control
         assert gap <= 2.0, f"{gap:.2f} screens between the end of the findings and the blast block at {width}x{height}"
 
     @pytest.mark.parametrize("width,height", VIEWPORTS)
     def test_only_the_diagnosis_separates_them(self, browser, report, width, height):
         """The width-independent form of the clause above, and the one
         that says what "near findings" means: the only thing between the
-        finding and the control is `headline` and `next_steps` - the two
+        control and its findings is `headline` and `next_steps` - the two
         blocks that turn the finding into a diagnosis and name
         `bga blast` as the command to run. A block inserted between them
         widens this gap beyond what those two occupy, at any width."""
         out = browser.measure(report, self._WHERE, width, height)
-        gap = out["blast"]["top"] - out["findings"]["bottom"]
+        gap = out["findings-change"]["top"] - out["blast"]["bottom"]  # `UX-4633`: under the control now
         # `UX-1146`: `next_steps` is the rail's link into the decision now.
         narrative = out["headline"]["bottom"] - out["headline"]["top"]
         # A quarter-screen of slack for the margins between four blocks;
@@ -558,7 +562,7 @@ class TestChaptersCostNoHeight:
           section.removeAttribute("hidden");
       }
       // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll("details:is(.topic, .finding-row)")) row.open = true;
+      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, .finding-row)")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const titles = [...document.querySelectorAll("h2.chapter-title")];
@@ -663,7 +667,7 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
-      for (const row of document.querySelectorAll("details:is(.topic, .finding-row)")) row.open = true;
+      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, .finding-row)")) row.open = true;
       for (let y = 0; y < document.documentElement.scrollHeight;
            y += window.innerHeight) {
         window.scrollTo(0, y);

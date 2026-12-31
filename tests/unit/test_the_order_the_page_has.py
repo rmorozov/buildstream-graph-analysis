@@ -175,7 +175,7 @@ class TestTheOrderIsReadFromTheBootedPage:
     def test_the_decision_comes_before_the_evidence_and_the_overview(self):
         order = _boot_order()
         assert order.index("decision") < order.index("evidence"), order[:5]
-        assert order.index("evidence") < order.index("overview"), order[:5]
+        assert order.index("decision") < order.index("overview"), order[:5]
 
     def test_the_schema_sections_come_after_all_three(self):
         """Everything `render()` appended is evidence, and evidence
@@ -349,16 +349,20 @@ class TestTheSkipCensus:
 INTENDED_ORDER = [
     "decision",
     "headline",  # `UX-4624`: the figures behind the decision, under it
-    "evidence",
-    "findings",
+    # `UX-4633`: each finding is in the chapter whose question it answers.
+    "rebuilds",
     "blast",
+    "findings-change",
     "overview",
     "elements",
     "graph_metrics",
-    "run_instance",
+    # `UX-4635`: what the run rests on is one chapter, the last.
+    "confidence",
+    "evidence",
     "summary",
-    "document_shape",
+    "run_instance",
     "producer",
+    "document_shape",
 ]
 
 # What a run with a shared git repository has in it. Four elements, one
@@ -422,7 +426,8 @@ class TestThePageReadsInTheOrderItShould:
         about the artifact rather than about the run, and it closes the
         same chapter for the same reason `producer` does."""
         order = _boot_order()
-        assert order[-4:] == ["run_instance", "summary", "document_shape", "producer"], order[-7:]
+        # `UX-4635`: closing the fold of figures under the checks, whose own findings follow it.
+        assert order[-5:] == ["summary", "run_instance", "producer", "document_shape", "findings-believe"], order[-7:]
 
     def test_the_element_sections_sit_above_the_identity(self):
         """`UX-216` appends one section per element *after* `render`
@@ -442,7 +447,8 @@ class TestThePageReadsInTheOrderItShould:
         `bga blast <target>` as the command to run."""
         order = _boot_order()
         # `UX-1146`: `next_steps` is drawn in the decision panel, not as a section.
-        assert order.index("rebuilds") == order.index("findings") + 1, order[:10]
+        # `UX-4633`: the findings on a change stand under the control, in its chapter; `blast` is the control's own fold.
+        assert order.index("findings-change") == order.index("rebuilds") + 2, order[:10]
 
     def test_the_control_sits_beside_the_table_when_there_is_one(self):
         """The clause the item could not check when it was filed: both

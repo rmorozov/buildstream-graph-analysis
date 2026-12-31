@@ -43,7 +43,7 @@ _READ = r"""
     return { key: d.closest("[data-section]").dataset.section, shut: !d.open, said: said.textContent, seen: said.checkVisibility(),
       beside: a.left >= q.right - 1 && Math.abs(a.top - q.top) < 12, under: a.top >= q.bottom - 1, folds: d.querySelectorAll(":scope > .rest").length };
   });
-  const key = answers.find((a) => a.key === "graph_metrics").key;
+  const key = answers.find((a) => a.key === "sensitivity").key;
   location.hash = `#${key}`;
   await frames(20);
   const linked = document.querySelector(`#${key} > details`).open;
@@ -168,8 +168,8 @@ def test_every_row_copies_its_own_command_and_the_first_is_the_primary_one(got, 
 def test_a_block_with_an_answer_is_one_shut_row_that_says_it(got, width):
     page = got[width]
     # A block that carries its chapter's drawing stays open.
-    assert set(page["loose"]) <= {"utilization_envelope", "element_duration_distribution"}, page["loose"]
-    assert len(page["answers"]) > 20, len(page["answers"])
+    assert set(page["loose"]) <= {"utilization_envelope", "graph_metrics"}, page["loose"]
+    assert len(page["answers"]) > 16, len(page["answers"])
     where = "beside" if width == 1440 else "under"
     bad = [
         row
@@ -250,8 +250,9 @@ def test_the_columns_count_the_published_durations(got, width):
 
 
 _TITLES = r"""
-document.querySelectorAll("#findings details.topic").forEach((topic) => { topic.open = true; });
-[...document.querySelectorAll("#findings article .finding-row > summary > .title")].filter((t) => t.children.length > 1).map((t) => {
+document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]').forEach((press) => press.click());
+document.querySelectorAll('[data-section^="findings"] > details').forEach((row) => { row.open = true; });
+[...document.querySelectorAll('[data-section^="findings"] article .finding-row > summary > .title')].filter((t) => t.children.length > 1).map((t) => {
   const text = [...t.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
   const range = document.createRange();
   range.selectNodeContents(text);

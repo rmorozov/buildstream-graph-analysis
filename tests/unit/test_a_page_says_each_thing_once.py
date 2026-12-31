@@ -21,13 +21,11 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   const kids = (n) => [...n.children];
   await frames(10);
-  const findings = document.getElementById("findings");
-  // `UX-4625`: every finding is under its topic's row.
-  const topics = [...findings.querySelectorAll("details.topic")], later = topics.at(-1);
-  const loose = kids(findings).filter((n) => n.matches("article.finding"));
-  const found = { loose: loose.length, topics: topics.map((topic) => ({ open: topic.open, said: topic.querySelector("summary > .num").textContent,
-      grades: [...topic.querySelectorAll("article.finding")].map((one) => one.dataset.severity), badge: topic.querySelector(".badge").textContent.toLowerCase() })),
-    title: findings.querySelector("h3").textContent };
+  // `UX-4633`: every finding is under the row of its chapter.
+  const seats = [...document.querySelectorAll('section[data-section^="findings-"] > details.answer-row')], later = seats.at(-1);
+  const found = { loose: document.querySelectorAll('section[data-section="findings"], section.chapter > article.finding').length,
+    seats: seats.map((seat) => ({ open: seat.open, said: seat.querySelector("h3").textContent,
+      grades: [...seat.querySelectorAll("article.finding")].map((one) => one.dataset.severity), badge: seat.querySelector("summary .badge").textContent.toLowerCase() })) };
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
   await frames(20);
   __FULL__
@@ -76,7 +74,7 @@ _READ = r"""
   const doored = door && { open: box.querySelector(":scope > details:is(.rest, .answer-row)").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
   const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
-  const all = (open) => topics.every((topic) => topic.open === open) && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
+  const all = (open) => seats.every((seat) => seat.open === open) && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
   const last = later.querySelector("article.finding[id]");
   location.hash = `#${last.id}`;
   await frames(20);
@@ -120,14 +118,13 @@ WIDTHS = pytest.mark.parametrize("width", [1440, 390])
 
 
 @WIDTHS
-def test_the_findings_open_on_their_topics_gravest_and_count_the_rest(got, width):
+def test_the_findings_open_on_their_chapters_gravest_and_count_the_rest(got, width):
     found = got[width]["found"]
-    assert found["loose"] == 0 and 2 <= len(found["topics"]) <= 5, found
-    assert f"({sum(len(topic['grades']) for topic in found['topics'])})" in found["title"], found
+    assert found["loose"] == 0 and 2 <= len(found["seats"]) <= 5, found
     rank = ["critical", "high", "medium", "low", "info"].index
-    for topic in found["topics"]:
-        assert not topic["open"] and topic["said"].split()[-1] == str(len(topic["grades"])), topic
-        assert rank(topic["badge"]) == min(map(rank, topic["grades"])), topic
+    for seat in found["seats"]:
+        assert not seat["open"] and f"({len(seat['grades'])})" in seat["said"], seat
+        assert rank(seat["badge"]) == min(map(rank, seat["grades"])), seat
 
 
 @WIDTHS
@@ -163,7 +160,7 @@ def test_a_card_names_and_lands_a_row_its_table_holds_back(got, width):
 @WIDTHS
 def test_a_table_opens_on_ten_rows_and_says_how_many_more(got, width):
     long = [t for t in got[width]["tables"] if t["total"] > 12 and not t["chain"]]
-    assert len(long) == 5, long
+    assert len(long) == 4, long
     for table in long:
         assert table["shown"] == 10, table
         assert table["strip"] or not table["bars"], table

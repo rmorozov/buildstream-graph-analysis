@@ -235,8 +235,8 @@ def _chapter(document):
     script = (
         f"const m = await import({module});"
         "const payload = JSON.parse(await new Response(process.stdin).text());"
-        "console.log(m.CHAPTERS.find((c) => c.id === m.partChange.id).sections.includes('blast-tree')"
-        " ? m.partChange.answer({ payload }) : null);"
+        "console.log(m.CHAPTERS.find((c) => c.id === m.partElements.id).sections.includes('blast-tree')"
+        " ? m.partElements.answer({ payload }) : null);"
     )
     done = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -264,7 +264,7 @@ def test_where_no_change_rebuilds_another_it_is_said_once_and_nothing_ranks_zero
     assert "top_blast_radius" not in elements and "blast_radius_ranked_by" not in elements
     assert "blast-radius-reach" not in {f["id"] for f in document["findings"]}
     assert "graph_shape" not in document["headline"]
-    assert _chapter(document) == NONE_REBUILT
+    assert _chapter(document) == f"4 elements. {NONE_REBUILT}"
 
 
 def test_a_rebuild_figure_says_rebuilds_and_downstream_is_what_waits(tmp_path, capsys):
@@ -291,7 +291,7 @@ def test_a_rebuild_figure_says_rebuilds_and_downstream_is_what_waits(tmp_path, c
         assert "lib.bst (4 downstream elements" in ranked and "host.bst (1 downstream element" in ranked, ranked
     if reach:
         assert "lib.bst (rebuilds 1 other)" in reach and "1 other element rebuilds" in reach, reach
-    assert _chapter(document).startswith("A change to lib.bst rebuilds 1 other element ")
+    assert "A change to lib.bst rebuilds 1 other, the most" in _chapter(document)
 
 
 def test_the_two_findings_keep_their_own_numbers():

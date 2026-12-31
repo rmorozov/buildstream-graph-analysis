@@ -95,7 +95,7 @@ _LOOK = """
     raws: [...main.querySelectorAll("[data-raw]")]
       .map((n) => n.getAttribute("data-raw")),
     ran: Object.fromEntries([...main.querySelectorAll('section[data-element] [data-role="what-ran"]')].map((at) => [at.closest("section").dataset.element,
-      [...at.querySelector(".programs > li").children].map((n) => n.textContent)])),
+      [...at.querySelector(".bar-lines > li").children].map((n) => n.textContent)])),
     waited: Object.fromEntries([...main.querySelectorAll('[data-role="ran-and-waited"]')].map((n) => [n.closest("section").dataset.element, n.textContent])),
     advice: [...main.querySelectorAll("p.advice")].map((p) => ({
       severity: p.getAttribute("data-severity"),
@@ -244,9 +244,9 @@ class TestThePublishedSentenceIsPrinted:
             ids = {advice["id"] for advice in entry.get("recommendations") or []}
             top = entry.get("dominant_binary")
             if "cpu-concentration" in ids:
-                name, _, share, _, runs = out["ran"][entry["element"]]
-                assert name.split()[0] == top["binary"] and share == f"{top['cpu_share']:.1%}", (entry["element"], name)
-                assert runs.split()[0] == f"{top['count']:,}", runs
+                name, _, _, share = out["ran"][entry["element"]]
+                assert name.startswith(top["binary"]) and share == f"{top['cpu_share']:.1%}", (entry["element"], name)
+                assert name.endswith(f" {top['count']:,} run{'s' * (top['count'] != 1)}"), name
                 drawn += 1
             if "starved-for-a-core" in ids:
                 assert "less CPU work or more cores" in out["waited"][entry["element"]], entry["element"]
@@ -348,6 +348,7 @@ _CLICK_INSPECT_JS = r"""
   return [...document.querySelectorAll('[data-list="direct"]')].map((n) => ({
     element: n.closest('section')?.getAttribute('data-element'),
     text: n.textContent,
+    label: n.previousElementSibling?.textContent.split(" ")[0],
   }));
 })()
 """
@@ -401,7 +402,7 @@ class TestTheElementCardListsDirectFanIn:
         out = browser.measure(scale_page, _CLICK_INSPECT_JS, 1440, 900)
         assert out, "no element card named its direct dependencies"
         for entry in out:
-            assert entry["text"].startswith("Depends on: "), entry
+            assert entry["label"] == "Needs" and entry["text"].strip(), entry
 
 
 if __name__ == "__main__":  # pragma: no cover

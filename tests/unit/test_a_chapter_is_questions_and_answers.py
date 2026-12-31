@@ -43,7 +43,7 @@ _READ = r"""
     return { key: d.closest("[data-section]").dataset.section, shut: !d.open, said: said.textContent, seen: said.checkVisibility(),
       beside: a.left >= q.right - 1 && Math.abs(a.top - q.top) < 12, under: a.top >= q.bottom - 1, folds: d.querySelectorAll(":scope > .rest").length };
   });
-  const key = answers.find((a) => a.key === "sensitivity").key;
+  const key = answers.find((a) => a.shut && a.seen).key;
   location.hash = `#${key}`;
   await frames(20);
   const linked = document.querySelector(`#${key} > details`).open;

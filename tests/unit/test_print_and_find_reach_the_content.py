@@ -7,7 +7,7 @@ is `hidden="until-found"`, and a find opens the twin. On the
 1,202-element two-plane run every element a bound left unmounted is a
 Jump hit, a press on one - or on a ranked card's element in a shut
 chapter - opens its card and lands on it, and a bounded element table's
-filter placeholder names Jump.
+filter placeholder says it looks in all of them.
 UX-1196: there the critical path's head-and-tail fold prints all 22 rows
 and no stub at 794 and 390, copies 22 rows and no stub, and its card's
 link lands a folded row in view; `macro_micro`'s 10-row listing sorts.
@@ -402,4 +402,5 @@ class TestPrintAndFindReachTheContent:
     def test_the_bounded_element_table_names_jump(self, seen):
         jump = seen["big"]["jump"]
         assert jump["bounded"] >= 1200, jump
-        assert "Jump" in (jump["placeholder"] or ""), jump
+        # `UX-4656`: the box finds a detached row itself, and says how many it looks in.
+        assert jump["placeholder"].startswith(f"Any of {jump['uids']:,} by name"), jump

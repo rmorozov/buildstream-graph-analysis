@@ -1,7 +1,7 @@
-"""UX-1234: the critical-path probability column and its card field read "On the path"; Element durations reads "Element duration" (one title per field: `duration_us` holds "Duration").
+"""UX-1234: the critical-path probability column and its card field read "On the path"; Element durations reads "Took" (`UX-4656`; `duration_us` holds "Duration").
 
 Read on the 1,802-element two-plane page (`gen-synthetic --seed 1 --store
---layers 30 --width 60`), Critical path view: column head and on-demand card
+--layers 30 --width 60`), the view of what an element waits on: column head and on-demand card
 label of each; the old words (`probability`, `durations`) still parse as that
 column. 30 layers, so the chain outruns the ranked sections and its tail
 elements open on-demand cards (`UX-1244`: at 20 every chain row has a ranked one).
@@ -26,7 +26,7 @@ _READ = r"""
 (async () => {
   for (const b of document.querySelectorAll("section.chapter")) b.setAttribute("data-open", "true");
   const select = document.querySelector('select.preset-view[data-table="elements"]');
-  select.value = "Critical path";
+  select.value = "What does my element wait on";
   select.dispatchEvent(new Event("change", { bubbles: true }));
   const table = document.querySelector('table[data-table="elements"]');
   const heads = {};
@@ -65,7 +65,7 @@ def test_the_column_and_the_card_read_on_the_path_and_duration(tmp_path):
     with Browser(chrome) as browser:
         got = browser.measure(pages.two_plane_uri(("--layers", "30", "--width", "60"), name="big"), _READ, 1440, 900)
     assert got["heads"]["probability"] == got["card"]["probability"] == "On the path", got
-    assert (got["heads"]["element_durations"], got["card"]["duration_us"]) == ("Element duration", "Duration"), got
+    assert (got["heads"]["element_durations"], got["card"]["duration_us"]) == ("Took", "Duration"), got
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

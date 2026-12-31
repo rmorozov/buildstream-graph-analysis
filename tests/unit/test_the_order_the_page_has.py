@@ -350,12 +350,12 @@ INTENDED_ORDER = [
     "decision",
     "headline",  # `UX-4624`: the figures behind the decision, under it
     # `UX-4633`: each finding is in the chapter whose question it answers.
-    "rebuilds",
-    "blast",
-    "findings-change",
     "overview",
-    "elements",
+    "elements",  # `UX-4656`: and what if I change one, asked of the same table
     "graph_metrics",
+    "resource_blast",
+    "blast",
+    "also-elements",
     # `UX-4635`: what the run rests on is one chapter, the last.
     "confidence",
     "evidence",
@@ -440,15 +440,14 @@ class TestThePageReadsInTheOrderItShould:
         assert max(elements) < order.index("run_instance"), order[-8:]
 
     def test_the_blast_control_sits_with_the_findings(self):
-        """Item 3. `next_steps` rather than `findings` itself, because
-        `findings`, `headline` and `next_steps` are one narrative in the
-        payload's own order and the control belongs after it, not wedged
-        inside it - and `next_steps` is where the run prints
-        `bga blast <target>` as the command to run."""
+        """Item 3. `UX-4656`: the control is in the row on sources, and what was found is a later row of the same chapter."""
         order = _boot_order()
-        # `UX-1146`: `next_steps` is drawn in the decision panel, not as a section.
-        # `UX-4633`: the findings on a change stand under the control, in its chapter; `blast` is the control's own fold.
-        assert order.index("findings-change") == order.index("rebuilds") + 2, order[:10]
+        between = order[order.index("blast") + 1 : order.index("also-elements")]
+        assert order.index("elements") < order.index("blast") and set(between) <= {
+            "most-before-it",
+            "dependency-costs",
+            "restructuring",
+        }, order
 
     def test_the_control_sits_beside_the_table_when_there_is_one(self):
         """The clause the item could not check when it was filed: both

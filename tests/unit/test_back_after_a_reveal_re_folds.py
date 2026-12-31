@@ -85,7 +85,7 @@ _STEPS = [
     _BACK,  # rail_back
     # The reader shuts the revealed chapter, then leaves by another link.
     *_follow("#restructuring"),
-    {"read": 'document.querySelector("[data-chapter-open=change]").click(); __j.settled()'},
+    {"read": 'document.querySelector("[data-chapter-open=elements]").click(); __j.settled()'},
     *_follow("#confidence"),
     _BACK,  # shut_back
     {
@@ -155,5 +155,7 @@ class TestBackUnwindsAReveal:
 
     def test_back_keeps_folds_the_reader_opened(self, journey):
         """`Expand all` then a click: back() re-folds nothing."""
-        assert journey["expanded"]["chapters"] == 6, journey  # `UX-4635`: the run's identity is no chapter of its own
-        assert journey["expanded_back"]["chapters"] == 6, journey
+        assert journey["expanded"]["chapters"] == 5, (
+            journey
+        )  # `UX-4635`, `UX-4656`: neither the run's identity nor a change is a chapter of its own
+        assert journey["expanded_back"]["chapters"] == 5, journey

@@ -278,7 +278,6 @@ class TestARailClickLandsUnderTheHeader:
             "confidence",
             "findings-believe",
             "nothing-elements",
-            "restructuring",
             "serialization_point_risks",
             "utilization_envelope",
         }, sorted(at_end)

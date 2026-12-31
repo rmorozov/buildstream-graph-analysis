@@ -60,7 +60,7 @@ _READ = r"""
   const opened = table && { before, after: own(table).length, total: Number(table.dataset.rows), left: pick.hidden };
   const heads = [...document.querySelectorAll("section[data-section] > .section-head, .answer-row > .section-head")].filter((h) => h.checkVisibility()).map((h) => {
     const at = (s) => h.querySelector(`:scope > ${s}`)?.getBoundingClientRect();
-    const title = at("h3"), json = h.querySelector(":scope > .json-toggle");
+    const title = at("h3") ?? at("h4"), json = h.querySelector(":scope > .json-toggle");
     const line = h.parentElement.matches(".answer-row") || title && ["button.collapse", "button.describe", "button.json-toggle"].map(at).filter(Boolean)
       .every((r) => r.top < title.bottom && r.bottom > title.top && r.top < title.top + 24);
     return { id: h.closest("section").id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],

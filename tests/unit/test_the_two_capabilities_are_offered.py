@@ -83,7 +83,7 @@ _LOOK = """
       top: (blast.getBoundingClientRect().top + window.scrollY) / vh,
       // UX-668: every section wears its reader chip inside the h2; the
       // heading under test is the text without it.
-      heading: [...(blast.querySelector("h2, h3")?.childNodes ?? [])]
+      heading: [...(blast.querySelector("h2, h3, h4")?.childNodes ?? [])]
         .filter((n) => !(n.matches?.("[data-reader-tag]")))
         .map((n) => n.textContent).join("") ?? "",
       command: blast.querySelector("code")?.textContent ?? "",
@@ -231,7 +231,7 @@ class TestTheBlastSectionSpellsItsCommand:
 
     def test_the_section_names_the_capability_not_its_absence(self, browser, pages, label):
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
-        assert out["blast"]["heading"].strip().endswith("Blast radius"), out["blast"]["heading"]
+        assert out["blast"]["heading"].startswith("Ask it of one element"), out["blast"]["heading"]
         # `UX-282`'s rule: the served/exported difference is stated
         # inside the section, where a reader meets it.
         assert "server" in out["blast"]["text"], out["blast"]["text"][:200]
@@ -243,10 +243,10 @@ class TestTheBlastSectionSpellsItsCommand:
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
         offline = [entry for entry in out["rail"] if "offline" in entry.lower()]
         assert offline == [], f"{label}: the rail still says {offline}"
-        # `UX-4628`: the box asks the question, and the full answer is a fold under it.
-        assert "What does one element rebuild?" in out["rail"], (
-            f"{label}: the rail entries for this section are {[e for e in out['rail'] if 'rebuild' in e.lower()]}"
-        )
+        # `UX-4656`: the chapter on the elements asks it, and the full answer is under the sources.
+        assert {"Which sources rebuild the most?", "Rebuilds the most"} <= {
+            re.sub(r" \(.*", "", one) for one in out["rail"]
+        }, f"{label}: the rail entries for this section are {[e for e in out['rail'] if 'rebuild' in e.lower()]}"
 
 
 class TestTheLeadQuotesAControlThatExists:

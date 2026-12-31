@@ -3194,27 +3194,66 @@ EVIDENCE_QUANTITIES.update(
 # it), `where` tests a column the element records already carry.
 # Nothing here computes a membership the payload does not have -
 # Direction 7's boundary, and the reason `UX-288` came first.
+
+
+def _ranked_by(column: str, *more: str) -> list[str]:
+    """The four figures every labelled view has, the one it ranks by beside the element's name."""
+    figures = ["realizable_saving_us", "element_durations", "runq_us", "rebuild_count"]
+    return ["element", column, *[name for name in figures if name != column], *more]
+
+
 _ELEMENT_PRESETS = [
+    # `UX-4656`: a view with a `label` is a button over the table, the others are in its list; the same figures in each,
+    # the one it ranks by first.
     {
         "name": "All elements",
+        "label": "What a fix saves",
         "question": "Which element should I look at?",
-        "columns": [
-            "element",
-            "realizable_saving_us",
-            "element_durations",
-            "rebuild_count",
-        ],
+        "columns": _ranked_by("realizable_saving_us"),
         # `UX-4627`: what fixing it saves, where the path sets the length; then, and elsewhere, what it took.
         "sort": {"column": "realizable_saving_us", "direction": "desc", "then": "element_durations"},
     },
     {
+        "name": "Longest",
+        "label": "Longest",
+        "question": "Which element took the longest?",
+        "columns": _ranked_by("element_durations"),
+        "requires": ["realizable_saving_us"],
+        "sort": {"column": "element_durations", "direction": "desc"},
+    },
+    {
         "name": "Critical path",
+        "label": "On the path",
         "question": "Which elements are on the chain that binds?",
         # In the order the chain runs, which is the order the
         # selection is published in - the page does not need to know
         # what a critical path is to draw it in the right order.
         "from": "critical_path_detail",
-        "columns": ["element", "element_durations", "unweighted_depth", "slack", "element_kind", "probability"],
+        "columns": _ranked_by("element_durations", "unweighted_depth"),
+    },
+    {
+        "name": "Latent heavies",
+        "label": "Big, off the path",
+        "question": "What is big and off the chain?",
+        # UX-1193: the section's population, so one name counts one set.
+        "from": "latent_heavies",
+        "columns": _ranked_by("element_durations", "slack"),
+    },
+    {
+        "name": "Waited for a core",
+        "label": "Waited for a core",
+        "question": "Which element waited the longest for a free core?",
+        "columns": _ranked_by("runq_us"),
+        "requires": ["runq_us"],
+        "sort": {"column": "runq_us", "direction": "desc"},
+    },
+    {
+        "name": "Rebuilds the most",
+        "label": "Rebuilds the most",
+        "question": "Which element rebuilds the most others when it changes?",
+        "columns": _ranked_by("rebuild_count"),
+        "requires": ["rebuild_count"],
+        "sort": {"column": "rebuild_count", "direction": "desc"},
     },
     {
         "name": "Leaves",
@@ -3244,13 +3283,6 @@ _ELEMENT_PRESETS = [
             "weighted_duration_us",
             "element_kind",
         ],
-    },
-    {
-        "name": "Latent heavies",
-        "question": "What is big and off the chain?",
-        # UX-1193: the section's population, so one name counts one set.
-        "from": "latent_heavies",
-        "columns": ["element", "element_durations", "unweighted_depth", "slack", "downstream_count", "risk_score"],
     },
     # `UX-829`: the joined fields with no view of their own - measured
     # on the scale export, `unweighted_depth`, `criticality_probability`

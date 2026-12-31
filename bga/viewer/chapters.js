@@ -527,13 +527,13 @@ export function foldTwins(root, make) {
 
 /** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it.
  *  A block that carries its chapter's drawing stays open. */
-const DRAWN = new Set(["utilization_envelope", "binary_cost", "graph_metrics", "confidence"]);
+const DRAWN = new Set(["utilization_envelope", "binary_cost", "confidence"]);
 export function foldAnswers(root, make) {
   for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
     const heading = section.querySelector("h2, h3");
     const said = [...section.children].find((node) => /^(section-answer|status)$/.test(node.getAttribute("data-role")))
       ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
-    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs, .levels, .checks"))) continue;
+    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs, .checks"))) continue;
     const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
     // The shim has no `childNodes`.
     if (said.childNodes) answer.append(...said.childNodes); else answer.textContent = said.textContent;
@@ -557,7 +557,7 @@ export const PARTS = {
   capacity_recommendation: ["agent_sizing", "capacity_verdict"],
   occupancy: ["ready_queue", "utilisation"],
   utilization_envelope: ["underutilized_intervals", "overcommitted_intervals"],
-  graph_metrics: ["parallelism", "blast_radius_distribution", "fan_in_distribution"],
+  graph_metrics: ["bottleneck", "sensitivity", "graph_summary", "parallelism", "blast_radius_distribution", "fan_in_distribution"],
   blast_radius_distribution: ["fan_in_distribution"],
   sensitivity: ["graph_summary"],
   confidence: ["provenance"],
@@ -582,14 +582,8 @@ function gatherTwins(sectionOf, why, make) {
   if (held.length > 1) path.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${held.length}`), ...held));
 }
 
-/** `UX-4628`, `UX-4629`: a chapter that opens on its answer holds the rest of that question in one fold under it. */
+/** `UX-4629`: a chapter that opens on its answer holds the rest of that question in one fold under it. */
 function gatherUnder(sectionOf, make) {
-  const asked = sectionOf("rebuilds");
-  const wider = ["resource_blast", "blast", "blast-tree"].map(sectionOf).filter(Boolean);
-  if (asked && wider.length) {
-    asked.append(make("details", { class: "rest", "data-fold": "rest" },
-      make("summary", {}, sectionOf("resource_blast") ? "Shared sources, and one element in full" : "One element in full"), ...wider));
-  }
   // `UX-4635`: the checks say it; the figures of each are in one fold.
   const trust = sectionOf("confidence");
   if (trust?.querySelector(".checks")) {
@@ -765,6 +759,8 @@ export function revealAndLand(node, behavior, at) {
     while (stub && stub.className !== "fold-row") stub = stub.previousElementSibling;
     stub?.querySelector?.("button")?.click?.();
   }
+  // `UX-4657`: and the block it is in is laid out first: its 600px estimate, made good after the landing, moved the row off the screen.
+  node?.closest?.("section.chapter > section")?.style?.setProperty?.("content-visibility", "visible");
   const view = node?.ownerDocument?.defaultView ?? globalThis;
   let landed = null;
   let landedAt = null;

@@ -11,6 +11,7 @@ import { COLUMNS, DIRECTION, QUESTION, PRESETS, INLINE, KEYED_BY, KEYED_BY_ELEME
          doubts, tally, title } from "./format.js";
 import { identify, labelFor } from "./controls.js";
 import { applyPreset, boundPairs, plural } from "./tables.js";
+import { views } from "./rows.js";
 import { TABLE_OPENS_BOUNDED_ABOVE, buildTable, oneRecord, renderStructured,
          renderText } from "./structured.js";
 
@@ -127,7 +128,7 @@ export function elementSignalTable(elements, node, join = null,
     .filter((name) => name !== "element" && name !== SAVES);
   const hint = {
     [COLUMNS]: [{ key: "element", title: "Element" },
-                ...saves?.size ? [{ key: SAVES, title: "Fixing it saves", quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
+                ...saves?.size ? [{ key: SAVES, title: "A fix saves, alone", quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
                 ...columns.map((name) => {
                   // `UX-835`: no blanket "count" here - `mapTable`'s
                   // record branch above already learned this default
@@ -137,7 +138,7 @@ export function elementSignalTable(elements, node, join = null,
                   const measure = quantityFor(origin.get(name)
                                               ?? childNode(node, name), name)
                     ?? guessQuantity(name);
-                  return { key: name, title: title(name, measure),
+                  return { key: name, title: TITLES[name] ?? title(name, measure), called: title(name, measure), absent: name === "element_durations" ? () => "not built" : undefined,
                            quantity: measure };
                 })],
     [QUESTION]: "Which element should I look at?",
@@ -157,6 +158,8 @@ export function elementSignalTable(elements, node, join = null,
 }
 
 const SAVES = "realizable_saving_us";
+//: `UX-4656`: what the columns every view has are called over the table.
+const TITLES = { element_durations: "Took", runq_us: "Waited for a core" };
 
 //: `UX-4627`: rows of the path past the ones `bga` prices (`REALIZABLE_SAVING_CANDIDATES`): what a fix saves is not known, which is not none.
 const UNPRICED = new WeakSet();
@@ -263,6 +266,8 @@ export function presetTable(key, rows, presets, hint, node, payload, help = null
     .map((preset) => ({ preset, view: applyPreset(preset, rows, payload) }))
     .filter((entry) => entry.view);
   if (usable.length < 2) return null;
+  // Where no fix shortens the build the first view ranks by time, and says so.
+  const named = (preset) => (preset.label && preset.sort && !carried.has(preset.sort.column) ? "Longest" : preset.label);
 
   const slot = el("div", { class: "preset-table", "data-presets":
                            usable.map((e) => e.preset.name).join("|") });
@@ -272,8 +277,13 @@ export function presetTable(key, rows, presets, hint, node, payload, help = null
   identify(select, `view-${key}`);
   for (const { preset, view } of usable) {
     select.append(el("option", { value: preset.name, title: preset.question ?? null },
-                     `${preset.name} (${tally(view.total)})`));
+                     `${named(preset) ?? preset.name} (${tally(view.total)})`));
   }
+  // `UX-4656`: the questions asked most are buttons that press the list, which holds them all; a phone has the list alone.
+  const buttons = views(usable.filter(({ preset }) => preset.label).map(({ preset }) => [preset.name, named(preset)]), usable[0].preset.name, (name) => {
+    select.value = name;
+    select.dispatchEvent?.(new Event("change", { bubbles: true }));
+  }, "View");
   const body = el("div", { class: "preset-body" });
   let opened = false;
 
@@ -284,27 +294,34 @@ export function presetTable(key, rows, presets, hint, node, payload, help = null
     body.dispatchEvent?.(new Event("bga:redraw", { bubbles: true }));
     const entry = usable.find((e) => e.preset.name === name) ?? usable[0];
     const { preset, view } = entry;
+    for (const button of buttons.children) button.setAttribute("aria-pressed", String(button.getAttribute("data-view") === preset.name));
     // The columns this view shows, in the order it names them - and
     // only the ones the run actually carries, so a preset naming a
     // column an older payload lacks degrades to the columns it has
     // rather than to a wall of empty cells.
     const present = new Set(rows.flatMap(Object.keys));
     const columns = preset.columns.filter((column) => present.has(column));
+    const place = (spec) => { const at = columns.indexOf(spec.key ?? spec); return at < 0 ? columns.length : at; };
     const viewHint = {
       ...hint,
       // `UX-4620`: a column this view leaves out is still read by the box: `downstream > 100` in any view.
-      [COLUMNS]: (hint[COLUMNS] ?? []).filter((spec) => read.has(spec) || columns.includes(spec.key ?? spec)).map((spec) => (spec.drawn === false || columns.includes(spec.key ?? spec) ? spec : { ...spec, drawn: false, elsewhere: true })),
+      [COLUMNS]: (hint[COLUMNS] ?? []).filter((spec) => read.has(spec) || columns.includes(spec.key ?? spec)).map((spec) => (spec.drawn === false || columns.includes(spec.key ?? spec) ? spec : { ...spec, drawn: false, elsewhere: true }))
+        // In the order the view names them.
+        .sort((a, b) => place(a) - place(b)),
       [QUESTION]: preset.question ?? hint[QUESTION],
     };
     const built = buildTable("elements", view.shown, viewHint, node);
     built.table.setAttribute("data-preset", preset.name);
+    if (preset.label) built.table.setAttribute("data-labelled", "");
     // `UX-366`: **the caption says how big this view is; the badge
     // says how much of it is shown**. `UX-4627`: a view of every element says neither; its name in the list does.
-    const asked = preset.question && preset.question !== hint[QUESTION] ? `${preset.question} ` : "";
+    const asked = !preset.label && preset.question ? `${preset.question} ` : "";
     const cut = view.total < rows.length ? `${tally(view.total)} of ${tally(rows.length)} elements` : "";
     // `UX-4627`: what a reader needs less often than the rows is one press away, so the tools are one line.
     const { tools } = built;
-    if (tools.querySelector(".table-filter")) {
+    const box = tools.querySelector(".table-filter");
+    if (box) {
+      box.setAttribute("placeholder", `Any of ${tally(rows.length)} by name: what if I change it?`);
       const rest = el("div", { class: "tools-rest", id: `more-${key}`, hidden: !opened },
         help, ...[...tools.children].filter((one) => one.matches?.(".copy-rows, .density, .top-n")));
       const more = el("button", { type: "button", class: "tools-more", "aria-expanded": String(opened), "aria-controls": rest.id,
@@ -334,9 +351,27 @@ export function presetTable(key, rows, presets, hint, node, payload, help = null
   // second complaint the Issues panel raised on this page.
   const presetLabel = el("label", { class: "preset-label" }, "View: ");
   labelFor(presetLabel, select, `view-${key}`);
-  slot.append(el("div", { class: "preset-bar" }, presetLabel, select), body);
+  slot.append(el("div", { class: "preset-bar" }, buttons, presetLabel, select), body);
+  const add = (preset, figures) => {
+    for (const { spec, of } of figures) {
+      for (const row of rows) row[spec.key] = of(row.element) ?? null;
+      hint[COLUMNS].push(spec);
+      read.add(spec);
+    }
+    const view = applyPreset(preset, rows, payload);
+    usable.push({ preset, view });
+    select.append(el("option", { value: preset.name }, `${preset.label} (${tally(view.total)})`));
+    const button = el("button", { type: "button", "data-view": preset.name, "aria-pressed": "false" }, preset.label);
+    button.addEventListener("click", () => { select.value = preset.name; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    buttons.append(button);
+  };
+  LATER.set(select, add);
   return { node: slot, select, draw, presets: usable.map((e) => e.preset) };
 }
+
+const LATER = new WeakMap();
+/** `UX-4656`: one more view of a table that is on the page, for figures that came after it: `figures` are `{ spec, of(uid) }`. */
+export const addView = (select, preset, figures) => LATER.get(select)?.(preset, figures);
 
 /** `UX-1252`: an absent value (none, an empty list or map) or a recorded zero; UX-1270: a boolean answers, never folds. */
 const allClear = (value) => (value === 0 ? "zero" : value === null
@@ -514,11 +549,8 @@ export function renderPairs(key, object, hint = {}, node = undefined,
   }
   // `UX-419`: a map grows with the payload too, and had no bound at all.
   const bound = boundPairs(list, TABLE_OPENS_BOUNDED_ABOVE);
-  // `UX-4620`: under the element table, what ranks the same elements is one press away.
-  if (joined && rows.length) {
-    parts.push(el("details", { class: "rest", "data-fold": "rest", "data-levels": "1", "data-rows": rows.length },
-      el("summary", {}, `Rankings \u00b7 1 level, ${rows.length === 1 ? "1 row" : `${rows.length} rows`}`), door, list, bound));
-  } else parts.push(door, list, bound);
+  // `UX-4656`: what ranks the elements is a view of their table, and the row under it.
+  if (!joined) parts.push(door, list, bound);
   return el("section", { "data-section": key, "data-rail": heading(key, hint).rail },
                         ...parts);
 }

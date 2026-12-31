@@ -36,7 +36,7 @@ _MEASURE = r"""
     return line ? [...line.querySelectorAll("[data-finding-id]")].map((s) => s.dataset.findingId) : [];
   };
   return {
-    cards: [...document.querySelectorAll('[data-section^="findings"] article.finding')].map((a) => ({
+    cards: [...document.querySelectorAll("article.finding")].map((a) => ({
       id: a.dataset.findingId, since: a.dataset.since ?? null,
       mark: a.querySelector(".badge.since")?.textContent ?? null })),
     resolved: ids("findings-resolved"),

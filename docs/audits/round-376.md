@@ -26,6 +26,7 @@ A real build does not get there: under a caller with 1,100 open files, BuildStre
 
 - **8 of 8 mutations red**, in the task's Outcome.
 - **Both reds were reproduced** with 1,030 files held open, and are green with none.
+- The first CI run was red in the lab's root cells: one copies the suite's shared files by name into another tree, and the new file was not on its list.
 - **Not run here:** the job itself, the whole suite on two workers with BuildStream. It runs on main.
 
 ## Breaker Lows

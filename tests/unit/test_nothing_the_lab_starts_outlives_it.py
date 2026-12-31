@@ -689,7 +689,15 @@ def test_a_payload_in_a_nested_pid_namespace_is_charged_under_its_inner_pid(tmp_
 # --- as uid 65534 -----------------------------------------------------------------------------------------------
 
 
-STAGED = ("tools", "bga", "pyproject.toml", "tests/conftest.py", "tests/tiers.py", "tests/token_fault.py")
+STAGED = (
+    "tools",
+    "bga",
+    "pyproject.toml",
+    "tests/conftest.py",
+    "tests/descriptors.py",
+    "tests/tiers.py",
+    "tests/token_fault.py",
+)
 STAGED += ("tests/dom_shim.mjs", "tests/unit/__init__.py", f"tests/unit/{pathlib.Path(__file__).name}")
 
 

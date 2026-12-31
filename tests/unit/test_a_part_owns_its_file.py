@@ -4,7 +4,10 @@ Two sessions can change two parts at once only while neither imports the other;
 what they share stands in a module that is not a part.
 """
 
+import json
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -55,3 +58,33 @@ def test_the_page_draws_every_part_s_answer():
     listed = re.search(r"const PAGE_PARTS = \[([^\]]*)\]", _text(VIEWER / "app.js"))[1].split(", ")
     declared = [one for path in PARTS for one in re.findall(r"^export const (part\w+) = ", _text(path), re.M)]
     assert sorted(listed) == sorted(declared)
+
+
+_DRAWN = """
+const shim = await import("./tests/dom_shim.mjs");
+shim.installDocument();
+globalThis.window = { location: { hash: "", search: "" }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+const { chapters, drawParts } = await import("./bga/viewer/chapters.js");
+const root = shim.makeNode("div");
+const section = (key) => { const node = shim.makeNode("section"); node.setAttribute("data-section", key); return node; };
+root.append(section("occupancy"), section("criticality"), section("whatever"));
+const seen = [];
+drawParts(root, [{ id: "elements" }, { id: "time", sections: ["criticality", "not_here"],
+  draw: (context) => { seen.push(context.payload); return [section("time-two"), null, section("time-one")]; } }], { payload: 7 });
+chapters(root, globalThis.document);
+console.log(JSON.stringify({ seen, held: Object.fromEntries(root.children.map((box) => [box.getAttribute("data-chapter"),
+  box.querySelectorAll("[data-section]").map((node) => node.getAttribute("data-section"))])) }));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_part_that_draws_replaces_the_blocks_it_names():
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", _DRAWN], cwd=VIEWER.parents[1], capture_output=True, text=True, check=True
+    )
+    got = json.loads(done.stdout)
+    assert got["seen"] == [7]
+    assert got["held"]["time"][:2] == ["time-two", "time-one"], "a part's rows stand first, in the order it gave them"
+    everything = [one for held in got["held"].values() for one in held]
+    assert "criticality" not in everything
+    assert {"occupancy", "whatever"} <= set(everything), "a block no part names stays"

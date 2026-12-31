@@ -1802,6 +1802,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     sibling_documents: dict[str, dict[str, dict]] = {}
     sibling_lock: Optional[threading.Lock] = None
 
+    def _root_for(self, raw: str) -> str:
+        """The directory of the run `?run=` names, or this one's (`UX-4653`: a trial asks the build on screen)."""
+        wanted = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query).get("run", [""])[0]
+        return self.sibling_runs.get(wanted) or self.run_root
+
     def _for_run(self, raw: str) -> dict[str, dict]:
         """The documents for the run `?run=` names, or this one's.
 
@@ -1974,7 +1979,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             # string from a url is not something to hand a path walker.
             return self._refuse(400, "target is too long")
         try:
-            return self._json(blast_answer(self.run_root, target))
+            return self._json(blast_answer(self._root_for(raw), target))
         except Exception as error:
             return self._refuse(422, f"{target}: {error}")
 
@@ -1987,7 +1992,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._refuse(400, "too many elements, or a drop_edge without its SUCC")
         elements = [uid for uid in raw_elements.split(",") if uid.strip()]
         try:
-            return self._json(whatif_answer(self.run_root, elements, list(zip(names[::2], names[1::2]))))
+            return self._json(whatif_answer(self._root_for(raw), elements, list(zip(names[::2], names[1::2]))))
         except Exception as error:
             return self._refuse(422, str(error))
 

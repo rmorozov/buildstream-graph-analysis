@@ -67,6 +67,18 @@ import { CHAPTERS, RAIL_CHAPTER, UNCHAPTERED } from "./outline.js";
 // never-focused - so chaptering steps over it rather than filing it.
 const TRANSIENT = "focus-investigation";
 
+/** `UX-4651`: a part that has a `draw` gives its chapter's rows, in their order; the `sections` it names are the blocks they replace. */
+export function drawParts(root, parts, context) {
+  for (const part of parts) {
+    if (!part.draw) continue;
+    for (const key of part.sections ?? []) [...root.children].find((node) => node.getAttribute("data-section") === key)?.remove();
+    for (const node of part.draw(context).filter(Boolean)) {
+      node.setAttribute("data-part", part.id);
+      root.append(node);
+    }
+  }
+}
+
 /** Which chapter a section belongs to: the table first, then its rail. */
 export function chapterFor(key, rail) {
   if (!key) return UNCHAPTERED.id;
@@ -78,7 +90,7 @@ export function chapterFor(key, rail) {
 }
 
 function chapterOf(node) {
-  return chapterFor(node.getAttribute?.("data-section"),
+  return node.getAttribute?.("data-part") ?? chapterFor(node.getAttribute?.("data-section"),
                     node.getAttribute?.("data-rail"));
 }
 
@@ -211,7 +223,9 @@ function ordered(chapter, members) {
     node.getAttribute?.("data-section")) ?? -1;
   const declared = members.filter((node) => at(node) >= 0)
     .sort((one, two) => at(one) - at(two));
-  return [...declared, ...members.filter((node) => at(node) < 0)];
+  // A drawn part's rows come first, in the order it gave them.
+  const drawn = members.filter((node) => node.getAttribute?.("data-part"));
+  return [...drawn, ...[...declared, ...members.filter((node) => at(node) < 0)].filter((node) => !drawn.includes(node))];
 }
 
 function makeBox(chapter, doc, payload, first, comparison, parts) {

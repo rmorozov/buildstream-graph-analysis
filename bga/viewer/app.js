@@ -23,7 +23,7 @@ import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
          PERFETTO_FRIENDLY_URL } from "./perfetto.js";
 import { cardBody, elementUids, ensureElementSection, pressedRow, renderElementHistory, renderElementSections, seatCards, seatOf, uidForAnchor } from "./element.js";
 import { anchor, collapsible, currentChapter, jumpTargets, paletteResults, runSelector, scrollspy, stepper, toc } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, revealAndLand, setAllOpen } from "./chapters.js";
+import { applyFolds, applyRole, chapters, drawParts, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, revealAndLand, setAllOpen } from "./chapters.js";
 import { jsonToggles } from "./rawjson.js";
 import { contained } from "./controls.js";
 import { applyView, joinHash, openFolds, shutFolds, splitHash, viewLink,
@@ -814,7 +814,7 @@ async function boot() {
     // widths rather than a graph layout problem.
     // UX-1357: the chain card prices dropping one of its edges.
     const ask = (query) => async (value) => {
-      const response = await fetch(`whatif.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}`);
+      const response = await fetch(`whatif.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}${runQuery().replace("?", "&")}`);
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error ?? response.status);
       return answer;
@@ -934,7 +934,7 @@ async function boot() {
     if (served()) {
       root.append(renderBlastSearch(async (target) => {
         const response = await fetch(
-          `blast.json?target=${encodeURIComponent(target)}`);
+          `blast.json?target=${encodeURIComponent(target)}${runQuery().replace("?", "&")}`);
         const answer = await response.json();
         if (!response.ok) throw new Error(answer.error ?? response.status);
         return answer;
@@ -1000,6 +1000,7 @@ async function boot() {
     renderProvenanceRecords(payload, root, schemas[payload.schema]);
 
     seatFindings(root);
+    drawParts(root, PAGE_PARTS, { payload, comparison, schemas, run, store, aggregate, served: served(), later: (name) => optional(run, name), ask });
     chapters(root, document, payload, comparison, PAGE_PARTS);
     fillWhenIdle(root);
     markSince(root, comparison);

@@ -33,7 +33,7 @@ How: `python3 -m tools.bga_view RUN --export page.html` on round 374's page and 
 `PYTHONPATH=. python3 docs/audits/data/round-371/page_heights.py page.html`. The build is `fdsdk@798668ba` of round 352, 131 elements built.
 
 One limit went up: the page's own half of an export, 218,000 to 223,000 bytes (221,449 read). The largest page
-was 79 words over its 15,500, so eight descriptions of the contract say the same in fewer words.
+was over its 15,500 words twice, so twelve descriptions of the contract say it in fewer; it now reads about 15,470.
 
 ## What each new sentence rests on
 

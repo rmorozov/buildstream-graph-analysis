@@ -3333,19 +3333,19 @@ _STRUCTURAL_TABLES = {
             "num_edges": {QUANTITY: "count", "description": "How many dependency edges this run's graph holds."},
             "max_depth": {
                 QUANTITY: "count",
-                "description": "The longest chain of build dependencies, counted in edges. Runtime dependencies are left out.",
+                "description": "The longest chain of build dependencies, in edges. Runtime ones are left out.",
             },
             "avg_fanin": {
                 QUANTITY: "ratio",
-                "description": "Direct dependencies per element, averaged; the average fan-out by construction (an edge is one in-edge and one out-edge).",
+                "description": "Direct dependencies per element, averaged.",
             },
             "avg_fanout": {
                 QUANTITY: "ratio",
-                "description": "Direct dependents per element, averaged; the average fan-in by construction (an edge is one in-edge and one out-edge).",
+                "description": "Direct dependents per element, averaged.",
             },
             "max_parallelism": {
                 QUANTITY: "count",
-                "description": "The most elements at one depth, counting build dependencies alone.",
+                "description": "The most elements at one depth, by build dependencies alone.",
             },
             "avg_parallelism": {
                 QUANTITY: "ratio",
@@ -6116,7 +6116,7 @@ _ANALYZE_HINTS = {
                 "description": "The share of the task time this run "
                 "recorded that the normalised timeline "
                 "accounts for. A task that began before its "
-                "dependencies finished is shortened there.",
+                "dependencies finished is shortened.",
             },
             "critical_path_coverage": {
                 QUANTITY: "share",
@@ -6165,7 +6165,7 @@ _ANALYZE_HINTS = {
             },
             "task_coverage": {
                 QUANTITY: "share",
-                "description": "The share of tasks carrying the timings this analysis needs; the others are left out.",
+                "description": "The share of recorded tasks carrying the timings this analysis needs.",
             },
         },
     },

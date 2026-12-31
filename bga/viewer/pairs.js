@@ -118,12 +118,16 @@ export function elementSignalTable(elements, node, join = null,
   const rows = [...byElement.values()];
   if (!rows.length) return null;
   // `UX-4627`: beside the element's name, so the order the table opens in is the column read first.
-  for (const row of rows) if (saves?.size) row[SAVES] = saves.get(row.element) ?? null;
+  for (const row of rows) {
+    if (!saves?.size) break;
+    row[SAVES] = saves.get(row.element) || null;
+    if (saves.get(row.element) === null) UNPRICED.add(row);
+  }
   const columns = [...new Set(rows.flatMap(Object.keys))]
     .filter((name) => name !== "element" && name !== SAVES);
   const hint = {
     [COLUMNS]: [{ key: "element", title: "Element" },
-                ...saves?.size ? [{ key: SAVES, title: "Fixing it saves", quantity: "duration_us", description: CEILING }] : [],
+                ...saves?.size ? [{ key: SAVES, title: "Fixing it saves", quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
                 ...columns.map((name) => {
                   // `UX-835`: no blanket "count" here - `mapTable`'s
                   // record branch above already learned this default
@@ -154,10 +158,14 @@ export function elementSignalTable(elements, node, join = null,
 
 const SAVES = "realizable_saving_us";
 
-/** `UX-4627`: what fixing each element takes off the build; empty where the critical path does not set its length. */
+//: `UX-4627`: rows of the path past the ones `bga` prices (`REALIZABLE_SAVING_CANDIDATES`): what a fix saves is not known, which is not none.
+const UNPRICED = new WeakSet();
+
+/** `UX-4627`: what fixing each element takes off the build, `null` where it was not priced; empty where the critical path does not set its length. */
 function elementSaves(payload) {
   const path = payload?.headline?.diagnosis === "chain_bound" ? payload.critical_path_detail ?? [] : [];
-  return new Map(path.filter((one) => one[SAVES] > 0).map((one) => [one.element_uid, one[SAVES]]));
+  if (!path.some((one) => one[SAVES] > 0)) return new Map();
+  return new Map(path.filter((one) => one.duration_us > 0).map((one) => [one.element_uid, one[SAVES] ?? null]));
 }
 
 /** `UX-4620`: what the report says of each element in a few words: what fixing it is worth, its gravest advice, its place on the path. */
@@ -308,12 +316,14 @@ export function presetTable(key, rows, presets, hint, node, payload, help = null
       });
       tools.append(more, rest);
     }
-    const others = entry === usable[0] && tools.querySelector(".top-n") && rows.filter((row) => typeof row.element_durations === "number" && !row[SAVES]).length;
+    const others = entry === usable[0] && tools.querySelector(".top-n") && rows.filter((row) => typeof row.element_durations === "number" && !row[SAVES] && !UNPRICED.has(row)).length;
+    const unpriced = rows.filter((row) => UNPRICED.has(row)).length;
     const byTime = others && carried.has(SAVES) ? el("button", { type: "button", class: "link by-time" }, "See them by time") : null;
     byTime?.addEventListener("click", () => built.table.querySelector('th[data-column="element_durations"] button')?.click());
     body.replaceChildren(...[
       tools, asked || cut ? el("p", { class: "muted" }, asked, cut) : null, built.table,
-      byTime ? el("p", { class: "muted saves-nothing" }, `${plural(others, "other element")} built: making one faster saves nothing now. `, byTime) : null,
+      byTime ? el("p", { class: "muted saves-nothing" }, `${plural(others, "other element")} built: making one faster saves nothing now. `,
+        unpriced ? `${tally(unpriced)} more on the critical path ${unpriced === 1 ? "is" : "are"} not priced. ` : null, byTime) : null,
     ].filter(Boolean));
     body.dispatchEvent?.(new Event("bga:rows", { bubbles: true }));
   };

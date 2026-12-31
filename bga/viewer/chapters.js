@@ -327,7 +327,7 @@ export const CHAPTERS = [
           : `a core stood idle with work to do for ${quantity(idle, "share")} of the build`;
         const act = payload.capacity_recommendation?.verdict?.split(": ")[0];
         return `${said}${used || why ? `: ${[used, why].filter(Boolean).join(", and ")}` : ""}.`
-          + (swapped > 0 ? ` It wrote ${quantity(swapped, "bytes")} to swap.` : "") + (act ? ` ${act}.` : "");
+          + (swapped > 0 ? ` It moved ${quantity(swapped, "bytes")} to and from swap.` : "") + (act ? ` ${act}.` : "");
       }
       const slots = payload?.capacity_recommendation?.builders
         ?? payload?.utilisation?.effective_cpus;

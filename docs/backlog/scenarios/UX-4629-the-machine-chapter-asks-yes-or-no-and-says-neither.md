@@ -43,11 +43,11 @@ average, and more builders would only wait for one. Keep 4 builders.* The bounds
 |---|---|
 | the bound of a yes at 20% | `test_the_page_answers_what_to_fix_and_change.py`, a yes or a no |
 | the bound of a no at 90% | the same |
-| pages written to swap go unsaid | the same |
+| pages moved to and from swap go unsaid | the same |
 | the drawing stands where it stood | the same, opens on its drawing |
 | the figures stand loose | the same |
 | the longest wait of a core is lost | the same |
 
-Limits: the page's own half of an export, 208,000 to 213,000 bytes, 212,493 read, for all three tasks of the round.
+Limits: the page's own half of an export, 208,000 to 213,000 bytes, 212,699 read, for all three tasks of the round.
 
 **Deviation from the Required Fix:** none.

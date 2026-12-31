@@ -697,7 +697,7 @@ export function buildTable(key, rows, hint = {}, node = undefined,
                                : `${key}.${rowId}.${column}`)
           : numeric ? quantity(raw, kind)
           : typeof raw === "string" ? renderText(column, raw, memberTitle(column, raw, node))
-          : plainValue(raw)));
+          : spec.absent?.(row) ?? plainValue(raw)));
     }
     if (undrawn.some((spec) => spec.elsewhere)) RECORDS.set(tr, row);
     if (Array.isArray(row?.[listed])) tr.setAttribute("data-elements", row[listed].join(" "));

@@ -44,7 +44,7 @@ making one faster saves nothing now*, with a button that puts them by time.
 
 ```text
 $ python3 -m pytest -q tests/unit/test_the_page_answers_what_to_fix_and_change.py
-27 passed in 25.35s
+30 passed in 28.79s
 ```
 
 | mutation | reddened |
@@ -57,6 +57,11 @@ $ python3 -m pytest -q tests/unit/test_the_page_answers_what_to_fix_and_change.p
 | the rarer tools stand open | the same, one line |
 | a bar needs a figure in every row | the same, last and says none |
 | the column's title is the old word | `test_an_element_card_is_a_row.py` |
+| an element nobody priced counts as one that saves nothing | the guard, nobody priced |
+| its cell says *none* | the same |
+
+The last two were found in review: `bga` prices 64 elements of a path (`REALIZABLE_SAVING_CANDIDATES`), and the rest of a longer one read as saving
+nothing. They say *not priced* now, and are counted apart.
 
 Two passed the first form of the guard: it read the drawn rows only, where no two savings tie, and the bars only of a table that is cut.
 

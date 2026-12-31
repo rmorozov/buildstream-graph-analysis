@@ -309,7 +309,8 @@ in the main one.
 
 Where the critical path sets the build's length, the rows stand by what
 *Fixing it saves* at most, and a line under them says how many built elements
-save nothing. Where it does not, they stand by what they took (`UX-4627`).
+save nothing. An element past the 64 that `bga` prices says *not priced*.
+Where it does not, they stand by what they took (`UX-4627`).
 **⋯** holds Copy, the number of rows and what the box reads.
 
 ### What one change rebuilds (`UX-4628`)

@@ -31,11 +31,12 @@ every chapter open, 390                  10,694   10,200
 How: `python3 -m tools.bga_view RUN --export page.html` on round 372's page and on this change, then
 `PYTHONPATH=. python3 docs/audits/data/round-371/page_heights.py page.html`. The build is `fdsdk@798668ba` of round 352, 131 elements built.
 
-One limit went up: the page's own half of an export, 208,000 to 213,000 bytes (212,493 read).
+One limit went up: the page's own half of an export, 208,000 to 213,000 bytes (212,699 read).
 
 ## Checks
 
-- **24 of 24 mutations red**, in the tasks' Outcomes, the last for a fault found in review: a build with no shared source had no page. Two passed the first form of their guard, which read only the rows a cut table draws.
+- **26 of 26 mutations red**, in the tasks' Outcomes. Review of the pull request found three faults: a build with no shared source had no page, an element
+  past the 64 that `bga` prices read as saving nothing, and traffic both ways was said as written to swap. Two passed the first form of their guard, which read only the rows a cut table draws.
 - 397 test files that read the page ran before the pull request, and 38 of their cases held the page as it was or a count in the guides. The faults of
   the new page were 5 px of sideways room on a phone, tools that no longer stayed in view, a box that took another block's look, and paper that did not
   say which element its answer was about.

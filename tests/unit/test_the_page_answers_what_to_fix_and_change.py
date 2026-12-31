@@ -78,6 +78,15 @@ _UNSHARED = """(async () => { await new Promise((d) => setTimeout(d, 400)); cons
   return { said: n?.querySelector(".reach-said").textContent, most: n?.querySelectorAll(".reach-most > li").length, chapters: document.querySelectorAll("section.chapter").length }; })()"""
 
 
+_UNPRICED = """(async () => { await new Promise((d) => setTimeout(d, 400));
+  document.querySelector('section.chapter[data-chapter="elements"][data-open="false"] [data-chapter-open]')?.click();
+  const table = document.querySelector('table[data-table="elements"]');
+  const note = document.querySelector(".saves-nothing").textContent, more = () => document.querySelector(".preset-table .more-rows");
+  for (let step = 0; step < 30 && more()?.checkVisibility(); step += 1) { more().click(); await new Promise((d) => requestAnimationFrame(d)); }
+  return { note, said: Object.fromEntries([...table.tBodies[0].rows].filter((tr) => tr.dataset.element)
+    .map((tr) => [tr.dataset.element, tr.querySelector('td[data-column="realizable_saving_us"]').textContent])) }; })()"""
+
+
 def _unshared(uri, into):
     """`uri`'s page over a build no two elements of which share a source: the capture publishes the list, empty."""
     text = Path(uri.removeprefix("file://")).read_text(encoding="utf-8")
@@ -117,6 +126,8 @@ def got(tmp_path_factory):
                 900,
             ),
         }
+        long = pages.two_plane_uri(("--layers", "90", "--width", "2"))
+        kept["long"] = {**browser.measure(long, _UNPRICED, 1440, 900), "payload": payload(long)}
         kept["unshared"] = browser.measure(_unshared(uris["small"], root / "unshared.html"), _UNSHARED, 1440, 900)
         kept["paper"] = browser.measure(uris["path"], _PAPER, 718, 900, media="print")
         yield kept
@@ -147,6 +158,20 @@ class TestElementsStandByWhatAFixSaves:
         assert seen["other"]["note"] is None
         rest = seen["others"]
         assert len(rest) == len(took) - len(saves) and rest == sorted(rest, reverse=True), "the rest stand by time"
+
+    def test_a_fix_nobody_priced_is_not_one_that_saves_nothing(self, got, width):
+        seen = got["long"]
+        path = seen["payload"]["critical_path_detail"]
+        unpriced = {
+            row["element_uid"] for row in path if row["realizable_saving_us"] is None and row["duration_us"] > 0
+        }
+        assert len(unpriced) > 10, "the build is too short to hold an element past the ones bga prices"
+        assert {uid for uid, text in seen["said"].items() if text == "not priced"} == unpriced
+        took = seen["payload"]["elements"]["element_durations"]
+        assert seen["note"].startswith(
+            f"{len(took) - len(_saves(seen['payload'])) - len(unpriced)} other elements built: making one faster saves nothing now. "
+            f"{len(unpriced)} more on the critical path are not priced. "
+        ), seen["note"]
 
     def test_where_the_path_does_not_set_the_length_the_order_is_time(self, got, width):
         seen = got["builders", width]
@@ -297,7 +322,7 @@ def _verdict(**fields):
         ),
         (
             {"overcommitted_share": 0.3, "swapped_bytes": 2**30},
-            "Yes: 3.8 of 4 cores were busy on average, and more builders would only wait for one. It wrote 1.0 GiB to swap. Keep 4 builders.",
+            "Yes: 3.8 of 4 cores were busy on average, and more builders would only wait for one. It moved 1.0 GiB to and from swap. Keep 4 builders.",
         ),
     ],
 )

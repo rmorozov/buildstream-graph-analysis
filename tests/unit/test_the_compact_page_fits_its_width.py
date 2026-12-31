@@ -112,12 +112,13 @@ _MEASURE = (
   // The review page's own run id; a fixture's "run" is too short to be cut.
   const h1 = document.querySelector("h1#run-name");
   if (h1) h1.textContent = "20260303T091500Z";
-  const mark = document.querySelector("#wordmark");
-  const sameRow = h1 && mark && Math.abs(h1.getBoundingClientRect().top - mark.getBoundingClientRect().top) < 16;
-  // The rail's Top shows once the page is scrolled past its first screen.
-  scrollTo(0, 3 * innerHeight);
-  dispatchEvent(new Event("scroll"));
-  const steps = [...document.querySelectorAll(".toc-steps button")].filter(shown);
+  // `UX-4654`: the name stands on one line of the header, with nothing of it cut.
+  const name_lines = document.createRange();
+  name_lines.selectNodeContents(h1);
+  const sameRow = new Set([...name_lines.getClientRects()].map((r) => Math.round(r.top))).size === 1;
+  // The questions of the list, and the menu's own rows.
+  document.querySelector("#run-menu details").open = true;
+  const steps = [...document.querySelectorAll(".toc button, #run-menu .menu-list > button")].filter(shown);
   const keys = document.querySelector(".toc-keys");
   const clipped = steps.filter((b) => b.scrollWidth > b.clientWidth + 0.5
       || (keys && shown(keys) && hit(b.getBoundingClientRect(), keys.getBoundingClientRect())))
@@ -154,7 +155,7 @@ class TestTheCompactPageFitsItsWidth:
         label, found = measured
         for width, got in found.items():
             assert got["axes"] > 0 and got["dls"] > 0 and got["h1"], (label, width, got)
-        assert found[1440]["steps"] == 3, (label, found[1440]["steps"])
+        assert found[1440]["steps"] > found[390]["steps"] >= 3, (label, found[1440]["steps"], found[390]["steps"])
         if label != "golden":
             assert "constraints" in found[390]["mustFit"], (label, found[390]["mustFit"])
 
@@ -192,7 +193,7 @@ class TestTheCompactPageFitsItsWidth:
         label, found = measured
         assert {w: g["narrowed"] for w, g in found.items() if g["narrowed"]} == {}, label
 
-    def test_the_rail_steps_show_their_whole_labels(self, measured):
+    def test_the_list_and_the_menu_show_their_whole_labels(self, measured):
         label, found = measured
         assert {w: g["clipped"] for w, g in found.items() if g["clipped"]} == {}, label
 

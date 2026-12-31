@@ -166,6 +166,7 @@ def test_the_constant_column_sentence_says_both_runs_not_presence_both(two_plane
 
 _BIG = ("--layers", "20", "--width", "60")
 
+#: `UX-4654`: the header's capture day holds a year, which is no count either.
 #: A count's bare run of four digits; a run touching a word, `.,:/#-` (uid, path, decimal, date, hex) is no count.
 _BARE = r"/(?<![\w.,:\/#-])\d{4,}(?!\w|[.:\/-]\d)/"
 
@@ -184,7 +185,7 @@ const BARE = %s;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (/\b\d{4,}\b rows/.test(node.data)) rows.push(node.data.trim().slice(0, 80));
-    if (!node.parentElement?.closest("script, code, pre") && BARE.test(node.data)) bare.push(node.data.trim().slice(0, 80));
+    if (!node.parentElement?.closest("script, code, pre, #run-instant") && BARE.test(node.data)) bare.push(node.data.trim().slice(0, 80));
   }
   const out = { cards: cards.length, demand: /Is leaf(yes|no)/.test(document.getElementById("element-layer10-mod010-bst")?.textContent ?? ""), bools, rows, bare, badges: null };
   const table = document.querySelector('table[data-table="elements"]');

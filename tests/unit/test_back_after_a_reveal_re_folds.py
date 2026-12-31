@@ -65,7 +65,7 @@ null
 
 def _follow(href):
     """A real `Enter` on the page for user activation, then the link's click."""
-    click = f'(() => {{ const moved = __j.on("hashchange"); document.querySelector(\'a[href="{href}"]\').click(); return moved.then(__j.settled); }})()'
+    click = f'(() => {{ {pages.LINK_JS} const moved = __j.on("hashchange"); linkTo("{href[1:]}").click(); return moved.then(__j.settled); }})()'
     return [{"key": "Enter"}, {"read": click}]
 
 
@@ -80,7 +80,7 @@ _STEPS = [
     # A click on the restored entry: wireViewState rewrites its hash.
     {"read": 'document.body.click(); new Promise((done) => setTimeout(done, 100)).then(() => __j.traverse("forward"))'},
     _BACK,  # after_a_rewrite
-    # A rail view link reveals in its own listener, before the document's.
+    # A link to a view of a table.
     *_follow("#elements~v.elements=Critical%20path"),
     _BACK,  # rail_back
     # The reader shuts the revealed chapter, then leaves by another link.
@@ -89,7 +89,7 @@ _STEPS = [
     *_follow("#confidence"),
     _BACK,  # shut_back
     {
-        "read": '[...document.querySelectorAll("button")].find((n) => n.textContent.trim() === "Expand all").click(); __j.settled()'
+        "read": '[...document.querySelectorAll("button")].find((n) => n.textContent.trim() === "Open everything").click(); __j.settled()'
     },
     *_follow("#restructuring"),
     _BACK,  # expanded_back
@@ -143,8 +143,8 @@ class TestBackUnwindsAReveal:
         """A click on the restored entry rewrites its hash; the snapshot survives."""
         assert journey["after_a_rewrite"] == journey["initial"], journey
 
-    def test_back_after_a_rail_view_link_re_folds(self, journey):
-        """`nav.js` reveals on the link itself; the snapshot must precede it."""
+    def test_back_after_a_view_link_re_folds(self, journey):
+        """A link that picks a view reveals its table too."""
         assert journey["rail_link"]["chapters"] == 2, journey
         assert journey["rail_back"] == journey["initial"], journey
 
@@ -154,6 +154,6 @@ class TestBackUnwindsAReveal:
         assert journey["shut_back"]["chapters"] == 1, journey
 
     def test_back_keeps_folds_the_reader_opened(self, journey):
-        """`Expand all` then a click: back() re-folds nothing."""
+        """`Open everything` then a click: back() re-folds nothing."""
         assert journey["expanded"]["chapters"] == 6, journey  # `UX-4635`: the run's identity is no chapter of its own
         assert journey["expanded_back"]["chapters"] == 6, journey

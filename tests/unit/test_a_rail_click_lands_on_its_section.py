@@ -19,6 +19,9 @@ The six sections at the document's end land where the page runs out of
 scroll, not under the header: that is the page's height, not this
 defect, and the split below is asserted rather than allowed for.
 
+`UX-4654`: the side list names the questions and the sections are a link's: every section and fold
+in a folded question is pressed as a link the page was given, so a pasted link is what is held.
+
 UX-722: two rail sub-entries do not name a section at all - `nav.js`
 names a fold (`<details class="map">`) too, and both
 `restructuring--edges` and `restructuring--projection` sit in a `<td>`
@@ -54,26 +57,18 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 #: rather than pasted here - `UX-668` moved it once already.
 SLACK_PX = 20
 
-#: Every rail link whose target is a published section inside a chapter
-#: that is **folded on a fresh load**. Read from the page rather than
-#: listed: a list goes stale the round a chapter's contents move, and
-#: the defect is a property of the fold, not of six names.
+#: Every section, not an element's card, in a question that is **folded on a fresh load**. Read from the
+#: page rather than listed: a list goes stale the round a question's contents move.
 _FOLDED = r"""
-(() => [...document.querySelectorAll('a[href^="#"]')]
-   .filter((a) => a.closest("nav, .rail, .toc"))
-   .map((a) => {
-     const id = a.getAttribute("href").slice(1);
-     const t = document.getElementById(id);
-     const box = t && t.closest("section.chapter");
-     return (t && box && t.tagName === "SECTION"
-             && !t.classList.contains("chapter")
-             && box.getAttribute("data-open") === "false") ? id : null;
-   }).filter(Boolean))()
+(() => [...document.querySelectorAll("section.chapter[data-open='false'] section[data-section][id]")]
+   .filter((t) => !t.closest("section[data-element]") && !t.closest("details:not([open])"))
+   .map((t) => t.id))()
 """
 
 #: One click, on a page that has just loaded. `fromEnd` is what tells a
 #: miss from a section the page cannot scroll any further towards.
-_CLICK = r"""
+_CLICK = (
+    r"""
 (async () => {
   const wait = (n) => new Promise((r) => {
     let i = 0;
@@ -82,10 +77,8 @@ _CLICK = r"""
   });
   const head = Math.round(
     document.querySelector("header").getBoundingClientRect().height);
-  const link = [...document.querySelectorAll('a[href="#__ID__"]')]
-    .find((n) => n.closest("nav, .rail, .toc"));
-  if (!link) return {id: "__ID__", missing: true};
-  link.click();
+  __LINK__
+  linkTo("__ID__").click();
   await wait(6);
   const target = document.getElementById("__ID__");
   const max = document.documentElement.scrollHeight - window.innerHeight;
@@ -95,6 +88,7 @@ _CLICK = r"""
           fromEnd: max - window.scrollY <= 1 ? 0 : Math.round(max - window.scrollY)};
 })()
 """
+).replace("__LINK__", pages.LINK_JS)
 
 #: `UX-800`: `--head` is what `revealAndLand`'s landing math reads for
 #: the sticky header's height (`scroll-margin-top: calc(var(--head) +
@@ -151,17 +145,11 @@ def landings(browser, tmp_path_factory):
     return [browser.measure(uri, _CLICK.replace("__ID__", one), 1440, 900) for one in ids]
 
 
-#: `UX-722`: every rail link whose target is a fold rather than a
-#: section - `nav.js`'s `subsections` names a `details.map` too, and a
-#: rail link is not only ever a way into a section.
+#: `UX-722`: every named fold in a question's own section - a link is not only ever a way into a section.
 _FOLDS = r"""
-(() => [...document.querySelectorAll('a[href^="#"]')]
-   .filter((a) => a.closest("nav, .rail, .toc"))
-   .map((a) => {
-     const id = a.getAttribute("href").slice(1);
-     const t = document.getElementById(id);
-     return (t && t.tagName === "DETAILS") ? id : null;
-   }).filter(Boolean))()
+(() => [...document.querySelectorAll("section.chapter section[data-section] details.map[id]")]
+   .filter((t) => !t.closest("section[data-element]"))
+   .map((t) => t.id))()
 """
 
 
@@ -289,7 +277,8 @@ class TestARailClickLandsUnderTheHeader:
     #: equality was this clause's first form and it went red in the
     #: suite for that pixel, so the band is +-3 and stated.
     #: `UX-2927`: the 46 px header itself and the 8 px gap; the constant had read 52.
-    BAND = (53, 57)
+    #: `UX-4654`: 48 px of header with the tools in it, and the same gap.
+    BAND = (55, 59)
 
     def test_the_landing_is_the_header_and_not_merely_close(self, landings):
         """A narrow band, not "somewhere near the top" - which is what
@@ -330,13 +319,18 @@ class TestARailClickIntoAFoldLandsUnderTheHeader:
     def test_the_two_known_folds_are_the_ones_measured(self, fold_landings):
         """Pasted, so another fold target does not silently join the
         passing set unmeasured. `UX-4622`: the identity section's parts are two more. `UX-4635`: they are under the checks, with the gates' and the figures' own."""
+        # `UX-4654`: every named fold of a question is driven, not the eight a section that the side list named.
         assert sorted(row["id"] for row in fold_landings) == [
+            "cache--target-closure",
             "confidence--contracts",
             "confidence--hard-gates",
             "confidence--host-manifest",
             "confidence--static-census",
+            "nothing-elements--serialized-pairs",
+            "occupancy--buckets",
             "restructuring--edges",
             "restructuring--projection",
+            "serialization_point_risks--pinned-elements",
         ]
 
     def test_the_landing_is_the_header_and_not_merely_close(self, fold_landings):
@@ -384,7 +378,8 @@ class TestARailClickLandsUnderATallerHeader:
 _TWICE = r"""
 (async () => {
   const wait = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((r) => requestAnimationFrame(r)); };
-  const press = (id) => document.querySelector(`nav.toc a[href="#${id}"]`).click();
+  __LINK__
+  const press = (id) => linkTo(id).click();
   await wait(20);
   press(document.querySelector("#restructuring, #graph_metrics").id);
   await wait(__GAP__);
@@ -400,5 +395,8 @@ _TWICE = r"""
 def test_a_second_link_ends_the_first_landing(browser, tmp_path):
     """`UX-4486`: the first landing settled again after the second and took the page back."""
     uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path)
-    off = {gap: browser.measure(uri, _TWICE.replace("__GAP__", str(gap)), 1440, 900) for gap in (0, 1, 2, 3)}
+    off = {
+        gap: browser.measure(uri, _TWICE.replace("__GAP__", str(gap)).replace("__LINK__", pages.LINK_JS), 1440, 900)
+        for gap in (0, 1, 2, 3)
+    }
     assert {gap: px for gap, px in off.items() if abs(px) > 2} == {}

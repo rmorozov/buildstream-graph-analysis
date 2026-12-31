@@ -90,8 +90,13 @@ _LOOK = """
       copies: blast.querySelectorAll("button").length,
       text: blast.textContent ?? "",
     },
-    rail: [...document.querySelectorAll("nav a")].map(
-      (a) => (a.textContent || "").trim()),
+    // `UX-4654`: the search is the way to a question's parts, so what it says for "rebuild" and "offline" is the navigation.
+    rail: ["rebuild", "offline"].flatMap((word) => {
+      const box = document.getElementById("jump");
+      box.value = word;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return [...document.querySelectorAll(".jump-hits button")].map((one) => (one.textContent || "").trim());
+    }),
   };
 })()
 """

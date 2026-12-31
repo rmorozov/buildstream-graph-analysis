@@ -218,15 +218,16 @@ def _probe_source():
     return source.split('_PROBE = r"""', 1)[1].rsplit('"""', 1)[0]
 
 
-# `matchMedia` is what `foldOnNarrow` asks the window for, and the shim
-# has no window. Supplying it is how the narrow case gets measured at
-# all: without it the rail is never folded here and the walk reports the
+# The shim has no width, so the walk is told which of the two it is:
+# without it the select is never opened here and the walk reports the
 # wide cost twice.
 _NARROW = """
 globalThis.__narrow = process.env.NARROW === "1";
 """
 
-_TAIL = r"""
+_TAIL = (
+    _NARROW
+    + r"""
 const all = (n, pred, out = []) => {
   if (pred(n)) out.push(n);
   for (const c of n.children ?? []) all(c, pred, out);
@@ -235,18 +236,23 @@ const all = (n, pred, out = []) => {
 const root = named["report"] ?? body;
 const nav = all(body, (n) => n.tagName === "nav"
   && String(n.className ?? "").includes("toc"))[0] ?? null;
-const railFolded = nav?.attrs?.["data-folded"] === "true";
-const links = nav ? all(nav, (n) => n.attrs?.["data-toc"]) : [];
 const chapters = nav ? all(nav, (n) => n.attrs?.["data-toc-chapter"]) : [];
-const linked = new Set(links.map((n) => n.attrs["data-toc"]));
+// `UX-4654`: on a phone the list is one select, which is opened and then chosen from.
+const select = all(named["run-goto"] ?? body, (n) => n.attrs?.id === "go-to")[0] ?? null;
+const chosen = select ? all(select, (n) => n.tagName === "option").map((n) => n.attrs.value) : [];
+const railFolded = globalThis.__narrow;
+const linked = new Set((railFolded ? chosen : chapters.map((n) => n.attrs["data-toc-chapter"])).map((id) => `chapter-${id}`));
 const walked = all(root, (n) => n.attrs?.["data-section"]).map((s) => {
   const key = s.attrs["data-section"];
   const collapsed = s.attrs["data-collapsed"] === "true";
   // `UX-4620`, `UX-4622`: an element is a press on its row, a part one on its question's.
-  let lead = s.attrs["data-element"] !== undefined ? "elements" : null;
-  for (let up = s.parentNode; !lead && up; up = up.parentNode) lead = up.attrs?.["data-section"] ?? null;
-  if (lead && linked.has(lead)) return { key, collapsed, part: true, cost: (railFolded ? 1 : 0) + 2 };
-  if (!linked.has(key)) return { key, cost: null, why: "no rail entry" };
+  let part = s.attrs["data-element"] !== undefined, question = null;
+  for (let up = s.parentNode; !question && up; up = up.parentNode) {
+    if (linked.has(up.attrs?.id)) question = up.attrs.id;
+    else if (up.attrs?.["data-section"]) part = true;
+  }
+  if (!question) return { key, cost: null, why: "its question is not in the list" };
+  if (part) return { key, collapsed, part, cost: (railFolded ? 1 : 0) + 2 };
   // The rail's fold is one interaction, and only where it is folded.
   // Clicking the entry is the second. A section the reader has to
   // expand costs a third, which is what the budget refuses.
@@ -255,7 +261,7 @@ const walked = all(root, (n) => n.attrs?.["data-section"]).map((s) => {
 });
 const scored = walked.filter((w) => w.cost !== null && !w.part);
 console.log(JSON.stringify({
-  railFolded, chapters: chapters.length, sections: walked.length,
+  railFolded, chapters: chapters.length, chosen: chosen.length, sections: walked.length,
   unreachable: walked.filter((w) => w.cost === null).map((w) => w.key),
   partWorst: Math.max(...walked.filter((w) => w.part).map((w) => w.cost)),
   worst: scored.length ? Math.max(...scored.map((w) => w.cost)) : 0,
@@ -264,6 +270,7 @@ console.log(JSON.stringify({
     h[w.cost] = (h[w.cost] ?? 0) + 1; return h; }, {}),
   error: failure }));
 """.replace("__CLICK_BUDGET__", str(CLICK_BUDGET))
+)
 
 
 def _boot(run_dir, tmp, narrow):
@@ -330,6 +337,8 @@ class TestTheClicksAreCounted:
         nothing - which is the failure mode `UX-213` named."""
         for (page, narrow), out in walks.items():
             assert out["railFolded"] is narrow, (page, narrow, out["railFolded"])
+            # The select holds the list's own questions, no more and no fewer.
+            assert out["chapters"] == out["chosen"] > 4, (page, narrow, out)
 
     def test_every_section_has_a_way_in(self, walks):
         for (page, narrow), out in walks.items():

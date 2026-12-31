@@ -35,7 +35,8 @@ _MEASURE = r"""
   const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")];
   const text = (node) => node.textContent.replace(/\s+/g, " ").trim();
   return {
-    headings: headings.map(text),
+    // The run's name is the element it built, as its card's is: a name, and no question.
+    headings: headings.filter((h) => h.id !== "run-name").map(text),
     holding: headings
       .filter((h) => h.querySelector("button, .reader-tag, [data-reader-tag]"))
       .map((h) => `${h.tagName} ${text(h).slice(0, 60)}`),

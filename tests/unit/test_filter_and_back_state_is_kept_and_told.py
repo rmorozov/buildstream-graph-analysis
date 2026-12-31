@@ -187,7 +187,9 @@ window.__j = (() => {
     return moved.then(settled);
   };
   // The chapter with the most sections: its height estimates move the most.
-  const count = (row) => row.querySelectorAll("a[data-toc]").length;
+  __LINK__
+  const parts = (row) => [...document.querySelectorAll(`#chapter-${row.dataset.chapter} section[data-section][id]`)].filter((s) => !s.dataset.element);
+  const count = (row) => parts(row).length;
   const most = [...document.querySelectorAll("nav.toc li[data-chapter]")]
     .reduce((a, b) => (count(b) > count(a) ? b : a)).dataset.chapter;
   const into = () => {
@@ -195,13 +197,13 @@ window.__j = (() => {
     return settled();
   };
   const link = (at) => {
-    [...document.querySelectorAll(`nav.toc li[data-chapter="${most}"] a[data-toc]`)].at(at).click();
+    linkTo(parts(document.querySelector(`nav.toc li[data-chapter="${most}"]`)).at(at).id).click();
     return settled();
   };
   return { settled, press, back, forward, into, link, ids };
 })();
 null
-"""
+""".replace("__LINK__", pages.LINK_JS)
 
 _BACK = {"read": "__j.back()"}
 _STEPS = [
@@ -224,23 +226,33 @@ _AHEAD = [
     *[{"read": "__j.forward()"}] * 3,
 ]
 _AHEAD_NAMES = ["initial", "chapter", "far", "near", "b1", "b2", "b3", "f1", "f2", "f3"]
-# UX-1171: at 390 the rail folds after a section link, a step or either "all" button; a chapter row keeps it open.
+# UX-1171, `UX-4654`: what a press opened is shut after it: the menu after either "all" button, the search after an answer;
+# the list of questions is beside the report or, on a phone, one select.
 _RAIL = r"""
 (async () => {
   const turn = () => new Promise((done) => setTimeout(done, 120));
-  const nav = document.querySelector("nav.toc");
-  const out = { initial: nav.dataset.folded };
-  const presses = [["link", "a[data-toc]"], ["step", "[data-step]"], ["expand", '[data-all="false"]'],
-                   ["collapse", '[data-all="true"]'], ["chapter", "[data-toc-chapter]:not([aria-current])"]];
-  for (const [name, what] of presses) {
-    const title = nav.querySelector(".toc-title");
-    if (nav.dataset.folded === "true") title.click();
+  const nav = document.querySelector("nav.toc"), select = document.getElementById("go-to"), menu = document.querySelector("#run-menu details");
+  const out = { list: nav.checkVisibility(), select: select.checkVisibility() };
+  for (const [name, what] of [["expand", '[data-all="false"]'], ["collapse", '[data-all="true"]']]) {
+    menu.querySelector("summary").click();
     await turn();
-    const opened = nav.dataset.folded;
-    nav.querySelector(what).click();
+    const opened = menu.open;
+    menu.querySelector(what).click();
     await turn();
-    out[name] = [opened, nav.dataset.folded];
+    out[name] = [opened, menu.open];
   }
+  const jump = document.getElementById("jump");
+  jump.value = "element";
+  jump.dispatchEvent(new Event("input", { bubbles: true }));
+  const hits = () => document.querySelectorAll(".jump-hits button").length;
+  const before = hits();
+  document.querySelector(".jump-hits button").click();
+  await turn();
+  out.search = [before > 0, hits() > 0];
+  select.value = [...select.options].at(-1).value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await turn();
+  out.chosen = [select.value, nav.querySelector("li[data-current]").dataset.chapter];
   return out;
 })()
 """
@@ -416,7 +428,7 @@ class TestASearchBoxSaysWhenNothingMatches:
 
     def test_the_jump_box_says_nothing_matches(self, seen):
         for label, out in seen.items():
-            assert out["search"]["jump"] == ['Nothing matches "zzzq".'], (label, out["search"])
+            assert out["search"]["jump"] == ["Nothing by that name: zzzq"], (label, out["search"])
             assert out["search"]["jumpCleared"] == [], (label, out["search"])
 
 
@@ -455,27 +467,25 @@ class TestBackWalksTheRail:
 
 
 @needs_browser
-class TestTheRailFoldsAfterAPress:
-    def test_a_press_at_390_folds_the_rail(self, seen):
+class TestNothingAPressOpenedStaysOverTheReport:
+    def test_the_menu_and_the_search_shut_after_a_press(self, seen):
         for label, out in seen.items():
-            rail = out["rail"][390]
-            assert rail["initial"] == "true", (label, rail)
-            for name in ("link", "step", "expand", "collapse"):
-                assert rail[name] == ["false", "true"], (label, name, rail)
+            for width in (1440, 390):
+                for name in ("expand", "collapse", "search"):
+                    assert out["rail"][width][name] == [True, False], (label, width, name, out["rail"])
 
-    def test_a_chapter_row_press_at_390_keeps_the_rail_open(self, seen):
-        """The reader is still choosing a section; J2 presses one of its links next."""
+    def test_the_list_is_beside_the_report_or_one_select(self, seen):
         for label, out in seen.items():
-            rail = out["rail"][390]
-            assert rail["chapter"] == ["false", "false"], (label, rail)
+            assert [(out["rail"][w]["list"], out["rail"][w]["select"]) for w in (1440, 390)] == [
+                (True, False),
+                (False, True),
+            ], label
 
-    def test_at_1440_the_rail_never_folds(self, seen):
+    def test_a_question_chosen_in_the_select_is_the_one_marked(self, seen):
         for label, out in seen.items():
-            rail = out["rail"][1440]
-            assert set(map(tuple, (v for k, v in rail.items() if k != "initial"))) == {("false", "false")}, (
-                label,
-                rail,
-            )
+            for width in (1440, 390):
+                select, marked = out["rail"][width]["chosen"]
+                assert select == marked, (label, width, out["rail"][width])
 
 
 @needs_browser

@@ -140,17 +140,15 @@ class TestEverySectionCanBeLinkedTo:
 
     @needs_node
     def test_the_contents_lists_exactly_what_was_rendered(self, exported, tmp_path):
-        """Set equality, not order: `UX-209` groups the contents by
-        rail - decide, act, prove, investigate, raw - so it no longer
-        follows payload key order, deliberately. What must never drift
-        is *which* sections it lists, which is the property this guard
-        was written for; the rail order is asserted by
-        `test_one_click_from_investigation.py`."""
+        """What must never drift is *which* parts the contents lists.
+        `UX-4654`: those are the page's questions; every section drawn
+        stands in one of them."""
         out = _boot(exported, tmp_path)
-        # `UX-4620`, `UX-4622`: an element is a press on its row, a part of a question stands under it.
-        rendered = [s["key"] for s in out["sections"] if s["top"] and not s["key"].startswith("element-")]
-        assert sorted(out["toc"]) == sorted(rendered), "the table of contents and the document disagree"
-        assert len(out["toc"]) == len(set(out["toc"])), "a section is listed twice"
+        assert out["toc"] and sorted(out["toc"]) == sorted(out["drawn"]), (
+            "the table of contents and the document disagree"
+        )
+        assert len(out["toc"]) == len(set(out["toc"])), "a question is listed twice"
+        assert [s["key"] for s in out["sections"] if s["top"] and not s["filed"]] == [], "a section no question holds"
 
     def test_the_contents_is_generated_from_the_render(self):
         """Not from a hardcoded list - so a section a schema addition
@@ -402,14 +400,14 @@ const liveControls = (n) => {
   })(n);
   return found;
 };
-(function walk(n, inside = false) {
+(function walk(n, inside = false, filed = false) {
   for (const c of n.children ?? []) {
     if (c.attrs["data-section"]) {
       sections.push({ key: c.attrs["data-section"], id: c.attrs.id ?? null,
                       collapsed: c.attrs["data-collapsed"] ?? null,
-                      top: !inside, inputs: liveControls(c) });
+                      top: !inside, filed, inputs: liveControls(c) });
     }
-    walk(c, inside || Boolean(c.attrs["data-section"]));
+    walk(c, inside || Boolean(c.attrs["data-section"]), filed || Boolean(c.attrs["data-chapter"]));
   }
 })(report);
 
@@ -429,12 +427,17 @@ for (const root of [report, body]) {
 }
 
 let toc = [];
-(function findToc(n) {
+const drawn = [];
+function findToc(n) {
   for (const c of n.children ?? []) {
-    if (c.attrs["data-toc"]) toc.push(c.attrs["data-toc"]);
+    if (c.attrs["data-toc-chapter"]) toc.push(c.attrs["data-toc-chapter"]);
+    if (c.attrs["data-chapter"] && String(c.tagName).toLowerCase() === "section") drawn.push(c.attrs["data-chapter"]);
     findToc(c);
   }
-})(body);
+}
+findToc(body);
+if (!drawn.length) findToc(report);
+drawn.splice(0, drawn.length, ...new Set(drawn));
 
 let error = failure;
 (function findError(n) {
@@ -444,7 +447,7 @@ let error = failure;
   }
 })(report);
 
-console.log(JSON.stringify({ sections, toc, error, storageWrites: writes,
+console.log(JSON.stringify({ sections, toc, drawn, error, storageWrites: writes,
                             location: { protocol: location.protocol,
                                         href: location.href } }));
 """

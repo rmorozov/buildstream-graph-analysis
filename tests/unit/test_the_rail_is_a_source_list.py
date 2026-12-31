@@ -1,11 +1,8 @@
-"""UX-667 (styleguide §3h): the rail is a source list.
+"""UX-667 (styleguide §3b, §3h): the side list is a source list - every row in sight, and the mark with them.
 
-Round 90's design review measured `nav.toc` on a two-plane capture: 82
-entries, a flat `<ul>` per chapter, 0 disclosure elements, 16 of 82
-visible without scrolling, and `scrollspy`'s mark set `aria-current`
-while `rail.scrollTop` stayed 0 - marking, never revealing. The fix is
-disclosure by chapter, plus a scroll that follows the mark. UX-1046: the
-disclosure is the reader's chapter (`data-current`), not the document fold.
+`UX-4654`: it held 82 links, disclosed a chapter at a time; it holds the page's questions, so the
+three promises are read off those: all in view, the mark on the reader's one, and no fold of the
+document changes the list. No scrollbox nests in it.
 """
 
 import pathlib
@@ -39,195 +36,57 @@ def uri(tmp_path_factory):
     return pages.export_uri(FIXTURE, into)
 
 
-#: At landing: every chapter has a row, and only the current (first)
-#: chapter's section links have a laid-out rect.
-_LANDING = r"""
-(() => {
-  const nav = document.querySelector("nav.toc");
-  const rows = [...nav.querySelectorAll("li[data-chapter]")];
-  const links = [...nav.querySelectorAll("a[data-toc]")];
-  const laid = (n) => {
-    const r = n.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  };
-  const visible = links.filter(laid);
-  const openRows = rows.filter((r) => r.hasAttribute("data-current"));
-  return {
-    rows: rows.length,
-    links: links.length,
-    visible: visible.length,
-    openRows: openRows.map((r) => r.getAttribute("data-chapter")),
-    visibleOutsideOpen: visible.filter((a) => {
-      const row = a.closest("li[data-chapter]");
-      return !row?.hasAttribute("data-current");
-    }).length,
-  };
-})()
-"""
-
-#: Click every rail link in turn (a fresh page, not a fresh load per
-#: link - the mark and the rail's own scroll are cumulative state, and
-#: this claim is about the rail keeping up with the reader moving
-#: through the whole document, not about any one landing).
-_WALK = r"""
+#: At rest, after "Open everything", and with each row pressed in turn: is the mark inside the list's box?
+_READ = r"""
 (async () => {
-  const settle = (n) => new Promise((r) => {
-    let i = 0;
-    const step = () => (++i >= n ? r() : requestAnimationFrame(step));
-    requestAnimationFrame(step);
-  });
-  const nav = document.querySelector("nav.toc");
-  const links = [...nav.querySelectorAll("a[data-toc]")];
-  const out = [];
-  for (const link of links) {
-    link.click();
-    await settle(8);
-    const mark = nav.querySelector('[data-toc][aria-current="location"]');
-    if (!mark) { out.push({key: link.getAttribute("data-toc"), mark: false}); continue; }
-    const mr = mark.getBoundingClientRect();
-    const nr = nav.getBoundingClientRect();
-    const inside = mr.top >= nr.top - 1 && mr.bottom <= nr.bottom + 1;
-    out.push({key: link.getAttribute("data-toc"), mark: true, inside,
-              markTop: Math.round(mr.top), markBottom: Math.round(mr.bottom),
-              navTop: Math.round(nr.top), navBottom: Math.round(nr.bottom)});
+  const wait = (ms) => new Promise((go) => setTimeout(go, ms));
+  const nav = document.querySelector("nav.toc"), rows = [...nav.querySelectorAll("li[data-chapter]")];
+  const inside = (node) => {
+    const r = node.getBoundingClientRect(), box = nav.getBoundingClientRect();
+    return r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+  };
+  const look = () => ({ rows: rows.filter(inside).length, tall: nav.scrollHeight, here: rows.filter((r) => r.hasAttribute("data-current")).map((r) => r.dataset.chapter) });
+  const out = { all: rows.length, buttons: nav.querySelectorAll("button, a, input, select").length, rest: look() };
+  document.querySelector('[data-all="false"]').click();
+  await wait(300);
+  out.opened = document.querySelectorAll('section.chapter[data-open="false"]').length;
+  out.after = look();
+  document.querySelector('[data-all="true"]').click();
+  await wait(300);
+  out.pressed = [];
+  for (const row of [...rows.slice(1), rows[0]]) {
+    row.querySelector("button").click();
+    await wait(400);
+    const box = document.querySelector(`section.chapter[data-chapter="${row.dataset.chapter}"]`).getBoundingClientRect();
+    out.pressed.push({ id: row.dataset.chapter, here: look().here, mark: inside(row), seen: box.top < innerHeight && box.bottom > 0,
+      open: document.querySelector(`section.chapter[data-chapter="${row.dataset.chapter}"]`).dataset.open });
   }
   return out;
 })()
 """
 
 
-@needs_browser
-class TestTheRailDisclosesByChapter:
-    def test_at_landing_only_the_open_chapters_sections_show(self, browser, uri):
-        out = browser.measure(uri, _LANDING, 1440, 900)
-        assert out["rows"] > 1, out
-        assert out["openRows"] == ["decide"], (
-            f"exactly one chapter is current at landing, and it is the decision: {out}"
-        )
-        assert out["visible"] > 0, out
-        assert out["visible"] < out["links"], f"every rail link is laid out - disclosure is not hiding anything: {out}"
-        assert out["visibleOutsideOpen"] == 0, (
-            f"{out['visibleOutsideOpen']} rail link(s) outside the open chapter are still laid out: {out}"
-        )
+@pytest.fixture(scope="module")
+def read(browser, uri):
+    return browser.measure(uri, _READ, 1440, 900)
 
 
 @needs_browser
-class TestTheMarkStaysInView:
-    def test_every_section_the_reader_reaches_keeps_its_mark_in_the_rail(self, browser, uri):
-        out = browser.measure(uri, _WALK, 1440, 900)
-        marked = [row for row in out if row["mark"]]
-        assert len(marked) > 20, (
-            f"only {len(marked)} of {len(out)} clicks left a mark - not enough of a walk to trust the clause below"
-        )
-        outside = [row for row in marked if not row["inside"]]
-        assert outside == [], f"{len(outside)} of {len(marked)} marks sit outside the rail's own rect: {outside[:8]}"
+class TestTheListFollowsTheReaderNotTheFold:
+    def test_at_landing_every_question_shows_and_one_is_marked(self, read):
+        """`UX-4654`: a row a question, so nothing needs disclosing and none is out of sight."""
+        assert read["all"] == read["buttons"] == read["rest"]["rows"] >= 5, read
+        assert read["rest"]["here"] == ["decide"], read
 
+    def test_open_everything_leaves_the_list_as_it_was(self, read):
+        assert read["opened"] == 0 and read["after"]["tall"] == read["rest"]["tall"], read
+        assert read["after"]["rows"] == read["all"], read
 
-#: `UX-1046`: "Expand all" opens the document, never the rail; a rail row
-#: press opens its chapter and discloses its row.
-_EXPAND_ALL = r"""
-(async () => {
-  const settle = (n) => new Promise((r) => {
-    let i = 0;
-    const step = () => (++i >= n ? r() : requestAnimationFrame(step));
-    requestAnimationFrame(step);
-  });
-  const nav = document.querySelector("nav.toc");
-  const laid = (n) => {
-    const r = n.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  };
-  const before = nav.scrollHeight;
-  document.querySelector('[data-all="false"]').click();
-  await settle(20);
-  const current = nav.querySelector("li[data-current]");
-  const shown = [...nav.querySelectorAll("a[data-toc]")].filter(laid);
-  return {
-    before, after: nav.scrollHeight, box: nav.clientHeight,
-    opened: document.querySelectorAll('section.chapter[data-open="true"]').length,
-    current: current?.getAttribute("data-chapter"),
-    shown: shown.length,
-    outside: shown.filter((a) => a.closest("li[data-chapter]") !== current)
-      .map((a) => a.getAttribute("data-toc")),
-  };
-})()
-"""
-
-_PRESS_A_ROW = r"""
-(async () => {
-  const settle = (n) => new Promise((r) => {
-    let i = 0;
-    const step = () => (++i >= n ? r() : requestAnimationFrame(step));
-    requestAnimationFrame(step);
-  });
-  const nav = document.querySelector("nav.toc");
-  const row = [...nav.querySelectorAll("li[data-chapter]")]
-    .find((li) => !li.hasAttribute("data-current")
-                  && li.querySelector("[data-toc-chapter]"));
-  const id = row.getAttribute("data-chapter");
-  row.querySelector("[data-toc-chapter]").click();
-  await settle(30);
-  const box = document.querySelector(`section.chapter[data-chapter="${id}"]`);
-  const laid = [...row.querySelectorAll("a[data-toc]")].filter((a) => {
-    const r = a.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  });
-  return { id, open: box.getAttribute("data-open"),
-           current: row.hasAttribute("data-current"), laid: laid.length };
-})()
-"""
-
-
-#: From a later chapter, one press on the decision's row brings its
-#: sections back (§3b: two rail interactions from anywhere).
-_BACK_TO_THE_DECISION = r"""
-(async () => {
-  const settle = (n) => new Promise((r) => {
-    let i = 0;
-    const step = () => (++i >= n ? r() : requestAnimationFrame(step));
-    requestAnimationFrame(step);
-  });
-  const nav = document.querySelector("nav.toc");
-  const rows = [...nav.querySelectorAll("li[data-chapter]")];
-  const first = rows[0];
-  rows[rows.length - 1].querySelector("[data-toc-chapter]").click();
-  await settle(30);
-  const away = !first.hasAttribute("data-current");
-  first.querySelector("[data-toc-chapter]")?.click();
-  await settle(30);
-  const laid = [...first.querySelectorAll("a[data-toc]")].filter((a) => {
-    const r = a.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  });
-  return { id: first.getAttribute("data-chapter"), away,
-           current: first.hasAttribute("data-current"),
-           laid: laid.length, links: first.querySelectorAll("a[data-toc]").length };
-})()
-"""
-
-
-@needs_browser
-class TestTheRailFollowsTheReaderNotTheFold:
-    def test_the_decision_row_brings_its_sections_back_from_anywhere(self, browser, uri):
-        out = browser.measure(uri, _BACK_TO_THE_DECISION, 1440, 900)
-        assert out["id"] == "decide" and out["away"], out
-        assert out["current"] and out["laid"] == out["links"] > 0, (
-            f"the decision's sections did not come back with one press: {out}"
-        )
-
-    def test_expand_all_leaves_the_rail_as_it_was(self, browser, uri):
-        out = browser.measure(uri, _EXPAND_ALL, 1440, 900)
-        assert out["opened"] > 1, out
-        assert out["after"] == out["before"], (
-            f"Expand all grew the rail from {out['before']} to {out['after']} px: {out}"
-        )
-        assert out["shown"] > 0 and out["outside"] == [], f"section links laid out outside the current row: {out}"
-
-    def test_a_row_press_opens_and_discloses_its_chapter(self, browser, uri):
-        out = browser.measure(uri, _PRESS_A_ROW, 1440, 900)
-        assert out["open"] == "true", f"the chapter stayed shut: {out}"
-        assert out["current"], f"the pressed row is not current: {out}"
-        assert out["laid"] > 0, f"the pressed row shows no links: {out}"
+    def test_a_press_opens_its_question_and_keeps_the_mark_in_view(self, read):
+        """From any question, the decision's row among them (one press from anywhere)."""
+        assert len(read["pressed"]) == read["all"], read
+        for one in read["pressed"]:
+            assert one["here"] == [one["id"]] and one["mark"] and one["seen"] and one["open"] == "true", one
 
 
 #: `UX-667`'s third clause, and `UX-318`'s nested-scrollbox mechanism

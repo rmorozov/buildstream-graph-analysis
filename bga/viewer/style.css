@@ -257,17 +257,9 @@ button[aria-pressed="true"] {
    beside something it annotates - a fold, a chapter, a JSON door - and
    a surface on it would read as the page's next action. */
 button.collapse, button.fold-more, button.json-toggle, button.twin-toggle,
-button.focus-back, button.expand-table, button.chapter-open, button.toc-title, button.th-sort {
+button.focus-back, button.expand-table, button.chapter-open, button.th-sort {
   background: transparent; color: var(--muted);
 }
-
-/* UX-1027 (styleguide §6e.5): the fifth grade, accent fill - worn by
-   at most one control per chapter, the first published next step's
-   copy control. A chapter with no runnable next step wears none. */
-button.primary {
-  background: var(--accent-mark); color: var(--bg); border-color: var(--accent-mark);
-}
-button.primary:hover { border-color: var(--accent); }
 
 /* UX-254: two panes once there is room for two.
    `.toc` used to be a sticky block *inside* the reading column, which
@@ -284,14 +276,11 @@ body[data-has-toc] {
   display: grid;
   grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
   grid-template-areas:
-    "head head" "acts acts" "warn warn" "rail main" "rail foot";
+    "head head" "warn warn" "rail main" "rail foot";
   align-items: start;
   column-gap: var(--space-8);
 }
 body[data-has-toc] > header { grid-area: head; }
-/* UX-317: its own band under the identity, spanning both panes - the
-   controls are about the whole run, not about the rail or one section. */
-body[data-has-toc] > .actions-group { grid-area: acts; }
 /* `UX-451`: a band of its own, spanning both panes. Without an area
    the auto-placement put it in the **rail's** column - 240px, which
    is the width this item exists to get the refusal out of, and the
@@ -305,42 +294,6 @@ body[data-has-toc] > footer  { grid-area: foot; }
 h1 { font-size: var(--font-h1); margin: 0; }
 /* UX-255: the heading is a band, not a column - it spans both panes
    and stays compact enough to afford staying put. */
-body[data-has-toc] > header {
-  position: sticky; top: 0; z-index: 6; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(20px) saturate(1.8);
-  border-bottom: .5px solid var(--line);
-  padding: var(--space-1) 0 var(--space-2); margin: 0 0 var(--space-4);
-}
-/* `UX-828` (styleguide §3i): the wordmark, the h1 and the identity
-   line sit on one row where there is width for it - the header's whole
-   budget is 72px, and three stacked blocks at the h1 size alone spend
-   more. `header` itself stays `display: block` (one column of
-   identity, above) - only its own children go inline.
-   `UX-1047`: `#wordmark` is text, not the heading - it drops to
-   `--font-small`, and `#run-name` (the h1) takes the row's `--space-3`
-   gap instead. */
-/* `UX-1047`: `#run-identity` (a `div`, not a `p` - it now holds a
-   heading, which a `p` cannot) is the header's one child for the
-   wordmark, the h1 and the instant, so the block count they cost is
-   one rather than three - `test_the_header_is_identity_and_fits`
-   counts `header.children`, and a fourth reddened it. */
-#run-identity, #run-producer {
-  display: inline-block; vertical-align: middle;
-  margin: 0; font-size: var(--font-small);
-}
-#wordmark {
-  display: inline-block; margin-right: var(--space-3); vertical-align: middle;
-  font-size: var(--font-small);
-}
-/* `UX-1047`: the run's name is data, unbounded in length - a long one
-   must not wrap the h1 onto its own row (measured 93px at 390x844 on
-   a run whose displayed name was 9 characters wider than "run" alone,
-   before the display-name fix; this is the row's own defence,
-   independent of it). One line, truncated, rather than a second. */
-#run-name {
-  display: inline-block; margin: 0 var(--space-3) 0 0; vertical-align: middle;
-  /* `UX-1153`: of the viewport; `UX-1157`: 65vw holds a 16-character name beside the wordmark at 390; 55vw cut it. */
-  max-width: 65vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 /* The height the sticky heading occupies, named once so the rail's
    offset and every anchor's landing clear it by the same amount. A
    jump that lands under the header is the "information overlaps"
@@ -350,8 +303,6 @@ body[data-has-toc] > header {
    and 1024x768, 68px at 390x844 (the identity line wraps) - 3.25rem
    and 4.5rem cover them without landing an anchor under a header that
    is no longer 92-134px tall. */
-body[data-has-toc] { --head: 3.25rem; }
-body[data-has-toc] > nav.toc { top: var(--head); max-height: calc(100vh - var(--head)); }
 body[data-has-toc] main > section, body[data-has-toc] [id], body[data-has-toc] [data-binary] { scroll-margin-top: calc(var(--head) + var(--space-2)); }
 /* UX-1018 (styleguide §6e.1): a chapter (`h2`) outranks its section
    (`h3`), which outranks its block (`h4`) - three levels, not one
@@ -681,47 +632,6 @@ footer { margin-top: calc(var(--space-8) + var(--space-4)); border-top: .5px sol
   border: 1px solid transparent; border-radius: 8px;
   background: var(--muted-bg); color: var(--fg); }
 
-/* UX-199: navigation. Everything here is chrome around the report -
-   nothing changes a number or hides a finding. */
-.toc {
-  position: sticky; top: 0; z-index: 5; background: var(--panel);
-  border-bottom: .5px solid var(--line); padding: var(--space-2) 0 var(--space-3);
-  margin: 0 0 var(--space-4);
-}
-/* In the rail, the chrome stops being a band across the top: it is a
-   column that scrolls on its own axis, so a run with four thousand
-   elements makes the rail scroll rather than the report start lower. */
-body[data-has-toc] > .toc {
-  border-bottom: none; background: none;
-  padding: var(--space-1) var(--space-1) var(--space-3) 0; margin: 0;
-  max-height: 100vh; overflow-y: auto; overscroll-behavior: contain;
-}
-.toc-title { display: block; width: 100%; text-align: left; margin: 0 0 var(--space-1); }
-.toc-title:disabled { cursor: default; }
-/* `UX-1153`: where the rail cannot fold its title is a heading, not a control. */
-.toc-title:disabled, .toc-title:disabled:hover { border-color: transparent; }
-/* `UX-4485`: and wide, the jump box says what the rail is. */
-@media (min-width: 60.01rem) { .toc-title { display: none; } }
-.toc ul {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4);
-}
-/* One link per line in the rail. Wrapped links read as a paragraph of
-   element names, which is what made the contents look like content. */
-body[data-has-toc] > .toc ul { display: block; }
-body[data-has-toc] > .toc li { margin: 0 0; }
-body[data-has-toc] > .toc a {
-  display: block; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* `UX-667` (styleguide §3h.3, §3a.3): the one group that grows with the
-   run used to be bounded by a scrollbox nested inside the rail's own
-   scroll - the shape §3a.3 already abolished for tables. Disclosure by
-   chapter is what bounds it now: `investigate`'s entries are behind the
-   `elements` chapter's fold like every other chapter's, so there is
-   nothing left for a second scroll container to do. */
-.toc a { font-size: var(--font-small); text-decoration: none; }
-.toc a:hover, .toc a:focus { text-decoration: underline; }
 /* UX-391: what the task uid says besides the element name. Muted and
    small - it is a qualifier on a name, not a second name. */
 .task-qualifier { font-size: var(--font-small); font-weight: normal; }
@@ -731,27 +641,8 @@ body[data-has-toc] > .toc a {
    reader can tell "the analysis found none" from "this version does not
    compute it", which is the whole item. No tone: §4's emphasis budget
    is for findings, and an empty section is the absence of one. */
-.toc a[data-empty]::after { content: " \2014 none"; color: var(--muted); }
 p.empty-population { margin: var(--space-1) 0 0; color: var(--muted); max-width: 62ch; }
 
-/* UX-399: where the reader is. Weight and a marker rather than a tone -
-   §4's emphasis budget is spent on findings, and "you are here" is
-   orientation, not severity. The marker is what carries it where color
-   is unavailable (print, forced-colors, a monochrome screen). */
-/* One "you are here" across the rail: the chapter row and its section link. */
-button.toc-chapter-open[aria-current="location"],
-.toc a[data-current] { font-weight: 600; color: var(--fg); }
-/* The mark sits in room every link reserves, inside the link, so the rail's overflow never clips it. */
-.toc a[data-toc] { position: relative; padding-left: var(--space-4); }
-/* Each entry is as wide as its bold self, so marking it current re-packs no row of the narrow rail. */
-.toc a[data-toc]:not([data-empty])::after {
-  content: attr(title); display: block; height: 0; visibility: hidden; font-weight: 600;
-}
-.toc a[data-current]::before { content: "\25b8"; position: absolute; left: 0; }
-/* `UX-1203`: the rail's tools at one size, each on one line. */
-.toc-controls { margin: var(--space-2) 0 0; display: flex; flex-wrap: wrap; align-items: center;
-                gap: var(--space-2); font-size: var(--font-small); }
-.toc-controls button { background: transparent; color: var(--muted); }
 /* `UX-436`: it had `border: none`, which is the same "no resting
    appearance" this item is about, one scale down - a control inside a
    heading is still a control. */
@@ -766,13 +657,6 @@ button.th-sort:hover { text-decoration: underline; }
 .section-head > button.collapse { margin-right: 0; }
 button.collapse:hover { color: var(--fg); }
 
-#jump { font: inherit; font-size: var(--font-small); margin-top: var(--space-2);
-        padding: var(--space-1) var(--space-2); width: min(22rem, 100%);
-        border: 1px solid transparent; border-radius: 8px;
-        background: var(--muted-bg); color: var(--fg); }
-.jump-hits { list-style: none; margin: var(--space-1) 0 0; padding: 0;
-             display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.jump-none { font-size: var(--font-small); margin: var(--space-1) 0 0; }
 /* UX-1176: an empty live region stays in the tree and takes no room. */
 .badge:empty, .jump-none:empty { position: absolute; margin: 0; }
 
@@ -918,7 +802,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   }
   [data-print="held"] { display: none !important; }
   /* `UX-4482`: a mark made of a background is a mark on paper too. */
-  .lane-mark, .saving-bar > span, .path-track > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
+  .lane-mark, .path-track > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
   .finding-row > summary, .element-row > summary { display: block; }
   .element-row > summary > span { margin-left: var(--space-3); }
   /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
@@ -926,7 +810,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   /* `UX-4624`: so would the tables behind the fixes, whose rows say them. */
   .plan-why > section { display: none; }
   /* Under a plan, what an element measured prints once, on its card, and a finding once, below. */
-  .plan ~ .plan-why :is(.why-facts, .why-finding, .why-shared) { display: none; }
+  .decision-fix:has(> .plan) > .plan-why :is(.why-facts, .why-finding, .why-shared) { display: none; }
 }
 @media screen { .print-only { display: none; } }
 
@@ -1044,27 +928,6 @@ input.table-filter { max-width: 100%; }
   body[data-has-toc] {
     display: block; max-width: 62rem;
   }
-  body[data-has-toc] > .toc {
-    border-right: none; border-bottom: .5px solid var(--line);
-    padding: var(--space-2) 0 var(--space-3); margin: 0 0 var(--space-4);
-    max-height: 60vh;
-  }
-  /* `UX-1145`: a folded rail is a bar and scrolls away - header and rail stuck 168 of 844 px; an opened one stays. */
-  body[data-has-toc] > .toc[data-folded="true"] { position: static; }
-  body[data-has-toc] > .toc ul { display: flex; }
-  /* One line each, as in the column: a bold entry wider than the rail ellipses rather than wrapping. */
-  body[data-has-toc] > .toc a { display: inline-block; max-width: 100%; vertical-align: bottom; }
-  /* `UX-397`: the handoff stays when the rail folds. A folded rail
-     hides its map, which is the point on a phone; hiding the control
-     that opens the trace would make the move a loss for the reader
-     with the least screen, and `UX-282`'s fallback travels inside the
-     same node. */
-  body[data-has-toc] > .toc[data-folded="true"]
-      > :not(.toc-title):not(.actions-group) {
-    display: none;
-  }
-  .toc-title::after { content: " \25be"; color: var(--muted); }
-  .toc[data-folded="true"] .toc-title::after { content: " \25b8"; }
 }
 
 /* UX-204: the investigate button and the paste it leaves behind. */
@@ -1147,64 +1010,11 @@ button.path-more > :first-child::before { content: "\25b8\00a0"; }
         background: var(--panel); border: 1px solid var(--line);
         color: var(--muted); }
 
-/* UX-207: the decision, above everything that justifies it. `UX-4483`: open on the page, in two columns under the picture. */
-.decision { margin-bottom: var(--space-6); }
-.build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); margin-top: var(--space-3); }
-.build-facts > p { margin: 0; }
-.build-facts > .build-length { font-size: var(--font-hero); font-weight: 600; line-height: 1.2; }
-.decision .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; }
-.decision .section-head { margin-top: var(--space-6); }
-.decision > h3, .decision > h4 { margin-top: var(--space-6); }
-.decision > h4 { align-self: end; margin-bottom: var(--space-2); }
-/* `UX-4494`: one list, a fix or a step a row: name, saving bar and saving, then why and the command to copy. */
-.decision .actions { margin: 0; padding: 0; list-style: none; }
-.decision .actions > li { padding: var(--space-2) 0; border-top: .5px solid var(--line); display: grid; align-items: baseline;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: var(--space-1) var(--space-5); }
-.decision .actions > li > :is(a, [data-field="step"]) { grid-column: 1; justify-self: start; }
-.decision .actions .worth { color: var(--muted); font-size: var(--font-small); }
-.decision .actions > li > .worth { grid-column: 1 / 3; font-family: var(--font-sans); }
-.decision .actions > li > :is(a, [data-field="step"]) + .worth { grid-column: 3; grid-row: 1; justify-self: end; color: var(--fg); }
-.saving-bar { grid-column: 2; grid-row: 1; align-self: center; height: .5rem; position: relative; background: var(--panel); }
-.saving-bar > span { position: absolute; top: 0; bottom: 0; left: 0; background: var(--line); }
-.saving-bar > span + span { background: var(--accent-mark); }
-.decision .actions > li > .copy-step { grid-column: 3; grid-row: 2; justify-self: end; }
-.decision-fix > p { margin: var(--space-2) 0; }
-.decision-fix > [data-role="run-word"] { font-size: var(--font-small); }
-.decision .actions > li:not(:has(> :is(.from, a, [data-field="step"]))) > .copy-step { grid-row: 1; }
-.decision .actions .why { font-size: var(--font-small); margin: 0; }
-.decision .actions > li > .why { grid-column: 1 / 3; }
-.decision .actions > li > .from { grid-column: 1 / -1; }
-.decision .actions > li > details { grid-column: 1 / -1; }
-@media screen and (min-width: 40rem) { .decision .actions > li:not(:has(> .why)) > details { grid-column: 1 / 3; grid-row: 2; } }
-.decision .actions details > .next-command { display: block; margin: var(--space-1) 0; }
-@media screen and (max-width: 40rem) {
-  .decision .actions > li { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); }
-  .decision .actions > li > :is(a, [data-field="step"]) + .worth { grid-column: 2; }
-  .saving-bar, .decision .actions > li > :is(.worth, .why) { grid-column: 1 / -1; grid-row: auto; }
-  .decision .actions > li > .copy-step { grid-column: 1 / -1; grid-row: auto; justify-self: start; }
-}
-/* UX-372: the reader says who they are, and gets their own lever.
-   UX-668: the control moved into the header's identity line, so this
-   is inline now rather than a block above the panel. */
-.reader-picker { font-size: var(--font-small); margin-left: var(--space-2); }
-.reader-lead { border-left: 2px solid var(--accent); padding-left: var(--space-2);
-               margin: 0 0 var(--space-2); }
-.reader-lead p { margin: var(--space-1) 0; }
 /* UX-643: the tag a promoted section wears. Empty until a role is
    chosen, and `:empty` is what keeps UX-305's budget - the mark is on
    the sections one reader owns, never on all of them. Ink and a border,
    not a fill: five categories is past what colour carries alone. */
-.reader-tag:empty { display: none; }
-.reader-tag {
-  margin-left: var(--space-2); font-size: var(--font-small); font-weight: normal;
-  letter-spacing: .04em; color: var(--muted);
-  vertical-align: middle;
-  /* `UX-1043`, `UX-1145`: a flex item of the head beside the JSON toggle -
-     it shrinks to its longest reader's chip and no further; the title shrinks past that. */
-  min-width: min-content;
-}
-/* `UX-1145`: a reader's chip is one line; the tag breaks between readers. */
-.reader-chip { white-space: nowrap; }
+.reader-tag { display: none; }
 /* UX-668 (styleguide §4 rule 7): a reader is a shape, not a hue - §4.2's
    accent marks promotion on a border, the one channel §4.3 reserves. */
 section[data-promoted] { border-left: 3px solid var(--accent); }
@@ -1250,91 +1060,14 @@ dd td.num { white-space: nowrap; }
         border-radius: 10px; cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
 
-/* Styleguide §3h: every chapter, and only the sections of the chapter the
-   reader is in (`data-current`, moved by `nav.js`'s scrollspy and row
-   press). No `overflow-y` here: disclosure, not a scrollbox, bounds it. */
-.toc .chapters { list-style: none; margin: 0; padding: 0; }
-.toc .chapters > li { margin: var(--space-2) 0 0; }
-.toc .chapters > li:not([data-current]) > .sections { display: none; }
-/* §6d's "quiet" grade (transparent, solid, 3px) - the same full
-   appearance `button.chapter-open` already draws (`test_every_control_
-   has_a_resting_appearance.py` counts the whole look, not only the
-   three fields the grade is keyed on, so `font-size` and `padding`
-   stay the base button's). Only layout is this rule's own - it is not
-   a measured field. */
-button.toc-chapter-open {
-  display: flex; align-items: baseline; gap: var(--space-2); width: 100%; text-align: left; border-color: transparent;
-  background: transparent; color: var(--muted);
-}
-.toc-name { flex: 1; min-width: 0; color: var(--fg); padding-left: var(--space-3); text-indent: calc(var(--space-3) * -1); }
-/* `UX-4485`: counts in one column at the right edge. */
-.toc-count { color: var(--muted); font-weight: 400; }
-.toc .chapters > li { flex-basis: 100%; }
-.toc .sections { margin-left: var(--space-3); border-left: 1px solid var(--line); }
-.toc .sections a:not([data-current]) { color: var(--muted); }
-button.toc-chapter-open:hover { color: var(--fg); }
 .question-group > summary { cursor: pointer;
                             color: var(--muted); font-size: var(--font-small);
                             margin-top: var(--space-2); }
 
-/* UX-219: the horizon as a bar sequence. The width is the only thing
-   the drawing computes, and it is one division of two published
-   durations - `--w` is set inline from the payload. */
-ol.horizon { list-style: none; margin: 0; padding: 0; }
-.horizon-step {
-  display: grid;
-  grid-template-columns: auto minmax(0, 19rem) minmax(0, 1fr) 6rem auto;
-  gap: 0 var(--space-3);
-  align-items: center;
-  padding: var(--space-2) 0;
-  border-top: .5px solid var(--line);
-}
-.horizon-step > input { margin: 0; }
-.horizon-label { min-width: 0; overflow-wrap: anywhere; }
-.why-slow { display: block; font-size: var(--font-small); }
-.horizon-track { background: var(--panel); }
-.horizon-bar {
-  display: block;
-  height: 0.75rem;
-  width: var(--w, 0%);
-  min-width: 1px;
-  /* UX-305: a bar is a *fill*, so it wears the mark grade. This read
-     `var(--accent, #4a7ebb)` and the fallback hid it from UX-304's
-     guard - which is the argument against colour-valued fallbacks in
-     one line. */
-  background: var(--accent-mark);
-  border-radius: 2px;
-}
-.horizon-value { font-variant-numeric: tabular-nums; text-align: right; }
-.horizon-step > .worth { grid-column: 3 / 5; color: var(--muted); font-size: var(--font-small); }
-.horizon-step > .copy-step { grid-column: -2; }
-.horizon-step[data-out="true"] > :is(.horizon-track, .horizon-value) { opacity: 0.3; }
-.plan > p { margin: var(--space-2) 0; }
-.plan > .muted { font-size: var(--font-small); }
-@media screen and (max-width: 40rem) {
-  .horizon-step { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .horizon-value { grid-row: 1; grid-column: 3; }
-  .horizon-step > :is(.horizon-track, .worth, .copy-step) { grid-column: 2 / -1; }
-  .horizon-track { margin: var(--space-1) 0; }
-  .horizon-step > .copy-step { justify-self: start; }
-}
-/* A box, a button and a marker print none, so their columns go. */
+/* A marker prints none, so its column goes. */
 @media print {
   .topic > summary { grid-template-columns: 5rem minmax(0, 11rem) minmax(0, 1fr) auto; }
-  .horizon-step { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 6rem; }
-  .horizon-step > .worth { grid-column: 2 / -1; }
-  .horizon-bar { print-color-adjust: exact; }
 }
-/* `UX-4624`: the one dependency worth asking about, above the fixes. */
-.ask { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--space-3); align-items: center;
-  background: var(--panel); border-left: 3px solid var(--accent); padding: var(--space-3); margin: var(--space-2) 0 var(--space-4); }
-.ask > p { margin: 0; overflow-wrap: anywhere; }
-.ask > p + .worth { white-space: nowrap; font-family: var(--font-sans); }
-.ask code { font: inherit; }
-.ask > .muted { grid-column: 1; font-size: var(--font-small); }
-@media screen and (max-width: 40rem) { .ask { grid-template-columns: minmax(0, 1fr) auto; } .ask > .copy-step { grid-row: 3; grid-column: 1; justify-self: start; margin-top: var(--space-2); } .ask > .muted { grid-column: 1 / -1; } }
-.whatif-answer { margin-top: var(--space-2); }
-
 /* UX-222: focus dims, never removes. The reader has to be able to see
    what they are not looking at, and the document underneath stays
    byte-identical so Ctrl-F and the export remain honest. */
@@ -1370,14 +1103,6 @@ section[data-section][data-unfocused="true"] > :is(h3, .section-head, .element-r
 .element-history { display: flex; align-items: center; gap: var(--space-2); }
 .spark-point[data-on-path="false"] { fill-opacity: 0.45; }
 .history-sentence { font-size: var(--font-small); }
-
-/* UX-223: the palette's groups and its keyboard cursor. */
-.palette-group {
-  font-size: var(--font-small); letter-spacing: 0.08em; opacity: 0.6;
-  padding: var(--space-1) var(--space-1) 0; list-style: none;
-}
-.palette-facts { opacity: 0.7; font-size: var(--font-small); margin-left: var(--space-2); }
-.jump-hits li[data-active="true"] > button { outline: 2px solid var(--accent); }
 
 /* UX-267: a small object reads as one line of `name value` pairs, so
    there is nothing to click. Without the separator, measured:
@@ -1432,7 +1157,7 @@ main .map-table { display: block; }
 tr.fold-row td { text-align: center; padding: var(--space-1) 0; }
 /* `UX-4652`: the **text** grade, blue and with no ground: it shows more of
    what is here, or copies one line. */
-button.fold-more, button.path-more, .more-lines, .copy-text {
+button.fold-more, button.path-more, .more-lines, .fix-line .copy-text {
   background-color: transparent; color: var(--accent);
 }
 
@@ -1499,54 +1224,6 @@ details.long-text .full-text { white-space: pre-wrap; margin: var(--space-2) 0 0
 /* `UX-1152`: open, the fold shows its text once - the preview goes, and the label says so. */
 details.long-text:not([open]) > summary > .long-text-less,
 details.long-text[open] > summary > :is(.long-text-head, .long-text-more) { display: none; }
-
-/* UX-271: the rail nests one level. Indented, quieter than its parent,
-   and collapsed to nothing when the section it belongs to is not the
-   one being read - so 30+ sections do not become 200 rail entries. */
-.toc .toc-sub {
-  list-style: none;
-  margin: var(--space-1) 0 var(--space-1) var(--space-6);
-  padding: 0;
-  font-size: var(--font-small);
-}
-.toc .toc-sub a { color: var(--muted); }
-.toc .toc-sub .toc-more { color: var(--muted); font-style: italic; }
-
-/* UX-272: identity left, actions right - one row where there is width
-   for it.
-   Measured before: the header stacks four block elements and is
-   92-184px, which is 0.1-0.2 screens of a 13-15 screen document. It is
-   sticky (`UX-255`), so every pixel is paid on every screen rather
-   than once, and that - not the document's length - is the argument
-   for tidying it. The vertical space is in the sections; `UX-267` and
-   `UX-268` are where it lives. */
-/* UX-317 (styleguide §2b.2): **the header carries identity only.** The
-   two-column grid this rule used to declare existed to stand the
-   actions beside the name; the actions have their own band now, so the
-   header is three lines of identity and nothing else, at every width.
-   That is the vertical height the field pass called precious - paid on
-   every screen, because the header is sticky. */
-body[data-has-toc] > header { display: block; }
-/* Below `UX-254`'s breakpoint the sticky heading is taller, and
-   `--head` is what every anchor's `scroll-margin-top` reads. Leaving it
-   at the wide value would land a jump under the heading at exactly the
-   width where there is least room to recover.
-   `UX-828`: re-measured at 68px, the identity line wrapped, with the
-   path and the version line gone. */
-@media (max-width: 60rem) {
-  body[data-has-toc] { --head: 4.5rem; }
-  /* `UX-2927`: two rows whatever they hold - the name, then the instant and the reader. */
-  body[data-has-toc] > header { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); padding: 0; line-height: 1.2; }
-  #run-identity { display: contents; }
-  #wordmark { margin: 0; }
-  #run-name { flex: 1 0 calc(100% - 3rem); max-width: calc(100% - 3rem); margin: 0; }
-  #run-instant { white-space: nowrap; }
-  #run-producer { flex: 1 1 8rem; min-width: 0; }
-  .reader-picker { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
-  .reader-picker label { white-space: nowrap; }
-  .reader-picker select { flex: 1 1 0; min-width: 0; }
-  .reader-picker [data-role="reader-question"], .reader-picker [data-role="reader-sep"] { display: none; }
-}
 
 /* UX-281: the way home, on every satellite page. Small and quiet - it
    is navigation, not the page's subject - and above the heading, so it
@@ -1869,49 +1546,6 @@ p.run-advice {
   max-width: 62ch;
 }
 
-/* `UX-393`: the rail's own step controls. In the rail, not a banner:
-   `UX-347`'s distance budget measures the reading column, and a
-   sticky bar costs it on every screen. */
-.toc-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-3) 0 var(--space-2); }
-/* `UX-667`: one row of three, not the wrap the default button font
-   gave three in a 208px column ("41px two-line buttons", round 90's
-   design review). `white-space` is not one of the fields
-   `test_every_control_has_a_resting_appearance.py` holds to four
-   combinations - font-size and padding are, so those stay the
-   standing grade's own rather than drifting into a fifth. */
-.toc-steps button { flex: 1; white-space: nowrap; }
-/* `UX-536`: the two accelerators, said where the controls they drive
-   are. Muted and last, so it reads as a note rather than a fourth
-   control. On its own row (`UX-1164`). */
-.toc-keys { flex: 0 0 100%; color: var(--muted); font-size: var(--font-small); white-space: nowrap; }
-/* `UX-1153`: a key cap, so "[ ]" does not read as an empty checkbox. */
-.toc-keys kbd {
-  font-family: var(--font-mono); border: 1px solid var(--line);
-  border-radius: 3px; padding: 0 var(--space-1);
-}
-
-/* `UX-397`: the Perfetto handoff, in the rail rather than in a header
-   row that scrolls away unused. Narrow, so it wraps rather than
-   widening the rail (`UX-254`'s reading width). */
-.toc .actions-group {
-  margin: var(--space-3) 0 0;
-  border-top: .5px solid var(--line);
-  padding-top: var(--space-2);
-}
-.toc .actions-group p { margin: var(--space-1) 0; }
-.toc .actions-group button { width: 100%; }
-
-/* `UX-394`: which run this report is of, and the store's others one
-   choice away. In the rail beside the handoff, so the two controls
-   that leave this page sit together. */
-.run-picker { margin: var(--space-2) 0 var(--space-2); }
-/* UX-674: an unstyled `<option>` computes its own UA menu size
-   (13.3333px in Chromium) rather than inheriting - a fifth value the
-   type-scale guard would otherwise never see coming from CSS at all. */
-.run-picker select, .run-picker option { font-size: var(--font-small); }
-.run-picker select { width: 100%; margin-top: var(--space-1); }
-.run-picker button { margin-top: var(--space-1); margin-right: var(--space-1); }
-
 /* `UX-1252`: "save trace" is one line; `UX-2935`: a gap parts it from its neighbour, which a wrap cannot strand. */
 #actions-fallback, #actions-download { white-space: nowrap; margin-right: var(--space-2); }
 #actions-fallback > a, #actions-download > a { display: inline; }
@@ -1930,10 +1564,10 @@ section:has(> .row-menu) { position: relative; }
 section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8); }
 .row-menu { position: absolute; top: var(--space-2); right: 0; margin: 0; }
 .row-menu > summary { display: grid; place-items: center; border-radius: 8px; }
-.row-menu > summary::before { content: none; }
+.row-menu > summary::before, .row-menu[open] > summary::before { content: none; }
 .row-menu[open] > summary, .row-menu > summary:hover { background: var(--muted-bg); color: var(--fg); }
 .menu-list { position: absolute; right: 0; z-index: 4; display: grid; min-width: 14rem; padding: var(--space-1); border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
-.menu-list > button { background: transparent; text-align: left; padding: var(--space-1) var(--space-3); }
+.menu-list > button { background: transparent; color: var(--muted); text-align: left; min-height: max(2rem, var(--hit-min)); }
 .menu-list > button:hover { background: var(--muted-bg); }
 .track { position: relative; display: block; height: .6rem; border-radius: 5px; background: var(--well); overflow: hidden; }
 .track > span { position: absolute; top: 0; bottom: 0; left: calc(100% * var(--from)); width: calc(100% * var(--w)); background: var(--accent-mark); print-color-adjust: exact; }
@@ -1946,6 +1580,7 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
 .bar-name, .fix-name { overflow-wrap: anywhere; }
 :is(.bar-name, .fix-name) > small { font-size: var(--font-small); color: var(--muted); }
 .fix-name > small { display: block; }
+.fix-name > p { margin: 0; }
 .bar-value, .bar-aside, .fix-saves, .fix-then { text-align: right; }
 .bar-aside, .fix-then, .bar-head { font-size: var(--font-small); color: var(--muted); }
 .bar-head > :nth-child(n + 3) { text-align: right; }
@@ -1964,9 +1599,123 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
   .fix-line > .fix-then { grid-column: 2; grid-row: 2; text-align: left; }
   .fix-line > .copy-text { grid-column: 3; grid-row: 2; }
 }
-@media print { .row-menu, .more-lines, .views { display: none; } }
+@media print {
+  .row-menu, .more-lines, .views, section.chapter[data-chapter="decide"] > .chapter-head { display: none; }
+  .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 1.5rem minmax(0, 13.5rem) minmax(0, 1fr) 5rem 6rem; }
+}
 
 /* == the first screen: `part_first.js` == */
+/* `UX-4654`: the header - which build, then find, who first, the rest behind one button. */
+body[data-has-toc] { --head: 3.25rem; --head-full: 3.25rem; }
+body[data-has-toc] > header {
+  position: sticky; top: calc(var(--head) - var(--head-full)); z-index: 6; display: flex; align-items: center; gap: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(20px) saturate(1.8);
+  border-bottom: .5px solid var(--line); padding: var(--space-2) 0; margin: 0 0 var(--space-4);
+}
+#run-identity { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; flex: 1; }
+/* A name is as long as its owner made it: one line, cut, and whole in its title. */
+#run-name { font-size: var(--font-h1); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#run-instant { font-size: var(--font-small); white-space: nowrap; }
+#run-tools { display: flex; align-items: center; gap: var(--space-3); }
+#run-search { position: relative; }
+#run-goto { display: none; }
+#run-producer { margin: 0; order: -1; font-size: var(--font-small); color: var(--muted); }
+#run-search { order: -2; }
+.reader-picker { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.reader-picker select, #go-to { font-size: var(--font-small); min-width: 0; }
+#run-menu > .row-menu { position: relative; top: 0; }
+#run-menu > .row-menu > summary { min-width: max(2.5rem, var(--hit-min)); min-height: max(2rem, var(--hit-min)); background: var(--muted-bg); }
+#run-menu .menu-list { min-width: 18rem; max-height: calc(100vh - var(--head-full) - var(--space-4)); overflow-y: auto; }
+.menu-list > :is(.copy-as, .toc-keys, .run-picker, .actions-group) { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--font-small); }
+.menu-list > :is(.run-picker, .actions-group, .toc-keys) { border-top: .5px solid var(--line); }
+.menu-list .actions-group > p { margin: 0; }
+.toc-keys { color: var(--muted); }
+.toc-keys kbd { font-family: var(--font-mono); border: 1px solid var(--line); border-radius: 3px; padding: 0 var(--space-1); }
+.run-picker :is(select, option) { font-size: var(--font-small); }
+.run-picker select { width: 100%; margin: var(--space-1) 0; }
+#jump { font: inherit; font-size: var(--font-small); padding: var(--space-1) var(--space-3); width: 18rem; max-width: 100%;
+  border: 1px solid transparent; border-radius: 8px; background: var(--muted-bg); color: var(--fg); }
+.jump-hits, .jump-none { position: absolute; top: 100%; left: 0; z-index: 4; width: max(100%, 24rem); max-width: calc(100vw - var(--space-8)); margin: var(--space-1) 0 0;
+  list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.jump-hits { padding: var(--space-1); max-height: 70vh; overflow-y: auto; }
+.jump-hits:empty { display: none; }
+.jump-none { padding: var(--space-2) var(--space-3); font-size: var(--font-small); }
+.jump-none:empty { border: 0; padding: 0; }
+.jump-hits button { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.jump-hits :is(li[data-active="true"] > button, button:hover) { background: var(--muted-bg); }
+.jump-hits li[data-active="true"] > button { outline: 2px solid var(--accent); }
+.palette-group { font-size: var(--font-small); color: var(--muted); padding: var(--space-2) var(--space-3) 0; }
+.palette-facts { color: var(--muted); white-space: nowrap; }
+/* The side list: the questions, and where the reader is. */
+.toc { position: sticky; top: calc(var(--head) + var(--space-4)); max-height: calc(100vh - var(--head) - var(--space-4)); overflow-y: auto; }
+.toc .chapters { list-style: none; margin: 0; padding: 0; }
+button.toc-chapter-open { width: 100%; text-align: left; background: transparent; color: var(--muted); min-height: max(2rem, var(--hit-min)); margin: 0 0 var(--space-1); }
+button.toc-chapter-open:hover, button.toc-chapter-open[aria-current="location"] { background: var(--muted-bg); }
+button.toc-chapter-open[aria-current="location"] { color: var(--fg); font-weight: 600; }
+@media (max-width: 60rem) {
+  body[data-has-toc] > header { flex-wrap: wrap; }
+  body[data-has-toc] > .toc, #run-instant { display: none; }
+  #run-identity { flex: 1 0 100%; }
+  /* The row that scrolls away has room for two lines of a name. */
+  #run-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  /* For whom, then the row that stays: where to go, find, the rest. The search takes the room while it is typed in. */
+  #run-tools { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem auto; flex: 1; gap: var(--space-2); }
+  #run-tools:has(#jump:focus) { grid-template-columns: 5rem minmax(0, 1fr) auto; }
+  #run-goto { display: block; }
+  #run-goto, #run-search, #run-menu { grid-row: 2; order: 0; }
+  #run-goto { grid-column: 1; }
+  #run-search { grid-column: 2; position: static; }
+  #run-menu { grid-column: 3; }
+  #run-producer { grid-area: 1 / 1 / 2 / 4; }
+  #jump { text-overflow: ellipsis; }
+  #jump, #go-to { width: 100%; }
+  .reader-picker select { flex: 1; }
+  .jump-hits, .jump-none { width: 100%; max-width: none; }
+}
+
+/* `UX-4655`: the length is the heading, so the chapter's own is for a screen reader, and the screen stands on the page. */
+/* UX-4654: going to the first question is going to the top of the page, whatever stands over it. */
+body[data-has-toc] section.chapter[data-chapter="decide"] { scroll-margin-top: calc(var(--head-full) + 3rem); }
+section.chapter[data-chapter="decide"] { --bg: inherit; --panel: inherit; background: none; padding: 0; }
+section.chapter[data-chapter="decide"] > .chapter-head { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }
+.build-facts > p { margin: 0; }
+.build-facts > .build-length { font-size: var(--font-hero); font-weight: 600; line-height: 1.2; }
+.decision .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; max-width: 46rem; }
+.decision h3 { margin: 0; }
+.decision > :is(h3, .section-head) { margin: var(--space-6) 0 var(--space-2); }
+.decision .lane { background: var(--well); border-radius: 5px; }
+.decision .lanes, .fix-card { background: var(--card); border-radius: 12px; }
+.fix-card { padding: var(--space-2) var(--space-4); margin: var(--space-2) 0; }
+.fix-card > .fix-lines { margin: 0; }
+.fix-card > .fix-head { border-top: 0; padding-bottom: 0; font-size: var(--font-small); color: var(--muted); text-align: right; }
+.fix-card > :is(:first-child, .fix-head + .fix-lines) > .fix-line:first-child { border-top: 0; }
+.fix-line { grid-template-columns: 1.5rem minmax(0, 17rem) minmax(0, 1fr) 7rem 7rem 4.5rem; }
+.fix-line .copy-text { justify-self: end; }
+.fix-name > a { text-decoration: none; }
+.fix-name code { font: inherit; }
+.fix-line > :last-child { text-align: right; }
+.fix-line input { margin: 0; }
+.fix-saves, .fix-then { font-variant-numeric: tabular-nums; }
+.fix-line > .track > [data-tone="rest"] { background: var(--accent-mark); opacity: .5; }
+.fix-line[data-out="true"] > :is(.track, .fix-saves, .fix-then) { opacity: .4; }
+.fix-lines:not([data-short]) + .more-lines { display: none; }
+.whatif-answer { margin: var(--space-2) 0; }
+.lane-mark { cursor: pointer; }
+.lane-end { fill: var(--bad-mark); }
+.plan-why .actions { list-style: none; margin: 0; padding: 0; }
+.plan-why .actions > li { padding: var(--space-2) 0; border-top: .5px solid var(--line); }
+.plan-why .actions .next-command { display: block; margin: var(--space-1) 0; }
+.plan-why :is(.worth, .why) { font-size: var(--font-small); color: var(--muted); margin: 0 0 0 var(--space-3); font-family: var(--font-sans); }
+.plan-why p.why { margin-left: 0; }
+.reader-lead { background: var(--card); border-radius: 12px; padding: var(--space-3) var(--space-4); margin: var(--space-3) 0; }
+.reader-lead p { margin: var(--space-1) 0; }
+@media screen and (min-width: 60rem) { .fix-card > .more-lines { display: none; } }
+@media screen and (max-width: 60rem) {
+  .fix-line { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+  .fix-line > :last-child { grid-column: 3; grid-row: 2; }
+  .fix-card > .fix-head, [data-short] > [data-past] { display: none; }
+}
 
 /* == the elements: `part_elements.js` == */
 

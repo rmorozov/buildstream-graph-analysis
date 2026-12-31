@@ -58,19 +58,21 @@ REGISTRY = {
     "button.copy-rows": (r"^Copy \d+ rows?$", "§3d"),
     "button.copy-sql": (r"^Copy ", "§4c"),
     "button.copy-step": (r"^Copy (bga [a-z-]+|command)$", "§4c"),
-    "button.copy-step.primary": (r"^Copy (bga [a-z-]+|command)$", "§6e.5"),  # UX-1027
+    "button.copy-step.copy-text": (r"^Copy$", "§4c"),  # `UX-4655`: a row of the fixes copies in blue words
     "button.copy-view": (r"^Copy ", "§4c"),
     "button.describe": (r"^\?$", "§2b"),  # the described-value affordance
     "button.focus-this": (r"^Focus", "§4c"),
     "button.fold-more.more-rows": (r"^Show [\d,]+ more rows$", "§3o"),  # UX-4491
     "button.json-toggle": (r"^\{ \}$", "§3o"),
+    "button.more-lines": (r"^\d+ more fix(es)?$", "§3o"),  # `UX-4655`: the fixes past three, on a phone
     "button.mark-this": (r".+", "§4c"),
     "button.th-sort": (r".+", "§6e.8"),  # UX-1190: a sortable header
-    "button.toc-title": (r"^Sections$", "§3c"),  # UX-1058
     "button.twin-toggle": (r"^As (table|drawing)$", "§2a"),
     "button[data-all]": (r".+", "§3c"),  # Collapse all / Expand all
-    "button[data-step]": (r".+", "§3c"),  # the Top/Prev/Next stepper
-    "button[type=button]": (r"^(Price it|Show the command)$", "UX-1357"),  # the chain card's edge what-if
+    "button[type=button]": (
+        r"^(Price it|Show the command|Copy a link to this view|See this run as JSON)$",
+        "UX-1357",
+    ),  # the edge what-if; `UX-4654`: the page's menu
     "input.copy-markdown": (r".*", "§4c"),
     "input.table-filter": (r".+", "§3d"),
     "input.reach-ask": (r".*", "§3s"),  # the element a change is asked about

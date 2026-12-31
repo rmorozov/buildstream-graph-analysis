@@ -178,29 +178,25 @@ class TestTheCriticalPathIsItsOwnSection:
         assert "if (!Array.isArray(rows) || !rows.length) return null;" in APP
 
 
-class TestTheRailNestsRatherThanGrowingAColumn:
-    def test_the_rail_has_a_second_level(self):
-        assert "export function subsections" in NAV
-        assert 'className = "toc-sub"' in NAV
+class TestTheSearchAnswersRatherThanAThirdColumn:
+    """`UX-4654`: the list holds the questions, and what `UX-271` nested under them is found by name."""
 
-    def test_the_rail_actually_calls_it(self):
-        """The wiring, not the definition. `void subsections;` left
-        every other guard in this class green - a non-discriminating
-        mutation, and the reason this test exists."""
-        builder = NAV.split("for (const key of members) {", 1)[1]
-        builder = builder.split("nav.append(list);", 1)[0]
-        assert "subsections(section, doc)" in builder, (
-            "the rail no longer builds its second level, so it is flat again (UX-271)"
+    def test_a_fold_and_a_view_are_found_by_name(self):
+        block = NAV.split("export function jumpTargets", 1)[1].split("\n}\n", 1)[0]
+        assert "details.map[id] > summary" in block and "select.preset-view option" in block, (
+            "what stood under a question in the list has no way in again (UX-271)"
         )
-        assert "item.append(inner)" in builder
 
-    def test_the_nested_list_is_bounded_and_says_what_it_hid(self):
+    def test_the_search_actually_asks_it(self):
+        """The wiring, not the definition."""
+        assert re.search(r"const targets = jumpTargets\(", APP), "the search box offers a list of its own"
+
+    def test_the_answers_are_bounded_and_say_what_they_hid(self):
         """`UX-208`'s rule: a reader who cannot see the denominator
         cannot tell a bounded list from a short one."""
-        assert "export const SUBSECTIONS_SHOWN" in NAV
-        block = NAV.split("export function subsections", 1)[1].split("\n}\n", 1)[0]
-        # UX-1020 capitalises the first word after `+N`, so match either case.
-        assert "more`" in block.lower() or "more\"" in block.lower(), block[-400:]
+        block = NAV.split("export function paletteResults", 1)[1].split("\n}\n", 1)[0]
+        assert "elements.slice(0, " in block and "found: { elements: elements.length" in block, block
+        assert "${entries.length} of ${tally(found)}" in APP
 
     def test_the_third_column_stays_declined_with_its_argument(self):
         """`UX-271` declined a third navigation column. The argument
@@ -227,33 +223,30 @@ class TestTheHeaderIsOneRowWhereThereIsRoom:
     out of the header entirely, so the band is one column of identity
     and the grid it needed is gone with them.
 
-    What survives here is the part that was never about the actions: the
-    sticky offset must follow the header's height, and nothing may
-    silently drop out of the page. The header's own budget and the
+    `UX-4654` put the page's tools beside the identity, so the header is
+    one line again: identity, then tools. What survives here is the part
+    that was never about the actions: the sticky offset must follow the
+    header's height, and nothing may silently drop out of the page. The header's own budget and the
     actions' new home are `tests/unit/test_apparatus_in_its_place.py`'s.
     """
 
-    def test_it_is_one_column_of_identity(self):
+    def test_it_is_one_line_of_identity_and_tools(self):
         block = "\n".join(re.findall(r"body\[data-has-toc\] > header\s*\{([^}]*)\}", CSS))
-        assert "display: block" in block, block
-        assert "grid-template-areas" not in block, (
-            "the header is laying out columns again - §2b.2 says it carries "
-            "identity only, and the second column existed for the actions"
-        )
+        assert "display: flex" in block and "align-items: center" in block, block
+        assert "grid-template-areas" not in block, "the header is laying out a second band again"
 
     def test_the_actions_have_their_own_band(self):
         """They did not disappear: `UX-198`'s fallback link and
         `UX-314`'s download sentence are still on the page, in the group
-        with the control they explain."""
-        assert "body[data-has-toc] > .actions-group" in CSS, "the actions group has no place in the layout"
+        with the control they explain, in the header's menu (`UX-4654`)."""
+        assert ".menu-list .actions-group" in CSS, "the actions group has no place in the layout"
 
     def test_the_sticky_offset_follows_the_header_it_offsets(self):
-        """Measured in Chromium after `UX-317`: 92px at 1440x900, 134px
-        at 390x844. `--head` is what every anchor's `scroll-margin-top`
+        """`--head` is what every anchor's `scroll-margin-top`
         reads, so one value for both lands a jump under the heading at
         the narrow width."""
-        blocks = _media_blocks("(max-width: 60rem)")
-        assert any("--head" in b for b in blocks), (
+        block = APP.split("function holdTheHead", 1)[1].split("\n}\n", 1)[0]
+        assert "ResizeObserver" in block and 'setProperty("--head"' in block, (
             "`--head` does not change with the header's height, so an anchor lands under the heading at 390px"
         )
 

@@ -85,15 +85,16 @@ class TestBothControlsSayOneThing:
         for state in ("folded", "opened", "pressed"):
             for row in measured[state]:
                 assert _glyph(row["doc"]) == ("▾" if row["open"] else "▸"), (state, row)
-                assert _glyph(row["rail"]) == ("▾" if row["railCurrent"] else "▸"), (state, row)
+                # `UX-4654`: a row of the list opens nothing in the list, so it wears no glyph.
+                assert not {"▾", "▸"} & set(row["rail"]), (state, row)
         assert any(row["railCurrent"] for row in measured["pressed"]), measured["pressed"]
 
-    def test_both_controls_carry_the_same_count(self, measured):
+    def test_the_control_carries_the_count_and_the_list_the_question_alone(self, measured):
         """`UX-4623`: a shut chapter is one row, so its control shows a glyph and names the count."""
         for state in ("folded", "opened"):
             for row in measured[state]:
                 said = row["doc"] if row["open"] else row["docName"].split(":")[0]
-                assert _count(said) and _count(said) == _count(row["rail"]), (state, row)
+                assert _count(said) and row["rail"] == row["title"], (state, row)
 
     def test_each_accessible_name_holds_the_chapter_title(self, measured):
         rows = measured["folded"] + measured["opened"]

@@ -138,7 +138,7 @@ class TestSectionsAreOpenOnPurpose:
         """Default-open is only defensible because collapsing is one
         click and is remembered."""
         code = _code(NAV)
-        assert "Collapse all" in code and "Expand all" in code
+        assert "Shut everything" in code and "Open everything" in code
         assert "writeCollapsed" in code, (
             "what a reader collapses is no longer remembered, which makes "
             "default-open a decision they have to re-make every load"

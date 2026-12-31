@@ -136,15 +136,18 @@ class TestTheRailKnowsWhereYouAre:
             "an exported function nothing calls is not a feature"
         )
 
-    def test_the_mark_is_weight_and_a_marker_not_a_tone(self):
-        """§4's emphasis budget is spent on findings, not on orientation."""
+    def test_the_mark_is_weight_and_a_ground_not_a_tone(self):
+        """§4's emphasis budget is spent on findings, not on orientation.
+        `UX-4654`: the row's grey ground stands where a marker did."""
         css = stylesheet()
-        rule = re.search(r"\.toc a\[data-current\]\s*\{[^}]*\}", css)
-        assert rule, "nothing styles the rail's current entry"
-        assert "font-weight" in rule.group(0), (
+        current = r'button\.toc-chapter-open\[aria-current="location"\]'
+        rules = re.findall(current + r"\s*\{([^}]*)\}", css)
+        assert rules, "nothing styles the rail's current entry"
+        assert any("font-weight" in rule for rule in rules), (
             "the current entry is marked by weight; a color-only mark disappears in forced-colors and on paper"
         )
-        assert re.search(r"\.toc a\[data-current\]::before", css), "and by a marker, for the same reason"
+        assert any("background" in rule for rule in rules), "and by its ground, beside the weight"
+        assert not [rule for rule in rules if re.search(r"--(accent|warn|bad|good)", rule)], rules
 
 
 @pytest.fixture(scope="module")
@@ -157,28 +160,26 @@ def page(tmp_path_factory):
 class TestInARealBrowser:
     """The claims that are only true if a layout engine agrees."""
 
-    def test_the_rail_marks_the_section_the_reader_scrolled_to(self, page):
+    def test_the_rail_marks_the_question_the_reader_scrolled_to(self, page):
         look = r"""(async () => {
           const wait = () => new Promise((r) => setTimeout(r, 300));
           await wait();
-          document.querySelector("#chapter-time [data-chapter-open]").click();  // `UX-4633`: the first chapter is one section
+          document.querySelector("#chapter-time [data-chapter-open]").click();
           await wait();
-          const shown = [...document.querySelectorAll("section.chapter > section[data-section]")]
-            .filter((s) => s.getBoundingClientRect().height > 0 && !s.dataset.element);  // `UX-4622`: the rail lists these
-          const mark = () => [...document.querySelectorAll(
-            "[data-toc][data-current]")].map((a) => a.getAttribute("data-toc"));
+          const shown = [...document.querySelectorAll("section.chapter")];  // `UX-4654`: the rail lists these
+          const mark = () => [...document.querySelectorAll(".toc li[data-current]")].map((row) => row.dataset.chapter);
           const out = { atTop: mark(), shown: shown.length, jumps: [] };
           for (const target of [shown.at(1), shown.at(2)]) {  // `UX-4623`: the foot is short, so the last cannot reach the top
             target.scrollIntoView();
             await wait();
-            out.jumps.push([target.getAttribute("data-section"), mark()]);
+            out.jumps.push([target.dataset.chapter, mark()]);
           }
           out.aria = [...document.querySelectorAll(
-            '[data-toc][aria-current="location"]')].length;
+            '[data-toc-chapter][aria-current="location"]')].length;
           return out;
         })()"""
         with Browser(find_chrome()) as browser:
-            # `UX-4627`: 700, so the third section still reaches the top
+            # `UX-4627`: 700, so the third question still reaches the top
             seen = browser.measure(page, look, 1440, 700)
 
         assert seen["shown"] > 1, seen

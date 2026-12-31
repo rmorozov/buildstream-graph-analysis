@@ -68,10 +68,10 @@ _TWO_PRESSES = (
   const height = () => document.documentElement.scrollHeight;
   const deepGet = (deep) =>
     () => [window.scrollY, Math.round(deep.getBoundingClientRect().top)];
-  // The rail's own "Expand all". Every `data-expand` on a fresh load is
+  // The menu's own "Open everything". Every `data-expand` on a fresh load is
   // inside a shut chapter and has no box at all, so without this the
   // walk below has 13 buttons and nothing to choose from.
-  document.querySelector('nav.toc [data-all="false"]').click();
+  document.querySelector('#run-menu [data-all="false"]').click();
   // UX-795: every mid-flow read settles the same way now, not just the
   // one the CI flake was caught in - height and count, here, since
   // there is no button yet to read a position off.

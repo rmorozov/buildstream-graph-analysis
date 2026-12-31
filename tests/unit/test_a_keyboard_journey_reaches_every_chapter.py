@@ -381,39 +381,40 @@ class TestEscapeLeavesTableFocusAndReturnsFocus:
 
 
 # --------------------------------------------------------------------------
-# 5. `UX-1058`: at 390x844 the rail's fold toggle is a real button - a
-#    forward `Tab` walk reaches it and `Enter` flips the fold.
+# 5. `UX-1058`, `UX-4654`: at 390x844 the rail is a select in the header -
+#    a forward `Tab` walk reaches it, and an arrow key goes to the next question.
 # --------------------------------------------------------------------------
 
-_READ_TITLE = r"""
+_READ_GO_TO = r"""
 (() => {
   const a = document.activeElement;
-  const nav = document.querySelector("nav.toc");
-  return { cls: a && a.className, tag: a && a.tagName,
-           folded: nav && nav.getAttribute("data-folded"),
-           expanded: a && a.getAttribute && a.getAttribute("aria-expanded") };
+  const box = a && a.id === "go-to" ? document.querySelector(`section.chapter[data-chapter="${a.value}"]`) : null;
+  return { id: a && a.id, tag: a && a.tagName, value: a && a.value,
+           options: a && a.options ? [...a.options].map((one) => one.value) : [],
+           open: box && box.getAttribute("data-open"), top: box && box.getBoundingClientRect().top };
 })()
 """
 
 
 @needs_browser
 class TestTheNarrowRailToggleIsReachableByKeyboard:
-    def test_tab_reaches_the_title_and_enter_flips_the_fold(self, tmp_path_factory):
+    def test_tab_reaches_the_select_and_an_arrow_goes_to_the_next_question(self, tmp_path_factory):
         uri = pages.export_uri(MACRO, tmp_path_factory.mktemp("u1058"))
         steps = list(_START_AT_THE_TOP)
         for _ in range(TAB_CAP):
             steps.append({"key": "Tab"})
-            steps.append({"read": _READ_TITLE})
+            steps.append({"read": _READ_GO_TO})
         with Browser(chrome) as browser:
             trace = browser.journey(uri, steps, 390, 844)[1:]
-        at = next((i for i, row in enumerate(trace) if row and row["cls"] == "toc-title"), None)
-        assert at is not None, f"Tab never reached .toc-title in {TAB_CAP} stops at 390x844"
-        assert trace[at]["tag"] == "BUTTON", trace[at]
-        assert (trace[at]["folded"], trace[at]["expanded"]) == ("true", "false"), trace[at]
+        at = next((i for i, row in enumerate(trace) if row and row["id"] == "go-to"), None)
+        assert at is not None, f"Tab never reached #go-to in {TAB_CAP} stops at 390x844"
+        assert trace[at]["tag"] == "SELECT" and len(trace[at]["options"]) >= 5, trace[at]
+        assert trace[at]["value"] == trace[at]["options"][0] == "decide", trace[at]
 
         steps = list(_START_AT_THE_TOP)
         steps += [{"key": "Tab"}] * (at + 1)
-        steps += [{"key": "Enter"}, {"read": _READ_TITLE}]
+        steps += [{"key": "ArrowDown"}, {"wait": 400}, {"read": _READ_GO_TO}]
         with Browser(chrome) as browser:
             after = browser.journey(uri, steps, 390, 844)[-1]
-        assert (after["folded"], after["expanded"]) == ("false", "true"), after
+        assert after["value"] == trace[at]["options"][1] and after["open"] == "true", after
+        assert 0 <= after["top"] < 844 / 2, after

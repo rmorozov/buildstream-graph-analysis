@@ -50,7 +50,8 @@ _MEASURE = """
   const heading = document.getElementById("run-name");
   const sec = document.querySelector('[data-section="run_instance"]');
   return {
-    header_px: Math.round(box.height),
+    // `UX-4654`: the part that stays on the screen, which is what the budget is spent on.
+    header_px: Math.round(box.bottom),
     sticky: getComputedStyle(header).position,
     headerText: header.innerText,
     headingTitle: heading ? heading.getAttribute("title") : null,
@@ -104,8 +105,8 @@ class TestTheHeaderKeepsItsBudget:
 @needs_browser
 def test_a_long_run_name_still_fits_the_budget_on_a_phone(browser, tmp_path_factory):
     """`UX-1047`: neither committed fixture's name is wide enough to
-    force the h1 onto its own row - this one's is, deliberately, so a
-    regression that drops `#run-name`'s truncation reds here."""
+    force the h1 onto a second row - this one's is, deliberately, so a
+    regression that lets the name push into what stays reds here."""
     from tools.bga_view import export
 
     long_name = "a-very-long-project-directory-name-that-is-quite-wide-indeed"
@@ -115,4 +116,4 @@ def test_a_long_run_name_still_fits_the_budget_on_a_phone(browser, tmp_path_fact
     page = tmp_path_factory.mktemp("u1047-long-page") / "report.html"
     export(str(run), str(page))
     out = browser.measure(page.as_uri(), _MEASURE, width=390, height=844)
-    assert out["header_px"] <= HEADER_BUDGET_PX, out
+    assert 0 < out["header_px"] <= HEADER_BUDGET_PX, out

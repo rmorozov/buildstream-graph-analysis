@@ -40,6 +40,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+from urllib.parse import quote_plus
 
 import pytest
 
@@ -202,17 +203,20 @@ if (select && !apply) {
   select.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-const toc = nav.toc(root, { document });
-const rail = all(toc, (n) => (n.attrs ?? {})["data-toc-view"] !== undefined)
-  .map((a) => ({ name: (a.attrs ?? {})["data-toc-view"],
-                 href: (a.attrs ?? {}).href }));
+// `UX-4654`: the search names every view, where the rail listed them, and its answer picks it.
+nav.toc(root, { document });
+const found = apply ? [] : nav.jumpTargets(root, payload).filter((one) => one.pick).map((one) => {
+  one.pick();
+  const link = `#${one.key}~${viewstate.captureView(root)}`, view = select.value;
+  return { name: one.text, view, link };
+});
 
 console.log(JSON.stringify({
   offered: select ? (select.children ?? []).map((o) => o.value) : [],
   drawn: all(root, (n) => n.tagName === "table"
              && (n.attrs ?? {})["data-preset"]).map(
                (t) => (t.attrs ?? {})["data-preset"]),
-  tables, views, rail,
+  tables, views, found,
   captured: viewstate.captureView(root),
 }));
 """
@@ -609,12 +613,14 @@ class TestAViewTravelsInTheLink:
         assert drawn["drawn"] == ["Critical path"], drawn["drawn"]
         assert "v.elements=Critical+path" in drawn["captured"], drawn["captured"]
 
-    def test_the_rail_names_every_view_and_links_to_it(self, payload):
+    def test_the_search_names_every_view_and_picks_it(self, payload):
         drawn = _page(payload)
-        assert [entry["name"] for entry in drawn["rail"]] == drawn["offered"]
-        for entry in drawn["rail"]:
-            assert entry["href"].startswith("#elements~v.elements="), entry
-            assert entry["name"].replace(" ", "%20") in entry["href"], entry
+        assert drawn["offered"] and [entry["view"] for entry in drawn["found"]] == drawn["offered"]
+        for entry in drawn["found"]:
+            assert entry["name"].startswith(entry["view"]) and entry["link"].startswith("#elements~"), entry
+            # The first view is the one a fresh page shows, so its link carries none.
+            if entry["view"] != drawn["offered"][0]:
+                assert "v.elements=" + quote_plus(entry["view"]) in entry["link"], entry
 
     def test_a_view_this_run_cannot_support_is_not_offered(self, payload):
         """ "There are no choke points" and "this run does not carry

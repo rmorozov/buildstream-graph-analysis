@@ -100,7 +100,7 @@ class TestTheRailIsItsOwnColumn:
         """The defect was a rail whose *length* was the page's problem.
         A run with four thousand elements must make the rail scroll,
         not the report start lower."""
-        block = _rule("body[data-has-toc] > .toc")
+        block = _rule(".toc")
         assert block, "the rail has no rule of its own in the grid"
         assert "overflow-y" in block and "max-height" in block, block
 
@@ -115,27 +115,16 @@ class TestTheRailIsItsOwnColumn:
             "widens the page instead of scrolling inside its own box"
         )
 
-    def test_the_group_that_grows_with_the_run_is_bounded(self):
-        """One link per element the report names - 25 of the 48 entries
-        on the 1,202-element run. Bounded by chapter disclosure now,
-        not by a scrollbox of its own (`UX-667`, the rail-is-a-source-
-        list rule): the "Which elements, and how do they connect?"
-        chapter, like every other, is drawn only while its own row is
-        open, so the group that grows with the run is never on screen
-        unbounded either way.
-
-        `UX-286` moved which group that is: the rail listed the
-        `investigate` *rail* and now lists the elements *chapter*,
-        which is where the element blocks are."""
-        assert 'ul[data-rail="elements"]' not in CSS, (
-            "the elements list has a scrollbox of its own again - the "
-            "nested-scrollbox shape the styleguide's table-focus rule "
-            "already abolished, and chapter disclosure is what bounds "
-            "this group now"
+    def test_nothing_in_the_list_grows_with_the_run(self):
+        """One link per element the report named was 25 of the 48 entries
+        on the 1,202-element run. `UX-4654`: a row is a question of the
+        page, so the list is as long as `_CHAPTERS` whatever was built."""
+        built = _code(NAV).split("export function toc", 1)[1].split("const boxes", 1)[1].split("\n}", 1)[0]
+        assert 'querySelectorAll?.("section.chapter")' in built, built
+        assert "data-element" not in built and "sections(" not in built, (
+            "the side list is made from something that grows with the run"
         )
-        assert 'list.setAttribute("data-rail", rail)' in NAV, (
-            "nav.js no longer tags each group, so the stylesheet cannot tell the growing one from the fixed ones"
-        )
+        assert "uid" not in built, built
 
 
 class TestNarrowViewportsGetOneColumn:
@@ -144,16 +133,21 @@ class TestNarrowViewportsGetOneColumn:
             "no single-column fallback - two panes on a phone is the same defect at a different width"
         )
 
-    def test_the_rail_folds_rather_than_filling_the_screen(self):
-        assert 'data-folded="true"' in CSS, "the folded state has no styling, so folding hides nothing"
-        assert "foldOnNarrow" in APP, "nothing sets the folded state"
+    def test_the_list_is_one_control_rather_than_filling_the_screen(self):
+        """`UX-4654`: a phone gets the same questions as a select in the header, and never both."""
+        narrow = "\n".join(CSS.split("@media (max-width: 60rem) {")[1:])
+        assert re.search(r"body\[data-has-toc\] > \.toc, #run-instant \{ display: none; \}", narrow), (
+            "both lists show on a phone"
+        )
+        assert "#run-goto { display: block; }" in narrow, "a phone has no way to a question"
+        assert re.search(r"^#run-goto \{ display: none; \}", CSS, re.M), "both lists show on a desktop"
+        assert "goTo(contents)" in APP, "nothing makes the phone's list from the side list"
 
-    def test_folding_is_guarded_against_a_browser_that_cannot_match(self):
-        """`matchMedia` is absent in the node harness these guards boot
+    def test_the_head_is_measured_by_what_a_browser_has(self):
+        """`ResizeObserver` is absent in the node harness these guards boot
         the page in. A missing browser API must not stop the page."""
-        fold = APP.split("export function foldOnNarrow", 1)[1].split("\n}", 1)[0]
-        assert "matchMedia?." in fold, fold
-        assert "defaultView?." in fold, fold
+        hold = APP.split("holdTheHead", 1)[1].split("\n}", 1)[0]
+        assert "ResizeObserver" in hold and re.search(r"typeof ResizeObserver|\.ResizeObserver", hold), hold
 
     def test_wide_content_scrolls_inside_its_own_box(self):
         """Measured at 390px before this: tables 217px wide against a
@@ -170,7 +164,7 @@ class TestTheHeadingComesFirst:
         """This used to be `insertBefore(contents, body.firstChild)`,
         which put 573px of navigation above the run's own name."""
         code = _code(APP)
-        before = code.split("const heading = document.querySelector", 1)[0]
+        before = code
         assert "insertBefore(contents, document.body.firstChild)" not in before, (
             "the contents are still mounted before the heading"
         )

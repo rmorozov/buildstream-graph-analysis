@@ -93,8 +93,9 @@ FIXTURE = REPO / "tests/fixtures/with_timeline/run"
 #: link is absorbed and a paragraph is not.
 BOUND_PX = {(1440, 900): 130, (390, 844): 86}
 
-#: And what it may cost as a share of the rail it sits in - the number
-#: the field report was actually about. 13.2% and 50.0% measured.
+#: And what it may cost as a share of the column it sits in - the number
+#: the field report was actually about. `UX-4654`: that column is the open
+#: menu, as tall as the screen under the header, which is what the rail was.
 BOUND_SHARE = {(1440, 900): 16.0, (390, 844): 56.0}
 
 #: What the refusal banner must be given, per viewport: a width that is
@@ -118,7 +119,8 @@ MEASURE = """
     const r = el.getBoundingClientRect();
     return { w: Math.round(r.width), h: Math.round(r.height) };
   };
-  const group = box("#actions-group"), rail = box("nav.toc");
+  document.querySelector("#run-menu details").open = true;
+  const group = box("#actions-group"), rail = { h: parseFloat(getComputedStyle(document.querySelector("#run-menu .menu-list")).maxHeight) };
   const blocks = [...document.querySelectorAll("#actions-group *")]
     .filter((el) => !el.hidden
       && getComputedStyle(el).display.startsWith("block"))
@@ -191,14 +193,15 @@ REFUSED = """
     const r = el.getBoundingClientRect();
     return { w: Math.round(r.width), h: Math.round(r.height) };
   };
-  const rail = document.querySelector("nav.toc");
+  document.querySelector("#run-menu details").open = true;
+  const rail = document.querySelector("#run-menu .menu-list");
   return JSON.stringify({
     chars: banner.textContent.length,
     hidden: banner.hidden,
     line: document.getElementById("handoff").textContent,
     inTheRail: Boolean(rail && rail.contains(banner)),
     banner: box("#handoff-refusal"), group: box("#actions-group"),
-    rail: box("nav.toc"),
+    rail: { h: parseFloat(getComputedStyle(rail).maxHeight) },
   });
 })()
 """
@@ -282,8 +285,8 @@ class TestTheRefusalIsBoundedToo:
         """
         seen = refused(width, height)
         assert not seen["inTheRail"], (
-            f"{width}x{height}: the refusal banner is inside nav.toc, so "
-            f"it is back in the rail's column whatever it measures"
+            f"{width}x{height}: the refusal banner is inside the menu, so "
+            f"it is back in the menu's column whatever it measures"
         )
         assert seen["banner"]["w"] >= REFUSAL_MIN_W[(width, height)], (
             f"{width}x{height}: the banner is {seen['banner']['w']}px, "

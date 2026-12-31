@@ -18,7 +18,8 @@ export function row({ id, question, answer, grade = null, menu = null, body = nu
     fold.addEventListener?.("toggle", () => fill(fold));
     FILLERS.set(fold, body);
   } else fold.append(...[body].flat().filter(Boolean));
-  return el("section", { "data-section": id, id, "data-rail": question, "data-severity": grade }, fold, menu?.length ? rowMenu(menu, question) : null);
+  // Its heading is at its level already: `chapters` promotes the blocks drawn an `h2`.
+  return el("section", { "data-section": id, id, "data-rail": question, "data-severity": grade, "data-heading-promoted": "true" }, fold, menu?.length ? rowMenu(menu, question) : null);
 }
 
 const FILLERS = new WeakMap();

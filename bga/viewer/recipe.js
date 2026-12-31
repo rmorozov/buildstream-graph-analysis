@@ -33,7 +33,7 @@ export function recipeSentences({ names, usual }, one, record) {
   return [
     top ? `${top[1][1] > 0.5 ? "Most" : "The largest part"} of its CPU went to ${lower(names[top[0]])}: ${portion(top[1][1])}${more === top[0] ? `, against ${portion(usual[more])} in the middle recipe` : ""}.` : "No program of it was read, so its kinds of work are not known.",
     more && more !== top[0] ? `It spends more on ${lower(names[more])} than most: ${portion(one.work[more][1])}, against ${portion(usual[more])}.` : null,
-    record.queue?.waited > 0 ? `It waited ${duration(record.queue.waited)} for a free core.` : null,
+    record.queue?.waited > 0 ? `Its programs waited ${duration(record.queue.waited)} in all for a free core.` : null,
     saves > 0 ? `Made faster, it saves up to ${duration(saves)} of the build.` : read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null,
   ].filter(Boolean);
 }

@@ -2789,6 +2789,11 @@ def _wait_unread(rows: dict) -> list[str]:
     return [said] if unread else []
 
 
+def _queued_said(queued: int) -> list[str]:
+    """UX-4464: those whose cores busy alone read as a wait."""
+    return [f"    {queued:,} of them kept under 0.8 cores busy, for they waited for a free core too"] if queued else []
+
+
 def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
     """UX-2841: the elements worth most to shorten where the builders set the wall, each replayed at the run's own."""
     found = getattr(result, 'slot_savings', None) or {}
@@ -2912,6 +2917,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
         core_starved,
         file_view_cores,
         on_one_core,
+        queued_for_one_core,
         sampled_starved,
     )
 
@@ -2947,18 +2953,14 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
         element: row for element, row in waiting_by.items() if element not in starved_by and element not in file_by
     }
     # UX-4161: about one core busy is an element that computed, unless the samples say that it lacked cores.
-    serial_by = {
-        element: row
-        for element, row in blocked_by.items()
-        if on_one_core(row['cores_busy']) and not sampled_starved(row)
-    }
+    serial_by = {element: row for element, row in blocked_by.items() if on_one_core(row) and not sampled_starved(row)}
     out.extend(
         _low_cores_finding(
             'jobs-serial',
             serial_by,
             "computing serially, not waiting",
             _serial_step(report, serial_by),
-            _wait_unread(serial_by),
+            _wait_unread(serial_by) + _queued_said(sum(map(queued_for_one_core, serial_by.values()))),
         )
     )
     blocked_by = {element: row for element, row in blocked_by.items() if element not in serial_by}

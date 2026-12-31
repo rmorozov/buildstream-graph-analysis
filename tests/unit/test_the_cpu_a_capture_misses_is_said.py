@@ -2,8 +2,8 @@
 
 holds: `kernel_cpu_us` is the first process's own CPU and its children's, for each sandbox, with the spine or not; no
 figure where a first process has none or was not seen, or where a pid namespace inside would count twice; a process
-nobody waited for makes no negative; shards add up to the whole; the text says it from 10% on. Live: a static child and a
-shell's fork are missed, a threaded `_exit` is not (UX-4321), and the kernel's count, read from outside, is the published one.
+nobody waited for makes no negative; shards add up to the whole; the text says it from 10% on. Live: a static child
+is missed, a threaded `_exit` (UX-4321) and a shell's fork (UX-4463) are not, and the kernel's count, read from outside, is the published one.
 """
 
 import os
@@ -137,7 +137,7 @@ def built(tmp_path_factory):
         ("./burn; true", False),
         ("./static; true", True),
         ("./burn threaded; true", False),
-        ("x=$(i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done); true", True),
+        ("x=$(i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done); true", False),
     ],
     ids=["dynamic", "static", "threaded _exit", "a shell's fork"],
 )

@@ -299,6 +299,12 @@ def _executable(cmd) -> Optional[str]:
     return first or None
 
 
+def _cpu_us(record: dict) -> Optional[int]:
+    """What the report counts for it: its own CPU and its shell's forks' (UX-4463)."""
+    own, forks = record.get("cpu_us"), record.get("forks_cpu_us")
+    return own if forks is None else (own or 0) + forks
+
+
 def _plane2_annotations(record: dict):
     """`PLANE2_ANNOTATIONS`, filled from one record.
 
@@ -314,7 +320,7 @@ def _plane2_annotations(record: dict):
         "element": record.get("element") or None,
         "exe": _executable(record.get("cmd")),
         "src": record.get("src"),
-        "cpu_us": record.get("cpu_us"),
+        "cpu_us": _cpu_us(record),
         "max_rss_kb": record.get("max_rss_kb"),
         "exit_status": record.get("exit_status"),
         "exec_chain": record.get("exec_chain"),

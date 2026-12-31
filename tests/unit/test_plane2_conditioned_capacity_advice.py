@@ -56,6 +56,13 @@ def test_the_summary_reports_measured_cores_busy_against_the_host():
     assert summary['saturated'] is True
 
 
+def test_cpu_that_no_process_said_keeps_the_host_busy_too():
+    """UX-4464: 3.0 cores by the records, 3.5 by the kernel's count."""
+    row = {'cpu_us': 300_000_000, 'kernel_cpu_us': 350_000_000}
+    native = {'wall_span_s': 100.0, 'cpu_time': {'per_element': {'a.bst': row}}, 'per_element_parallelism': []}
+    assert summarize_plane2_capacity(native, host_cpu_count=4)['cores_busy'] == 3.5
+
+
 def test_an_unsaturated_host_is_not_reported_as_saturated():
     native = {
         'wall_span_s': 100.0,

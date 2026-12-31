@@ -310,6 +310,9 @@ def pytest_collection_modifyitems(config, items):
 # family passes; a whole file adopting the reason does not. `0` means
 # "never seen more than a handful", which is the original behaviour.
 KNOWN_SKIP_REASONS = {
+    # `UX-4463`: a shell's forks under the built hook; bash and dash are on every CI runner.
+    "the shell this case needs is not on PATH": ("the real-shell arm of a shell's own forks", 1),
+    "the shell this case needs is static here, so no hook is in it": ("the same arm, on a static busybox", 1),
     # `UX-3744`: an overlay or tmpfs work directory has no row in `/proc/diskstats`.
     "the temporary directory is on no disk of this host's own": ("the planted writer read back from a real disk", 1),
     # `UX-3620`: the real arm of the reuse guard; `bst-tests` runs it (`bst_job`).

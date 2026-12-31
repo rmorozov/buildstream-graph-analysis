@@ -745,7 +745,10 @@ POLICIES = {
         f"binary_cost.{_PER_ELEMENT}.single_process_costs[].cpu_us": "C",
         f"binary_cost.{_PER_ELEMENT}.single_process_costs[].wall_s": "C",
         f"binary_cost.{_PER_ELEMENT}.binaries[].binary": "B:binary",
-        **{f"binary_cost.{_PER_ELEMENT}.binaries[].{key}": "C" for key in ("blocked_us", "count", "cpu_us", "wall_s")},
+        **{
+            f"binary_cost.{_PER_ELEMENT}.binaries[].{key}": "C"
+            for key in ("blocked_us", "count", "cpu_us", "forks_cpu_us", "wall_s")
+        },
         # UX-1573: a subtree and its root are source directories, so project identifiers.
         **{
             f"compile_cost_by_subtree.{_PER_ELEMENT}.{key}": "C"
@@ -865,6 +868,7 @@ POLICIES = {
                 "coverage",
                 "cpu_per_wall_second",
                 "cpu_us",
+                "forks_cpu_us",
                 "kernel_by_reading",
                 "kernel_cpu_us",
                 "left_cpu_us",

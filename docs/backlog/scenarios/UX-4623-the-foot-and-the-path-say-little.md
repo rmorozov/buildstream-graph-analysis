@@ -48,8 +48,13 @@ says how many and how long. A shut chapter says what this run answers, and a pre
 | hours from 90 minutes up, in the findings | the same |
 | the row of a shut chapter is no press | the same, a shut chapter |
 | a block that settles under the anchor counts as the reader | `test_forward_returns_to_the_offset_it_left.py`, 459 and 580 px off |
+| the browser's own shift in a landing's first frame counts as the reader | `test_the_narrow_rail_jump_box_keeps_the_place_read.py`, 3 of 16 runs |
 
 CI found that last one: rows are far shorter than the 600 px a section is estimated at, so on `macro_micro` at 1,440 px Forward left
 `#overview` 459 px and `#capacity_recommendation` 580 px from where it was left (205 and 1 px before this round); both hold it now.
+
+It found one more: on the 1,202-element page at 390 px, Forward put a card it had landed on 795 px off, out of view, in 3 of 16 runs of the jump
+case, 0 of 6 on `4efc7360c`. The landing's first frame draws blocks, the browser shifts the view for them, and the landing took that for the
+reader's own scroll. It now reads its place after that frame: 0 of 26 runs.
 
 **Deviation from the Required Fix:** none.

@@ -1158,8 +1158,12 @@ async function boot() {
       return built ? fileInChapter(root, built, document) : built;
     };
     // `UX-4620`: a press on an element's name in the element table opens it there and shuts it again, and moves nothing else.
-    const pressed = (event) => (event.ctrlKey || event.metaKey || event.shiftKey || String(window.getSelection?.() ?? "") ? null
-      : event.target?.closest?.('#elements table[data-table="elements"] > tbody > tr[data-element] > td[data-column="element"]')?.parentNode);
+    const pressed = (event) => {
+      const cell = event.target?.closest?.('#elements table[data-table="elements"] > tbody > tr[data-element] > td[data-column="element"]');
+      // A name past 160 characters is a fold with a press of its own.
+      const own = event.target?.closest?.("details, button, input, select, a:not(.inspect)");
+      return !cell || cell.contains(own) || event.ctrlKey || event.metaKey || event.shiftKey || String(window.getSelection?.() ?? "") ? null : cell.parentNode;
+    };
     root.addEventListener("click", (event) => {
       const row = pressed(event);
       if (row) {

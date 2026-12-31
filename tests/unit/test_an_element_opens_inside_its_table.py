@@ -97,7 +97,19 @@ _READ = r"""
   words.data = "components/_private/a-name-as-long-as-real-ones-stage1.bst";
   const range = document.createRange(); range.selectNodeContents(words);
   const run = range.getBoundingClientRect().right - long.querySelector('td[data-column="element_durations"]').getBoundingClientRect().left;
-  return { shut, pressed, loose, uid, opened, moved, entries, order, figures, away, sorted, filtered, back, shut_again: closed, linked, stands, questions, parts, nothing, loners, bars, wide, run };
+  // A control of its own in the cell does its own work: the fold a name past 160 characters is, a button, a link.
+  const own = {}, last = rows().at(-1), held = last.querySelector('td[data-column="element"]');
+  for (const [kind, html] of [["fold", '<details class="long-text"><summary>cut</summary><p class="full-text">whole</p></details>'], ["button", "<button>x</button>"], ["link", '<a href="#findings">x</a>']]) {
+    held.insertAdjacentHTML("beforeend", html);
+    const node = held.lastElementChild;
+    const cancelled = (target) => { let said = null; addEventListener("click", (event) => { said = event.defaultPrevented; event.preventDefault(); }, { once: true, capture: false });
+      target.click(); return said; };
+    const target = kind === "fold" ? node.firstElementChild : node;
+    own[kind] = [cancelled(target), state(last.dataset.element).open ?? false];
+    if (kind === "fold") { target.click(); own.opens = node.open; own.text = [cancelled(node.lastElementChild), state(last.dataset.element).open ?? false]; }
+    node.remove();
+  }
+  return { own, shut, pressed, loose, uid, opened, moved, entries, order, figures, away, sorted, filtered, back, shut_again: closed, linked, stands, questions, parts, nothing, loners, bars, wide, run };
 })()
 """
 
@@ -131,6 +143,11 @@ class TestAnElementOpensInsideItsTable:
         assert opened["told"] == "true" and seen["entries"] == 0 and abs(seen["moved"]) < 2, seen["moved"]
         closed = seen["shut_again"]
         assert not closed["open"] and closed["rows"] == 0 and closed["told"] == "false", closed
+
+    def test_a_control_inside_the_name_keeps_its_own_press(self, got, width):
+        own = got[width]["own"]
+        assert own.pop("opens") is True, own
+        assert own == dict.fromkeys(("fold", "text", "button", "link"), [False, False]), own
 
     def test_a_long_name_does_not_run_into_its_time(self, got, width):
         assert got[width]["run"] <= 0, got[width]["run"]

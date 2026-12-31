@@ -66,6 +66,9 @@ box still reads them: `unweighted_depth: = 12` and `is_leaf: yes` answer as they
 | Expand all opens the folds and seats no card | `test_a_control_acts_on_what_it_names.py` |
 | a phone's row keeps a long name on one line | the same guard file, a long name |
 | the filter box reads drawn columns alone | `test_an_element_view_answers_whole.py` |
+| a control inside the name's cell opens the card too | `test_an_element_opens_inside_its_table.py`, a control of its own |
+
+Review found that last one: a name past 160 characters is a fold, and a press on it opened the card and never the name.
 
 The doubled saving passed the guard's first form: it read a field this page's first actions do not carry. It now reads the path's own.
 

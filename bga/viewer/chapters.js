@@ -1109,7 +1109,11 @@ export function revealAndLand(node, behavior, at) {
     // `prev` seeded from that same still-stale paint agreed with the
     // next frame's equally-stale read (`blast`, still measured wrong
     // by `UX-800`'s own first cut) before a real, later shift ever ran.
-    frame(settle);
+    // The browser's own shift for blocks this landing drew comes in that frame, and is no reader's either.
+    frame(() => {
+      if (landed !== null) { landed = view.scrollY; landedAt = landed + node.getBoundingClientRect().top; }
+      settle();
+    });
   }
   return box;
 }

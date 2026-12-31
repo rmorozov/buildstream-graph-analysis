@@ -204,9 +204,10 @@ def test_the_page_prices_a_saving_in_core_hours_as_the_terminal_does(rate, cores
 def test_no_setting_puts_a_currency_on_the_page(tmp_path, monkeypatch):
     from tools.bga_view import export
 
-    monkeypatch.setenv("BGA_RATE", "90 ZZZ/machine-hour")
+    monkeypatch.setenv("BGA_RATE", "90 Zorkmid/machine-hour")
     export(str(REPO / "tests/fixtures/macro_micro/run"), str(tmp_path / "page.html"))
-    assert "ZZZ" not in (tmp_path / "page.html").read_text(encoding="utf-8")
+    # A word, since three letters turn up by chance in the packed module.
+    assert "Zorkmid" not in (tmp_path / "page.html").read_text(encoding="utf-8")
 
 
 def test_the_served_manifest_carries_the_declared_rate(tmp_path):

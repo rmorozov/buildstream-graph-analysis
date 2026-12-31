@@ -4,6 +4,6 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-4487](https://github.com/rmorozov/buildstream-graph-analysis/blob/9679f7953e4d50fe3e3414f35c9413f81bd3fdfb/docs/backlog/scenarios/UX-4487-forty-samples-stand-for-a-whole-build.md) | viewer | `test_the_cores_were_or_were_not_binding.py`, `test_the_build_is_drawn_over_time.py` |
+| [UX-4487](https://github.com/rmorozov/buildstream-graph-analysis/blob/4efc7360c6187cbe782629aae8ca1f1c3eb69e46/docs/backlog/scenarios/UX-4487-forty-samples-stand-for-a-whole-build.md) | viewer | `test_the_cores_were_or_were_not_binding.py`, `test_the_build_is_drawn_over_time.py` |
 
 covered 1 / 1 (none 0, inferred r149 0, no line 0)

@@ -998,7 +998,8 @@ only under BuildStream's default build-root layout. On a project that
 sets its own `build-root`, that produces names like `buildstream-build`
 or `flit_core` that are not elements at all. They are checked against the
 declared graph and kept out of the recommendations — the tool refuses
-rather than guessing.
+rather than guessing. Since `UX-4467` a capture taken with the build's log
+calls such a sandbox `unknown` where nothing else names it.
 
 **The hedged row is hedged for a reason.** "Opened no file staged by a
 declared build dependency" cannot distinguish an unused edge from a

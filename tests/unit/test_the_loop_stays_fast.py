@@ -268,7 +268,9 @@ class TestTheSelectorStillSelects:
     # `UX-4481`'s guard names `bga.cli`: max 318 over 1390.
     # `UX-4461`'s guard writes the page by `bga.cli`: max 319 over 1391.
     # `UX-4343`'s guard compares two runs too: p90 92 over 1394.
-    CEILING = {"median": 49, "p90": 92, "max": 319}
+    # `UX-4468`'s guard names `bga.normalize.timestamps`, and `UX-4469`'s `bga.cli`: p90 92, max 320 over 1395.
+    # With rounds 364 to 369 and 366 on one tree: p90 93 over 1400.
+    CEILING = {"median": 49, "p90": 93, "max": 320}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -357,6 +359,8 @@ class TestTheSelectorStillSelects:
         "tools/_run_context_common.py",
         # Round 170: 51, two over `HANDFUL`. Wide by **name**: UX-1321/1326/1330's guards run `bga.blast` to price a junction.
         "bga/blast.py",
+        # Round 366: 56, one over `HANDFUL`. Wide by **name**: UX-4468's guard clamps a build's starts by the edges it waited on.
+        "bga/normalize/timestamps.py",
         # Round 209: 54 = 39 census + 15 own, one over `HANDFUL`. Wide by **name**: UX-1930's preflight guard and
         # the doctor guards invoke `tools.bga_doctor` (10 files name it; 4 of them also by map entry).
         "tools/bga_doctor.py",

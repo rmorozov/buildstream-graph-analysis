@@ -321,7 +321,7 @@ print and a colour-blind reader.
 
 Each table gets a filter box with a row-count badge (`12 of 1,202`) and,
 on every quantity column, a threshold typed in that column's own unit.
-A table opens on ten rows, with a bar in the column it is sorted by;
+A table of more than 12 rows opens on ten, but for the critical path's, with a bar in the column it is sorted by;
 **Show N more rows** under it shows the rest (`UX-4491`):
 
 ```text

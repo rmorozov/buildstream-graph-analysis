@@ -47,7 +47,7 @@ from .cache_effectiveness import (
 from .edge_whatif import PROPOSALS_SHOWN
 from .ingest.models import AnalysisResult
 from .plane2 import measured as plane2_measured
-from .plural import named_some, plural
+from .plural import cut_clause, named_some, plural
 from .recc_findings import _recc_compiled_elsewhere_finding, recc_cache_worth_finding
 from .replayed_failure import replayed_failure_sentence
 from .units import GIB, human_bytes
@@ -913,18 +913,19 @@ def _run_blocking_findings(result: AnalysisResult) -> list[dict]:
         # for a compile error that does not exist. `UX-157` fixed that
         # wording in the report and this second site kept it.
         suspended = build_failed.get('suspended')
+        cut = cut_clause(build_failed.get('cut_elements'))
         lead = replayed_failure_sentence(failed, build_failed.get('replayed_failures'))
         if failed:
             headline = (
                 f"{lead + ' ' if lead else ''}THIS BUILD FAILED: {plural(build_failed.get('failed_count'), 'element')} "
                 f"ended in FAILURE ({shown}) — every figure below describes a build "
                 f"that did not complete, and the elements that failed contributed "
-                f"only the time they ran before failing"
+                f"only the time they ran before failing{cut}"
             )
         elif build_failed.get('interrupted'):
             headline = (
                 "THIS BUILD DID NOT FINISH: it was interrupted before it "
-                "completed — every figure below describes a partial build"
+                f"completed{cut} — every figure below describes a partial build"
             )
         elif suspended:
             from .suspend import describe as _describe_suspension

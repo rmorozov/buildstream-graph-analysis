@@ -78,6 +78,14 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
 next cut would be (`UX-1078`).
 
+- **The critical path no longer runs through cached elements** (`UX-4468`). A build that finds an element in the cache does not wait for what that element was made from, and `bga` counted it as
+  a wait. On a build of six large elements the path was 121.6% of the time tasks ran, and is 71.3%. The path, the floors, the slack and the "fixing it saves" figures of a partly cached build can change;
+  a build with nothing cached reads as before, but for what a remote compiler would save: another chain than the critical path can now be what is left.
+- **A stopped build is called stopped** (`UX-4469`): the elements that a Ctrl-C or `--on-error terminate` cut short are no longer told as failures to look into. `build_outcome` names them in `cut_elements`,
+  and `failed_elements` holds only what failed by itself. A log extracted before still counts them as failed.
+- **The last elements of a stopped or failed build keep their processes** (`UX-4467`), where all elements share one `build-root`. A sandbox that nothing names is `unknown` in the Plane 2 report, no longer
+  the name of a folder.
+- **A process killed after an `exec` is one process** (`UX-4440`), no longer one for each program it ran.
 - **A dependency that a static program may have read is no longer called never read** (`UX-4344`). Without the spine nobody sees what such a program opens. Where 0.25 s of an element's CPU, or 5% and over 50 ms, is in no record, its unread
   dependencies are under `declared_vs_used.skipped` with the figure. A static program that uses less than that is still missed (`UX-4580`).
 - **`bga pilot-results` calls a class of builds under 30 s not ready to enforce** (`UX-4342`): there a second that comes and goes fails the total or the efficiency gate. No verdict changes.

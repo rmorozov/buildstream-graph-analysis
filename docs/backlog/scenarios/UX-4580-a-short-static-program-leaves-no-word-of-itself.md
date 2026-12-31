@@ -1,6 +1,6 @@
 # UX-4580: a static program that uses little CPU leaves no word of itself, and what it read is called never read
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4344`'s own check on a real build, 2026-12-30 | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4344`'s own check on a real build, 2026-12-30 | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `tracer` · wrong-figure
 
@@ -21,6 +21,8 @@ A process that nobody waits for hides a longer one: its CPU is in its record and
 ```
 
 `bga correlate` says that a dependency read only by a short static program looks the same. It cannot say of which element that is so.
+
+Medium by the group's rule: `tracer` · wrong-figure has no other row above Low since `UX-4440` closed.
 
 ## Decomposition
 

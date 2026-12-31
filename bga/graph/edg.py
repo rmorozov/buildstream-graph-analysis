@@ -14,6 +14,7 @@ from typing import Optional
 
 from ..exceptions import AnalysisError
 from ..ingest.models import Graph, NormalizedTask
+from .waits import gating_dependencies
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,18 @@ def build_element_graph(
         successors[dep.predecessor].append(dep.successor)
 
     return dict(predecessors), dict(successors)
+
+
+def build_waiting_graph(graph: Graph) -> tuple[dict[str, list[str]], dict[str, list[str]], dict[str, int]]:
+    """`(predecessors, successors, in-degrees)` of what each element's build waited for (UX-4468)."""
+    predecessors: dict[str, list[str]] = {}
+    successors: dict[str, list[str]] = {}
+    in_degree = {element.uid: 0 for element in graph.elements}
+    for dep in gating_dependencies(graph):
+        predecessors.setdefault(dep.successor, []).append(dep.predecessor)
+        successors.setdefault(dep.predecessor, []).append(dep.successor)
+        in_degree[dep.successor] = in_degree.get(dep.successor, 0) + 1
+    return predecessors, successors, in_degree
 
 
 def element_order(graph: Graph) -> dict[str, int]:
@@ -724,8 +737,7 @@ def compute_critical_path(
         Tuple of (critical_path_length, list of element UIDs on critical path)
     """
     heads = head_durations or {}
-    predecessors, successors = build_element_graph(graph, exclude_dependency_types={"runtime"})
-    in_degree, _ = compute_in_out_degree(graph, exclude_dependency_types={"runtime"})
+    predecessors, successors, in_degree = build_waiting_graph(graph)
 
     # earliest_finish[elem] = earliest time elem can finish
     earliest_finish: dict[str, int] = {}
@@ -818,8 +830,7 @@ def compute_slack(
     Returns:
         Dict mapping element uid to slack in microseconds
     """
-    predecessors, successors = build_element_graph(graph, exclude_dependency_types={"runtime"})
-    in_degree, _ = compute_in_out_degree(graph, exclude_dependency_types={"runtime"})
+    predecessors, successors, in_degree = build_waiting_graph(graph)
 
     # Compute earliest start times
     earliest_start: dict[str, int] = {}

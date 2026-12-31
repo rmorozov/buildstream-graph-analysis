@@ -1,10 +1,10 @@
 # UX-4440: a process killed after an exec is counted once for each program it ran
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3748`'s generated logs, round 359, 2026-12-30 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Lows:** `tracer` · wrong-figure
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_trace_reader_holds_its_properties.py`
 
 ## Motivation
 
@@ -29,6 +29,27 @@ surfaces: the last loop of `stream_records` in `tools/bst_native_build_tracer.py
 inputs: one START, a chain, a chain whose ppid changed under one start, the spine's own chain, one shard and several
 gap: `_processes` in `tests/unit/test_the_trace_reader_holds_its_properties.py` models today's answer and names this row
 
+## Decision
+
+```text
+Route:     as Required Fix has it. STARTs of one key with no END are one process: `_splits` closes the ones held when another `start=` comes, so a pid used again is another process
+Rejected:  a mark on each extra record: every count would have to skip them
+Files:     tools/bst_native_build_tracer.py
+Size:      -1 line
+Guard:     the generated-log test without its exception
+Mutation:  the loop over each START put back
+Class:     product
+Invariant: every START is in one record, and a process is one record
+Proof:     two STARTs under one key are one process: the hook writes both with its own `start=`. In a log without `start=` a pid used again under the same parent, both ENDs lost, is one record: nothing there tells the two apart
+```
+
+## Attacks
+
+A breaker's pass over the built change, 2026-12-30. No High.
+
+- **Held** - the generated logs' properties at 1,200 examples each, without the exception this row had
+- Low, said in the Proof: without `start=` two processes of one pid and one parent, both ENDs lost, are one record
+
 ## Required Fix
 
 One process without an END is one open record: its first image's start, its last image's command, `exec_chain` the count.
@@ -40,3 +61,17 @@ A pid the spine saw twice under one parent, which its log cannot tell from an ex
 ## Acceptance Test
 
 The generated-log test with that exception taken out of its model. Mutation: the loop over each START put back.
+
+## Outcome (round 366, 2026-12-30) — 🟢 Done
+
+**Premise:** held. Each property of the trace reader now holds without the exception that this row had: two STARTs of one pid and one `start=`, with no END, are one open record with `exec_chain` 2.
+
+```text
+the two STARTs of the Motivation, no END    before  process_count 2, open_count 2    after  1 and 1
+```
+
+`tests/unit/test_the_trace_reader_holds_its_properties.py` at 1,200 examples a property, five properties: passed. Mutation: a record for each START put back, 4 of its 5 tests red.
+
+### Deviation from the Required Fix
+
+None. In a log without `start=`, written by an old hook, two processes of one pid and one parent that both lost their END are one record.

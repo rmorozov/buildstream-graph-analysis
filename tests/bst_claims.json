@@ -2,6 +2,16 @@
   "note": "UX-940: every BuildStream behaviour claim in bga/ and tools/, where it is written, and the BuildStream version it was last read against. `read` is where that version's own wheel says it. tests/unit/test_a_behaviour_claim_names_the_bst_it_was_read_on.py warns, and does not fail, when `confirmed_on` is older than ci.yml's BST_VERSION: re-read the claim in the new wheel, then move `confirmed_on`. UX-990 widened this to tools/, per versioned line rather than per file, and added `provenance`: a line that names a version but is not a behaviour claim (a fixture's own capture version, an external project's convention), so it does not age.",
   "claims": [
     {
+      "id": "a-cached-element-needs-only-its-runtime-half",
+      "claim": "an element is buildable when each build dependency is cached and each of their runtime dependencies is, all the way down; nothing waits for what a cached element was made from",
+      "sites": [
+        {"path": "bga/graph/waits.py", "anchor": "`_update_ready_for_runtime_and_cached` in bst 2.8.2's"}
+      ],
+      "confirmed_on": "2.8.2",
+      "confirmed_by": "UX-4468",
+      "read": "buildstream/element.py `_buildable`, `__update_cache_keys`' `_update_ready_for_runtime_and_cached`"
+    },
+    {
       "id": "max-jobs-is-protected",
       "claim": "`max-jobs` is a protected project-wide variable; an element that redefines it fails to load",
       "sites": [

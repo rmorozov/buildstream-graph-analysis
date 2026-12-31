@@ -87,7 +87,7 @@ def test_of_every_two_names_a_tag_is_taken_for_no_other_ones(root):
         else:
             [nameless] = tracer._nameless_sandboxes([row], None, listed_names, listed_names, set())
             assert mine in tracer._owners_of(nameless, [], None, listed_names), (mine, other)
-        spoken = {**{"1": row["dir_tag"]}, **tracer._shared_tags([row], listed_names)}["1"]
+        spoken = {**{"1": row["dir_tag"]}, **tracer._not_a_name([row], listed_names)}["1"]
         assert spoken != other, (mine, other)
     assert named, "no tag names anything"
 

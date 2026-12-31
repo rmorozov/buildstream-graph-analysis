@@ -211,7 +211,7 @@ confidence had been requested.
 bga/ingest/            loader.py, models.py - JSON loading and dataclasses
 bga/normalize/         timestamps.py - quantization and ordering validation
 bga/occupancy/         sweep.py - sweep-line occupancy, task horizon
-bga/graph/             edg.py, fan_in.py - EDG: depth · reachability · dominators · critical path; what an element pulls in, ranked (UX-681)
+bga/graph/             edg.py, fan_in.py, waits.py (which edges a partly cached build waited on, UX-4468) - EDG: depth · reachability · dominators · critical path; what an element pulls in, ranked (UX-681)
 bga/attribution/       blame_chain.py - blame chain, dependency gate, resource/scheduler wait
 bga/replay/            scheduler.py, core_wait.py - deterministic replay and the capacity sweep; an element's time with the cores to itself (UX-1405)
 bga/utilisation/       detection.py, envelope.py, over_time.py - CPU buckets and oversubscription; cores busy against the caps (UX-676); what ran when (UX-4481)

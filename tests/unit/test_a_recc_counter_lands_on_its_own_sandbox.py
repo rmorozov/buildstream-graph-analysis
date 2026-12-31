@@ -104,7 +104,7 @@ def test_a_shared_pid_whose_rows_lack_the_hooks_clock_answers_by_no_window(tmp_p
     with open(named["invocation_log_path"], "w") as out:
         out.writelines(json.dumps({k: v for k, v in row.items() if k != "started_monotonic"}) + "\n" for row in rows)
     report = tracer.load_and_summarize(trace, **named)
-    assert {el: block["metrics"] for el, block in report["recc"].items()} == {ROOT: None}
+    assert {el: block["metrics"] for el, block in report["recc"].items()} == {"unknown": None}
     assert report["recc_metrics_unattributed"]["hits"] == 9
 
 
@@ -162,7 +162,7 @@ def test_a_reused_pid_is_never_named_by_its_timing(tmp_path):
     first = json.loads(open(named["invocation_log_path"]).readline())
     assert tracer.correlate_invocations([first], tracer.build_spans_from_wrapped_log(log))["resolved"] == {"7": "a.bst"}
     report = tracer.load_and_summarize(trace, **named)
-    assert report["recc_metrics_unattributed"]["hits"] == 9 and set(report["recc"]) == {ROOT}
+    assert report["recc_metrics_unattributed"]["hits"] == 9 and set(report["recc"]) == {"unknown"}
 
 
 # UX-1974, UX-1980

@@ -886,48 +886,44 @@ def _unbounded_builders_projection(analyzer) -> dict:
     }
 
 
-def _compiler_offload_projection(result) -> dict:
-    """UX-680: what a compiler-level RE service buys - the compiler and
-    linker CPU seconds Plane 2 measured on the elements this run's own
-    critical path passes through, off the path. Absent, not zero,
-    without a Plane 2 `binary_cost` for this run - `UX-9` stands: the
-    tool sees nothing about a *remote* build, only about this one.
+def _compiler_offload_projection(result, graph) -> dict:
+    """UX-680: what a compiler-level RE service buys - the longest path with the compiler and linker CPU seconds that
+    Plane 2 measured off every element. Absent, not zero, without a `binary_cost` for this run (`UX-9`: the tool sees
+    nothing of a *remote* build).
 
-    Clamped **per element**, not once over the whole path: a compile
-    cannot remove more wall-clock than its own element had, however
-    much CPU it drew doing it (concurrent compiles inside one element's
-    `-jN` build can draw more CPU-seconds than that element's own wall,
-    the reason a global clamp on this fixture read 0.0s left - a
-    compile borrowing another element's slack that was never its own
-    to spend). Summed after, so one over-subscribed element does not
-    inflate what a different element's compile is worth.
+    Clamped per element: concurrent compiles draw more CPU-seconds than their element's wall, and must not borrow
+    another's. The path is found again, not summed over the old one: past a shorter path another holds the build
+    (`UX-4468`: 71.8 min went to 0 ms where the old path's three elements were all compiler).
     """
+    from bga.graph.edg import compute_critical_path
+
     plane2_report = getattr(result, 'plane2_report', None) or {}
     binary_cost = plane2_report.get('binary_cost') or {}
-    if not binary_cost:
-        return {}
-    path = (result.signals or {}).get('critical_path_detail') or []
+    signals = result.signals or {}
+    path = signals.get('critical_path_detail') or []
     path_us = sum(d.get('duration_us') or 0 for d in path)
-    if not path_us:
+    if not binary_cost or not path_us or graph is None:
         return {}
-    remaining_us = 0
-    found = False
-    for entry in path:
-        duration_us = entry.get('duration_us') or 0
-        compiler_us = 0
-        cost = binary_cost.get(entry.get('element_uid')) or {}
-        for row in cost.get('by_cpu') or []:
-            if row.get('binary') in _COMPILER_LINKER_BINARIES:
-                compiler_us += row.get('cpu_us') or 0
-                found = True
-        remaining_us += max(0, duration_us - compiler_us)
-    if not found:
+    compiler_us = {uid: _compiler_cpu_us(cost) for uid, cost in binary_cost.items()}
+    if not any(compiler_us.get(entry.get('element_uid')) for entry in path):
         return {}
+    # of the path, each element's fetch or missed pull too, as `wall_us_before` counts them
+    durations = {
+        **(signals.get('element_durations') or {}),
+        **{d['element_uid']: d.get('duration_us') or 0 for d in path},
+    }
+    left = {uid: max(0, us - compiler_us.get(uid, 0)) for uid, us in durations.items()}
     return {
         'wall_us_before': path_us,
-        'wall_us_after': remaining_us,
+        'wall_us_after': min(path_us, int(compute_critical_path(graph, left)[0])),
         'assumption': ("zero agent wall per remote compile, clamped to each element's own wall — an upper bound"),
     }
+
+
+def _compiler_cpu_us(cost) -> int:
+    """0 of a cost that cannot be read: a damaged report costs this figure and not the analysis."""
+    rows = (cost.get('by_cpu') if isinstance(cost, dict) else None) or []
+    return sum(row.get('cpu_us') or 0 for row in rows if row.get('binary') in _COMPILER_LINKER_BINARIES)
 
 
 def _attach_remote_execution_whatif(analyzer, result) -> None:
@@ -941,7 +937,7 @@ def _attach_remote_execution_whatif(analyzer, result) -> None:
     unbounded = _unbounded_builders_projection(analyzer)
     if unbounded:
         whatif['unbounded_builders'] = unbounded
-    offload = _compiler_offload_projection(result)
+    offload = _compiler_offload_projection(result, getattr(analyzer, 'graph', None))
     if offload:
         whatif['compiler_offload'] = offload
     result.remote_execution_whatif = whatif
@@ -2137,7 +2133,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         # wrong one.
         detail = comparison.failed_run_details or []
         named = "; ".join(
-            f"{d['run']}: {', '.join(d['failed_elements'][:3]) or 'unnamed element'}"
+            f"{d['run']}: {', '.join(d['failed_elements'][:3]) or ('interrupted' if d.get('interrupted') else 'unnamed element')}"
             + (f" ({d['built']} of {d['scheduled']} scheduled elements built)" if d['scheduled'] is not None else "")
             for d in detail
         ) or " and ".join(comparison.failed_runs)

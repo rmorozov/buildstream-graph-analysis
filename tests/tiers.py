@@ -780,6 +780,8 @@ LARGE = (
     "tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py",  #   15.0s
     # `UX-4627`: 22.6s.
     "tests/unit/test_the_page_answers_what_to_fix_and_change.py",  # 22.6s
+    # `UX-4630`: 18.8s.
+    "tests/unit/test_a_fix_says_why_it_is_slow.py",  # 18.8s
 )
 
 MEDIUM = (

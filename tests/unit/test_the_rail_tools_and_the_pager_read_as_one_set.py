@@ -71,8 +71,8 @@ _FOLDS = r"""
   for (const card of document.querySelectorAll("section[data-element]")) {
     const row = card.querySelector(":scope > .element-row");
     row.open = true;
-    const [one, two] = [row.querySelector(":scope > .join-evidence"),
-                        row.querySelector(':scope > details[data-fold="binaries"]')];
+    const [one, two] = [row.querySelector(':scope > details[data-fold="element-ties"]'),
+                        row.querySelector(':scope > details[data-fold="element-maps"]')];
     if (!one || !two) continue;
     // `UX-4621`: two to four folds share the line, so an opened one stands under the whole of it.
     const folds = [...row.children].filter((node) => node.matches("details"));
@@ -118,6 +118,8 @@ _CLICKED = r"""
   // Short, as `_STEP` makes it: the mark passes it once the press has landed.
   for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head, .answer-row), #latent_heavies > .answer-row > :not(summary)")) n.style.display = "none";
   document.querySelector("#latent_heavies > .answer-row > summary").style.cssText = "height: 20px; padding: 0; overflow: hidden";
+  // `UX-4631`: the page below it is shorter than a screen, and the mark passes it only where the page can move.
+  document.querySelector("main").style.paddingBottom = "900px";
   document.querySelector('.toc [href="#latent_heavies"]').click();
   await wait(1000);
   // `UX-4490`: a landing keeps its mark, so the page moves a little for the mark to pass.
@@ -281,7 +283,7 @@ def test_the_markdown_box_is_its_label_s_line(browser, uris, label, width):
 @needs_browser
 def test_an_opened_card_fold_sits_under_its_sibling(browser, uris):
     got = browser.measure(uris["macro_micro"], _FOLDS, width=1440, height=900)
-    assert got, "a card with both Plane 2 folds"
+    assert got, "a card with both folds"
     assert [f for f in got if f["dx"] != 0 or not f["under"]] == [], got
 
 

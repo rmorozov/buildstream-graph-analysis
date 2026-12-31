@@ -206,7 +206,7 @@ def test_no_setting_puts_a_currency_on_the_page(tmp_path, monkeypatch):
 
     monkeypatch.setenv("BGA_RATE", "90 Zorkmid/machine-hour")
     export(str(REPO / "tests/fixtures/macro_micro/run"), str(tmp_path / "page.html"))
-    # A word, since three letters turn up by chance in the packed module.
+    # A word, since three letters turn up by chance in the packed module (`UX-4624`).
     assert "Zorkmid" not in (tmp_path / "page.html").read_text(encoding="utf-8")
 
 

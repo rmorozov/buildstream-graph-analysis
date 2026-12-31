@@ -94,12 +94,15 @@ _LOOK = """
     text: main.textContent || "",
     raws: [...main.querySelectorAll("[data-raw]")]
       .map((n) => n.getAttribute("data-raw")),
+    ran: Object.fromEntries([...main.querySelectorAll('section[data-element] [data-role="what-ran"]')].map((at) => [at.closest("section").dataset.element,
+      [...at.querySelector(".programs > li").children].map((n) => n.textContent)])),
+    waited: Object.fromEntries([...main.querySelectorAll('[data-role="ran-and-waited"]')].map((n) => [n.closest("section").dataset.element, n.textContent])),
     advice: [...main.querySelectorAll("p.advice")].map((p) => ({
       severity: p.getAttribute("data-severity"),
       text: (p.textContent || "").trim(),
       path: p.getAttribute("data-path"),
     })),
-    folds: [...main.querySelectorAll("details.join-evidence")].map((f) => ({
+    folds: [...main.querySelectorAll("details[data-fold='element-maps']")].map((f) => ({
       levels: f.getAttribute("data-levels"),
       rows: f.getAttribute("data-rows"),
       summary: (f.querySelector("summary")?.textContent || "").trim(),
@@ -227,14 +230,27 @@ class TestEveryPublishedFieldReachesAReader:
 @pytest.mark.medium
 class TestThePublishedSentenceIsPrinted:
     def test_every_recommendation_is_on_the_page(self, browser, page):
-        """§1b's second clause, on the field it was filed for."""
+        """§1b's second clause, on the field it was filed for. `UX-4632`: the program that took the CPU and the wait for a
+        core are drawn on the card in place of their sentences, so there it is their figures that must be met."""
         out = browser.measure(page, _LOOK, 1440, 900)
         written = [
             advice.get("note") or advice["text"][0].upper() + advice["text"][1:]
             for entry in _payload()["element_join"]
             for advice in (entry.get("recommendations") or [])
-            if advice.get("text")
+            if advice.get("text") and advice["id"] not in ("cpu-concentration", "starved-for-a-core")
         ]
+        drawn = 0
+        for entry in _payload()["element_join"]:
+            ids = {advice["id"] for advice in entry.get("recommendations") or []}
+            top = entry.get("dominant_binary")
+            if "cpu-concentration" in ids:
+                name, _, share, _, runs = out["ran"][entry["element"]]
+                assert name.split()[0] == top["binary"] and share == f"{top['cpu_share']:.1%}", (entry["element"], name)
+                assert runs.split()[0] == f"{top['count']:,}", runs
+                drawn += 1
+            if "starved-for-a-core" in ids:
+                assert "less CPU work or more cores" in out["waited"][entry["element"]], entry["element"]
+        assert drawn >= 5, drawn
         shown = _typeset(out["text"])
         missing = [text for text in written if _typeset(text) not in shown]
         assert missing == [], (
@@ -245,7 +261,7 @@ class TestThePublishedSentenceIsPrinted:
         """The inversion this item was filed on was `severity` rendered
         and `text` withheld. Both, or the chip is decoration."""
         out = browser.measure(page, _LOOK, 1440, 900)
-        assert len(out["advice"]) >= 20, len(out["advice"])
+        assert len(out["advice"]) >= 15, len(out["advice"])
         for advice in out["advice"]:
             assert advice["severity"], advice
             assert advice["path"].startswith("element_join["), advice
@@ -271,7 +287,7 @@ class TestTheEvidenceFoldAnnouncesItsDepth:
 
     def test_each_fold_counts_what_is_behind_it(self, browser, page):
         out = browser.measure(page, _LOOK, 1440, 900)
-        assert out["folds"], "no join-evidence fold on the page"
+        assert out["folds"], "no fold of figures on the page"
         for fold in out["folds"]:
             assert fold["levels"] == "1", fold
             assert int(fold["rows"]) == fold["cells"], fold

@@ -32,7 +32,7 @@ _DRIVE = r"""
   const left = { y: scrollY, at: top() };
   press(B);
   await wait(900);
-  // `UX-4624`: at 1440 no block above an anchor changes its height by itself any more.
+  // `UX-4624`, `UX-4631`: no block above an anchor changes its height by itself any more.
   if (GROWN) document.querySelector("#findings").style.paddingBottom = `${GROWN}px`;
   await pop(() => history.back());
   await pop(() => history.back());
@@ -62,7 +62,7 @@ def browser():
 #: `#capacity_recommendation` moves 881 and 832.
 #: From UX-4495 on both of those hold still; `#by_binary` moves 1,031 at 1440 and 588 at 390.
 #: From UX-4622 on `#by_binary` is a part of `#binary_cost`, which moves 1,031 at 1440.
-#: From UX-4624 on nothing above any anchor moves at 1440, so the findings grow 300 px there.
+#: From UX-4624 on nothing above any anchor moves at 1440, so the findings grow 300 px there; from UX-4631 on, at 390 too.
 CASES = {
     "1440": ("#binary_cost", "#restructuring--edges", 1440, 900),
     "390": ("#by_binary", "#restructuring--edges", 390, 844),
@@ -78,7 +78,7 @@ def _driven(a, b, grown=0):
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_forward_puts_the_anchor_back_at_its_offset(browser, page, case):
     a, b, width, height = CASES[case]
-    got = browser.measure(page, _driven(a, b, 300 if width == 1440 else 0), width=width, height=height)
+    got = browser.measure(page, _driven(a, b, 300), width=width, height=height)
     # The layout above the anchor changed, so a restored scrollY alone would land elsewhere.
     assert abs(got["forward"]["y"] - got["left"]["y"]) > 100, got
     assert abs(got["forward"]["at"] - got["left"]["at"]) <= 2, got

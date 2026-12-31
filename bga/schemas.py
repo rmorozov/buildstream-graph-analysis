@@ -6462,7 +6462,7 @@ _ANALYZE_HINTS = {
         },
     },
     "binary_cost": {
-        QUESTION: 'Which binaries cost this build its time?',
+        QUESTION: 'What was the CPU doing?',
         RAIL: 'act',
         KEYED_BY: [KEYED_BY_ELEMENT, KEYED_BY_BINARY],
         GROWS: "(element, binary) pairs (one row per binary each element "

@@ -209,9 +209,9 @@ class TestTheStepFollowsTheDeclaredOrder:
             "#decision",
             "#evidence",
             "#findings",
-            "#headline",
             "#blast",
             "#restructuring",
+            "#perfetto-questions",
         ], walked["order"][:6]
         assert walked["forward"] == walked["order"][1:7], walked["forward"]
 
@@ -226,9 +226,9 @@ class TestTheStepFollowsTheDeclaredOrder:
 
     def test_previous_walks_back(self, walked):
         # `UX-1146`: with `next_steps` off the walk, two steps back from
-        # the sixth press land on `#restructuring`, then `#blast`;
-        # `UX-4483` moved `#overview` out of the first chapter.
-        assert walked["back"] == ["#restructuring", "#blast"], walked["back"]
+        # the sixth press land on `#perfetto-questions`, then `#restructuring`;
+        # `UX-4483` moved `#overview` out of the first chapter, `UX-4624` `#headline` under the decision.
+        assert walked["back"] == ["#perfetto-questions", "#restructuring"], walked["back"]
 
     def test_next_past_the_end_stops(self, walked):
         """Clamped, not wrapped.

@@ -36,7 +36,8 @@ needs_browser = pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
 _PRINT = r"""
 (() => {
   const shown = (node) => { const r = node.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const folds = [...document.querySelectorAll("details.long-text")];
+  // `UX-4624`: a table behind the fixes stands off paper, since the rows above it say it.
+  const folds = [...document.querySelectorAll("details.long-text")].filter((d) => !d.closest(".plan-why > section"));
   // `UX-1196`: a head-and-tail stub is no held-back count - its rows print.
   const more = [...document.querySelectorAll("button.fold-more")].filter((b) => !b.hidden && !b.closest("tr.fold-row"));
   // A header's text as paper renders it: text under a `display: none` node is not printed.

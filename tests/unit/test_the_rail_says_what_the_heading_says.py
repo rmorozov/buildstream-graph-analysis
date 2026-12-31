@@ -104,7 +104,7 @@ class TestTheRailAsksWhatTheHeadingAsks:
         """The population, so nothing below can pass on an empty rail or
         on a rail whose entries all fell back to the key."""
         rows = booted[label]
-        assert len(rows) >= 25, len(rows)  # `UX-4622`: parts of a question are off the rail
+        assert len(rows) >= 20, len(rows)  # `UX-4622`, `UX-4624`: parts of a question are off the rail
         headed = [row for row in rows if row["heading"]]
         assert len(headed) == len(rows), [row["key"] for row in rows if not row["heading"]]
         asking = [row for row in rows if row["heading"].endswith("?")]

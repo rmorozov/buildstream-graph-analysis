@@ -338,7 +338,7 @@ class TestTheSkipCensus:
 # relative order.
 #
 #   the decision, then its evidence           UX-207
-#   the diagnosis narrative                   findings -> headline -> next_steps
+#   the diagnosis narrative                   headline, under the decision; then findings
 #   the query the narrative provokes          UX-285 item 3
 #   the analysis                              signals, structural, ...
 #   the identity, last                        UX-285 item 1
@@ -348,9 +348,9 @@ class TestTheSkipCensus:
 # the graph's shape - rather than the boxes they used to sit in.
 INTENDED_ORDER = [
     "decision",
+    "headline",  # `UX-4624`: the figures behind the decision, under it
     "evidence",
     "findings",
-    "headline",
     "blast",
     "overview",
     "elements",
@@ -442,7 +442,7 @@ class TestThePageReadsInTheOrderItShould:
         `bga blast <target>` as the command to run."""
         order = _boot_order()
         # `UX-1146`: `next_steps` is drawn in the decision panel, not as a section.
-        assert order.index("blast") == order.index("headline") + 1, order[:10]
+        assert order.index("blast") == order.index("findings") + 1, order[:10]
 
     def test_the_control_sits_beside_the_table_when_there_is_one(self):
         """The clause the item could not check when it was filed: both

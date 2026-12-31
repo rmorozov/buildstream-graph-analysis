@@ -278,6 +278,9 @@ class TestStatusToneIsNeverAlone:
         '.finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row > summary > .title': "weight, and the badge in it",
         '.finding:is([data-severity="critical"], [data-severity="high"]) > .finding-row .title > .badge:first-child::before': "the badge's own word",
         '.finding:is([data-severity="warning"], [data-severity="medium"]) > .finding-row .title > .badge:first-child::before': "the badge's own word",
+        # `UX-4625`: a topic wears its gravest finding's grade, as that finding does.
+        '.topic:is([data-severity="critical"], [data-severity="high"]) > summary > .badge::before': "the badge's own word",
+        '.topic:is([data-severity="warning"], [data-severity="medium"]) > summary > .badge::before': "the badge's own word",
         # `UX-356`: the join's own advice, at the same grade and with
         # the same channel - `data-severity` on the block, the word
         # printed in the badge beside the sentence.

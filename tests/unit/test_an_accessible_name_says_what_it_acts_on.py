@@ -34,7 +34,7 @@ KINDS = {
     "focus": ("button.focus-this", "null"),
     "mark": ("button.mark-this", "null"),
     "investigate": (".investigate > button", "c.parentElement.dataset.queryId + '|' + c.parentElement.dataset.element"),
-    "copy-command": ("button.copy-step", "c.previousElementSibling?.dataset.argv ?? null"),
+    "copy-command": ("button.copy-step", "c.previousElementSibling?.dataset.argv ?? c.dataset.argv ?? null"),
 }
 
 #: A range and a count and nothing else: "0 ms → 8.1 min across 6 rows."

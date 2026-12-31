@@ -108,6 +108,10 @@ next cut would be (`UX-1078`).
 - **`bga view` asks each question once** (`UX-4622`): a question that is part of another stands under it, and what found nothing is one line a chapter.
 - **A shut chapter is one row with its answer, and the critical path is drawn in order and to scale** (`UX-4623`). From an hour up a duration reads `1 h 24 min`,
   where it read `83.6 min`, on the page and in the text of a finding.
+- **`bga view` opens on one plan** (`UX-4624`): where the critical path sets the build's length, the fixes are one list with boxes and the length left after each,
+  and a dependency worth more than any of them is asked first, with its saving and its command. What ranked them is one fold.
+- **More than five findings stand in five topics** (`UX-4625`), each a row with its gravest severity, its first finding and its count.
+- **The time chapter is shorter** (`UX-4626`): a wall clock that is 90% or more one part is a sentence and no bar, and the figures and tables behind the path are one line.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.

@@ -503,7 +503,26 @@ section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { mar
   .answer-row > summary > .section-answer { grid-column: 2; }
   .answer-row > :not(summary) { margin-left: 0; }
 }
-.later-findings { border-top: 1px solid var(--line); padding-top: var(--space-1); }
+/* `UX-4625`: a topic is a row, and its findings are the rows under it. */
+.topic { border-top: 1px solid var(--line); margin: 0; }
+.topic > summary { display: grid; grid-template-columns: 1rem 5rem minmax(0, 11rem) minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-2) 0; color: var(--fg); }
+.topic > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
+.topic[open] > summary::before { content: "\25be"; }
+.topic > summary > b { font-weight: 500; }
+.topic > summary > .num { font-family: var(--font-sans); font-size: var(--font-small); }
+.topic > summary > .badge { border: 0; padding: 0; background: none; color: var(--muted); }
+.topic > summary > .badge::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 1px; margin-right: var(--space-2); background: var(--accent-mark); print-color-adjust: exact; }
+.topic:is([data-severity="critical"], [data-severity="high"]) > summary > .badge::before { background: var(--bad-mark); }
+.topic:is([data-severity="warning"], [data-severity="medium"]) > summary > .badge::before { background: var(--warn-mark); }
+.topic > .finding { margin-left: var(--space-4); }
+.topic[open] > .finding:last-child { margin-bottom: var(--space-3); }
+@media screen and (max-width: 40rem) {
+  .topic > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; }
+  .topic > summary > :is(.badge, .topic-lead) { grid-column: 2 / -1; }
+  .topic > summary > b { grid-row: 1; grid-column: 2; }
+  .topic > summary > .num { grid-row: 1; grid-column: 3; }
+  .topic > .finding { margin-left: 0; }
+}
 /* `UX-4488`: what an answer rests on, one press under it. */
 .rest > summary { font-size: var(--font-small); }
 .curve { margin: var(--space-3) 0; }
@@ -852,6 +871,8 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   body, td, th { overflow-wrap: anywhere; }
   /* A narrow table's header breaks between words (`anywhere` gave "Duratio/n" at 390); a wide one's must fit the sheet. */
   table:not(:has(> thead > tr > th:nth-child(4))) > thead th { overflow-wrap: break-word; }
+  /* `UX-4624`: the figures behind the decision stand in its narrower column. */
+  .decision :is(td, th) { padding: var(--space-1); }
   .description { display: block !important; }
   /* An exhibit's twin prints open, so its values reach paper (§2b: hover is never the only door). */
   table.twin-table { display: table !important; }
@@ -877,6 +898,10 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   .element-row > summary > span { margin-left: var(--space-3); }
   /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
   .lanes > .draw-twin { display: none; }
+  /* `UX-4624`: so would the tables behind the fixes, whose rows say them. */
+  .plan-why > section { display: none; }
+  /* Under a plan, what an element measured prints once, on its card, and a finding once, below. */
+  .plan ~ .plan-why :is(.why-facts, .why-finding, .why-shared) { display: none; }
 }
 @media screen { .print-only { display: none; } }
 
@@ -1195,15 +1220,15 @@ button.toc-chapter-open:hover { color: var(--fg); }
 ol.horizon { list-style: none; margin: 0; padding: 0; }
 .horizon-step {
   display: grid;
-  grid-template-columns: minmax(9rem, 19rem) 1fr auto;
-  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 19rem) minmax(0, 1fr) 6rem auto;
+  gap: 0 var(--space-3);
   align-items: center;
-  padding: var(--space-1) 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
 }
-.horizon-label:has(input) { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 0 var(--space-1); align-items: baseline; }
-.horizon-label input { align-self: center; margin: 0; }
-.horizon-label > a { justify-self: start; }
-.horizon-label label { color: var(--muted); }
+.horizon-step > input { margin: 0; }
+.horizon-label { min-width: 0; overflow-wrap: anywhere; }
+.horizon-track { background: var(--panel); }
 .horizon-bar {
   display: block;
   height: 0.75rem;
@@ -1216,13 +1241,35 @@ ol.horizon { list-style: none; margin: 0; padding: 0; }
   background: var(--accent-mark);
   border-radius: 2px;
 }
-.horizon-value { font-variant-numeric: tabular-nums; }
-.horizon-step[data-out="true"] > :is(.horizon-bar, .horizon-value) { opacity: 0.3; }
+.horizon-value { font-variant-numeric: tabular-nums; text-align: right; }
+.horizon-step > .worth { grid-column: 3 / 5; color: var(--muted); font-size: var(--font-small); }
+.horizon-step > .copy-step { grid-column: -2; }
+.horizon-step[data-out="true"] > :is(.horizon-track, .horizon-value) { opacity: 0.3; }
+.plan > p { margin: var(--space-2) 0; }
+.plan > .muted { font-size: var(--font-small); }
 @media screen and (max-width: 40rem) {
-  .horizon-step { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); }
-  .horizon-label { grid-column: 1 / -1; }
+  .horizon-step { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .horizon-value { grid-row: 1; grid-column: 3; }
+  .horizon-step > :is(.horizon-track, .worth, .copy-step) { grid-column: 2 / -1; }
+  .horizon-track { margin: var(--space-1) 0; }
+  .horizon-step > .copy-step { justify-self: start; }
 }
-.whatif-answer { font-weight: 600; margin-top: var(--space-2); }
+/* A box, a button and a marker print none, so their columns go. */
+@media print {
+  .topic > summary { grid-template-columns: 5rem minmax(0, 11rem) minmax(0, 1fr) auto; }
+  .horizon-step { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 6rem; }
+  .horizon-step > .worth { grid-column: 2 / -1; }
+  .horizon-bar { print-color-adjust: exact; }
+}
+/* `UX-4624`: the one dependency worth asking about, above the fixes. */
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--space-3); align-items: center;
+  background: var(--panel); border-left: 3px solid var(--accent); padding: var(--space-3); margin: var(--space-2) 0 var(--space-4); }
+.ask > p { margin: 0; overflow-wrap: anywhere; }
+.ask > p + .worth { white-space: nowrap; font-family: var(--font-sans); }
+.ask code { font: inherit; }
+.ask > .muted { grid-column: 1; font-size: var(--font-small); }
+@media screen and (max-width: 40rem) { .ask { grid-template-columns: minmax(0, 1fr) auto; } .ask > .copy-step { grid-row: 3; grid-column: 1; justify-self: start; margin-top: var(--space-2); } .ask > .muted { grid-column: 1 / -1; } }
+.whatif-answer { margin-top: var(--space-2); }
 
 /* UX-222: focus dims, never removes. The reader has to be able to see
    what they are not looking at, and the document underneath stays

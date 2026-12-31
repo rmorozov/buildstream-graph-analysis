@@ -128,7 +128,8 @@ class TestBackUnwindsAReveal:
     def test_the_click_opens_a_folded_chapter(self, journey):
         """Non-vacuity: the reveal back() must undo happened."""
         # `UX-4483`: four - `overview` moved to the chapter that asks where the time went.
-        assert journey["initial"] == {"y": 0, "chapters": 1, "sections": 4}, journey
+        # `UX-4624`: six - what ranked the fixes stands inside the decision.
+        assert journey["initial"] == {"y": 0, "chapters": 1, "sections": 6}, journey
         assert journey["first"]["chapters"] == 2 and journey["first"]["y"] > 0, journey
 
     def test_one_back_after_one_click_restores_the_resting_page(self, journey):

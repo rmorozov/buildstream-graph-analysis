@@ -117,6 +117,8 @@ _READ = r"""
 def payload(uri):
     text = Path(uri.removeprefix("file://")).read_text(encoding="utf-8")
     packed = re.search(r'id="bga-report-gz">([^<]*)</script>', text)
+    if not packed:
+        return json.loads(re.search(r'id="bga-report">(.*?)</script>', text, re.S).group(1))
     return json.loads(zlib.decompress(base64.b64decode(packed.group(1)), 47))
 
 

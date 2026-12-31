@@ -50,7 +50,8 @@ _READ = r"""
   await frames(20);
   const collapsed = cards.every((s) => !s.querySelector("details.element-row").open);
   const rest = [...document.querySelectorAll("details.rest")].map((d) => ({ key: d.closest("[data-section]").dataset.section, open: d.open,
-    above: [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer|path-strip|map-table/.test(n.className)
+    // `UX-4626`: a fold in a fold stands under that one's own line.
+    above: d.parentElement.tagName === "DETAILS" || [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer|path-strip|map-table|^plan$|^actions$/.test(n.className)
       && n.textContent.trim().length > 20), pairs: d.querySelectorAll(":scope > dl > dt").length, said: d.querySelector("summary").textContent }));
   const loose = [...document.querySelectorAll('section.chapter:not([data-chapter="decide"]) > section[data-section]')].filter((s) => !s.dataset.element
     && [...s.children].some((n) => /section-(answer|lead)|exhibit/.test(n.className))
@@ -208,6 +209,8 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
         got = browser.measure(uri, _SAVINGS, 1440, 900)
     assert all(got.values()), got
     assert [t for t in got["rows"] + got["fixes"] if not t.startswith("saves up to ")] == []
-    assert [t for t in got["picked"] if not t.startswith("If these took no time, the critical path would ")] == []
+    assert [
+        t for t in got["picked"] if not t.startswith("If the ticked ones took no time, the critical path would ")
+    ] == []
     assert [t for t in got["drawn"] if "shortens the path by up to " not in t] == []
     assert all("takes no time" in t for t in got["basis"]), got["basis"]

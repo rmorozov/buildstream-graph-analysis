@@ -397,12 +397,12 @@ the measurements:
    | 3 a toggle that is on | accent | border, box-shadow | `button[aria-pressed="true"]` |
    | 4 the current focus (§6e.8) | accent | outline | `a:focus-visible` `button:focus-visible` `input:focus-visible` `select:focus-visible` `summary:focus-visible` `[tabindex]:focus-visible` `code.next-command:focus-visible` `section[data-jumped="true"]` `[data-jumped="true"]` `.jump-hits li[data-active="true"] > button` |
    | 4 the current focus | accent | border | `.focus-bar` `.mark-summary` |
-   | 5 decision and promotion (rule 7) | accent | border | `.reader-lead` `section[data-promoted]` |
+   | 5 decision and promotion (rule 7) | accent | border | `.reader-lead` `section[data-promoted]` `.ask` |
    | 6 info and low severity | accent | border | `.finding[data-severity="info"]` `.finding[data-severity="low"]` `.advice[data-severity="info"]` `.advice[data-severity="low"]` |
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
    | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.topic > summary > .badge::before` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -2200,10 +2200,9 @@ listed four times, 13 findings stood open, and a table opened on 40 rows.
 **A section that holds the figures of a drawing, or a list the decision
 has already drawn, is one line under it** (`TWINS`, `UX-4490`): its
 question and "as a table of N rows". It stays a section: its link, its
-rail row, its JSON door, find-in-page and paper reach it. Expand all opens
-every fold of these three kinds, and Back shuts what it opened. The
-findings open on the first five, and on every High one; "N more" counts
-the rest by severity.
+JSON door, find-in-page and paper reach it. Expand all opens every fold of
+these kinds, and Back shuts what it opened. Up to five findings are a list;
+more stand in topics (§3r).
 
 **A table opens on ten rows, and at twelve or fewer it opens whole**
 (`UX-4491`). "Show N more rows" under it is the next step where the table has
@@ -2269,6 +2268,35 @@ reading without opening it; the row is the press. The critical path is drawn
 in the order it ran, each bar to scale from where the one before it ended,
 with the short ones between two long ones as one row. From an hour up a
 duration is said in hours and minutes, on the page and in a finding.
+
+## 3r. One plan, findings in topics (round 372)
+
+Measured on round 371's page of the same build: the fixes stood on the
+first screen and again, in another order, with their boxes and bars in the
+time chapter; the dependency worth twice any of them came after them; 26
+findings read as one list; and a bar of the wall clock was one colour from
+end to end.
+
+**The fixes are the plan** (`UX-4624`). Where the critical path sets the
+build's length, *What to fix first* is the published plan: a box, the
+element, a bar and the length the path is left with, and the copy control of
+the fix's command. The sentence over them says what the ticked ones leave,
+from and to. A dependency worth more than any fix is asked above them, with
+the command that replays the build without it. What ranked the fixes, what
+each saves alone, and the plan's tables are one fold, *Why this order*.
+Where the path does not set the length the ranked list leads as before, and
+the plan is a fold under it, *What if I fix these?*.
+
+**Past five, findings stand in topics** (`UX-4625`, `TOPICS`). A topic is one
+row: its gravest severity, its name, the words of its first finding, and how
+many it holds, how many of them High where that is more than one, and how
+many are new since the run before. A link to a finding opens its topic. A
+finding the table does not hold stands under *This run*.
+
+**A bar of one colour is a sentence** (`UX-4626`, `ONE_COLOUR`). Where one part
+is 90% of the wall clock or more, the chapter's sentence says every part and
+no bar is drawn. The figures and tables behind the path are one line under
+it.
 
 ## 3i. The header budget (round 115)
 
@@ -2672,6 +2700,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py` | `UX-4490`, `UX-4491`, `UX-4492` |
 | §3p | `test_a_chapter_is_questions_and_answers.py` | `UX-4494`, `UX-4495`, `UX-4496` |
 | §3q | `test_an_element_opens_inside_its_table.py` | `UX-4620`, `UX-4621`, `UX-4622`, `UX-4623` |
+| §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

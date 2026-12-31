@@ -21,7 +21,7 @@ import {
 // to take this import unaliased - the export concatenates the modules
 // into one scope and drops the `import` line, so an alias resolves to
 // a name nothing declares.
-import { CEILING, READER_LABELS, TERMS, childNode, el, findingLink, heading, hintsOf, pathLabel, quantity, quantityAt, tally, title } from "./format.js";
+import { CEILING, READER_LABELS, TERMS, childNode, el, findingLink, heading, hintsOf, linkNames, pathLabel, quantity, quantityAt, tally, title } from "./format.js";
 import {
   resolvePath, elementFacts, elementHistory, renderElementHistory,
 } from "./element.js";
@@ -755,6 +755,12 @@ export function renderDecision(payload, investigate = null, copy = null,
   section.append(el("h2", {}, "What to fix first"));
   const fix = el("div", { class: "decision-fix" });
   section.append(fix);
+  // `UX-4624`: the fixes with an element are the plan's rows, and what ranked each is one fold under them.
+  // Where the path does not set the length, its plan is a question of its own, under the ranked fixes.
+  const plan = headline.diagnosis === "chain_bound" ? options.plan?.querySelector("ol.horizon") : null;
+  const seats = new Map([...plan?.children ?? []].map((row) => [row.getAttribute("data-element"), row]));
+  const ranked = el("ol", { class: "actions" });
+  const why = options.plan && el("details", { class: "rest plan-why", "data-fold": "rest" }, el("summary", {}, plan ? "Why this order" : "What if I fix these?"), plan ? ranked : options.plan);
 
   // `UX-4494`: one list. A published step stands in the row of the fix it runs; one of its own keeps its place among them.
   const steps = Array.isArray(payload?.next_steps) ? payload.next_steps : [];
@@ -810,44 +816,63 @@ export function renderDecision(payload, investigate = null, copy = null,
       // UX-227: the row names the element; the fold under it answers
       // *why this one*, from the same published fields the rest of the
       // document draws.
-      const why = renderWhyRanked(
+      const block = renderWhyRanked(
         payload, action,
         { ...options, rank: index + 1, ranking: shared && claim,
           said: new Set(common.map((entry) => entry.finding.id)) });
       // Said once, in the first fold: a line under the list pushes the next step down a phone's screen (UX-3735).
       if (index === 0 && logical > 0) {
-        why?.append(el("p", { class: "muted" },
+        block?.append(el("p", { class: "muted" },
           "Core-hours: an estimate, the time saved x " + (cpus.source === "declared"
             ? `the ${tally(logical)} CPUs declared for this build.`
             : `this host's ${tally(logical)} logical CPUs, as if the build had them to itself.`)));
       }
       const step = ran.get(action);
       const argv = step?.argv ?? (blast && action?.element_uid ? blast.argv.with(2, action.element_uid) : null);
-      list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, logical,
-                            { took: took[action?.element_uid], longest, step, from: step && followsFrom(step.follows_from, payload, options.reportSchema), command: argv && commandLine(argv, { copy, label: copyLabel(argv) }) }));
+      const command = argv && commandLine(argv, { copy, label: COPY });
+      const seat = seats.get(action?.element_uid);
+      const from = step && followsFrom(step.follows_from, payload, options.reportSchema);
+      const row = actionRow(action, investigate, block, options.store?.build_rate ?? options.buildRate, logical,
+                            { took: took[action?.element_uid], longest, step, from, command: seat && command ? [command[0]] : command });
+      (seat ? ranked : list).append(row);
+      if (!seat) continue;
+      const worth = row.querySelector(".worth");
+      if (worth && !seat.hasAttribute("data-makespan-after-us")) seat.append(el("span", { class: "worth" }, `${worth.textContent}${/_us$/.test(worth.getAttribute("data-field")) ? ", on its own" : ""}`));
+      if (command?.[1]) seat.append(command[1]);
+      seats.delete(action.element_uid);
     }
-    fix.append(list);
+    // A step of the plan nothing ranked: the same command, for its element.
+    for (const [uid, seat] of blast ? seats : []) {
+      seat.append(...commandLine(blast.argv.with(2, uid), { copy, label: COPY }).slice(1));
+    }
+    fix.append(...[list, plan && options.plan].filter(Boolean));
     const question = headline.top_question;
     if (question) {
       // UX-2848: an edge worth more than every row is asked beside them, never ranked as a fix.
-      fix.append(el("p", { "data-role": "top-question", "data-raw": String(question.removed_us) }, "Worth asking: ",
-                        el("a", { href: `#${findingAnchor(question.finding_id)}` }, question.text)));
+      fix.prepend(renderAsk(question, copy, options.run));
     }
-    if (common.length) fix.append(renderSaidOnce(common));
+    if (plan) options.plan.prepend(el("p", {}, `${question || list.children.length ? "Or make" : "Make"} these faster, in this order.`));
+    // What joins the path is why the savings stop adding up, so it is the plan's reason too.
+    if (plan) why.append(...options.plan.querySelectorAll("details.rest"));
+    if (common.length) (plan ? why : fix).append(renderSaidOnce(common));
     // Below the list it explains, not above it: the reader came for
     // the actions. `UX-1156`: the rule is drawn once, in `#provenance`.
     if (shared?.rule) {
-      fix.append(el("p", { "data-role": "ranking-rule", "data-provenance": claim },
+      (plan ? why : fix).append(el("p", { "data-role": "ranking-rule", "data-provenance": claim },
                         el("a", { href: `#provenance-${claim}` }, "How these were ranked")));
     }
-  }
+    if (why) fix.append(why);
+  } else if (options.plan) fix.append(options.plan);
 
-  alone(loose.filter((step) => lead <= steps.indexOf(step)));
+  const later = loose.filter((step) => lead <= steps.indexOf(step)).map((step) => stepRow(step, copy, payload, options.reportSchema));
+  if (plan && actions.length) { if (later.length) options.plan.append(el("ol", { class: "actions" }, later)); }
+  else list.append(...later);
+  if (!list.children.length) list.remove(); else if (!list.parentElement) fix.prepend(list);
   if (steps.length) {
-    fix.prepend(list);
     // `UX-1146`: the `next_steps` question, asked here once; the rail links it as this section's sub-entry.
-    for (const [name, value] of [["id", "decision-next"], ["data-rail-sub", "next_steps"], ["aria-label", "What should I run next?"]]) list.setAttribute(name, value);
-    const first = list.querySelector("button.copy-step");
+    const asked = list.parentElement && !plan ? list : fix;
+    for (const [name, value] of [["id", "decision-next"], ["data-rail-sub", "next_steps"], ["aria-label", "What should I run next?"], ["role", asked === fix ? "group" : null]]) if (value) asked.setAttribute(name, value);
+    const first = fix.querySelector("ol button.copy-step");
     if (first) first.className = "copy-step primary";
     // UX-2854: a page that travels names the run by this word, and says what it stands for.
     if (steps.some((step) => step.argv?.includes("RUN"))) {
@@ -859,13 +884,23 @@ export function renderDecision(payload, investigate = null, copy = null,
   return section;
 }
 
-const copyLabel = (argv) => `Copy ${argv.slice(0, 2).join(" ")}`;
+const COPY = "Copy command";
+
+/** `UX-4624`: the one dependency worth more than any fix, above them, with the command that replays the build without it. */
+function renderAsk(question, copy, run = "RUN") {
+  const [ask, ...rest] = question.text.split(/(?<=\?) /);
+  const [, button] = commandLine(["bga", "whatif", run, "--drop-edge", question.predecessor, question.element_uid], { copy, label: COPY });
+  return el("div", { class: "ask", "data-role": "top-question", "data-raw": String(question.removed_us) },
+    el("p", {}, ...linkNames(ask, [question.element_uid, question.predecessor], new Set())),
+    el("span", { class: "worth num", "data-field": "headline.top_question.removed_us", "data-raw": String(question.removed_us) }, `\u2212${duration(question.removed_us)}`), button,
+    el("p", { class: "muted" }, `${rest.join(" ")} `, el("a", { href: `#${findingAnchor(question.finding_id)}` }, "Why")));
+}
 
 /** `UX-4494`: a published step that runs no listed fix, as a row of its own: where it came from, why, and its command. */
 function stepRow(step, copy, payload, reportSchema) {
   const from = followsFrom(step.follows_from, payload, reportSchema);
   const short = (payload.findings ?? []).find((one) => one.id === step.follows_from)?.step?.text;
-  const [code, button] = commandLine(step.argv, { copy, label: copyLabel(step.argv ?? []) });
+  const [code, button] = commandLine(step.argv, { copy, label: COPY });
   const reason = el("p", { class: "why muted" }, step.reason ?? "");
   return el("li", { class: "next-step", "data-step": step.id ?? "", "data-follows-from": step.follows_from ?? "" },
     from, short ? el("p", { class: "why muted" }, short) : reason, button,

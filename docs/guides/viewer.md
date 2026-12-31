@@ -158,10 +158,18 @@ The first screen is a **decision**, and everything below it is the
 evidence for that decision. It says how long the build took, what limits
 it and whether the cores had room, then draws the build over its own time:
 the critical path, how many elements were building, and how many cores
-were busy (`UX-4482`; a run with no host series has the first two). Under
-the drawing are the elements to fix first, each with what it saves of its
-own duration, and the commands to run next. `Show the values` holds every
-build drawn. `analyze/v7` publishes a `headline` block —
+were busy (`UX-4482`; a run with no host series has the first two). `Show the
+values` holds every build drawn.
+
+Under the drawing is what to fix first (`UX-4624`). A dependency worth more
+than any fix is asked about at the top, with the command that replays the
+build without it. Then come the fixes: untick one and the sentence over them
+says what the rest leave. Each bar is the critical path with that fix and
+every one above it. *Why this order* holds what each saves on its own. Where
+builders or the scheduler set the length, the ranked fixes lead and the ticks
+are under *What if I fix these?*.
+
+`analyze/v7` publishes a `headline` block —
 the diagnosis (`chain_bound`, `scheduler_bound` or `inconclusive`), the
 ratio it was decided by, what the opportunity is worth, and the three
 elements to look at first, each pointing at the finding that reasons
@@ -277,8 +285,9 @@ share and renders as a percentage; `category_us: 2000` is microseconds
 and renders as a duration. A finding whose evidence key the schema does
 not describe renders it raw rather than guessing at a unit.
 
-The first five findings stand open, and every High one; the rest are one
-line that counts them by severity (`UX-4490`). A section that repeats a
+More than five findings stand in topics, such as *The critical path* and *The
+cores*: a row says the gravest one and how many there are. Press it for the
+rest (`UX-4625`). A section that repeats a
 drawing is one line under it, "as a table of N rows".
 
 ### A chapter is questions with their answers (`UX-4495`)
@@ -461,7 +470,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 203,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 208,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 

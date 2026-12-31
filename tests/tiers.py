@@ -1300,6 +1300,8 @@ MEDIUM = (
     "tests/unit/test_a_page_says_each_thing_once.py",  #  3.9s
     # `UX-4620`: 7.0s.
     "tests/unit/test_an_element_opens_inside_its_table.py",  #  7.0s
+    # `UX-4624`: 13.1s alone.
+    "tests/unit/test_the_page_opens_on_one_plan.py",  # 13.1s
     # `UX-4495`: 11.4s.
     "tests/unit/test_a_chapter_is_questions_and_answers.py",  # 13.0s
     # `UX-1156`: 3.28 / 3.30s.

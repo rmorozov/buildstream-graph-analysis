@@ -25,6 +25,10 @@ import { ABSENT, duration, elementAnchor, findingAnchor, headRow } from "./primi
 export const QUANTITY = "bga:quantity";
 
 export const SEVERITY = "bga:severity";
+
+//: `UX-4626`: the share of the wall clock from which one part fills the bar.
+export const ONE_COLOUR = 0.9;
+
 /** What every "saves up to" rests on (`UX-4486`). */
 export const CEILING = "How much shorter the critical path is if this element takes no time. A smaller fix shortens it by that or less.";
 
@@ -489,6 +493,27 @@ export function cssId(uid) {
   // spelling drifting apart *is* the defect this item exists to fix,
   // and two copies of the expression is how that happens again.
   return elementAnchor(uid);
+}
+
+// `UX-216`: a finding's element links to its section; `data-element` feeds the cross-reference.
+export const elementLink = (uid) => el("a", { href: `#${cssId(uid)}`, "data-element": uid },
+                                el("code", {}, uid));
+
+// UX-1249: each element a detail line names becomes its link there, once; `named` collects them.
+export function linkNames(line, uids, named) {
+  const sorted = [...uids].filter((uid) => uid).sort((a, b) => b.length - a.length);
+  if (!sorted.length) return [line];
+  const quoted = sorted.map((uid) => uid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = [];
+  let last = 0;
+  for (const match of line.matchAll(new RegExp(`(?<![\\w./-])(?:${quoted.join("|")})(?![\\w/-])`, "g"))) {
+    if (named.has(match[0])) continue;
+    named.add(match[0]);
+    parts.push(line.slice(last, match.index), elementLink(match[0]));
+    last = match.index + match[0].length;
+  }
+  parts.push(line.slice(last));
+  return parts.filter((part) => part !== "");
 }
 
 export function sectionHead(key, hint = {}) {

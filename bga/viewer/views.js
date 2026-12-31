@@ -22,7 +22,7 @@ import { SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
 // one. `controls.js` imports nothing, which is why this module may use
 // it where it may not use `app.js` - see the note below.
 import { commandLine, identify, labelFor } from "./controls.js";
-import { TERMS, el, tally } from "./format.js";
+import { ONE_COLOUR, TERMS, el, tally } from "./format.js";
 import { plural } from "./tables.js";
 // `UX-337`: the primitives the chapters share. Extracted because the
 // chapters were *not* acyclic without them - see `primitives.js`.
@@ -789,7 +789,9 @@ export function renderOverview(payload) {
     span.style.flexGrow = String(part.value / total);
     drawn.append(span);
   }
-  section.append(drawn, el("ul", { class: "split-key" }, parts.map((part) => el("li", { "data-section-link": "attribution" },
+  // `UX-4626`: a bar one part fills to `ONE_COLOUR` says what the chapter's sentence does.
+  if (!(parts[0]?.value / total >= ONE_COLOUR)) section.append(drawn);
+  section.append(el("ul", { class: "split-key" }, parts.map((part) => el("li", { "data-section-link": "attribution" },
     el("span", { class: "num", "data-field": `attribution.${part.key}`, "data-raw": String(part.value) }, duration(part.value)), " ", el("span", { class: "muted" }, part.label)))));
 
   const floors = payload?.floors;

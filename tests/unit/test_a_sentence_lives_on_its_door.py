@@ -213,8 +213,11 @@ _EVERY_DOOR = r"""
 
 _DOOR = r"""
 (() => {
-  const marker = document.querySelector("button.describe");
+  // `UX-4624`: the first door whose sentences are in its own block, with the folds around it open.
+  const marker = [...document.querySelectorAll("button.describe")]
+    .find((one) => one.parentElement.querySelector('[data-role="description"]:not([data-inline])'));
   if (!marker) return { none: true };
+  for (let fold = marker.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
   const sentence = marker.parentElement.querySelector(
     '[data-role="description"]:not([data-inline])');
   const state = () => ({ display: getComputedStyle(sentence).display,

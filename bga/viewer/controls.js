@@ -158,7 +158,7 @@ export function commandLine(argv, { make = el, copy = null, label = "Copy comman
   code.textContent = text;
   if (!copy) return [code];
   const button = make("button", {
-    type: "button", class: "copy-step", "data-copies": "command",
+    type: "button", class: "copy-step", "data-copies": "command", "data-argv": text,
     "aria-label": `${label}: ${text}`,
     title: "Copy this command to the clipboard, ready to run" });
   button.textContent = label;

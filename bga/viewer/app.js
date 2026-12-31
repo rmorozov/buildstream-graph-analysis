@@ -32,12 +32,12 @@ import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch,
 // the export's `_module_order` walks `import` lines and a re-export is
 // a module it would never inline (`UX-199`).
 import { renderCulprits, renderElementHistory, renderHorizon,
-         renderElementSections, cardBody, ensureElementSection, uidForAnchor,
+         renderElementSections, cardBody, ensureElementSection, seatCards, pressedRow, seatOf, uidForAnchor,
          renderEdgeWhatIf, elementUids } from "./element.js";
 import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
 import { anchor, collapsible, currentChapter, toc, scrollspy, stepper, runSelector,
          jumpTargets, matches, paletteResults } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldSnapshot, foldTwins, markSince,
+import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, markSince,
          revealAndLand, setAllOpen } from "./chapters.js";
 // UX-302: the second of §1's two deliberate raw-JSON sites - the one
 // the reader asks for, per section, because pasting a section into an
@@ -825,7 +825,8 @@ async function boot() {
     const chain = contained(document, "critical_path", "report.json", () => {
       const card = renderCriticalPath(payload);
       const edge = card && renderEdgeWhatIf(payload, served() ? ask("drop_edge") : null, { run: run.command_run });
-      if (edge) card.append(edge);
+      // `UX-4623`: a question of its own, one press under the path, and a control on paper.
+      if (edge) card.append(el("details", { class: "rest", "data-fold": "rest", "data-print": "held" }, el("summary", {}, "What would dropping one dependency on it save?"), edge));
       return card;
     });
     if (chain) root.append(chain);
@@ -1012,13 +1013,14 @@ async function boot() {
     headDoors(root);
     foldTwins(root, el);
     foldAnswers(root, el);
+    foldParts(root, el);
     // `UX-355`: the rail's pair drives both fold layers. It used to
     // drive only the sections, which are default-open - so "Expand all"
     // did nothing at all from a fresh load, and "Collapse all" shut the
     // sections of the one open chapter and left the rest folded.
     const controls = collapsible(root, {
       document, storage: served() ? safeStorage() : null,
-      enclosing: (open) => setAllOpen(root, open) });
+      enclosing: (open) => { setAllOpen(root, open); seatCards(root); } });
     // `UX-668`: "anyone" wears every section's reader chips, muted -
     // run once here, over the folds `collapsible` just set, so it
     // reproduces the landed page (`applyRole(root, null)` already had
@@ -1156,10 +1158,30 @@ async function boot() {
       return built ? fileInChapter(root, built, document) : built;
     };
     root.addEventListener("click", (event) => {
+      const row = pressedRow(event);
+      if (row) {
+        event.preventDefault();
+        event.stopPropagation();
+        const id = elementAnchor(row.getAttribute("data-element"));
+        if (!openElement(id)) {
+          const card = cardBody(document.getElementById(id));
+          card.open = !card.open;
+        }
+        seatCards(root);
+        return;
+      }
       const link = event?.target?.closest?.("a.inspect");
       const href = link?.getAttribute?.("href") ?? "";
       if (href.startsWith("#")) openElement(href.slice(1));
     });
+    // A card opened or shut by a fold of its own, Expand all, Focus or Back, and a table laid out again.
+    root.addEventListener("toggle", (event) => { if (event.target.className === "element-row") seatCards(root); }, true);
+    root.addEventListener("bga:rows", () => seatCards(root));
+    root.addEventListener("bga:redraw", () => seatCards(root, true));
+    for (const node of root.querySelectorAll?.("section[data-element]") ?? []) {
+      node.addEventListener?.("beforematch", () => { cardBody(node).open = true; seatCards(root); });
+    }
+    seatCards(root);
 
     // UX-347: an anchor into a folded chapter opens it. One delegated
     // listener on the document rather than a handler per link: the
@@ -1171,10 +1193,14 @@ async function boot() {
       const node = document.getElementById(id)
         ?? root.querySelector?.(`[data-section="${id}"]`);
       node?._hydrate?.(); // UX-921: a shell's fragment materialises it.
+      const card = node?.hasAttribute?.("data-element");
+      if (card) cardBody(node).open = true;
+      if (card) seatCards(root);
+      const row = card ? seatOf(node) : null;
       // `UX-670`: and land again after the fold's real height is in.
       // The browser's own anchor scroll has already run against
       // `content-visibility`'s estimate by the time this fires.
-      return node ? revealAndLand(node) : null;
+      return node ? revealAndLand(row ?? node, undefined, row ? parseFloat(getComputedStyle(node).scrollMarginTop) || 0 : undefined) : null;
     };
     const fragment = (event) => event?.target?.closest?.("a[href^=\"#\"]")
       ?.getAttribute?.("href");
@@ -1221,6 +1247,7 @@ async function boot() {
     // UX-1056: capture phase, so the snapshot precedes nav.js's own reveal.
     // UX-1158: a rail chapter press is navigation too, with an entry of its own.
     document.addEventListener?.("click", (event) => {
+      if (pressedRow(event)) return;
       const chapter = event.target?.closest?.("[data-toc-chapter]")?.dataset.tocChapter;
       // `UX-1222`: Focus is one step Back, as Expand all is.
       const all = event.target?.closest?.("[data-all],[data-focus-element]");
@@ -1294,7 +1321,7 @@ async function boot() {
       if (!Array.isArray(saved?.folds)) return;
       applyFolds(root, saved.folds);
       if (saved.sections) controls.restore(saved.sections);
-      if (saved.open) shutFolds(root, saved.open);
+      if (saved.open) { shutFolds(root, saved.open); seatCards(root); }
       if (saved.rail) document.querySelector(".toc")?._fold?.(saved.rail === "true");
       // `UX-4499`: on a narrow page the rail stands above the report, as long as the chapter it lists.
       if (saved.chapter) currentChapter(document.querySelector(`.toc li[data-chapter="${saved.chapter}"]`), root);
@@ -1306,19 +1333,14 @@ async function boot() {
     });
     window.addEventListener?.("hashchange", () => {
       if (window.history?.state?.folds) return; // popstate restored this entry.
-      const built = openElement(splitHash(location.hash).anchor);
+      openElement(splitHash(location.hash).anchor);
       revealAnchor(splitHash(location.hash).anchor);
-      // The browser has already decided there was nothing to scroll to,
-      // so the section it just missed has to say where it is.
-      built?.scrollIntoView?.();
     });
     openElement(splitHash(location.hash).anchor);
     // A pasted `#confidence` lands on a document whose chapters are
     // folded, and the browser has already tried to scroll before this
     // runs - so the reveal is followed by the scroll it could not do.
-    revealAnchor(splitHash(location.hash).anchor)
-      && document.getElementById(splitHash(location.hash).anchor)
-        ?.scrollIntoView?.();
+    revealAnchor(splitHash(location.hash).anchor);
 
     // UX-211: the fragment last, over the finished document - it drives
     // the controls the way a reader would, so there is no second path

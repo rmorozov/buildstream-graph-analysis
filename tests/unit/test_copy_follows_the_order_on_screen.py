@@ -89,8 +89,8 @@ _COPY = r"""
 })()
 """
 
-#: The Acceptance's two sorts on the big page: the task table by Duration ascending, the elements by depth.
-_PICK = {"wall_clock_share_us": ["duration_us", "ascending"], "elements": ["unweighted_depth", None]}
+#: The Acceptance's two sorts on the big page: the task table by Duration ascending, the elements by what they rebuild.
+_PICK = {"wall_clock_share_us": ["duration_us", "ascending"], "elements": ["rebuild_count", None]}
 
 
 def _probe(text_filter=""):
@@ -127,5 +127,5 @@ class TestCopyFollowsTheOrderOnScreen:
         rows = {row["name"]: row for row in seen["big"]}
         task, elements = rows["wall_clock_share_us"], rows["elements"]
         assert task["column"] == "duration_us" and task["sort"] == "ascending" and task["moved"], task["name"]
-        assert elements["column"] == "unweighted_depth" and elements["moved"], elements["name"]
+        assert elements["column"] == "rebuild_count" and elements["moved"], elements["name"]
         assert task["bound"] and elements["bound"], (task["bound"], elements["bound"])

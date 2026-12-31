@@ -3201,12 +3201,7 @@ _ELEMENT_PRESETS = [
         "columns": [
             "element",
             "element_durations",
-            "unweighted_depth",
-            "downstream_count",
             "rebuild_count",
-            "is_leaf",
-            "observed_critical",
-            "element_kind",
         ],
         "sort": {"column": "element_durations", "direction": "desc"},
     },
@@ -5153,7 +5148,7 @@ _ANALYZE_HINTS = {
         },
     },
     "capacity_recommendation": {
-        QUESTION: 'What should the capacity be, and what decides it?',
+        QUESTION: 'How many builders, and what decides it?',
         RAIL: 'act',
         "description": "The four constraints on `--builders` intersected: "
         "what the graph can use, what the host's cores can "
@@ -7021,7 +7016,7 @@ _LIFTED_HINTS = {
     "ready_queue": ('prove', 'How much ready work had not started?'),
     "leaf_analysis": ('investigate', 'Which elements does nothing wait on?'),
     "element_duration_distribution": ('investigate', "How are this run's element durations spread?"),
-    "blast_radius_distribution": ('investigate', 'How are blast radii spread across this graph?'),
+    "blast_radius_distribution": ('investigate', 'How far does a change reach?'),
     "fan_in_distribution": ('investigate', 'How are fan-ins spread across this graph?'),
 }
 

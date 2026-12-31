@@ -222,7 +222,7 @@ _CONTINUED = (
   out.top = read();
   tools.querySelector(".page-next").click();
   out.next = read();
-  table.querySelector('th[data-column="downstream_count"] button').click();
+  table.querySelector('th[data-column="rebuild_count"] button').click();
   out.sorted = read();
   tools.querySelector(".page-next").click();
   await turn();
@@ -261,7 +261,7 @@ def continued(browser, big):
     out = browser.measure(big, _CONTINUED, 1440, 900)
     out["reloaded"] = browser.measure(big + "?reload" + out["again"]["hash"], _RELOAD_READ, 1440, 900)
     out["names"] = browser.measure(big, _NAMES, 1440, 900)
-    out["old"] = browser.measure(big + "?old#elements~n.elements=10:downstream_count", _RELOAD_READ, 1440, 900)
+    out["old"] = browser.measure(big + "?old#elements~n.elements=10:rebuild_count", _RELOAD_READ, 1440, 900)
     return out
 
 
@@ -274,16 +274,16 @@ def test_the_bound_is_every_page_s_size_and_the_select_keeps_it(continued):
 
 @needs_browser
 def test_the_link_carries_the_bound_the_filter_and_the_sort(continued):
-    assert continued["reloaded"] == {"rows": 10, "select": "Top 10 rows", "sort": "downstream_count"}, continued
-    # A link from before the bound-only select: `Top 10 by Downstream count` is Top 10 and that sort.
-    assert continued["old"] == {"rows": 10, "select": "Top 10 rows", "sort": "downstream_count"}, continued["old"]
+    assert continued["reloaded"] == {"rows": 10, "select": "Top 10 rows", "sort": "rebuild_count"}, continued
+    # A link from before the bound-only select: `Top 10 by Rebuild count` is Top 10 and that sort.
+    assert continued["old"] == {"rows": 10, "select": "Top 10 rows", "sort": "rebuild_count"}, continued["old"]
 
 
 @needs_browser
 def test_a_step_and_a_sort_change_the_live_text(continued):
     said = [continued[step]["status"] for step in ("top", "next", "sorted", "again")]
     assert len(set(said)) == 4, said
-    assert said[1].startswith("rows 11-20 of 60") and "Downstream count" in said[2], said
+    assert said[1].startswith("rows 11-20 of 60") and "Rebuilds" in said[2], said
 
 
 @needs_browser

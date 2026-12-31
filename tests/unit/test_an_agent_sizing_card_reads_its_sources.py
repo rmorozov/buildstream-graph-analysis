@@ -104,7 +104,7 @@ def read(tmp_path_factory):
 @pytest.mark.parametrize("width", [w for w, _ in VIEWPORTS])
 def test_the_card_leads_the_machine_chapter_with_one_link_a_row(read, two_plane, width):
     got = read[("macro_micro", width)]
-    assert got["first"] == "agent_sizing", got["first"]
+    assert got["first"] == "capacity_recommendation", got["first"]  # `UX-4622`: the card stands under it
     card = two_plane["agent_sizing"]
     rows = {row["field"]: row for row in got["rows"]}
     peak = ["cores_peak"] if card["cores"]["peak_source"] else []

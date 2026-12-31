@@ -62,5 +62,5 @@ def test_back_after_collapse_all_reopens_what_it_folded(browser, big, hand, widt
     assert got["before"] == ([hand] if hand else []), got
     assert got["during"] > 1, got
     assert got["after"] == got["before"], got
-    # `UX-4494`: the landed page is 2,500 px, so its foot is nearer than 3,000.
-    assert got["y"] >= 1500 and abs(got["back"] - got["y"]) <= 1, got
+    # `UX-4494`, `UX-4623`: the landed page is 2,300 px, so its foot is nearer than 3,000.
+    assert got["y"] >= 1300 and abs(got["back"] - got["y"]) <= 1, got

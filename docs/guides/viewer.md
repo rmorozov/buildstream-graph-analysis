@@ -287,6 +287,18 @@ Each block of a chapter is one row: its question, and what this run says.
 Press it for the figures. A link, Expand all, the browser's own find and
 print all reach them.
 
+A question that is part of another stands under it, and the searches of a
+chapter that found nothing are one line, *Checked, and nothing found*
+(`UX-4622`).
+
+### An element opens in its row (`UX-4620`)
+
+Press an element's name in the element table: its card opens under the row,
+with what is wrong first, then its main figures. Press it again to shut it.
+*What stands out* says what a fix saves at most, the gravest advice, or
+whether the element is on the critical path. The filter box reads the columns
+of every view, so `downstream > 100` works in the main one.
+
 ### Everything about one element, in one place (`UX-216`)
 
 Every element the report discusses gets a row: its name, what it took,
@@ -449,7 +461,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 193,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 203,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 

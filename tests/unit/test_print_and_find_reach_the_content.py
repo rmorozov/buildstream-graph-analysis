@@ -103,9 +103,13 @@ _JUMP = r"""
     await turn(1200);
     const at = document.querySelector(`section[data-section^="element-"][data-element="${uid}"]`);
     const box = at?.getBoundingClientRect();
-    return { uid, height: Math.round(box?.height ?? 0), top: Math.round(box?.top ?? -1),
+    // `UX-4620`: a card under its row lands with the row on the screen.
+    const row = (at?.closest("tr.card-row")?.previousElementSibling ?? at)?.getBoundingClientRect();
+    return { uid, height: Math.round(box?.height ?? 0), top: Math.round(row?.top ?? -1),
              fromEnd: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY), bottom: Math.round(box?.bottom ?? -1),
-             margin: Math.round(parseFloat(at ? getComputedStyle(at).scrollMarginTop : "0")),
+             // Under the table's own tools where they stand lower than the anchor margin.
+             margin: Math.round(Math.max(parseFloat(at ? getComputedStyle(at).scrollMarginTop : "0"),
+               at?.closest("tr.card-row") ? at.closest("table").parentNode.querySelector(":scope > .table-tools").getBoundingClientRect().bottom : 0)),
              chapter: at?.closest("section.chapter")?.getAttribute("data-open") ?? null };
   };
   // A ranked card whose chapter is shut at rest, its element mounted in a table row.
@@ -370,8 +374,8 @@ class TestPrintAndFindReachTheContent:
 
     def test_the_chain_draws_no_more_once_every_box_is_drawn(self, seen):
         chain = seen["fold"]["sort"]["chain"]
-        # `UX-2924`: eight elements and their folds, the most that eleven rows hold of this even chain.
-        assert chain == {"rest": 8, "more": True, "opened": 22, "after": False, "total": 22}, chain
+        # `UX-2924`, `UX-4623`: twelve lines are drawn of this even chain, its elements and their folds.
+        assert chain == {"rest": 12, "more": True, "opened": 22, "after": False, "total": 22}, chain
 
     @pytest.mark.parametrize("label", ["golden", "macro_micro", "two_plane", "big", "heavy"])
     def test_no_hidden_node_is_drawn(self, seen, label):

@@ -104,11 +104,11 @@ class TestTheRailAsksWhatTheHeadingAsks:
         """The population, so nothing below can pass on an empty rail or
         on a rail whose entries all fell back to the key."""
         rows = booted[label]
-        assert len(rows) >= 40, len(rows)
+        assert len(rows) >= 25, len(rows)  # `UX-4622`: parts of a question are off the rail
         headed = [row for row in rows if row["heading"]]
         assert len(headed) == len(rows), [row["key"] for row in rows if not row["heading"]]
         asking = [row for row in rows if row["heading"].endswith("?")]
-        assert len(asking) >= 25, (
+        assert len(asking) >= 15, (
             f"only {len(asking)} of {len(rows)} headings ask a question; the "
             f"agreement below would be about labels nobody renamed"
         )
@@ -205,7 +205,8 @@ class TestThePaletteAsksWhatTheHeadingAsks:
         differ = [
             (row["key"], row["palette"], row["heading"], row["rail"])
             for row in rows
-            if row["palette"] != row["heading"] or row["palette"] != row["rail"]
+            # `UX-4622`: a part of a question is off the rail, and the palette is its way in.
+            if row["palette"] != row["heading"] or row["rail"] not in (row["palette"], None)
         ]
         assert not differ, (
             f"{len(differ)} of {len(rows)} palette entries name their section "

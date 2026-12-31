@@ -379,7 +379,8 @@ class TestTheDocumentEndsWithItsIdentity:
       // DOM order - the two agree on a page laid out in one column,
       // and disagreeing is itself worth knowing.
       // The last of the group, which `UX-344` made `document_shape`.
-      const last = out["document_shape"] ?? out["producer"];
+      // `UX-4622`: the other three stand under `run_instance`.
+      const last = out["run_instance"] ?? out["producer"];
       out.below = last === null ? [] :
         [...document.querySelectorAll("main section[data-section]")]
           .filter((n) => n.getBoundingClientRect().bottom + window.scrollY

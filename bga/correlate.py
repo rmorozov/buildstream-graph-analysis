@@ -1605,7 +1605,7 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None, slots_ra
                 (
                     _EVIDENCE_REDUNDANCY,
                     'redundant-operation',
-                    f"it pays {redundancy_s:.1f}s for an operation "
+                    f"it pays {qty.duration(redundancy_s * 1e6)} for an operation "
                     f"{_count(others, 'other element')} also run"
                     f"{'s' if others == 1 else ''} "
                     f"({redundancy['occurrence_count']}x in total): "

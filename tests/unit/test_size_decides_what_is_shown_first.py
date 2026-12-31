@@ -123,9 +123,9 @@ def test_a_folded_stretch_keeps_the_chains_order():
 
 @needs_node
 def test_a_chain_of_near_equal_elements_folds_too():
-    # Every other element is a little longer: picking nine draws the gaps between them, 18 of 22 rows.
+    # Every other element is a little longer: picking nine draws the gaps between them, 18 of 22 rows. `UX-4623`: 15 lines hold more.
     out = _chain([10 + (i % 2) for i in range(22)])
-    assert len(out["runs"]) <= 11 and len(out["drawn"]) <= 11, out["drawn"]
+    assert len(out["runs"]) <= 15 and len(out["drawn"]) <= 15, out["drawn"]
 
 
 @needs_node
@@ -159,7 +159,8 @@ def test_one_element_to_split_is_one_row():
 _SPELLED = {
     0.4 * 1e6: "400 ms",
     89 * 1e6: "89.0 s",
-    89 * MIN: "89.0 min",
+    59 * MIN: "59.0 min",
+    89 * MIN: "1 h 29 min",
     90 * MIN: "1 h 30 min",
     136.5 * MIN: "2 h 17 min",
     204 * MIN: "3 h 24 min",

@@ -96,11 +96,12 @@ _LAND = r"""
     ? document.getElementById(`element-${key.replace(/[^\w-]+/g, "-")}`)
     : document.querySelector(`${location.hash.split("~")[0]} [data-binary="${key}"]`);
   const section = parseFloat(getComputedStyle(at?.closest("section[data-section]") ?? document.body).scrollMarginTop);
-  const tools = at?.tagName === "TR" ? at.closest("table")?.parentNode?.querySelector(":scope > .table-tools") : null;
+  // `UX-4620`: a card under its row lands with the row below the table's tools.
+  const tools = at?.tagName === "TR" || at?.closest("tr.card-row") ? at.closest("table")?.parentNode?.querySelector(":scope > .table-tools") : null;
   const stuck = tools && getComputedStyle(tools).position === "sticky" ? tools.getBoundingClientRect().bottom : 0;
   const table = at?.tagName === "TR" ? at.closest("table") : null;
   const shown = table ? [...table.querySelectorAll(":scope > tbody > tr")].filter((r) => r.offsetParent).length : null;
-  return { kind: KIND, rail, key, stuck: Math.round(stuck), shown, top: Math.round(at?.getBoundingClientRect().top ?? -1),
+  return { kind: KIND, rail, key, stuck: Math.round(stuck), shown, top: Math.round((at?.closest("tr.card-row")?.previousElementSibling ?? at)?.getBoundingClientRect().top ?? -1),
            margin: Math.round(Math.max(section, stuck)), section: Math.round(section), fromEnd: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
            tag: at?.tagName ?? null, hash: location.hash.split("~")[0] };
 })()

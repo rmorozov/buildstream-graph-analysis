@@ -152,7 +152,7 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "The chain, drawn"
+    "text": "The critical path, in order"
   },
   {
     "exception": null,
@@ -207,6 +207,11 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "How much ready work had not started?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "What did the machine cost to run this?"
   },
   {
@@ -218,11 +223,6 @@
     "exception": null,
     "role": "heading",
     "text": "Was the capacity right for this run?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "How much ready work had not started?"
   },
   {
     "exception": null,
@@ -242,17 +242,7 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What shape is this graph, in one line?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "What shape is this dependency graph?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "What does everything wait on?"
   },
   {
     "exception": null,
@@ -262,7 +252,27 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "What does everything wait on?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "How much faster could this graph go?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "What shape is this graph, in one line?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Which elements does nothing wait on?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Checked, and nothing found"
   },
   {
     "exception": null,
@@ -283,11 +293,6 @@
     "exception": null,
     "role": "heading",
     "text": "What forces this run to serialize?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Which elements does nothing wait on?"
   },
   {
     "exception": "product name",
@@ -322,22 +327,17 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What did not add up?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "Why does bga believe this?"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "Which run is this?"
+    "text": "What did not add up?"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "Run"
+    "text": "Which run is this?"
   },
   {
     "exception": null,
@@ -348,6 +348,11 @@
     "exception": null,
     "role": "heading",
     "text": "Which build of bga measured this?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
+    "text": "Run"
   },
   {
     "exception": null,
@@ -472,7 +477,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "\u25b8 Sections \u00b7 #"
+    "text": "\u25b8"
   },
   {
     "exception": null,
@@ -622,6 +627,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "What would dropping one dependency on it save?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Which elements are on the chain that binds? as a table of # rows"
   },
   {
@@ -662,6 +672,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "How much ready work had not started?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "What did the machine cost to run this?"
   },
   {
@@ -682,12 +697,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "How much ready work had not started?"
+    "text": "Were the cores the binding resource?"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "What shape is this graph, in one line?"
+    "text": "Rankings \u00b7 # level, # rows"
   },
   {
     "exception": null,
@@ -697,17 +712,32 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "What does everything wait on?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "How wide can this graph run?"
   },
   {
     "exception": null,
     "role": "summary",
+    "text": "What does everything wait on?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "How much faster could this graph go?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What shape is this graph, in one line?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which elements does nothing wait on?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Checked, and nothing found"
   },
   {
     "exception": null,
@@ -737,12 +767,17 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Which elements does nothing wait on?"
+    "text": "More figures \u00b7 # level, # rows"
   },
   {
     "exception": null,
     "role": "summary",
-    "text": "Across the run \u00b7 # level, # rows"
+    "text": "Connections \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Connections \u00b7 # level, # row"
   },
   {
     "exception": null,
@@ -753,11 +788,6 @@
     "exception": null,
     "role": "summary",
     "text": "Hard gates \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What did not add up?"
   },
   {
     "exception": null,
@@ -827,7 +857,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Run"
+    "text": "What did not add up?"
   },
   {
     "exception": null,
@@ -843,6 +873,11 @@
     "exception": null,
     "role": "summary",
     "text": "Contracts \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Run"
   },
   {
     "exception": null,
@@ -927,7 +962,7 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "The chain, drawn"
+    "text": "The critical path, in order"
   },
   {
     "exception": null,
@@ -977,22 +1012,12 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What did the machine cost to run this?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "How much faster could this run possibly be?"
   },
   {
     "exception": null,
     "role": "rail-entry",
     "text": "Was the capacity right for this run?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much ready work had not started?"
   },
   {
     "exception": null,
@@ -1007,11 +1032,6 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What shape is this graph, in one line?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "What shape is this dependency graph?"
   },
   {
@@ -1022,32 +1042,7 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "How wide can this graph run?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "How much faster could this graph go?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What could be built later, or not at all?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What could be built together?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What could be merged?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What forces this run to serialize?"
   },
   {
     "exception": null,
@@ -1055,24 +1050,9 @@
     "text": "Which elements does nothing wait on?"
   },
   {
-    "exception": "product name",
+    "exception": null,
     "role": "rail-entry",
-    "text": "base.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "app.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "extra.bst"
+    "text": "Checked, and nothing found"
   },
   {
     "exception": null,
@@ -1087,27 +1067,7 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "Why does bga believe this?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Run"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "When, and on what machine, was this captured?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "Which build of bga measured this?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How deep is this document?"
   },
   {
     "exception": null,
@@ -1207,27 +1167,27 @@
   {
     "exception": null,
     "role": "th",
-    "text": "Downstream count"
-  },
-  {
-    "exception": null,
-    "role": "th",
     "text": "Rebuilds"
   },
   {
     "exception": null,
     "role": "th",
-    "text": "Unweighted depth"
+    "text": "What stands out"
   },
   {
     "exception": null,
     "role": "th",
-    "text": "Is leaf"
+    "text": "Level"
   },
   {
     "exception": null,
     "role": "th",
-    "text": "Observed critical"
+    "text": "Elements here"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Which elements"
   },
   {
     "exception": null,
@@ -1258,21 +1218,6 @@
     "exception": null,
     "role": "th",
     "text": "Members"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Level"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Elements here"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "Which elements"
   },
   {
     "exception": null,
@@ -1407,6 +1352,11 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "What does configuring cost, before anything is built?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "How are this run's element durations spread?"
   },
   {
@@ -1422,17 +1372,12 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What does configuring cost, before anything is built?"
+    "text": "How many builders, and what decides it?"
   },
   {
     "exception": null,
     "role": "heading",
-    "text": "What should the capacity be, and what decides it?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "How are blast radii spread across this graph?"
+    "text": "How far does a change reach?"
   },
   {
     "exception": null,
@@ -1577,32 +1522,12 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Downstream count"
-  },
-  {
-    "exception": null,
-    "role": "button",
     "text": "Rebuilds"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Unweighted depth"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Is leaf"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Element kind"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Observed critical"
+    "text": "What stands out"
   },
   {
     "exception": null,
@@ -1657,6 +1582,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "What does configuring cost, before anything is built?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "As percentiles"
   },
   {
@@ -1667,12 +1597,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "What does configuring cost, before anything is built?"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "What should the capacity be, and what decides it?"
+    "text": "How many builders, and what decides it?"
   },
   {
     "exception": null,
@@ -1682,7 +1607,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "How are blast radii spread across this graph?"
+    "text": "How far does a change reach?"
   },
   {
     "exception": null,
@@ -1698,11 +1623,6 @@
     "exception": null,
     "role": "summary",
     "text": "Binaries \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Do the two planes agree about the clock?"
   },
   {
     "exception": null,
@@ -1738,6 +1658,11 @@
     "exception": null,
     "role": "summary",
     "text": "Capacity recommendation \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Do the two planes agree about the clock?"
   },
   {
     "exception": null,
@@ -1802,72 +1727,17 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What does configuring cost, before anything is built?"
+    "text": "How many builders, and what decides it?"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What should the capacity be, and what decides it?"
+    "text": "What forces this run to serialize?"
   },
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "How are blast radii spread across this graph?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How are fan-ins spread across this graph?"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "core.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib-b.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib-d.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "toolchain.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib-a.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib-c.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib-e.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "lib-f.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "all.bst"
-  },
-  {
-    "exception": "product name",
-    "role": "rail-entry",
-    "text": "codegen.bst"
+    "text": "How far does a change reach?"
   },
   {
     "exception": null,
@@ -1880,19 +1750,9 @@
     "text": "How much did Plane # see?"
   },
   {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "How much of the build did the two planes agree on?"
-  },
-  {
     "exception": "acronym",
     "role": "rail-entry",
     "text": "What did the whole build cost in CPU?"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
-    "text": "What does a peak-memory figure here mean?"
   },
   {
     "exception": null,
@@ -1998,6 +1858,11 @@
     "exception": null,
     "role": "th",
     "text": "Typical max jobs"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Downstream count"
   },
   {
     "exception": null,
@@ -2157,7 +2022,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "+# More"
+    "text": "Show # more#.# s"
   },
   {
     "exception": null,
@@ -2173,6 +2038,21 @@
     "exception": null,
     "role": "button",
     "text": "Next \u203a"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Level"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Elements here"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Which elements"
   },
   {
     "exception": null,
@@ -2198,21 +2078,6 @@
     "exception": null,
     "role": "button",
     "text": "Of longest path"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Level"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Elements here"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Which elements"
   },
   {
     "exception": null,
@@ -2280,9 +2145,9 @@
     "text": "Producer \u00b7 # levels, # rows"
   },
   {
-    "exception": "product name",
+    "exception": null,
     "role": "rail-entry",
-    "text": "layer#/mod#.bst"
+    "text": "What could be merged?"
   },
   {
     "exception": null,

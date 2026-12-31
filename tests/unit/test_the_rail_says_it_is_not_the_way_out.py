@@ -66,7 +66,8 @@ _RAIL = """(async () => {
         link.getAttribute("data-toc"));
       if (laid(target)) {
         targets += 1;
-        if (!focus || !focus.contains(target)) outOfFocus += 1;
+        // `UX-4622`: the question a focused part stands under holds the focus.
+        if (!focus || !(focus.contains(target) || target.contains(focus))) outOfFocus += 1;
       }
       const r = link.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;

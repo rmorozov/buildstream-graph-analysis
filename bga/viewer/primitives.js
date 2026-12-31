@@ -44,8 +44,8 @@ export function duration(microseconds) {
   if (s < 1) return `${Math.round(microseconds / 1000)} ms`;
   if (s < 90) return `${s.toFixed(1)} s`;
   const m = s / 60;
-  if (m < 90) return `${m.toFixed(1)} min`;
-  // `UX-2928`: above 90 minutes the minutes stay, so two near figures do not print alike.
+  // `UX-4623`: an hour is an hour; `UX-2928`: its minutes stay, so two near figures do not print alike.
+  if (m < 59.95) return `${m.toFixed(1)} min`;
   const whole = Math.floor(m + 0.5);
   return whole % 60 ? `${Math.floor(whole / 60)} h ${whole % 60} min` : `${whole / 60} h`;
 }

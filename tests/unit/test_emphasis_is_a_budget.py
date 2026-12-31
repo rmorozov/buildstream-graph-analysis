@@ -110,6 +110,7 @@ class TestOneAccentAndNoSecondPalette:
     # `--muted-bg` defect; one the *page* sets at runtime is a channel.
     SET_BY_THE_PAGE = {
         "w": "element.js sets it per horizon bar, sections.js per column of durations",
+        "from": "views.js sets it per bar of the critical path (UX-4623)",
         "at": "drawings.js sets it per decomposition tick (UX-1153)",
     }
 

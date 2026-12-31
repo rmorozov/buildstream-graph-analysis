@@ -205,7 +205,7 @@ class TestNoPageRunsAnInlineScript:
         )
         for expected in (
             "fill.style.width",
-            "box.style.flexGrow",
+            'bar.style.setProperty("--from"',
             "row.style.paddingLeft",
             'bar.style.setProperty("--w"',
         ):

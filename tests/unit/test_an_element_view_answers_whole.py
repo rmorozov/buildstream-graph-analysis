@@ -22,8 +22,10 @@ def test_every_element_view_carries_duration_and_level():
     presets = schemas.schema(schemas.ANALYZE)["properties"]["elements"][schemas.PRESETS]
     short = {
         preset["name"]: sorted({"element", "element_durations", "unweighted_depth"} - set(preset["columns"]))
-        for preset in presets
+        for preset in presets[1:]
     }
+    # `UX-4620`: the main view leaves its level to the box, which the filter below reads.
+    assert presets[0]["name"] == "All elements" and presets[0]["columns"][:2] == ["element", "element_durations"]
     assert {name: gap for name, gap in short.items() if gap} == {}, short
 
 
@@ -31,7 +33,7 @@ _TABLE = """(() => {
   const t = document.querySelector('table[data-table="elements"]');
   const shown = [...t.querySelectorAll('tbody tr')].filter((tr) => tr.checkVisibility());
   const raw = (tr, c) => tr.querySelector(`td[data-column="${c}"]`)?.dataset.raw;
-  return shown.map((tr) => [raw(tr, 'element'), raw(tr, 'unweighted_depth')]);
+  return shown.map((tr) => raw(tr, 'element'));
 })()"""
 
 
@@ -41,7 +43,7 @@ def test_a_level_filter_composes_with_top_n(big, tmp_path):
     state = "v.elements=All%20elements&t.elements.unweighted_depth=%3D%2012&n.elements=10:element_durations"
     with Browser(find_chrome()) as browser:
         rows = browser.measure(f"{pages.export_uri(run, tmp_path / 'page')}#elements~{state}", _TABLE, 1440, 900)
-    assert len(rows) == 10 and {depth for _, depth in rows} == {"12"}, rows
+    assert len(rows) == 10 and {name.split("/")[0] for name in rows} == {"layer11"}, rows
 
 
 def test_the_producer_publishes_what_each_element_blocks():

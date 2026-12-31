@@ -27,6 +27,9 @@ _READ = r"""
   const box = (n) => n.getBoundingClientRect(), said = (n) => n?.textContent.replaceAll("\u00a0", " ") ?? null;
   const programs = (at) => [...at.querySelectorAll(":scope .programs > li")].map((li) => ({ binary: li.dataset.program, us: Number(li.dataset.cpuUs), cells: [...li.children].map(said),
     wide: li.querySelector(".reach > span").getBoundingClientRect().width / box(li.querySelector(".reach")).width, link: li.querySelector("a")?.title ?? null }));
+  // `UX-4657`: what ran in an element is a list of bars.
+  const ran = (at) => [...at.querySelectorAll('[data-role="what-ran"] .bar-line')].map((li) => ({ binary: li.querySelector("[data-program]").dataset.program,
+    share: said(li.querySelector(".bar-aside")), took: said(li.querySelector(".bar-value")) }));
   const plan = document.querySelector(".plan"), why = document.querySelector(".plan-why");
   const fixes = { rows: [...plan.querySelectorAll(".horizon-step")].map((li) => ({ uid: li.dataset.element, why: said(li.querySelector(".why-slow")) })),
     loose: [...plan.querySelectorAll(":scope > ol.actions > li")].map(said), after: [...plan.parentElement.children].slice([...plan.parentElement.children].indexOf(plan) + 1).map((n) => n.className),
@@ -43,9 +46,9 @@ _READ = r"""
     tr.cells[0].click(); await frames(3);
     const card = document.querySelector(`section[data-element="${CSS.escape(uid)}"] > details`), shut = [...card.querySelectorAll(":scope > details")];
     const parts = card.querySelector(".split");
-    cards[uid] = { order: [...card.children].filter((n) => n.checkVisibility()).map((n) => n.dataset.role ?? n.className.split(" ")[0]), said: said(card.querySelector('[data-role="ran-and-waited"]')),
+    cards[uid] = { order: [...card.children].filter((n) => n.checkVisibility()).map((n) => n.dataset.role ?? n.className.split(" ")[0]), said: said(card.querySelector('[data-role="verdict"]')),
       parts: parts && box(parts.children[0]).width / (box(parts.children[0]).width + box(parts.children[1]).width), advice: [...card.querySelectorAll("p.advice")].map((n) => n.dataset.advice),
-      rows: programs(card), more: Number(card.querySelector('[data-role="what-ran"] [data-more]')?.dataset.more ?? 0), facts: said(card.querySelector(".facts")), folds: shut.map((n) => [said(n.querySelector("summary")), n.open]),
+      rows: ran(card), more: Number(card.querySelector('[data-role="what-ran"] [data-more]')?.dataset.more ?? 0), facts: said(card.querySelector(".facts")), folds: shut.map((n) => [said(n.querySelector("summary")), n.open]),
       fields: [...card.querySelectorAll('[data-fold="element-maps"] dd')].map((dd) => dd.dataset.field) };
     const link = card.querySelector('[data-role="in-findings"]');
     if (link) { const y = scrollY; link.click(); await frames(3);
@@ -217,16 +220,16 @@ class TestAnElementOpensOnWhereItsTimeWent:
         core, idle, other = cards["core.bst"], cards["lib-a.bst"], cards["lib-b.bst"]
         assert core["said"] == (
             "1,201 of its 1,210 processes ran for 3.0 s of CPU and waited 30.0 s for a free core."
-            " It needs less CPU work or more cores, not another recipe."
-        )
+            " It needs less work or more cores, not a new recipe. Made faster, it saves up to 12.1 s."
+        ), core["said"]
         assert abs(core["parts"] - 3 / 33) < 0.01
         assert "starved-for-a-core" not in core["advice"], "the sentence says it"
         assert (
-            idle["said"].startswith("Its processes ran for 1.0 s")
-            and idle["said"].endswith("for a free core.")
-            and other["said"] is None
+            idle["said"].startswith("It ran for 1.0 s")
+            and " for a free core." in idle["said"]
+            and other["said"].startswith("It took ")
             and other["parts"] is None
-        )
+        ), (idle["said"], other["said"])
 
     @pytest.mark.parametrize("name", ["path", "small", "measured"])
     def test_what_ran_is_its_costliest_programs(self, got, name, width):
@@ -237,7 +240,7 @@ class TestAnElementOpensOnWhereItsTimeWent:
             held = [row for row in cost if row["element"] == uid]
             ran = sorted((row for row in held if row["cpu_us"]), key=lambda row: -row["cpu_us"])[:4]
             assert [row["binary"] for row in card["rows"]] == [row["binary"] for row in ran]
-            assert [row["cells"][2:4] for row in card["rows"]] == [
+            assert [[row["share"], row["took"]] for row in card["rows"]] == [
                 [shown.share(row["cpu_share"]), shown.duration(row["cpu_us"])] for row in ran
             ]
             assert card["more"] == (len(held) - len(ran) if ran else 0)
@@ -246,17 +249,19 @@ class TestAnElementOpensOnWhereItsTimeWent:
         assert met > 3
 
     @pytest.mark.parametrize("name", ["path", "small", "plain", "measured"])
-    def test_its_figures_are_one_line_and_two_folds(self, got, name, width):
+    def test_its_verdict_leads_and_its_figures_are_one_line_and_two_folds(self, got, name, width):
         seen = got[name, width]
         for uid, card in seen["cards"].items():
             labels = [label.split(" · ")[0] for label, _ in card["folds"]]
-            assert labels in (["Connections", "All figures"], ["All figures"]) and not any(o for _, o in card["folds"])
-            parts = ["advice", "ran-and-waited", "what-ran", "facts"]
+            assert labels in (["Where else it is named", "All figures"], ["All figures"]) and not any(
+                o for _, o in card["folds"]
+            )
+            parts = ["verdict", "advice", "element-sides", "facts"]
             order = [parts.index(part) for part in card["order"] if part in parts]
-            assert order == sorted(order), card["order"]
+            assert order == sorted(order) and card["order"][0] == "verdict", card["order"]
             entry = _join(seen["payload"]).get(uid) or {}
             if entry.get("peak_rss_bytes"):
-                assert "at its largest" in card["facts"] and "peak_rss_bytes" in card["fields"]
+                assert "largest process" in card["facts"] and "peak_rss_bytes" in card["fields"]
             held = {key for key in ("cpu_us", "cpu_coverage", "saving_share") if entry.get(key) is not None}
             assert held <= set(card["fields"]), "the fold holds every figure"
             if named := card.get("named"):

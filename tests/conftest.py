@@ -47,7 +47,7 @@ import pytest
 import token_fault
 from _pytest.junitxml import xml_key
 from descriptors import descriptors, memory_path, pipes_let_go, pool_fifos  # noqa: F401
-from tiers import LARGE, MEDIUM, PAGE, PLACED_FLOOR_S, WIDE
+from tiers import PAGE, PLACED_FLOOR_S, WIDE, ci_seconds, tier_of
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import dev_shard
@@ -150,12 +150,10 @@ if _TOKEN:
 # UX-238: which tier each collected test is in.
 #
 # Applied here rather than as a marker in 220 files: the tier is a
-# property of what a file *does*, the lists in `tiers.py` are the
-# exceptions, and a new file inherits `small` without anyone editing
+# property of what a file *does*, `tiers.tier_of` reads it from the lists
+# and CI's record, and a new file inherits `small` without anyone editing
 # anything. `bst` is left alone - it is the enormous tier under its own
 # name and the files that need it already carry it.
-_LARGE = frozenset(LARGE)
-_MEDIUM = frozenset(MEDIUM)
 
 
 def pytest_configure(config):
@@ -262,18 +260,13 @@ def pytest_runtest_teardown(item):
 
 
 def pytest_collection_modifyitems(config, items):
-    root = pathlib.Path(config.rootpath)
+    root, seconds = pathlib.Path(config.rootpath), ci_seconds()
     for item in items:
         try:
             relative = pathlib.Path(item.fspath).relative_to(root).as_posix()
         except ValueError:  # pragma: no cover
             continue
-        if relative in _LARGE:
-            item.add_marker(pytest.mark.large)
-        elif relative in _MEDIUM:
-            item.add_marker(pytest.mark.medium)
-        else:
-            item.add_marker(pytest.mark.small)
+        item.add_marker(getattr(pytest.mark, tier_of(relative, seconds)))
         if any(mark.kwargs.get("reason") in BST_JOB_REASONS for mark in item.iter_markers("skipif")):
             item.add_marker(pytest.mark.bst_job)
 

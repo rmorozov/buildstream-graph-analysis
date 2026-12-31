@@ -45,6 +45,9 @@ _LAYOUT = (
     + r"""
 (async () => {
   await open();
+  """
+    + pages.EVERY_TABLE_JS
+    + r"""
   const lines = (node) => {
     const range = document.createRange();
     range.selectNodeContents(node);
@@ -60,7 +63,7 @@ _LAYOUT = (
   const code = [...document.querySelectorAll("main code")]
     .filter((c) => !/\s/.test(c.textContent.trim()) && lines(c) > 1)
     .map((c) => c.textContent.slice(0, 40));
-  const cells = [...document.querySelectorAll('[data-section="binary_cost"] td.num')];
+  const cells = [...document.querySelectorAll('table[data-table^="binary_cost"] td.num')];
   return { stacked, code, cells: cells.length,
            wrapped: cells.filter((c) => lines(c) > 1).map((c) => c.textContent) };
 })()

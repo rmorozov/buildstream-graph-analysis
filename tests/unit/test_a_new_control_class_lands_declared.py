@@ -46,7 +46,6 @@ REGISTRY = {
     "a.element": (r".+", "UX-216"),  # a generic element-name link
     "a.from": (r"\w", "§1e"),  # where a published step came from, by its name
     "a.inspect": (r"^⌕$", "§1a"),  # bga:role's generic Inspect link
-    "a.path-box": (r".+", "§3c"),  # the critical chain, folded
     # `a.runbook-link` (UX-669) retired by `UX-1146`: `next_steps` is the
     # decision's rail sub-entry, not a section holding one link.
     # `a.why` (UX-207) retired by `UX-1019`: one "why" control per top
@@ -65,7 +64,10 @@ REGISTRY = {
     "button.focus-this": (r"^Show only this$", "§4c"),
     "button.fold-more.more-rows": (r"^Show [\d,]+ more rows$", "§3o"),  # UX-4491
     "button.json-toggle": (r"^\{ \}$", "§3o"),
-    "button.more-lines": (r"^(Show all \d+|\d+ more fix(es)?)$", "§3k"),  # UX-4651, `UX-4655`: the rest of a list
+    "button.more-lines": (
+        r"^(Show all \d+|Show 60 more of \d+|\d+ more fix(es)?|All [\d,]+.*)$",
+        "§3k",
+    ),  # UX-4651, `UX-4655`: the rest of a list
     "button.th-sort": (r".+", "§6e.8"),  # UX-1190: a sortable header
     "button.twin-toggle": (r"^As (table|drawing)$", "§2a"),
     "button[data-all]": (r".+", "§3c"),  # Collapse all / Expand all

@@ -525,7 +525,8 @@ _LOOK = (
       blocks: [...main.querySelectorAll("p, li, summary, td, h3, h4")]
         .map((n) => (n.textContent || "").replace(/\s+/g, " ").trim())
         .filter((t) => t.length > 40),
-      sections: main.querySelectorAll("section[data-section]").length,
+      // `UX-4660`: a population is a line of the list of every figure, and drawn there.
+      sections: main.querySelectorAll("section[data-section], #figures .tables > li").length,
       shown: [...main.querySelectorAll("section[data-section]")]
         .filter((s) => s.getBoundingClientRect().height > 0).length,
     };

@@ -50,7 +50,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
 from browser import NO_BROWSER, Browser, find_chrome
-from pages import snapshot_copy
+from pages import every_table, snapshot_copy
 
 FIXTURES = {
     "golden": REPO / "tests/fixtures/golden/mixed_task_kinds",
@@ -59,7 +59,7 @@ FIXTURES = {
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-_LOOK = """
+_LOOK = every_table("""
 (() => {
   // `UX-347`'s chapters fold; a claim about the document is a claim
   // about all of it.
@@ -90,6 +90,7 @@ _LOOK = """
                  ?.getAttribute("data-section") ?? null };
     });
   return {
+    lengths: document.querySelectorAll("#element_duration_distribution .bar-lines .track").length,
     sparklines: document.querySelectorAll('[data-role="sparkline"]').length,
     axes,
     strips: strips.map((strip) => ({
@@ -104,7 +105,7 @@ _LOOK = """
     tables: [...document.querySelectorAll("table[data-table]")].length,
   };
 })()
-"""
+""")
 
 
 def _published_distributions(label):
@@ -182,6 +183,9 @@ class TestEveryPublishedDistributionIsDrawn:
         expected = _published_distributions(label)
         out = browser.measure(pages[label], _LOOK, 1440, 900)
         drawn = {strip["section"] for strip in out["strips"] if not strip["self"]}
+        # `UX-4658`: the durations are bars over round lengths, a line a length.
+        if out["lengths"] > 1:
+            drawn.add("element_duration_distribution")
         assert set(expected) <= drawn, f"{label}: published but not drawn: {sorted(set(expected) - drawn)}"
 
     def test_no_strip_is_drawn_for_a_distribution_nobody_published(self, browser, pages, label):
@@ -214,7 +218,8 @@ class TestTheTablesWearTheirShape:
         assert out["sparklines"] >= 1, out["sparklines"]
         # `UX-4491`: golden's tables are all seen whole.
         least = {"golden": 0, "macro_micro": 4}[label]
-        assert len(out["strips"]) >= least, f"{label}: {len(out['strips'])} strips over {out['tables']} tables"
+        drawn = len(out["strips"]) + (out["lengths"] > 1)  # `UX-4658`: the durations, as bars
+        assert drawn >= least, f"{label}: {len(out['strips'])} strips over {out['tables']} tables"
 
     def test_a_strip_below_the_sample_floor_states_it(self, browser, pages, label):
         """`UX-226`'s rule reaches every strip. A table too short to

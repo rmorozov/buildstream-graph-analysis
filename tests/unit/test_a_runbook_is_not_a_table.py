@@ -84,7 +84,7 @@ _READ = r"""
     // branch's own `if` - which most of this page's tables, drawn by
     // the chapter renderers, never do.
     control_table: document.querySelectorAll(
-      'table[data-table="provenance"]').length,
+      'table[data-table="serial_chains"]').length,
   };
 })()
 """
@@ -170,7 +170,8 @@ class TestTheRunbookIsDrawnOnce:
         elsewhere, so it stayed green with every array turned into a
         runbook - and so did counting `critical_path_detail`, which
         reaches this section through a chapter renderer instead.
-        `provenance` is on both fixtures and goes through the branch."""
+        `serial_chains` is on both fixtures and goes through
+        the branch (`UX-4660`: `provenance`, the first of them, is a list)."""
         assert {label: page["control_table"] for label, page in read.items()} == {"golden": 1, "macro_micro": 1}
 
 

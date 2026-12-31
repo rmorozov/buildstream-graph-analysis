@@ -10,6 +10,7 @@ Styleguide §1c.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -97,7 +98,8 @@ const find = (n, pred) => {
 const section = app.renderSection("by_binary", payload.by_binary, app.hintsOf(node), node, null, payload);
 const first = find(section, (n) => n.tagName === "tr" && n.attrs?.["data-binary"]);
 process.stdout.write(JSON.stringify({
-  answer: app.SECTION_ANSWERS.binary_cost(payload.binary_cost, payload),
+  // `UX-4658`: the time part asks it, and its answer is the first of its bars.
+  answer: app.partTime.draw({ payload, run: {}, ask: () => null }).find((n) => n?.id === "by_binary").querySelector(".section-answer").textContent,
   first: first?.attrs?.["data-binary"] ?? null,
 }));
 """
@@ -125,6 +127,6 @@ def test_the_answer_sentence_and_the_table_name_row_zero(tmp_path):
     )
     assert result.returncode == 0, result.stderr[-3000:]
     seen = json.loads(result.stdout)
-    # `UX-4631`: the run's CPU from `by_binary`, not its pair rows'.
-    assert seen["answer"] == "One binary took 99.9% of the 7.0 s of CPU: cc.", seen
+    # `UX-4631`: the CPU from `by_binary`, not its pair rows'.
+    assert re.match(r"cc(, .+)?: 7\.0 s of CPU, in 2 elements\.$", seen["answer"]), seen
     assert seen["first"] == "cc", seen

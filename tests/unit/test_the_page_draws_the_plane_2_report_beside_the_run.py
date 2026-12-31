@@ -100,7 +100,11 @@ def test_a_stored_analysis_that_joined_a_report_without_coverage_is_kept(tmp_pat
 
 _STATUS = """
 const app = await import("./tests/viewer.mjs");
-process.stdout.write(JSON.stringify(app.statusLine(JSON.parse(process.argv[1]))));
+// `UX-4660`: the checks say what each figure rests on, in the row that opens them.
+globalThis._installDocument ??= (await import(process.env.BGA_DOM_SHIM)).installDocument;
+_installDocument();
+const row = app.partTrust.draw({ payload: JSON.parse(process.argv[1]), schemas: {} }).find((one) => one?.id === "confidence");
+process.stdout.write(JSON.stringify(row.textContent));
 """
 
 
@@ -134,7 +138,7 @@ def test_the_status_line_says_the_report_is_too_large_not_that_it_is_not_capture
     run = _scratch(tmp_path, stored_with_plane2=False)
     _pad_past_the_bound(tmp_path)
     line = _status(view.payloads(run)["report.json"])
-    assert line.endswith("Plane 2 too large to join here"), line
+    assert "Plane 2 is 64.0M" in line and "rendered from Plane 1 alone" in line, line
     assert "not captured" not in line
 
 
@@ -159,7 +163,7 @@ def _declined_run(tmp_path):
 @needs_node
 def test_the_status_line_says_a_declined_report_was_not_read_not_that_it_is_not_captured(tmp_path):
     line = _status(view.payloads(_declined_run(tmp_path))["report.json"])
-    assert line.endswith("Plane 2 not read (--no-plane2)"), line
+    assert "asked not to read it (`--no-plane2`)" in line, line
     assert "not captured" not in line
 
 
@@ -171,7 +175,7 @@ def test_the_status_line_says_another_builds_report_was_not_used(tmp_path):
     report = view.payloads(str(tmp_path / "run"))["report.json"]
     assert report["plane2_absence"].startswith(plane2.OTHER_BUILD) and "plane2_coverage" not in report
     line = _status(report)
-    assert line.endswith("Plane 2 not used (not this run's report)"), line
+    assert "It is from a different build" in line and "It is not used here." in line, line
 
 
 def test_the_exported_page_says_a_declined_report_was_not_read_in_the_sizing_sentence(tmp_path):

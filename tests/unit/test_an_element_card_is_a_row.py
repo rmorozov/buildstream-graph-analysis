@@ -57,6 +57,8 @@ _READ = r"""
   const loose = [...document.querySelectorAll('section.chapter:not([data-chapter="decide"]) > section[data-section]')].filter((s) => !s.dataset.element
     && [...s.children].some((n) => /section-(answer|lead)|exhibit/.test(n.className))
     && [...s.children].some((n) => n.tagName === "DL" && [...n.children].filter((k) => k.tagName === "DT").length > 4)).map((s) => s.dataset.section);
+  __TABLES__
+  await frames(5);
   // `UX-4654`: the search's answers for the words the folds of a cell are named with.
   const jump = document.getElementById("jump"), entries = [];
   for (const word of new Set([...document.querySelectorAll("details.map[id] > summary")].flatMap((n) => n.textContent.toLowerCase().match(/[a-z]{3,}/g) ?? []))) {
@@ -72,7 +74,7 @@ _READ = r"""
     && td.parentElement.querySelector("details.map")).length;
   return { rows, linked, focused, named, expanded, collapsed, rest, loose, entries, folded };
 })()
-"""
+""".replace("__TABLES__", pages.EVERY_TABLE_JS)
 
 
 @pytest.fixture(scope="module")
@@ -101,7 +103,8 @@ class TestAnElementCardIsARow:
     def test_a_block_of_figures_folds_under_what_it_says(self, got, width):
         rest = got[width]["rest"]
         # A block with an answer is a row of its own (`test_a_chapter_is_questions_and_answers.py`); these are what is left.
-        assert len(rest) >= 3, rest
+        # `UX-4658`: the parts drawn in rows hold none.
+        assert len(rest) >= 2, rest
         for fold in rest:
             assert fold["open"] is False and fold["above"], fold
             if fold["said"].startswith("All "):
@@ -206,8 +209,8 @@ _SAVINGS = r"""
   const said = (css) => [...document.querySelectorAll(css)].map((n) => n.textContent.trim()).filter(Boolean);
   [...document.querySelectorAll("#horizon input[type=checkbox]")].findLast((box) => box.checked).click();
   document.querySelector("[data-chapter-open=elements]").click();
-  return { rows: said('#elements th[data-column="realizable_saving_us"]'), fixes: said('.decision-fix .fix-head').concat(said('.decision-fix .fix-saves [data-raw]').filter((t) => !/^\u2212|^nothing$/.test(t))),
-    picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
+  return { path: said('#table-critical_path_detail th[data-column="realizable_saving_us"]'), rows: said('#elements th[data-column="realizable_saving_us"]'), fixes: said('.decision-fix .fix-head').concat(said('.decision-fix .fix-saves [data-raw]').filter((t) => !/^\u2212|^nothing$/.test(t))),
+    picked: said("#whatif[data-source=published]"),
     basis: [...document.querySelectorAll('#elements th[data-column="realizable_saving_us"], .decision-fix span[data-field$="saving_us"]')].filter((n) => n.textContent).map((n) => n.title) };
 })()
 """
@@ -217,14 +220,13 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
     """Every saving is a replay with the element at no time at all, which no fix delivers."""
     uri = pages.export_uri(HOST_CPU, tmp_path)
     with Browser(chrome) as browser:
-        got = browser.measure(uri, _SAVINGS, 1440, 900)
+        got = browser.measure(uri, pages.every_table(_SAVINGS), 1440, 900)
     assert all(got.values()), got
-    assert got["rows"] == ["A fix saves, alone"]
+    assert (got["rows"], got["path"]) == (["A fix saves, alone"], ["Fixing it saves"])  # each says "most" on a press
     assert ["saves at most" in t for t in got["fixes"]] == [True], got["fixes"]
     assert [
         t
         for t in got["picked"]
         if not re.match(r"If the (one|\d+) ticked took no time at all, the (build|critical path) would drop ", t)
     ] == []
-    assert [t for t in got["drawn"] if "shortens the path by up to " not in t] == []
     assert all("takes no time" in t for t in got["basis"]), got["basis"]

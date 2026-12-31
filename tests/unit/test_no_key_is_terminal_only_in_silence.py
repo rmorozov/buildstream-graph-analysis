@@ -58,7 +58,8 @@ PLANE2 = REPO / "tests/fixtures/macro_micro/plane2.json"
 #: `renderSummary`'s block: every scalar of the document, as a `Run`
 #: pair. It is a real destination and the reason most of the document
 #: needs no entry anywhere - said here once rather than assumed.
-SCALAR_HOME = "summary"
+#: `UX-4660`: the list of every figure, where `summary` stood.
+SCALAR_HOME = "figures"
 
 # What the booted page reports back: the sections it drew, the text
 # inside each, and the two declaration tables read from the modules the
@@ -82,12 +83,20 @@ for (const s of root.querySelectorAll("[data-section]")) {
     .concat(s.querySelectorAll("[data-said]")
       .flatMap((n) => n.getAttribute("data-said").split(" ")));
 }
+// `UX-4660`: the list of every figure, opened, is where a value without a question of its own is read.
+const list = root.querySelector("#figures"), fold = list.querySelector("details");
+fold.open = true;
+fold.dispatchEvent({ type: "toggle" });
+list.querySelectorAll("button").find((n) => /^Show all/.test(txt(n)))?.click();
+const figured = list.querySelectorAll("[data-figure]").map((n) => n.getAttribute("data-figure"));
+// A finding is a card under its question.
+if (root.querySelectorAll("article.finding").length) figured.push("findings");
 // The two declaration tables, out of the modules the *page* loaded -
 // `tests/viewer.mjs` re-exports the same source, so no clause here
 // reads a second copy of either.
 const viewer = await import(process.env.BGA_VIEWER);
 console.log("CENSUS " + JSON.stringify({
-  rendered, keyed,
+  rendered, keyed, figured,
   drawn_elsewhere: viewer.DRAWN_ELSEWHERE ?? null,
   terminal_only: viewer.TERMINAL_ONLY ?? null,
 }));
@@ -165,6 +174,11 @@ def payload():
     return json.loads(done.stdout)
 
 
+def _figured(booted):
+    """The keys whose values the list of every figure holds."""
+    return {path.split(".")[0] for path in booted["figured"]}
+
+
 def _homes(key, value, booted):
     """Every destination this key actually reaches, as names."""
     where = []
@@ -173,6 +187,8 @@ def _homes(key, value, booted):
         where.append("section")
     if value is None or not isinstance(value, (dict, list)):
         where.append(SCALAR_HOME)
+    if key in _figured(booted):
+        where.append("figure")
     if key in (booted["drawn_elsewhere"] or {}):
         where.append("drawn elsewhere")
     if key in (booted["terminal_only"] or {}):
@@ -244,7 +260,7 @@ class TestThePlaneTwoDestinationsReachTheBrowser:
         for block, (kind, where, _why) in plane2.DESTINATIONS.items():
             if kind != plane2.PAYLOAD or written.get(block) is None:
                 continue
-            if where.split(".")[0] not in booted["rendered"]:
+            if where.split(".")[0] not in {*booted["rendered"], *_figured(booted)}:
                 unreached.append(f"{block} -> {where}")
         assert unreached == [], f"declared to reach the payload, and the page draws no section for it: {unreached}"
 
@@ -265,7 +281,8 @@ class TestThePlaneTwoDestinationsReachTheBrowser:
             root, _, member = where.partition(".")
             if not member:
                 continue
-            if member not in (booted["keyed"].get(root) or []):
+            drawn = any(path == where or path.startswith(f"{where}.") for path in booted["figured"])
+            if not drawn and member not in (booted["keyed"].get(root) or []):
                 undrawn.append(f"{where} (no term drawn in `{root}`)")
         assert undrawn == [], undrawn
 

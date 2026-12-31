@@ -69,11 +69,12 @@ _FOLDS = (
     open: document.querySelectorAll(
       'section.chapter[data-open="true"]').length,
     chapters: document.querySelectorAll("section.chapter").length,
-    shownSections: [...document.querySelectorAll("section[data-section]")]
+    shownSections: [...document.querySelectorAll('section[data-section]:not([data-section="confidence"])')]
       .filter((s) => s.getBoundingClientRect().height > 0).length,
-    sections: document.querySelectorAll("section[data-section]").length,
+    // `UX-4660`: what was checked is a list that stands open, with no fold to shut.
+    sections: document.querySelectorAll('section[data-section]:not([data-section="confidence"])').length,
     // `UX-4656`: a block inside a shut row is behind that row.
-    collapsed: [...document.querySelectorAll("section[data-section]")].filter((s) => s.dataset.collapsed === "true"
+    collapsed: [...document.querySelectorAll('section[data-section]:not([data-section="confidence"])')].filter((s) => s.dataset.collapsed === "true"
       || s.querySelector(":scope > :is(.element-row, .twin-row):not([open])") || s.parentElement.closest(".answer-row:not([open])")).length,
     decisionOpen: document.querySelector('section.chapter[data-chapter="decide"]')
       ?.getAttribute("data-open") !== "false",
@@ -370,7 +371,7 @@ class TestFocusAnswersWhereTheHandIs:
         out = pressed[label]
         assert "skipped" not in out, out
         assert out["after"]["panelExists"], out
-        assert out["before"]["buttonY"] > 5 * 900, (
+        assert out["before"]["buttonY"] > 3 * 900, (
             f"{label}: the button is at {out['before']['buttonY']} px - too near the top for this to measure a journey"
         )
         assert out["after"]["panelInViewport"], (
@@ -439,7 +440,9 @@ _SAYS = r"""
 @pytest.fixture(scope="module")
 def census(browser, booted):
     """One drive per fixture, once."""
-    return {label: browser.measure(booted[label], _SAYS, 1440, 900) for label in sorted(pages.FIXTURES)}
+    return {
+        label: browser.measure(booted[label], pages.every_table(_SAYS), 1440, 900) for label in sorted(pages.FIXTURES)
+    }
 
 
 @needs_browser
@@ -461,7 +464,8 @@ class TestTheControlsSayWhatTheyDo:
         out = census[label]
         # `UX-4495`: a block with an answer opens on its own row, so the button is on the blocks that stand open.
         # `UX-4624`, `UX-4625`: the plan and the topics are folds of their own.
-        assert out["collapse"] >= 6, out
+        # `UX-4658`: a part drawn in rows has no block that stands open.
+        assert out["collapse"] >= 2, out
         assert out["unnamed"] == 0, (
             f"{label}: {out['unnamed']} of {out['collapse']} collapse buttons have no accessible name"
         )

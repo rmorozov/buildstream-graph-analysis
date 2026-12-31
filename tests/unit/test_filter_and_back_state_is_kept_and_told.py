@@ -38,7 +38,8 @@ needs_browser = pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
 _FILTER = r"""
 (async () => {
   const turn = () => new Promise((done) => setTimeout(done, 60));
-  const boxes = [...document.querySelectorAll("input.table-filter")];
+  // `UX-4660`: a table inside a record of the list of figures is named by its path; the tables with a link of their own are read.
+  const boxes = [...document.querySelectorAll("input.table-filter")].filter((node) => !node.closest(".table-tools")?.parentNode.querySelector("table[data-table]").dataset.table.includes("."));
   const holds = (node, what) => node.closest(".table-tools")?.querySelector(what);
   const box = boxes.find((node) => holds(node, ".density-label") && holds(node, ".uniform-columns"))
     ?? boxes.find((node) => holds(node, ".density-label"));
@@ -308,7 +309,7 @@ def seen(uris):
                 ahead = browser.journey(uri, _AHEAD, width, height)[1:]
                 assert len(ahead) == len(_AHEAD_NAMES), (label, width, ahead)
                 out[label]["ahead"][width] = dict(zip(_AHEAD_NAMES, ahead))
-                out[label][width] = browser.measure(uri, _FILTER, width, height)
+                out[label][width] = browser.measure(uri, pages.every_table(_FILTER), width, height)
                 out[label]["rail"][width] = browser.measure(uri, _RAIL, width, height)
             out[label]["search"] = browser.measure(uri, _SEARCH)
             pressed = browser.measure(uri, _LINK)
@@ -321,7 +322,9 @@ def seen(uris):
                 # A query string, so this is a new document and not a same-page hash move.
                 old = f"{uri}?ux1158#{told['key']}~f.{told['key']}={quote((told['some'] or {'text': told['needle']})['text'])}"
                 back = "const before = read(); return { ...before, value: box.value };"
-                out[label]["old"] = browser.measure(old, _FILTER.replace("const before = read();", back))
+                out[label]["old"] = browser.measure(
+                    old, pages.every_table(_FILTER.replace("const before = read();", back))
+                )
     return out
 
 

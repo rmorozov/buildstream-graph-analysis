@@ -592,6 +592,10 @@ export function renderElementSections(payload, root, options = {}) {
   if (!facts.size) return [];
 
   const places = placesOf(root);
+  // `UX-4658`: these two are bars of the time part, drawn after the cards.
+  for (const key of ["critical_path_detail", "latent_heavies"]) {
+    for (const { element_uid: uid } of payload[key] ?? []) if (facts.has(uid)) places.set(uid, (places.get(uid) ?? new Map()).set(key, title(key)));
+  }
   const sections = [];
   const all = [...facts.values()];
   for (const record of all.slice(0, ELEMENTS_SHOWN)) {
@@ -797,7 +801,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
   }
 
   // `What ran` is `binary_cost`'s rows for this element; "Also in" does not name it twice.
-  const where = [...(places ?? [])].filter((place) => !(programs.length && [place].flat()[0] === "binary_cost"));
+  const where = [...(places ?? [])].filter((place) => !(programs.length && place[0] === "binary_cost"));
   if (where.length) {
     const named = where.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     ties.push(el("p", { class: "where muted" }, "Also in: ",

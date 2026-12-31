@@ -30,6 +30,15 @@ def test_the_page_names_the_holder_and_the_waiter(tmp_path):
     where.write_text(json.dumps(report | {"jobserver": 4, "jobserver_decisions": decisions, "jobserver_slots": read}))
     view.export(str(run), str(tmp_path / "page.html"), reanalyse=True)
     with Browser(find_chrome()) as browser:
-        text = browser.measure((tmp_path / "page.html").as_uri(), "document.getElementById('jobserver').textContent")
-    assert f"Longest holders?Element{holder}Slot time42.0 s" in text
-    assert f"ElementWaitAt least{holder}7.0 sno{waiter}3.0 sno" in text and "Slot time unused42.6 s" in text
+        text = browser.measure(
+            (tmp_path / "page.html").as_uri(),
+            pages.every_table("""(() => {
+            const said = (id) => document.getElementById(id).textContent;
+            return { row: said("jobserver"), holders: said("table-jobserver.longest_holders"), waits: said("table-jobserver.longest_waits"),
+                     lost: document.querySelectorAll("[data-section-failed]").length };
+        })()"""),
+        )
+    # `UX-4659`: the row answers, and the two lists are tables of the list of every figure.
+    assert text["lost"] == 0 and "Slot time unused" in text["row"] and "42.6 s" in text["row"], text
+    assert f"{holder}42.0 s" in text["holders"], text
+    assert f"{holder}7.0 sno{waiter}3.0 sno" in text["waits"], text

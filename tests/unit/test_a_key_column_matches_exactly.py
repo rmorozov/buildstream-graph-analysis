@@ -29,6 +29,7 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
 _QUERY = r"""
 (() => {
+  __TABLES__
   const out = {};
   for (const [table, text] of QUERIES) {
     const t = document.querySelector(`table[data-table="${table}"]`);
@@ -54,6 +55,7 @@ _QUERY = r"""
 
 _STATIC = r"""
 (() => {
+  __TABLES__
   // `UX-4622`, `UX-4623`: a box inside a shut row has no width until its row is open.
   for (const c of document.querySelectorAll("section.chapter")) c.setAttribute("data-open", "true");
   for (const d of document.querySelectorAll("details")) d.open = true;
@@ -72,6 +74,9 @@ _STATIC = r"""
   };
 })()
 """
+
+
+_QUERY, _STATIC = (script.replace("__TABLES__", pages.EVERY_TABLE_JS) for script in (_QUERY, _STATIC))
 
 
 def _report_in(page):

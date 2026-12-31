@@ -56,7 +56,7 @@ _READ = r"""
   const seats = [...document.querySelectorAll('section[data-section^="findings-"], section[data-section^="also-"]')], topics = seats.map(topic);
   const told = [...document.querySelectorAll("article.finding")].filter((n) => !seats.some((seat) => seat.contains(n))).map((n) => ({ id: n.dataset.findingId, open: n.closest("details.answer-row").open }));
   const loose = document.querySelectorAll('[data-section="findings"] > article').length;
-  const last = [...document.querySelectorAll('section[data-section^="findings-"] article')].at(-1);
+  const last = [...document.querySelectorAll(':is(section[data-section^="findings-"], section[data-section^="also-"]) article')].at(-1);
   location.hash = `#${last?.id}`;
   await wait(300);
   const linked = last && { open: last.closest("section").querySelector(":scope > details").open, seen: last.checkVisibility(), top: last.getBoundingClientRect().top };
@@ -65,13 +65,13 @@ _READ = r"""
   const time = document.getElementById("chapter-time");
   time.querySelector("[data-chapter-open]").click();
   await frames(10);
-  const figures = document.querySelector("#critical-path-drawn > details.figures");
-  const chapter = { answer: time.querySelector(".chapter-answer").textContent, bar: Boolean(document.querySelector("#overview .split")),
-    figures: figures && { said: figures.querySelector("summary").textContent, held: figures.children.length - 1, sections: [...figures.querySelectorAll("section")].map((n) => n.dataset.section) },
-    twins: [...time.children].filter((n) => n.matches("section") && n.querySelector(":scope > .twin-row:not(.answer-row)")).map((n) => n.dataset.section) };
-  if (figures) figures.open = true;
-  await frames(4);
-  if (chapter.figures) chapter.figures.shown = [...figures.querySelectorAll("section")].every((n) => n.firstElementChild.checkVisibility());
+  // `UX-4658`: the time is a row a question, shut on what it says; an old name is a mark in the row that says it now.
+  const lines = [...time.querySelectorAll(":scope > section[data-section]")].filter((n) => !n.hidden).map((n) => ({ id: n.id, shut: n.querySelector(":scope > details.answer-row")?.open === false, said: n.querySelector(".section-answer").textContent }));
+  const chapter = { answer: time.querySelector(".chapter-answer").textContent, rows: lines, drawn: [...time.querySelectorAll(".split, .track")].filter((n) => n.checkVisibility()).length,
+    old: Object.fromEntries(["overview", "attribution", "critical-path-drawn", "critical_path_detail"].map((id) => [id, document.getElementById(id)?.closest("section[data-section]").id ?? null])) };
+  const parts = document.querySelector("#attribution > details");
+  if (parts) { parts.open = true; parts.dispatchEvent(new Event("toggle")); await frames(4); }
+  chapter.lost = [...parts?.querySelectorAll(".bar-line [data-field]") ?? []].map((n) => [n.dataset.field, Number(n.dataset.raw)]);
   return { landed, asked, reasons, without, back, topics, told, loose, linked, opened, chapter, wide: document.documentElement.scrollWidth - innerWidth };
 })()
 """
@@ -138,7 +138,7 @@ class TestThePageOpensOnOnePlan:
         assert "bga whatif" in seen["without"]["answer"] and "d.bst" not in seen["without"]["answer"]
         assert seen["back"] == seen["landed"]["answer"]
 
-    def test_the_dependency_worth_more_is_asked_first(self, got, width):
+    def test_the_dependency_worth_more_is_linesfirst(self, got, width):
         asked, question = got["asked", width]["asked"], got["asked", width]["payload"]["headline"]["top_question"]
         assert got["plain", width]["asked"] is None
         assert asked["first"] and asked["raw"] == question["removed_us"], asked
@@ -195,33 +195,31 @@ class TestFindingsStandInTheirChapters:
 @pytest.mark.parametrize("width", [1440, 390])
 class TestTheTimeChapterIsShort:
     def test_a_bar_of_one_colour_is_a_sentence(self, got, width):
-        for name, drawn in (("asked", False), ("wide", True)):
-            split = got[name, width]["payload"]["attribution"]
-            share = (
-                max(v for k, v in split.items() if k.endswith("_us")) / got[name, width]["payload"]["total_duration_us"]
-            )
-            assert (share < 0.9) is drawn and got[name, width]["chapter"]["bar"] is drawn, name
+        """No bar is drawn until a question is open, and what was lost is never drawn against the whole."""
+        for name in ("asked", "wide", "rest"):
+            chapter = got[name, width]["chapter"]
+            assert chapter["drawn"] == 0 and all(row["shut"] and row["said"] for row in chapter["rows"]), chapter
+            assert "attribution.execution_on_chain_us" not in dict(chapter["lost"]), name
 
-    def test_the_sentence_says_every_part_the_bar_would(self, got, width):
-        split = got["rest", width]["payload"]["attribution"]
-        parts = sorted((v for k, v in split.items() if k.endswith("_us") and v), reverse=True)[1:]
-        said = got["rest", width]["chapter"]["answer"].split(" The rest: ")
-        assert parts and len(said) == 2 and not got["rest", width]["chapter"]["bar"], said
-        assert re.findall(r"(?:^|, )([\d.]+ \w+)", said[1].replace("\u00a0", " ")) == [
-            shown.duration(v) for v in parts
-        ], said
-        assert "The rest" not in got["asked", width]["chapter"]["answer"]
+    def test_the_rows_say_every_part_the_bar_would(self, got, width):
+        for name in ("asked", "wide", "rest"):
+            split = got[name, width]["payload"]["attribution"]
+            lost = {k: v for k, v in split.items() if k.endswith("_us") and v and k != "execution_on_chain_us"}
+            assert got[name, width]["chapter"]["lost"] == [
+                [f"attribution.{k}", v] for k, v in sorted(lost.items(), key=lambda one: -one[1])
+            ], name
+        assert lost, "nothing was lost, so nothing is measured"
 
     def test_the_path_s_figures_are_one_line(self, got, width):
-        for name, sections in (
-            ("asked", ["overview", "attribution", "critical_path_detail"]),
-            ("wide", ["attribution", "critical_path_detail"]),
-        ):
+        for name in ("asked", "wide"):
             chapter = got[name, width]["chapter"]
-            assert chapter["figures"]["sections"] == sections and chapter["figures"]["shown"], chapter
-            assert chapter["figures"]["said"].endswith(f" {chapter['figures']['held']}") and chapter["twins"] == [], (
-                chapter
-            )
+            assert len([row for row in chapter["rows"] if row["id"] == "critical_path_detail"]) == 1, chapter
+            assert chapter["old"] == {
+                "overview": "attribution",
+                "attribution": "attribution",
+                "critical-path-drawn": "critical_path_detail",
+                "critical_path_detail": "critical_path_detail",
+            }
 
     def test_nothing_runs_past_the_page(self, got, width):
         assert all(got[name, width]["wide"] <= 0 for name in ("asked", "plain", "wide"))

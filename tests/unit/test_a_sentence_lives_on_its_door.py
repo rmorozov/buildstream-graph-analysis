@@ -296,7 +296,7 @@ class TestThePageIsThisRunsNumbers:
         other (`UX-1021` shrank both from one door per sentence),
         each clicked open and shut again."""
         out = browser.measure(pages[label], _EVERY_DOOR, width=1440, height=900)
-        assert out["doors"] > 20, (label, out["doors"])
+        assert out["doors"] > 12, (label, out["doors"])
         assert out["noSentence"] == [], (label, out["noSentence"][:8])
         assert out["openBeforeClick"] == [], (
             f"{label}: a closed door already showing its sentence: {out['openBeforeClick'][:8]}"

@@ -25,18 +25,20 @@ MACRO = REPO / "tests/fixtures/macro_micro"
 ABSENT = "Cores and memory need Plane 2, which this run did not capture."
 VIEWPORTS = [(1440, 900), (390, 844)]
 
+#: `UX-4659`: the card's figures are said where their question is: how many builders, whether a core stood idle, whether there is memory.
 _READ = r"""
-(() => {
-  const card = document.querySelector('[data-section="agent_sizing"]');
-  const chapter = document.querySelector('section.chapter[data-chapter="machine"]');
-  const rows = card ? [...card.querySelectorAll("[data-field]")].map((p) => ({
-    field: p.dataset.field, text: p.textContent,
-    links: [...p.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-    lands: [...p.querySelectorAll("a")].every((a) => document.getElementById(a.getAttribute("href").slice(1))) })) : [];
+(async () => {
+  const rows = {};
+  for (const id of ["capacity_recommendation", "utilization_envelope", "peak_memory"]) {
+    const row = document.querySelector(`#${id} > details`);
+    if (!row) continue;
+    row.open = true;
+    await new Promise((done) => setTimeout(done, 50));
+    rows[id] = row.textContent;
+  }
   return {
-    first: chapter?.querySelector(":scope > section[data-section]")?.dataset.section ?? null,
-    rows,
-    absence: card?.querySelector(".empty-population")?.textContent ?? null,
+    first: document.querySelector('section.chapter[data-chapter="machine"] > section[data-section]')?.dataset.section ?? null,
+    lands: document.getElementById("agent_sizing")?.closest("section")?.id ?? null, rows,
   };
 })()
 """
@@ -105,26 +107,22 @@ def read(tmp_path_factory):
 def test_the_card_leads_the_machine_chapter_with_one_link_a_row(read, two_plane, width):
     got = read[("macro_micro", width)]
     assert got["first"] == "capacity_recommendation", got["first"]  # `UX-4622`: the card stands under it
-    card = two_plane["agent_sizing"]
-    rows = {row["field"]: row for row in got["rows"]}
-    peak = ["cores_peak"] if card["cores"]["peak_source"] else []
-    assert sorted(rows) == sorted(["builders", "cores", "memory", *peak]), rows
-    for field, row in rows.items():
-        src = card["cores"]["peak_source"] if field == "cores_peak" else card[field]["source"]
-        assert row["links"] == [f"#{src}"] and row["lands"], row
-    assert "at most" in rows["memory"]["text"] and "memory envelope" in rows["memory"]["text"], rows["memory"]
-    assert f"{two_plane['capacity_recommendation']['cores_busy']:.2f} of 4" in rows["cores"]["text"], rows["cores"]
-    assert "2 recommended" in rows["builders"]["text"] and "graph allows 2" in rows["builders"]["text"]
-    assert got["absence"] is None
+    card, rows = two_plane["agent_sizing"], got["rows"]
+    assert got["lands"] == "capacity_recommendation", got["lands"]
+    sized, held = card["builders"], card["memory"]
+    assert f"{sized['recommended']}, not {sized['observed']}" in rows["capacity_recommendation"], rows
+    assert f"can use {sized['graph_ceiling']}" in rows["capacity_recommendation"], rows
+    assert f"At most {held['bytes'] / 2**20:.1f} MiB for {held['builders']} builders" in rows["peak_memory"], rows
+    assert ABSENT not in "".join(rows.values())
 
 
 @needs_browser
 @pytest.mark.parametrize("width", [w for w, _ in VIEWPORTS])
 def test_the_plane1_card_reads_one_absence_sentence(read, width):
     got = read[("golden", width)]
-    assert got["first"] == "agent_sizing", got["first"]
-    assert [row["field"] for row in got["rows"]] == ["builders"], got["rows"]
-    assert got["absence"] == ABSENT, got["absence"]
+    assert got["first"] == got["lands"] == "capacity_recommendation", got
+    assert "peak_memory" not in got["rows"], got["rows"]
+    assert "".join(got["rows"].values()).count(ABSENT) == 1, got["rows"]
 
 
 #: UX-1272: the 2,402-element page's sizing inputs: 4 builders, no host RAM, a 64.0 MiB largest process.
@@ -164,10 +162,10 @@ const all = (n, pred, out = []) => {
   for (const c of n?.children ?? []) all(c, pred, out);
   return out;
 };
-const card = app.renderSection("agent_sizing", JSON.parse(process.env.CARD), {}, undefined, null, {}, {});
-console.log(JSON.stringify(all(card, (n) => n.attrs?.["data-field"]).map((row) => ({
-  field: row.attrs["data-field"], text: text(row),
-  links: all(row, (n) => n.tagName === "a").map((a) => a.attrs.href) }))));
+const card = JSON.parse(process.env.CARD);
+const rows = app.partMachine.draw({ payload: { agent_sizing: card }, schemas: {} }).filter(Boolean);
+for (const fold of rows.flatMap((row) => all(row, (n) => n.tagName === "details"))) fold.dispatchEvent({ type: "toggle" });
+console.log(JSON.stringify(Object.fromEntries(rows.map((row) => [row.attrs.id ?? row.id, text(row)]))));
 """
 
 
@@ -183,15 +181,7 @@ def test_the_peak_row_says_it_is_no_bound():
         env=dict(os.environ, BGA_DOM_SHIM=str(REPO / "tests" / "dom_shim.mjs"), CARD=json.dumps(card)),
     )
     assert done.returncode == 0, done.stderr[-3000:]
-    rows = {row["field"]: row for row in json.loads(done.stdout)}
-    assert [rows[f]["links"] for f in ("builders", "cores", "cores_peak", "memory")] == [
-        ["#capacity_recommendation"],
-        ["#capacity_recommendation"],
-        ["#utilization_envelope"],
-        ["#peak_memory"],
-    ], rows
-    assert "3.25 busy at p95" in rows["cores_peak"]["text"], rows["cores_peak"]
-    memory = rows["memory"]["text"]
+    memory = json.loads(done.stdout)["peak_memory"]
     # UX-1272: one process's peak per builder bounds nothing, in either direction.
-    assert "at most" not in memory and "at least" not in memory, memory
+    assert "at most" not in memory.lower() and "at least" not in memory.lower(), memory
     assert "4 builders \u00d7 the largest single process (64.0 MiB) = 256.0 MiB; not a bound" in memory, memory

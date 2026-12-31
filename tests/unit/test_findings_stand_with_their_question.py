@@ -66,10 +66,8 @@ _READ = r"""
     bars: plot && [...plot.children].map((n) => ({ at: Number(n.dataset.level), all: Number(n.dataset.all), built: Number(n.dataset.built), path: "onPath" in n.dataset, tall: getComputedStyle(n).backgroundSize.match(/[\d.]+(?=px)/g).map(Number) })),
     fold: graph.querySelector("dl.pairs")?.previousElementSibling && [said(graph.querySelector("dl.pairs").previousElementSibling), openAtRest] };
   const trust = document.querySelector('section.chapter[data-chapter="believe"]'), checks = trust.querySelector(".checks");
-  const believe = { answer: said(trust.querySelector(".chapter-answer")), rows: [...checks?.children ?? []].map((li) => [li.dataset.good === "true", ...[...li.children].slice(1).map(said)]), captured: said(trust.querySelector(".captured")),
-    question: said(checks?.closest("section").querySelector("h3")), tops: [...trust.querySelectorAll(":scope > section")].map((n) => n.dataset.section),
-    inside: [...checks?.closest("section").querySelectorAll("details.rest section") ?? []].map((n) => n.dataset.section) };
-  believe.deep = [...checks?.closest("section").querySelectorAll("section") ?? []].filter((n) => { const up = n.parentElement.closest("details").parentElement.closest("details, section"); return up.dataset.section !== "confidence"; }).map((n) => n.dataset.section);
+  const inside = [...trust.querySelectorAll(":scope > section")].map((n) => n.id);
+  const believe = { inside, answer: said(trust.querySelector(".chapter-answer")), rows: [...checks?.children ?? []].map((li) => [li.dataset.good === "true", ...[...li.children].slice(1).map(said)]), captured: said(trust.querySelector("#run_instance")), question: said(checks?.closest("section").querySelector("h3")) };
   const reader = document.querySelector('body > header select[data-role="reader"]'), hid = [], owned = [];
   for (const { value } of reader?.options ?? []) {
     reader.value = value;
@@ -82,7 +80,7 @@ _READ = r"""
   }
   const target = reader && document.getElementById("plane2_coverage"), to = target && document.querySelector('main a[href="#plane2_coverage"]');
   to?.click(); await frames(20);
-  const roles = { hid, owned: owned.length, reached: to ? box(target).height > 0 : null };
+  const roles = { hid, owned: owned.length, reached: to ? box(target).top > 0 && box(target).top < innerHeight && target.closest("section.chapter").dataset.open === "true" : null };
   return { roles, shut, landed, chapters, loose, levels, believe, chaptersNow: [...document.querySelectorAll("section.chapter")].map((n) => n.dataset.chapter), wide: document.documentElement.scrollWidth - innerWidth };
 })()
 """
@@ -216,7 +214,10 @@ class TestFindingsStandWithTheirQuestion:
             alike = sum(card["grade"] == worst for card in cards) if worst == "high" else 1
             assert line["said"].startswith(f"{alike} {worst}" if alike > 1 else worst), line
             assert line["said"].endswith(f"{len(cards)} finding{'s' * (len(cards) != 1)}"), line
-            assert line["seen"] == (line["id"] == "false") and line["href"] == f"#findings-{chapter}"
+            assert line["seen"] == (line["id"] == "false") and line["href"] in (
+                f"#findings-{chapter}",
+                f"#finding-{next(card['id'] for card in cards if card['grade'] == worst)}",
+            )
         assert any(line["seen"] for line in page["shut"].values())
 
     def test_a_critical_one_is_said_while_its_chapter_is_shut(self, got, width):
@@ -295,7 +296,7 @@ class TestTheGraphIsDrawn:
 class TestOneListSaysWhatWasChecked:
     def test_a_sound_run_says_so(self, got, width):
         page, found = got["small", width], got["small", width]["believe"]
-        assert found["question"].startswith("What was checked?") and "run" not in page["chaptersNow"]
+        assert found["question"].startswith("What was checked") and "run" not in page["chaptersNow"]
         assert found["answer"] == "High confidence: every recorded task was timed, and no check failed."
         cpu = page["payload"]["cpu_time"]
         read, lost = cpu["measured_processes"], cpu["unmeasured_processes"]
@@ -303,8 +304,11 @@ class TestOneListSaysWhatWasChecked:
             [True, f"All {page['payload']['confidence']['task_count']} recorded tasks were timed"],
             [read / (read + lost) >= 0.9, f"CPU was read for {read / (read + lost):.1%} of recorded processes"],
             [True, "The records agree with each other"],
+            [False, "Programs were read inside 9 elements"],
         ]
-        assert found["captured"].startswith("Captured 20") and got["plain", width]["believe"]["captured"] is None
+        assert "It began at 20" in found["captured"] and "began" not in (
+            got["plain", width]["believe"]["captured"] or ""
+        )
 
     def test_a_doubtful_run_says_each_reason(self, got, width):
         found = got["doubted", width]["believe"]
@@ -314,18 +318,18 @@ class TestOneListSaysWhatWasChecked:
             "The records contradict each other",
             "2 tasks failed",
             "It was not a full build",
+            "Programs were read inside 9 elements",
         ]
-        assert (
-            not found["answer"].startswith("High confidence: every")
-            and "1 element of the critical path" in found["rows"][-1][2]
-        )
+        full = next(row for row in found["rows"] if "full build" in row[1])
+        assert not found["answer"].startswith("High confidence: every") and "1 element of the critical path" in full[2]
 
     def test_a_contradiction_is_counted_alone(self, got, width):
         row = next(row for row in got["doubted", width]["believe"]["rows"] if "contradict" in row[1])
         assert row[2].endswith("1 contradiction found; no run id to compare")
 
     def test_a_row_says_no_more_than_was_recorded(self, got, width):
-        timed, *_, failed, _ = got["doubted", width]["believe"]["rows"]
+        timed, *rest = got["doubted", width]["believe"]["rows"]
+        failed = next(row for row in rest if row[1] == "2 tasks failed")
         assert timed[2] == "BuildStream's own clock never reads longer on the 5 compared"
         assert failed[2] == "What depends on them may be missing"
 
@@ -351,13 +355,12 @@ class TestOneListSaysWhatWasChecked:
         ]
 
     @pytest.mark.parametrize("name", ["path", "small", "plain"])
-    def test_the_other_blocks_are_in_its_fold(self, got, name, width):
-        found = got[name, width]["believe"]
-        assert set(found["tops"]) <= {"confidence", "findings-believe", "violations"}, found["tops"]
-        assert {"run_instance", "evidence", "summary", "producer"} & set(got[name, width]["payload"]) <= set(
-            found["inside"]
-        )
-        assert found["deep"] == [], found["deep"]
+    def test_the_other_blocks_are_rows_after_it(self, got, name, width):
+        page = got[name, width]
+        rows = ["confidence", "violations", "provenance", "also-believe", "run_instance", "figures"]
+        inside = page["believe"]["inside"]
+        assert inside == [one for one in rows if one in inside] and {"confidence", "figures"} <= set(inside), inside
+        assert ("run_instance" in page["payload"]) <= ("run_instance" in inside)
 
     def test_a_reader_s_own_block_is_in_sight_and_a_link_opens_what_is_shut(self, got, width):
         roles = got["small", width]["roles"]

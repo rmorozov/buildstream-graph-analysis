@@ -49,6 +49,9 @@ _MEASURE = """
   // `UX-1047`: the `title` moved from `#wordmark` to the h1 (`#run-name`).
   const heading = document.getElementById("run-name");
   const sec = document.querySelector('[data-section="run_instance"]');
+  // `UX-4660`: a question's row makes what it holds as it opens.
+  const fold = sec?.querySelector("details");
+  if (fold) { fold.open = true; fold.dispatchEvent(new Event("toggle")); }
   return {
     // `UX-4654`: the part that stays on the screen, which is what the budget is spent on.
     header_px: Math.round(box.bottom),

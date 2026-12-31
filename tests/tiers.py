@@ -1328,6 +1328,10 @@ MEDIUM = (
     # `UX-4656`, `UX-4657`: 15.0s and 9.5s alone, two widths each.
     "tests/unit/test_every_list_of_elements_is_one_table.py",  # 15.0s
     "tests/unit/test_an_opened_element_says_what_became_of_it.py",  #  9.5s
+    # `UX-4658` to `UX-4660`: 4.8s, 2.9s and 6.0s alone.
+    "tests/unit/test_every_finding_has_a_seat.py",  #  4.8s
+    "tests/unit/test_the_builders_are_read_off_the_sweep.py",  #  2.9s
+    "tests/unit/test_every_figure_is_in_one_list.py",  #  6.0s
     # `UX-4620`: 7.0s.
     "tests/unit/test_an_element_opens_inside_its_table.py",  #  7.0s
     # `UX-4624`: 13.1s alone.

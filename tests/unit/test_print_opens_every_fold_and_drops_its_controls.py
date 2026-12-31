@@ -2,7 +2,7 @@
 
 Paper has no click: a closed fold printed as its 24 px summary, 382 controls
 printed as dead buttons, and a next command was cut at the right edge.
-`.fold-more` stays - it is the count of the rows the page does not print.
+`.fold-more` and `.more-lines` stay - each is the count of the rows the page does not print.
 
 Styleguide §2b.
 """
@@ -36,7 +36,7 @@ _READ = r"""
   return {
     closed: closed.length,
     short: closed.filter((d) => d.getBoundingClientRect().height < 40).map((d) => name(d.querySelector("summary"))),
-    controls: [...document.querySelectorAll("button:not(.fold-more), input, select")].filter(shown).map(name),
+    controls: [...document.querySelectorAll("button:not(.fold-more, .more-lines), input, select")].filter(shown).map(name),
     commands: document.querySelectorAll("code.next-command").length,
     clipped: [...document.querySelectorAll("code.next-command")].filter((c) => shown(c) && c.scrollWidth > c.clientWidth + 1)
       .map((c) => `${c.scrollWidth}>${c.clientWidth} ${c.textContent.slice(0, 40)}`),

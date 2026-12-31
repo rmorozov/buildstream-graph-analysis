@@ -73,7 +73,7 @@ _SURVEY = """(() => {
   // showing - a row past the bound is out of the document now.
   const rows = (t) => Number(t.getAttribute("data-rows"));
   const filtered = (t) => Boolean(
-    t.closest("[data-bounded], section")?.querySelector("input.table-filter"));
+    t.closest("[data-bounded], [id^=table-], section")?.querySelector("input.table-filter"));
   return {
     tables: tables.length,
     big: tables.filter((t) => rows(t) > GATE).map(
@@ -176,7 +176,7 @@ def at_scale(tmp_path_factory):
 @pytest.fixture(scope="module")
 def survey(at_scale):
     with Browser(find_chrome()) as browser:
-        return browser.measure(at_scale, _SURVEY.replace("GATE", str(GATE)), 1440, 900)
+        return browser.measure(at_scale, pages.every_table(_SURVEY.replace("GATE", str(GATE))), 1440, 900)
 
 
 @pytest.fixture(scope="module")

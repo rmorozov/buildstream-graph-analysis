@@ -60,8 +60,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from browser import NO_BROWSER, Browser, find_chrome
 from degenerate_store import SHAPES, damaged
 
-from tests.viewer_source import home
-
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
@@ -354,10 +352,11 @@ class TestTheContainmentItselfWorks:
 
         assets = tmp_path / "viewer"
         shutil.copytree(ASSET_DIR, assets)
-        views = assets / home("renderOverview").name
+        views = assets / "part_time.js"
         source = views.read_text(encoding="utf-8")
-        anchor = "export function renderOverview(payload) {"
-        assert anchor in source, "renderOverview moved; re-anchor the probe"
+        # `UX-4658`: a row of a part is contained the way a section is.
+        anchor = "function programs(context) {"
+        assert anchor in source, "programs moved; re-anchor the probe"
         views.write_text(
             source.replace(anchor, anchor + '\n  throw new TypeError("UX-335 containment probe");', 1), encoding="utf-8"
         )
@@ -377,13 +376,13 @@ class TestTheContainmentItselfWorks:
 
         value = got["value"]
         assert value["refused"] is None, "the page still refuses as a whole, so containment did not contain"
-        assert [card["section"] for card in value["failed"]] == ["overview"], value["failed"]
+        assert [card["section"] for card in value["failed"]] == ["programs"], value["failed"]
         assert value["sections"] > 20, ("the rest of the report went with it", value)
         # The card names the *payload*, because the section is the
         # consequence and the document is the cause - a reader told only
-        # "overview failed" has nowhere to go next.
+        # "programs failed" has nowhere to go next.
         [card] = value["failed"]
         assert card["payload"] == "report.json", card
         errors = [e["text"] for e in got["console"] if e["level"] in ("error", "assert")]
         assert any("UX-335 containment probe" in t for t in errors), errors
-        assert any('section "overview" failed on report.json' in t for t in errors), errors
+        assert any('section "programs" failed on report.json' in t for t in errors), errors

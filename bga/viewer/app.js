@@ -32,14 +32,13 @@ import { applyFocus, applyMarks, clearFocus, driveFilters, focusedElement, readM
          renderFocusBar, renderMarkSummary } from "./focus.js";
 import { copy, elementsDrawn } from "./tables.js";
 import { render } from "./sections.js";
-import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
+import { filterSection, nameTable, renderStructured, showNamed, showTable, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
 import { decisionInvestigation, investigate, investigateButton, markSince, seatFindings, traceUrl } from "./findings.js";
 import { partCompare } from "./part_compare.js";
 import { partElements } from "./part_elements.js";
-import { renderDecision, renderEdgeWhatIf, renderHorizon } from "./part_first.js";
-import { partTime, renderCriticalPath, renderOverview } from "./part_time.js";
-import { partTrust, renderEvidence, renderInvestigation, renderProvenanceRecords } from "./part_trust.js";
-import { renderQuestions } from "./perfetto_questions.js";
+import { renderDecision, renderHorizon } from "./part_first.js";
+import { partTime } from "./part_time.js";
+import { partTrust, renderInvestigation } from "./part_trust.js";
 import { partMachine } from "./part_machine.js";
 import { fillRows, fillWhenIdle } from "./rows.js";
 
@@ -220,12 +219,14 @@ export function wireJumpBox(host, root, payload, context = {}) {
       return;
     }
     const escaped = CSS?.escape?.(target.key) ?? target.key;
-    const row = () => document.getElementById(target.section)?.querySelector(`[data-binary="${escaped}"]`);
+    const place = () => document.getElementById(`table-${target.section}`) ?? document.getElementById(target.section);
+    const row = () => place()?.querySelector(`[data-binary="${escaped}"]`);
     // `UX-1177`, `UX-1225`: a binary's own table is filtered to it, mounted or not, so the jump lands on it.
     if (target.kind === "binary") filterSection(document, target.section, `binary:${target.key}`);
+    if (target.key.startsWith("table-")) showTable(document, target.key.slice("table-".length));
     const node = target.kind === "section"
       ? document.getElementById(target.key)
-      : row() ?? document.getElementById(target.section);
+      : row() ?? place();
     if (!node) return;
     target.pick?.();
     // UX-347: a folded chapter is not a wall. Every way in opens it
@@ -240,7 +241,7 @@ export function wireJumpBox(host, root, payload, context = {}) {
     // anchor the way a rail link's own navigation does - written here,
     // and `wireViewState`'s delegated "change" recaptures the rest.
     const key = target.kind === "section" ? target.key
-      : node.closest?.("[data-section]")?.getAttribute("data-section");
+      : (node.closest?.("[id^='table-']")?.id ?? node.closest?.("[data-section]")?.getAttribute("data-section"));
     if (key) {
       history.replaceState(history.state, "", joinHash(key, splitHash(location.hash).query));
       root.dispatchEvent?.(new Event("change", { bubbles: true }));
@@ -265,7 +266,19 @@ export function wireJumpBox(host, root, payload, context = {}) {
     clear();
   };
 
+  // `UX-4660`: a table of the list of every figure is found by its name; the list is made by the first letter typed.
+  let listed = false;
+  const listTables = () => {
+    listed = true;
+    fillRows(root);
+    for (const line of root.querySelectorAll?.("#figures .tables > li") ?? []) {
+      const [part, name] = [...line.children].map((n) => n.textContent);
+      targets.push({ kind: "section", key: line.id, text: part === "Run" ? name : `${part} \u203a ${name}` });
+    }
+  };
+
   const render = () => {
+    if (!listed) listTables();
     const groups = paletteResults(targets, box.value, payload);
     list.replaceChildren();
     none.textContent = "";
@@ -709,34 +722,18 @@ async function boot() {
     // ten more buttons than it was written for. Passed in rather than
     // reached for, so `render` stays a pure function of what it is
     // given.
+    const drawnParts = PAGE_PARTS.filter((part) => part.draw);
     render(payload, schemas[payload.schema], root,
-           run.has_timeline ? investigate : null);
+           run.has_timeline ? investigate : null, drawnParts.flatMap((part) => part.sections ?? []));
     // UX-203: the *compare* document: an analyze one has neither the band nor the candidate's length.
     const comparison = await optional(run, "compare");
 
-    // UX-202: the overview above the sections, and the evidence header
-    // above even that - what the capture can support, before any
-    // number is believed. Prepended in reverse so evidence ends up
-    // first.
-    // UX-206: the chain drawn, hung off the overview's execution
-    // segment - the "where did the time go" spine, as a list with
-    // widths rather than a graph layout problem.
-    // UX-1357: the chain card prices dropping one of its edges.
     const ask = (query, of = "whatif") => async (value) => {
       const response = await fetch(`${of}.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}${runQuery().replace("?", "&")}`);
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error ?? response.status);
       return answer;
     };
-    const chain = contained(document, "critical_path", "report.json", () => {
-      const card = renderCriticalPath(payload);
-      const edge = card && renderEdgeWhatIf(payload, served() ? ask("drop_edge") : null, { run: run.command_run });
-      // `UX-4623`: a question of its own, one press under the path, and a control on paper.
-      if (edge) card.append(el("details", { class: "rest", "data-fold": "rest", "data-print": "held" }, el("summary", {}, "What would dropping one dependency on it save?"), edge));
-      return card;
-    });
-    if (chain) root.append(chain);
-
     // `UX-4496`: the plan as bars with a box each. A prefix of it is published; any other choice is asked of a
     // server, or shown as the command where there is none (`UX-230`, `UX-199`).
     const horizon = contained(document, "horizon", "report.json", () => renderHorizon(payload, served()
@@ -744,13 +741,6 @@ async function boot() {
 
     // A plan that could not be drawn says so in its chapter, not inside a fold.
     if (horizon && horizon.id !== "horizon") root.append(horizon);
-    const overview = contained(document, "overview", "report.json",
-                               () => renderOverview(payload));
-    if (overview) root.append(overview);
-    const evidence = contained(document, "evidence", "report.json",
-                               () => renderEvidence(payload));
-    if (evidence) root.append(evidence);
-
     // UX-207: **first screen = decision, everything else = evidence.**
     // The reader knows what deserves attention before reading anything
     // that justifies it.
@@ -820,33 +810,6 @@ async function boot() {
       }
       root.append(node);
     }
-    // UX-199: the export used to strip the link to the questions page
-    // and leave nothing behind it - functionality lost rather than
-    // moved. They are inlined here instead, from the same module
-    // `sql.html` renders, so the two cannot drift.
-    if (!served()) {
-      // `UX-348`: the section says how to open the timeline, so it has
-      // to know whether there is one - the same fact `UX-194`'s
-      // dead-control rule gates the header button on.
-      root.append(renderQuestions(el, {
-        hasTimeline: Boolean(run.has_timeline),
-        // UX-364: which planes are in the trace, so the lead names what
-        // the reader sees. `UX-431`: and what the edges became.
-        tracePlanes: run.trace_planes, flowLosses: run.trace_flow_losses,
-        // `UX-530`: and why a plane is missing, when this file narrowed
-        // rather than refused.
-        timelineDegraded: run.timeline_degraded,
-        // `UX-545`: and when it refused outright - what it refused, the
-        // ceiling, and the recipe. Without these the page told a
-        // refusal it had no build log.
-        timelineOmitted: run.timeline_omitted,
-        timelineRecipe: run.timeline_recipe,
-        // `UX-369`: this run's own elements, and the one the report is
-        // already pointing at. The three element-scoped queries used
-        // to substitute `macro_micro`'s `core.bst` on every project.
-        elements: elementUids(payload),
-        element: payload.headline?.top_actions?.find((a) => a?.element_uid)?.element_uid ?? null }));
-    }
     // UX-194: only when there is a timeline behind it. A dead button is
     // worse than no button - the run that has no Plane 2 log is exactly
     // the run whose user would spend a minute wondering what broke.
@@ -865,12 +828,6 @@ async function boot() {
     // `placeBlast` a day earlier; both are gone, because two mechanisms
     // deciding one order is how a page ends up with an order nobody can
     // predict.
-    // `UX-357`: the provenance index gains a block per claim, before
-    // the chapters file the sections. The same relationship `elements`
-    // has with the element sections - an index over the population and
-    // a detail block per row.
-    renderProvenanceRecords(payload, root, schemas[payload.schema]);
-
     seatFindings(root);
     drawParts(root, PAGE_PARTS, { payload, comparison, schemas, run, store, aggregate, served: served(), later: (name) => optional(run, name), ask });
     chapters(root, document, payload, comparison, PAGE_PARTS);
@@ -1088,6 +1045,7 @@ async function boot() {
       for (const view of root.querySelectorAll?.("select.preset-view") ?? []) {
         if (view.selectedIndex && !kept.has(`v.${view.dataset.table}`)) { view.selectedIndex = 0; view.dispatchEvent(new Event("change")); }
       }
+      showNamed(document, query);
       for (const table of root.querySelectorAll?.("table[data-table]") ?? []) {
         const box = table.parentNode?.querySelector?.(".table-tools input.table-filter");
         if (box?.value && !kept.has(`f.${table.getAttribute("data-table")}`)) {
@@ -1110,6 +1068,7 @@ async function boot() {
       openElement(splitHash(location.hash).anchor);
       revealAnchor(splitHash(location.hash).anchor);
     });
+    showNamed(document, splitHash(location.hash).query);
     openElement(splitHash(location.hash).anchor);
     // A pasted `#confidence` lands on a document whose chapters are
     // folded, and the browser has already tried to scroll before this

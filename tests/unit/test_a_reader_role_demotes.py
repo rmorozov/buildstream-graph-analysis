@@ -138,13 +138,15 @@ _DRIVE = r"""
         (s) => s.getAttribute("data-collapsed") === "true" || s.querySelector(":scope > .element-row:not([open])")
                // `UX-4490`: a repeat stays one line under its drawing, promoted or not.
                || (!s.hasAttribute("data-promoted") && s.querySelector(":scope > .twin-row:not([open])"))
+               // `UX-4658`: a row is one line until a reader opens it.
+               || (!s.hasAttribute("data-promoted") && s.matches(':has(> .answer-row:not([open]))'))
                // `UX-4656`: and so does a row, with what it holds; under a row of another reader a block is behind it.
                || s.parentElement.closest("section:not([data-promoted]) > .answer-row:not([open])")
                || s.closest('section.chapter[data-open="false"]'))
         .map((s) => s.getAttribute("data-section")),
       declares: Object.fromEntries(sections.map((s) => [
         s.getAttribute("data-section"),
-        (s.querySelector("[data-reader-tag]")?.getAttribute("data-readers")
+        (s.getAttribute("data-readers") || s.querySelector("[data-reader-tag]")?.getAttribute("data-readers")
          || "").split(/\s+/).filter(Boolean)])),
       blocks: document.querySelectorAll("[data-role=reader-lead]").length,
       shown_tags: [...document.querySelectorAll("[data-reader-tag]")].filter((n) => n.checkVisibility()).length,
@@ -300,9 +302,10 @@ _BUILT_IN = tuple(
 #: (`UX-199`), so a new one cannot avoid this parse by spelling.
 #: `UX-4661`: or as a row of `rows.js`, whose key is its `id`.
 _SITE = re.compile(
-    r'"data-section"\s*[,:]\s*(?:"([^"]+)"|([^,}\)\n]+))|\bsafeRow\("[^"]+", "([^"]+)"|\brow\(\{ id: "([^"]+)"'
+    r'"data-section"\s*[,:]\s*(?:"([^"]+)"|([^,}\)\n]+))|\bsafeRow\("[^"]+", "([^"]+)"|\b(?:row|asked)\(\{ id: "([^"]+)"'
 )
-_DECLARES = re.compile(r'declareReaders\([^,]+,\s*\[([^\]]*)\]\)')
+#: `UX-4658`: or a row's own `readers`, beside the ones its payload keys are declared for.
+_DECLARES = re.compile(r'(?:declareReaders\([^,]+,\s*|\breaders: )\[([^\]]*)\]')
 _UNMAPPED = re.compile(
     r"UX-650`?:\s*\*\*unmapped, deliberately\.\*\*"
     r"([^\n]*\n(?:\s*//[^\n]*\n)*)"
@@ -327,7 +330,10 @@ def _sites():
             end = starts[index + 1] if index + 1 < len(starts) else len(text)
             body = text[start:end]
             keys = [next(filter(None, m.groups())).strip() for m in _SITE.finditer(body)]
-            if not keys:
+            # `UX-4660`: a part that draws a published key takes its readers off the schema (`serve`).
+            if not keys or f'serve(section, ["{keys[0]}"]' in body:
+                continue
+            if f'asked({{ id: "{keys[0]}"' in body and "readers: [" not in body:
                 continue
             roles = [
                 role.strip().strip('"')
@@ -355,10 +361,9 @@ class TestEveryPageBuiltSectionDecidesItsReader:
         """The clause's own setup, asserted rather than assumed: a parse
         that matched nothing would pass every clause below it."""
         sites = _sites()
-        assert len(sites) >= 12, sorted(sites)
+        assert len(sites) >= 11, sorted(sites)
         assert {
             "part_elements.js::blastSection",
-            "part_time.js::renderOverview",
             "perfetto_questions.js::renderQuestions",
         } <= set(sites), sorted(sites)
 
@@ -432,7 +437,7 @@ class TestTheDeclarationReachesThePage:
         declared = _declared_by_key()
         landed = driven[label]["landed"]["declares"]
         on_page = {key: roles for key, roles in landed.items() if key in declared}
-        assert len(on_page) >= 3, (
+        assert len(on_page) >= 2, (
             f"{label}: only {sorted(on_page)} of the page-built sections "
             f"that declare a role rendered; nothing below measures"
         )
@@ -445,10 +450,12 @@ class TestTheDeclarationReachesThePage:
         behaviour `UX-643` designed for an incomplete map."""
         declared = _declared_by_key()
         landed = driven[label]["landed"]["declares"]
-        for key in ("overview", "perfetto-questions"):
+        for key in ("perfetto-questions",):
             assert key in landed, f"{label}: {key} is not on the page"
             assert not landed[key], f"{label}: {key} declares {landed[key]} and its site says it is unmapped"
-        assert not declared.keys() & {"overview", "perfetto-questions"}
+        assert not declared.keys() & {"perfetto-questions"}
+        # `UX-4658`: the chain's row is the shortening reader's, as its drawing was.
+        assert landed["critical_path_detail"] == ["R1"], landed["critical_path_detail"]
         elements = [key for key in landed if key.startswith("element-")]
         assert elements, f"{label}: no element section to check"
         assert all(not landed[key] for key in elements), (

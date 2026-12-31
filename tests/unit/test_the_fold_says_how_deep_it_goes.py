@@ -558,6 +558,11 @@ const folds = (root) => all(root, (n) => n.tagName === "details"
 
 _TAIL = r"""
 const root = named["report"] ?? body;
+// `UX-4660`: the records the page has no question for are drawn from the list of every figure, each on its press.
+const list = root.querySelector("#figures > details");
+list.open = true;
+list.dispatchEvent({ type: "toggle" });
+for (const show of list.querySelectorAll("button[data-show]")) show.click();
 const expands = all(root, (n) => n.attrs?.["data-expand"])
   .map((n) => n.attrs["data-expand"]);
 const out = { folds: folds(root), expands, scrollChains: chains(root),

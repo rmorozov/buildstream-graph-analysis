@@ -259,13 +259,21 @@ class TestARailClickLandsUnderTheHeader:
         `UX-4622`, `UX-4623`: a part of a question left the rail and the foot is rows: 34, 25/9.
         `UX-4624`, `UX-4626`: the figures behind the plan and the path left the rail too: 28, 19/9.
         `UX-4633`, `UX-4635`: the findings are in five chapters and the run's identity under its checks: 27, 21/6.
+        `UX-4658`, `UX-4659`, `UX-4660`: three questions are rows of one line, so more of them stand where the page ends: 27, 14/13.
         `UX-4652`: a few pixels of the foot are the font's, so what is held is who may escape, and that nobody joins them."""
         at_end = {row["id"] for row in landings if row["fromEnd"] == 0}
         assert len(landings) >= 20, len(landings)
         assert at_end <= {
+            "also-believe",
+            "also-machine",
+            "also-time",
+            "cache",
             "confidence",
-            "findings-believe",
+            "latent_heavies",
             "nothing-elements",
+            "peak_memory",
+            "remote-execution",
+            "run_instance",
             "serialization_point_risks",
             "utilization_envelope",
         }, sorted(at_end)
@@ -320,13 +328,7 @@ class TestARailClickIntoAFoldLandsUnderTheHeader:
         passing set unmeasured. `UX-4622`: the identity section's parts are two more. `UX-4635`: they are under the checks, with the gates' and the figures' own."""
         # `UX-4654`: every named fold of a question is driven, not the eight a section that the side list named.
         assert sorted(row["id"] for row in fold_landings) == [
-            "cache--target-closure",
-            "confidence--contracts",
-            "confidence--hard-gates",
-            "confidence--host-manifest",
-            "confidence--static-census",
             "nothing-elements--serialized-pairs",
-            "occupancy--buckets",
             "restructuring--edges",
             "restructuring--projection",
             "serialization_point_risks--pinned-elements",
@@ -382,9 +384,9 @@ _TWICE = r"""
   await wait(20);
   press(document.querySelector("#restructuring, #graph_metrics").id);
   await wait(__GAP__);
-  press("binary_cost");
+  press("critical_path_detail");
   await wait(60);
-  const at = document.getElementById("binary_cost");
+  const at = document.getElementById("critical_path_detail");
   return Math.round(at.getBoundingClientRect().top - parseFloat(getComputedStyle(at).scrollMarginTop)) || 0;
 })()
 """

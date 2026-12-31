@@ -144,7 +144,8 @@ class TestTabFromTheTopReachesEveryChapter:
     def test_the_stops_are_every_chapters_rail_row_in_order(self, journey):
         ids, trace = journey
         stops = [row["chapterOpen"] for row in trace if row["chapterOpen"]]
-        assert stops == ids, (stops, ids)
+        # `UX-4660`: the page has fewer stops, so the walk may come round to the first of them again.
+        assert stops[: len(ids)] == ids, (stops, ids)
 
     def test_every_fold_stop_shows_the_same_computed_ring(self, journey):
         _, trace = journey
@@ -222,7 +223,8 @@ class TestTheFirstTabFromAFreshLoadStartsAtTheTop:
     def test_a_forward_walk_reaches_every_chapter_decide_first(self, fresh_journey):
         ids, _, trace = fresh_journey
         stops = [row["chapterOpen"] for row in trace if row["chapterOpen"]]
-        assert stops == ids, (stops, ids)
+        # `UX-4660`: the page has fewer stops, so the walk may come round to the first of them again.
+        assert stops[: len(ids)] == ids, (stops, ids)
         assert stops[0] == "decide", stops
 
 
@@ -314,7 +316,9 @@ class TestEveryFocusableClassShowsTheRingForReal:
 _OPEN_EVERY_CHAPTER = (
     '(() => { for (const b of document.querySelectorAll("button.chapter-open")) b.click(); '
     # `UX-4495`: a table is under its block's own row.
-    'for (const d of document.querySelectorAll("details.answer-row")) d.open = true; return null; })()'
+    'for (const d of document.querySelectorAll("details.answer-row")) d.open = true; '
+    # `UX-4660`: and a table the page draws as bars is in the list of every figure.
+    f"{pages.EVERY_TABLE_JS} return null; }})()"
 )
 
 _READ_EXPAND = r"""

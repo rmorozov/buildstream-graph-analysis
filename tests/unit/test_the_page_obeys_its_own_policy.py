@@ -207,14 +207,16 @@ class TestNoPageRunsAnInlineScript:
                     "part_elements.js",
                     "part_first.js",
                     "primitives.js",
+                    "rows.js",
                 )
             )
         )
         for expected in (
             "fill.style.width",
-            'bar.style.setProperty("--from"',
+            # `UX-4651`: `rows.js` draws every bar's segments, `UX-4658` the waterfall's too.
+            'part.style?.setProperty?.("--from"',
             "row.style.paddingLeft",
-            'bar.style.setProperty("--w"',
+            'part.style?.setProperty?.("--w"',
         ):
             assert expected in code, f"{expected} is gone - the width channel it carries is not drawn any more (UX-263)"
 

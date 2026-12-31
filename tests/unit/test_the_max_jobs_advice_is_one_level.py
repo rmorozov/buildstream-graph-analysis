@@ -193,7 +193,7 @@ def browser():
 @pytest.mark.medium
 def test_the_advice_row_is_one_level_and_capped(tmp_path_factory, browser):
     uri = _advice_uri(tmp_path_factory.mktemp("advice-small"), _RANKED)
-    result = browser.measure(uri, ELEMENTS_TABLE_JS)
+    result = browser.measure(uri, pages.every_table(ELEMENTS_TABLE_JS))
 
     assert result is not None, "no capacity_recommendation.max_jobs_advice.elements table"
     assert result["nestedTables"] == 0, f"priced must not draw its own nested table: {result['nestedTables']} found"
@@ -211,14 +211,9 @@ def test_the_advice_row_is_one_level_and_capped(tmp_path_factory, browser):
     # The JSON order is the order drawn (§ Required Fix): priced
     # lowerings first, refusals last.
     assert result["order"] == ["libc.bst", "libb.bst", "liba.bst", "core.bst"], result["order"]
-    # `shapeOf`'s own floor for any non-empty array-of-records is 2 (the
-    # array is a level, each row is a level); `priced` staying nested
-    # per row (the contract) adds one more. See this task's Outcome.
-    assert result["levels"] == "3", (  # shapeOf(elements), priced kept nested per the contract
-        f"data-levels={result['levels']!r} - if this ever reads \"1\", "
-        f"`priced` has left the row and the Outcome's flagged decision "
-        f"has been resolved; update this assertion, don't relax it"
-    )
+    # `UX-4660`: the list of every figure holds the table itself, so no
+    # fold stands between its line and its rows, and no depth is said.
+    assert result["levels"] is None and result["foldPath"] is None, (result["levels"], result["foldPath"])
 
 
 @needs_browser
@@ -229,7 +224,7 @@ def test_over_the_cap_the_badge_and_a_filter_appear(tmp_path_factory, browser):
     # what the badge and the filter are keyed off.
     rows = [_row(f"lowered-{n}.bst", 4, 2, price_cost_us=1000 + n) for n in range(85)]
     uri = _advice_uri(tmp_path_factory.mktemp("advice-scale"), rows, name="advice-scale")
-    result = browser.measure(uri, ELEMENTS_TABLE_JS)
+    result = browser.measure(uri, pages.every_table(ELEMENTS_TABLE_JS))
 
     assert result is not None
     assert result["badge"] and CAPPED_BADGE.match(result["badge"]), result["badge"]

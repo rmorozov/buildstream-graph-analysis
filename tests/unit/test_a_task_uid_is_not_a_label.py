@@ -111,8 +111,8 @@ class TestOnTheRealPage:
 
     def test_no_rendered_label_is_a_composite_uid(self, tmp_path_factory):
         look = """(() => {
-          const s = document.querySelector(
-            'section[data-section="wall_clock_share_us"]');
+          // `UX-4660`: the table is in the list of every figure.
+          const s = document.getElementById("table-wall_clock_share_us");
           if (!s) return { found: false };
           // `UX-864`: eleven keys is past `classify`'s inline
           // threshold, so this section is now the map table, not the
@@ -131,7 +131,7 @@ class TestOnTheRealPage:
         into = tmp_path_factory.mktemp("task-uid")
         uri = pages.export_uri(pages.FIXTURES["macro_micro"], into)
         with Browser(find_chrome()) as browser:
-            seen = browser.measure(uri, look, 1440, 900)
+            seen = browser.measure(uri, pages.every_table(look), 1440, 900)
 
         assert seen["found"], "the fixture no longer renders the section"
         assert seen["rows"] > 1, seen

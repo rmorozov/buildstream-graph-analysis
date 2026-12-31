@@ -1,55 +1,164 @@
-// `UX-4650`: part F of the page, what each statement rests on.
+// `UX-4650`, `UX-4660`: part F of the page, what each statement rests on, and every figure of the run.
 import { shellLine } from "./controls.js";
 import { elementFacts, elementHistory, resolvePath } from "./element.js";
-import { TERMS, doubts, el, quantity, tally, title } from "./format.js";
+import { childNode, doubts, el, hintsOf, pathLabel, pathTrail, quantity, quantityAt, tally, title } from "./format.js";
+import { trustChecks } from "./pairs.js";
 import { elementAnchor } from "./primitives.js";
+import { note } from "./rows.js";
+import { sectionOf } from "./sections.js";
+import { listTable, renderStructured } from "./structured.js";
 import { plural } from "./tables.js";
-import { declareReaders, many, statusLine } from "./views.js";
-import { factText, renderProvenance } from "./findings.js";
+import { many } from "./views.js";
+import { alsoFound, asked, factText, rowsOf, serve, shownValue } from "./findings.js";
 
-/**
- * `UX-357`: one provenance block per published claim, under the index.
- *
- * `provenance` renders as a table, because that is what its schema
- * declares - `bga:columns` names `claim` and `kind`, and a table takes
- * the two scalar columns and drops everything nested. Measured on
- * `macro_micro`: the section drew the claim and the numbers, and
- * withheld the four things that make it provenance -
- *
- * ```text
- *   rule.module           0 of 12
- *   rule.name             0 of 5
- *   rule.observed_path    0 of 5
- *   rule.sentence         1 of 12
- *   unpublished_inputs    0 of 3
- *   evidence[].path       7 of 29
- * ```
- *
- * - which is the one section on the page whose whole job it fails by
- * rendering. A provenance section that shows the verdict and hides the
- * rule is an assertion.
- *
- * The shape is the page's own, not a new one: an **index table plus a
- * detail block per row**, which is exactly what `elements` and the
- * element sections are. `UX-338` forbids drawing one population twice
- * as two full renderings; a two-column index over twelve claims and
- * twelve folded records is the relationship that item's own fix left
- * in place.
- */
-export function renderProvenanceRecords(payload, root, schema = null) {
-  const section = root?.querySelector?.('[data-section="provenance"]');
-  if (!section) return 0;
-  const records = Array.isArray(payload?.provenance) ? payload.provenance : [];
-  let drawn = 0;
-  for (const record of records) {
-    const block = renderProvenance(record,
-      { label: record.claim ? title(record.claim) : "", schema });
-    if (!block) continue;
-    block.id = `provenance-${record.claim}`;
-    (section.querySelector("details.rest") ?? section).append(block);
-    drawn += 1;
-  }
-  return drawn;
+/** What was checked of this run, and what to watch for; it stands open, as the chapter is asked for it. */
+function checks(context) {
+  const { payload } = context;
+  const drawn = trustChecks(payload);
+  if (!drawn) return null;
+  const section = el("section", { "data-section": "confidence", id: "confidence", "data-rail": "prove" }, el("h2", {}, "What was checked?"), drawn);
+  // The blocks these lines took the place of are addresses of them.
+  section.append(...["violations", "timestamp_agreement", "duration_resolution", "plane2_coverage", "element_join_coverage"]
+    .filter((key) => (key === "violations" ? !payload[key]?.length : payload[key]))
+    .concat(["hard-gates", "static-census", "elements-unassessable", "host-manifest", "build-class", "producer", "jobserver", "contracts"].map((part) => `confidence--${part}`))
+    .map((id) => el("span", { id })));
+  return serve(section, ["confidence"], context);
+}
+
+/** Records that contradict each other, and the verdicts another reading of the same run does not share. */
+function contradictions(context) {
+  const { payload, schemas } = context, rows = payload.violations ?? [];
+  if (!rows.length) return null;
+  const { apart, unfit, stopped } = doubts(payload), deciding = rows.filter((row) => row.decides).length;
+  return asked({ id: "violations", question: "What does not agree?", json: ["violations"], findings: ["build-failed", "failed-task-time"], grade: "warning",
+    answer: [apart ? plural(apart, "contradiction") : null, unfit ? `${plural(unfit, "warning")} that the machine did not fit the work` : null, stopped ? "the build did not finish" : null,
+      deciding ? `${many(deciding, "of them bears", "of them bear")} on the advice above` : null].filter(Boolean).join("; ") + ".",
+    body: () => listTable("violations", rows, hintsOf(schemas?.[payload.schema]?.properties?.violations), schemas?.[payload.schema]?.properties?.violations) }, context);
+}
+
+/** One statement of the page: its rule in a sentence, its threshold, and the figures it was read from. */
+function statement({ claim, rule = {}, evidence = [], unpublished_inputs: hidden = [], document: from }, schema) {
+  const read = evidence.map((ref) => `${pathLabel(schema, ref.path)} ${ref.resolved === false ? "(not in this report)" : ref.elided ?? shownValue(ref.value, quantityAt(schema, ref.path))}`);
+  const compared = rule.observed_path ? `${pathLabel(schema, rule.observed_path)} ` : "";
+  const rests = [rule.name ? `Line: ${compared}${rule.comparison ?? "="} ${[rule.threshold].flat().map((one) => shownValue(one, rule.threshold_quantity)).join(" and ")}.` : compared ? `Needs: ${compared}${rule.comparison}.` : null,
+    read.length ? `Read from: ${read.join("; ")}.` : null, hidden.length ? `Also read, not in this report: ${hidden.map((path) => pathLabel(schema, path)).join(", ")}.` : null].filter(Boolean);
+  return el("li", { id: `provenance-${claim}`, "data-provenance": claim, "data-document": from, "data-rule": rule.name ?? "", "data-module": rule.module ?? "" },
+    el("span", { "data-raw": claim }, title(claim ?? "")), el("span", {}, rule.sentence ?? "Computed, with no rule."), rests.length ? el("small", { title: [rule.observed_path, ...evidence.map((ref) => ref.path), ...hidden].filter(Boolean).join(", ") }, rests.join(" ")) : null);
+}
+
+const STATEMENTS_SHOWN = 8;
+
+function statements(context) {
+  const { payload, schemas } = context, records = (Array.isArray(payload.provenance) ? payload.provenance : []).filter((one) => one?.rule);
+  if (!records.length) return null;
+  return asked({ id: "provenance", question: "What is each statement based on?", json: ["provenance"], answer: `${many(records.length, "statement")}, each with its rule.`,
+    body: () => {
+      const lines = records.map((one) => statement(one, schemas?.[payload.schema]));
+      return firstOf(lines, STATEMENTS_SHOWN, "statements");
+    } }, context);
+}
+
+/** The first `shown` of `lines`, and the rest one press away. */
+function firstOf(lines, shown, noun) {
+  const list = el("ul", { class: noun }, lines.slice(0, shown));
+  if (lines.length <= shown) return list;
+  const more = el("button", { type: "button", class: "more-lines", "data-folded": String(lines.length - shown), "data-noun": noun }, `All ${tally(lines.length)} ${noun}`);
+  more.addEventListener?.("click", () => { list.append(...lines.slice(shown)); more.remove(); });
+  return [list, more];
+}
+
+/** Where and how the run was captured, and by what. */
+function captured(context) {
+  const { payload } = context, { host_manifest: host = {}, started_at: at, reused_commands: reused, run_dir: where, build_class: kind, producer: by } = payload.run_instance ?? {};
+  const { producer } = payload, tools = host?.toolchain ?? {}, again = Object.keys(reused ?? {}).length;
+  const facts = [host?.cpu_model ? `${host.cpu_model}, ${/physical/.test(host.cpu_label) ? host.cpu_label.replace(/physical$/, "$& cores") : many(host.cpu_count, "core")}` : null, host?.memory_bytes ? quantity(host.memory_bytes, "bytes") : null].filter(Boolean);
+  if (!facts.length && !producer && !at) return null;
+  const variant = Object.entries(kind?.variant ?? {}).map(([name, value]) => `${name}=${value}`);
+  return asked({ id: "run_instance", question: "Where and how was it captured?", also: ["producer", "evidence"], json: ["run_instance", "producer"],
+    answer: `${[facts.join(", ") || "The machine is not recorded", by?.version ? `captured by ${by.tool} ${by.version}` : null].filter(Boolean).join("; ")}.`,
+    body: () => [at ? note(`It began at ${at}.`) : null, where ? note(`Its files are in ${where}.`) : null, payload.plane2_coverage && payload.plane2_absence ? note(payload.plane2_absence) : null,
+      note([tools.bst ? `BuildStream ${tools.bst}` : null, tools.bwrap, tools.cc, host?.kernel_release ? `kernel ${host.kernel_release}` : null, host?.distro_id].filter(Boolean).join(", ").replace(/$/, ".").replace(/^\.$/, "No tool's version was recorded.")),
+      kind?.type ? note(`Compared with other builds of the type ${[kind.type, ...variant].join(", ")}.`) : null,
+      again ? note(`${many(again, "element")} took stored output.`) : null,
+      producer?.version ? note(`This report was written by ${producer.tool} ${producer.version}, as ${payload.schema}.`) : null] }, context);
+}
+
+//: A list of values this short is one figure; a longer one, and any list of records, is a table.
+const LIST_INLINE = 6;
+const plain = (value) => value === null || typeof value !== "object";
+
+/** `UX-4660`: every value of `payload`: `figures` are `{ path, value }` of one value each, `tables` are `{ path, value, node }` of many. */
+export function figuresOf(payload, schema) {
+  const figures = [], tables = [];
+  const walk = (value, node, path) => {
+    if (plain(value) || (Array.isArray(value) && value.length <= LIST_INLINE && value.every(plain))) { figures.push({ path, value }); return; }
+    // A map keyed by data, and a list, is a population; a record's own fields are figures.
+    if (Array.isArray(value) || (node?.additionalProperties && !node.properties)) { tables.push({ path, value, node }); return; }
+    if (!Object.keys(value).length) { figures.push({ path, value: null }); return; }
+    for (const [key, held] of Object.entries(value)) walk(held, childNode(node, key), path ? `${path}.${key}` : key);
+  };
+  // `fingerprint` matches one published analysis with another and answers nothing a reader asks; a finding is a card, with what it rests on.
+  walk(Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "fingerprint" && key !== "findings")), schema, "");
+  return { figures, tables };
+}
+
+const sizeOf = (value) => (Array.isArray(value) ? value.length : Object.keys(value).length);
+const FIGURES_SHOWN = 12, SAID_UNDER = 10;
+
+function everyFigure(context) {
+  const { payload, schemas } = context, schema = schemas?.[payload.schema];
+  const { figures, tables } = figuresOf(payload, schema), top = (path) => path.split(".")[0];
+  // `UX-536`: with no Plane 2 these are not zeros that were measured.
+  const unseen = payload.plane2_coverage ? /^$/ : /^element_join_coverage\./;
+  const named = ({ path }) => (path.includes(".") ? [title(top(path)), pathTrail(schema, path).split(" \u203a ").slice(1).join(" \u203a ")] : ["Run", pathLabel(schema, path)]);
+  const said = ({ path, value }) => (Array.isArray(value) ? value.map((one) => shownValue(one)).join(", ") || "none" : value === null ? "none" : value === 0 && unseen.test(path) ? "not captured" : shownValue(value, typeof value === "number" ? quantityAt(schema, path) : undefined));
+  const about = (path) => path.split(".").reduce((node, key) => childNode(node, key), schema)?.description;
+  return asked({ id: "figures", question: "Every figure of this run", also: ["summary", "document_shape", "task_durations_us", "wall_clock_share_us"], answer: `${many(figures.length, "figure")} and ${many(tables.length, "table")}, in one list you can search.`,
+    body: () => {
+      const box = el("input", { type: "search", class: "table-filter", name: "figures", placeholder: "Search the figures", "aria-label": "Search the figures" });
+      const list = el("ul", { class: "figures" }), told = el("p", { class: "note", role: "status" });
+      const all = el("button", { type: "button", class: "more-lines", "data-noun": "figures" });
+      const line = (one, explain) => {
+        const [part, name] = named(one);
+        return el("li", { "data-figure": one.path }, el("span", { class: "muted" }, part), el("span", {}, name, explain && about(one.path) ? el("small", {}, ` ${about(one.path)}`) : null),
+          el("span", { class: "num", "data-raw": plain(one.value) ? String(one.value) : null }, said(one)));
+      };
+      const words = figures.map((one) => `${one.path} ${named(one).join(" ")} ${said(one)}`.toLowerCase());
+      const fill = (whole = false) => {
+        const asks = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean), hits = figures.filter((one, at) => asks.every((ask) => words[at].includes(ask)));
+        const shown = whole ? hits : hits.slice(0, FIGURES_SHOWN);
+        list.replaceChildren(...shown.map((one) => line(one, asks.length && hits.length <= SAID_UNDER)));
+        for (const row of tableLines) row.hidden = !asks.every((ask) => row.getAttribute("data-words").includes(ask));
+        told.textContent = asks.length ? `${many(hits.length, "figure")} and ${many(tableLines.filter((row) => !row.hidden).length, "table")} match.` : "";
+        all.hidden = shown.length === hits.length;
+        all.setAttribute("data-folded", tally(hits.length - shown.length));
+        all.textContent = `Show all ${tally(hits.length)}`;
+      };
+      const tableLines = tables.map(({ path, value, node }) => {
+        const words = named({ path }), show = el("button", { type: "button", "data-show": path }, "Show");
+        const row = el("li", { id: `table-${path}`, "data-figure": path, "data-words": `${path} ${words.join(" ")}`.toLowerCase() }, el("span", { class: "muted" }, words[0]), el("span", {}, words[1]),
+          el("span", { class: "num" }, many(sizeOf(value), "row")), sizeOf(value) ? show : null);
+        show.setAttribute("aria-label", `Show: ${words.filter(Boolean).join(", ")}`);
+        show.addEventListener?.("click", () => {
+          const drawn = (payload[path] && sectionOf(path, payload, schema)) || tableOf(path, value, node), address = document.getElementById(path);
+          if (address?.tagName === "SPAN") { address.remove(); drawn.id = path; }
+          (drawn.tagName === "TABLE" ? drawn : drawn.querySelector?.("table"))?.setAttribute("aria-label", words.filter(Boolean).join(" \u203a "));
+          show.remove();
+          row.append(drawn);
+        });
+        return row;
+      });
+      box.addEventListener?.("input", () => fill());
+      all.addEventListener?.("click", () => fill(true));
+      fill();
+      return [box, told, list, all, el("ul", { class: "figures tables" }, tableLines)];
+    } }, context);
+}
+
+/** One population as the table its schema declares. */
+function tableOf(path, value, node) {
+  const key = path.split(".").at(-1), records = Array.isArray(value) && value.length && value.every((one) => !plain(one) && !Array.isArray(one));
+  return records ? listTable(path, value, hintsOf(node), node) : renderStructured(key, value, hintsOf(node), node, 0, path);
 }
 
 /**
@@ -253,186 +362,6 @@ function investigationActions(payload, uid, options) {
   return rows;
 }
 
-// ------------------------------------------------- UX-372: the reader
-
-/**
- * What this capture can support, before any number is believed.
- *
- * `UX-156`'s tone, and the place the refusal banners belong: an
- * interrupted or suspended run says so here rather than floating above
- * a report that looks otherwise ordinary.
- */
-export function renderEvidence(payload) {
-  const confidence = payload?.confidence ?? {};
-  const instance = payload?.run_instance ?? {};
-  const host = instance.host_manifest ?? {};
-  const reason = instance.incomplete_reason;
-
-  const rows = [];
-  if (typeof confidence.primary === "number") {
-    rows.push(["Confidence",
-               `${(confidence.primary * 100).toFixed(0)}%`
-               + (confidence.band ? ` (${confidence.band})` : ""),
-               "confidence.primary"]);
-  }
-  if (typeof confidence.task_coverage === "number") {
-    rows.push(["Task coverage",
-               `${(confidence.task_coverage * 100).toFixed(0)}%`,
-               "confidence.task_coverage"]);
-  }
-  // UX-202: Plane 2's half of "what can this capture support". Absent
-  // when `analyze` had no Plane 2 report - and absent is the honest
-  // rendering: a "0%" row would claim the hook saw nothing, when the
-  // truth is that nobody looked.
-  const plane2 = payload?.plane2_coverage;
-  if (plane2 && typeof plane2.processes === "number") {
-    rows.push([TERMS.plane2_processes,
-               `${tally(plane2.processes)} processes`
-               + (typeof plane2.opens_coverage === "number"
-                  ? `, opens ${(plane2.opens_coverage * 100).toFixed(0)}%` : ""),
-               "plane2_coverage.processes"]);
-  }
-  if (host.cpu_model) {
-    rows.push(["Host",
-               [host.cpu_model, host.cpu_label,
-                host.memory_bytes
-                  && `${Math.round(host.memory_bytes / 1024 ** 3)} GiB`]
-                 .filter(Boolean).join(" · "),
-               "run_instance.host_manifest"]);
-  }
-  if (instance.started_at) {
-    rows.push(["Captured", instance.started_at, "run_instance.started_at"]);
-  }
-  const reused = Object.keys(instance.reused_commands ?? {}).length;
-  if (reused) rows.push(["Reused", `${tally(reused)} element${reused === 1 ? "" : "s"} took stored output`, "run_instance.reused_commands"]);
-  if (!rows.length && !reason) return null;
-
-  const section = document.createElement("section");
-  section.setAttribute("data-section", "evidence");
-  section.setAttribute("id", "evidence");
-  const heading = document.createElement("h2");
-  heading.textContent = "What this run supports";
-  section.append(heading);
-  // `UX-650`: R4 - "is this number trustworthy" is R4's question and
-  // this section is that question asked before any number is read. Its
-  // rows are `confidence.*`, and four of the five findings whose
-  // evidence lives there (`confidence`, `efficiency-score`,
-  // `cache-hit-ratio`, `run-mode-incremental`) are `ci-gatekeeper`.
-  declareReaders(section, ["R4"]);
-
-  // UX-207: **the refusal renders once.** It used to appear here *and*
-  // in `renderVerdict`, the same sentence in two banners - measured at
-  // two `data-incomplete` nodes on an interrupted fixture. The banner
-  // belongs above the decision, not inside a header a reader may have
-  // collapsed, so `renderVerdict` keeps it and this stops drawing it.
-  //
-  // Everything else here compresses to one line: six rows at the top of
-  // a page for values that matter only when they are alarming.
-  const status = document.createElement("p");
-  status.className = "status-line";
-  status.setAttribute("data-role", "status");
-  status.textContent = statusLine(payload);
-  // `UX-2922`: a disagreement about the diagnosis or its recommendation is read before either is acted on.
-  const deciding = (payload?.violations ?? []).filter((row) => row?.decides);
-  if (deciding.length) {
-    const link = el("a", { href: "#violations", "data-role": "disagreements",
-      title: "With the diagnosis or its advice" }, deciding.length === 1 ? "1 verdict disagrees" : `${deciding.length} verdicts disagree`);
-    status.append(" \u00b7 ", link);
-  }
-  section.append(status);
-
-  const fold = document.createElement("details");
-  fold.className = "evidence-detail";
-  fold.setAttribute("data-fold", "evidence");
-  // `UX-320` (styleguide §3a.1): this folds **published values** and
-  // said only "The numbers behind that" - a rabbit hole whose depth the
-  // reader could not see. `UX-318` gave the rule to the value folds
-  // `renderStructured` builds; the conformance pass found this one,
-  // built by hand here, outside it. One level, `rows.length` rows.
-  fold.setAttribute("data-levels", "1");
-  fold.setAttribute("data-rows", String(rows.length));
-  const summary = document.createElement("summary");
-  summary.textContent =
-    `The numbers behind that · 1 level, ${plural(rows.length, "row")}`;
-  fold.append(summary);
-
-  const list = document.createElement("dl");
-  list.className = "pairs";
-  for (const [label, value, field] of rows) {
-    const term = document.createElement("dt");
-    term.textContent = label;
-    const detail = document.createElement("dd");
-    detail.setAttribute("data-field", field);
-    detail.textContent = value;
-    list.append(term, detail);
-  }
-  fold.append(list);
-  section.append(fold);
-  return section;
-}
-
-/** The answer of each block of this part, read off published fields. */
-export const TRUST_ANSWERS = {
-  provenance: (rows) => (Array.isArray(rows) && rows.length > 1
-    ? `This report makes ${many(rows.length, "claim")}. Each has its rule, and the fields it was read from where it names them.` : null),
-  confidence(value) {
-    const { primary, band } = value ?? {};
-    return typeof primary === "number" ? `${quantity(primary, "share")} over all${band ? `: ${band}` : ""}.` : null;
-  },
-  timestamp_agreement(value) {
-    const { tasks_compared: all, tasks_shorter_than_bst: short, worst_shortfall_us: worst } = value ?? {};
-    if (typeof all !== "number" || typeof short !== "number") return null;
-    // The shortfall is published below zero.
-    return short ? `The log's own stamps give ${tally(short)} of ${many(all, "task")} less time than BuildStream does`
-      + (worst ? `, by ${quantity(Math.abs(worst), "duration_us")} at most.` : ".")
-      : `The log's own stamps give none of ${many(all, "task")} less time than BuildStream does.`;
-  },
-  run_instance(value, payload) {
-    const { started_at: at, host_manifest: host } = value ?? {};
-    return at ? `${at}${host?.cpu_model ? `, on ${host.cpu_model}${host.cpu_count ? ` with ${many(host.cpu_count, "core")}` : ""}` : ""}${payload?.producer?.version ? `, by ${payload.producer.tool} ${payload.producer.version}` : ""}.`
-      : Object.keys(value ?? {}).length ? "This capture does not say when it ran." : null;
-  },
-  producer: (value) => (value?.tool && value.version ? `${value.tool} ${value.version}.` : null),
-  document_shape(value) {
-    const { leaves, deepest_depth: deep } = value ?? {};
-    return typeof leaves === "number" && typeof deep === "number" ? `${many(leaves, "value")}, ${many(deep, "level")} deep at most.` : null;
-  },
-  plane2_coverage(value) {
-    const seen = value?.processes;
-    if (typeof seen !== "number") return null;
-    const alive = value.max_concurrency;
-    const span = value.wall_span_us;
-    const opened = value.opens_covered_processes;
-    const traced = value.process_count;
-    return `Plane 2 saw ${many(seen, "process", "processes")}`
-      + (typeof alive === "number" ? `, at most ${alive} alive at once` : "")
-      + (typeof span === "number" ? ` over ${quantity(span, "duration_us")}` : "")
-      + (opened === 0 ? "; the files they opened were not recorded."
-        : typeof opened === "number"
-          ? `; the files they opened were recorded for ${opened === seen ? "all" : tally(opened)} of them.` : ".")
-      + (typeof traced === "number" && traced !== seen
-        ? ` The capture traced ${many(traced, "process", "processes")} in all.` : "");
-  },
-  duration_resolution(value) {
-    const count = value?.element_count;
-    if (typeof count !== "number") return null;
-    const grid = typeof value.epsilon_us === "number"
-      ? ` the ${quantity(value.epsilon_us, "duration_us")} grid` : " the grid";
-    return `${many(count, "element")} ran for less than half${grid}, `
-      + "so their durations publish as zero: unmeasurable, not instantaneous.";
-  },
-  element_join_coverage(value) {
-    const counts = [value?.joined_elements, value?.plane1_elements,
-                    value?.plane2_elements];
-    if (!counts.every((n) => typeof n === "number") || counts[2] === 0) return null;
-    const [joined, one, two] = counts;
-    return joined === one && joined === two
-      ? `The two planes agree on all ${many(joined, "element")}.`
-      : `The two planes agree on ${tally(joined)} of ${many(one, "element")}; `
-        + `Plane 2 saw ${tally(two)}.`;
-  },
-};
-
 /** The answer that stands beside this part's question while it is shut. */
 export const partTrust = {
   id: "believe",
@@ -443,6 +372,8 @@ export const partTrust = {
     if (typeof primary !== "number") return null;
     const { ordering_violations: violations, band, task_coverage: timed, hard_gates: gates } = payload.confidence;
     const { apart, stopped } = doubts(payload);
+    // `UX-2922`: a disagreement about the diagnosis or its advice is said before the chapter is opened.
+    const bear = (payload.violations ?? []).filter((row) => row.decides).length;
     if (band === "high" && timed === 1 && !apart && !stopped && Object.values(gates ?? { none: false }).every(Boolean)) {
       return "High confidence: every recorded task was timed, and no check failed.";
     }
@@ -450,6 +381,13 @@ export const partTrust = {
       + "this run's own record"
       + (typeof violations === "number" && violations > 0
           ? `, and ${quantity(violations, "count")} recorded orderings `
-            + "contradict the graph." : ".");
+            + "contradict the graph." : ".")
+      + (bear ? ` ${bear === 1 ? "1 verdict disagrees" : `${tally(bear)} verdicts disagree`} with the advice above.` : "");
+  },
+  // The older blocks these rows say in one place each.
+  sections: ["confidence", "violations", "evidence", "timestamp_agreement", "duration_resolution", "provenance", "plane2_coverage", "element_join_coverage",
+    "summary", "run_instance", "producer", "document_shape"],
+  draw(context) {
+    return [...rowsOf([checks, contradictions, statements], context), alsoFound("believe", context.payload.findings), ...rowsOf([captured, everyFigure], context)];
   },
 };

@@ -102,7 +102,7 @@ prepare() {
 }
 
 builds() {
-    local list name out
+    local list name out arm failed
     # the first thread of each core that this process may use
     list=$(python3 - "$CPUS" << 'PY'
 import os
@@ -135,7 +135,13 @@ PY
             uname -r
         } > arms/host.txt
         taskset -c "$list" python3 "$HERE/arms.py" build "$DIR/fdsdk" "$name"
-        touch "$out/done"
+        failed=()
+        for arm in arms/[0-9]-*; do [ -e "$arm/exit" ] || failed+=("${arm#arms/}"); done
+        if [ "${#failed[@]}" = 0 ]; then
+            touch "$out/done"
+        else
+            echo "$name: ${failed[*]} did not build, so it is left out of the table; run this again to try them again" >&2
+        fi
     done
 }
 

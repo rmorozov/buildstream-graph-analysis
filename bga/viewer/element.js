@@ -888,6 +888,14 @@ export function seatCards(root, home = false) {
   }
 }
 
+/** `UX-4620`: a press on an element's name in the element table opens it there and shuts it again, and moves nothing else. The row, or null. */
+export function pressedRow(event) {
+  const cell = event.target?.closest?.('#elements table[data-table="elements"] > tbody > tr[data-element] > td[data-column="element"]');
+  // A name past 160 characters is a fold with a press of its own.
+  const own = event.target?.closest?.("details, button, input, select, a:not(.inspect)");
+  return !cell || cell.contains(own) || event.ctrlKey || event.metaKey || event.shiftKey || String(globalThis.getSelection?.() ?? "") ? null : cell.parentNode;
+}
+
 /** The row an open card stands under, which is where a link to it lands. */
 export const seatOf = (section) => (section?.parentNode?.parentNode?.className === CARD_ROW
   ? section.parentNode.parentNode.previousElementSibling : null);

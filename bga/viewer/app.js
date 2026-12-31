@@ -32,7 +32,7 @@ import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch,
 // the export's `_module_order` walks `import` lines and a re-export is
 // a module it would never inline (`UX-199`).
 import { renderCulprits, renderElementHistory, renderHorizon,
-         renderElementSections, cardBody, ensureElementSection, seatCards, seatOf, uidForAnchor,
+         renderElementSections, cardBody, ensureElementSection, seatCards, pressedRow, seatOf, uidForAnchor,
          renderEdgeWhatIf, elementUids } from "./element.js";
 import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
 import { anchor, collapsible, currentChapter, toc, scrollspy, stepper, runSelector,
@@ -1157,15 +1157,8 @@ async function boot() {
       // it would land below the chapter that closes the page.
       return built ? fileInChapter(root, built, document) : built;
     };
-    // `UX-4620`: a press on an element's name in the element table opens it there and shuts it again, and moves nothing else.
-    const pressed = (event) => {
-      const cell = event.target?.closest?.('#elements table[data-table="elements"] > tbody > tr[data-element] > td[data-column="element"]');
-      // A name past 160 characters is a fold with a press of its own.
-      const own = event.target?.closest?.("details, button, input, select, a:not(.inspect)");
-      return !cell || cell.contains(own) || event.ctrlKey || event.metaKey || event.shiftKey || String(window.getSelection?.() ?? "") ? null : cell.parentNode;
-    };
     root.addEventListener("click", (event) => {
-      const row = pressed(event);
+      const row = pressedRow(event);
       if (row) {
         event.preventDefault();
         event.stopPropagation();
@@ -1254,7 +1247,7 @@ async function boot() {
     // UX-1056: capture phase, so the snapshot precedes nav.js's own reveal.
     // UX-1158: a rail chapter press is navigation too, with an entry of its own.
     document.addEventListener?.("click", (event) => {
-      if (pressed(event)) return;
+      if (pressedRow(event)) return;
       const chapter = event.target?.closest?.("[data-toc-chapter]")?.dataset.tocChapter;
       // `UX-1222`: Focus is one step Back, as Expand all is.
       const all = event.target?.closest?.("[data-all],[data-focus-element]");

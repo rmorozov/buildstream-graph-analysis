@@ -318,5 +318,10 @@
   "file": "tests/unit/test_the_review_has_a_cadence.py",
   "sha": "55395698a5d93a56608f38587221758a0a217752",
   "round": 378
+ },
+ {
+  "file": "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",
+  "sha": "eb0b996beaff7ceff60b677fef92301c6992d0dc",
+  "round": 378
  }
 ]

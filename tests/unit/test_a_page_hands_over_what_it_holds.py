@@ -1,7 +1,6 @@
 """`UX-4651`, `UX-4654`: a saved report opens its JSON however it is packed, and a command the browser will not copy is shown to copy by hand (styleguide §4c)."""
 
 import json
-import shutil
 
 import pytest
 
@@ -36,10 +35,9 @@ _READ = """(async () => {
 @pytest.mark.parametrize("least", [0, 1 << 30], ids=["packed", "plain"])
 def test_a_saved_report_hands_over_what_it_holds(tmp_path, monkeypatch, least):
     monkeypatch.setattr(view, "DATA_COMPACT_MIN_B", least)
-    shutil.copytree(pages.REPO / "tests/fixtures/macro_micro", tmp_path / "at")
-    view.export(str(tmp_path / "at/run"), str(tmp_path / "page.html"))
+    uri = pages.export_page(pages.REPO / "tests/fixtures/macro_micro/run", tmp_path, "report.html").as_uri()
     with Browser(find_chrome()) as page:
-        got = page.measure((tmp_path / "page.html").as_uri(), _READ, width=1440, height=900)
+        got = page.measure(uri, _READ, width=1440, height=900)
     assert got["packed"] == (least == 0) and got["schema"] == "analyze/v7", json.dumps(got)
     assert got["wrote"] == ["Copied", "", 0]
     assert got["none"] == got["refused"] == ["Copy the text", got["copies"], 1]

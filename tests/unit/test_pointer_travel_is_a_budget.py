@@ -47,6 +47,7 @@ PLACEMENT = (
     "button.chapter-open",
     "button.copy-rows",
     "select.top-n",
+    "button.tools-more",
 )
 #: A class dropped from here *and* PLACEMENT reds nothing on its own -
 #: the census below (`test_every_control_class_a_head_or_row_holds_is_placed`)
@@ -94,7 +95,10 @@ HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10
 #: Chapters no section of which offers ?, JSON and fold together. `change`'s one-row
 #: `restructuring` holds nested tables, so it stays a table (`UX-1152`'s fixer).
-UNOFFERED = {"macro_micro": ["change"], "both_scale": ["compare"]}
+UNOFFERED = {"macro_micro": ["change"], "both_scale": ["change", "compare"]}
+
+#: `UX-4627`: only a table long enough for a filter box has "more tools".
+UNBOXED = {("macro_micro", "button.tools-more")}
 
 #: `UX-1160`: every section laid out - an unrendered one is 600 px of
 #: `contain-intrinsic-size`, not the geometry a reader scrolls through.
@@ -184,6 +188,7 @@ _DOCUMENT = (
     // never the table's height, so the row is what "one place" means.
     "button.copy-rows": (n) => n.closest(".table-tools"),
     "select.top-n": (n) => n.closest(".table-tools"),
+    "button.tools-more": (n) => n.closest(".table-tools"),
   };
   const placement = {};
   for (const [cls, find] of Object.entries(blockOf)) {
@@ -370,6 +375,9 @@ def test_a_control_class_sits_at_one_place(walked, label, size, cls):
     placement = walked[label, size]["placement"]
     assert placement["shut"] == 0, f"{label}: J3 left chapters shut"
     rows = placement["classes"][cls]
+    if (label, cls) in UNBOXED:
+        assert rows == [], f"{label} grew a filter box; drop its row here"
+        return
     assert rows, f"{label} at {_page(size)}: no visible {cls} in its block"
     dx = min(spread([r["left"] for r in rows]), spread([r["right"] for r in rows]))
     dy = spread([r["top"] for r in rows])

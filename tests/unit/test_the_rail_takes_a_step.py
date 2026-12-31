@@ -209,7 +209,7 @@ class TestTheStepFollowsTheDeclaredOrder:
             "#decision",
             "#evidence",
             "#findings",
-            "#blast",
+            "#rebuilds",
             "#restructuring",
             "#perfetto-questions",
         ], walked["order"][:6]

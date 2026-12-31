@@ -242,8 +242,9 @@ class TestTheBlastSectionSpellsItsCommand:
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
         offline = [entry for entry in out["rail"] if "offline" in entry.lower()]
         assert offline == [], f"{label}: the rail still says {offline}"
-        assert "Blast radius" in out["rail"], (
-            f"{label}: the rail entries for this section are {[e for e in out['rail'] if 'blast' in e.lower()]}"
+        # `UX-4628`: the box asks the question, and the full answer is a fold under it.
+        assert "What does one element rebuild?" in out["rail"], (
+            f"{label}: the rail entries for this section are {[e for e in out['rail'] if 'rebuild' in e.lower()]}"
         )
 
 

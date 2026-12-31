@@ -778,6 +778,8 @@ LARGE = (
     "tests/unit/test_a_dtlto_backend_holds_one_token.py",  #   18.0s
     "tests/unit/test_a_dead_cache_server_is_named_before_the_build.py",  #   17.6s
     "tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py",  #   15.0s
+    # `UX-4627`: 22.6s.
+    "tests/unit/test_the_page_answers_what_to_fix_and_change.py",  # 22.6s
 )
 
 MEDIUM = (

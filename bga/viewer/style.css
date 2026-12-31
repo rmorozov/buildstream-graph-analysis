@@ -455,8 +455,6 @@ section.chapter > section[data-element] { margin: 0; }
 .key-figures dd { margin: 0; text-align: left; }
 table[data-table="elements"] > tbody > tr > td[data-column="element"] { cursor: pointer; }
 table[data-table="elements"] td > a.inspect { margin: 0 var(--space-2) 0 0; }
-table[data-table="elements"] :is(th, td)[data-column="stands_out"] { white-space: normal; padding-left: var(--space-6); width: 42%; }
-table[data-table="elements"] td[data-column="stands_out"] { color: var(--muted); font-size: var(--font-small); }
 @media screen and (min-width: 80rem) {
   .element-row dl.pairs { grid-template-columns: repeat(3, max-content minmax(0, 1fr)); max-width: none; }
 }
@@ -466,15 +464,50 @@ table[data-table="elements"] td[data-column="stands_out"] { color: var(--muted);
   .element-row > summary > span:empty { display: none; }
   .element-row > :not(summary) { margin-left: var(--space-4); }
   /* A phone's row is the element and what it took, with what stands out under them. */
-  table[data-preset="All elements"] { display: table; width: 100%; }
-  table[data-preset="All elements"] > * > tr { display: grid; grid-template-columns: minmax(1rem, 1fr) auto; }
+  table[data-preset="All elements"] > * > tr { display: flex; flex-wrap: wrap; align-items: baseline; border-bottom: 1px solid var(--line); }
   table[data-preset="All elements"] > * > tr > * { border: 0; }
-  table[data-preset="All elements"] td[data-column="element"] { white-space: normal; overflow-wrap: anywhere; }
-  table[data-preset="All elements"] > * > tr { border-bottom: 1px solid var(--line); }
-  table[data-preset="All elements"] > * > tr > [data-column="rebuild_count"], table[data-preset="All elements"] > thead [data-column="stands_out"],
-  table[data-preset="All elements"] td[data-column="stands_out"]:empty { display: none; }
-  table[data-preset="All elements"] td[data-column="stands_out"], .card-row > td { grid-column: 1 / -1; width: auto; }
+  table[data-preset="All elements"] > * > tr > :first-child { flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 7rem); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  table[data-preset="All elements"] > * > tr > :nth-child(2) { margin-left: auto; }
+  table[data-preset="All elements"] > thead > tr > :nth-child(n + 3) { display: none; }
+  table[data-preset="All elements"] > tbody > tr > :nth-child(n + 3) { padding-top: 0; font: inherit; font-size: var(--font-small); color: var(--muted); }
+  table[data-preset="All elements"] > tbody > tr > :nth-child(3) { padding-left: var(--space-6); }
+  table[data-preset="All elements"] td[data-column="element_durations"]:nth-child(n + 3)::before { content: "took "; }
+  table[data-preset="All elements"] td[data-column="rebuild_count"]::before { content: "rebuilds "; }
+  table[data-preset="All elements"] > tbody > .card-row > td { flex: 1 0 100%; max-width: 100%; }
 }
+/* `UX-4627`: the view, the box, the count and the rest on one line; what is needed less often under it. */
+.preset-table { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
+.preset-table > .preset-body { display: contents; }
+.preset-table > .preset-bar { padding: var(--space-1) 0; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.preset-body > :not(.table-tools) { grid-column: 1 / -1; }
+.preset-body > p { margin: var(--space-1) 0; font-size: var(--font-small); }
+table[data-preset="All elements"] { display: table; width: 100%; }
+@media screen and (min-width: 60rem) { table[data-preset="All elements"] td[data-bar] { width: 40%; } }
+.tools-more { margin-left: auto; }
+td[data-column="realizable_saving_us"] { text-align: right; }
+.tools-rest { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.tools-rest[hidden] { display: none; }
+.tools-rest > p { flex: 1 0 100%; margin: 0; }
+@media (max-width: 60rem) {
+  .preset-table { grid-template-columns: minmax(0, 1fr); }
+  .preset-table > .preset-bar { position: static; }
+  .preset-table .table-filter { width: 6rem; min-width: 0; flex: 1 1 6rem; }
+  .preset-table .table-pager button { white-space: nowrap; }
+}
+/* `UX-4628`: one element's reach, answered where it is asked. */
+.asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
+.asked > input { font: inherit; flex: 0 1 24rem; min-width: 0; padding: var(--space-1) var(--space-2); background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 3px; }
+.reach-said { font-size: var(--font-h2); margin: var(--space-3) 0 var(--space-2); overflow-wrap: anywhere; }
+.reach { height: .75rem; max-width: 46rem; background: var(--panel); }
+.reach > span { display: block; height: 100%; width: calc(100% * var(--w, 0)); background: var(--accent-mark); }
+@media print { .reach { display: none; } .reach-said:not([data-element=""])::before { content: "If I change " attr(data-element) ": "; } }
+.reach-of { font-size: var(--font-small); margin: var(--space-1) 0 var(--space-3); }
+.reach-most { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.reach-most > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.reach-most > li > :nth-child(2) { justify-self: start; overflow-wrap: anywhere; }
+.reach-most > li > :first-child { font-size: var(--font-small); }
+@media (max-width: 60rem) { .reach-most > li { grid-template-columns: minmax(0, 1fr) auto; } .reach-most > li > :first-child { grid-column: 1 / -1; } }
+section.chapter[data-chapter="change"][data-open="true"]:has([data-section="rebuilds"]) > .chapter-answer { display: none; }
 /* `UX-4490`: a block that repeats the drawing above it is one line until it is asked for. */
 section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row { margin: var(--space-1) 0 0; }

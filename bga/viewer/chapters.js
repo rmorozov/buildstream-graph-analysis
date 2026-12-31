@@ -28,7 +28,7 @@
  * worth?") and `next_steps` ("What should I run next?") are three
  * spellings of *what should I do*, and they are one chapter.
  *
- * **Why the table is here and not in the schema.** Twelve of the
+ * **Why the table is here and not in the schema.** Thirteen of the
  * forty-eight sections on the synthetic run (`UX-286`, round 39) are
  * built by the page and published by no contract at all - the decision
  * panel, the drawn critical path, the blast box, the element blocks. A
@@ -195,6 +195,8 @@ function longest(path) {
 
 // The chapters, in the order the document reads. Each names the
 // question it answers, and holds the sections that answer it.
+//: `UX-4629`: the share of the build a core may stand idle with work to do and the machine still be well used.
+const WELL_USED = 0.1;
 export const CHAPTERS = [
   {
     id: "decide",
@@ -225,7 +227,7 @@ export const CHAPTERS = [
     // published it and it landed in "Everything else", because the
     // chapters guard's fixture is a single-plane run and this section
     // only exists when Plane 2 is present.
-    sections: ["resource_blast", "blast", "blast-tree", "restructuring",
+    sections: ["rebuilds", "resource_blast", "blast", "blast-tree", "restructuring",
                "perfetto-questions"],
     // The widest change this graph can absorb, from `elements.blast_radius`
     // - the population the chapter's own first table ranks.
@@ -315,9 +317,17 @@ export const CHAPTERS = [
     // sentence is out of this track.
     // `UX-4623`: how its cores went, where the host was sampled.
     answer(payload) {
-      const { available, overcommitted_share: over, underutilized_share: idle } = payload?.utilization_envelope ?? {};
+      // `UX-4629`: a yes or a no first, from how long a core stood idle with work to do.
+      const { available, overcommitted_share: over, underutilized_share: idle, swapped_bytes: swapped } = payload?.utilization_envelope ?? {};
+      const { busy_cores_mean: busy, cores } = payload?.build_over_time ?? {};
       if (available && typeof over === "number" && typeof idle === "number") {
-        return `The host was overcommitted for ${quantity(over, "share")} of the sampled build, and a core stood idle for ${quantity(idle, "share")} while a task ran or was ready.`;
+        const said = idle <= WELL_USED ? "Yes" : idle < 0.5 ? "Mostly" : "No";
+        const used = typeof busy === "number" && cores ? `${busy.toFixed(1)} of ${quantity(cores, "count")} cores were busy on average` : null;
+        const why = said === "Yes" ? (over >= WELL_USED ? "more builders would only wait for one" : null)
+          : `a core stood idle with work to do for ${quantity(idle, "share")} of the build`;
+        const act = payload.capacity_recommendation?.verdict?.split(": ")[0];
+        return `${said}${used || why ? `: ${[used, why].filter(Boolean).join(", and ")}` : ""}.`
+          + (swapped > 0 ? ` It moved ${quantity(swapped, "bytes")} to and from swap.` : "") + (act ? ` ${act}.` : "");
       }
       const slots = payload?.capacity_recommendation?.builders
         ?? payload?.utilisation?.effective_cpus;
@@ -920,6 +930,23 @@ function gatherTwins(sectionOf, why, make) {
   if (held.length > 1) path.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${held.length}`), ...held));
 }
 
+/** `UX-4628`, `UX-4629`: a chapter that opens on its answer holds the rest of that question in one fold under it. */
+function gatherUnder(sectionOf, make) {
+  const asked = sectionOf("rebuilds");
+  const wider = ["resource_blast", "blast", "blast-tree"].map(sectionOf).filter(Boolean);
+  if (asked && wider.length) {
+    asked.append(make("details", { class: "rest", "data-fold": "rest" },
+      make("summary", {}, sectionOf("resource_blast") ? "Shared sources, and one element in full" : "One element in full"), ...wider));
+  }
+  const cores = sectionOf("utilization_envelope");
+  if (!cores?.querySelector(".lanes")) return;
+  const chapter = cores.parentNode;
+  chapter.insertBefore(cores, [...chapter.children].find((node) => node.hasAttribute("data-section")));
+  const held = [...cores.children].filter((node) => node.className === "rest" || node.hasAttribute("data-section") || node.getAttribute("data-role") === "section-answer");
+  const parts = held.filter((node) => node.hasAttribute("data-section")).length;
+  cores.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${parts + 1}`), ...held));
+}
+
 /** `UX-4622`: each question once - its parts under it, and a chapter's empty searches on one line. */
 export function foldParts(root, make) {
   const sectionOf = (key) => root.querySelector?.(`section.chapter > section[data-section="${key}"]`);
@@ -946,6 +973,7 @@ export function foldParts(root, make) {
     }
   }
   gatherTwins(sectionOf, root.querySelector?.(".plan-why"), make);
+  gatherUnder(sectionOf, make);
   for (const part of root.querySelectorAll?.("section section section[data-section]") ?? []) {
     if (!part.hasAttribute("data-element")) part.removeAttribute("hidden");
   }

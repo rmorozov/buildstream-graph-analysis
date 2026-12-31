@@ -82,7 +82,7 @@ _DRIVE = r"""
   const body = () => document.querySelector("[data-preset]").closest(".preset-body");
   const visible = () => [...body().querySelectorAll("tbody tr")]
     .filter((row) => !row.hidden).length;
-  const caption = () => body().querySelector("p.muted").textContent;
+  const caption = () => body().querySelector(":scope > p.muted:not(.saves-nothing)")?.textContent ?? population.selectedOptions[0].textContent;
   const badge = () => (body().querySelector(".badge") || {}).textContent || "";
   const population = document.querySelector("[data-table=elements]");
   const views = {};
@@ -250,7 +250,8 @@ class TestAllRowsMeansAllRows:
         the view's size and never moves; the badge names what is shown
         and moves with the limit."""
         view = driven["views"]["All elements"]
-        assert f"all {total:,} elements" in view["caption"], view["caption"]
+        # `UX-4627`: a view of every element is named with its size once, in the list of views.
+        assert view["caption"] == f"All elements ({total:,})", view["caption"]
         assert view["caption"] == view["captionAfter"], (
             "the caption changed when the limit did - it is now claiming a shown-count it does not own"
         )

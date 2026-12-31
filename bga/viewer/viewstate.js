@@ -104,6 +104,10 @@ export function captureView(root) {
     if (key && select.value !== select.children?.[0]?.value) params.set(`v.${key}`, select.value);
   }
 
+  // `UX-4628`: the element asked about, once it is not the one the page opened on.
+  const ask = root.querySelector?.("input.reach-ask");
+  if (ask && ask.value !== ask.opening) params.set("w", ask.value);
+
   // `UX-372`: who the reader said they are. View state by the same
   // argument as everything else here - "here is the report, read as
   // the person who owns the machines" is a link somebody pastes.
@@ -218,6 +222,10 @@ export function applyView(root, query, { dispatch } = {}) {
     fire(select, "change");
     applied.push(`v:${key}`);
   }
+
+  const ask = root.querySelector?.("input.reach-ask");
+  const about = params.get("w") ?? ask?.opening;
+  if (ask && ask.value !== about) { ask.value = about; fire(ask, "input"); applied.push("w"); }
 
   // `UX-372`. A reader this run does not offer is not applied, for the
   // reason the view above gives: a link from a run with capacity

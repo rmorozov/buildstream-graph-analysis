@@ -42,6 +42,11 @@
   {
     "exception": null,
     "role": "heading",
+    "text": "What does one element rebuild?"
+  },
+  {
+    "exception": null,
+    "role": "heading",
     "text": "Blast radius"
   },
   {
@@ -497,7 +502,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Realizable"
+    "text": "Fixing it saves"
   },
   {
     "exception": null,
@@ -603,6 +608,11 @@
     "exception": null,
     "role": "summary",
     "text": "InfoThis run#.#% confidence (high)#"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "One element in full"
   },
   {
     "exception": null,
@@ -952,7 +962,7 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "Blast radius"
+    "text": "What does one element rebuild?"
   },
   {
     "exception": null,
@@ -1147,17 +1157,17 @@
   {
     "exception": null,
     "role": "th",
+    "text": "Fixing it saves"
+  },
+  {
+    "exception": null,
+    "role": "th",
     "text": "Element duration"
   },
   {
     "exception": null,
     "role": "th",
     "text": "Rebuilds"
-  },
-  {
-    "exception": null,
-    "role": "th",
-    "text": "What stands out"
   },
   {
     "exception": null,
@@ -1503,11 +1513,6 @@
     "exception": null,
     "role": "button",
     "text": "Rebuilds"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "What stands out"
   },
   {
     "exception": null,
@@ -2033,6 +2038,11 @@
     "exception": null,
     "role": "button",
     "text": "Next \u203a"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "\u22ef"
   },
   {
     "exception": null,

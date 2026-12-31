@@ -715,11 +715,12 @@ export function applyPreset(preset, rows, payload, key = "element") {
   const sort = preset.sort;
   if (sort && !preset.from) {
     const sign = (sort.direction ?? "desc") === "asc" ? 1 : -1;
-    const of = (row) => {
-      const value = row?.[sort.column];
-      return typeof value === "number" ? value : -Infinity;
+    const by = (column) => (a, b) => {
+      const [x, y] = [a, b].map((row) => (typeof row?.[column] === "number" ? row[column] : -Infinity));
+      return x === y ? 0 : sign * (x - y);
     };
-    chosen.sort((a, b) => sign * (of(a) - of(b)));
+    const [first, then] = [by(sort.column), by(sort.then)];
+    chosen.sort((a, b) => first(a, b) || then(a, b));
   }
   return { rows: chosen, total: chosen.length,
            shown: preset.bound ? chosen.slice(0, preset.bound) : chosen };

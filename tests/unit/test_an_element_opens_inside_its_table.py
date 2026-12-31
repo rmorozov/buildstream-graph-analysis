@@ -81,7 +81,7 @@ _READ = r"""
   await wait(300);
   const row = card.closest("tr.card-row")?.previousElementSibling?.getBoundingClientRect();
   const linked = { ...state(uid), top: row?.top ?? null };
-  const stands = Object.fromEntries(rows().map((tr) => [tr.dataset.element, tr.querySelector('td[data-column="stands_out"]')?.textContent.trim() ?? null]));
+  const stands = Object.fromEntries([...document.querySelectorAll("section[data-element]")].filter((n) => n.querySelector(".element-row > summary > .why")).map((n) => [n.dataset.element, n.querySelector(".element-row > summary > .why").textContent.trim()]));
   const questions = [...document.querySelectorAll("section.chapter > section")].filter((n) => !n.dataset.element).map((n) => n.dataset.section);
   const parts = [...document.querySelectorAll("section.chapter > section > section, section.chapter > section > details > section")].filter((n) => !n.dataset.element)
     .map((n) => [n.parentElement.closest("[data-section]").dataset.section, n.dataset.section]);
@@ -174,12 +174,13 @@ class TestAnElementOpensInsideItsTable:
         assert ranks == sorted(ranks) and {"advice", "figures", "button", "fold"} <= set(order), order
         assert 3 <= len(got[width]["figures"]) <= 6, got[width]["figures"]
 
-    def test_a_row_says_what_stands_out(self, got, width):
+    def test_a_card_says_what_fixing_it_saves_or_that_it_is_off_the_path(self, got, width):
+        """`UX-4627`: the table has its own column for it now; the card's row keeps the sentence."""
         seen = got[width]
         path = [row["element_uid"] for row in seen["payload"]["path"]]
         least = sum(row["duration_us"] for row in seen["payload"]["path"]) / 100
         worth = {row["element_uid"]: row.get("realizable_saving_us") or 0 for row in seen["payload"]["path"]}
-        assert sum(us >= least for us in worth.values()) > 3, worth
+        assert sum(us >= least for us in worth.values()) > 3 and len(seen["stands"]) > 10, worth
         for uid, said in seen["stands"].items():
             saves = f"Saves up to {shown.duration(worth.get(uid, 0))}"
             first = said.split(" · ")[0]

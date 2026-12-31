@@ -25,7 +25,11 @@ def test_every_element_view_carries_duration_and_level():
         for preset in presets[1:]
     }
     # `UX-4620`: the main view leaves its level to the box, which the filter below reads.
-    assert presets[0]["name"] == "All elements" and presets[0]["columns"][:2] == ["element", "element_durations"]
+    assert presets[0]["name"] == "All elements" and presets[0]["columns"][:3] == [
+        "element",
+        "realizable_saving_us",
+        "element_durations",
+    ]
     assert {name: gap for name, gap in short.items() if gap} == {}, short
 
 

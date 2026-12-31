@@ -697,7 +697,7 @@ export function buildTable(key, rows, hint = {}, node = undefined,
                                : `${key}.${rowId}.${column}`)
           : numeric ? quantity(raw, kind)
           : typeof raw === "string" ? renderText(column, raw, memberTitle(column, raw, node))
-          : plainValue(raw)));
+          : spec.absent?.(row) ?? plainValue(raw)));
     }
     if (undrawn.some((spec) => spec.elsewhere)) RECORDS.set(tr, row);
     if (Array.isArray(row?.[listed])) tr.setAttribute("data-elements", row[listed].join(" "));
@@ -986,8 +986,8 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   const bars = () => {
     const all = state.kept ?? everyRow(ownBody(table));
     drawBars(table, state.sort?.column ?? state.top?.column ?? specs.filter((spec) => presetColumns([spec]).length).find((spec) => {
-      const values = columnCells(table, spec.key, all).map((td) => Number(td.getAttribute("data-raw") || NaN));
-      return values.length && values.every((v, i) => Number.isFinite(v) && (!i || v <= values[i - 1])) && values[0] > values.at(-1);
+      const values = columnCells(table, spec.key, all).map((td) => Number(td.getAttribute("data-raw") || NaN)).filter(Number.isFinite);
+      return values.every((v, i) => !i || v <= values[i - 1]) && values[0] > values.at(-1);
     })?.key, all);
   };
   let more = null;

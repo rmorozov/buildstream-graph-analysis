@@ -24,7 +24,7 @@ import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
 // `renderBlastTree` is *not* imported here: `views.js` draws the tree
 // inside `renderBlastSearch`, and the name sat in this list unused
 // until UX-337 counted what each half of the file actually reaches for.
-import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch,
+import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch, renderRebuilds,
          renderBlastOffline, renderOverview, renderEvidence,
          renderCriticalPath } from "./views.js";
 // `UX-337`: the two chapters that moved out of `views.js`. Named
@@ -932,6 +932,8 @@ async function boot() {
     // Hidden in that mode, with the command to run instead.
     // UX-285: and placed beside `resource_blast`/`findings` rather than
     // appended, so the control sits where the question is asked.
+    const rebuilds = renderRebuilds(payload, el);
+    if (rebuilds) root.append(rebuilds);
     if (served()) {
       root.append(renderBlastSearch(async (target) => {
         const response = await fetch(

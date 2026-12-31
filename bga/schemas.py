@@ -3200,10 +3200,12 @@ _ELEMENT_PRESETS = [
         "question": "Which element should I look at?",
         "columns": [
             "element",
+            "realizable_saving_us",
             "element_durations",
             "rebuild_count",
         ],
-        "sort": {"column": "element_durations", "direction": "desc"},
+        # `UX-4627`: what fixing it saves, where the path sets the length; then, and elsewhere, what it took.
+        "sort": {"column": "realizable_saving_us", "direction": "desc", "then": "element_durations"},
     },
     {
         "name": "Critical path",
@@ -3861,7 +3863,7 @@ _SIGNALS_TABLES = {
             {"key": "share_of_path", "title": "Share of path", "quantity": "share", "sortable": True},
             {
                 "key": "realizable_saving_us",
-                "title": "Realizable",
+                "title": "Fixing it saves",
                 "quantity": "duration_us",
                 "sortable": True,
                 "description": "What removing this element entirely would take off the makespan, not off the path.",

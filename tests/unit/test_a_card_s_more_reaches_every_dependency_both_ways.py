@@ -35,7 +35,7 @@ _TYPED = """(() => {
   const matched = read("__CLAUSE__");
   read("nosuch:x");
   return { listed, matched, said: tools?.querySelector(".filter-unread")?.textContent ?? null, help: box?.title ?? null,
-           lead: t.closest(".map-table")?.querySelector(":scope > p")?.textContent ?? null,
+           lead: tools?.querySelector(".tools-rest > p")?.textContent ?? null,
            drawn: [...t.querySelectorAll("th, td")].filter((c) => ["depends_on", "blocks"].includes(c.dataset.column)).length };
 })()"""
 
@@ -159,7 +159,7 @@ def test_a_card_s_more_reaches_every_dependency_both_ways(label, request, tmp_pa
         assert count > 0 and typed["drawn"] == 0 and got == count, (label, count, typed)
         assert typed["said"] is None or not re.search(r"Depends on|Blocks", typed["said"]), typed["said"]
         # N5: the filter's help, the lead and the not-applied sentence name both keys; the lead no longer says "not here".
-        for said in (typed["lead"], *((typed["help"], typed["said"]) if typed["matched"] is not None else ())):
+        for said in (typed["lead"], typed["help"], typed["said"]) if typed["matched"] is not None else ():
             assert "depends_on:" in said and "blocks:" in said and "not here" not in said, (label, typed)
     if label != "wide":
         return

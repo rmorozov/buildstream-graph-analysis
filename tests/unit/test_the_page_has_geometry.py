@@ -375,6 +375,8 @@ class TestTheDocumentEndsWithItsIdentity:
                          "document_shape", "findings",
                          "headline", "next_steps", "blast"])
         out[key] = box(key);
+      // `UX-4628`: the control is the box the chapter opens on; the full answer is a fold under it.
+      out.blast = box("rebuilds") ?? out.blast;
       // Everything below the identity group, by pixel rather than by
       // DOM order - the two agree on a page laid out in one column,
       // and disagreeing is itself worth knowing.

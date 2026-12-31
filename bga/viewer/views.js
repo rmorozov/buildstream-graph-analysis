@@ -566,6 +566,63 @@ export function distributionNote(aggregate) {
   return aggregate.refusal?.sentence ?? null;
 }
 
+/**
+ * `UX-4628`: "what if I change this", answered in place from the counts the payload holds for every element.
+ *
+ * Opens on the first fix of the report, else on the element that rebuilds most; `null` where no reach was published.
+ */
+export function renderRebuilds(payload, make) {
+  const reach = Object.entries(payload?.elements?.blast_radius ?? {}).filter(([, one]) => typeof one?.rebuild_count === "number");
+  if (!reach.length) return null;
+  const known = new Map(reach);
+  const cost = (us) => (us > 0 ? `${duration(us)} of measured build work` : "");
+  const most = reach.reduce((a, b) => (b[1].rebuild_count > a[1].rebuild_count ? b : a));
+  const box = make("input", { type: "search", class: "reach-ask", autocomplete: "off", placeholder: "an element" });
+  box.setAttribute("list", "rebuilds-names");
+  box.setAttribute("spellcheck", "false");
+  identify(box, "rebuilds");
+  const label = make("label", {}, "If I change");
+  labelFor(label, box, "rebuilds");
+  const names = make("datalist", { id: "rebuilds-names" });
+  const said = make("p", { class: "reach-said", role: "status" });
+  const bar = make("div", { class: "reach", "aria-hidden": "true" }, make("span", {}));
+  const of = make("p", { class: "muted reach-of" });
+  const answer = () => {
+    const typed = box.value.trim();
+    const like = known.has(typed) ? [typed] : reach.map(([uid]) => uid).filter((uid) => typed && uid.toLowerCase().includes(typed.toLowerCase()));
+    const uid = like.length === 1 ? like[0] : null;
+    said.setAttribute("data-element", uid ?? "");
+    bar.hidden = of.hidden = !uid;
+    if (!uid) {
+      said.textContent = !typed ? "Type an element's name." : like.length ? `${tally(like.length)} elements have \u201c${typed}\u201d in their name: go on typing, or pick one.`
+        : `No element has \u201c${typed}\u201d in its name.`;
+      return;
+    }
+    const { rebuild_count: count, weighted_duration_us: us } = known.get(uid);
+    said.replaceChildren(make("strong", { "data-raw": String(count) }, count ? `${plural(count, "other element")} rebuild${count === 1 ? "s" : ""}` : "No other element rebuilds"), count && us > 0 ? `, ${cost(us)}.` : ".");
+    bar.children[0].style?.setProperty?.("--w", String(count / known.size));
+    of.textContent = `${tally(count)} of ${tally(known.size)}${uid === typed ? "" : `, for ${uid}`}.`;
+  };
+  box.value = box.opening = payload.headline?.top_actions?.find((one) => known.has(one?.element_uid))?.element_uid ?? most[0];
+  answer();
+  // A name each only once a reader is at the box: a graph's names are most of its page.
+  box.addEventListener("focus", () => { if (!names.children.length) names.append(...reach.map(([uid]) => make("option", { value: uid }))); });
+  box.addEventListener("input", answer);
+  const row = (what, name, count, us) => make("li", {}, make("span", { class: "muted" }, what), name,
+    make("span", { class: "num" }, [tally(count), us > 0 ? duration(us) : null].filter(Boolean).join(" \u00b7 ")));
+  const source = payload.resource_blast?.rows?.reduce((a, b) => (b.blast_count > (a?.blast_count ?? 0) ? b : a), null);
+  const tied = (all, top) => (all.filter((one) => one === top).length > 1 ? "One of the widest" : "The widest");
+  const section = make("section", { "data-section": "rebuilds", "data-toc-label": "Blast radius" },
+    make("h2", {}, "What does one element rebuild?"), make("div", { class: "asked" }, label, " ", box, names), said, bar, of,
+    make("ul", { class: "reach-most" },
+      most[1].rebuild_count ? row(`${tied(reach.map(([, one]) => one.rebuild_count), most[1].rebuild_count)} element`,
+        make("a", { href: `#${elementAnchor(most[0])}`, "data-raw": most[0] }, most[0]), most[1].rebuild_count, most[1].weighted_duration_us) : null,
+      source?.blast_count ? row(`${tied(payload.resource_blast.rows.map((one) => one.blast_count), source.blast_count)} source`,
+        make("span", { "data-raw": source.identity }, source.identity), source.blast_count, source.measured_us) : null));
+  declareReaders(section, ["R2"]);
+  return section;
+}
+
 // ---------------------------------------------------------- blast box
 //
 // The search box is a *transport*: it hands the target to the server,

@@ -46,13 +46,15 @@ $ wc -l bga/viewer/{rows,cells,structured}.js
 
 `rows.js` publishes `row`, `rowMenu`, `barRow`, `barList`, `fixRow`, `views`, `track`, `key`, `note`, `copyText`; `findings.js` `alsoFound`; `structured.js` `listTable`. A body made on opening is also made when the page is idle and before paper, since the browser's own search and print read what nobody opened. The table above falls as each part is drawn in these shapes.
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (5)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | `part_machine.js` builds a `<details>` | `test_no_part_adds_a_fold_of_its_own` |
 | A2 | the bodies are not made before paper | `test_a_row_opens_once_and_its_shapes_say_what_they_were_given`, both widths |
 | A3 | a body is made on every opening | the same, both widths |
+| A4 | a copy the browser refuses reads *Copied* | `test_a_saved_report_hands_over_what_it_holds` |
+| A5 | the text to copy by hand is added at every press | the same |
 
 ### Deviation from the Required Fix
 

@@ -62,12 +62,18 @@ export function rowMenu(items, of) {
   return menu;
 }
 
-/** A button that copies `text` and says that it did. */
+/** A button that copies `text` and says that it did; where the browser refuses, the text stands beside it, selected. */
 export function copyText(label, text, of = null) {
   const button = el("button", { type: "button", class: "copy-text", "data-copy": text, "aria-label": of ? `${label}: ${of}` : null }, label);
-  button.addEventListener?.("click", () => {
-    const wrote = globalThis.navigator?.clipboard?.writeText?.(text);
-    button.textContent = wrote ? "Copied" : "Select and copy";
+  let shown = null;
+  button.addEventListener?.("click", async () => {
+    let wrote = false;
+    try { wrote = globalThis.navigator?.clipboard?.writeText?.(text); await wrote; } catch { wrote = false; }
+    if (!wrote) {
+      if (!shown?.isConnected) button.after?.(shown = el("code", { class: "copy-by-hand" }, text));
+      globalThis.getSelection?.()?.selectAllChildren(shown);
+    }
+    button.textContent = wrote ? "Copied" : "Copy the text";
     setTimeout(() => { button.textContent = label; }, 1500);
   });
   return button;

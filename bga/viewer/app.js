@@ -24,7 +24,7 @@ import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
 import { cardBody, elementUids, ensureElementSection, pressedRow, renderElementHistory, renderElementSections, seatCards, seatOf, uidForAnchor } from "./element.js";
 import { anchor, collapsible, currentChapter, goTo, jumpTargets, pageMenu, paletteResults, runSelector, scrollspy, stepper, toc } from "./nav.js";
 import { applyFolds, chapters, drawParts, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, revealAndLand, setAllOpen } from "./chapters.js";
-import { jsonToggles } from "./rawjson.js";
+import { jsonToggles, sectionJson } from "./rawjson.js";
 import { contained } from "./controls.js";
 import { applyView, joinHash, openFolds, shutFolds, splitHash, viewLink,
          wireViewState, copyFormatBox } from "./viewstate.js";
@@ -869,7 +869,7 @@ async function boot() {
       const see = el("button", { type: "button", "data-role": "see-json" }, "See this run as JSON");
       see.addEventListener("click", () => {
         // An export has no server to ask, so the page hands over the document it holds.
-        const href = served() ? `report.json${runQuery()}` : URL.createObjectURL(new Blob([document.getElementById("bga-report").textContent], { type: "application/json" }));
+        const href = served() ? `report.json${runQuery()}` : URL.createObjectURL(new Blob([sectionJson(payload)], { type: "application/json" }));
         el("a", { href, target: "_blank", rel: "noopener" }).click();
       });
       const share = el("button", { type: "button", class: "copy-view" }, "Copy a link to this view");

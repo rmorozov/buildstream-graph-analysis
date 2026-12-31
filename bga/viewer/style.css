@@ -1605,6 +1605,7 @@ section.chapter[data-chapter="decide"] > .chapter-head { position: absolute; wid
 .fix-card > :is(:first-child, .fix-head + .fix-lines) > .fix-line:first-child { border-top: 0; }
 .fix-line { grid-template-columns: 1.5rem minmax(0, 17rem) minmax(0, 1fr) 7rem 7rem 4.5rem; }
 .fix-line .copy-text { justify-self: end; }
+.copy-by-hand { grid-column: 1 / -1; overflow-wrap: anywhere; user-select: all; }
 /* A step with no saving has the bar's room for its words. */
 @media screen {
   .fix-line:has(> .fix-saves:empty):not(:has(> .track)) > .fix-name { grid-column: 2 / -2; }

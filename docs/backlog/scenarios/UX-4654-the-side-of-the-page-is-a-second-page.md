@@ -42,5 +42,6 @@ Mutations, on `tests/unit/test_the_header_holds_the_page_s_tools.py`:
 |---|---|
 | a section joins the side list | `test_the_side_list_is_the_questions`, both widths |
 | the phone's select presses nothing | `test_a_question_chosen_is_opened_under_what_stays_of_the_header`, both widths |
+| the page reads its JSON from the block a small report has | `test_a_saved_report_hands_over_what_it_holds`, packed |
 
 **Deviation.** The search does not list actions on an element (focus, trace, blast): they stand on its card, one press away. Rewriting the older tests found that the menu stayed open over the page after "Open everything"; it shuts now and gives the keyboard back.

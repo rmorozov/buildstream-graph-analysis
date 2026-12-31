@@ -803,6 +803,8 @@ LARGE = (
 MEDIUM = (
     # `UX-4664`: real `bga whatif` runs over a toy build. Alone, -n 0: 5.7s.
     "tests/unit/test_a_trial_is_bgas_own_answer.py",  # 5.7s
+    # `UX-4651`: one fixture's export, packed and not, opened in a browser. Alone, -n 0: 2.7s.
+    "tests/unit/test_a_page_hands_over_what_it_holds.py",  # 2.7s
     # `UX-4665`: seven pages of one toy build. Alone, -n 0: 5.5s.
     "tests/unit/test_a_recipe_has_a_page_of_its_own.py",  # 5.5s
     # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.

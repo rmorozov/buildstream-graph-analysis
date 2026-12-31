@@ -594,7 +594,7 @@ export function trustChecks(payload, captured) {
     el("span", {}, text), el("span", { class: "muted" }, detail ?? "")));
   if (typeof timed === "number") {
     const { tasks_compared: compared, tasks_shorter_than_bst: short, worst_shortfall_us: worst } = payload.timestamp_agreement ?? {};
-    say(timed === 1, timed === 1 && tasks ? `${tasks === 1 ? "The one task was" : `All ${tally(tasks)} tasks were`} timed` : `${quantity(timed, "share")} of tasks were timed`,
+    say(timed === 1, timed === 1 && tasks ? `${tasks === 1 ? "The one recorded task was" : `All ${tally(tasks)} recorded tasks were`} timed` : `${quantity(timed, "share")} of recorded tasks were timed`,
       typeof compared !== "number" || typeof short !== "number" ? null : short ? `BuildStream's own clock reads longer on ${tally(short)}${worst ? `, by ${quantity(Math.abs(worst), "duration_us")} at most` : ""}`
         : "BuildStream's own clock never reads longer");
   }

@@ -131,7 +131,7 @@ class TestThePlane2SectionsLeadWithTheirAnswer:
         }
         # `UX-4635`: this one opens on its checks, each a sentence with its mark.
         if bad.get("confidence", {}).get("first") == "DIV.trust":
-            assert re.match(r"All \d+ tasks were timed", bad.pop("confidence")["text"])
+            assert re.match(r"All \d+ recorded tasks were timed", bad.pop("confidence")["text"])
         assert bad == {}, (measured["label"], bad)
 
     def test_no_section_says_one_number_twice(self, measured):

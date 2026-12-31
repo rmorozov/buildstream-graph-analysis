@@ -37,7 +37,7 @@ chapters that say whether to believe it          3        1
 blocks in sight once it is open                  5        2, the list and its findings
 ```
 
-The list reads *All 131 tasks were timed*, *CPU was read for 99.5% of processes*, *The records agree with each other*, and *It was not a full build*.
+The list reads *All 131 recorded tasks were timed*, *CPU was read for 99.5% of processes*, *The records agree with each other*, and *It was not a full build*.
 
 | mutation | reddened |
 |---|---|

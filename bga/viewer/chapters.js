@@ -385,7 +385,7 @@ export const CHAPTERS = [
       const { ordering_violations: violations, band, task_coverage: timed, hard_gates: gates } = payload.confidence;
       const { apart, stopped } = doubts(payload);
       if (band === "high" && timed === 1 && !apart && !stopped && Object.values(gates ?? { none: false }).every(Boolean)) {
-        return "High confidence: every built element was timed, and no check failed.";
+        return "High confidence: every recorded task was timed, and no check failed.";
       }
       return `${band ? `${band[0].toUpperCase()}${band.slice(1)} confidence: ` : ""}${quantity(primary, "share")} of this report resolves to `
         + "this run's own record"

@@ -2378,7 +2378,7 @@ the figures that count build dependencies alone are in the fold and say it.
 **One list says what was checked** (`UX-4635`, `trustChecks`): the tasks
 timed, the processes read, whether the records agree, and each reason for
 doubt, a mark and a sentence a row. The chapter's sentence says *High
-confidence* only where every built element was timed and no check failed. When,
+confidence* only where every recorded task was timed and no check failed. When,
 where and by what the run was captured is one line under it, and the rest is
 one fold.
 

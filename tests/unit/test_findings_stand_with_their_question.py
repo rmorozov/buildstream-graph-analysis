@@ -272,11 +272,11 @@ class TestOneListSaysWhatWasChecked:
     def test_a_sound_run_says_so(self, got, width):
         page, found = got["small", width], got["small", width]["believe"]
         assert found["question"].startswith("What was checked?") and "run" not in page["chaptersNow"]
-        assert found["answer"] == "High confidence: every built element was timed, and no check failed."
+        assert found["answer"] == "High confidence: every recorded task was timed, and no check failed."
         cpu = page["payload"]["cpu_time"]
         read, lost = cpu["measured_processes"], cpu["unmeasured_processes"]
         assert [row[:2] for row in found["rows"]] == [
-            [True, f"All {page['payload']['confidence']['task_count']} tasks were timed"],
+            [True, f"All {page['payload']['confidence']['task_count']} recorded tasks were timed"],
             [read / (read + lost) >= 0.9, f"CPU was read for {read / (read + lost):.1%} of processes"],
             [True, "The records agree with each other"],
         ]
@@ -285,7 +285,7 @@ class TestOneListSaysWhatWasChecked:
     def test_a_doubtful_run_says_each_reason(self, got, width):
         found = got["doubted", width]["believe"]
         assert [row[1] for row in found["rows"] if not row[0]] == [
-            "50.0% of tasks were timed",
+            "50.0% of recorded tasks were timed",
             "CPU was read for 10.0% of processes",
             "The records contradict each other",
             "2 tasks failed",

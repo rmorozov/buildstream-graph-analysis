@@ -349,7 +349,8 @@ _installDocument({
       if (!named.__header) { named.__header = make("header"); body.append(named.__header); }
       return named.__header;
     }
-    return body.querySelector?.(sel) ?? null;
+    // `UX-4656`: a real page's report box is in the body; here it stands beside it.
+    return body.querySelector?.(sel) ?? named.report?.querySelector(sel) ?? null;
   },
 });// `UX-415`: one shape, read twice, and for six rounds the two copies
 // disagreed. `protocol` followed `PROTOCOL` and `href` was the served

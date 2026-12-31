@@ -465,16 +465,18 @@ table[data-table="elements"] td > a.inspect { margin: 0 var(--space-2) 0 0; }
   .element-row > summary > span:empty { display: none; }
   .element-row > :not(summary) { margin-left: var(--space-4); }
   /* A phone's row is the element and what it took, with what stands out under them. */
-  table[data-preset="All elements"] > * > tr { display: flex; flex-wrap: wrap; align-items: baseline; border-bottom: .5px solid var(--line); }
-  table[data-preset="All elements"] > * > tr > * { border: 0; }
-  table[data-preset="All elements"] > * > tr > :first-child { flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 7rem); text-align: left; white-space: normal; overflow-wrap: anywhere; }
-  table[data-preset="All elements"] > * > tr > :nth-child(2) { margin-left: auto; }
-  table[data-preset="All elements"] > thead > tr > :nth-child(n + 3) { display: none; }
-  table[data-preset="All elements"] > tbody > tr > :nth-child(n + 3) { padding-top: 0; font: inherit; font-size: var(--font-small); color: var(--muted); }
-  table[data-preset="All elements"] > tbody > tr > :nth-child(3) { padding-left: var(--space-6); }
-  table[data-preset="All elements"] td[data-column="element_durations"]:nth-child(n + 3)::before { content: "took "; }
-  table[data-preset="All elements"] td[data-column="rebuild_count"]::before { content: "rebuilds "; }
-  table[data-preset="All elements"] > tbody > .card-row > td { flex: 1 0 100%; max-width: 100%; }
+  table[data-labelled] > * > tr { display: flex; flex-wrap: wrap; align-items: baseline; border-bottom: .5px solid var(--line); }
+  table[data-labelled] > * > tr > * { border: 0; }
+  table[data-labelled] > * > tr > :first-child { flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 7rem); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  table[data-labelled] > * > tr > :nth-child(2) { margin-left: auto; }
+  table[data-labelled] > thead > tr > :nth-child(n + 3) { display: none; }
+  table[data-labelled] > tbody > tr > :nth-child(n + 3) { padding-top: 0; font: inherit; font-size: var(--font-small); color: var(--muted); }
+  table[data-labelled] > tbody > tr > :nth-child(3) { padding-left: var(--space-6); }
+  table[data-labelled] td[data-column="element_durations"]:nth-child(n + 3)::before { content: "took "; }
+  table[data-labelled] td[data-column="rebuild_count"]:nth-child(n + 3)::before { content: "rebuilds "; }
+  table[data-labelled] td[data-column="runq_us"]:nth-child(n + 3)::before { content: "waited "; }
+  table[data-labelled] td[data-column="realizable_saving_us"]:nth-child(n + 3)::before { content: "saves "; }
+  table[data-labelled] > tbody > .card-row > td { flex: 1 0 100%; max-width: 100%; }
 }
 /* `UX-4627`: the view, the box, the count and the rest on one line; what is needed less often under it. */
 .preset-table { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
@@ -482,10 +484,10 @@ table[data-table="elements"] td > a.inspect { margin: 0 var(--space-2) 0 0; }
 .preset-table > .preset-bar { padding: var(--space-1) 0; position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .preset-body > :not(.table-tools) { grid-column: 1 / -1; }
 .preset-body > p { margin: var(--space-1) 0; font-size: var(--font-small); }
-table[data-preset="All elements"] { display: table; width: 100%; }
-@media screen and (min-width: 60rem) { table[data-preset="All elements"] td[data-bar] { width: 40%; } }
+table[data-labelled] { display: table; width: 100%; }
+@media screen and (min-width: 60rem) { table[data-labelled] td[data-bar] { width: 40%; } }
 .tools-more { margin-left: auto; }
-td[data-column="realizable_saving_us"] { text-align: right; }
+table[data-labelled] > tbody > tr > td[data-column]:not([data-column="element"]) { text-align: right; }
 .tools-rest { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .tools-rest[hidden] { display: none; }
 .tools-rest > p { flex: 1 0 100%; margin: 0; }
@@ -495,20 +497,8 @@ td[data-column="realizable_saving_us"] { text-align: right; }
   .preset-table .table-filter { width: 6rem; min-width: 0; flex: 1 1 6rem; }
   .preset-table .table-pager button { white-space: nowrap; }
 }
-/* `UX-4628`: one element's reach, answered where it is asked. */
-.asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
-.asked > input { font: inherit; flex: 0 1 24rem; min-width: 0; padding: var(--space-1) var(--space-2); background: var(--muted-bg); color: inherit; border: 1px solid transparent; border-radius: 8px; }
-.reach-said { font-size: var(--font-h2); margin: var(--space-3) 0 var(--space-2); overflow-wrap: anywhere; }
 .reach { height: .75rem; max-width: 46rem; background: var(--panel); }
 .reach > span { display: block; height: 100%; width: calc(100% * var(--w, 0)); background: var(--accent-mark); }
-@media print { .reach { display: none; } .reach-said:not([data-element=""])::before { content: "If I change " attr(data-element) ": "; } }
-.reach-of { font-size: var(--font-small); margin: var(--space-1) 0 var(--space-3); }
-.reach-most { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
-.reach-most > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: .5px solid var(--line); }
-.reach-most > li > :nth-child(2) { justify-self: start; overflow-wrap: anywhere; }
-.reach-most > li > :first-child { font-size: var(--font-small); }
-@media (max-width: 60rem) { .reach-most > li { grid-template-columns: minmax(0, 1fr) auto; } .reach-most > li > :first-child { grid-column: 1 / -1; } }
-section.chapter[data-chapter="change"][data-open="true"]:has([data-section="rebuilds"]) > .chapter-answer { display: none; }
 /* `UX-4490`: a block that repeats the drawing above it is one line until it is asked for. */
 section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row { margin: var(--space-1) 0 0; }
@@ -966,18 +956,15 @@ section[data-jumped="true"], [data-jumped="true"] {
 .programs .program { overflow-wrap: anywhere; }
 .programs .muted { font-size: var(--font-small); }
 .programs .num { text-align: right; font-family: var(--font-sans); }
-.element-row .programs { margin: 0; }
-.element-row .programs > li { border: 0; padding: var(--space-1) 0; grid-template-columns: minmax(0, 13rem) minmax(4rem, 1fr) 3.5rem 5.5rem 5rem; }
-.element-row .programs > li > :last-child { text-align: right; }
 .element-row .split { height: 1rem; margin-bottom: 0; }
 .split-ends { display: flex; justify-content: space-between; max-width: none; font-size: var(--font-small); margin: 0 0 var(--space-3); }
 [data-role="what-ran"] > p { margin: var(--space-2) 0 var(--space-1); }
 [data-role="what-ran"] > [data-more] { font-size: var(--font-small); }
 .facts { font-size: var(--font-small); margin: var(--space-3) 0; }
 @media (max-width: 60rem) {
-  .programs > li, .element-row .programs > li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .programs > li { grid-template-columns: minmax(0, 1fr) auto auto; }
   .programs > li > .reach { grid-row: 2; grid-column: 1 / -1; margin: var(--space-1) 0; }
-  .programs > li > :last-child, .element-row .programs > li > :last-child { grid-column: 1 / -1; text-align: left; }
+  .programs > li > :last-child { grid-column: 1 / -1; text-align: left; }
 }
 /* `UX-4634`: the graph by level, the built part of each in the bar, the critical path under it. */
 .levels { background: var(--panel); border-radius: 10px; padding: var(--space-4); margin: var(--space-3) 0; }
@@ -1956,8 +1943,8 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
 .bar-head > :nth-child(n + 3) { text-align: right; }
 .fix-line { display: grid; grid-template-columns: 1.5rem minmax(0, 17rem) minmax(0, 1fr) 6rem 7rem auto; gap: 0 var(--space-3); align-items: center; padding: var(--space-2) 0; border-top: .5px solid var(--line); }
 .views { display: inline-flex; flex-wrap: wrap; gap: 0; padding: var(--space-1); border-radius: 10px; background: var(--well); }
-.views > button { background: transparent; }
-.views > button[aria-pressed="true"] { background: var(--card); border-color: transparent; box-shadow: none; font-weight: 600; }
+.views > button { background: transparent; color: var(--muted); }
+.views > button[aria-pressed="true"] { color: var(--fg); background: var(--card); border-color: transparent; box-shadow: none; font-weight: 600; }
 .key { font-size: var(--font-small); color: var(--muted); margin-right: var(--space-4); }
 .key-mark { display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); border-radius: 2px; background: var(--accent-mark); print-color-adjust: exact; }
 .note { font-size: var(--font-small); color: var(--muted); margin: var(--space-2) 0; }
@@ -1974,6 +1961,33 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
 /* == the first screen: `part_first.js` == */
 
 /* == the elements: `part_elements.js` == */
+.preset-table { grid-template-columns: minmax(0, 1fr); }
+.preset-table .table-filter { width: 26rem; }
+table[data-table="elements"] td.num { white-space: nowrap; }
+@media screen and (min-width: 60.01rem) {
+  .answer-row > article.finding { margin-left: calc(var(--space-4) + var(--space-3)); }
+  /* The list beside the buttons is an arrow: what it says is pressed. */
+  .preset-bar:has(> .views) { display: flex; align-items: center; gap: var(--space-2); }
+  .views ~ .preset-label { display: none; }
+  .views ~ .preset-view { width: 1.75rem; padding: 0 0 0 var(--space-4); text-overflow: clip; }
+}
+/* `UX-4657`: an opened element: what became of it, then what ran beside what a change to it does. */
+.element-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3) var(--space-6); }
+.element-sides p { margin: var(--space-2) 0 0; }
+.element-sides > :only-child { grid-column: 1 / -1; }
+.element-sides .bar-line { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 4.5rem 3.5rem; }
+.names { font-size: var(--font-small); }
+.names > a { display: inline-block; margin-right: var(--space-3); text-decoration: none; overflow-wrap: anywhere; }
+.element-controls { flex-wrap: wrap; align-items: center; }
+.element-controls > * { background: var(--muted-bg); color: var(--fg); padding: 0 var(--space-3); }
+.card-row { --well: var(--line); --muted-bg: var(--line); }
+@media screen and (max-width: 60rem) { .element-sides { grid-template-columns: minmax(0, 1fr); } .element-sides .bar-line { grid-template-columns: minmax(0, 1fr) auto auto; } }
+.bar-name > a { text-decoration: none; }
+.bar-name code { font: inherit; }
+[data-section="blast"] > .section-head { display: block; }
+@media screen and (max-width: 60rem) { .preset-bar > .views { display: none; } .preset-table .table-filter { flex: 1 1 100%; } }
+/* A shut row is one line, so it is laid out: 600px kept for each made a page of rows stand many screens taller. */
+section.chapter > section[data-section]:not([hidden]):has(> .answer-row:not([open])) { content-visibility: visible; }
 
 /* == time, machine and trust: `part_time.js`, `part_machine.js`, `part_trust.js` == */
 

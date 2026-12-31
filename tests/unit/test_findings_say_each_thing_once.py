@@ -34,11 +34,12 @@ SHAPE = ("--layers", "20", "--width", "60")
 
 _CARDS = r"""
 (() => {
-  const seats = [...document.querySelectorAll('section[data-section^="findings-"]')];
+  const seats = [...document.querySelectorAll('section[data-section^="findings-"], section[data-section^="also-"]')];
   return {
-    seats: seats.map((seat) => ({ open: seat.querySelector(":scope > details").open, count: seat.querySelector("h3").textContent,
+    seats: seats.map((seat) => ({ open: seat.querySelector(":scope > details").open, count: seat.querySelector("summary").textContent,
       cards: seat.querySelectorAll("article.finding").length })),
-    cards: seats.flatMap((seat) => [...seat.querySelectorAll("article.finding")]).map((card) => {
+    told: [...document.querySelectorAll("article.finding")].filter((card) => !seats.some((seat) => seat.contains(card))).length,
+    cards: [...document.querySelectorAll("article.finding")].map((card) => {
       const fold = card.parentElement.closest("details");
       const said = card.cloneNode(true);
       // `UX-4484`: a row's title is the control that opens the card; the card is what it opens.
@@ -117,5 +118,9 @@ class TestFindingsSayEachThingOnce:
     def test_the_fold_counts_what_it_holds(self, drawn):
         label, findings, measured = drawn
         for seat in measured["seats"]:
-            assert seat["cards"] and f"({seat['cards']})" in seat["count"], (label, seat)
-        assert sum(seat["cards"] for seat in measured["seats"]) == len(findings), (label, measured["seats"])
+            said = f"({seat['cards']})", f"{seat['cards']} more: "  # `UX-4656`: a chapter in rows says it in the answer
+            assert seat["cards"] and any(one in seat["count"] for one in said), (label, seat)
+        assert measured["told"] + sum(seat["cards"] for seat in measured["seats"]) == len(findings), (
+            label,
+            measured["seats"],
+        )

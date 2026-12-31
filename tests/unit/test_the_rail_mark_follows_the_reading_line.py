@@ -22,7 +22,7 @@ from browser import NO_BROWSER, Browser, find_chrome
 
 needs_browser = pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
 
-# Each section is placed 30px under the line, then scrolled 60px: its top
+# Each section is placed 30px under the line, then scrolled 50px (60 put the one-line row above it on a link's landing place, `UX-4656`): its top
 # crosses the line, and a crossing counts only if the set on screen is the same after.
 _CROSS = r"""
 (async () => {
@@ -33,7 +33,7 @@ _CROSS = r"""
   const linked = new Set([...document.querySelectorAll("[data-toc]")].map((a) => a.getAttribute("data-toc")));
   const secs = [...document.querySelectorAll("section[data-section]")]
     .filter((s) => linked.has(s.getAttribute("data-section")));
-  const line = innerHeight * 0.15, under = 30, move = 60;
+  const line = innerHeight * 0.15, under = 30, move = 50;
   const onScreen = (shift) => secs.filter((s) => {
     const r = s.getBoundingClientRect();
     return r.bottom - shift > 0 && r.top - shift < innerHeight;

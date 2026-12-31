@@ -250,8 +250,9 @@ class TestAllRowsMeansAllRows:
         the view's size and never moves; the badge names what is shown
         and moves with the limit."""
         view = driven["views"]["All elements"]
-        # `UX-4627`: a view of every element is named with its size once, in the list of views.
-        assert view["caption"] == f"All elements ({total:,})", view["caption"]
+        # `UX-4627`: a view of every element is named with its size once, in the list of views;
+        # `UX-4656`: and by its order, which is time where no fix saves.
+        assert view["caption"] == f"Longest ({total:,})", view["caption"]
         assert view["caption"] == view["captionAfter"], (
             "the caption changed when the limit did - it is now claiming a shown-count it does not own"
         )

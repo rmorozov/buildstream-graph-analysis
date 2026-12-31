@@ -48,10 +48,12 @@ _READ = r"""
   boxes[1]?.click();
   await frames(4);
   const back = answer();
-  const topic = (n) => ({ name: n.dataset.section, open: n.querySelector(":scope > details").open, severity: n.dataset.severity, lead: n.querySelector(".section-answer").lastChild.textContent.trim(),
-    said: n.querySelector("h3").textContent, line: n.closest(".chapter").querySelector(":scope > .chapter-findings").textContent,
+  const topic = (n) => ({ name: n.dataset.section, open: n.querySelector(":scope > details").open, severity: n.dataset.severity, lead: n.querySelector(".section-answer").lastChild.textContent.replace(/^\d+ more: /, "").trim(),
+    said: n.querySelector("summary").textContent, line: n.closest(".chapter").querySelector(":scope > .chapter-findings").textContent,
     ids: [...n.querySelectorAll("article.finding")].map((a) => a.dataset.findingId), empty: [...n.querySelectorAll("article.finding")].filter((a) => a._hydrate).length });
-  const topics = [...document.querySelectorAll('section[data-section^="findings-"]')].map(topic);
+  // `UX-4656`: a chapter in rows holds the rest under "Also found"; a finding a row answers with is at that row's foot.
+  const seats = [...document.querySelectorAll('section[data-section^="findings-"], section[data-section^="also-"]')], topics = seats.map(topic);
+  const told = [...document.querySelectorAll("article.finding")].filter((n) => !seats.some((seat) => seat.contains(n))).map((n) => ({ id: n.dataset.findingId, open: n.closest("details.answer-row").open }));
   const loose = document.querySelectorAll('[data-section="findings"] > article').length;
   const last = [...document.querySelectorAll('section[data-section^="findings-"] article')].at(-1);
   location.hash = `#${last?.id}`;
@@ -69,7 +71,7 @@ _READ = r"""
   if (figures) figures.open = true;
   await frames(4);
   if (chapter.figures) chapter.figures.shown = [...figures.querySelectorAll("section")].every((n) => n.firstElementChild.checkVisibility());
-  return { landed, asked, reasons, without, back, topics, loose, linked, opened, chapter, wide: document.documentElement.scrollWidth - innerWidth };
+  return { landed, asked, reasons, without, back, topics, told, loose, linked, opened, chapter, wide: document.documentElement.scrollWidth - innerWidth };
 })()
 """
 
@@ -165,11 +167,14 @@ class TestFindingsStandInTheirChapters:
         seen = got[name, width]
         findings = {row["id"]: row for row in seen["payload"]["findings"]}
         assert seen["loose"] == 0 and not any(topic["open"] for topic in seen["topics"])
-        assert sorted(uid for topic in seen["topics"] for uid in topic["ids"]) == sorted(findings)
+        assert not any(one["open"] for one in seen["told"])
+        assert sorted(
+            [uid for topic in seen["topics"] for uid in topic["ids"]] + [one["id"] for one in seen["told"]]
+        ) == (sorted(findings))
         for topic in seen["topics"]:
             first = findings[topic["ids"][0]]
-            assert (topic["severity"], topic["lead"]) == (first["severity"], first["title"]), topic
-            assert f"({len(topic['ids'])})" in topic["said"], topic
+            assert topic["severity"] == first["severity"] and topic["lead"].endswith(first["title"]), topic
+            assert any(one in topic["said"] for one in (f"({len(topic['ids'])})", f"{len(topic['ids'])} more: ")), topic
 
     def test_a_link_to_a_finding_opens_its_chapter(self, got, name, width):
         seen = got[name, width]

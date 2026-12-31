@@ -174,7 +174,8 @@ export function alsoFound(chapter, findings, shown = []) {
   const holder = el("div", { class: "also-found" }, cards), lead = cards.find((card) => !card.getAttribute("data-note-of")) ?? cards[0];
   const made = row({ id: `also-${chapter}`, question: "Also found", grade: lead.getAttribute("data-severity"), answer: `${cards.length} more: ${lead._title}`, body: holder });
   boundFound(holder, cards, made);
-  made.prepend(el("span", { id: `findings-${chapter}`, class: "was" }), ...seat.querySelectorAll("#findings"));
+  // Inside the heading: a link to where they stood opens the row.
+  made.querySelector("h3").append(el("span", { id: `findings-${chapter}` }), ...seat.querySelectorAll("#findings"));
   return made;
 }
 

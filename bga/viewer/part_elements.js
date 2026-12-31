@@ -1,67 +1,12 @@
 // `UX-4650`: part D of the page, the elements and what a change to one rebuilds.
-import { commandLine, identify, labelFor } from "./controls.js";
-import { el, quantity, tally } from "./format.js";
+import { commandLine, identify } from "./controls.js";
+import { alsoFound, asked, foundCard } from "./findings.js";
+import { el, elementLink, quantity, tally } from "./format.js";
 import { duration, elementAnchor, plainValue } from "./primitives.js";
-import { plural } from "./tables.js";
+import { barList, note, row } from "./rows.js";
+import { copy, plural } from "./tables.js";
 import { declareReaders, largest, many, spread } from "./views.js";
-import { graphLevels } from "./pairs.js";
-
-/**
- * `UX-4628`: "what if I change this", answered in place from the counts the payload holds for every element.
- *
- * Opens on the first fix of the report, else on the element that rebuilds most; `null` where no reach was published.
- */
-export function renderRebuilds(payload, make) {
-  const reach = Object.entries(payload?.elements?.blast_radius ?? {}).filter(([, one]) => typeof one?.rebuild_count === "number");
-  if (!reach.length) return null;
-  const known = new Map(reach);
-  const cost = (us) => (us > 0 ? `${duration(us)} of measured build work` : "");
-  const most = reach.reduce((a, b) => (b[1].rebuild_count > a[1].rebuild_count ? b : a));
-  const box = make("input", { type: "search", class: "reach-ask", autocomplete: "off", placeholder: "an element" });
-  box.setAttribute("list", "rebuilds-names");
-  box.setAttribute("spellcheck", "false");
-  identify(box, "rebuilds");
-  const label = make("label", {}, "If I change");
-  labelFor(label, box, "rebuilds");
-  const names = make("datalist", { id: "rebuilds-names" });
-  const said = make("p", { class: "reach-said", role: "status" });
-  const bar = make("div", { class: "reach", "aria-hidden": "true" }, make("span", {}));
-  const of = make("p", { class: "muted reach-of" });
-  const answer = () => {
-    const typed = box.value.trim();
-    const like = known.has(typed) ? [typed] : reach.map(([uid]) => uid).filter((uid) => typed && uid.toLowerCase().includes(typed.toLowerCase()));
-    const uid = like.length === 1 ? like[0] : null;
-    said.setAttribute("data-element", uid ?? "");
-    bar.hidden = of.hidden = !uid;
-    if (!uid) {
-      said.textContent = !typed ? "Type an element's name." : like.length ? `${tally(like.length)} elements have \u201c${typed}\u201d in their name: go on typing, or pick one.`
-        : `No element has \u201c${typed}\u201d in its name.`;
-      return;
-    }
-    const { rebuild_count: count, weighted_duration_us: us } = known.get(uid);
-    said.replaceChildren(make("strong", { "data-raw": String(count) }, count ? `${plural(count, "other element")} rebuild${count === 1 ? "s" : ""}` : "No other element rebuilds"), count && us > 0 ? `, ${cost(us)}.` : ".");
-    bar.children[0].style?.setProperty?.("--w", String(count / known.size));
-    of.textContent = `${tally(count)} of ${tally(known.size)}${uid === typed ? "" : `, for ${uid}`}.`;
-  };
-  box.value = box.opening = payload.headline?.top_actions?.find((one) => known.has(one?.element_uid))?.element_uid ?? most[0];
-  answer();
-  // A name each only once a reader is at the box: a graph's names are most of its page.
-  box.addEventListener("focus", () => { if (!names.children.length) names.append(...reach.map(([uid]) => make("option", { value: uid }))); });
-  box.addEventListener("input", answer);
-  const row = (what, name, count, us) => make("li", {}, make("span", { class: "muted" }, what), name,
-    make("span", { class: "num" }, [tally(count), us > 0 ? duration(us) : null].filter(Boolean).join(" \u00b7 ")));
-  const source = payload.resource_blast?.rows?.reduce((a, b) => (b.blast_count > (a?.blast_count ?? 0) ? b : a), null);
-  const tied = (all, top) => (all.filter((one) => one === top).length > 1 ? "One of the widest" : "The widest");
-  const section = make("section", { "data-section": "rebuilds", "data-toc-label": "Blast radius" },
-    make("h2", {}, "What does one element rebuild?"), make("div", { class: "asked" }, label, " ", box, names), said, bar, of,
-    make("ul", { class: "reach-most" },
-      most[1].rebuild_count ? row(`${tied(reach.map(([, one]) => one.rebuild_count), most[1].rebuild_count)} element`,
-        make("a", { href: `#${elementAnchor(most[0])}`, "data-raw": most[0] }, most[0]), most[1].rebuild_count, most[1].weighted_duration_us) : null,
-      source?.blast_count ? row(`${tied(payload.resource_blast.rows.map((one) => one.blast_count), source.blast_count)} source`,
-        make("span", { "data-raw": source.identity }, source.identity), source.blast_count, source.measured_us) : null));
-  declareReaders(section, ["R2"]);
-  return section;
-}
+import { addView, graphLevels } from "./pairs.js";
 
 // ---------------------------------------------------------- blast box
 //
@@ -70,22 +15,13 @@ export function renderRebuilds(payload, make) {
 // happens here, because a second resolver would be a second answer.
 
 export function renderBlastSearch(onQuery) {
-  const wrapper = document.createElement("section");
-  wrapper.setAttribute("data-section", "blast");
-  // `UX-348`: the rail names the capability. Both shapes of this
-  // section carry the same label, because a reader looking for the
-  // blast radius is looking for the same thing whether the page is
-  // served or exported - what differs is how they get the answer, and
-  // that difference is stated inside the section.
-  wrapper.setAttribute("data-toc-label", "Blast radius");
-  const heading = document.createElement("h2");
-  heading.textContent = "What rebuilds if I touch this?";
+  const wrapper = blastSection("Ask it of one repository, path or element");
   const form = document.createElement("form");
   form.setAttribute("data-role", "blast-form");
   const input = document.createElement("input");
   input.setAttribute("data-role", "blast-input");
   identify(input, "blast-query");
-  input.setAttribute("aria-label", "What rebuilds if I touch this?");
+  input.setAttribute("aria-label", "What rebuilds if I change this?");
   input.placeholder = "a git url, a path in the project, or an element name";
   input.size = 52;
   const button = document.createElement("button");
@@ -104,61 +40,24 @@ export function renderBlastSearch(onQuery) {
     }
   });
   form.append(input, button);
-  wrapper.append(heading, form, answer);
-  // `UX-650`: R2 - "what does changing my element cost" is R2's own
-  // question. Derived support rather than taste: `blast-radius-reach`
-  // and `blast-radius-structural` are `recipe-author` in
-  // `FINDING_READERS` and reach no join because they compute their
-  // evidence paths from the document, and `resource_blast` - the
-  // payload section beside this one in the same chapter - joins to R2.
-  declareReaders(wrapper, ["R2"]);
+  wrapper.append(form, answer);
   return wrapper;
 }
 
-/**
- * `UX-348`: the same capability, in a document with no server behind it.
- *
- * What was here was a heading, one sentence of refusal and
- * `bga blast <target> <run>` - 103 px, a placeholder command with angle
- * brackets, in a chapter called "What if I change this?", under a rail
- * entry that read **"Blast offline"**. The navigation announced the
- * capability as unavailable, and the export could already spell the
- * command with this run's own path: two `next_steps` entries do, with a
- * Copy button.
- *
- * So this reads the published step rather than composing one. Direction
- * 7's boundary: the pipeline decides which element to ask about (the
- * longest thing on the chain, or the first thing to fix), and the page
- * prints what it decided. A run whose pipeline published no blast step
- * has no target to name, and the section says the interactive search
- * needs a server without inventing an element to pass it.
- */
+/** `UX-348`: the same question where no server is behind the page, as the command this run published for it. */
 export function renderBlastOffline(payload, copy, make) {
-  const section = make("section", { "data-section": "blast",
-                                    "data-toc-label": "Blast radius" });
-  section.append(make("h2", {}, "Blast radius"));
-  // `UX-650`: R2, the same section's other shape and so the same role -
-  // the argument is on `renderBlastSearch`. Two shapes declaring two
-  // roles would be one section serving two readers by export mode.
+  const step = (payload?.next_steps ?? []).find((entry) => Array.isArray(entry?.argv) && entry.argv[1] === "blast");
+  const section = blastSection("Ask it of one element, repository or path");
+  section.append(...(step ? commandLine(step.argv, { make, copy })
+    : [note("Run ", make("code", {}, "bga blast"), " on this run, with what you are about to change.")]),
+    note("A page with a server behind it (", make("code", {}, "bga view"), ") answers here."));
+  return section;
+}
+
+/** The seat both take; `UX-650`: a recipe author's question. */
+function blastSection(asks) {
+  const section = el("section", { "data-section": "blast", "data-toc-label": "Blast radius" }, el("h4", {}, asks));
   declareReaders(section, ["R2"]);
-  const step = (payload?.next_steps ?? []).find(
-    (entry) => Array.isArray(entry?.argv) && entry.argv[1] === "blast");
-  // `UX-282`'s rule: the difference between this page and a served one
-  // is stated *inside* the section, not in its name.
-  section.append(make("p", { class: "section-answer", "data-role": "section-answer" }, "Copy a command that asks it of an element."));
-  section.append(make("p", { class: "muted" },
-    step
-      ? "The search box asks a server, and an exported report has none — "
-        + "so here is the same answer as a command, for the element this "
-        + "run ranks first:"
-      : "The search box asks a server, and an exported report has none. "
-        + "Run `bga blast` against this run with the element you are "
-        + "about to change."));
-  if (step) {
-    // `UX-429`: the same control the decision panel and the table use;
-    // `UX-1156`: the step's reason is the decision panel's, said there.
-    section.append(...commandLine(step.argv, { make, copy }));
-  }
   return section;
 }
 
@@ -396,38 +295,106 @@ export const ELEMENTS_ANSWERS = {
     return typeof chain === "number" && typeof could === "number"
       ? `A projection: the critical path takes ${quantity(chain, "duration_us")}; if every element on it, and on any path as long, took no time, the longest path left would be ${quantity(could, "duration_us")} shorter.` : null;
   },
-  resource_blast: (value) => value?.headline ?? null,
 };
 
-/** The answer that stands beside this part's question while it is shut. */
-export const partChange = {
-  id: "change",
-  // The widest change this graph can absorb, from `elements.blast_radius`
-  // - the population the chapter's own first table ranks.
-  answer({ payload }) {
-    const worst = largest(payload?.elements?.blast_radius, "rebuild_count");
-    if (!worst) return null;
-    if (!worst.value) return "No element's change rebuilds another.";  // UX-3414
-    const cost = worst.row?.weighted_duration_us;
-    return `A change to ${worst.key} rebuilds `
-      + `${quantity(worst.value, "count")} other element${worst.value === 1 ? "" : "s"}`
-      + (typeof cost === "number" ? ` (${duration(cost)} of work)` : "")
-      + " — the widest here.";
-  },
-};
+const found = (payload, id) => (payload?.findings ?? []).find((one) => one.id === id);
+const short = (uid) => String(uid).split("/").at(-1).replace(/\.bst$/, "");
+/** D3: the sources two elements or more take, by what a commit to each rebuilds; `ask` is the same question of anything else. */
+function sourcesRow(context, ask, figures, door) {
+  const { payload } = context;
+  const { rows = [], unreadable = {} } = payload.resource_blast ?? {};
+  const counted = rows.filter((one) => typeof one.blast_count === "number").sort((a, b) => b.blast_count - a.blast_count);
+  if (!counted.length && !ask) return null;
+  const finding = found(payload, "shared-source-blast"), worst = finding?.evidence?.resource ? finding.evidence : null, top = counted[0];
+  const most = Math.max(1, top?.blast_count ?? 0), unknown = rows.filter((one) => typeof one.blast_count !== "number"), unread = Object.entries(unreadable);
+  const answer = worst ? `Any commit to ${worst.resource} rebuilds ${tally(worst.blast_count)} of ${plural(worst.element_count, "element")}`
+    : top ? `A change to ${top.identity} rebuilds ${plural(top.blast_count, "element")}` : "No source is taken by two elements";
+  return asked({ id: "resource_blast", question: "Which sources rebuild the most?", answer, findings: ["shared-source-blast"], json: ["resource_blast"], body: [
+    counted.length ? barList(counted.map((one) => ({ label: el("span", { "data-raw": one.identity }, one.identity), 
+      note: [one.kind?.replaceAll("_", " "), one.measured_us > 0 ? `${duration(one.measured_us)} of work` : null].filter(Boolean).join(", "),
+      segments: [{ to: one.blast_count / most }], value: tally(one.blast_count), aside: "elements" }))) : null,
+    unknown.length ? note(`Not counted, for their files are not known: ${unknown.map((one) => one.identity).join(", ")}.`) : null,
+    unread.length ? row({ id: "unread-sources", question: "Which sources were not read?", answer: `${plural(unread.length, "element")} ${unread.length === 1 ? "has" : "have"} one`,
+      body: el("ul", { class: "names" }, unread.map(([uid, why]) => el("li", {}, elementLink(uid), " ", [why].flat().join("; ").replaceAll("`", "")))) }) : null,
+    ask,
+    figures && row({ id: "source-figures", question: "All figures", answer: plural(rows.length, "source"), body: [door, figures] })] }, context);
+}
 
-/** The answer that stands beside this part's question while it is shut. */
+/** D4: what the replay takes off the build without each of the dependencies it tried. */
+function dependenciesRow(context) {
+  const { payload } = context;
+  const finding = found(payload, "pruning-edge"), edges = finding?.evidence?.edges ?? [], top = edges[0];
+  if (!top) return null;
+  return asked({ id: "dependency-costs", question: "Which dependencies cost the most?", answer: `${short(top.predecessor)} before ${short(top.successor)}, ${duration(top.removed_us)}`, findings: ["pruning-edge"], body: [
+    barList(edges.map((edge) => ({ label: [elementLink(edge.successor), " needs ", elementLink(edge.predecessor)], segments: [{ to: edge.removed_us / top.removed_us }],
+      value: `\u2212${duration(edge.removed_us)}`, aside: `${tally(edge.pruned_count)} fewer` }))),
+    note("Replayed without that one dependency. The last column is how many elements then need no build at all.")] }, context);
+}
+
+//: How many of the elements that wait for the most are listed.
+const WAITERS = 20;
+
+/** D5: the elements with the most before them, the kinds that only gather others aside. */
+function waitersRow(context) {
+  const { payload } = context;
+  const waits = Object.entries(payload.elements?.fan_in ?? {}).filter(([, one]) => one?.transitive_count > 0 && !one.is_structural_kind)
+    .sort((a, b) => b[1].transitive_count - a[1].transitive_count).slice(0, WAITERS);
+  if (waits.length < 2) return null;
+  const most = waits[0][1].transitive_count;
+  return asked({ id: "most-before-it", question: "What waits for the most?", answer: `${short(waits[0][0])} waits for ${plural(most, "other")}`, findings: ["fan-in-ranking"],
+    body: barList(waits.map(([uid, one]) => ({ label: elementLink(uid), segments: [{ to: one.transitive_count / most }], value: tally(one.transitive_count), aside: "before it" }))) }, context);
+}
+
+//: The blocks and chapters that stood where this part stands: a link kept to one of them lands on the elements.
+const STOOD = ["change", "chapter-change", "rebuilds", "findings-change"];
+
+/** What each element cost over the year, as one more view: asked for once the table is in sight, for the first answer takes seconds. */
+function askForTheYear(table, later) {
+  const select = table?.querySelector("select.preset-view");
+  if (!select || !later || !globalThis.IntersectionObserver) return;
+  const watch = new IntersectionObserver(async (seen) => {
+    if (!seen.some((one) => one.isIntersecting)) return;
+    watch.disconnect();
+    const year = (await later("year"))?.elements;
+    if (!Object.values(year ?? {}).some((one) => one.build_us > 0)) return;
+    const figures = [["build_us", "In a year", "duration_us"], ["changes", "Changed", "count"]].map(([field, title, quantity]) =>
+      ({ spec: { key: `year_${field}`, title, quantity }, of: (uid) => year[uid]?.[field] }));
+    addView(select, { name: "Costs most over a year", label: "Costs most over a year", columns: ["element", "year_build_us", "year_changes", "rebuild_count", "element_durations"],
+      sort: { column: "year_build_us", direction: "desc" } }, figures);
+  });
+  watch.observe(select.parentNode);
+}
+
+/** `UX-4656`: part D, one table of the elements and the questions about how they connect. */
 export const partElements = {
   id: "elements",
-  // How many elements, and the one that costs the most - the row a
-  // reader opening this chapter is looking for.
   answer({ payload }) {
     const count = payload?.graph_metrics?.num_elements;
-    const worst = largest(payload?.elements?.element_durations);
-    if (typeof count !== "number") return null;
     const built = payload?.cache?.target_closure?.elements === count ? payload.cache.target_closure.built : null;
-    return `${quantity(count, "count")} elements${typeof built === "number" && built < count ? `, ${quantity(built, "count")} of them built` : ""}`
-      + (worst ? `; the slowest is ${worst.key} at ${duration(worst.value)}.`
-               : ".");
+    const many = typeof count === "number" ? `${plural(count, "element")}${typeof built === "number" && built < count ? `, ${quantity(built, "count")} built` : ""}. ` : "";
+    return `${many}${widest(payload)}`.trim() || null;
+  },
+  draw(context) {
+    const { payload, served, ask, later } = context;
+    const drawn = (key) => document.querySelector(`[data-section="${key}"]`);
+    const table = drawn("elements");
+    table?.append(...STOOD.map((id) => el("span", { id, class: "was" })));
+    askForTheYear(table, later);
+    const sources = drawn("resource_blast");
+    sources?.remove();
+    const rows = [sourcesRow(context, served ? renderBlastSearch(ask("target", "blast")) : renderBlastOffline(payload, copy, el), sources?.querySelector("dl.pairs"), sources?.querySelector("button.describe")), dependenciesRow(context), waitersRow(context)];
+    const graph = drawn("graph_metrics"), width = graph && foundCard("graph-width");
+    if (width) graph.append(width);
+    for (const inner of rows.flatMap((one) => [...one?.querySelectorAll("section") ?? []])) inner.setAttribute("data-chapter", "elements");
+    return [table, graph, ...rows, drawn("consolidation_candidates"), drawn("restructuring"), alsoFound("elements", payload.findings)];
   },
 };
+
+/** The widest change this graph can absorb; `blast-radius-reach` leaves aside the elements that reach everything by design. */
+function widest(payload) {
+  const reach = payload.elements?.blast_radius, aside = found(payload, "blast-radius-reach")?.elements?.[0];
+  const worst = reach?.[aside] ? { key: aside, value: reach[aside].rebuild_count } : largest(reach, "rebuild_count");
+  if (!worst) return "";
+  if (!worst.value) return "No element's change rebuilds another.";  // UX-3414
+  return `A change to ${worst.key} rebuilds ${plural(worst.value, "other")}, the most${reach?.[aside] ? ", base and structural elements aside" : ""}.`;
+}

@@ -16,7 +16,8 @@
 import { CARD_ROW, elementsDrawn, ownBody, plural } from "./tables.js";
 import { READER_LABELS, TERMS, attachBlockDoor, describedTerm, el, findingLink, title } from "./format.js";
 import { filterSection } from "./structured.js";
-import { elementStandsOut, programRows } from "./pairs.js";
+import { elementStandsOut, programIs } from "./pairs.js";
+import { barList, copyText } from "./rows.js";
 import { joinHash } from "./viewstate.js";
 import { duration, elementAnchor, plainValue, svg } from "./primitives.js";
 import { GRADE_ANNOTATION, SCALE, nameDrawing, titled, valueRoute } from "./drawings.js";
@@ -52,7 +53,8 @@ import { verdictMarker, verdictMarkers } from "./views.js";
 // bounded by the analysis (a path, a top-N, a findings list), but a
 // 4,000-element report can still produce a long path, and UX-187's rule
 // is that an elision names its own count.
-export const ELEMENTS_SHOWN = 24;
+// `UX-4657`: 24 -> 12: a card built on demand holds what a ranked one does.
+export const ELEMENTS_SHOWN = 12;
 /** `UX-2933`: how many of those cards paper takes. */
 export const ELEMENTS_PRINTED = 5;
 
@@ -308,10 +310,12 @@ const ELEMENT_MAPS = [
 // is capped-and-sorted names, not a scalar, so it renders through
 // `record.lists` (§3c: no table cell survives forty names).
 const ELEMENT_LIST_MAPS = [
-  ["elements.fan_in", "direct", "Depends on", "direct_count"],
+  ["elements.fan_in", "direct", "Needs", "direct_count"],
   // UX-1187: its mirror, and the count past the 40 names.
-  ["elements.fan_in", "dependents", "Blocks", "dependent_count"],
+  ["elements.fan_in", "dependents", "Needed by", "dependent_count"],
 ];
+//: How many of its neighbours an opened element names.
+const NAMES_SHOWN = 12;
 const FAN_IN_LISTS = new Set(ELEMENT_LIST_MAPS.map(([, field]) => field));
 
 /**
@@ -327,8 +331,8 @@ function listsFor(payload, uid, lists) {
   const out = [...lists], held = new Set(lists.map((l) => l.key));
   for (const [path, field, label, count] of ELEMENT_LIST_MAPS) {
     const map = path.split(".").reduce((node, key) => node?.[key], payload);
-    // `UX-1214`: `direct` is whole; a card names 40.
-    const items = map?.[uid]?.[field]?.slice?.(0, 40);
+    // `UX-1214`, `UX-4657`: `direct` is whole; a card names the first of them and links to the table of them all.
+    const items = map?.[uid]?.[field]?.slice?.(0, NAMES_SHOWN);
     if (!Array.isArray(items) || !items.length || held.has(field)) continue;
     held.add(field);
     out.push({ key: field, label, items: items.map(String), more: (map[uid][count] ?? 0) - items.length });
@@ -443,9 +447,7 @@ export function ensureElementSection(payload, root, uid, options = {}) {
   const { investigate = null, quantity: format = (v) => String(v),
           bounded = null } = options;
   const record = elementFactsFor(payload, uid);
-  const places = new Set();
-  for (const [named, key] of elementsDrawn(root)) if (named === uid) places.add(key);
-  const section = elementSection({ ...record, said: elementStandsOut(payload).get(uid) }, places, investigate, format, bounded);
+  const section = elementSection({ ...record, said: elementStandsOut(payload).get(uid) }, placesOf(root).get(uid), investigate, format, bounded);
   section.setAttribute("data-on-demand", "true");
   if (!record.rows.length && !record.findings.length) {
     // UX-278 item 2: an anchor that resolves to a block saying the run
@@ -474,7 +476,7 @@ const SOURCES = [
   ["critical_path_detail", "element_uid", [
     ["share_of_path", null, "share"],
     ["duration_us", null, "duration_us"],
-    ["realizable_saving_us", "Fixing it saves", "duration_us"],
+    ["realizable_saving_us", "A fix saves, alone", "duration_us"],
     ["element_kind", null, null]]],
   ["optimization_horizon", "element_uid", [
     ["makespan_after_us", null, "duration_us"]]],
@@ -561,6 +563,18 @@ const JOIN_EVIDENCE = [
 ];
 const CLAIMED_BY = { dominant_binary: "cpu-concentration", serial_binary: "serialization-point" };
 
+/** Where else the page draws each element: `{uid: {section key: its title}}`, the table its card opens in and the drawing of a table named here left out. */
+function placesOf(root) {
+  const places = new Map();
+  for (const [uid, key, owner] of elementsDrawn(root)) {
+    if (key === "elements" || key === "critical-path-drawn") continue;
+    if (!places.has(uid)) places.set(uid, new Map());
+    // `UX-1152`: the link reads the section's own title, the one the rail shows.
+    places.get(uid).set(key, sectionLabel(owner, key));
+  }
+  return places;
+}
+
 /**
  * One section per element the report discusses.
  *
@@ -577,14 +591,7 @@ export function renderElementSections(payload, root, options = {}) {
   const facts = elementFacts(payload);
   if (!facts.size) return [];
 
-  const places = new Map();
-  for (const [uid, key, owner] of elementsDrawn(root)) {
-    if (!facts.has(uid)) continue;
-    if (!places.has(uid)) places.set(uid, new Map());
-    // `UX-1152`: the link reads the section's own title, the one the rail shows.
-    places.get(uid).set(key, sectionLabel(owner, key));
-  }
-
+  const places = placesOf(root);
   const sections = [];
   const all = [...facts.values()];
   for (const record of all.slice(0, ELEMENTS_SHOWN)) {
@@ -626,6 +633,47 @@ function pairList(rows, format) {
   return door ? [door, list] : [list];
 }
 
+/** UX-1183: an element's costliest programs; the rest is `binary_cost` filtered to it, in the link and on a press. */
+function whatRan(uid, programs, count, format) {
+  if (!programs.length) return null;
+  const top = programs.slice(0, PROGRAMS_SHOWN), more = count - top.length;
+  const only = new URLSearchParams({ "f.binary_cost": `element:${uid}` });
+  const rest = more > 0 ? el("a", { href: joinHash("binary_cost", only.toString()) }, `${plural(more, "more program")}`) : null;
+  rest?.addEventListener?.("click", () => filterSection(document, "binary_cost", only.get("f.binary_cost")));
+  return el("div", { "data-role": "what-ran" }, el("p", { class: "muted" }, "What ran"),
+    barList(top.map((row) => ({ label: el("span", { "data-program": row.binary, "data-cpu-us": String(row.cpu_us) }, row.binary), note: [programIs(row.binary), row.calls && plural(row.calls, "run")].filter(Boolean).join(", "),
+      segments: [{ to: row.cpu_us / top[0].cpu_us }], value: format(row.cpu_us, "duration_us"), aside: typeof row.cpu_share === "number" ? format(row.cpu_share, "share") : "" }))),
+    rest && el("p", { class: "note", "data-more": more }, rest));
+}
+
+/** `UX-4657`: what a change to it rebuilds, what it needs and what needs it, in sight; the rest of a long list is the element table filtered (`UX-1214`). */
+function whatChanges(uid, read, lists, format) {
+  const others = read("rebuild_count"), work = read("weighted_duration_us");
+  const near = lists.filter((one) => FAN_IN_LISTS.has(one.key));
+  if (typeof others !== "number" && !near.length) return null;
+  return el("div", { "data-role": "if-changed" }, el("p", { class: "muted" }, "If you change it"),
+    typeof others === "number" ? el("p", { "data-rebuilds": others }, others ? `${format(others, "count")} other${others === 1 ? " rebuilds" : "s rebuild"}${work > 0 ? `, ${format(work, "duration_us")} of work` : ""}.` : "Nothing else rebuilds.") : null,
+    near.flatMap((named) => [el("p", { class: "muted" }, named.label), el("p", { class: "names", "data-list": named.key },
+      named.items.flatMap((item) => [el("a", { href: `#${elementAnchor(item)}`, "data-raw": item }, item), " "]), named.more > 0 ? restOf(uid, named) : null)]));
+}
+
+function restOf(uid, named) {
+  const up = named.key === "direct", query = `${up ? "blocks" : "depends_on"}:${uid}`, text = `and ${named.more.toLocaleString("en-US")} more`;
+  const rest = el("a", { href: joinHash("elements", new URLSearchParams({ "f.elements": query }).toString()),
+    "data-more": named.more, "aria-label": `${text}: all ${(named.more + named.items.length).toLocaleString("en-US")} ${up ? `${uid} needs` : `that need ${uid}`}, in Elements` }, text);
+  rest.addEventListener?.("click", () => {
+    const view = document.querySelector?.('select.preset-view[data-table="elements"]');
+    if (view?.selectedIndex) { view.selectedIndex = 0; view.dispatchEvent(new Event("change")); }
+    // Focus follows the reader to the box that holds the filter just written.
+    const box = filterSection(document, "elements", query);
+    // UX-1229: a touch keyboard would cover the rows, so a coarse pointer focuses the heading.
+    const head = globalThis.matchMedia?.("(pointer: coarse)").matches ? document.getElementById("elements")?.querySelector("h2, h3") : null;
+    head?.setAttribute("tabindex", "-1");
+    (head || box)?.focus({ preventScroll: true });
+  });
+  return rest;
+}
+
 // `bounded(key, items)` (UX-1037): §1's folded list or table past the
 // table bound, else null - injected, so this chapter imports no `structured.js`.
 function elementSection(record, places, investigate, format, bounded = null) {
@@ -653,19 +701,12 @@ function elementSection(record, places, investigate, format, bounded = null) {
   // of the document. The reader reaches their own through the links
   // `UX-216` put on every uid.
 
-  // UX-222 and UX-225: the two controls that act on *this* element.
-  // Plain buttons carrying the element and the intent - `app.js` wires
-  // one delegated listener at the root, so a control added to a view
-  // later needs no second handler.
-  const controls = el("p", { class: "element-controls", "data-role": "element-controls" });
+  // UX-222, UX-225, `UX-4657`: what a reader does with this one; `app.js` listens at the root.
   // `UX-534`: born unpressed (`UX-228`); UX-1155: named for the element it acts on.
-  const press = (text, attrs) => controls.append(el("button", {
-    type: "button", ...attrs, "aria-pressed": "false", "aria-label": `${text}: ${uid}` }, text));
-  press("Focus", { class: "focus-this", "data-focus-element": uid });
-  for (const mark of ELEMENT_MARKS) {
-    press(ELEMENT_MARK_LABELS[mark],
-          { class: "mark-this", "data-mark-element": uid, "data-mark-value": mark });
-  }
+  const controls = el("p", { class: "element-controls", "data-role": "element-controls" }, copyText("Copy command", `bga blast ${uid} RUN`, uid),
+    el("button", { type: "button", class: "focus-this", "data-focus-element": uid, "aria-pressed": "false", "aria-label": `Show only this: ${uid}` }, "Show only this"),
+    el("select", { class: "mark-this", "data-mark-element": uid, name: `mark-${elementAnchor(uid)}`, "aria-label": `Mark ${uid} as` },
+      el("option", { value: "" }, "Mark as\u2026"), ELEMENT_MARKS.map((mark) => el("option", { value: mark }, ELEMENT_MARK_LABELS[mark]))));
   // `UX-356` (§1b): the sentence the analyzer wrote for this reader,
   // above the evidence it rests on and above the findings that name
   // the element. It is the finished advice, so it reads at the grade
@@ -679,36 +720,32 @@ function elementSection(record, places, investigate, format, bounded = null) {
   const drawn = new Set([split && "starved-for-a-core", programs.length && "cpu-concentration"]);
   const advice = (record.advice ?? []).filter((one) => !drawn.has(one.id));
   const advised = bounded?.("recommendations", advice.map(({ severity, text }) => ({ severity, text })));
-  if (advised) section.append(advised);
-  for (const one of advised ? [] : advice) {
-    section.append(el("p", { class: "advice", "data-severity": one.severity, "data-advice": one.id, "data-path": one.path },
-      el("span", { class: "badge" }, title(one.severity)), ` ${one.text}`));
-  }
+  const full = split && record.advice?.find((one) => one.id === "starved-for-a-core");
+  const took = record.rows.find((one) => one.field === "duration_us") ?? record.maps?.find((one) => one.field === "element_durations") ?? record.rows.find((one) => one.field === "element_durations");
+  const saves = read("saving_us") ?? read("realizable_saving_us");
+  // `UX-4657`: what became of it and what a fix would give, in one line at the head.
+  section.append(el("p", { "data-role": "verdict", "data-advice": full?.id, "data-severity": full?.severity }, [
+    // The path gives an element taken from the cache no time.
+    !(took?.value > 0) ? "It was not built in this run."
+      : split ? `${not > 0 ? `${format(of, "count")} of its ${format(of + not, "count")} processes` : "It"} ran for ${format(ran, "duration_us")} of CPU and waited ${format(waited, "duration_us")} for a free core.`
+        : `It took ${shown(took, format)}.`,
+    full ? "It needs less work or more cores, not a new recipe." : null,
+    saves > 0 ? `Made faster, it saves up to ${format(saves, "duration_us")}.` : took?.value > 0 && read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null,
+  ].filter(Boolean).join(" ")));
   if (split) {
-    const full = record.advice?.find((one) => one.id === "starved-for-a-core");
     const bar = el("div", { class: "split", "aria-hidden": "true" }, el("span"), el("span"));
     [...bar.children].forEach((part, at) => { part.style.flexGrow = String([ran, waited][at]); });
-    section.append(el("p", { "data-role": "ran-and-waited", "data-advice": full?.id, "data-severity": full?.severity },
-      `${not > 0 ? `${format(of, "count")} of its ${format(of + not, "count")} processes` : "Its processes"} ran for ${format(ran, "duration_us")} of CPU and waited ${format(waited, "duration_us")} for a free core.`
-      + (full ? " It needs less CPU work or more cores, not another recipe." : "")),
-    bar, el("p", { class: "split-ends muted", "aria-hidden": "true" }, el("span", {}, "ran"), el("span", {}, "waited")));
+    section.append(bar, el("p", { class: "split-ends muted", "aria-hidden": "true" }, el("span", {}, "ran"), el("span", {}, "waited")));
   }
-  // UX-1183: its costliest programs; the rest is `binary_cost` filtered to it, in the link and on a press.
-  if (programs.length) {
-    const top = programs.slice(0, PROGRAMS_SHOWN), more = record.binaries.length - top.length;
-    const only = new URLSearchParams({ "f.binary_cost": `element:${uid}` });
-    const rest = more > 0 ? el("a", { href: joinHash("binary_cost", only.toString()) }, `+${more} more`) : null;
-    rest?.addEventListener?.("click", () => filterSection(document, "binary_cost", only.get("f.binary_cost")));
-    section.append(el("div", { "data-role": "what-ran" }, el("p", {}, el("strong", {}, "What ran")),
-      programRows(top, (row) => row.cpu_share, (row) => plural(row.calls, "run")), rest && el("p", { class: "muted", "data-more": more }, rest)));
-  }
+  section.append(...advised ? [advised] : advice.map((one) => el("p", { class: "advice", "data-severity": one.severity, "data-advice": one.id, "data-path": one.path },
+    el("span", { class: "badge" }, title(one.severity)), ` ${one.text}`)));
+  section.append(el("div", { class: "element-sides" }, whatRan(uid, programs, record.binaries.length, format), whatChanges(uid, read, record.lists ?? [], format)));
 
   // `UX-4632`: what a reader places it by, on one line; every figure is in the fold.
-  const cores = read("cores_busy"), peak = read("peak_rss_bytes"), slack = read("slack"), after = read("downstream_count");
+  const cores = read("cores_busy"), peak = read("peak_rss_bytes"), slack = read("slack");
   const said = [read("share_of_path") > 0 ? `${format(read("share_of_path"), "share")} of the critical path` : slack > 0 ? `${format(slack, "duration_us")} of slack` : null,
     typeof cores !== "number" || advice.some((one) => one.id === "below-granted-width") ? null : record.cores ? `${cores.toFixed(1)} of ${plural(record.cores, "core")} busy` : `${cores.toFixed(1)} cores busy`,
-    peak > 0 ? `${format(peak, "bytes")} at its largest` : null,
-    after > 0 && !programs.length ? `${plural(after, "element")} downstream` : null].filter(Boolean);
+    peak > 0 ? `largest process ${format(peak, "bytes")}` : null].filter(Boolean);
   const named = record.findings.length;
   const inFindings = named ? el("a", { href: `#${elementAnchor(uid)}`, "data-role": "in-findings" }, `in ${plural(named, "finding")}`) : null;
   if (said.length || named) section.append(el("p", { class: "facts muted" }, said.join(" \u00b7 "), said.length && named ? " \u00b7 " : null, inFindings));
@@ -738,33 +775,13 @@ function elementSection(record, places, investigate, format, bounded = null) {
   // `UX-302`'s mapping: a short scalar array is an inline list, not a
   // table and not a `<pre>`.
   for (const named of record.lists ?? []) {
+    if (FAN_IN_LISTS.has(named.key)) continue;
     const line = el("p", { class: "muted", "data-list": named.key }, `${named.label}: `);
     const folded = bounded?.(named.key, named.items);
     ties.push(line);
     if (folded) ties.push(folded);
-    // `UX-1159`: a Plane 2 flag reads as its phrase; a name stays copyable; UX-1200: a fan_in uid is a link.
-    else line.append(...named.items.flatMap((item) => [", ", FAN_IN_LISTS.has(named.key)
-      ? el("a", { href: `#${elementAnchor(item)}`, "data-raw": item }, item)
-      : el(READER_LABELS[item] ? "span" : "code", { "data-raw": item }, READER_LABELS[item] ?? item)]).slice(1));
-    if (!(named.more > 0)) continue;
-    // `UX-1214`: the rest, each one, is the element table filtered.
-    const up = named.key === "direct";
-    const query = `${up ? "blocks" : "depends_on"}:${uid}`;
-    const text = `+${named.more.toLocaleString("en-US")} more`;
-    const rest = el("a", { href: joinHash("elements", new URLSearchParams({ "f.elements": query }).toString()),
-      "data-more": named.more, "aria-label": `${text}: all ${(named.more + named.items.length).toLocaleString("en-US")} `
-        + `${uid} ${up ? "depends on" : "blocks"}, in Elements` }, text);
-    rest.addEventListener?.("click", () => {
-      const view = document.querySelector?.('select.preset-view[data-table="elements"]');
-      if (view?.selectedIndex) { view.selectedIndex = 0; view.dispatchEvent(new Event("change")); }
-      // Focus follows the reader to the box that holds the filter just written.
-      const box = filterSection(document, "elements", query);
-      // UX-1229: a touch keyboard would cover the rows, so a coarse pointer focuses the heading.
-      const head = globalThis.matchMedia?.("(pointer: coarse)").matches ? document.getElementById("elements")?.querySelector("h2, h3") : null;
-      head?.setAttribute("tabindex", "-1");
-      (head || box)?.focus({ preventScroll: true });
-    });
-    line.append(", ", rest);
+    // `UX-1159`: a Plane 2 flag reads as its phrase; a name stays copyable.
+    else line.append(...named.items.flatMap((item) => [", ", el(READER_LABELS[item] ? "span" : "code", { "data-raw": item }, READER_LABELS[item] ?? item)]).slice(1));
   }
 
   if (record.entering.length) {
@@ -791,7 +808,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
   // `UX-4621`: what it is tied to, and where else the report names it, behind one press.
   if (ties.length) {
     const lines = ties.filter((node) => node.tagName === "P").length;
-    const fold = el("details", { "data-fold": "element-ties", "data-levels": "1", "data-rows": lines }, el("summary", {}, `Connections \u00b7 ${lines}`), ...ties);
+    const fold = el("details", { "data-fold": "element-ties", "data-levels": "1", "data-rows": lines }, el("summary", {}, `Where else it is named \u00b7 ${lines}`), ...ties);
     section.append(fold);
     inFindings?.addEventListener?.("click", (event) => { event.preventDefault(); fold.open = true; fold.querySelector("a")?.focus(); });
   }
@@ -802,7 +819,6 @@ function elementSection(record, places, investigate, format, bounded = null) {
     if (button) section.append(button);
   }
   // `UX-4486` (§3n): a card is a row - what the element took and what stands out - and its body opens.
-  const took = record.rows.find((one) => one.field === "duration_us") ?? record.maps?.find((one) => one.field === "element_durations");
   const [, ...body] = [...section.children];
   const card = el("details", { class: "element-row", "data-fold": "element" }, el("summary", {}, heading,
     el("span", { class: "took num" }, took ? shown(took, format) : null),

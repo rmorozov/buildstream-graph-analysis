@@ -359,9 +359,9 @@ class TestTheControlsAreOnEveryElement:
           console.log(JSON.stringify({
             focus: buttons.filter((b) => b.attrs["data-focus-element"])
                           .map((b) => b.attrs["data-focus-element"]),
-            marks: buttons.filter((b) => b.attrs["data-mark-element"])
-                          .map((b) => b.attrs["data-mark-value"]),
+            marks: section.querySelectorAll("select").filter((one) => one.attrs["data-mark-element"] === "core.bst")
+                          .flatMap((one) => one.children.map((mark) => mark.attrs.value)),
           }));
         ''')
         assert out["focus"] == ["core.bst"]
-        assert out["marks"] == ["working", "done", "aside"]
+        assert out["marks"] == ["", "working", "done", "aside"]  # `UX-4657`: one list, its first choice is no mark

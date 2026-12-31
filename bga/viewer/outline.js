@@ -15,25 +15,6 @@ export const CHAPTERS = [
     sections: ["decision", "findings", "headline"],
   },
   {
-    id: "change",
-    title: "What if I change this?",
-    // The queries rather than the measurements: what one edit rebuilds
-    // (`UX-172`), what fixing a set would be worth (`UX-219`), and the
-    // questions to ask the timeline once you leave this page.
-    // `UX-285` put the blast control next to `findings`; a chapter
-    // boundary is where that belongs, one heading below it.
-    // `UX-348`: `blast-offline` is gone - the export draws the same
-    // `blast` section, with the command instead of the search box.
-    // `UX-414`: `restructuring` is a list of dependency edges nothing
-    // ever read - the answer to "what if I change this" written as
-    // edges to delete rather than as a query to run. `UX-407`
-    // published it and it landed in "Everything else", because the
-    // chapters guard's fixture is a single-plane run and this section
-    // only exists when Plane 2 is present.
-    sections: ["rebuilds", "findings-change", "resource_blast", "blast", "blast-tree", "restructuring",
-               "perfetto-questions"],
-  },
-  {
     id: "compare",
     title: "What changed since last time?",
     // Only rendered when there is something to compare against, so the
@@ -54,7 +35,7 @@ export const CHAPTERS = [
                "binary_cost", "cpu_time", "findings-time", "horizon",
                "optimization_horizon", "joint_saving", "latent_heavies",
                "cache", "fetch_build_overlap", "wall_clock_share_us", "task_durations_us",
-               "element_duration_distribution", "pipeline_overhead"],
+               "element_duration_distribution", "pipeline_overhead", "perfetto-questions"],
   },
   {
     id: "machine",
@@ -85,11 +66,12 @@ export const CHAPTERS = [
   },
   {
     id: "elements",
-    title: "Which elements, and how do they connect?",
+    title: "Which elements, and what if I change one?",
     // `UX-344`: `structural`'s nine tables, and the element population
     // itself. The namespace was one section holding nine; these are the
     // nine, in the order the document publishes them.
-    sections: ["elements", "graph_metrics", "findings-elements", "graph_summary", "bottleneck",
+    // `UX-4656`: `part_elements.js` gives the first of them, and what one change rebuilds with them.
+    sections: ["elements", "graph_metrics", "resource_blast", "blast", "blast-tree", "restructuring", "graph_summary", "bottleneck",
                "parallelism", "sensitivity", "deferrability",
                "batch_opportunities", "consolidation_candidates",
                "serialization_point_risks", "leaf_analysis",

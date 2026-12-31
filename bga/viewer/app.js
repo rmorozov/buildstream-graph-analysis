@@ -35,7 +35,7 @@ import { render } from "./sections.js";
 import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
 import { decisionInvestigation, investigate, investigateButton, markSince, seatFindings, traceUrl } from "./findings.js";
 import { partCompare, renderBand, renderBandUnavailable, renderCulprits, renderTrend } from "./part_compare.js";
-import { partChange, partElements, renderBlastOffline, renderBlastSearch, renderRebuilds } from "./part_elements.js";
+import { partElements } from "./part_elements.js";
 import { renderDecision, renderEdgeWhatIf, renderHorizon } from "./part_first.js";
 import { partTime, renderCriticalPath, renderOverview } from "./part_time.js";
 import { partTrust, renderEvidence, renderInvestigation, renderProvenanceRecords } from "./part_trust.js";
@@ -43,7 +43,7 @@ import { renderQuestions } from "./perfetto_questions.js";
 import { partMachine } from "./part_machine.js";
 import { fillRows, fillWhenIdle } from "./rows.js";
 
-const PAGE_PARTS = [partChange, partCompare, partTime, partMachine, partElements, partTrust];
+const PAGE_PARTS = [partCompare, partTime, partMachine, partElements, partTrust];
 // `UX-337`: the two chapters that moved out of `views.js`. Named
 // directly, one import per file - `views.js` could re-export them, but
 // the export's `_module_order` walks `import` lines and a re-export is
@@ -813,8 +813,8 @@ async function boot() {
     // segment - the "where did the time go" spine, as a list with
     // widths rather than a graph layout problem.
     // UX-1357: the chain card prices dropping one of its edges.
-    const ask = (query) => async (value) => {
-      const response = await fetch(`whatif.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}${runQuery().replace("?", "&")}`);
+    const ask = (query, of = "whatif") => async (value) => {
+      const response = await fetch(`${of}.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}${runQuery().replace("?", "&")}`);
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error ?? response.status);
       return answer;
@@ -923,31 +923,6 @@ async function boot() {
       () => renderTrend(store, schemas[store.schema], aggregate,
                         () => optional(run, "store-all")));
     if (trend) root.append(trend);
-    // UX-199: the blast box is a *transport* - it asks the server. An
-    // export is a `file://` document with no server, so the box could
-    // never answer there and shipped as a control that always errors.
-    // Hidden in that mode, with the command to run instead.
-    // UX-285: and placed beside `resource_blast`/`findings` rather than
-    // appended, so the control sits where the question is asked.
-    const rebuilds = renderRebuilds(payload, el);
-    if (rebuilds) root.append(rebuilds);
-    if (served()) {
-      root.append(renderBlastSearch(async (target) => {
-        const response = await fetch(
-          `blast.json?target=${encodeURIComponent(target)}${runQuery().replace("?", "&")}`);
-        const answer = await response.json();
-        if (!response.ok) throw new Error(answer.error ?? response.status);
-        return answer;
-      }));
-    } else {
-      // `UX-348`: the same capability as a command this run can run,
-      // read from the published `next_steps` - not `<target> <run>`
-      // under a rail entry reading "Blast offline". `UX-286` files it
-      // beside `resource_blast` in "What if I change this?", which is
-      // where the served page offers to compute it.
-      root.append(renderBlastOffline(payload, copy, el));
-    }
-
     // UX-199: the export used to strip the link to the questions page
     // and leave nothing behind it - functionality lost rather than
     // moved. They are inlined here instead, from the same module
@@ -1445,11 +1420,7 @@ export function wireFocusAndMarks(root, doc, options = {}) {
       button.setAttribute?.("aria-pressed",
         String(button.getAttribute("data-focus-element") === uid));
     }
-    for (const button of root.querySelectorAll?.("[data-mark-element]") ?? []) {
-      button.setAttribute?.("aria-pressed",
-        String(marks[button.getAttribute("data-mark-element")]
-               === button.getAttribute("data-mark-value")));
-    }
+    for (const mark of root.querySelectorAll?.("select[data-mark-element]") ?? []) mark.value = marks[mark.getAttribute("data-mark-element")] ?? "";
     return investigation;
   };
   // The answer is 25,501 px from the button on a card at 26,550 px,
@@ -1462,20 +1433,20 @@ export function wireFocusAndMarks(root, doc, options = {}) {
     new Event("change", { bubbles: true }));
 
   root.addEventListener?.("click", (event) => {
-    const node = event.target?.closest?.("[data-focus-element],[data-mark-element]");
+    const node = event.target?.closest?.("[data-focus-element]");
     if (!node) return;
     const focusUid = node.getAttribute("data-focus-element");
-    if (focusUid) {
-      applyFocus(root, focusedElement(root) === focusUid ? null : focusUid);
-      reveal();
-      notify();
-      return;
-    }
-    const markUid = node.getAttribute("data-mark-element");
-    const value = node.getAttribute("data-mark-value");
+    applyFocus(root, focusedElement(root) === focusUid ? null : focusUid);
+    reveal();
+    notify();
+  });
+  // `UX-4657`: a mark is one choice of a list, taken back by its first line.
+  root.addEventListener?.("change", (event) => {
+    const markUid = event.target?.getAttribute?.("data-mark-element");
+    if (!markUid) return;
     const marks = readMarks(root);
-    if (marks[markUid] === value) delete marks[markUid];
-    else marks[markUid] = value;
+    if (event.target.value) marks[markUid] = event.target.value;
+    else delete marks[markUid];
     applyMarks(root, marks);
     refresh();
     notify();

@@ -18,13 +18,12 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 SHAPE = ("--layers", "20", "--width", "60")
 
 
-def test_every_element_view_carries_duration_and_level():
+def test_every_element_view_carries_duration():
     presets = schemas.schema(schemas.ANALYZE)["properties"]["elements"][schemas.PRESETS]
     short = {
-        preset["name"]: sorted({"element", "element_durations", "unweighted_depth"} - set(preset["columns"]))
-        for preset in presets[1:]
+        preset["name"]: sorted({"element", "element_durations"} - set(preset["columns"])) for preset in presets[1:]
     }
-    # `UX-4620`: the main view leaves its level to the box, which the filter below reads.
+    # `UX-4620`, `UX-4656`: a view leaves the level to the box, which the filter below reads.
     assert presets[0]["name"] == "All elements" and presets[0]["columns"][:3] == [
         "element",
         "realizable_saving_us",
@@ -104,13 +103,13 @@ def _anchor(uid):
 
 def _line(row, field, count):
     """What a card's `data-list=<field>` line must read for one `fan_in` row."""
-    names = row[field][:40]
+    names = row[field][:12]  # `UX-4657`: a card names the first dozen; the rest is the table, filtered
     more = row[count] - len(names)
     return names and {
         "names": names,
         "links": [f"#{_anchor(n)}" for n in names],
         # `UX-1214`: the rest is a link of its own, after the list's comma.
-        "more": f"+{more:,} more" if more > 0 else None,
+        "more": f"and {more:,} more" if more > 0 else None,
     }
 
 
@@ -141,7 +140,9 @@ def test_the_card_lists_what_an_element_blocks(label, request, tmp_path):
         if label != "big":
             assert unranked == [], unranked
             return
-        assert len([card[2]["links"] for card in ranked if card[0] == "layer12/mod058.bst"][0]) == 6
+        # `UX-4657`: twelve are drawn at once, so this one is built by its anchor.
+        six = browser.measure(f"{uri}#{_anchor('layer12/mod058.bst')}", _CARDS, 1440, 900)
+        assert len([card[2]["links"] for card in six if card[0] == "layer12/mod058.bst"][0]) == 6
         uid = unranked[0]
         assert fan_in[uid]["dependent_count"] > 1, uid
         cards = browser.measure(f"{uri}#{_anchor(uid)}", _CARDS, 1440, 900)
@@ -153,7 +154,7 @@ def test_the_card_lists_what_an_element_blocks(label, request, tmp_path):
 
 @pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
 def test_the_card_counts_the_dependents_past_the_cap(big, tmp_path):
-    """The 1,202 run's one element past 40 dependents (toolchain.bst, 1,200) draws "+N more" on
+    """The 1,202 run's one element past the names a card holds (toolchain.bst, 1,200) draws "and N more" on
     its ranked card, and its links plus N is the investigation's Blocks."""
     uid = "toolchain.bst"
     uri = f"{pages.export_uri(big, tmp_path)}#{_anchor(uid)}"
@@ -161,8 +162,8 @@ def test_the_card_counts_the_dependents_past_the_cap(big, tmp_path):
         cards = browser.measure(uri, _CARDS, 1440, 900)
         blocks = browser.measure(uri, _FOCUSED.replace("__UID__", uid), 1440, 900)
     built = [line for name, on_demand, line, _ in cards if name == uid and not on_demand]
-    assert [line["more"] for line in built] == ["+1,160 more"], built
-    assert blocks == [str(len(built[0]["links"]) + 1160)] == ["1200"], (blocks, built)
+    assert [line["more"] for line in built] == ["and 1,188 more"], built
+    assert blocks == [str(len(built[0]["links"]) + 1188)] == ["1200"], (blocks, built)
 
 
 # UX-1214: `depends_on:<uid>` on the element table - the rows a fresh load or a typist gets, and no drawn column.

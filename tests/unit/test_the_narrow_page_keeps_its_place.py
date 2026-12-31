@@ -128,8 +128,8 @@ _RAILED = r"""
   await rest();
   await settle();
   y = scrollY;
-  // A reread: up to half way and dwell there 2 s, the last place read (UX-1208 follow-up, walk N2).
-  if (CLIMB === "reread") { y = Math.round(y / 2); scrollTo(0, y); await rest(); await wait(2000); await settle(); }
+  // A reread: up by a third and dwell there 2 s, the last place read (UX-1208 follow-up, walk N2).
+  if (CLIMB === "reread") { y = Math.round((y * 2) / 3); scrollTo(0, y); await rest(); await wait(2000); await settle(); }
   // UX-1350: the block read, since a scrollY moves under the reader as unrendered sections settle.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
   // The gap between two blocks is in neither, so the block read is the first one met under the header.
@@ -235,7 +235,7 @@ def test_a_reader_who_scrolls_during_the_landing_is_not_pulled_back(browser, uri
 def test_back_after_a_rail_link_or_expand_all_lands_where_the_reader_read(browser, uris, big, label, press, climb):
     drive = _RAILED.replace("PRESS", f'"{press}"').replace("CLIMB", f'"{climb}"')
     got = browser.measure({**uris, "big": big}[label], drive, width=390, height=844)
-    # `UX-4490`, `UX-4633`: golden's landed page is 2.7 screens at 390, and a reread is half way down it.
+    # `UX-4490`, `UX-4633`: golden's landed page is 2.6 screens at 390, and a reread is two thirds down it.
     assert got["y"] > 0.8 * got["height"], got
     assert abs(got["drift"]) <= LINE_PX, got
     assert got["rail"] == got["folded"] == "true", got

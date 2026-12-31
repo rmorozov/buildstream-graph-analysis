@@ -346,7 +346,10 @@ class TestEveryViewIsAFilterOverPublishedFields:
 class TestThePageDrawsThem:
     def test_every_declared_view_is_offered(self, payload):
         drawn = _page(payload)
-        assert drawn["offered"] == [preset["name"] for preset in _presets()], f"offered {drawn['offered']}"
+        # `UX-4656`: a view of what this run did not measure would be an empty list, so it is not offered.
+        waited = any(row.get("runq_us") for row in payload.get("element_join") or [])
+        due = [preset["name"] for preset in _presets() if waited or "runq_us" not in (preset.get("requires") or [])]
+        assert drawn["offered"] == due and len(due) < len(_presets()), f"offered {drawn['offered']}"
 
     def test_each_view_draws_what_the_payload_publishes(self, payload):
         drawn = _page(payload)

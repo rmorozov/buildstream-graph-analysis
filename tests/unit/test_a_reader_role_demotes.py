@@ -137,6 +137,8 @@ _DRIVE = r"""
         (s) => s.getAttribute("data-collapsed") === "true" || s.querySelector(":scope > .element-row:not([open])")
                // `UX-4490`: a repeat stays one line under its drawing, promoted or not.
                || (!s.hasAttribute("data-promoted") && s.querySelector(":scope > .twin-row:not([open])"))
+               // `UX-4656`: and so does a row, with what it holds; under a row of another reader a block is behind it.
+               || s.parentElement.closest("section:not([data-promoted]) > .answer-row:not([open])")
                || s.closest('section.chapter[data-open="false"]'))
         .map((s) => s.getAttribute("data-section")),
       tagged: sections.filter(
@@ -366,7 +368,7 @@ class TestEveryPageBuiltSectionDecidesItsReader:
         sites = _sites()
         assert len(sites) >= 12, sorted(sites)
         assert {
-            "part_elements.js::renderBlastSearch",
+            "part_elements.js::blastSection",
             "part_time.js::renderOverview",
             "perfetto_questions.js::renderQuestions",
         } <= set(sites), sorted(sites)

@@ -108,7 +108,7 @@ class TestTheRailAsksWhatTheHeadingAsks:
         headed = [row for row in rows if row["heading"]]
         assert len(headed) == len(rows), [row["key"] for row in rows if not row["heading"]]
         asking = [row for row in rows if row["heading"].endswith("?")]
-        assert len(asking) >= 15, (
+        assert len(asking) >= 0.6 * len(rows), (  # `UX-4656`: a share, for a shorter page has fewer of both
             f"only {len(asking)} of {len(rows)} headings ask a question; the "
             f"agreement below would be about labels nobody renamed"
         )

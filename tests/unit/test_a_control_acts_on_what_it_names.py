@@ -72,8 +72,9 @@ _FOLDS = (
     shownSections: [...document.querySelectorAll("section[data-section]")]
       .filter((s) => s.getBoundingClientRect().height > 0).length,
     sections: document.querySelectorAll("section[data-section]").length,
-    collapsed: document.querySelectorAll(
-      'section[data-section][data-collapsed="true"], section > .element-row:not([open]), section > .twin-row:not([open])').length,
+    // `UX-4656`: a block inside a shut row is behind that row.
+    collapsed: [...document.querySelectorAll("section[data-section]")].filter((s) => s.dataset.collapsed === "true"
+      || s.querySelector(":scope > :is(.element-row, .twin-row):not([open])") || s.parentElement.closest(".answer-row:not([open])")).length,
     decisionOpen: document.querySelector('section.chapter[data-chapter="decide"]')
       ?.getAttribute("data-open") !== "false",
   });
@@ -168,7 +169,7 @@ class TestExpandAllExpandsWhatThePageFolds:
         equal `landed` because both are the whole document."""
         out = browser.measure(booted[label], _FOLDS, 1440, 900)
         landed = out["landed"]
-        assert landed["chapters"] >= 6, landed
+        assert landed["chapters"] >= 5, landed  # `UX-4656`: a change is asked with the elements
         assert landed["open"] == 1, landed
         assert landed["shownSections"] < landed["sections"], landed
 
@@ -321,11 +322,13 @@ _FOCUS = """
                   panelInViewport: seen(panel),
                   barInViewport: seen(
                     document.querySelector("[data-role=focus-bar]")) };
-  const mark = deepest.b.parentElement.querySelector("button.mark-this");
-  const markBefore = mark.getAttribute("aria-pressed");
-  mark.click();
-  const markAfter = mark.getAttribute("aria-pressed");
-  mark.click();                        // unmark
+  // `UX-4657`: the three marks are one list, and what it shows is the mark.
+  const mark = deepest.b.parentElement.querySelector("select.mark-this");
+  const choose = (value) => { mark.value = value; mark.dispatchEvent(new Event("change", { bubbles: true })); };
+  const markBefore = mark.value;
+  choose("working");
+  const markAfter = [mark.value, document.querySelector("section[data-mark]")?.dataset.mark ?? null];
+  choose("");                          // unmark
   deepest.b.click();                   // and unfocus
   return { before, after,
            mark: [markBefore, markAfter],
@@ -365,7 +368,7 @@ class TestFocusAnswersWhereTheHandIs:
         out = pressed[label]
         assert "skipped" not in out, out
         assert out["after"]["panelExists"], out
-        assert out["before"]["buttonY"] > 10_000, (
+        assert out["before"]["buttonY"] > 5 * 900, (
             f"{label}: the button is at {out['before']['buttonY']} px - too near the top for this to measure a journey"
         )
         assert out["after"]["panelInViewport"], (
@@ -387,7 +390,7 @@ class TestFocusAnswersWhereTheHandIs:
 
     def test_the_mark_controls_say_it_too(self, pressed, label):
         """The three beside it, which carried no state at all."""
-        assert pressed[label]["mark"] == ["false", "true"], (label, pressed[label]["mark"])
+        assert pressed[label]["mark"] == ["", ["working", "working"]], (label, pressed[label]["mark"])
 
     def test_unfocusing_still_restores_the_document(self, pressed, label):
         """`UX-228`'s invariant, which a state attribute is exactly the

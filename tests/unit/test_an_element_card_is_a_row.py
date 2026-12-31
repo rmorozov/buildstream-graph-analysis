@@ -196,7 +196,7 @@ _SAVINGS = r"""
   [...document.querySelectorAll("#horizon input[type=checkbox]")].findLast((box) => box.checked).click();
   document.querySelector("[data-chapter-open=elements]").click();
   return { rows: said('#elements th[data-column="realizable_saving_us"]'), fixes: said('.actions [data-field="saving_us"].worth'),
-    picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
+    picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fix/.test(t)),
     basis: [...document.querySelectorAll('#elements th[data-column="realizable_saving_us"], .actions [data-field="saving_us"].worth')].filter((n) => n.textContent).map((n) => n.title) };
 })()
 """
@@ -208,7 +208,7 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
     with Browser(chrome) as browser:
         got = browser.measure(uri, _SAVINGS, 1440, 900)
     assert all(got.values()), got
-    assert got["rows"] == ["Fixing it saves"]
+    assert got["rows"] == ["A fix saves, alone"]
     assert [t for t in got["fixes"] if not t.startswith("saves up to ")] == []
     assert [
         t for t in got["picked"] if not t.startswith("If the ticked ones took no time, the critical path would ")

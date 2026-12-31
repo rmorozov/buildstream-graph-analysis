@@ -136,7 +136,7 @@ class TestJumpFindsWhatTheRailLists:
     def test_the_words_a_reader_types_find_the_rail_entries(self, walked):
         typed = walked["typed"]
         assert "Elements · Level 3" in typed["level 3"], typed
-        assert any(hit.startswith("Critical path") for hit in typed["critical"]), typed
+        assert any("critical path" in hit.lower() for hit in typed["critical"]), typed
         assert any(hit.startswith("Leaves") for hit in typed["leaves"]), typed
 
     def test_a_rail_press_on_a_fold_opens_it(self, walked):

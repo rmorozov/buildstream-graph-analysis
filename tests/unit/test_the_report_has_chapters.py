@@ -52,7 +52,7 @@ CHAPTERS_JS = home("chapters")
 # The acceptance test's bound, stated here rather than counted off the
 # module. Reading the table and asserting its length against itself is
 # the mutation that passes.
-CHAPTERS_AT_LEAST = 6
+CHAPTERS_AT_LEAST = 5  # `UX-4656`: what a change rebuilds is asked with the elements
 CHAPTERS_AT_MOST = 8
 
 
@@ -266,7 +266,7 @@ console.log(JSON.stringify({
 
 @needs_node
 class TestTheReportHasChapters:
-    def test_the_page_is_grouped_into_six_to_eight_chapters(self):
+    def test_the_page_is_grouped_into_five_to_eight_chapters(self):
         """The acceptance test's first clause, on the booted page."""
         out = _boot_chapters()
         ids = [chapter["id"] for chapter in out["chapters"]]
@@ -313,8 +313,8 @@ class TestTheReportHasChapters:
     #: other clause here. Both of these carry `bga:rail: act`, which
     #: `RAIL_CHAPTER` sends to "Where did the time go?" - right for
     #: `binary_cost`, wrong for `restructuring`, which is a list of
-    #: dependency edges to delete.
-    PLANE2_CHAPTERS = {"restructuring": "change", "binary_cost": "time"}
+    #: dependency edges to delete, asked with the elements they join.
+    PLANE2_CHAPTERS = {"restructuring": "elements", "binary_cost": "time"}
 
     def test_the_two_plane_sections_are_where_they_answer(self):
         where = dict(_boot_chapters(source=MACRO_MICRO)["all"])
@@ -376,8 +376,8 @@ class TestTheReportHasChapters:
         to append it - document order would have left `whatif` between
         the shared-resource table and the query over it."""
         out = _boot_chapters(inventory=SHARED_MONOREPO)
-        change = [c for c in out["chapters"] if c["id"] == "change"]
-        assert change, "the run with an inventory drew no query chapter"
+        change = [c for c in out["chapters"] if c["id"] == "elements"]
+        assert change, "the run with an inventory drew no chapter on the elements"
         members = change[0]["members"]
         assert "resource_blast" in members, members
         # `UX-348`: the export draws the same `blast` section the served

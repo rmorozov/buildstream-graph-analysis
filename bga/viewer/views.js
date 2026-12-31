@@ -47,7 +47,7 @@ export function declareReaders(section, roles) {
   tag.className = "reader-tag";
   tag.setAttribute("data-reader-tag", "");
   tag.setAttribute("data-readers", roles.join(" "));
-  const head = section.querySelector?.("h2, h3");  // UX-1018
+  const head = section.querySelector?.("h2, h3, h4");  // UX-1018
   (head ? headRow(head) : section).append(tag);
   return section;
 }

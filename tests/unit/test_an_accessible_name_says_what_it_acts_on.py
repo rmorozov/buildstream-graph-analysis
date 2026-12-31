@@ -32,7 +32,7 @@ KINDS = {
     "describe": ("button.describe", "null"),
     "collapse": ("button.collapse", "null"),
     "focus": ("button.focus-this", "null"),
-    "mark": ("button.mark-this", "null"),
+    "mark": ("select.mark-this", "null"),
     "investigate": (".investigate > button", "c.parentElement.dataset.queryId + '|' + c.parentElement.dataset.element"),
     "copy-command": ("button.copy-step", "c.previousElementSibling?.dataset.argv ?? c.dataset.argv ?? null"),
 }
@@ -57,7 +57,7 @@ _TAG = (
         for kind, (sel, act) in KINDS.items()
     )
     + """  await new Promise((done) => setTimeout(done, 300));
-  return ["button", "image", "heading"];
+  return ["button", "combobox", "image", "heading"];
 })()
 """
 )

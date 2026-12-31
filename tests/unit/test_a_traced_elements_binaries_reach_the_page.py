@@ -83,9 +83,9 @@ def test_every_row_carries_its_wall_time_and_the_table_draws_it(heavy):
 _PAGE = """(() => {
   const answer = document.querySelector('#binary_cost .section-answer')?.textContent ?? '';
   const ran = document.querySelector('section[data-element="%s"] [data-role="what-ran"]');
-  const names = [...(ran?.querySelectorAll('.programs > li') ?? [])].map((n) => n.dataset.program);
+  const names = [...(ran?.querySelectorAll('[data-program]') ?? [])].map((n) => n.dataset.program);
   const all = document.querySelector('#binary_cost > details > summary')?.textContent ?? '';
-  return { answer, all, shown: names.length, more: ran?.querySelector(':scope > p[data-more]')?.dataset.more ?? null,
+  return { answer, all, shown: names.length, more: ran?.querySelector('p[data-more]')?.dataset.more ?? null,
            first: names[0] ?? null };
 })()"""
 

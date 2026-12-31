@@ -25,7 +25,7 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   const said = (n) => n?.textContent.replaceAll("\u00a0", " ").trim() ?? null, box = (n) => n.getBoundingClientRect();
   await frames(10);
-  const chapters = {}, shut = {};
+  const chapters = {}, shut = {}, openAtRest = document.querySelector('[data-section="graph_metrics"] > details')?.open;
   for (const node of document.querySelectorAll("section.chapter")) {
     const line = node.querySelector(":scope > .chapter-findings");
     if (line) shut[node.dataset.chapter] = { said: said(line), seen: line.checkVisibility(), href: line.querySelector("a").getAttribute("href"), id: node.dataset.open };
@@ -35,29 +35,36 @@ _READ = r"""
   if (link) {
     const from = Math.round(scrollY);
     link.click(); await frames(20);
-    const seat = document.getElementById("findings-elements");
+    const seat = document.getElementById("findings-elements").closest("section[data-section]");
     landed = { top: box(seat).top, open: seat.querySelector(":scope > details").open, line: link.checkVisibility(), high: innerHeight };
   }
   for (const node of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) node.click();
   await frames(10);
   for (const node of document.querySelectorAll("section.chapter")) {
-    const seat = node.querySelector(':scope > section[data-section^="findings"]');
-    if (!seat) continue;
-    const row = seat.querySelector(":scope > details");
+    // `UX-4656`: a finding a row answers with stands at that row's foot; the rest keep one row, "Also found" in a chapter drawn in rows.
+    const seat = node.querySelector(':scope > :is(section[data-section^="findings"], section[data-section^="also-"])');
+    const own = [...node.querySelectorAll("article.finding")].filter((n) => !seat?.contains(n));
+    if (!seat && !own.length) continue;
+    const row = seat?.querySelector(":scope > details");
     if (row) row.open = true;
+    for (const card of own) card.closest("details.answer-row").open = true;
     await frames(3);
+    const read = (n) => ({ id: n.dataset.findingId, grade: n.dataset.severity, written: !n._hydrate, note: "noteOf" in n.dataset });
+    const told = own.map((n) => ({ ...read(n), row: n.closest("section[data-section]").dataset.section, seen: n.checkVisibility() }));
+    if (!seat) { chapters[node.dataset.chapter] = { told, cards: [] }; continue; }
     const every = () => [...seat.querySelectorAll("article.finding")].map((n) => [n.checkVisibility(), !n._hydrate]);
     const held = every(), all = [...seat.querySelectorAll("button")].find((n) => /^Show all/.test(n.textContent));
     all?.click();
     await frames(2);
-    chapters[node.dataset.chapter] = { heading: said(seat.querySelector("h3")), answer: said(seat.querySelector(".section-answer")), row: Boolean(row), held, after: all ? every() : null,
-      cards: [...seat.querySelectorAll("article.finding")].map((n) => ({ id: n.dataset.findingId, grade: n.dataset.severity, written: !n._hydrate, note: "noteOf" in n.dataset })) };
+    chapters[node.dataset.chapter] = { told, heading: said(seat.querySelector("h3")), answer: said(seat.querySelector(".section-answer")), grade: said(seat.querySelector(".badge")) ?? seat.querySelector(".grade").getAttribute("aria-label"), row: Boolean(row), held, after: all ? every() : null,
+      cards: [...seat.querySelectorAll("article.finding")].map(read) };
   }
   const loose = [...document.querySelectorAll('section[data-section="findings"] article.finding')].map((n) => n.dataset.findingId);
   const graph = document.querySelector('section[data-section="graph_metrics"]'), plot = graph?.querySelector(".levels-plot");
+  // `UX-4656`: the drawing is a row, so its figures are under a line of their own, not in a fold in a fold.
   const levels = graph && { answer: said(graph.querySelector(".section-answer")), key: [...graph.querySelectorAll(".levels-key li")].map(said), high: plot && box(plot).height,
     bars: plot && [...plot.children].map((n) => ({ at: Number(n.dataset.level), all: Number(n.dataset.all), built: Number(n.dataset.built), path: "onPath" in n.dataset, tall: getComputedStyle(n).backgroundSize.match(/[\d.]+(?=px)/g).map(Number) })),
-    fold: [...graph.querySelectorAll(":scope > details.rest, :scope > details > details.rest")].map((n) => [said(n.querySelector("summary")), n.open]) };
+    fold: graph.querySelector("dl.pairs")?.previousElementSibling && [said(graph.querySelector("dl.pairs").previousElementSibling), openAtRest] };
   const trust = document.querySelector('section.chapter[data-chapter="believe"]'), checks = trust.querySelector(".checks");
   const believe = { answer: said(trust.querySelector(".chapter-answer")), rows: [...checks?.children ?? []].map((li) => [li.dataset.good === "true", ...[...li.children].slice(1).map(said)]), captured: said(trust.querySelector(".captured")),
     question: said(checks?.closest("section").querySelector("h3")), tops: [...trust.querySelectorAll(":scope > section")].map((n) => n.dataset.section),
@@ -178,16 +185,24 @@ class TestFindingsStandWithTheirQuestion:
         met = Counter()
         for chapter, seat in page["chapters"].items():
             cards = [card for card in seat["cards"] if not card["note"]]
-            assert {seats.get(card["id"], "believe") for card in cards} == {chapter}, chapter
+            assert {seats.get(card["id"], "believe") for card in cards} <= {chapter}, chapter
             grades = [GRADES.index(card["grade"]) for card in cards]
-            assert grades == sorted(grades) and seat["heading"].endswith(f"({len(seat['cards'])})"), seat
-            assert len({one["heading"].split(" (")[0] for one in page["chapters"].values()}) == len(page["chapters"]), (
-                "a name in the rail for each"
-            )
+            told = [card for card in seat["told"] if not card["note"]]
+            assert {seats.get(card["id"], "believe") for card in told} <= {chapter}, chapter
+            assert all(card["seen"] and card["written"] for card in seat["told"]), seat["told"]
+            met.update(card["id"] for card in seat["told"])
+            if not seat["cards"]:
+                continue
+            many = len(seat["cards"])
+            assert grades == sorted(grades) and (
+                seat["heading"].endswith(f"({many})") or seat["answer"].startswith(f"{many} more: ")
+            ), seat
             assert all(card["written"] for card in seat["cards"]), "a card opened with its row is written"
-            assert seat["row"] and seat["answer"].lower().startswith(cards[0]["grade"]), seat["answer"]
+            assert seat["row"] and seat["grade"].lower().startswith(cards[0]["grade"]), seat["grade"]
             met.update(card["id"] for card in seat["cards"])
         assert met == Counter(one["id"] for one in page["payload"]["findings"]) and page["loose"] == []
+        names = [one["heading"].split(" (")[0] for one in page["chapters"].values() if one["cards"]]
+        assert len({*names} - {"Also found"}) + names.count("Also found") == len(names), "a name in the rail for each"
         assert len(page["chapters"]) >= 4 and page["wide"] <= 0
 
     @pytest.mark.parametrize("name", ["path", "small", "plain"])
@@ -195,8 +210,8 @@ class TestFindingsStandWithTheirQuestion:
         page = got[name, width]
         assert set(page["shut"]) == set(page["chapters"])
         for chapter, line in page["shut"].items():
-            cards = page["chapters"][chapter]["cards"]
-            worst = cards[0]["grade"]
+            cards = page["chapters"][chapter]["cards"] + page["chapters"][chapter]["told"]
+            worst = min((card["grade"] for card in cards), key=GRADES.index)
             alike = sum(card["grade"] == worst for card in cards) if worst == "high" else 1
             assert line["said"].startswith(f"{alike} {worst}" if alike > 1 else worst), line
             assert line["said"].endswith(f"{len(cards)} finding{'s' * (len(cards) != 1)}"), line
@@ -208,7 +223,7 @@ class TestFindingsStandWithTheirQuestion:
         chapter = next(
             name
             for name, seat in page["chapters"].items()
-            if seat["cards"][0]["grade"] == "critical" and name != "believe"
+            if any(card["grade"] == "critical" for card in seat["cards"] + seat["told"]) and name != "believe"
         )
         first = page["payload"]["findings"][0]["title"]
         assert first.split()[0] in page["shut"][chapter]["said"] and page["shut"]["believe"]["said"].startswith(
@@ -259,7 +274,7 @@ class TestTheGraphIsDrawn:
             for bar in levels["bars"]
         )
         assert levels["high"] > unit * max(each.values())
-        assert levels["fold"] == [["Figures of the graph", False]]
+        assert levels["fold"] == ["Figures of the graph", False]
         made = sum(uid in built for uid in depth)
         assert levels["key"][0] == f"{made:,} built" and len(depth) - made == (3 if name == "doubted" else 0)
         assert made == len(depth) or levels["key"][1] == f"{len(depth) - made:,} with no finished build recorded"

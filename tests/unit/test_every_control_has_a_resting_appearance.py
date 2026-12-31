@@ -78,9 +78,6 @@ GRADES = {
     # `UX-4652`: no ground, and blue words; it was dashed.
     "text": ("rgba(0, 0, 0, 0)", "solid", "8px", "rgb(0, 71, 154)"),
     "door": ("rgba(0, 0, 0, 0)", "solid", "50%", "rgb(72, 72, 76)"),
-    # UX-1027 (styleguide §6e.5): accent fill, at most one per chapter -
-    # `--accent-mark`'s light-theme value.
-    "primary": ("rgb(10, 107, 124)", "solid", "8px", "rgb(255, 255, 255)"),
 }
 
 #: What a control drawn by nobody looks like: the UA button.

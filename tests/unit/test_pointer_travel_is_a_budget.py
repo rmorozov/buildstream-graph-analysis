@@ -161,7 +161,7 @@ _DOCUMENT = (
   const out = {};
   out.J1 = await journey(async () => {
     await hop("verdict", $(".diagnosis")[0], false);
-    await hop("first next step's Copy", $("button.primary")[0]);
+    await hop("first next step's Copy", $("#decision button.copy-step")[0]);
   });
   out.J3 = await journey(async () => {
     for (const b of $("section.chapter button.chapter-open")) {
@@ -269,32 +269,25 @@ _DOCUMENT = (
 })()"""
 )
 
-#: J2 for one chapter: rail row, its first section, ?, JSON twice, fold.
+#: J2 for one chapter: its row in the list (`UX-4654`: a phone's select), its first section's row, ?, JSON twice, fold.
 _RAIL = (
     "(async () => {"
     + _PRELUDE
     + r"""
-  const nav = document.querySelector("nav.toc");
-  let folded = nav.getAttribute("data-folded");
-  if (folded === "true") {
-    nav.querySelector(".toc-title").click(); await settle();
-    folded = nav.getAttribute("data-folded");
-  }
   const cid = __CHAPTER__;
+  const listed = document.querySelector(`nav.toc button.toc-chapter-open[data-toc-chapter="${cid}"]`), select = document.getElementById("go-to");
+  const way = [listed, select].filter(vis);
   // `UX-4495`: a question's row folds by its own line.
   const DOORS = ["button.describe", "button.json-toggle", "button.collapse, .answer-row > summary"];
   let walked = true;
   const j = await journey(async () => {
-    await hop("rail row", nav.querySelector(`button.toc-chapter-open[data-toc-chapter="${cid}"]`));
+    await hop("rail row", way[0], way[0] === listed);
+    if (way[0] === select) { select.value = cid; select.dispatchEvent(new Event("change", { bubbles: true })); await settle(); }
     // The chapter's first section offering all three; none walks no further.
-    const target = (a) => document.getElementById(a.getAttribute("href").slice(1));
     const owned = (sec, s) => [...sec.querySelectorAll(s)]
       .filter((n) => n.closest("section[data-section]") === sec)[0];
-    const offers = (a) => { const s = target(a); return s && DOORS.every((d) => owned(s, d)); };
-    const link = $(`li[data-chapter="${cid}"] a[data-toc]`, nav).find(offers);
-    if (!link) { walked = false; return; }
-    await hop("rail section link", link);
-    const sec = target(link);
+    const sec = $(`#chapter-${cid} > section[data-section]`).find((s) => DOORS.every((d) => owned(s, d)));
+    if (!sec) { walked = false; return; }
     const own = (s) => owned(sec, s);
     // `UX-4484`: a `?` in a shut row costs the press that opens the row.
     const row = own("button.describe").closest("details:not([open])");
@@ -304,7 +297,7 @@ _RAIL = (
     await hop("JSON (close)", own("button.json-toggle"));
     await hop("fold", own(DOORS[2]));
   });
-  j.folded = folded;
+  j.ways = way.length;
   j.walked = walked;
   return j;
 })()"""
@@ -435,7 +428,9 @@ def test_a_journey_stays_under_its_budget(walked, label, size, name):
     out = walked[label, size]
     if name == "J2":
         runs = out["J2"]
-        assert all(j["folded"] == "false" for j in runs.values()), f"{label} at {_page(size)}: the rail did not open"
+        assert all(j["ways"] == 1 for j in runs.values()), (
+            f"{label} at {_page(size)}: the list and the select are not one of the two"
+        )
         unwalked = sorted(c for c, j in runs.items() if not j["walked"])
         assert unwalked == UNOFFERED[label], (
             f"{label}: chapters with no section offering ?, JSON and fold are {unwalked}, not {UNOFFERED[label]}"

@@ -27,19 +27,20 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   await frames(10);
-  const fix = document.querySelector(".decision-fix"), plan = document.getElementById("horizon");
+  const fix = document.querySelector(".decision-fix"), plan = document.getElementById("horizon"), list = plan.querySelector("ol.horizon");
   const answer = () => document.getElementById("whatif").textContent;
   const row = (li) => ({ uid: li.dataset.element, ticked: li.querySelector("input").checked, named: li.querySelector("input").getAttribute("aria-label"),
-    after: li.dataset.makespanAfterUs ? Number(li.dataset.makespanAfterUs) : null, worth: li.querySelector(".worth")?.textContent ?? null, out: li.dataset.out,
-    bar: li.querySelector(".horizon-bar") ? li.querySelector(".horizon-bar").getBoundingClientRect().width / li.querySelector(".horizon-track").getBoundingClientRect().width : null,
-    copies: li.querySelector(".copy-step")?.getAttribute("aria-label") ?? null, primary: li.querySelector(".copy-step")?.classList.contains("primary") ?? false });
+    after: li.dataset.makespanAfterUs ? Number(li.dataset.makespanAfterUs) : null, out: li.dataset.out,
+    bar: li.querySelector(".track") ? li.querySelector('.track > [data-tone="rest"]').getBoundingClientRect().width / li.querySelector(".track").getBoundingClientRect().width : null,
+    copies: li.querySelector(".copy-step")?.getAttribute("aria-label") ?? null});
   const rows = () => [...plan.querySelectorAll("ol.horizon > li")].map(row);
+  plan.querySelector(".more-lines")?.click();  // a phone lands on three fixes and a count
   const landed = { rows: rows(), answer: answer(), seen: plan.checkVisibility() };
   const ask = document.querySelector('[data-role="top-question"]');
-  const asked = ask && { first: Boolean(ask.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING), raw: Number(ask.dataset.raw), text: ask.textContent,
+  const asked = ask && { first: Boolean(ask.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING), raw: Number(ask.dataset.raw), text: ask.textContent,
     copies: ask.querySelector(".copy-step")?.getAttribute("aria-label"), links: [...ask.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
   const why = document.querySelector(".plan-why");
-  const reasons = why && { open: why.open, ranked: [...why.querySelectorAll("ol.actions > li")].map((li) => li.dataset.element), held: [...why.querySelectorAll("section")].map((n) => n.dataset.section) };
+  const reasons = why && { open: why.open, ranked: [...why.querySelectorAll("ol.actions > li.action")].map((li) => li.dataset.element), held: [...why.querySelectorAll("section")].map((n) => n.dataset.section) };
   if (why) { why.open = true; reasons.shown = [...why.querySelectorAll("section")].every((n) => n.firstElementChild.checkVisibility()); why.open = false; }
   const boxes = plan.querySelectorAll("ol.horizon input");
   boxes[1]?.click();
@@ -76,8 +77,8 @@ _READ = r"""
 
 _PAPER = r"""
 (() => { const box = (n) => n.getBoundingClientRect();
-  return { bars: [...document.querySelectorAll(".horizon-track")].map((n) => box(n).width), short: [...document.querySelectorAll(".horizon-value")].map((n) => box(n.parentElement).right - box(n).right),
-    lines: [...document.querySelectorAll(".horizon-value, [data-section^=\"findings-\"] .answer-row > summary .badge")].filter((n) => n.textContent).map((n) => box(n).height / parseFloat(getComputedStyle(n).lineHeight)) }; })()
+  return { bars: [...document.querySelectorAll(".fix-line > .track")].map((n) => box(n).width), short: [...document.querySelectorAll(".fix-line > .fix-then")].map((n) => box(n.closest(".fix-lines")).right - box(n).right),
+    lines: [...document.querySelectorAll(".fix-saves, .fix-then, [data-section^=\"findings-\"] .answer-row > summary .badge")].filter((n) => n.textContent).map((n) => box(n).height / parseFloat(getComputedStyle(n).lineHeight)) }; })()
 """
 
 
@@ -123,7 +124,6 @@ class TestThePageOpensOnOnePlan:
         for row, step in zip(rows, plan, strict=False):
             assert row["ticked"] and row["after"] == step["makespan_after_us"], row
             assert abs(row["bar"] - max(step["makespan_after_us"] / now, 0.002)) < 0.01, row
-        assert [row["primary"] for row in rows] == [True] + [False] * (len(rows) - 1)
         for row in rows:
             assert re.fullmatch(rf"Copy command: bga blast {row['uid']} \S+", row["copies"]), row
             assert row["named"] == f"Fix {row['uid']}"
@@ -142,7 +142,9 @@ class TestThePageOpensOnOnePlan:
         assert asked["first"] and asked["raw"] == question["removed_us"], asked
         assert asked["copies"].endswith(f" --drop-edge {question['predecessor']} {question['element_uid']}"), asked
         assert asked["links"] == ["#element-d-bst", "#element-m-bst", "#finding-pruning-edge"]
-        assert all(part in asked["text"] for part in question["text"].split("? ")), asked
+        assert question["text"].split("? ")[0] in asked["text"] and shown.duration(question["removed_us"]) in asked[
+            "text"
+        ].replace("\u00a0", " "), asked
 
     def test_what_ranked_them_is_one_fold(self, got, width):
         for name in ("asked", "plain"):
@@ -154,7 +156,9 @@ class TestThePageOpensOnOnePlan:
         seen = got["wide", width]
         assert seen["payload"]["headline"]["diagnosis"] != "chain_bound"
         assert not seen["landed"]["seen"] and seen["landed"]["rows"], "the plan is one press away"
-        assert seen["reasons"]["ranked"] == []
+        assert seen["reasons"]["ranked"] == [
+            row.get("element_uid", "") for row in seen["payload"]["headline"]["top_actions"]
+        ]
 
 
 @needs_browser

@@ -264,7 +264,8 @@ let copied = null;
 const node = views.renderDecision(payload, null, (t) => { copied = t; });
 const all = (n, p, f = []) => { if (!n) return f; if (p(n)) f.push(n);
   (n.children ?? []).forEach((c) => all(c, p, f)); return f; };
-const steps = all(node, (n) => n.attrs["data-step"]).map((n) => ({
+// `UX-4655`: a step is in its fix's row and, in full, in the fold; one id is one step.
+const steps = [...new Map(all(node, (n) => n.attrs["data-step"]).map((n) => [n.attrs["data-step"], n])).values()].map((n) => ({
   id: n.attrs["data-step"], from: n.attrs["data-follows-from"],
   argv: all(n, (c) => c.attrs["data-argv"])[0]?.attrs["data-argv"] }));
 const button = all(node, (n) => (n.className ?? "").startsWith("copy-step"))[0];

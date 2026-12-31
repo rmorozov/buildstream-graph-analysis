@@ -180,7 +180,7 @@ _WHATIF = {
          "makespan_after_us": 88 * S, "saving_us": 12 * S}}, "saving 12.0 s"),
         ("capacity_bound", "off.bst", {"at_builders": {"builders": 2, "baseline_makespan_us": 100 * S,
          "makespan_after_us": 101 * S, "saving_us": -S}}, "1.0 s longer"),
-        ("chain_bound", "b.bst", None, "saving 20.0 s"),
+        ("chain_bound", "b.bst", None, "the most they can save: 20.0 s"),
     ],
     ids=["replay", "worse", "published"],
 )  # fmt: skip
@@ -231,7 +231,7 @@ def test_a_command_stands_in_the_row_of_the_fix_it_runs_and_no_other(tmp_path, o
     rows = _node(f"""const {{ renderDecision }} = await import("./bga/viewer/part_first.js");
       const every = (n) => [n, ...(n.children ?? []).flatMap(every)], attr = (n, name) => n.getAttribute?.(name);
       const list = every(renderDecision({json.dumps(report)}, () => {{}}, {{}})).find((n) => attr(n, "id") === "decision-next");
-      console.log(JSON.stringify(list.children.map((li) => [li.textContent,
+      console.log(JSON.stringify(every(list).filter((n) => n.tagName === "li" && n.className !== "fix-line").map((li) => [li.textContent,
         every(li).filter((n) => attr(n, "class") === "next-command").map((n) => attr(n, "data-argv"))])));""")
     drawn = [next(argvs for text, argvs in rows if fix["step"] in text) for fix in fixes[::order]]
     assert drawn == owed, rows

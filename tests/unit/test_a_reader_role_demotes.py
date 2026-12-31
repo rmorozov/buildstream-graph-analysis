@@ -31,6 +31,7 @@ role on the page.
 a question about layout that `tests/dom_shim.mjs` cannot answer.
 """
 
+import json
 import pathlib
 import re
 import sys
@@ -139,13 +140,18 @@ _DRIVE = r"""
                || (!s.hasAttribute("data-promoted") && s.querySelector(":scope > .twin-row:not([open])"))
                || s.closest('section.chapter[data-open="false"]'))
         .map((s) => s.getAttribute("data-section")),
-      tagged: sections.filter(
-        (s) => (s.querySelector("[data-reader-tag]")?.textContent || "").trim())
-        .map((s) => s.getAttribute("data-section")),
       declares: Object.fromEntries(sections.map((s) => [
         s.getAttribute("data-section"),
         (s.querySelector("[data-reader-tag]")?.getAttribute("data-readers")
          || "").split(/\s+/).filter(Boolean)])),
+      blocks: document.querySelectorAll("[data-role=reader-lead]").length,
+      shown_tags: [...document.querySelectorAll("[data-reader-tag]")].filter((n) => n.checkVisibility()).length,
+      lead: ((block) => block && ({
+        reader: block.getAttribute("data-reader"), finding: block.getAttribute("data-finding"), asked: block.firstElementChild.textContent.trim(),
+        before: Boolean(block.compareDocumentPosition(document.querySelector(".decision-fix")) & Node.DOCUMENT_POSITION_FOLLOWING),
+        links: [...block.querySelectorAll("a")].map((a) => a.getAttribute("href").slice(1)),
+        dead: [...block.querySelectorAll("a")].map((a) => a.getAttribute("href").slice(1)).filter((id) => !document.getElementById(id)),
+      }))(document.querySelector("[data-role=reader-lead]")),
     };
   };
   const select = document.querySelector("select[data-role=reader]");
@@ -155,13 +161,7 @@ _DRIVE = r"""
   for (const option of [...select.options].filter((o) => o.value)) {
     select.value = option.value;
     select.dispatchEvent(new Event("change"));
-    roles[option.value] = {
-      ...shape(),
-      tag: document.querySelector("[data-role=reader-lead]")
-             ?.getAttribute("data-reader") || null,
-      role: [...document.querySelectorAll("[data-promoted]")]
-        .map((n) => n.getAttribute("data-promoted"))[0] ?? null,
-    };
+    roles[option.value] = shape();
   }
 
   // Reachability, under the last role chosen: an unmapped section in a
@@ -189,6 +189,7 @@ _DRIVE = r"""
       height: unmapped.offsetHeight,
       words: (unmapped.textContent || "").trim().split(/\s+/).length,
     };
+    box.querySelector("[data-chapter-open]").click();
   }
 
   select.value = "";
@@ -209,27 +210,22 @@ def driven(tmp_path_factory):
 
 @needs_browser
 @pytest.mark.parametrize("label", sorted(pages.FIXTURES))
-class TestARoleDemotesRatherThanHides:
-    def test_a_role_promotes_what_it_serves_and_folds_the_rest(self, driven, label):
-        """The item. Every section declaring the chosen role is promoted
-        and expanded; every other section on the page is folded, whether
-        it declares another role or none at all."""
+class TestARoleIsAnsweredFirstAndHidesNothing:
+    def test_a_role_is_answered_first_and_folds_nothing(self, driven, label):
+        """The item, as `UX-4655` draws it: the chosen reader's own question, the finding that leads for them
+        and what else they read stand above the fixes, and every fold is where the page landed it."""
         page = driven[label]
         assert page["picker"], "no reader picker - nothing below measures"
         assert len(page["roles"]) >= 4, sorted(page["roles"])
         for chosen, seen in page["roles"].items():
-            role = seen["role"]
-            assert role, f"{chosen} promoted nothing and named no role"
-            want = sorted(key for key, roles in seen["declares"].items() if role in roles)
-            assert want, f"{chosen}: no section declares {role}"
-            assert sorted(seen["promoted"]) == want, (chosen, seen["promoted"])
-            expanded = set(seen["keys"]) - set(seen["folded"])
-            assert expanded - set(want) - {"decision"} == set(), (
-                f"{chosen}: {sorted(expanded - set(want) - {'decision'})} are expanded and are not this role's"
-            )
-            assert set(want) - set(seen["folded"]) == set(want), (
-                f"{chosen}: a promoted section is folded: {sorted(set(want) & set(seen['folded']))}"
-            )
+            lead = seen["lead"]
+            assert lead and lead["reader"] == chosen and lead["asked"].endswith("?"), (chosen, lead)
+            assert lead["before"], f"{chosen}: the answer stands under the fixes"
+            assert lead["links"] and lead["links"][0] == f"finding-{lead['finding']}", (chosen, lead)
+            assert lead["dead"] == [], (chosen, lead)
+            assert seen["folded"] == page["landed"]["folded"], f"{chosen}: a fold moved"
+        said = [json.dumps(seen["lead"]) for seen in page["roles"].values()]
+        assert len(set(said)) == len(said), "two readers are answered alike"
 
     def test_nothing_is_removed_and_no_sections_text_changes(self, driven, label):
         """Focus never removes, and the export stays Ctrl-F honest. The
@@ -244,27 +240,25 @@ class TestARoleDemotesRatherThanHides:
             )
             assert seen["nodes"] >= landed["nodes"], (
                 f"{chosen}: {landed['nodes'] - seen['nodes']} DOM nodes were "
-                f"removed; the role demotes and must not hide"
+                f"removed; the role answers first and must not hide"
             )
 
-    def test_the_tag_is_worn_only_by_the_promoted(self, driven, label):
-        """`UX-305`: emphasis is a budget spent once. The mark is on the
-        sections one chosen role owns - never on the eight or ten that
-        declare a role, and never on all 46 or 66."""
+    def test_the_choice_is_marked_in_one_place(self, driven, label):
+        """`UX-305`: emphasis is a budget spent once - the one block, and never a mark on the ten sections that
+        declare a role."""
         page = driven[label]
         for chosen, seen in page["roles"].items():
-            assert sorted(seen["tagged"]) == sorted(seen["promoted"]), (chosen, seen["tagged"], seen["promoted"])
-            declaring = [k for k, r in seen["declares"].items() if r]
-            assert len(seen["tagged"]) < len(declaring) + 1
-            assert len(seen["tagged"]) < len(seen["keys"]) / 2, (
-                f"{chosen} marks {len(seen['tagged'])} of {len(seen['keys'])} "
-                f"sections; that is a page of emphasis, not a budget"
+            assert (seen["blocks"], seen["promoted"], seen["shown_tags"]) == (1, [], 0), (
+                chosen,
+                seen["blocks"],
+                seen["promoted"],
+                seen["shown_tags"],
             )
 
     def test_an_unmapped_section_stays_reachable(self, driven, label):
-        """A section with no declared role is folded under every role -
-        and two presses of controls that already existed put it back on
-        screen, with its words."""
+        """Under a chosen role a section in a shut chapter is where it
+        was, and the presses that opened it before open it still, with
+        its words."""
         page = driven[label]
         reached = page["reached"]
         assert reached, "no unmapped section was folded into a shut chapter"
@@ -274,20 +268,12 @@ class TestARoleDemotesRatherThanHides:
         assert reached["height"] > 0, f"{reached['key']} is folded and cannot be brought back on screen: {reached}"
         assert reached["words"] > 3, reached
 
-    def test_anyone_promotes_nothing_and_restores_the_landed_page(self, driven, label):
+    def test_everyone_puts_nothing_first_and_restores_the_landed_page(self, driven, label):
         """`UX-372`'s rule kept: with nobody chosen the page is what it
-        was. Node count, section list, folds and marks all return.
-
-        `UX-668`: "tagged" no longer means "empty" here - the landed
-        page itself wears every declaring section's chip, muted, so a
-        reader sees what each role would promote before choosing one.
-        The clause is that driving through every role and back to
-        "anyone" reproduces that same landed set, not the promoted-only
-        set a chosen role leaves."""
+        was. Node count, section list, folds and marks all return."""
         page = driven[label]
         landed, anyone = page["landed"], page["anyone"]
-        assert anyone["promoted"] == [], anyone["promoted"]
-        assert anyone["tagged"] == landed["tagged"], (anyone["tagged"], landed["tagged"])
+        assert anyone["blocks"] == 0 and anyone["promoted"] == [], anyone
         assert anyone["keys"] == landed["keys"]
         assert anyone["nodes"] == landed["nodes"], (anyone["nodes"], landed["nodes"])
         assert sorted(anyone["folded"]) == sorted(landed["folded"]), (

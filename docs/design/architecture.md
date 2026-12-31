@@ -445,7 +445,9 @@ re-grounds the document rewrites it.
 Updated 2026-12-30 (after `UX-4496`), covering one count in the chapter
 table and this entry: the page builds thirteen of its sections itself,
 one fewer, because the plan and the choice of its fixes are one section
-(`UX-4496`). No contract id moves.
+(`UX-4496`). No contract id moves. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **67 top-level properties**) and
+`bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-30 (after `UX-4485`), covering one change to this
 document, this entry. `analyze/v7` gains the optional

@@ -42,5 +42,9 @@ elements                    1440    none         none, still one line
 | mutation | reddened |
 |---|---|
 | the caption may shrink to nothing | `test_no_tool_of_a_table_stands_over_another` |
+| the note's first width back to 12rem, in the runner's font | `test_the_tools_above_a_table_are_one_line` |
+
+In DejaVu Sans, the font CI draws in, the five tools of `binary_cost` then came to 1,007 px on a line of 996, and the last one wrapped. The
+"Every row" note starts from 9rem now, and grows as before.
 
 **Deviation from the Required Fix:** none.

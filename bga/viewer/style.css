@@ -1557,7 +1557,7 @@ button.json-toggle:hover { color: var(--fg); }
   .table-tools .density { flex: 1 1 14rem; min-width: min-content; flex-wrap: nowrap; white-space: nowrap; } /* UX-4498: never under its own words */
   .table-tools .density-strip { flex: 1 1 3rem; width: 3rem; max-width: 6rem; }
   .table-tools > :is(button.copy-rows, select.top-n) { align-self: center; }
-  .table-tools .uniform-columns { margin: 0; flex: 1 1 12rem; max-width: max-content; }
+  .table-tools .uniform-columns { margin: 0; flex: 1 1 9rem; max-width: max-content; }
 }
 button.more-rows { margin: 0 0 var(--space-4); }
 table:has(+ button.more-rows) { margin-bottom: 0; }

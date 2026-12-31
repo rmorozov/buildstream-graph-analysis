@@ -1932,6 +1932,63 @@ _SPLIT_HINTS = {
     },
 }
 
+_LEFT_HINTS = {
+    "description": "With `--left`: the run replayed with a share of some kinds of work left, in the selected elements or in "
+    "every one, and without the dropped edges.",
+    "properties": {
+        "kinds": {"description": "Each kind of work asked about, with the share of it that is left, 0 to 1."},
+        "every_element": {"description": "Whether the question was asked of every element whose programs were read."},
+        "dropped": {"description": "The edges dropped with it, each `[predecessor, successor]`."},
+        "refusals": {
+            "description": "Why there is no replay, when the kinds of work are not known: as the document's own."
+        },
+        "projected": {
+            QUESTION: "What would the build drop to with less of that work?",
+            "description": "The replay. `null` when anything was refused.",
+            "properties": {
+                "builders": {QUANTITY: "count", "description": "The builders the replay had, the run's own."},
+                "baseline_makespan_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The run replayed at them, nothing changed.",
+                },
+                "makespan_after_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The same replay with the shorter elements and without the edges.",
+                },
+                "saving_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The difference, signed: a replay can end later when shorter builds change the order.",
+                },
+                "chain_us": {QUANTITY: "duration_us", "description": "The critical path of the run."},
+                "chain_after_us": {QUANTITY: "duration_us", "description": "The critical path after the change."},
+                "entering": {
+                    "description": "Elements on the critical path after the change that were not on it before."
+                },
+                "pruned": {"description": "Built elements that nothing needs once the edges are gone."},
+                "kept_elements_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The same replay with the edges as runtime ones, so every element is still built. `null` "
+                    "when nothing would be left out.",
+                },
+                "elements": {
+                    "description": "The elements that get shorter, the largest change first.",
+                    "items": {
+                        "properties": {
+                            "element": {"description": "The element."},
+                            "duration_us": {QUANTITY: "duration_us", "description": "How long its build took."},
+                            "after_us": {QUANTITY: "duration_us", "description": "The part of it that is left."},
+                        }
+                    },
+                },
+                "not_read": {
+                    QUANTITY: "count",
+                    "description": "Built elements with no program read; they keep their length.",
+                },
+            },
+        },
+    },
+}
+
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -2003,6 +2060,7 @@ _WHATIF_HINTS = {
         },
     },
     "split": _SPLIT_HINTS,
+    "left": _LEFT_HINTS,
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
@@ -9117,7 +9175,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object", "namesakes": "object", "split": "object", **_NEXT_STEPS_TOO},
+        optional={"edges": "object", "left": "object", "namesakes": "object", "split": "object", **_NEXT_STEPS_TOO},
         hints=_WHATIF_HINTS,
     ),
 }

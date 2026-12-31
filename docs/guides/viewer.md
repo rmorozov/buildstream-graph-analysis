@@ -22,7 +22,7 @@ parameter:
 | | |
 | --- | --- |
 | `blast.json?target=…` | what one element rebuilds |
-| `whatif.json?elements=…` | what fixing a set would be worth |
+| `whatif.json?elements=…` | what fixing a set would be worth, or less of one kind of work with `&left=lto%3D0` (`UX-4664`) |
 | `?run=<stamp>` | **which snapshot the whole page is of** |
 
 `bga view` is started on one run, but it serves any snapshot in that

@@ -12,7 +12,7 @@ moved alongside, which spare physical cores cap.
 
 import math
 from dataclasses import replace
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from . import shown as qty
 from .graph.waits import waited_pairs
@@ -446,20 +446,89 @@ def _bounded(walls, graph, run_context, native_report, moving) -> dict:
     return out
 
 
+class _Drop(NamedTuple):
+    """What is dropped with some edges, and what the run's tasks wait on before and no longer after."""
+
+    dependencies: list
+    pruned: frozenset
+    pairs: set
+    lost: list
+    elements_before: int
+    elements_after: int
+
+
+def _dropping(graph, tasks, edges) -> _Drop:
+    removed = set(edges)
+    after_deps = [d for d in graph.dependencies if (d.predecessor, d.successor) not in removed]
+    roots = targets(graph)
+    before_set, after_set = closure(graph.dependencies, roots), closure(after_deps, roots)
+    return _Drop(
+        after_deps,
+        frozenset(before_set - after_set),
+        # a wait that the dropped edge covered is one of both graphs, and is held once that edge is gone
+        gating_pairs(graph.dependencies) | _waits(tasks, after_deps),
+        _no_longer_waited(tasks, graph.dependencies, after_deps, removed),
+        len(before_set),
+        len(after_set),
+    )
+
+
+def replayed_with(graph, scheduler, edges, shares: dict[str, float]) -> Optional[dict]:
+    """UX-4664: the run replayed at its own builders without `edges` and with the builds of `shares` that much of their length.
+
+    Ready builds start in the order the run started them, so with nothing changed the replay is the run. `saving_us` is
+    signed: a shorter build can still let another in first.
+    """
+    from .correlate import without_edges
+    from .floors.capacity import compute_default_capacities
+    from .graph.edg import compute_critical_path
+    from .replay.scheduler import ReplayScheduler
+
+    drop = _dropping(graph, scheduler.tasks, edges)
+    gated = _gated(scheduler.tasks, drop.pairs, ())
+    if not gated:
+        return None
+    capacities = compute_default_capacities(scheduler.run_context)
+    shorter = {
+        str(t.task_key): round((t.finish_us - t.start_us) * shares[t.task_key.element_uid])
+        for t in gated
+        if t.task_key.task_kind == TaskKind.BUILD and t.task_key.element_uid in shares
+    }
+    before = ReplayScheduler(list(gated), scheduler.run_context).replay(capacities, "fifo").makespan_us
+    after = ReplayScheduler(without_edges(gated, drop.lost, drop.pruned), scheduler.run_context)
+    after_us = after.replay(capacities, "fifo", shorter).makespan_us
+    # `UX-3422`: moved to runtime rather than deleted, the edges go and what only they pulled in is still built.
+    kept = ReplayScheduler(without_edges(gated, drop.lost), scheduler.run_context) if drop.pruned else None
+    took = build_durations(scheduler.tasks)
+    then = {uid: 0 if uid in drop.pruned else round(us * shares.get(uid, 1)) for uid, us in took.items()}
+    chain_us, chain = compute_critical_path(graph, took)
+    cut = (
+        replace(graph, dependencies=drop.dependencies, gating_cache=None, reachability_closure_cache=None)
+        if edges
+        else graph
+    )
+    chain_after_us, chain_after = compute_critical_path(cut, then)
+    return {
+        "builders": capacities["PROCESS"],
+        "baseline_makespan_us": int(before),
+        "makespan_after_us": int(after_us),
+        "saving_us": int(before - after_us),
+        "chain_us": int(chain_us),
+        "chain_after_us": int(chain_after_us),
+        "entering": [uid for uid in chain_after if uid not in set(chain) and then.get(uid)],
+        "pruned": sorted(uid for uid in drop.pruned if took.get(uid)),
+        "kept_elements_us": int(kept.replay(capacities, "fifo", shorter).makespan_us) if kept else None,
+    }
+
+
 def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[dict]:
     """The replay before and after, split into work removed and work moved, and the closure before and after."""
     from .correlate import without_edges
     from .floors.capacity import compute_default_capacities
     from .replay.scheduler import ReplayScheduler
 
-    removed = set(edges)
-    after_deps = [d for d in graph.dependencies if (d.predecessor, d.successor) not in removed]
-    roots = targets(graph)
-    before_set, after_set = closure(graph.dependencies, roots), closure(after_deps, roots)
-    pruned = frozenset(before_set - after_set)
-    # a wait that the dropped edge covered is one of both graphs, and is held once that edge is gone
-    before_pairs = gating_pairs(graph.dependencies) | _waits(scheduler.tasks, after_deps)
-    lost = _no_longer_waited(scheduler.tasks, graph.dependencies, after_deps, removed)
+    drop = _dropping(graph, scheduler.tasks, edges)
+    pruned, before_pairs, lost = drop.pruned, drop.pairs, drop.lost
     run_context = scheduler.run_context
     gated = _gated(scheduler.tasks, before_pairs, set(fixed))
     if not gated:
@@ -486,8 +555,8 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
         "moved_us": int(moved_us),
         **_bounded(walls, graph, run_context, native_report, (gated, frozenset(fixed), kept, after, moved_us)),
         **joint,
-        "elements_before": len(before_set),
-        "elements_after": len(after_set),
+        "elements_before": drop.elements_before,
+        "elements_after": drop.elements_after,
         "pruned": sorted(pruned),
         "capacities": dict(capacities),
     }
@@ -867,8 +936,27 @@ _UNRESOLVED = ("empty_selection", "unknown_element", "unknown_edge")
 
 def unresolved(document: dict) -> bool:
     """Whether any part of the question named what this run does not hold; the rest may still be answered."""
-    parts = (document, document.get("edges") or {}, document.get("split") or {})
+    parts = (document, document.get("edges") or {}, document.get("split") or {}, document.get("left") or {})
     return any(refusal["check"] in _UNRESOLVED for part in parts for refusal in part.get("refusals") or ())
+
+
+def answer_asked(analyzer, result, asked, native_report) -> dict:
+    """UX-4664: a `whatif/v1` for `asked`, `(elements, edges, {kind of work: share left})`: with a share, the elements, or every
+    one where none is named, get shorter rather than instant."""
+    from . import work_kinds
+    from .whatif import project as project_elements
+
+    elements, raw_edges, left = asked
+    if not left:
+        return answer(analyzer, result, elements, raw_edges, native_report)
+    document = project_elements(result, analyzer.graph, list(elements))
+    edges = [tuple(edge) for edge in raw_edges]
+    refused = [r for r in document["refusals"] if r["check"] != "empty_selection"]
+    document.update(
+        refusals=[*refused, *refusals(analyzer.graph, edges)], projected=None, convention=work_kinds.CONVENTION
+    )
+    document["left"] = work_kinds.answer(analyzer, native_report, left, document, edges)
+    return document
 
 
 def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
@@ -1058,6 +1146,10 @@ def render(document: dict, runtime=(), builds=None, cores=None) -> list[str]:
     """The edge answer as text, after the element answer when one was asked; `runtime` is the graph's runtime pairs, `builds` the declared build rate, `cores` the machine's."""
     from .whatif import render as render_elements
 
+    if document.get("left"):
+        from . import work_kinds
+
+        return work_kinds.render(document)
     edges = document.get("edges")
     if edges is None:
         return render_elements(document, builds, cores)

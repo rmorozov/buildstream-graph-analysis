@@ -27,6 +27,7 @@ or a `..` cannot walk out.
 import argparse
 import base64
 import contextlib
+import functools
 import gzip
 import http.server
 import io
@@ -656,11 +657,11 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
 def later_payloads(run: str, baseline: Optional[str] = None, listing: Optional[dict] = None) -> dict[str, Callable]:
     """`UX-4661`: what a page may ask for after it is drawn, by url, each with the call that makes it.
 
-    Offered from a file test, a count and a look for git; `year.json` reads the pair's document where there is one.
+    `recipes.json` is this build's own (`UX-4664`); the rest is offered from a file test, a count and a look for git; `year.json` reads the pair's document where there is one.
     """
-    from bga import other_builds, run_store
+    from bga import other_builds, recipes, run_store
 
-    offered: dict[str, Callable] = {}
+    offered: dict[str, Callable] = {"recipes.json": lambda made: recipes.read(run)}
     against = baseline or predecessor(run)
     if against and other_builds.pair_recorded(against, run):
         offered["cutoff.json"] = lambda made: other_builds.pair(against, run)
@@ -702,26 +703,37 @@ def store_aggregate_payload(store: Optional[dict]) -> Optional[dict]:
         return None
 
 
-def whatif_answer(run: str, elements, edges=()) -> dict:
-    """`UX-230`/`UX-1357`: a chosen subset or dropped edges, which the payload cannot hold.
+@functools.lru_cache(maxsize=2)
+def _analysed(run: str, written: tuple):
+    """`UX-4664`: the run a trial replays, kept between two trials for as long as none of its files is `written` again."""
+    import pathlib
 
-    `bga.edge_whatif.answer` is the function `bga whatif` calls, over the
+    from bga.analyzer import BuildEfficiencyAnalyzer
+
+    analyzer = BuildEfficiencyAnalyzer()
+    return analyzer, analyzer.analyze(pathlib.Path(run))
+
+
+def _written(run: str) -> tuple:
+    with os.scandir(run) as files:
+        return tuple(sorted((one.name, one.stat().st_mtime_ns, one.stat().st_size) for one in files))
+
+
+def whatif_answer(run: str, elements, edges=(), left=()) -> dict:
+    """`UX-230`/`UX-1357`/`UX-4664`: a chosen subset, dropped edges or less of a kind of work, which the payload cannot hold.
+
+    `bga.edge_whatif.answer_asked` is the function `bga whatif` calls, over the
     same analysis, so the served answer and the command-line answer are
     the same bytes.
     """
-    import pathlib
+    from bga import next_steps, work_kinds
+    from bga.edge_whatif import answer_asked, native_report_beside
 
-    from bga import next_steps
-    from bga.analyzer import BuildEfficiencyAnalyzer
-    from bga.edge_whatif import answer, native_report_beside
-
-    directory = pathlib.Path(run)
-    analyzer = BuildEfficiencyAnalyzer()
-    analyzer.load(directory)
+    analyzer, result = _analysed(run, _written(run))
     known = [element.uid for element in getattr(analyzer.graph, "elements", ())]
-    report = native_report_beside(directory, known) if edges else None
-    result = analyzer.analyze(directory)
-    document = answer(analyzer, result, list(elements), list(edges), report)
+    report = native_report_beside(run, known) if edges or left else None
+    asked = list(elements), list(edges), dict(map(work_kinds.asked, left))
+    document = answer_asked(analyzer, result, asked, report)
     return next_steps.publish(document, next_steps.whatif_steps(document, run, result.run_instance))
 
 
@@ -1620,7 +1632,7 @@ def _over_a_ceiling(trace: bytes, tracks: Optional[int]) -> Optional[str]:
 
 def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False) -> dict:
     """Write one self-contained file. Returns what went into it."""
-    from bga import run_store
+    from bga import recipes, run_store
 
     # `payloads()` keys documents by the *url* they are served at, so
     # they arrive as "report.json". The inline blocks are keyed by name
@@ -1635,11 +1647,12 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         for name, body in payloads(run, reanalyse=reanalyse, notes=notes).items()
     }
     documents["report"] = named_here(documents["report"], run, elsewhere=True)
-    asked = later_payloads(run).get("cutoff.json")
-    if asked:
-        # `UX-4662`: a pair the command refuses to read leaves the saved page without the row.
+    later = later_payloads(run)
+    for name, cut in (("cutoff", dict), ("recipes", recipes.saved)):
+        # `UX-4662`: one that cannot be read leaves the saved page without what it draws.
         with contextlib.suppress(Exception):
-            documents["cutoff"] = asked(None)
+            if made := cut(later[f"{name}.json"](None)):
+                documents[name] = made
     # `UX-342`: after the payloads and before the manifest - it has to
     # see what is being embedded, and `_offered` has to see it.
     documents["schemas"] = schemas_payload(documents)
@@ -2041,12 +2054,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """UX-230's transport. Same shape as `_blast`: read-only, bounded,
         and it calls the function the CLI calls."""
         query = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query)
-        raw_elements, names = (query.get("elements") or [""])[0], query.get("drop_edge", [])
-        if len(raw_elements) + sum(map(len, names)) > 4096 or len(names) % 2:
+        raw_elements, names, left = (
+            (query.get("elements") or [""])[0],
+            query.get("drop_edge", []),
+            query.get("left", []),
+        )
+        if len(raw_elements) + sum(map(len, names + left)) > 4096 or len(names) % 2:
             return self._refuse(400, "too many elements, or a drop_edge without its SUCC")
         elements = [uid for uid in raw_elements.split(",") if uid.strip()]
         try:
-            return self._json(whatif_answer(self._root_for(raw), elements, list(zip(names[::2], names[1::2]))))
+            return self._json(whatif_answer(self._root_for(raw), elements, list(zip(names[::2], names[1::2])), left))
         except Exception as error:
             return self._refuse(422, str(error))
 

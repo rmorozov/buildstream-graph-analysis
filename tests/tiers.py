@@ -801,6 +801,8 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-4664`: real `bga whatif` runs over a toy build. Alone, -n 0: 5.7s.
+    "tests/unit/test_a_trial_is_bgas_own_answer.py",  # 5.7s
     # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.
     "tests/unit/test_the_compare_step_says_how_it_judges.py",  # 2.2s
     "tests/unit/test_a_blast_is_what_the_cache_keys_say.py",  # 2.7s

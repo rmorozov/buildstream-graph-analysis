@@ -36,12 +36,13 @@ import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE }
 import { decisionInvestigation, investigate, investigateButton, markSince, seatFindings, traceUrl } from "./findings.js";
 import { partCompare } from "./part_compare.js";
 import { partElements } from "./part_elements.js";
-import { renderDecision, renderEdgeWhatIf, renderHorizon } from "./part_first.js";
+import { renderDecision, renderHorizon } from "./part_first.js";
 import { partTime, renderCriticalPath, renderOverview } from "./part_time.js";
 import { partTrust, renderEvidence, renderInvestigation, renderProvenanceRecords } from "./part_trust.js";
 import { renderQuestions } from "./perfetto_questions.js";
 import { partMachine } from "./part_machine.js";
 import { fillRows, fillWhenIdle } from "./rows.js";
+import { wireRecipes } from "./recipe.js";
 
 const PAGE_PARTS = [partCompare, partTime, partMachine, partElements, partTrust];
 // `UX-337`: the two chapters that moved out of `views.js`. Named
@@ -721,20 +722,14 @@ async function boot() {
     // UX-206: the chain drawn, hung off the overview's execution
     // segment - the "where did the time go" spine, as a list with
     // widths rather than a graph layout problem.
-    // UX-1357: the chain card prices dropping one of its edges.
-    const ask = (query, of = "whatif") => async (value) => {
-      const response = await fetch(`${of}.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}${runQuery().replace("?", "&")}`);
+    const asking = async (of, pairs) => {
+      const response = await fetch(`${of}.json?${pairs.map((pair) => pair.map(encodeURIComponent).join("=")).join("&")}${runQuery().replace("?", "&")}`);
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error ?? response.status);
       return answer;
     };
-    const chain = contained(document, "critical_path", "report.json", () => {
-      const card = renderCriticalPath(payload);
-      const edge = card && renderEdgeWhatIf(payload, served() ? ask("drop_edge") : null, { run: run.command_run });
-      // `UX-4623`: a question of its own, one press under the path, and a control on paper.
-      if (edge) card.append(el("details", { class: "rest", "data-fold": "rest", "data-print": "held" }, el("summary", {}, "What would dropping one dependency on it save?"), edge));
-      return card;
-    });
+    const ask = (query, of = "whatif") => (value) => asking(of, [value].flat().map((one) => [query, one]));
+    const chain = contained(document, "critical_path", "report.json", () => renderCriticalPath(payload));
     if (chain) root.append(chain);
 
     // `UX-4496`: the plan as bars with a box each. A prefix of it is published; any other choice is asked of a
@@ -802,7 +797,7 @@ async function boot() {
     // cross-reference is read off the rendered document, so a section
     // added later joins it with no edit here.
     for (const node of renderElementSections(payload, root, {
-      quantity, bounded,
+      quantity, bounded, recipe: offered(run, "recipes"),
       investigate: run.has_timeline
         ? (uid) => investigateButton({ title: `bga: ${uid}`, element: uid },
                                      investigate)
@@ -897,8 +892,15 @@ async function boot() {
       document, storage: served() ? safeStorage() : null,
       enclosing: (open) => { setAllOpen(root, open); seatCards(root); } });
     const contents = toc(root, { document });
+    // `UX-4665`: its listeners go first, so the report stands again before `popstate` puts the reader back in it.
+    const recipes = wireRecipes({ root, payload, run, later: (name) => optional(run, name), ask: served() ? (pairs) => asking("whatif", pairs) : null });
     if (contents) {
-      wireJumpBox(document.getElementById("run-search"), root, payload, { navigate });
+      wireJumpBox(document.getElementById("run-search"), root, payload, { navigate: (push) => {
+        navigate(push);
+        // A section has no address of its own here, so the recipe's goes with its page.
+        if (document.body.dataset.page) window.history.replaceState(null, "", location.pathname + location.search);
+        recipes.leave();
+      } });
       // UX-211: the link that shows what I was looking at.
       const see = el("button", { type: "button", "data-role": "see-json" }, "See this run as JSON");
       see.addEventListener("click", () => {
@@ -950,7 +952,7 @@ async function boot() {
     // Inspect anchor inside the report, and a pasted `#element-…` on a
     // fresh load or a `hashchange`.
     const elementOptions = {
-      quantity, bounded,
+      quantity, bounded, recipe: offered(run, "recipes"),
       investigate: run.has_timeline
         ? (uid) => investigateButton({ title: `bga: ${uid}`, element: uid },
                                      investigate)
@@ -1130,6 +1132,7 @@ async function boot() {
     wireFocusAndMarks(root, document, { payload, store, schema: schemas[store?.schema] });
     applyView(root, splitHash(location.hash).query);
     wireViewState(root, { location, history: window.history });
+    await recipes.route();
   } catch (error) {
     // UX-335: this is the *load* failure - a report that will not parse
     // is not a report, and there is nothing to render around. It is

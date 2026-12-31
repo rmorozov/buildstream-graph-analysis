@@ -395,7 +395,7 @@ bga/viewer/element.js    the element object - one element, everything known
                          about it; split out of views.js (UX-337)
 bga/viewer/outline.js    the parts of the page, their questions and sections, as data
 bga/viewer/part_first.js, bga/viewer/part_time.js, bga/viewer/part_machine.js,
-bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js
+bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js, bga/viewer/recipe.js
                          one file for each part of the page
 bga/viewer/many.html, bga/viewer/many_page.js
                          the page for all builds of a project (UX-4663)

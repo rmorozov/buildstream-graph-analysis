@@ -295,6 +295,7 @@ description, and this table's job is only to say which one to open.
 | `part_compare.js` | what changed since an earlier run: the elements that moved, what was rebuilt for nothing, the usual range and the builds beside it (`UX-4661`) |
 | `many_page.js` | the page for all builds, `many.html`: lengths by machine, machines for a day, a year of changes, what to change first (`UX-4663`) |
 | `part_trust.js` | what each statement rests on: evidence, provenance and the investigation context (`UX-229`, `UX-4650`) |
+| `recipe.js` | the page of one recipe: when it ran, its kinds of work, a trial of less, what it is tied to, and all recipes on one map (`UX-4665`) |
 | `perfetto_questions.js` | the query library drawn; `questions.js` holds it as data (`UX-4650`) |
 | `cells.js` | what a column is, and how a small value reads inside a cell; split from `structured.js` by `UX-4651` |
 | `rows.js` | the shapes every part is drawn in: a question's row and its menu, a bar, a list of bars, a fix, a choice of views (`UX-4651`) |

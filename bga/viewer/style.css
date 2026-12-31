@@ -1134,6 +1134,7 @@ button.path-more > :first-child::before { content: "\25b8\00a0"; }
   .path-track { grid-column: 1 / -1; grid-row: 2; margin: var(--space-1) 0; }
   .path-worth { grid-column: 1 / -1; }
 }
+@media (max-width: 18rem) { .path-box > .path-name { grid-column: 1 / -1; } .path-box > .path-track { grid-row: auto; } }
 
 /* And the blast answer as an indented hierarchy - padding is the
    published depth. */
@@ -1654,6 +1655,7 @@ section[data-empty="true"] :is(h3, p.empty-population) { font-size: var(--font-s
   .section-head > .describe { grid-area: 1 / 3; margin-left: 0; }
   section[data-empty="true"] > .section-head { flex: 1 1 100%; }
   .section-head > .json-toggle { grid-area: 1 / 4; margin-left: 0; }
+  .section-head > button { padding-inline: var(--space-1); }
   .section-head > .reader-tag { grid-area: 2 / 2 / 3 / 5; justify-self: start; margin-left: 0; }
 }
 button.json-toggle:hover { color: var(--fg); }

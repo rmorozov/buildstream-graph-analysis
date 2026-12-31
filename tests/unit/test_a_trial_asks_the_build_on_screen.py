@@ -1,4 +1,4 @@
-"""`UX-4653`: with an earlier build on screen, a trial answers for that build, not for the one the server was started on.
+"""`UX-4653`: with an earlier build on screen, a trial answers for that build, not for the one the server was started on (styleguide §4d).
 
 `whatif.json` and `blast.json` read `run_root` whatever `?run=` said, and the page did not send it.
 """

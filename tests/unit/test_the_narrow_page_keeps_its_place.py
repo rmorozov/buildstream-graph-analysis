@@ -132,7 +132,9 @@ _RAILED = r"""
   if (CLIMB === "reread") { y = Math.round(y / 2); scrollTo(0, y); await rest(); await wait(2000); await settle(); }
   // UX-1350: the block read, since a scrollY moves under the reader as unrendered sections settle.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
-  const read = document.elementFromPoint(innerWidth / 2, under).closest("main [id]");
+  // The gap between two blocks is in neither, so the block read is the first one met under the header.
+  let read = null;
+  for (let at = under; !read && at < innerHeight; at += 8) read = document.elementFromPoint(innerWidth / 2, at)?.closest("main [id]");
   const readTop = read.getBoundingClientRect().top;
   // A wheel climbs in notches, each a scrollend of its own (UX-1208 follow-up); a jump is one.
   if (CLIMB !== "jump") while (scrollY > 0) { scrollBy(0, -400); await rest(); }

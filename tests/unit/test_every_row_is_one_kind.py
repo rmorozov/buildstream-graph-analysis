@@ -9,7 +9,7 @@ import re
 import pytest
 
 from tests import pages
-from tests.browser import Browser, find_chrome
+from tests.browser import NO_BROWSER, Browser, find_chrome
 from tests.viewer_source import VIEWER
 from tools.bga_view import _inline_module, _module_order
 
@@ -49,18 +49,18 @@ _DRAWN = """(async () => {
   out.menu = menu.open; out.copies = menu.querySelector("[data-copy]").getAttribute("data-copy");
   out.grade = [getComputedStyle(one.querySelector(".grade")).clipPath.startsWith("polygon"), one.querySelector(".grade").getAttribute("aria-label")];
   out.wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-  const lazy = row({ id: "guard-lazy", question: "q", answer: "a", body: () => document.createElement("hr") });
+  const lazy = row({ id: "guard-lazy", question: "q", answer: "a", body: () => document.createRange().createContextualFragment("<hr>") });
   seat.append(lazy); fillRows(seat); out.filled = lazy.querySelectorAll("hr").length;
-  const later = row({ id: "guard-later", question: "q", answer: "a", body: () => document.createElement("hr") });
+  const later = row({ id: "guard-later", question: "q", answer: "a", body: () => document.createRange().createContextualFragment("<hr>") });
   seat.append(later); fillWhenIdle(seat); await new Promise((go) => setTimeout(go, 300)); out.idle = later.querySelectorAll("hr").length;
-  const paper = row({ id: "guard-paper", question: "q", answer: "a", body: () => document.createElement("hr") });
+  const paper = row({ id: "guard-paper", question: "q", answer: "a", body: () => document.createRange().createContextualFragment("<hr>") });
   seat.append(paper); dispatchEvent(new Event("beforeprint")); out.paper = paper.querySelectorAll("hr").length;
   return out; }
 })()"""
 
 
 def _folds(path):
-    return len(re.findall(r'(?:el|make|createElement)\("details"', path.read_text(encoding="utf-8")))
+    return len(re.findall(r'(?:el|make|\w+Element)\("details"', path.read_text(encoding="utf-8")))
 
 
 def test_no_part_adds_a_fold_of_its_own():
@@ -76,7 +76,7 @@ def test_rows_read_no_payload():
     assert not re.search(r"\bpayload\b", re.sub(r"//.*|/\*.*?\*/", "", text, flags=re.S))
 
 
-@pytest.mark.skipif(not find_chrome(), reason="no browser")
+@pytest.mark.skipif(not find_chrome(), reason=NO_BROWSER)
 @pytest.mark.parametrize("width", [1440, 390])
 def test_a_row_opens_once_and_its_shapes_say_what_they_were_given(tmp_path, width):
     script = _DRAWN.replace("ROWS", "\n".join(_inline_module(name) for name in _module_order("rows.js")))

@@ -45,7 +45,7 @@ _READ = r"""
   const label = (dt) => { const c = dt.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); };
   return {
     cells,
-    lead: verdict?.children[1]?.matches("p.section-lead") ? verdict.children[1].textContent : null,
+    lead: verdict?.querySelector(":scope > .answer-row > summary > .section-answer")?.textContent ?? null,
     terms: verdict ? [...verdict.querySelectorAll("dt")].map(label) : null,
   };
 })()

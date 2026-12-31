@@ -30,7 +30,11 @@ ONE_CONCURRENCY = "this page draws fewer than two concurrencies"
 NO_BINARY_COST = "this page has no binary_cost section"
 
 # `duration_resolution` is published only when a span rounded to zero, `cache` only where the log says what it did.
-ABSENT_WHEN_NONE = {"macro_micro": {"duration_resolution"}, "two_plane": {"cache"}}
+ABSENT_WHEN_NONE = {
+    "macro_micro": {"duration_resolution", "resource_pressure"},
+    # A generated run reads no counters and carries no wrapped log to time the tasks a second way.
+    "two_plane": {"cache", "resource_pressure", "timestamp_agreement"},
+}
 # Read off the module, so a section given an answer is held to it with no hand list.
 _ANSWERS = (REPO / "bga/viewer/sections.js").read_text().split("export const SECTION_ANSWERS = {")[1]
 PLANE2 = tuple(re.findall(r"^  (\w+)\(", _ANSWERS.split("\n};")[0], re.M))
@@ -57,11 +61,12 @@ _MEASURE = (
     const section = document.getElementById(id);
     if (!section) continue;
     // `UX-4490`: a twin's answer is under its own line.
-    const first = [...(section.querySelector(":scope > .twin-row") ?? section).children].find(
+    // `UX-4495`: on the row itself, beside the question.
+    const first = section.querySelector(":scope > .answer-row > summary > .section-answer") ?? [...(section.querySelector(":scope > .twin-row") ?? section).children].find(
       (child) => !/^(H3|SUMMARY)$/.test(child.tagName) && !child.classList.contains("section-head"));
     const text = first ? first.textContent.trim() : "";
     out.sections[id] = { first: first ? first.tagName + "." + first.className : null, text };
-    const pairs = [...section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")].map(
+    const pairs = [...section.querySelectorAll(":scope > dl.pairs > dt, :scope > :is(.rest, .answer-row) > dl.pairs > dt")].map(
       (dt) => ({ label: dt.textContent.trim(), value: value(dt) }));
     for (let i = 0; i < pairs.length; i++) {
       for (let j = i + 1; j < pairs.length; j++) {
@@ -122,7 +127,7 @@ class TestThePlane2SectionsLeadWithTheirAnswer:
         bad = {
             key: seen
             for key, seen in measured["sections"].items()
-            if not (seen["first"] or "").startswith("P.") or not seen["text"].endswith(".")
+            if not re.match(r"P\.|SPAN\.section-answer", seen["first"] or "") or not seen["text"].endswith(".")
         }
         assert bad == {}, (measured["label"], bad)
 

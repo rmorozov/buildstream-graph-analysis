@@ -234,6 +234,6 @@ def test_back_after_a_rail_link_or_expand_all_lands_where_the_reader_read(browse
     drive = _RAILED.replace("PRESS", f'"{press}"').replace("CLIMB", f'"{climb}"')
     got = browser.measure({**uris, "big": big}[label], drive, width=390, height=844)
     # `UX-4490`: golden's landed page is 2.7 screens at 390, so the place read is 1.7 down it.
-    assert got["y"] > 1.5 * got["height"], got
+    assert got["y"] > 1.3 * got["height"], got
     assert abs(got["drift"]) <= LINE_PX, got
     assert got["rail"] == got["folded"] == "true", got

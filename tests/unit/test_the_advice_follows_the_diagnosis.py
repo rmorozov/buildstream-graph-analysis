@@ -160,13 +160,14 @@ def test_a_copied_key_is_named_as_the_card_names_it():
 
 
 _WHATIF = {
+    "total_duration_us": 110 * S,
     "headline": {
         "diagnosis": "capacity_bound",
         "top_actions": [{"step": "Raise"}, {"element_uid": "off.bst"}, {"element_uid": "b.bst"}],
     },
     "optimization_horizon": [
-        {"element_uid": "a.bst", "makespan_after_us": 80 * S, "cumulative_saving_us": 20 * S},
-        {"element_uid": "b.bst", "makespan_after_us": 70 * S, "cumulative_saving_us": 30 * S},
+        {"element_uid": "a.bst", "saving_us": 20 * S, "makespan_after_us": 80 * S, "cumulative_saving_us": 20 * S},
+        {"element_uid": "b.bst", "saving_us": 10 * S, "makespan_after_us": 70 * S, "cumulative_saving_us": 30 * S},
     ],
 }
 
@@ -179,20 +180,20 @@ _WHATIF = {
          "makespan_after_us": 88 * S, "saving_us": 12 * S}}, "saving 12.0 s"),
         ("capacity_bound", "off.bst", {"at_builders": {"builders": 2, "baseline_makespan_us": 100 * S,
          "makespan_after_us": 101 * S, "saving_us": -S}}, "1.0 s longer"),
-        ("chain_bound", "a.bst", None, "saving 20.0 s"),
+        ("chain_bound", "b.bst", None, "saving 20.0 s"),
     ],
     ids=["replay", "worse", "published"],
 )  # fmt: skip
 def test_the_what_if_offers_the_ranked_fixes_and_says_the_saving(diagnosis, pick, projected, said):
     payload = {**_WHATIF, "headline": {**_WHATIF["headline"], "diagnosis": diagnosis}}
-    out = _node(f"""const {{ renderWhatIf }} = await import("./bga/viewer/element.js");
-      const section = renderWhatIf({json.dumps(payload)}, async () => ({{ projected: {json.dumps(projected)} }}));
+    out = _node(f"""const {{ renderHorizon }} = await import("./bga/viewer/element.js");
+      const section = renderHorizon({json.dumps(payload)}, async () => ({{ projected: {json.dumps(projected)} }}));
       const boxes = all(section, (n) => n.attrs["data-whatif-element"]);
       boxes.find((n) => n.attrs["data-whatif-element"] === "{pick}").listeners.change[0]();
       await new Promise((r) => setTimeout(r, 0));
       console.log(JSON.stringify({{ offered: boxes.map((n) => n.attrs["data-whatif-element"]),
         said: all(section, (n) => n.attrs["data-role"] === "whatif-answer")[0].textContent }}));""")
-    assert out["offered"] == ["off.bst", "b.bst", "a.bst"]
+    assert out["offered"] == ["a.bst", "b.bst", "off.bst"], "the plan in its order, then a ranked fix it does not hold"
     assert said in out["said"], out["said"]
 
 

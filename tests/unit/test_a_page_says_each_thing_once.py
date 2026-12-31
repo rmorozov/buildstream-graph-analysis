@@ -30,7 +30,7 @@ _READ = r"""
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
   await frames(20);
   __FULL__
-  const twins = [...document.querySelectorAll("details.twin-row")].map((d) => {
+  const twins = [...document.querySelectorAll("details.twin-row:not(.answer-row)")].map((d) => {
     const s = d.closest("section[data-section]");
     const shut = !d.open && s.getBoundingClientRect().height;
     return { key: s.dataset.section, shut, order: kids(s.parentElement).filter((n) => n.dataset.section).map((n) => n.dataset.section),
@@ -40,6 +40,9 @@ _READ = r"""
   location.hash = "#critical_path_detail";
   await frames(20);
   const linked = jump?.open ?? null;
+  // `UX-4495`: a block with an answer is a shut row; its table and its tools are read with it open.
+  for (const d of document.querySelectorAll("details.answer-row")) d.open = true;
+  await frames(3);
   const own = (t) => [...t.tBodies].flatMap((b) => [...b.rows]).filter((r) => !r.hidden && !r.matches(".fold-row"));
   const tables = [...document.querySelectorAll("table[data-table]")].filter((t) => t.checkVisibility()).map((t) => {
     const tools = t.parentElement.querySelector(":scope > .table-tools"), more = t.nextElementSibling;
@@ -56,19 +59,19 @@ _READ = r"""
   pick?.click();
   await frames(3);
   const opened = table && { before, after: own(table).length, total: Number(table.dataset.rows), left: pick.hidden };
-  const heads = [...document.querySelectorAll("section[data-section] > .section-head")].filter((h) => h.checkVisibility()).map((h) => {
+  const heads = [...document.querySelectorAll("section[data-section] > .section-head, .answer-row > .section-head")].filter((h) => h.checkVisibility()).map((h) => {
     const at = (s) => h.querySelector(`:scope > ${s}`)?.getBoundingClientRect();
     const title = at("h3"), json = h.querySelector(":scope > .json-toggle");
-    const line = title && ["button.collapse", "button.describe", "button.json-toggle"].map(at).filter(Boolean)
+    const line = h.parentElement.matches(".answer-row") || title && ["button.collapse", "button.describe", "button.json-toggle"].map(at).filter(Boolean)
       .every((r) => r.top < title.bottom && r.bottom > title.top && r.top < title.top + 24);
-    return { id: h.parentElement.id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],
+    return { id: h.closest("section").id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],
       stray: kids(h.parentElement).some((n) => n.matches("button.describe")) };
   });
-  const door = [...document.querySelectorAll(".section-head > button.describe")].find((b) => b.closest("section").querySelector(":scope > details.rest"));
+  const door = [...document.querySelectorAll(".section-head > button.describe")].find((b) => b.closest("section").querySelector(":scope > details:is(.rest, .answer-row)"));
   door?.click();
   await frames(2);
   const box = door?.closest("section");
-  const doored = door && { open: box.querySelector(":scope > details.rest").open,
+  const doored = door && { open: box.querySelector(":scope > details:is(.rest, .answer-row)").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
   const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
   const all = (open) => later.open === open && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
@@ -157,7 +160,7 @@ def test_a_card_names_and_lands_a_row_its_table_holds_back(got, width):
 @WIDTHS
 def test_a_table_opens_on_ten_rows_and_says_how_many_more(got, width):
     long = [t for t in got[width]["tables"] if t["total"] > 12 and not t["chain"]]
-    assert len(long) == 3, long
+    assert len(long) == 5, long
     for table in long:
         assert table["shown"] == 10, table
         assert table["strip"] or not table["bars"], table

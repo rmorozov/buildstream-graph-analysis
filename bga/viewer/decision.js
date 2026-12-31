@@ -756,7 +756,16 @@ export function renderDecision(payload, investigate = null, copy = null,
   const fix = el("div", { class: "decision-fix" });
   section.append(fix);
 
+  // `UX-4494`: one list. A published step stands in the row of the fix it runs; one of its own keeps its place among them.
+  const steps = Array.isArray(payload?.next_steps) ? payload.next_steps : [];
+  const own = (step, action) => (action?.element_uid ? step.argv?.[1] === "blast" && step.argv[2] === action.element_uid
+    : Boolean(action?.finding_id) && step.follows_from === action.finding_id);
   const actions = Array.isArray(headline.top_actions) ? headline.top_actions : [];
+  const loose = steps.filter((step) => !actions.some((action) => own(step, action)));
+  const list = el("ol", { class: "actions" });
+  const lead = actions.length ? steps.findIndex((step) => !loose.includes(step)) : 0;
+  const alone = (some) => list.append(...some.map((step) => stepRow(step, copy, payload, options.reportSchema)));
+  alone(loose.filter((step) => lead > steps.indexOf(step)));
   if (actions.length) {
     // `UX-371`: **the rule that ranked them, once.**
     //
@@ -787,8 +796,7 @@ export function renderDecision(payload, investigate = null, copy = null,
       }
     }
     const common = [...namedBy.values()].filter((entry) => entry.ranks.length > 1);
-    const list = document.createElement("ol");
-    list.className = "actions";
+    const blast = steps.find((step) => step.argv?.[1] === "blast");
     const cpus = payload.run_instance?.priced_cpus;
     const logical = cpus?.count;
     const took = payload?.elements?.element_durations ?? {};
@@ -808,8 +816,10 @@ export function renderDecision(payload, investigate = null, copy = null,
             ? `the ${tally(logical)} CPUs declared for this build.`
             : `this host's ${tally(logical)} logical CPUs, as if the build had them to itself.`)));
       }
+      const step = steps.find((one) => own(one, action));
+      const argv = step?.argv ?? (blast && action?.element_uid ? blast.argv.with(2, action.element_uid) : null);
       list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, logical,
-                            { took: took[action?.element_uid], longest }));
+                            { took: took[action?.element_uid], longest, step, from: step && followsFrom(step.follows_from, payload, options.reportSchema), command: argv && commandLine(argv, { copy, label: copyLabel(argv) }) }));
     }
     fix.append(list);
     const question = headline.top_question;
@@ -827,73 +837,34 @@ export function renderDecision(payload, investigate = null, copy = null,
     }
   }
 
-  // UX-218: and what to run next. Read from `next_steps`, never
-  // derived - the branch that chose these lives in the pipeline, so
-  // the terminal, CI and this panel give the same answer.
-  const steps = Array.isArray(payload?.next_steps) ? payload.next_steps : [];
+  alone(loose.filter((step) => lead <= steps.indexOf(step)));
   if (steps.length) {
-    // `UX-1146`: the `next_steps` question, asked here once; the rail
-    // links it as this section's sub-entry (`nav.js`'s `subsections`).
-    const head = document.createElement("h3");
-    const next = el("div", { class: "decision-next" });
-    head.textContent = "What should I run next?";
-    head.setAttribute("id", "decision-next");
-    head.setAttribute("data-rail-sub", "next_steps");
-    section.append(head, next);
-    const list = document.createElement("ol");
-    list.className = "next-steps";
-    steps.forEach((step, index) => {
-      list.append(nextStepRow(step, copy, payload, options.reportSchema,
-                               index === 0));
-    });
-    next.append(list);
+    fix.prepend(list);
+    // `UX-1146`: the `next_steps` question, asked here once; the rail links it as this section's sub-entry.
+    for (const [name, value] of [["id", "decision-next"], ["data-rail-sub", "next_steps"], ["aria-label", "What should I run next?"]]) list.setAttribute(name, value);
+    const first = list.querySelector("button.copy-step");
+    if (first) first.className = "copy-step primary";
     // UX-2854: a page that travels names the run by this word, and says what it stands for.
     if (steps.some((step) => step.argv?.includes("RUN"))) {
-      next.append(el("p", { class: "muted", "data-role": "run-word" },
-                        "RUN in a command stands for this capture's run directory on your machine: ",
-                        "the one that holds graph.json and trace.json."));
+      fix.append(el("p", { class: "muted", "data-role": "run-word" },
+                    "RUN in a command stands for this capture's run directory on your machine: ",
+                    "the one that holds graph.json and trace.json."));
     }
   }
   return section;
 }
 
-/**
- * One published next step: why, and the exact command.
- *
- * `copy` is passed in rather than imported so this file keeps having
- * no dependency on `tables.js` - and so a harness can drive the button
- * without a clipboard.
- *
- * UX-1027 (styleguide §6e.5): `primary` for `isFirst`'s own copy
- * control, never a class `commandLine` itself hands out - the other
- * two callers (a table row, a worked example) are not this chapter's
- * one runnable next step. A step with no command (`copy` absent, or
- * `argv` empty) renders no button at all, so `isFirst` with nothing to
- * mark is simply a no-op, not a promoted lesser control.
- */
-function nextStepRow(step, copy, payload, reportSchema, isFirst = false) {
-  const row = document.createElement("li");
-  row.className = "next-step";
-  row.setAttribute("data-step", step.id ?? "");
-  row.setAttribute("data-follows-from", step.follows_from ?? "");
+const copyLabel = (argv) => `Copy ${argv.slice(0, 2).join(" ")}`;
 
-  const why = document.createElement("p");
-  why.className = "why muted";
-  why.textContent = step.reason ?? "";
-  row.append(why);
-
-  // `UX-429`: through the shared control. `UX-279`'s "Copy command"
-  // wording lives there now, with the join and the monospace line, so
-  // this site and the two others cannot drift apart again.
-  const nodes = commandLine(step.argv, { copy });
-  if (isFirst) {
-    const button = nodes.find((node) => node.className === "copy-step");
-    if (button) button.className = "copy-step primary";
-  }
-  row.append(...nodes);
+/** `UX-4494`: a published step that runs no listed fix, as a row of its own: where it came from, why, and its command. */
+function stepRow(step, copy, payload, reportSchema) {
   const from = followsFrom(step.follows_from, payload, reportSchema);
-  if (from) row.append(from);
-  return row;
+  const short = (payload.findings ?? []).find((one) => one.id === step.follows_from)?.step?.text;
+  const [code, button] = commandLine(step.argv, { copy, label: copyLabel(step.argv ?? []) });
+  const reason = el("p", { class: "why muted" }, step.reason ?? "");
+  return el("li", { class: "next-step", "data-step": step.id ?? "", "data-follows-from": step.follows_from ?? "" },
+    from, short ? el("p", { class: "why muted" }, short) : reason, button,
+    short || code ? el("details", { class: "why-ranked", "data-fold": `step-${step.id}` }, el("summary", {}, "Why"), short ? reason : null, code) : null);
 }
 
 /**
@@ -907,11 +878,10 @@ function nextStepRow(step, copy, payload, reportSchema, isFirst = false) {
 function followsFrom(name, payload, reportSchema) {
   if (!name) return null;
   const link = document.createElement("a");
-  link.className = "from muted";
+  link.className = "from";
   if (payload && name in payload) {
     link.setAttribute("href", `#${name}`);
-    link.textContent =
-      `from: ${heading(name, hintsOf(childNode(reportSchema, name))).label}`;
+    link.textContent = heading(name, hintsOf(childNode(reportSchema, name))).label;
     return link;
   }
   const finding = (payload?.findings ?? []).find((one) => one.id === name);
@@ -919,7 +889,6 @@ function followsFrom(name, payload, reportSchema) {
   // `UX-1156`: the finding named and linked to its card, whose title is its one drawing.
   const named = findingLink(finding);
   named.className = link.className;
-  named.prepend("from: ");
   return named;
 }
 
@@ -945,9 +914,10 @@ function coreHours(field, savingUs, cores, rate) {
     `≈ ${said(savingUs)} core-hours${day}`);
 }
 
-function actionRow(action, investigate, whyBlock = null, rate = null, cores = null, { took, longest } = {}) {
+function actionRow(action, investigate, whyBlock = null, rate = null, cores = null, { took, longest, step, from, command } = {}) {
   const row = document.createElement("li");
   row.className = "action";
+  if (step) for (const [name, value] of [["data-step", step.id], ["data-follows-from", step.follows_from]]) row.setAttribute(name, value ?? "");
   row.setAttribute("data-element", action.element_uid ?? "");
   row.setAttribute("data-finding", action.finding_id ?? "");
 
@@ -975,16 +945,18 @@ function actionRow(action, investigate, whyBlock = null, rate = null, cores = nu
       const bar = el("span", { class: "saving-bar", "aria-hidden": "true" }, el("span", {}), el("span", {}));
       bar.children[0].style.width = share(took);
       bar.children[1].style.width = share(action[field]);
-      row.append(bar, el("span", { class: "worth took", "data-field": "elements.element_durations", "data-raw": String(took) },
+      row.append(bar);
+      // On the Why's own line, where there is one.
+      const line = whyBlock ? whyBlock.children[0] : row;
+      if (whyBlock) line.append(" \u00b7 ");
+      line.append(el("span", { class: "worth took", "data-field": "elements.element_durations", "data-raw": String(took) },
         action[field] < took ? `of its ${duration(took)}, then another chain is the longest` : `all of its ${duration(took)}`));
     }
     const perDay = field !== "downstream_count" && agentHours(field, action[field], rate);
     if (perDay) row.append(perDay);
     const cost = field !== "downstream_count" && coreHours(field, action[field], cores, rate);
-    if (cost) {
-      row.append(cost);
-      whyBlock?.append(el("p", { class: "worth num core-hours-narrow" }, cost.textContent));
-    }
+    // `UX-4494`: an estimate, so it is in the Why.
+    if (cost) (whyBlock ?? row).append(cost);
   }
 
   // `UX-1019`: **one "why" control.** `whyBlock` (`renderWhyRanked`)
@@ -1004,6 +976,13 @@ function actionRow(action, investigate, whyBlock = null, rate = null, cores = nu
   if (investigate && action.element_uid) {
     const button = investigate(action);
     if (button) row.append(button);
+  }
+  // `UX-4494`: the copy control in the row, the command and why it is the next one in its fold.
+  if (command) {
+    const [code, button] = command;
+    if (button) row.append(button);
+    const said = step ? el("p", { class: "why muted" }, step.reason ?? "", from ? " from: " : null, from) : null;
+    if (whyBlock) whyBlock.children[0].after(...[said, code].filter(Boolean)); else row.append(...[said, code].filter(Boolean));
   }
   if (whyBlock) row.append(whyBlock);
   return row;

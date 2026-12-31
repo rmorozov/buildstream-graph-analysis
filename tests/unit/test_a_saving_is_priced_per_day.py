@@ -62,7 +62,7 @@ def test_a_declared_rate_is_read_with_its_source(tmp_path):
 _SHOWN = r"""
 (() => [...document.querySelectorAll('#decision li.action:has(> details.why-ranked)')].map((row) => {
   row.querySelector("details.why-ranked").open = true;
-  return [":scope > .core-hours", ".core-hours-narrow"].map((one) => row.querySelector(one)?.getClientRects().length > 0);
+  return [":scope > .core-hours", "details .core-hours"].map((one) => row.querySelector(one)?.getClientRects().length > 0);
 }))()
 """
 
@@ -132,10 +132,10 @@ def test_the_page_shows_the_core_hours_with_no_setting(served):
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
-def test_a_phone_reads_the_core_hours_in_the_why(served):
-    """A line of its own pushed the next step past the travel budget with CI's wider font."""
+def test_the_core_hours_are_in_the_why(served):
+    """`UX-4494`: an estimate, on a phone and on a desk; a line of its own pushed the next step past the travel budget."""
     assert served["shown"][390] and set(map(tuple, served["shown"][390])) == {(False, True)}, served["shown"]
-    assert set(map(tuple, served["shown"][1440])) == {(True, False)}, served["shown"]
+    assert set(map(tuple, served["shown"][1440])) == {(False, True)}, served["shown"]
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)

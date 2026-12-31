@@ -266,18 +266,25 @@ class TestARailClickLandsUnderTheHeader:
         one link that lands under the header: 62, 57/5. `UX-2440`'s longer `cpu_time` lead lands it: 58/4.
         `UX-4483` folds `overview` into the time chapter, one more link that lands: 63, 59/4.
         `UX-4486`: the cards are rows, so the last two of them now stand where the page ends: 63, 57/6.
-        `UX-4490`, `UX-4491`: ten rows and one-line sections shorten the foot, and `cpu_time` lands at 118: 56/7."""
+        `UX-4490`, `UX-4491`: ten rows and one-line sections shorten the foot, and `cpu_time` lands at 118: 56/7.
+        `UX-4495`, `UX-4496`: one line a block shortens the foot again, and the two pickers of fixes are one: 62, 49/13."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (63, 56, 7)
+        assert (len(landings), len(under), len(at_end)) == (62, 49, 13), sorted(row["id"] for row in at_end)
         assert sorted(row["id"] for row in at_end) == [
+            "configure_phase",
             "cpu_time",
             "document_shape",
             "element-all-bst",
             "element-codegen-bst",
+            "element_join_coverage",
             "peak_memory",
             "producer",
+            "ready_queue",
+            "run_instance",
+            "summary",
             "utilization_envelope",
+            "violations",
         ]
 
     #: `scroll-margin-top` is `--head + .5rem`. `UX-828` shrank the

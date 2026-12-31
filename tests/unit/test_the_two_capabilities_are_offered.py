@@ -59,7 +59,8 @@ _LOOK = """
   const worked = perfetto?.querySelector("[data-worked]") ?? null;
   const firstFold = perfetto?.querySelector("details") ?? null;
   const order = perfetto
-    ? [...perfetto.querySelectorAll("[data-worked], details")]
+    // The block is itself a row that opens (`UX-4495`); the order is what it holds.
+    ? [...perfetto.querySelectorAll("[data-worked], details:not(.answer-row)")]
         .map((n) => n.getAttribute("data-worked") ? "worked" : "fold")
     : [];
   return {
@@ -68,8 +69,8 @@ _LOOK = """
       top: Math.round(perfetto.getBoundingClientRect().top + window.scrollY),
       px: Math.round(perfetto.getBoundingClientRect().height),
       order,
-      folds: perfetto.querySelectorAll("details").length,
-      openFolds: [...perfetto.querySelectorAll("details")]
+      folds: perfetto.querySelectorAll("details:not(.answer-row)").length,
+      openFolds: [...perfetto.querySelectorAll("details:not(.answer-row)")]
         .filter((d) => d.open).length,
       workedQuery: worked?.querySelector("pre code")?.textContent ?? null,
       workedColumns: [...(worked?.querySelectorAll(

@@ -64,7 +64,7 @@ _MEASURE = (
   const twice = [...drawn].filter(([, at]) => at.length > 1 && !cards(at)).map(([s, at]) => [s.slice(0, 90), at]);
   const restated = [];
   let leads = 0, keys = 0;
-  for (const lead of document.querySelectorAll("p.section-answer, p.section-lead")) {
+  for (const lead of document.querySelectorAll(".section-answer, p.section-lead")) {
     leads += 1;
     // The members an answer says are on its `data-said`; a producer's lead answers
     // its booleans and its empty lists (a list draws "none" with no `data-raw`).
@@ -72,7 +72,7 @@ _MEASURE = (
     keys += said.length;
     const producer = lead.classList.contains("section-lead");
     const section = lead.closest("[data-section]");
-    for (const dt of section.querySelectorAll(":scope > dl.pairs > dt, :scope > .rest > dl.pairs > dt")) {
+    for (const dt of section.querySelectorAll(":scope > dl.pairs > dt, :scope > :is(.rest, .answer-row) > dl.pairs > dt")) {
       const dd = dt.nextElementSibling;
       const value = flat((dd?.querySelector(":scope > span") ?? dd)?.textContent ?? "");
       const empty = dd?.querySelector(":scope > span.muted:not([data-raw])")?.textContent === "none";

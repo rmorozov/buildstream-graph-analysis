@@ -40,8 +40,8 @@ ROLES = {
 
 #: A heading or rail label carries its own control - the "View as
 #: JSON" toggle, the reader tag - as a sibling in the DOM, not its
-#: label; walking `textContent` would concatenate both.
-_STRIP = "button, [data-reader-tag], [data-json-toggle]"
+#: label; walking `textContent` would concatenate both. A question's row holds its answer, which is what the run says (`UX-4495`).
+_STRIP = "button, [data-reader-tag], [data-json-toggle], .section-answer"
 
 WALK_JS = (
     "(() => {\n  const out = [];\n"

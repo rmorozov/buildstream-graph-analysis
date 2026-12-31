@@ -648,6 +648,7 @@ export function renderBlastOffline(payload, copy, make) {
     (entry) => Array.isArray(entry?.argv) && entry.argv[1] === "blast");
   // `UX-282`'s rule: the difference between this page and a served one
   // is stated *inside* the section, not in its name.
+  section.append(make("p", { class: "section-answer", "data-role": "section-answer" }, "Copy a command that asks it of an element."));
   section.append(make("p", { class: "muted" },
     step
       ? "The search box asks a server, and an exported report has none — "
@@ -778,48 +779,26 @@ export function renderOverview(payload) {
   // question. `floors` carries R1/R3/R4 in the join, but those are the
   // floors' readers and this draws four of their bars among twelve.
 
-  section.append(bar("Total duration", total, total,
-                     { "data-field": "total_duration_us" }));
-
-  // UX-207: the largest segments stay visible and the tail folds -
-  // **with no viewer-summed "Other" row.** A grouped figure would be a
-  // number the pipeline never published, which is the one thing this
-  // drawing is not allowed to invent. Ordering is by published value;
-  // the fold hides rows, it does not merge them.
-  const drawn = WATERFALL
-    .map((entry) => ({ entry, value: attribution[entry.key] }))
-    .filter((row) => typeof row.value === "number" && row.value !== 0)
-    .sort((a, b) => b.value - a.value);
-  const head = drawn.slice(0, OVERVIEW_SHOWN);
-  const tail = drawn.slice(OVERVIEW_SHOWN);
-  const segment = (row) => bar(row.entry.label, row.value, total, {
-    "data-field": `attribution.${row.entry.key}`,
-    // UX-199's anchors: each segment points at the section that
-    // explains it.
-    "data-section-link": "attribution",
-  });
-  for (const row of head) section.append(segment(row));
-  if (tail.length) {
-    const fold = document.createElement("details");
-    fold.className = "overview-tail";
-    fold.setAttribute("data-folded", String(tail.length));
-    fold.setAttribute("data-fold", "overview-tail");
-    const summary = document.createElement("summary");
-    summary.textContent = `${tail.length} smaller categor${tail.length === 1 ? "y" : "ies"}`;
-    fold.append(summary);
-    for (const row of tail) fold.append(segment(row));
-    section.append(fold);
+  // `UX-4496`: one bar, a span a published bucket, longest first, and a key that says each - none summed (UX-207).
+  const parts = WATERFALL.map((entry) => ({ ...entry, value: attribution[entry.key] }))
+    .filter((part) => typeof part.value === "number" && part.value > 0).sort((a, b) => b.value - a.value);
+  const drawn = el("div", { class: "split", role: "img",
+    "aria-label": `${duration(total)}: ${parts.map((part) => `${part.label} ${duration(part.value)}`).join(", ")}.` });
+  for (const part of parts) {
+    const span = el("span", { title: `${part.label}: ${duration(part.value)}`, "data-field": `attribution.${part.key}` });
+    span.style.flexGrow = String(part.value / total);
+    drawn.append(span);
   }
+  section.append(drawn, el("ul", { class: "split-key" }, parts.map((part) => el("li", { "data-section-link": "attribution" },
+    el("span", { class: "num", "data-field": `attribution.${part.key}`, "data-raw": String(part.value) }, duration(part.value)), " ", el("span", { class: "muted" }, part.label)))));
 
   const floors = payload?.floors;
   if (floors) {
-    const sub = document.createElement("h3");
-    sub.textContent = "And the floors underneath it";
-    section.append(sub);
+    const under = [bar("Total duration", total, total, { "data-field": "total_duration_us" })];
     for (const entry of FLOORS) {
       const value = floors[entry.key];
       if (typeof value !== "number") continue;
-      section.append(bar(entry.label, value, total, {
+      under.push(bar(entry.label, value, total, {
         "data-field": `floors.${entry.key}`,
         "data-section-link": "floors",
       }));
@@ -827,7 +806,7 @@ export function renderOverview(payload) {
     // `UX-1269`: the waits, the chain and the floors' gaps drawn together; folded, as the 390 travel budget is spent.
     const para = (role, text) => el("p", { "data-role": role }, text);
     const relate = el("details", { class: "overview-relation", "data-fold": "overview-relation" },
-      el("summary", {}, "How these figures relate"),
+      el("summary", {}, "The floors underneath it, and how these figures relate"), ...under,
       para("chain-relation", `${TERMS.execution_on_chain_us} is the path that set this finish; `
         + `${TERMS.t_infinity_observed} is the graph's longest.`),
       para("wait-relation", `${TERMS.scheduling_gap_us} is the wall clock beyond ${TERMS.t_infinity_observed}; `

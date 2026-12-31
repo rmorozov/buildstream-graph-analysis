@@ -401,7 +401,7 @@ the measurements:
    | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
    | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
    | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` |
+   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` |
    | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
@@ -786,7 +786,7 @@ column re-read in round 73:
                  elements   landed   opened    words   controls    nodes
 golden                  4    3,800   15,618    7,144        427    2,498
 macro_micro            11    5,965   31,804   12,002        750    5,686
-budget, to 50 elts             3,600   15,000   14,400        908    7,900
+budget, to 50 elts             2,800   15,000   14,400        908    7,900
 
 scale               1,202    4,763   26,242   36,542      1,941   24,294
 budget, to 4,000 elts          7,000   32,000   41,000      2,300   27,500
@@ -813,7 +813,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          3,600   18,000   15,050      1,235    8,750
+budget, to 4,100 elts          2,800   10,000   15,200      1,235    8,750
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -997,6 +997,11 @@ Spacing, not new blocks; 129 of headroom.
 table, 2,108 (`golden`) to 3,395 px (`xl_both`). The compact bounds went to
 3,600 and 3,900, on 3,544 and 3,699, and the opened heights to 15,000
 (14,091) and 18,000 (16,872).
+
+`UX-4494` to `UX-4497` moved it to 2,800 (`xl_both` 2,579 in CI's font): one
+list of fixes and steps, and a still-open finding on one line. A row a block
+took the 4,100 class's opened height to 10,000 (8,882); the rows' answers
+took its words to 15,200 (15,052).
 
 `UX-1023` (§6e.10) split the landed bound itself by size class: at
 390x844 the compact class measures 8,308 px (`golden`) and 11,193
@@ -2205,6 +2210,31 @@ keeps its own bound: whole at 80, folded in its middle past that.
 `?` and `{ }` at its right edge, with no border until they are pointed at
 or focused. A section with nothing to say is one line.
 
+## 3p. A chapter is questions with their answers (round 368)
+
+Measured on the same build with every chapter open: 17,327 px at 1440 and
+26,701 at 390, most of it blocks of a head, a line and a fold.
+
+**The decision is one list** (`UX-4494`). A published step stands in the row
+of the fix it runs; one that runs no listed fix keeps its place as a row of
+its own. A row holds the copy control of its own command, the first of them
+filled, and the command itself is in the row's *Why*. The page writes a
+command for a fix only in the shape of a step the payload publishes.
+
+**A block with an answer is one row**: its question, then what this run
+says, beside it at 1440 and under it at 390 (`foldAnswers`, `UX-4495`). The
+figures are under the row. A block with no answer to give stands open, and
+so does the one that carries its chapter's drawing (`DRAWN`). A sentence in
+`SECTION_ANSWERS` is read off published fields; where one is absent there
+is no sentence, a tie is said as a tie, and none is said as none.
+
+**A drawing shows a comparison or it is not drawn** (`UX-4496`). The build's
+time is one bar, split by the published buckets, longest first, with a key
+that holds each figure. The plan and the choice of fixes are one tool: each
+bar is the critical path with that fix and every one above it, so a box left
+out dims the bars from it on. Element durations are counted over fixed
+steps, from the first step that holds one to the last.
+
 ## 3i. The header budget (round 115)
 
 Measured at 1440×900 on the walk capture and the synthetic export:
@@ -2605,6 +2635,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3m | `test_a_finding_is_a_row.py` | `UX-4484` |
 | §3n | `test_an_element_card_is_a_row.py` | `UX-4486`, `UX-4488` |
 | §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py` | `UX-4490`, `UX-4491`, `UX-4492` |
+| §3p | `test_a_chapter_is_questions_and_answers.py` | `UX-4494`, `UX-4495`, `UX-4496` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |

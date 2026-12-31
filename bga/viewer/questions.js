@@ -842,6 +842,8 @@ export function renderQuestions(make, options = {}) {
       intro.textContent = `${options.timelineDegraded} ${intro.textContent}`;
     }
   }
+  section.append(make("p", { class: "section-answer", "data-role": "section-answer" }, options.hasTimeline
+    ? "Queries to copy into this run's timeline." : "Queries to copy. This snapshot has no timeline to open."));
   section.append(intro);
   const accounting = flowAccounting(make, options);
   if (accounting) section.append(accounting);

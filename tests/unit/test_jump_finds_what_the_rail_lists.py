@@ -178,4 +178,6 @@ class TestJumpFindsWhatTheRailLists:
         assert len(opened) == 2 and all(t["rail"] == "false" for t in opened), opened
         for t in opened:
             assert t["tag"] == "TR" and t["hash"] == "#by_binary" and t["shown"] == 1, t
-            assert abs(t["top"] - max(t["section"], t["stuck"])) <= 8 and 0 < t["stuck"] <= t["top"] + 1, t
+            # `UX-4495`: rows shorten the chapter, so a landing near the foot is where the page ends, still under the tools.
+            assert abs(t["top"] - max(t["section"], t["stuck"])) <= 8 or t["fromEnd"] == 0 and t["top"] < 850, t
+            assert 0 < t["stuck"] <= t["top"] + 1, t

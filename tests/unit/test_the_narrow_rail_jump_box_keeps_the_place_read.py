@@ -37,7 +37,8 @@ _JUMP = r"""
   const y = Math.round(scrollY);
   // UX-1350: the block read, since the climb renders sections above it and anchoring moves scrollY.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
-  const read = document.elementFromPoint(innerWidth / 2, under).closest("main [id]");
+  let read = null;  // the first block under the header: the line can fall in the gap between two
+  for (let at = under; !read && at < innerHeight; at += 8) read = document.elementFromPoint(innerWidth / 2, at).closest("main [id]");
   const readTop = read.getBoundingClientRect().top;
   while (scrollY > 0) { scrollBy(0, -400); await rest(); }
   document.querySelector(".toc-title").click();

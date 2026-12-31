@@ -287,7 +287,7 @@ export function collapsible(root, { document: doc, storage,
       if (!door.closest("article")) door.setAttribute("aria-label", `What these mean: ${named}${term ? ` › ${term}` : ""}`);
     }
     // `UX-4486`: an element's card is a row, which folds itself.
-    if (heading.parentElement?.tagName === "SUMMARY") continue;
+    if (heading.closest?.("summary")) continue;
 
     const button = doc.createElement("button");
     button.className = "collapse";

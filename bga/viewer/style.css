@@ -527,7 +527,7 @@ section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { mar
 .answer-row > summary > .section-answer { font-size: var(--font-body); margin: 0; }
 .answer-row > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
 .answer-row[open] > summary::before { content: "\25be"; }
-.answer-row > summary > h3 { font-size: var(--font-small); color: var(--muted); }
+.answer-row > summary h3 { font-size: var(--font-small); color: var(--muted); }
 .answer-row > :not(summary) { margin-left: calc(var(--space-4) + var(--space-3)); }
 /* Paper draws no arrow, so its column goes with it. */
 @media print { table[data-table="elements"] td > a.inspect { display: none; } table[data-table="elements"] th { overflow-wrap: normal; word-break: normal; } }

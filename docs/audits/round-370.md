@@ -65,6 +65,28 @@ A dash is an arm that was left out. One build an arm, except `4x8`.
 6. **Right**: +0.8%, 0.0%, +0.3%.
 
 **Why the model was wrong.** It charged nothing for crowding, because on 4 cores there was nothing to charge. Here there is: the same compiler run takes 8%, 2% and 12% less CPU with the pool than in `4x8` (median of 710, 564 and 374 compiles over 0.3 s of CPU), and the last `4x8` is within 1.2% of the first.
+
+```text
+$ python3 docs/audits/data/round-364/read.py compiles DIR...      the three jobs' logs, unpacked
+255c7c61: 711 compiles over 0.3 s of CPU in 1-4x8
+  2-4x8+pool  n= 710  median 0.920  sum 0.911
+  3-4x4       n= 240  median 0.937  sum 0.943
+  7-4x8       n= 710  median 0.999  sum 0.997
+2a2675bb: 564 compiles over 0.3 s of CPU in 1-4x8
+  2-4x8+pool  n= 564  median 0.979  sum 0.965
+  3-4x4       n= 217  median 0.949  sum 0.943
+  4-4x4+pool  n= 217  median 0.959  sum 0.934
+  7-4x8       n= 564  median 1.000  sum 0.997
+efeb09ef: 374 compiles over 0.3 s of CPU in 1-4x8
+  2-4x8+pool  n= 374  median 0.880  sum 0.869
+  3-4x4       n=  60  median 0.952  sum 0.945
+  4-4x4+pool  n=  60  median 0.948  sum 0.935
+  5-2x8+pool  n= 374  median 0.903  sum 0.896
+  7-4x8       n= 374  median 0.988  sum 0.977
+```
+
+A compile is matched by its tool, element and command line, where that ran once in both arms. Meson elements compile with `-flto=<max-jobs>`, so an arm with 4 jobs matches fewer.
+
 Four builders with eight jobs start up to 32 processes on 8 CPUs. The pool cut the wait for a CPU from 2,390 s to 558 s on 255c7c61. That the lost CPU goes to shared caches is a guess; no counter was read.
 2a2675bb gains nothing: it was the least crowded of the three, with a wait of 804 s.
 

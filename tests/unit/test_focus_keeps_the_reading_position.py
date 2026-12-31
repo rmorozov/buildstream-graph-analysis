@@ -260,7 +260,9 @@ class TestTheControlSaysWhichStateItIsIn:
 #: under test. `insertAdjacentHTML`, not the node-building call:
 #: `UX-264`'s shim census reads that as a second hand-built DOM, and
 #: this is a real page in a real browser, with no shim in it at all.
+#: `UX-4656`: with no anchoring, every row above is laid out first, or its estimate moves the table too.
 _ARM_DELAYED_REFLOW = """
+  for (const section of document.querySelectorAll("section.chapter > section")) section.style.contentVisibility = "visible";
   document.documentElement.style.overflowAnchor = "none";
   let presses = 0;
   deep.addEventListener("click", () => {

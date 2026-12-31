@@ -52,9 +52,9 @@ _PRESET = (
     _WAIT
     + """(async () => {
   const box = document.getElementById("jump");
-  box.value = "Critical path";
+  box.value = "On the path";
   box.dispatchEvent(new Event("input", { bubbles: true }));
-  const hits = () => [...document.querySelectorAll(".jump-hits button")].find((one) => one.textContent.startsWith("Critical path ("));
+  const hits = () => [...document.querySelectorAll(".jump-hits button")].find((one) => one.textContent.startsWith("On the path ("));
   await waitFor(hits);
   const link = hits();
   const section = document.getElementById("elements");

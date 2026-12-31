@@ -497,8 +497,15 @@ def replayed_with(graph, scheduler, edges, shares: dict[str, float]) -> Optional
     before = ReplayScheduler(list(gated), scheduler.run_context).replay(capacities, "fifo").makespan_us
     after = ReplayScheduler(without_edges(gated, drop.lost, drop.pruned), scheduler.run_context)
     after_us = after.replay(capacities, "fifo", shorter).makespan_us
-    # `UX-3422`: moved to runtime rather than deleted, the edges go and what only they pulled in is still built.
-    kept = ReplayScheduler(without_edges(gated, drop.lost), scheduler.run_context) if drop.pruned else None
+    # `UX-3422`: moved to runtime rather than deleted, and what they pulled in still gates whoever builds on their needer.
+    removed = set(edges)
+    at_runtime = any(
+        (d.predecessor, d.successor) in removed and d.dependency_type == "runtime" for d in graph.dependencies
+    )
+    kept = None
+    if drop.pruned and not at_runtime:
+        moved = gated_before_and_after(scheduler.tasks, graph.dependencies, edges)[1]
+        kept = ReplayScheduler(moved, scheduler.run_context)
     took = build_durations(scheduler.tasks)
     then = {uid: 0 if uid in drop.pruned else round(us * shares.get(uid, 1)) for uid, us in took.items()}
     chain_us, chain = compute_critical_path(graph, took)

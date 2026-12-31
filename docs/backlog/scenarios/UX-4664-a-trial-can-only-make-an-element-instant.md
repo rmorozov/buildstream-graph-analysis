@@ -44,7 +44,7 @@ The page (`UX-4665`). What the compiler does itself once link-time optimization 
 
 A saved report carries the 200 longest recipes, and none where no program was read: all of 4,002 would add 100 KB to one.
 
-### Mutations verified red and reverted (8)
+### Mutations verified red and reverted (9)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -56,8 +56,9 @@ A saved report carries the 200 longest recipes, and none where no program was re
 | A6 | an element with most of its CPU unseen is answered for | the same |
 | A7 | the page shows the unseen part as a kind of work | the same |
 | A8 | a report that cannot tell its elements apart is read | `test_a_capture_that_cannot_tell_its_elements_apart_answers_nothing` |
+| A9 | a need kept at runtime gates nobody | `test_a_need_kept_at_runtime_still_gates_whoever_builds_on_its_needer` |
 
-A5 to A8 came from the review: a kernel count of 10 s with 1 s read made `--left compile=0` an instant element.
+A5 to A9 came from the review: a kernel count of 10 s with 1 s read made `--left compile=0` an instant element.
 
 ### Deviation from the Required Fix
 

@@ -64,10 +64,11 @@ recipe that waited longer than it ran, since the wait adds up over its programs.
 
 ## Checks
 
-- **62 mutations red**, in the tasks' Outcomes.
+- **63 mutations red**, in the tasks' Outcomes.
 - The outside review found two faults in the recipe's trials: CPU that no program reported was taken for the kinds of work that were read, and a report that
   cannot tell its elements apart was believed. Both refuse or keep the unseen part now. A second pass found that a packed report
   opened no JSON, and that a copy the browser refused read *Copied*; the command is shown to copy by hand now.
+  A third found that a need moved to runtime no longer held up whoever builds on its needer, 40 s where 60 s is right; `--drop-edge` alone had it right.
 - The 397 files that draw the page, joined, in the font CI draws in: 6,473 passed, 89 skipped, none failed.
 - Desktop, phone, dark and light were looked at, on all three pages.
 

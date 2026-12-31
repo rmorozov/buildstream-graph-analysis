@@ -88,6 +88,20 @@ def test_a_need_taken_away_with_it_is_one_change(run):
     assert text.index("as runtime edges") < text.index("Deleted outright")
 
 
+@pytest.mark.parametrize(("kind", "kept"), [("build", 60 * S), ("runtime", None)])
+def test_a_need_kept_at_runtime_still_gates_whoever_builds_on_its_needer(tmp_path, kind, kept):
+    """c.bst builds on b.bst: with a.bst needed by b.bst at runtime alone, c.bst still waits its 40 s."""
+    lengths = {"a.bst": 40, "b.bst": 1, "c.bst": 20}
+    edges = [("a.bst", "b.bst", kind), ("b.bst", "c.bst", "build")]
+    run = _write_run(tmp_path, lengths, edges, ("c.bst",), {"a.bst": 0, "b.bst": 40, "c.bst": 41})
+    write_programs(run, {"b.bst": {"cc1": 1}})
+    ask = ("--element", "b.bst", "--drop-edge", "a.bst", "b.bst")
+    projected = _left(run, *ask, "--left", "rest=1")["projected"]
+    assert projected["pruned"] == ["a.bst"] and projected["kept_elements_us"] == kept
+    alone = json.loads(_whatif(run, *ask[2:], "--format", "json"))
+    assert alone["edges"]["projected"].get("kept_elements_us") == kept, "the trial and `--drop-edge` alone disagree"
+
+
 def test_an_element_nobody_read_is_refused_and_not_guessed(run):
     left = _left(run, "--element", "h3.bst", "--left", "lto=0")
     assert left["projected"] is None

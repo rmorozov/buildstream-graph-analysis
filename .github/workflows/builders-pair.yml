@@ -2,7 +2,8 @@
 # builders, with 4, 2 and 1 jobs an element, with the job pool and without. UX-1405 built 1 and 4 builders the same way (round 358).
 # Starts on a push that moves run.txt, on the branch named below only. docs/audits/data/round-364/ holds the series, arms.py and
 # run.txt, the jobs to run (none named: all), and round-344/ the steps. `arms` is the order of the builds; the first comes again
-# last, so what the runner itself drifted by is in the reading.
+# last, so what the runner itself drifted by is in the reading. In bst-perf-tools/bga-bench it runs the names that end in -8cores
+# on CodSpeed's Ryzen (UX-4524), which is paid by the minute: its steps' limits add up to about 95 a job. Everywhere else it runs the other names.
 name: Builders pair
 
 on:
@@ -12,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   STEPS: ${{ github.workspace }}/docs/audits/data/round-344/rehearsal.py
@@ -30,20 +32,17 @@ jobs:
         run: |
           echo "pairs=$(jq -c --rawfile only docs/audits/data/round-364/run.txt '
             ($only | split("\n") | map(select(. != "" and (startswith("#") | not)))) as $names
-            | [.reviews[] | select(($names | length) == 0 or (.name | IN($names[]))) | {name}]
-            ' "$REHEARSAL_SERIES")" >> "$GITHUB_OUTPUT"
+            | [.reviews[] | select(($names | length) == 0 or (.name | IN($names[])))
+               | select((.name | endswith("-8cores")) == ($owner == "bst-perf-tools")) | {name}]
+            ' --arg owner "$GITHUB_REPOSITORY_OWNER" "$REHEARSAL_SERIES")" >> "$GITHUB_OUTPUT"
 
-  pair:
+  # The project's cache answers slowly from some hosts, so one free job pulls the base for all and hands it on.
+  base:
     needs: series
-    name: pair ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.series.outputs.pairs) }}
+    if: needs.series.outputs.pairs != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 358
+    timeout-minutes: 120
     steps:
-      - run: echo "STOP_AT=$(($(date +%s) + 335 * 60))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
@@ -51,14 +50,11 @@ jobs:
       - name: Prepare the runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
-          tools/ci_apt.sh bubblewrap lzip
+          tools/ci_apt.sh bubblewrap lzip zstd
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
           pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
-          pip install -q .
-          mkdir -p arms
-          { git rev-parse HEAD; lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core'; uname -r; } | tee arms/host.txt
       - name: Clone freedesktop-sdk
+        timeout-minutes: 5
         run: |
           git init -q fdsdk
           git -C fdsdk remote add origin https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
@@ -69,17 +65,102 @@ jobs:
       - name: Warm the cache
         timeout-minutes: 90
         run: python3 "$STEPS" warm fdsdk
+      # The paid host waited over 5 minutes for one change's sources; here the wait is free.
+      - name: Fetch each change's sources
+        timeout-minutes: 25
+        env:
+          PAIRS: ${{ needs.series.outputs.pairs }}
+        run: |
+          cp state.json base-state.json
+          for name in $(jq -r '.[].name' <<< "$PAIRS"); do
+            python3 "$STEPS" change fdsdk "$name"
+            git -C fdsdk reset -q --hard
+            cp base-state.json state.json
+          done
+      - name: Pack it
+        run: |
+          du -sh cache
+          tar -c --use-compress-program='zstd -T0 -3' -f base.tar.zst cache state.json
+          ls -l base.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: base
+          path: base.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  pair:
+    needs: [series, base]
+    if: needs.series.outputs.pairs != '[]'
+    name: pair ${{ matrix.name }}
+    strategy:
+      fail-fast: ${{ github.repository_owner == 'bst-perf-tools' }}
+      matrix:
+        include: ${{ fromJSON(needs.series.outputs.pairs) }}
+    runs-on: ${{ github.repository_owner == 'bst-perf-tools' && 'codspeed-macro-x64-ryzen-9950x-ubuntu-24-04' || 'ubuntu-latest' }}
+    timeout-minutes: 358
+    steps:
+      - run: echo "STOP_AT=$(($(date +%s) + ${{ github.repository_owner == 'bst-perf-tools' && 73 || 335 }} * 60))" >> "$GITHUB_ENV"
+      - name: The paid host has 8 CPUs or more for this job
+        if: github.repository_owner == 'bst-perf-tools'
+        run: |
+          nproc; grep Cpus_allowed_list /proc/self/status
+          # which CPUs share a core's L2, and which share an L3: 16 CPUs may be 8 cores with two threads each
+          grep . /sys/devices/system/cpu/cpu*/cache/index[23]/shared_cpu_list /sys/devices/system/cpu/cpu*/topology/thread_siblings_list || true
+          test "$(nproc)" -ge 8
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Prepare the runner
+        timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 6 || 15 }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          tools/ci_apt.sh bubblewrap lzip zstd aria2
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
+          pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyyaml tomlkit packaging
+          pip install -q .
+          mkdir -p arms
+          { git rev-parse HEAD; echo "usable CPUs $(nproc)"; lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core'; uname -r; } | tee arms/host.txt
+      - name: Clone freedesktop-sdk
+        timeout-minutes: 5
+        run: |
+          git init -q fdsdk
+          git -C fdsdk remote add origin https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
+          git -C fdsdk fetch -q --filter=blob:none --shallow-since=2026-10-15 origin release/26.08
+          git -C fdsdk checkout -q "$(jq -r .base "$REHEARSAL_SERIES")"
+          git -C fdsdk config user.email pair@localhost
+          git -C fdsdk config user.name pair
+      # download-artifact reads one stream: 8.6 GB did not reach the Ryzen in 8 minutes.
+      - name: Fetch the base in 16 streams
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions"
+          id=$(curl -sSf -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$GITHUB_RUN_ID/artifacts?name=base" | jq '.artifacts[0].id')
+          url=$(curl -sSf -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" "$api/artifacts/$id/zip")
+          aria2c -q -x16 -s16 -k16M --summary-interval=0 --file-allocation=none -o base.zip "$url"
+          ls -l base.zip
+          python3 -m zipfile -e base.zip . && rm base.zip
+      - name: Unpack the base
+        timeout-minutes: 5
+        run: tar --use-compress-program='zstd -T0' -xf base.tar.zst && rm base.tar.zst
       - name: Make the change
+        timeout-minutes: 5
         run: python3 "$STEPS" change fdsdk "${{ matrix.name }}"
       - name: Build it each way
-        timeout-minutes: 335
+        timeout-minutes: ${{ github.repository_owner == 'bst-perf-tools' && 72 || 335 }}
         run: python3 docs/audits/data/round-364/arms.py build fdsdk "${{ matrix.name }}"
       # Sessions read a run by its log; artifacts are out of their reach.
       - name: Print the readings
+        timeout-minutes: 2
         if: always()
         run: tar -cJ arms | base64 -w 3000 | sed 's/^/PILOT:/'
       - uses: actions/upload-artifact@v7
         if: always()
+        timeout-minutes: 2
         with:
           name: pair-${{ matrix.name }}
           path: arms

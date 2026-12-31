@@ -18,8 +18,9 @@ per arm, `examples/11-serial-giant/graviton_arms.sh`.
 | Serial chain of `-j1` elements | 30.25s | 30.46s | no change | `UX-679` |
 | 4-vCPU cloud runner (2 cores with SMT) | 235s | 233s | −1%, inside noise | `UX-1004` |
 | The same size of runner, three freedesktop-sdk changes of 39 to 86 elements | 1287s to 3394s | 1302s to 3421s | +2% (0% to +8%) | `UX-4520` |
+| 8 usable CPUs of a Ryzen 9950X, the same three changes, 4 builders and `max-jobs: 8` | 655s to 944s | 618s to 901s | −3% (−6% to +1%) | `UX-4524` |
 
-Medians of three except the last three rows: two single pairs, and six pairs, each on one runner.
+Medians of three except the last four rows: two single pairs, then six pairs and three, each pair on one runner.
 
 ## A fast x86 desktop
 
@@ -88,7 +89,14 @@ alone fills the machine and auto has nothing to lend: the rule bottoms
 out at one builder. On a **serial chain** (`max-jobs` 1) auto has no
 width to give. On 4 vCPUs, 2 builders with 4 jobs each took the time of 4 with 4,
 with the pool or without it, and `--max-jobs 1` took 21% to 88% longer
-(`UX-4520`). In both, `bga analyze` proposes `--jobserver off`,
+(`UX-4520`).
+
+**On 8 cores, turn the pool on for a build of many elements** (`UX-4524`). Three real changes took 5% and 6% less time
+with it, and 1% more, against bst's own 4 builders with 8 jobs. It also ends the choice of `max-jobs`: without the pool,
+4 jobs in place of 8 took 2% and 1% less time in two changes and 17% more in the third, and with it 4 and 8 took the
+same. `bga analyze` still proposes `--jobserver off` there (`UX-4525`).
+
+On a small host and a serial chain, `bga analyze` proposes `--jobserver off`,
 `max-jobs` at most the cores, and the builders its capacity
 recommendation reads off this run's replay. It prints every approach
 beside the proposed one: off, auto at the cap, BuildStream's defaults

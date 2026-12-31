@@ -2,7 +2,8 @@
 
     read.py unpack JOB.log DIR    the `PILOT:` lines of one job's log as DIR/arms/
     read.py table DIR...          a row an arm: time, the host's CPU, cores busy, memory in use, processes waiting for a core
-    read.py means DIR...          each arm's ratios to the mean of its job's two 4x4 builds, then over the jobs
+    read.py means DIR...          each arm's ratios to the mean of its job's two builds of the first arm, then over the jobs
+    read.py compiles DIR...       the CPU of the same compile in each arm, to the job's first arm: median, and by sum
 
 Time is BuildStream's own, first task to last line; CPU and memory are the host's (`host-samples.jsonl`), over the same build.
 """
@@ -69,21 +70,46 @@ def means(*folders):
     ratios = {}
     for folder in folders:
         rows = arms(folder)
-        first = [row for spec, row in rows if spec == "4x4"]
+        head = rows[0][0]
+        first = [row for spec, row in rows if spec == head]
         print(
-            f"{Path(folder).name}: the last 4x4 took {first[-1]['time'] / first[0]['time'] - 1:+.1%} of the first's time"
+            f"{Path(folder).name}: the last {head} took {first[-1]['time'] / first[0]['time'] - 1:+.1%} of the first's time"
         )
         for spec, row in rows:
             for key in ("time", "cpu", "peak", "typical"):
                 base = statistics.mean(one[key] for one in first)
                 ratios.setdefault(spec, {}).setdefault(key, []).append(row[key] / base)
     for spec, row in ratios.items():
-        if spec != "4x4":
+        if spec != head:
             told = (
                 f"{key} {statistics.mean(all_):.2f} ({min(all_):.2f} to {max(all_):.2f})" for key, all_ in row.items()
             )
             print(f"{spec:9} n={len(row['time'])}  " + "  ".join(told))
 
 
+def compiles(folder):
+    """`{(tool, element, unit): CPU us}` of the cc1 and cc1plus runs that ran once in the arm."""
+    elements = json.loads((folder / "plane2.json").read_text())["invocation_correlation"]["resolved"]
+    seen = {}
+    for line in (folder / "units.tsv").read_text().splitlines():
+        tool, sandbox, unit, _, cpu, *_ = line.split("\t")
+        if tool in ("cc1", "cc1plus") and cpu.isdigit() and sandbox in elements:
+            seen.setdefault((tool, elements[sandbox], unit), []).append(int(cpu))
+    return {key: runs[0] for key, runs in seen.items() if len(runs) == 1}
+
+
+def same_compiles(*folders):
+    for folder in folders:
+        first, *rest = sorted(Path(folder, "arms").glob("[0-9]-*"))
+        base = {key: cpu for key, cpu in compiles(first).items() if cpu > 300_000}
+        print(f"{Path(folder).name}: {len(base)} compiles over 0.3 s of CPU in {first.name}")
+        for path in rest:
+            here = compiles(path)
+            both = [key for key in base if key in here]
+            told = statistics.median(here[key] / base[key] for key in both)
+            whole = sum(here[key] for key in both) / sum(base[key] for key in both)
+            print(f"  {path.name:11} n={len(both):4}  median {told:.3f}  sum {whole:.3f}")
+
+
 if __name__ == "__main__":
-    {step.__name__: step for step in (unpack, table, means)}[sys.argv[1]](*sys.argv[2:])
+    {"unpack": unpack, "table": table, "means": means, "compiles": same_compiles}[sys.argv[1]](*sys.argv[2:])

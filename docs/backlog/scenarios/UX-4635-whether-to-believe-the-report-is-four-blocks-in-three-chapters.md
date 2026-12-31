@@ -45,6 +45,8 @@ The list reads *All 131 tasks were timed*, *CPU was read for 99.5% of processes*
 | a tenth of the processes read reads as good | the same |
 | a failed check reads as agreement | the same |
 | a failed task is left out | the same |
+| a warning on the machine counts as a contradiction | `test_findings_stand_with_their_question.py`, a warning is not a contradiction |
+| a build cut short is not said | the same |
 | a build that took work from the cache is not said | the same |
 | *High confidence* of any run | the same |
 | a run with one plane does not say what is missing | `test_findings_stand_with_their_question.py`, a run with no Plane 2 |

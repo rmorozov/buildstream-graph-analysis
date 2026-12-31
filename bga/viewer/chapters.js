@@ -39,7 +39,7 @@
  * belongs to rather than in a bucket at the end.
  */
 
-import { ONE_COLOUR, el, quantity, title } from "./format.js";
+import { ONE_COLOUR, doubts, el, quantity, title } from "./format.js";
 import { duration, headRow } from "./primitives.js";
 
 /**
@@ -383,7 +383,8 @@ export const CHAPTERS = [
       const primary = payload?.confidence?.primary;
       if (typeof primary !== "number") return null;
       const { ordering_violations: violations, band, task_coverage: timed, hard_gates: gates } = payload.confidence;
-      if (band === "high" && timed === 1 && !payload.violations?.length && Object.values(gates ?? { none: false }).every(Boolean)) {
+      const { apart, stopped } = doubts(payload);
+      if (band === "high" && timed === 1 && !apart && !stopped && Object.values(gates ?? { none: false }).every(Boolean)) {
         return "High confidence: every built element was timed, and no check failed.";
       }
       return `${band ? `${band[0].toUpperCase()}${band.slice(1)} confidence: ` : ""}${quantity(primary, "share")} of this report resolves to `

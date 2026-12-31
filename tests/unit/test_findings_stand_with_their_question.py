@@ -112,7 +112,22 @@ def _doubted(said):
     ran["app.bst|FETCH|FETCH|0"] = ran.pop("app.bst|BUILD|BUILD|0")
     gates = said["confidence"]["hard_gates"]
     gates[next(iter(gates))] = False
+    said["violations"] = [{"type": "ordering_violation"}, {"type": "build_failed", "failed_count": 2}]
     said["cpu_time"].update(measured_processes=10, unmeasured_processes=90)
+    return said
+
+
+def _unfit(said):
+    """Sound records of a machine with cores to spare."""
+    said["violations"] = [
+        {"type": "resource_undersubscription", "builders": 1, "actual_demand": 1, "governing_cores": 8}
+    ]
+    return said
+
+
+def _stopped(said):
+    """A build cut short with no task failed."""
+    said["violations"] = [{"type": "build_failed", "failed_count": 0}]
     return said
 
 
@@ -130,7 +145,8 @@ def got(tmp_path_factory):
         "small": pages.export_uri(REPO / "tests/fixtures/macro_micro", root, name="small.html"),
         "plain": pages.export_uri(REPO / "tests/fixtures/golden/mixed_task_kinds", root, name="plain.html"),
     }
-    for name, change in {"grave": _grave, "few": _few, "many": _many, "doubted": _doubted, "deep": _deep}.items():
+    changes = {"grave": _grave, "few": _few, "many": _many, "doubted": _doubted, "deep": _deep}
+    for name, change in {**changes, "unfit": _unfit, "stopped": _stopped}.items():
         uris[name] = rewritten(uris["small"], change, root / f"{name}.html")
     with Browser(chrome) as browser:
         return {
@@ -279,6 +295,20 @@ class TestOneListSaysWhatWasChecked:
             not found["answer"].startswith("High confidence: every")
             and "1 element of the critical path" in found["rows"][-1][2]
         )
+
+    def test_a_contradiction_is_counted_alone(self, got, width):
+        row = next(row for row in got["doubted", width]["believe"]["rows"] if "contradict" in row[1])
+        assert row[2].endswith("1 contradiction found")
+
+    @pytest.mark.parametrize(
+        ("name", "reason", "sure"),
+        [("unfit", "The machine did not fit the work", True), ("stopped", "The build did not finish", False)],
+    )
+    def test_a_warning_is_not_a_contradiction(self, got, name, reason, sure, width):
+        found, sound = got[name, width]["believe"], got["small", width]["believe"]
+        assert [row for row in found["rows"] if row[1] != reason] == sound["rows"]
+        assert [row[0] for row in found["rows"] if row[1] == reason] == [False]
+        assert (found["answer"] == sound["answer"]) == sure
 
     def test_a_run_with_no_plane_two_says_what_is_missing(self, got, width):
         assert [False, "Nothing was read inside the elements"] in [

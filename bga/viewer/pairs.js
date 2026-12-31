@@ -8,7 +8,7 @@ import { plainValue, served } from "./primitives.js";
 import { COLUMNS, DIRECTION, QUESTION, PRESETS, INLINE, KEYED_BY, KEYED_BY_ELEMENT, KEYED_BY_TASK_UID, KEY_PATH, LEAD,
          CEILING, attachBlockDoor, childNode, dataKeyed, describedTerm, el, guessQuantity, heading,
          hintsOf, adviceFor, keyAsShown, pathTrail, quantity, quantityFor, sectionHead,
-         tally, title } from "./format.js";
+         doubts, tally, title } from "./format.js";
 import { identify, labelFor } from "./controls.js";
 import { applyPreset, boundPairs, plural, sortable } from "./tables.js";
 import { TABLE_OPENS_BOUNDED_ABOVE, buildTable, oneRecord, renderStructured,
@@ -602,12 +602,14 @@ export function trustChecks(payload, captured) {
   if (typeof read === "number" && typeof lost === "number" && read + lost > 0) {
     say(read / (read + lost) >= 0.9, `CPU was read for ${quantity(read / (read + lost), "share")} of processes`, `${tally(read)} of ${tally(read + lost)}`);
   } else if (!payload?.plane2_coverage) say(false, "Nothing was read inside the elements", "This run has no Plane 2, so no program is named");
-  const passed = Object.values(gates ?? {}), good = passed.filter(Boolean).length, apart = payload?.violations?.length ?? 0;
+  const passed = Object.values(gates ?? {}), good = passed.filter(Boolean).length, { apart, unfit, stopped } = doubts(payload);
   if (passed.length) {
     say(good === passed.length && !apart, good < passed.length || apart ? "The records contradict each other" : "The records agree with each other",
       `${tally(good)} of ${plural(passed.length, "check")} passed${apart ? `, ${plural(apart, "contradiction")} found` : ""}`);
   }
+  if (unfit) say(false, "The machine did not fit the work", `${plural(unfit, "warning")}; the records stay sound`);
   if (failed > 0) say(false, `${plural(failed, "task")} failed`, "What depends on them was not built");
+  else if (stopped) say(false, "The build did not finish", "What it had not reached is not here");
   if (mode === "incremental") {
     say(false, "It was not a full build", reused?.length ? `${plural(reused.length, "element")} of the critical path came from the cache; a clean build makes ${reused.length === 1 ? "it" : "them"} too`
       : "Some elements came from the cache; a clean build makes them too");

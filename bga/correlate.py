@@ -2772,6 +2772,7 @@ def compute_jobserver_block(
         "tokens_starved_share": starved_share,
         "pool_empty_share": _pool_empty_share(reductions["jobserver_pool_series"]),
         "pool_opened_with": native_report.get("jobserver_seed"),
+        "pool_opening_bound": native_report.get("jobserver_seed_bound"),
         "slot_time_unused_us": idle.get("unused_us"),
         "unused_beside_tool_us": idle.get("beside_client_us"),
         "unused_with_no_tool_us": idle.get("no_client_us"),

@@ -1385,6 +1385,13 @@ _JOBSERVER_VERDICT_RANK = (
 )
 _JOBSERVER_ROWS = 20
 _POOL_EMPTY_SAID = 0.5  # UX-4522: under half of the build the pool did lend, and the rows say to whom
+#: UX-4522: why a pool opens with no slot, by the bound the capture recorded; a zero alone does not say.
+_POOL_OPENED_EMPTY = {
+    "cores": ": the builders are no fewer than the CPUs, and each one's own job takes one",
+    "max_jobs": ": the project's own max-jobs is 1",
+    "cgroup": ": the build's memory limit leaves room for one job an element",
+    "typed": ", as --jobserver-seed asked",
+}
 
 
 def _jobserver_rank(item) -> tuple:
@@ -1457,7 +1464,9 @@ def _pool_empty_line(block: dict) -> list[str]:
     empty = block.get("pool_empty_share") or 0
     if empty < _POOL_EMPTY_SAID:
         return []
-    why = " It opened with none: each builder's own job takes one." if block.get("pool_opened_with") == 0 else ""
+    why = ""
+    if block.get("pool_opened_with") == 0:
+        why = " It opened with none" + _POOL_OPENED_EMPTY.get(block.get("pool_opening_bound") or "", "") + "."
     return [f"  The pool had no slot, free or lent, for {empty:.0%} of the build.{why}"]
 
 

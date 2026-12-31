@@ -31,10 +31,10 @@ On round 360's `above-libxml2-pool` the line says 84%. On a build whose pool was
 
 ## Outcome (round 364, 2026-12-30) — 🟢 Done
 
-**Premise:** held. Two keys and one line. `pool_empty_share` is the time at 0 over the controller's time, first tick to last, from `jobserver_pool_series`; `pool_opened_with` is the seed.
+**Premise:** held. Three keys and one line. `pool_empty_share` is the time at 0 over the controller's time, first tick to last, from `jobserver_pool_series`; `pool_opened_with` is the seed.
 
 ```text
-  The pool had no slot, free or lent, for 84% of the build. It opened with none: each builder's own job takes one.
+  The pool had no slot, free or lent, for 84% of the build. It opened with none: the builders are no fewer than the CPUs, and each one's own job takes one.
 ```
 
 The line comes at half of the build or more; under that the rows say who was lent a slot. A capture with a fixed pool samples no width and reads `null`.
@@ -44,4 +44,6 @@ The line comes at half of the build or more; under that the rows say who was len
 | time at 1 counted for time at 0 | 4 |
 | points counted, not time | 3 |
 | the line at 40% | 2 |
-| the reason said of a pool that opened with slots | 1 |
+| "opened with none" said of a pool that opened with slots | 1 |
+
+**Deviation:** a review showed that a pool opens empty for four reasons, not one: as many builders as CPUs, a project's `max-jobs` of 1, a memory limit, a typed 0. The capture records which (`jobserver_seed_bound`), so `pool_opening_bound` carries it and the line says that one; where it is missing, no reason. Taking `cores` for a missing one reddens 1 of 13.

@@ -7204,8 +7204,13 @@ _ANALYZE_HINTS["jobserver"] = {
         "pool_opened_with": {
             QUANTITY: "count",
             "title": "Slots the pool opened with",
-            "description": "The slots the pool held when the build began. Zero where the builders are as many as "
-            "the slots, as each builder's own job is one of them.",
+            "description": "The slots the pool held when the build began. Zero has several causes: as many builders "
+            "as cores, a project's `max-jobs` of 1, a memory limit, or a size of 0 that was asked for.",
+        },
+        "pool_opening_bound": {
+            "title": "What set the pool's first size",
+            "description": "The limit that gave the pool its first slots: the CPUs less one for each builder, the project's "
+            "own `max-jobs` less one, the memory limit of the build, or `--jobserver-seed`. Null where the capture did not say.",
         },
         "slot_time_unused_us": {
             QUANTITY: "duration_us",

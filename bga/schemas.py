@@ -2698,7 +2698,7 @@ _JOIN_ITEM_PROPERTIES = {
         QUANTITY: "bytes",
         "description": "The largest single process's resident memory, "
         "which is what a builder count has to be "
-        "multiplied against. A **maximum**: adding two "
+        "multiplied against. A maximum: adding two "
         "elements' peaks claims they overlapped, which "
         "this cannot say — unlike the counters below, "
         "which are sums and may be added.",
@@ -3912,18 +3912,58 @@ _STRUCTURAL_TABLES = {
     },
 }
 
+_STEP_HELD = {
+    "from_us": {QUANTITY: "duration_us", "description": "The shortest an element here took."},
+    "elements": {QUANTITY: "count", "description": "How many elements took that long."},
+    "work_us": {QUANTITY: "duration_us", "description": "The time those elements took, added up."},
+    "work_share": {QUANTITY: "share", "description": "That time as a share of what every element took."},
+}
+
+
+def _with_steps(shape: dict) -> dict:
+    """`UX-4658`: how many elements took how long, over fixed steps a reader can say."""
+    steps = {
+        GROWS: False,
+        "maxItems": 8,
+        "description": "The elements by how long they took, over fixed steps. Absent where no time was recorded.",
+        COLUMNS: [
+            {"key": "from_us", "title": "Took at least", "quantity": "duration_us", "sortable": True},
+            {"key": "to_us", "title": "Less than", "quantity": "duration_us", "sortable": True},
+            {"key": "elements", "title": "Elements", "quantity": "count", "sortable": True},
+            {"key": "work_us", "title": "Work", "quantity": "duration_us", "sortable": True},
+            {"key": "work_share", "title": "Share of work", "quantity": "share", "sortable": True},
+        ],
+        "items": {
+            "properties": {
+                **_STEP_HELD,
+                "to_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The step's end, which no element here reached; null on the last.",
+                },
+            }
+        },
+    }
+    tail = {
+        "properties": _STEP_HELD,
+        "description": "The longest elements that hold at least half of all the time elements took, cut at a step.",
+    }
+    return {**shape, "properties": {**shape.get("properties", {}), "steps": steps, "long_tail": tail}}
+
+
 _SIGNALS_TABLES = {
     # UX-303: the two populations `UX-260` publishes a shape
     # for. Both are `{n, min, max, deciles, p95, p99, is_flat}`,
     # so the hint names `n` as the count and one control draws
     # them and the store aggregate's `samples` shape alike.
-    "element_duration_distribution": _distribution(
-        "duration_us",
-        "element duration in this run",
-        "How this run's element durations are spread. The answer "
-        "to \"is 40s slow *here*?\", which has none without the "
-        "population. Nearest-rank percentiles, `null` below the "
-        "sample floor.",
+    "element_duration_distribution": _with_steps(
+        _distribution(
+            "duration_us",
+            "element duration in this run",
+            "How this run's element durations are spread. The answer "
+            "to \"is 40s slow *here*?\", which has none without the "
+            "population. Nearest-rank percentiles, `null` below the "
+            "sample floor.",
+        )
     ),
     "blast_radius_distribution": _distribution(
         "count",
@@ -6349,6 +6389,7 @@ _ANALYZE_HINTS = {
                 },
                 "follows_from": {
                     "type": "string",
+                    KEY_PATH: True,
                     "description": "The finding or the "
                     "published field this "
                     "step was chosen by, so "
@@ -6765,6 +6806,7 @@ _ANALYZE_HINTS = {
             },
             "processes": {
                 QUANTITY: "count",
+                "title": "Plane 2 processes",
                 "description": "Processes Plane 2 saw across both record "
                 "streams — the hook and the spine, counted once "
                 "each.",

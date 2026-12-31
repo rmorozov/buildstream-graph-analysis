@@ -26,7 +26,7 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 _RANK = {"critical": 0, "high": 1, "medium": 2, "info": 3}
 
 _MEASURE = r"""
-(() => [...document.querySelectorAll('[data-section^="findings"] article.finding')].map(a => ({
+(() => [...document.querySelectorAll('section.chapter article.finding')].map(a => ({
   id: a.dataset.findingId, severity: a.dataset.severity, noteOf: a.dataset.noteOf ?? null,
   seat: a.closest("section").dataset.section,
 })))()

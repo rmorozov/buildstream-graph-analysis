@@ -1710,11 +1710,11 @@ class BuildEfficiencyAnalyzer:
             # of. "Is 40s slow?" has no answer without it, and it is
             # the question every element section raises. Published
             # beside the durations rather than in `_compute_diagnostics`
-            # - that runs before this dict exists, which is where the
-            # first attempt put it and why it published nothing.
+            # - that runs before this dict exists.
             duration_shape = distribution(result.signals['element_durations'].values())
             if duration_shape:
-                result.signals['element_duration_distribution'] = duration_shape
+                steps = qty.duration_steps(result.signals['element_durations'].values())
+                result.signals['element_duration_distribution'] = {**duration_shape, **steps}
             # UX-74: one ~60-minute capture used to yield exactly one
             # finding, on a graph where 77% of elements have zero slack -
             # so the chain re-forms the moment anything shrinks and the

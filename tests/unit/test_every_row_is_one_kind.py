@@ -19,8 +19,8 @@ _BY_HAND = {
     "part_elements": 0,
     "part_first": 3,
     "part_machine": 0,
-    "part_time": 2,
-    "part_trust": 1,
+    "part_time": 0,
+    "part_trust": 0,
 }
 
 _DRAWN = """(async () => {

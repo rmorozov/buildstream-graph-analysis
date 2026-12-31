@@ -573,17 +573,11 @@ export function jumpTargets(root, payload, uids = []) {
       }
     }
   }
-  // `UX-1186`: from the payload; the DOM mounts one page.
+  // `UX-1186`, `UX-4660`: from the payload: its table is drawn on the jump. `UX-1225`: the one keyed by it alone, ahead of the pair's.
   const binaries = new Set();
-  // `UX-1225`: a binary's place is the table keyed by it alone, ahead of a pair table that also holds it.
-  const alone = (table) => table.getAttribute("data-keyed-by") === "binary";
-  for (const table of [...root.querySelectorAll?.("table[data-keyed-by]") ?? []].sort((a, b) => alone(b) - alone(a))) {
-    if (!table.getAttribute("data-keyed-by").split(" ").includes("binary")) continue;
-    const key = table.getAttribute("data-table");
-    const section = table.closest?.("section[data-section]")?.getAttribute("data-section") ?? key;
-    const value = payload?.[key];
-    const names = Array.isArray(value) ? value.map((row) => row?.binary) : Object.keys(value ?? {});
-    for (const name of names) {
+  for (const section of ["by_binary", "binary_cost"]) {
+    const value = payload?.[section];
+    for (const name of Array.isArray(value) ? value.map((row) => row?.binary) : Object.keys(value ?? {})) {
       if (typeof name !== "string" || binaries.has(name)) continue;
       binaries.add(name);
       targets.push({ kind: "binary", key: name, text: name, section });

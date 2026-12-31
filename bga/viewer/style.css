@@ -448,8 +448,6 @@ table[data-labelled] > tbody > tr > td[data-column]:not([data-column="element"])
   .preset-table .table-filter { width: 6rem; min-width: 0; flex: 1 1 6rem; }
   .preset-table .table-pager button { white-space: nowrap; }
 }
-.reach { height: .75rem; max-width: 46rem; background: var(--panel); }
-.reach > span { display: block; height: 100%; width: calc(100% * var(--w, 0)); background: var(--accent-mark); }
 /* `UX-4490`: a block that repeats the drawing above it is one line until it is asked for. */
 section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row { margin: var(--space-1) 0 0; }
@@ -525,6 +523,7 @@ details:is([data-fold="element-maps"], [data-fold="element-ties"])[open] { displ
 /* `UX-2941`: the command scrolls, so its button never shrinks under its own words. */
 .finding .step-command button { flex: none; }
 span.query-needs { margin-left: var(--space-2); }
+
 /* UX-1249: Info findings with no step, after the actionable ones. */
 .also-noted { margin: var(--space-3) 0 0; }
 .badge {
@@ -695,6 +694,8 @@ section.chapter > section[data-section]:not([hidden], [data-element]) {
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
 }
+/* `UX-4658`: a shut row is one line; at 600px each, a landing among them moved as they were drawn. */
+section.chapter > section[data-section]:not([hidden], [data-element]):has(> .answer-row:not([open])) { contain-intrinsic-size: auto 3rem; }
 p.chapter-answer {
   margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--font-body);
   max-width: 62ch;
@@ -740,7 +741,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   /* `UX-1154`/`UX-1161`: paper has no click - every fold prints open with no marker, no control or its label prints, code wraps, every description prints; a fold count stays, it says what is not printed. */
   ::details-content { content-visibility: visible; }
   summary::before { content: none !important; }
-  button:not(.fold-more):not(.th-sort), input, select, label { display: none !important; }
+  button:not(.fold-more, .more-lines, .th-sort), input, select, label { display: none !important; }
   /* A sortable header's label is its button's text: the box goes, the text prints plain, no glyph. */
   button.th-sort { display: contents !important; }
   button.th-sort::after { content: none !important; }
@@ -755,14 +756,13 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   table.twin-table { display: table !important; }
   /* `UX-1179`: a fold prints once; a held-back count is text. */
   details.long-text > summary, pre.query[hidden] { display: none !important; }
-  button.fold-more { font-size: 0; border: 0; background: none; padding: 0; min-height: 0; }
-  button.fold-more::after { content: attr(data-folded) " more " attr(data-noun) ", not printed"; font-size: var(--font-small); }
+  button:is(.fold-more, .more-lines) { font-size: 0; border: 0; background: none; padding: 0; min-height: 0; }
+  button:is(.fold-more, .more-lines)::after { content: attr(data-folded) " more " attr(data-noun) ", not printed"; font-size: var(--font-small); }
   .badge[data-filter]::after { content: " - filter: " attr(data-filter); }
   /* `UX-1196`: a head-and-tail fold's middle is in the document, so it prints and its stub does not. */
   tr[data-fold-middle] { display: table-row !important; }
   tr.fold-row { display: none !important; }
-  /* `UX-1210`: the chain's folded boxes print; its More button does not. */
-  .path-box[hidden] { display: grid !important; }
+
   /* `UX-2933`: a card's short pairs stand two abreast on a sheet. */
   @media (min-width: 40rem) {
     #decision dl.pairs, section[data-element] dl.pairs { grid-template-columns: repeat(2, minmax(0, 11rem) minmax(0, 1fr)); }
@@ -770,7 +770,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   }
   [data-print="held"] { display: none !important; }
   /* `UX-4482`: a mark made of a background is a mark on paper too. */
-  .lane-mark, .path-track > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
+  .lane-mark, .finding-row .title > .badge::before { print-color-adjust: exact; }
   .finding-row > summary, .element-row > summary { display: block; }
   .element-row > summary > span { margin-left: var(--space-3); }
   /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
@@ -799,20 +799,12 @@ section[data-jumped="true"], [data-jumped="true"] {
 .split > span:first-child { background: var(--accent-mark); }
 .split-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); font-size: var(--font-small); }
 /* `UX-4631`, `UX-4632`: programs by the CPU they took, one a row. */
-.programs { list-style: none; margin: var(--space-3) 0; padding: 0; }
-.programs > li { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 3.5rem 5.5rem 13rem; gap: 0 var(--space-3); align-items: center; padding: var(--space-2) 0; border-top: .5px solid var(--line); }
-.programs .program { overflow-wrap: anywhere; }
-.programs .muted { font-size: var(--font-small); }
-.programs .num { text-align: right; font-family: var(--font-sans); }
 .element-row .split { height: 1rem; margin-bottom: 0; }
 .split-ends { display: flex; justify-content: space-between; max-width: none; font-size: var(--font-small); margin: 0 0 var(--space-3); }
 [data-role="what-ran"] > p { margin: var(--space-2) 0 var(--space-1); }
 [data-role="what-ran"] > [data-more] { font-size: var(--font-small); }
 .facts { font-size: var(--font-small); margin: var(--space-3) 0; }
 @media (max-width: 60rem) {
-  .programs > li { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .programs > li > .reach { grid-row: 2; grid-column: 1 / -1; margin: var(--space-1) 0; }
-  .programs > li > :last-child { grid-column: 1 / -1; text-align: left; }
 }
 /* `UX-4634`: the graph by level, the built part of each in the bar, the critical path under it. */
 .levels { background: var(--panel); border-radius: 10px; padding: var(--space-4); margin: var(--space-3) 0; }
@@ -831,13 +823,8 @@ section[data-jumped="true"], [data-jumped="true"] {
 .checks > li { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: .5px solid var(--line); align-items: baseline; }
 .checks > li > .mark::before { content: "\2713"; color: var(--good); }
 .checks > li[data-good="false"] > .mark::before { content: "!"; color: var(--warn); }
-.captured { padding: var(--space-2) 0 0; margin: 0 0 var(--space-3); font-size: var(--font-small); }
 @media (max-width: 60rem) { .checks > li { grid-template-columns: 1rem minmax(0, 1fr); } .checks > li > :last-child { grid-column: 2; } }
-.histogram { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 var(--space-2); max-width: 44rem; margin: var(--space-3) 0; }
-.histogram > div { display: flex; flex-direction: column; justify-content: end; align-items: center; text-align: center; font-size: var(--font-small); }
-.histogram-bar { width: 100%; height: calc(var(--w) * var(--draw-exhibit-h)); min-height: 1px; background: var(--accent-mark); }
-.histogram .muted { min-height: 2.6em; }
-@media (max-width: 60rem) { .histogram .muted { min-height: 4.2em; } }
+
 .wf-row { display: grid; grid-template-columns: 13rem minmax(0, 30rem) 6rem;
           align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
 .wf-label { font-size: var(--font-small); }
@@ -846,7 +833,7 @@ section[data-jumped="true"], [data-jumped="true"] {
 .wf-fill { display: block; height: 100%; background: var(--accent-mark);
            opacity: .55; }
 .wf-value { text-align: right; font-size: var(--font-small); }
-section[data-section="evidence"] .verdict { margin: var(--space-2) 0 var(--space-3); }
+
 @media (max-width: 60rem) {
   .wf-row { grid-template-columns: 1fr 4.5rem; }
   .wf-track { display: none; }
@@ -929,28 +916,6 @@ h3.category { letter-spacing: .04em;
 .table-filter.unparsed { border-color: var(--bad); border-style: dashed; }
 .filter-unread { font-size: var(--font-small); }
 
-/* UX-206: the chain, drawn. A list with widths - flex-grow carries the
-   published share, so nothing here is a layout algorithm. */
-.path-strip { margin: var(--space-2) 0; }
-.path-box, button.path-more { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5rem 10rem; gap: 0 var(--space-3);
-  align-items: center; padding: var(--space-1) 0; border: 0; border-top: .5px solid var(--line); border-radius: 0; background: none;
-  width: 100%; text-align: left; font: inherit; color: var(--fg); text-decoration: none; }
-/* A row that shows more is as wide as the rows, its line drawn as theirs (§6d's text grade). */
-button.path-more { font-size: var(--font-small); padding: 0 var(--space-3); margin: 0 calc(var(--space-3) * -1); width: calc(100% + 2 * var(--space-3));
-  min-height: 2.1rem; border: 1px solid transparent; border-radius: 8px; background: linear-gradient(var(--line), var(--line)) var(--space-3) 0 / calc(100% - 2 * var(--space-3)) 1px no-repeat; }
-button.path-more > :first-child::before { content: "\25b8\00a0"; }
-.path-box > .path-name { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
-.path-track { position: relative; height: .75rem; }
-.path-track > span { position: absolute; top: 0; bottom: 0; left: var(--from); width: var(--w); min-width: 2px; background: var(--accent-mark); }
-.path-more > .path-track > span { background: var(--muted); }
-.path-time { text-align: right; }
-.path-worth { font-size: var(--font-small); color: var(--muted); }
-@media (max-width: 60rem) {
-  .path-box, button.path-more { grid-template-columns: minmax(0, 1fr) auto; }
-  .path-track { grid-column: 1 / -1; grid-row: 2; margin: var(--space-1) 0; }
-  .path-worth { grid-column: 1 / -1; }
-}
-@media (max-width: 18rem) { .path-box > .path-name { grid-column: 1 / -1; } .path-box > .path-track { grid-row: auto; } }
 
 /* And the blast answer as an indented hierarchy - padding is the
    published depth. */
@@ -972,11 +937,6 @@ button.path-more > :first-child::before { content: "\25b8\00a0"; }
 /* UX-668 (styleguide §4 rule 7): a reader is a shape, not a hue - §4.2's
    accent marks promotion on a border, the one channel §4.3 reserves. */
 section[data-promoted] { border-left: 3px solid var(--accent); }
-.status-line { margin: var(--space-1) 0 var(--space-2); font-size: var(--font-small); }
-.evidence-detail > summary { cursor: pointer; font-size: var(--font-small);
-                             color: var(--muted); }
-.overview-tail > summary, .overview-relation > summary { cursor: pointer; font-size: var(--font-small);
-                           color: var(--muted); margin-top: var(--space-1); }
 
 /* UX-208 / UX-209: investigation affordances, and the rail. */
 .inspect { margin-left: var(--space-1); text-decoration: none; opacity: .55; margin-block: calc(var(--space-1) * -1); }
@@ -1014,10 +974,6 @@ dd td.num { white-space: nowrap; }
         background: var(--panel); color: inherit; border: 1px solid var(--line);
         border-radius: 10px; cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
-
-.question-group > summary { cursor: pointer;
-                            color: var(--muted); font-size: var(--font-small);
-                            margin-top: var(--space-2); }
 
 /* A marker prints none, so its column goes. */
 @media print {
@@ -1112,7 +1068,7 @@ main .map-table { display: block; }
 tr.fold-row td { text-align: center; padding: var(--space-1) 0; }
 /* `UX-4652`: the **text** grade, blue and with no ground: it shows more of
    what is here, or copies one line. */
-button.fold-more, button.path-more, .more-lines, .fix-line .copy-text {
+button.fold-more, .more-lines, .fix-line .copy-text {
   background-color: transparent; color: var(--accent);
 }
 
@@ -1513,7 +1469,7 @@ dl.pairs > dt[data-none] + dd > .description::before { content: attr(data-label)
 
 /* `UX-4651`: the shapes of `rows.js`, which every part is drawn in. */
 section:has(> .row-menu) { position: relative; }
-.answer-row > summary .grade { display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); border-radius: 50%; background: var(--accent-mark); print-color-adjust: exact; }
+.grade { display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); border-radius: 50%; background: var(--accent-mark); print-color-adjust: exact; }
 /* The shape says it too: a triangle, a diamond, a dot. */
 .answer-row .grade:is([data-grade="critical"], [data-grade="high"]) { background: var(--bad-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .answer-row .grade:is([data-grade="warning"], [data-grade="medium"]) { background: var(--warn-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
@@ -1557,7 +1513,7 @@ section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8)
   .fix-line > .copy-text { grid-column: 3; grid-row: 2; }
 }
 @media print {
-  .row-menu, .more-lines, .views, section.chapter[data-chapter="decide"] > .chapter-head { display: none; }
+  .row-menu, .views, section.chapter[data-chapter="decide"] > .chapter-head { display: none; }
   .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 1.5rem minmax(0, 13.5rem) minmax(0, 1fr) 5rem 6rem; }
 }
 
@@ -1632,7 +1588,7 @@ button.toc-chapter-open[aria-current="location"] { color: var(--fg); font-weight
 
 /* `UX-4655`: the length is the heading, so the chapter's own is for a screen reader, and the screen stands on the page. */
 /* UX-4654: going to the first question is going to the top of the page, whatever stands over it. */
-body[data-has-toc] section.chapter[data-chapter="decide"] { scroll-margin-top: calc(var(--head-full) + 3rem); }
+body[data-has-toc] section.chapter[data-chapter="decide"] { scroll-margin-top: calc(var(--head-full) + var(--space-8) + var(--space-4)); }
 section.chapter[data-chapter="decide"] { --bg: inherit; --panel: inherit; background: none; padding: 0; }
 section.chapter[data-chapter="decide"] > .chapter-head { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }
@@ -1704,6 +1660,33 @@ table[data-table="elements"] td.num { white-space: nowrap; }
 section.chapter > section[data-section]:not([hidden]):has(> .answer-row:not([open])) { content-visibility: visible; }
 
 /* == time, machine and trust: `part_time.js`, `part_machine.js`, `part_trust.js` == */
+:is(.statements, .figures) { list-style: none; margin: var(--space-2) 0; padding: 0; }
+.statements > li { padding: var(--space-2) 0; border-top: .5px solid var(--line); }
+.statements > li > [data-raw] { display: block; font-size: var(--font-small); color: var(--muted); }
+.statements > li > small { display: block; font-size: var(--font-small); color: var(--muted); overflow-wrap: anywhere; }
+.figures > li { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) minmax(4rem, max-content) auto; gap: 0 var(--space-3); align-items: baseline; padding: var(--space-1) 0; border-top: .5px solid var(--line); overflow-wrap: anywhere; }
+.figures > li[hidden] { display: none; }
+.figures .table-filter { width: 13rem; }
+.figures > li > small, .figures > li > span > small { font-size: var(--font-small); color: var(--muted); }
+.figures > li > .num { max-width: 32rem; text-align: right; }
+.figures > li > :nth-child(n + 4):not(button) { grid-column: 1 / -1; min-width: 0; overflow-x: auto; }
+.figures section :is(h2, h3) { font-size: var(--font-body); margin: var(--space-3) 0 var(--space-2); }
+@media print { .figures :is(td, th) { padding: var(--space-1); } }
+@media print and (max-width: 30rem) { .figures table :is(td, th) { padding-inline: calc(var(--space-1) / 2); } }
+@media screen and (max-width: 60rem) {
+  .figures > li { grid-template-columns: minmax(5rem, 1fr) fit-content(65%); }
+  .figures > li:has(> button) { grid-template-columns: minmax(5rem, 1fr) auto auto; }
+  .figures > li > .muted { grid-column: 1 / -1; font-size: var(--font-small); }
+}
+@media screen and (max-width: 60rem) {
+  .bar-name > a { font-size: var(--font-small); }
+  .bar-head > :nth-child(2) { display: none; }
+}
+@media screen and (max-width: 18rem) { .bar-line > .bar-name { grid-column: 1 / -1; } .bar-line > .track { grid-row: auto; } }
+.asks { list-style: none; margin: var(--space-2) 0 var(--space-4); padding: 0; }
+.asks > li { position: relative; border-top: .5px solid var(--line); }
+.asks summary { cursor: pointer; padding: var(--space-3) 0; max-width: calc(100% - 7rem); }
+.asks > li > .copy-sql { position: absolute; top: var(--space-4); right: 0; margin: 0; }
 
 /* == builds beside this one: `part_compare.js`, `many_page.js` == */
 .answer-row > summary > .section-head { display: flex; flex-wrap: wrap; margin: 0; }

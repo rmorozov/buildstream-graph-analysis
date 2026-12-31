@@ -1,5 +1,5 @@
 // `UX-4651`: what a column is and how a small value reads inside a cell; the tables that hold them are in `structured.js`.
-import { BARE_KEY, COLUMNS, QUANTITY, UNDRAWN, childNode, dataKeyed, el, guessQuantity, hintsOf, quantity, quantityFor, readerLabel, title } from "./format.js";
+import { BARE_KEY, COLUMNS, KEY_PATH, QUANTITY, UNDRAWN, childNode, dataKeyed, el, guessQuantity, hintsOf, quantity, quantityFor, readerLabel, title } from "./format.js";
 import { plainValue } from "./primitives.js";
 
 export function columnSpecs(hint, rows, node) {
@@ -130,6 +130,8 @@ export function isExplanation(name) {
  * by its title, never its key; a data-keyed map's names are data.
  */
 export function memberTitle(column, raw, node) {
+  // `UX-4660`: a step names the published field it follows from.
+  if (BARE_KEY.test(raw) && hintsOf(childNode(node, column))[KEY_PATH]) return title(raw);
   if (column !== "key" || !node || !BARE_KEY.test(raw)) return null;
   if (readerLabel(raw) !== raw || dataKeyed(node, raw)) return null;
   return title(raw, quantityFor(childNode(node, raw), raw));

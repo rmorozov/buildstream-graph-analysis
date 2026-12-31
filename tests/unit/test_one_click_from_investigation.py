@@ -206,8 +206,8 @@ class TestTheRailGroupsTheContents:
 
 @needs_node
 class TestInvestigationIsOneClickAway:
-    def test_a_path_box_popover_is_read_from_the_published_entry(self):
-        """The acceptance's phrasing: a popover reading recomputed
+    def test_a_bar_of_the_path_is_read_from_the_published_entry(self):
+        """The acceptance's phrasing: a bar reading recomputed
         values has no fixture to pass, because every line is checked
         against the payload."""
         run = REAL if os.path.isdir(REAL) else GOLDEN
@@ -215,11 +215,11 @@ class TestInvestigationIsOneClickAway:
         out = _render(payload)
         detail = payload["critical_path_detail"]
         by_uid = {e["element_uid"]: e for e in detail}
-        assert out["popovers"], "no path box carried a popover"
-        for box in out["popovers"]:
+        assert {box["element"] for box in out["bars"]} == {e["element_uid"] for e in detail if e["duration_us"] > 0}
+        for box in out["bars"]:
             entry = by_uid[box["element"]]
-            assert box["text"].startswith(entry["element_uid"])
-            share = f"{entry['share_of_path'] * 100:.1f}% of the path"
+            assert entry["element_uid"] in box["text"]
+            share = f"{entry['share_of_path'] * 100:.1f}%"
             assert share in box["text"], (share, box["text"])
 
     def test_a_declared_element_column_gives_every_row_an_inspect(self):
@@ -319,7 +319,7 @@ class TestInvestigationIsOneClickAway:
 
 @needs_node
 class TestTheWallOfQuestionsFolds:
-    def test_one_details_per_category_and_every_query_still_in_the_dom(self):
+    def test_one_details_per_question_and_every_query_still_in_the_dom(self):
         """`UX-209` item 4, both halves. The fold is worth nothing if it
         costs the reader Ctrl-F, so the SQL text is asserted present -
         `<details>` hides pixels, not the DOM."""
@@ -339,10 +339,11 @@ class TestTheWallOfQuestionsFolds:
             '  folds: all(root, (n) => n.tagName === "details").length,'
             '  open: all(root, (n) => n.tagName === "details")'
             '    .filter((n) => n.attrs.open).length,'
-            '  categories: q.CATEGORIES.length,'
+            '  categories: all(root, (n) => n.attrs["data-category"]).length, declared: q.CATEGORIES.length, questions: q.QUESTIONS.length,'
             '  text: text(root) }));'
         )
-        assert out["folds"] == out["categories"], out
+        # `UX-4660`: one fold a question under its category's heading, so a reader opens the one they want.
+        assert out["folds"] == out["questions"] and out["categories"] == out["declared"], out
         assert out["open"] == 0, "the fold opens itself"
         rendered = out["text"]
         sql = _node(
@@ -433,15 +434,17 @@ const asked = contents ? all(contents, (n) => n.attrs["data-toc-chapter"]).map((
 const tocLinks = all(root, (n) => n.tagName === "section" && n.className === "chapter" && asked.includes(n.attrs["data-chapter"]))
   .flatMap((box) => all(box, (n) => n.attrs["data-section"]).map((n) => ({ key: n.attrs["data-section"], rail: box.attrs["data-chapter"] })));
 
-const chain = (await import("./tests/viewer.mjs")).renderCriticalPath(payload);
-const popovers = chain
-  ? all(chain, (n) => n.attrs["data-popover"])
-      .map((n) => ({ element: n.attrs["data-element"],
-                     text: n.attrs["data-popover"] }))
-  : [];
+// `UX-4658`: the path is bars, and what a box said in a popover stands on its bar.
+const chain = app.partTime.draw({ payload, run: {}, served: false, ask: () => null }).find((n) => n?.id === "critical_path_detail");
+const fold = chain.querySelector("details");
+fold.open = true;
+fold.dispatchEvent({ type: "toggle" });
+all(chain, (n) => n.className === "more-lines")[0]?.click();
+const bars = all(chain, (n) => n.className === "bar-line").map((n) => ({
+  element: all(n, (c) => c.attrs["data-element"])[0]?.attrs["data-element"], text: text(n) }));
 
 console.log(JSON.stringify({
-  sections, headings, toc_rails: tocRails, toc_links: tocLinks, popovers,
+  sections, headings, toc_rails: tocRails, toc_links: tocLinks, bars,
   inspect_rows: all(root, (n) => n.className === "inspect").length,
   // This table's own body rows and its own Inspect anchors.
   //

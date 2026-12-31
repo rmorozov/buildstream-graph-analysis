@@ -416,8 +416,6 @@ HISTORICAL = {
     "the page fills all three with `core.bst`, is what UX-369 fixed",
     ("bga/viewer/questions.js", "all six queries"): "UX-210 to UX-308, the rounds that comment is about",
     ("bga/viewer/questions.js", "four of the six queries"): "the same six, in the same comment",
-    ("bga/viewer/questions.js", "thirteen queries"): "UX-348's measurement of the exported section, 216 px and four "
-    "`details`, taken when it was filed",
     (
         "tools/dev_perfetto_queries.py",
         "the fourteen shipped questions",

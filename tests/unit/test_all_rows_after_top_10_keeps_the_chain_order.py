@@ -48,7 +48,7 @@ def test_all_rows_after_top_10_keeps_the_chain_order(page):
     run, uri = page
     chain = [row["element_uid"] for row in payloads(str(run))["report.json"]["critical_path_detail"]]
     with Browser(find_chrome()) as browser:
-        got = {width: browser.measure(uri, _PATH, width, 900) for width in (1440, 390)}
+        got = {width: browser.measure(uri, pages.every_table(_PATH), width, 900) for width in (1440, 390)}
     for width, read in got.items():
         assert len(chain) == 22 and read["rest"]["uids"] == chain, (width, read["rest"])
         assert len(read["top"]["uids"]) == 10 and read["top"]["sorted"] == ["duration_us"], (width, read["top"])

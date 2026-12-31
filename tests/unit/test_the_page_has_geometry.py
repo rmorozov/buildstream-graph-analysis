@@ -366,8 +366,6 @@ class TestTheDocumentEndsWithItsIdentity:
       }
       // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
       for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, [data-section^='also-'] > .answer-row, .finding-row)")) row.open = true;
-      // `UX-4635`: the identity is in the fold of the checks' figures.
-      for (const fold of document.querySelectorAll("[data-section='confidence'] details.figures")) fold.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const box = (name) => {
@@ -377,10 +375,10 @@ class TestTheDocumentEndsWithItsIdentity:
         return {top: r.top + window.scrollY, bottom: r.bottom + window.scrollY};
       };
       const out = {total, vh};
-      // `UX-344`: `document_shape` closes the identity chapter, so it
-      // is part of the group nothing may be drawn below.
-      for (const key of ["summary", "run_instance", "producer",
-                         "document_shape", "also-elements",
+      // `UX-4660`: the checks, what was captured, and the list of every
+      // figure, which holds the summary, the producer and the shape.
+      for (const key of ["confidence", "provenance", "run_instance", "figures",
+                         "also-elements",
                          "headline", "next_steps", "blast"])
         out[key] = box(key);
       // `UX-4656`: the control is the box over the table of elements; the full answer is under the sources.
@@ -394,11 +392,10 @@ class TestTheDocumentEndsWithItsIdentity:
       // Everything below the identity group, by pixel rather than by
       // DOM order - the two agree on a page laid out in one column,
       // and disagreeing is itself worth knowing.
-      // The last of the group, which `UX-344` made `document_shape`.
-      const last = out["document_shape"] ?? out["producer"];
+      const last = out["figures"];
       out.below = last === null ? [] :
         [...document.querySelectorAll("main section[data-section]")]
-          .filter((n) => !n.dataset.section.startsWith("findings-") && n.dataset.section !== "confidence"  // `UX-4633`: the last chapter's own findings
+          .filter((n) => !n.dataset.section.startsWith("findings-")  // `UX-4633`: the last chapter's own findings
             && n.getBoundingClientRect().bottom + window.scrollY
                          > last.bottom + 1)
           .map((n) => n.dataset.section);
@@ -418,7 +415,7 @@ class TestTheDocumentEndsWithItsIdentity:
         quarter of an eleven-screen page. Fourteen geometry checks
         passed under exactly that mutation before this one existed."""
         out = browser.measure(report, self._WHERE, width, height)
-        assert out["producer"], "producer did not render; nothing measured"
+        assert out["figures"], "the list of every figure did not render; nothing measured"
         assert out["below"] == [], f"{out['below']} are drawn below the identity group at {width}x{height}"
 
     @pytest.mark.parametrize("width,height", VIEWPORTS)
@@ -433,9 +430,9 @@ class TestTheDocumentEndsWithItsIdentity:
         is checked; what it does not do is catch a regression on a
         short run. The clause above does."""
         out = browser.measure(report, self._WHERE, width, height)
-        for key in ("summary", "run_instance", "producer"):
+        for key in ("confidence", "run_instance", "figures"):
             assert out[key], f"{key} did not render; nothing measured"
-        start = out["summary"]["top"] / out["total"]
+        start = out["confidence"]["top"] / out["total"]
         assert start >= 2 / 3, (
             f"the identity group starts at {100 * start:.0f}% of the "
             f"document at {width}x{height}, not in the last third"
@@ -444,13 +441,13 @@ class TestTheDocumentEndsWithItsIdentity:
     @pytest.mark.parametrize("width,height", VIEWPORTS)
     def test_the_identity_blocks_are_adjacent(self, browser, report, width, height):
         """ "Adjacent" as the reader meets it: no gap wider than a
-        quarter-screen between the three of them. The DOM-order guard
+        quarter-screen between two of a pair: what was checked and what it rests on, what was captured and every figure of it (`UX-4660`). The DOM-order guard
         says nothing sits between; this says nothing *looks* like it
         does."""
         out = browser.measure(report, self._WHERE, width, height)
         gaps = [
-            (out["run_instance"]["top"] - out["summary"]["bottom"]) / out["vh"],
-            (out["producer"]["top"] - out["run_instance"]["bottom"]) / out["vh"],
+            (out["provenance"]["top"] - out["confidence"]["bottom"]) / out["vh"],
+            (out["figures"]["top"] - out["run_instance"]["bottom"]) / out["vh"],
         ]
         assert max(gaps) <= 0.25, f"identity blocks {max(gaps):.2f} screens apart at {width}x{height}"
 
@@ -542,8 +539,8 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
-      // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, [data-section^='also-'] > .answer-row, .finding-row)")) row.open = true;
+      // `UX-4484`: a finding's text is in a row that lands shut (`UX-4658`: and so is each figure), and this is the page as it is read.
+      for (const row of document.querySelectorAll(".answer-row, .finding-row")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const titles = [...document.querySelectorAll("h2.chapter-title")];
@@ -648,7 +645,7 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
-      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, [data-section^='also-'] > .answer-row, .finding-row)")) row.open = true;
+      for (const row of document.querySelectorAll(".answer-row, .finding-row")) row.open = true;
       for (let y = 0; y < document.documentElement.scrollHeight;
            y += window.innerHeight) {
         window.scrollTo(0, y);

@@ -30,6 +30,7 @@ _LOOK = (
     + r"""
 (async () => {
   const turn = () => new Promise((done) => setTimeout(done, 80));
+  __TABLES__
   const own = (table) => [...table.querySelectorAll(":scope > tbody > tr")];
   const keyed = () => [...document.querySelectorAll("table[data-keyed-by]")];
   const tables = keyed().map((table) => {
@@ -42,9 +43,8 @@ _LOOK = (
       binary: rows.filter((tr) => tr.hasAttribute("data-binary")).length,
     };
   });
-  const maps = [...document.querySelectorAll("section[data-section]")]
-    .filter((s) => ["wall_clock_share_us", "by_binary"].includes(s.getAttribute("data-section")))
-    .map((s) => [s.getAttribute("data-section"), s.querySelectorAll("dl").length]);
+  const maps = ["wall_clock_share_us", "by_binary"].map((key) => [key, document.getElementById(`table-${key}`)]).filter(([, seat]) => seat)
+    .map(([key, seat]) => [key, seat.querySelectorAll("dl").length]);
   const mountedIn = (key) => new Set([...document.querySelectorAll(`table[data-table="${key}"] tr[data-element]`)]
     .map((tr) => tr.getAttribute("data-element")));
   const inElements = mountedIn("elements");
@@ -83,7 +83,7 @@ _LOOK = (
   return { tables, maps, uid, focus: focused?.getAttribute("data-focus") ?? null, underFocus,
            binary, mounted, found, hash };
 })()
-"""
+""".replace("__TABLES__", pages.EVERY_TABLE_JS)
 )
 
 
@@ -150,7 +150,7 @@ class TestAPopulationKeyIsDeclared:
         out = looked["heavy"]
         assert not out["mounted"], f"{out['binary']} is mounted - the clause would read the DOM, not the payload"
         assert out["found"] == "Programs", out
-        assert out["hash"].lstrip("#").split("~")[0] in {"by_binary", "binary_cost"}, out
+        assert out["hash"].lstrip("#").split("~")[0] in {"table-by_binary", "table-binary_cost"}, out
 
 
 # `UX-1199`: the list-keyed tables, the Leaves view, and the binary tables' ranks.
@@ -158,6 +158,7 @@ _RANKS = (
     pages.FOCUS_JS
     + r"""
 (async () => {
+  __TABLES__
   const turn = () => new Promise((done) => setTimeout(done, 80));
   const rows = (t) => (t ? [...t.querySelector(":scope > tbody").children] : []);
   const table = (key) => document.querySelector(`table[data-table="${key}"]`);
@@ -167,7 +168,7 @@ _RANKS = (
     if (option) { select.value = option.value; select.dispatchEvent(new Event("change", { bubbles: true })); }
     return Boolean(option);
   };
-  const out = { leavesTables: document.querySelectorAll('table[data-table$="leaves_detail"]').length };
+  const out = { leavesTables: [...document.querySelectorAll('table[data-table$="leaves_detail"]')].filter((t) => !t.closest("#figures")).length };
   const view = document.querySelector('select.preset-view[data-table="elements"]');
   view.value = "Leaves";
   view.dispatchEvent(new Event("change"));
@@ -223,7 +224,12 @@ def ranked(heavy, walk):
         for label, page in {"walk": walk, "heavy": heavy[1]}.items():
             report = _report_in(page)
             uid = report["consolidation_candidates"][0]["elements"][0]
-            seen = browser.measure(page.as_uri(), _RANKS.replace("__UID__", json.dumps(uid)), 1440, 900)
+            seen = browser.measure(
+                page.as_uri(),
+                _RANKS.replace("__UID__", json.dumps(uid)).replace("__TABLES__", pages.EVERY_TABLE_JS),
+                1440,
+                900,
+            )
             out[label] = {"report": report, "uid": uid, "page": seen}
     return out
 
@@ -271,6 +277,7 @@ _FOCUSED = (
     pages.FOCUS_JS
     + r"""
 (async () => {
+  if (!__RELOAD__) __TABLES__
   const turn = () => new Promise((done) => setTimeout(done, 120));
   const table = (key) => document.querySelector(`table[data-table="${key}"]`);
   const tools = (key) => table(key)?.parentNode.querySelector(".table-tools");
@@ -326,7 +333,7 @@ def focused(tmp_path_factory, heavy, walk):
     out = {}
     with Browser(find_chrome()) as browser:
         for label, uri in uris.items():
-            script = _FOCUSED.replace("__KEYS__", json.dumps(_KEYS))
+            script = _FOCUSED.replace("__KEYS__", json.dumps(_KEYS)).replace("__TABLES__", pages.EVERY_TABLE_JS)
             uid = _past_the_first_page(built[label]) if label in built else None
             pressed = browser.measure(uri, script.replace("__UID__", json.dumps(uid)).replace("__RELOAD__", "false"))
             again = script.replace("__UID__", json.dumps(pressed["uid"])).replace("__RELOAD__", "true")

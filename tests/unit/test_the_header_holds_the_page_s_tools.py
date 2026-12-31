@@ -31,7 +31,7 @@ _READ = """(async () => {
   out.steps = [here()]; for (const key of ["]", "]", "[", "[", "["]) { press(key); out.steps.push(here()); }
   const select = q("#go-to"); select.value = "machine"; select.dispatchEvent(new Event("change", { bubbles: true })); await wait(400);
   const head = q("body > header").getBoundingClientRect(), chapter = q("#chapter-machine").getBoundingClientRect();
-  out.gone = { here: here(), open: q("#chapter-machine").dataset.open, clear: chapter.top - head.bottom, stays: head.bottom };
+  out.gone = { here: here(), open: q("#chapter-machine").dataset.open, clear: chapter.top - head.bottom, stays: head.bottom, end: Math.ceil(innerHeight + scrollY) >= document.documentElement.scrollHeight };
   out.wide = document.documentElement.scrollWidth - innerWidth;
   return out;
 })()"""
@@ -81,7 +81,9 @@ class TestTheHeaderHoldsTheTools:
 
     def test_a_question_chosen_is_opened_under_what_stays_of_the_header(self, got, width):
         gone = got[width]["gone"]
-        assert gone["here"] == "machine" and gone["open"] == "true" and 0 <= gone["clear"] <= 40, gone
+        assert gone["here"] == "machine" and gone["open"] == "true" and gone["clear"] >= 0, gone
+        # `UX-4659`: the chapter is short enough that the page can end before its heading is at the top.
+        assert gone["clear"] <= 40 or gone["end"], gone
         assert gone["stays"] <= 72 and got[width]["wide"] <= 0
 
 

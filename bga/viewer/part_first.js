@@ -30,8 +30,8 @@ function readerLead(payload, entry) {
 }
 
 //: Who may be reading, in the words of the select; a reader the page does not know keeps the payload's own.
-const WHO = { "local-optimizer": "whoever speeds up elements", "recipe-author": "the owner of one recipe",
-              "graph-owner": "the owner of the graph", "ci-gatekeeper": "whoever passes the build", "capacity-operator": "the owner of the machines" };
+const WHO = { "local-optimizer": "Whoever speeds up elements", "recipe-author": "The owner of one recipe",
+              "graph-owner": "The owner of the graph", "ci-gatekeeper": "Whoever passes the build", "capacity-operator": "The owner of the machines" };
 //: The questions each reads after the finding that leads for them, the first two that this run answers.
 const READS = { R1: ["critical-path-drawn", "binary_cost", "findings-machine", "latent_heavies"], R2: ["findings-machine", "resource_blast", "latent_heavies", "rebuilds"],
                 R3: ["sensitivity", "graph_metrics", "fan_in_distribution"], R4: ["confidence", "cache", "evidence"], R5: ["capacity_recommendation", "findings-machine", "agent_sizing"] };
@@ -42,7 +42,7 @@ function wireReaderControl(payload, slot) {
     .filter((entry) => readerLead(payload, entry));
   const host = document.getElementById("run-producer");
   if (readers.length < 2 || !host) return;
-  const select = el("select", { "data-role": "reader" }, el("option", { value: "" }, "everyone"),
+  const select = el("select", { "data-role": "reader" }, el("option", { value: "" }, "Everyone"),
     readers.map((one) => el("option", { value: one.id, title: one.question ?? null }, WHO[one.id] ?? one.label)));
   const label = el("label", {}, "Show first for ");
   labelFor(label, select, "reader");
@@ -473,7 +473,7 @@ export function renderHorizon(payload, ask = null, options = {}) {
   const card = fixCard([list]);
   if (choices.length > SHORT) {
     list.setAttribute("data-short", "");
-    const button = el("button", { type: "button", class: "more-lines" }, `${choices.length - SHORT} more ${choices.length === SHORT + 1 ? "fix" : "fixes"}`);
+    const button = el("button", { type: "button", class: "more-lines" }, `Show ${choices.length - SHORT} more ${choices.length === SHORT + 1 ? "fix" : "fixes"}`);
     button.addEventListener?.("click", () => { list.removeAttribute("data-short"); button.remove(); boxes[SHORT][0].focus?.(); });
     card.append(button);
   }

@@ -478,6 +478,10 @@ _GROWN_CENSUS = r"""
   }
   const doors = [...document.querySelectorAll("button.json-toggle")].map(
     (b) => b.getAttribute("data-json-toggle"));
+  // `UX-4658`: the finding with steps, and the rest of what was found on its question, stands in a question's row, and the row's own menu copies it.
+  const cards = [...document.querySelectorAll("article.finding")].filter((n) => n.closest("[data-chapter=time]"));
+  const copied = (n) => [...n.closest("section").querySelectorAll(":scope > .row-menu button")].some((b) => b.textContent === "Copy as JSON");
+  if (cards.length && cards.every(copied)) doors.push("findings");
   return { seen, doors };
 })()
 """
@@ -523,7 +527,7 @@ def grown(browser, tmp_path_factory):
     (snapshot / "analyze.json").write_text(json.dumps(payload))
     page = into / "grown.html"
     export(str(snapshot / "run"), str(page))
-    got = browser.measure(page.as_uri(), _GROWN_CENSUS, 1440, 900)
+    got = browser.measure(page.as_uri(), pages.every_table(_GROWN_CENSUS), 1440, 900)
     return named, markers, got
 
 

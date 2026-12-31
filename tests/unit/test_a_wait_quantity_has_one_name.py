@@ -50,20 +50,35 @@ _READ = r"""
     pairs.push([row.getAttribute('data-field'), row.querySelector('.wf-label')?.textContent ?? '']);
   for (const tick of document.querySelectorAll('.draw-tick[data-mark]'))
     pairs.push(['mark:' + tick.getAttribute('data-mark'), tick.textContent.replace(/\s+[-\d.,]+\s*\S*$/, '')]);
-  const util = document.getElementById('utilisation');
+  // `UX-4658`, `UX-4660`: a line of what was lost, and a line of the list of every figure.
+  __TABLES__
+  const lost = document.querySelector('#attribution > details');
+  lost.open = true;
+  lost.dispatchEvent(new Event('toggle'));
+  for (const line of lost.querySelectorAll('.bar-line [data-field]'))
+    pairs.push([line.getAttribute('data-field'), line.closest('.bar-line').querySelector('.bar-name').firstChild.textContent]);
+  const search = (text) => {
+    const box = document.querySelector('#figures input[type=search]');
+    box.value = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    return [...document.querySelectorAll('#figures .figures:not(.tables) > li')];
+  };
+  const figure = (path) => search(path).find((li) => li.dataset.figure === path);
+  const floors = search('floors.').length;
+  for (const path of ['attribution.resource_wait_us', 'attribution.execution_on_chain_us', 'attribution.untracked_tail_us', 'floors.certified_headroom'])
+    pairs.push([path, figure(path)?.children[1].firstChild.textContent ?? '']);
   return {
     pairs: pairs.map(([k, v]) => [k, v.trim()]),
-    relation: document.querySelector('#overview [data-role="wait-relation"]')?.textContent ?? '',
-    chain: document.querySelector('#overview [data-role="chain-relation"]')?.textContent ?? '',
-    headroom: document.querySelector('#overview [data-role="headroom-relation"]')?.textContent ?? '',
-    wall: document.querySelector('#by_binary th[data-column="wall_us"]')?.getAttribute('title') ?? '',
-    floors: [...document.querySelectorAll('#overview [data-field^="floors."]')].length,
+    lost: lost.querySelector('summary').textContent,
+    headroom: lost.querySelector('[data-field="floors.certified_headroom"]')?.closest('p').textContent ?? '',
+    wall: document.querySelector('#table-by_binary th[data-column="wall_us"]')?.getAttribute('title') ?? '',
+    floors,
     split: [...document.querySelectorAll('#headline dt')].map((dt) => dt.textContent),
-    gloss: util?.querySelector('[data-describes="effective_cpus"]')?.textContent ?? '',
-    source: util?.querySelector('dt[data-key="effective_cpus_source"] + dd [data-raw]')?.textContent ?? '',
+    gloss: figure('utilisation.effective_cpus')?.querySelector('small')?.textContent ?? '',
+    source: figure('utilisation.effective_cpus_source')?.querySelector('.num')?.textContent ?? '',
   };
 })()
-"""
+""".replace("__TABLES__", pages.EVERY_TABLE_JS)
 
 
 @pytest.fixture(scope="module")
@@ -107,23 +122,18 @@ def test_each_wait_key_is_drawn_under_one_name(page):
 
 @needs_browser
 def test_the_time_chapter_states_the_waits_against_the_gaps(page):
-    """The waterfall and the floors drawn together say how the headline's gap relates to the waits."""
-    read, _doc = page
-    assert "Scheduling gap" in read["split"] and read["floors"], read
-    for term in ("Scheduling gap", "Waiting on resources", "Chain floor T∞"):
-        assert term in read["relation"], (term, read["relation"])
+    """What was lost is said by its buckets, and beside them how much of it a schedule could win back."""
+    read, doc = page
+    assert "Scheduling gap" in read["split"] and read["floors"] > 3, read
+    assert doc["attribution"]["resource_wait_us"] > 0 and "Waiting on resources" in read["lost"], read["lost"]
 
 
 @needs_browser
 def test_the_chain_and_the_headroom_say_what_they_are_beside(page):
-    """Execution on the chain is drawn beside Chain floor T∞, Certified headroom beside both gaps."""
+    """The headroom is said for what it is: these tasks, these resources, another order."""
     read, _doc = page
-    for key, terms in (
-        ("chain", ("Execution on the chain", "Chain floor T∞")),
-        ("headroom", ("Certified headroom", "Resource floor LB", "Scheduling gap")),
-    ):
-        for term in terms:
-            assert term in read[key], (key, term, read[key])
+    for term in ("every task as long as it was", "on the same resources", "sooner"):
+        assert term in read["headroom"], (term, read["headroom"])
 
 
 @needs_browser

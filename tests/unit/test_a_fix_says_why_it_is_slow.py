@@ -34,12 +34,17 @@ _READ = r"""
   const fixes = { rows: [...plan.querySelectorAll("ol.horizon > li")].map((li) => ({ uid: li.dataset.element, why: said(li.querySelector(".fix-name > small")) })),
     loose: [...plan.querySelectorAll('[data-role="fixes"] > li')].map(said), after: [...plan.parentElement.children].slice([...plan.parentElement.children].indexOf(plan) + 1).map((n) => n.className),
     label: said(why?.querySelector("summary")), held: [...why?.querySelectorAll(":scope > ol.actions > li") ?? []].map(said), word: said(why?.querySelector('[data-role="run-word"]')), words: document.querySelectorAll('[data-role="run-word"]').length };
-  const time = document.querySelector('section.chapter[data-chapter="time"]'), cpu = time.querySelector(':scope > section[data-section="binary_cost"]');
-  const keys = [...time.children].map((n) => n.dataset.section).filter(Boolean);
-  const cost = cpu && { heading: said(cpu.querySelector("h3")), answer: said(cpu.querySelector(":scope > .section-answer")), rows: programs(cpu), at: keys.indexOf("binary_cost") - keys.indexOf("critical-path-drawn"),
-    fold: said(cpu.querySelector(":scope > details.rest > summary")), under: [...cpu.querySelectorAll(":scope > details.rest section")].map((n) => n.dataset.section) };
-  const spread = time.querySelector('section[data-section="element_duration_distribution"]');
-  const durations = { row: spread?.querySelector(":scope > details.answer-row")?.open ?? null, answer: said(spread?.querySelector("summary .section-answer")), drawn: Boolean(spread?.querySelector("details .histogram")) };
+  const time = document.querySelector('section.chapter[data-chapter="time"]'), row = (id) => time.querySelector(`:scope > section[data-section="${id}"]`);
+  const keys = [...time.children].map((n) => n.dataset.section).filter(Boolean), cpu = row("by_binary"), spread = row("element_duration_distribution");
+  // `UX-4658`: both are rows of the time, drawn in bars once they are asked for.
+  const shut = [cpu, spread].map((n) => n?.querySelector(":scope > details").open ?? null);
+  for (const n of [cpu, spread]) if (n) n.querySelector(":scope > details").open = true;
+  await frames(5);
+  const bars = (at) => [...at.querySelectorAll(".bar-lines > li")].map((li) => ({ cells: [".bar-name", ".bar-value", ".bar-aside"].map((css) => said(li.querySelector(css))),
+    wide: box(li.querySelector(".track > span")).width / box(li.querySelector(".track")).width }));
+  const cost = cpu && { heading: said(cpu.querySelector("h3")), answer: said(cpu.querySelector(".section-answer")), rows: bars(cpu), at: keys.indexOf("by_binary") - keys.indexOf("critical_path_detail"),
+    more: said(cpu.querySelector('a[href="#table-binary_cost"]')) };
+  const durations = { open: shut[1], answer: said(spread?.querySelector("summary .section-answer")), rows: spread ? bars(spread) : [] };
   const cards = {};
   for (const tr of [...document.querySelectorAll('table[data-table="elements"] tr[data-element]')].filter((row) => row.checkVisibility()).slice(0, 10)) {
     const uid = tr.dataset.element;
@@ -180,38 +185,38 @@ class TestEachFixSaysWhyItIsSlow:
 @needs_browser
 @_WIDTHS
 class TestTheCpuStandsByProgram:
-    def test_the_costliest_programs_then_the_others(self, got, width):
+    def test_the_costliest_programs_worst_first(self, got, width):
         cost, said = got["measured", width]["cost"], got["measured", width]["payload"]
-        total, ranked = sum(CPU.values()), sorted(CPU.items(), key=lambda one: -one[1])
-        assert cost["heading"].startswith("What was the CPU doing?") and cost["at"] == 1
-        assert [row["binary"] for row in cost["rows"]] == [name for name, _ in ranked[:6]] + [""]
-        assert [row["us"] for row in cost["rows"]] == [us for _, us in ranked[:6]] + [sum(us for _, us in ranked[6:])]
-        for row in cost["rows"]:
-            assert abs(row["wide"] - row["us"] / ranked[0][1]) < 0.01
-            assert row["cells"][2:4] == [shown.share(row["us"] / total), shown.duration(row["us"])]
-        assert cost["rows"][0]["cells"][0] == "cc1plus C++ compiler" and cost["rows"][3]["cells"][0] == "cmake"
-        assert cost["rows"][-1]["cells"][0] == f"{len(said['by_binary']) - 6} others"
-        most = max((r for r in said["binary_cost"] if r["binary"] == "cc1plus"), key=lambda r: r["cpu_us"] or 0)
-        assert cost["rows"][0]["link"] == most["element"]
-        assert cost["rows"][0]["cells"][4] == f"most: {shown.duration(most['cpu_us'])} in {most['element'][:-4]}"
-        assert cost["rows"][2]["cells"][4].startswith("all in ")
+        ranked = sorted(CPU.items(), key=lambda one: -one[1])
+        rows = {row["binary"]: row for row in said["by_binary"]}
+        assert cost["heading"] == "Which programs used the CPU?" and cost["at"] == 1
+        assert [row["cells"][0].split(" ")[0] for row in cost["rows"]][: len(ranked)] == [name for name, _ in ranked]
+        for row, (name, us) in zip(cost["rows"], ranked):
+            assert abs(row["wide"] - us / ranked[0][1]) < 0.01
+            assert row["cells"][1] == shown.duration(us) and row["cells"][2].startswith(f"{rows[name]['calls']:,} run")
+        assert cost["rows"][0]["cells"][0] == "cc1plus C++ compiler, in 7 elements"
+        assert cost["rows"][2]["cells"][0].endswith("in 1 element")
 
-    def test_the_sentence_names_the_ones_that_took_half(self, got, width):
+    def test_the_sentence_names_the_costliest(self, got, width):
         cost = got["measured", width]["cost"]
-        assert cost["answer"] == "One binary took 58.8% of the 68.0 s of CPU: cc1plus (C++ compiler)."
-        assert (
-            cost["fold"]
-            == f"All {len(got['measured', width]['payload']['by_binary'])} binaries, and which element ran each"
-        )
-        assert "by_binary" in cost["under"]
+        assert cost["answer"] == "cc1plus, C++ compiler: 40.0 s of 68.0 s of CPU, in 7 elements."
+        held = len(got["measured", width]["payload"]["by_binary"])
+        assert cost["more"] == f"All {held} programs, and which element ran each"
 
-    def test_with_no_cpu_measured_it_is_a_row(self, got, width):
-        assert got["small", width]["cost"]["rows"] == [] and got["small", width]["cost"]["answer"] is None
-        assert got["plain", width]["cost"] is None
+    def test_with_no_cpu_measured_it_ranks_by_runs(self, got, width):
+        cost, said = got["small", width]["cost"], got["small", width]["payload"]
+        most = max(row["calls"] for row in said["by_binary"])
+        assert cost["heading"] == "Which programs ran?" and cost["answer"].endswith(
+            f" the most: {most:,} times. "
+            + ("Their CPU was not read one by one." if said.get("cpu_time") else "No CPU was read.")
+        )
+        assert cost["rows"][0]["cells"][1] == f"{most:,}" and got["plain", width]["cost"] is None
 
     def test_the_spread_of_durations_is_a_row_with_its_answer(self, got, width):
-        spread = got["path", width]["durations"]
-        assert spread["row"] is False and spread["drawn"] and "of all the time elements took" in spread["answer"]
+        spread, held = got["path", width]["durations"], got["path", width]["payload"]["element_duration_distribution"]
+        drawn = [step for step in held["steps"] if step["elements"]]
+        assert spread["open"] is False and "of all the work" in spread["answer"]
+        assert [row["cells"][1] for row in spread["rows"]] == [shown.duration(step["work_us"]) for step in drawn]
 
 
 @needs_browser

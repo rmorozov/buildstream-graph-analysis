@@ -64,41 +64,6 @@ export function declareReaders(section, roles) {
 // like a paradox. Drawn, the marker simply lands between the strip's
 // edge and the dots' extent, and the question answers itself.
 
-/**
- * `✓ high confidence · 100% task coverage · Plane 2 available`
- *
- * Every part read from a published field; a part with no field is
- * simply not said. The tick is the *band*, which `findings.py` decides
- * - the page does not get to call 0.87 high.
- */
-export function statusLine(payload) {
-  const confidence = payload?.confidence ?? {};
-  const parts = [];
-  if (confidence.band) {
-    const mark = confidence.band === "high" ? "\u2713"
-      : confidence.band === "low" ? "\u26a0" : "\u00b7";
-    parts.push(`${mark} ${confidence.band} confidence`);
-  } else if (typeof confidence.primary === "number") {
-    parts.push(`confidence ${(confidence.primary * 100).toFixed(0)}%`);
-  }
-  if (typeof confidence.task_coverage === "number") {
-    parts.push(`${(confidence.task_coverage * 100).toFixed(0)}% task coverage`);
-  }
-  const plane2 = payload?.plane2_coverage;
-  const absence = payload?.plane2_absence;
-  const j = /Plane 2 not attached.+/.exec(absence);
-  const big = /^Plane 2 is \d/.test(absence) ? "Plane 2 too large to join here" : null;
-  const declined = /asked not to read it/.test(absence) ? "Plane 2 not read (--no-plane2)" : null;
-  const other = /shares no element/.test(absence) ? "Plane 2 not used (not this run's report)" : null;
-  parts.push(plane2 && typeof plane2.processes === "number"
-    ? `Plane 2: ${tally(plane2.processes)} processes` : j?.[0] ?? big ?? declined ?? other ?? PLANE2_NOT_CAPTURED);
-  return parts.join(" \u00b7 ");
-}
-
-// `UX-536`: the evidence line's verdict, exported - a section that
-// would otherwise present an empty join as zeros says the same words.
-export const PLANE2_NOT_CAPTURED = "Plane 2 not captured";
-
 // The same three sentences the CLI banners use. One source, so the
 // page and the terminal cannot describe the same run differently.
 export const INCOMPLETE = {
@@ -231,41 +196,6 @@ export function verdictMarkers(schema) {
 
 export function verdictMarker(kind, markers = {}) {
   return markers[kind] ?? "circle";
-}
-
-/** One trend point, drawn as its verdict's shape. */
-export function markerPoint(marker, cx, cy, r, attrs) {
-  // `data-cy` on every marker, whatever its shape: the y position is
-  // the answer the chart gives, and a guard reading it should not have
-  // to know whether this verdict happened to draw a circle.
-  const shaped = { ...attrs, "data-marker": marker, "data-cy": cy };
-  if (marker === "circle" || marker === "circle-open") {
-    return svg("circle", {
-      cx, cy, r,
-      ...(marker === "circle-open"
-        ? { "stroke-dasharray": `${(r * 0.9).toFixed(2)} ${(r * 0.6).toFixed(2)}`,
-            "stroke-width": 0.7, "fill-opacity": 0.25 }
-        : {}),
-      ...shaped,
-    });
-  }
-  const points = marker === "triangle-up"
-    ? [[cx, cy - r * 1.25], [cx + r * 1.2, cy + r], [cx - r * 1.2, cy + r]]
-    : marker === "triangle-down"
-      ? [[cx, cy + r * 1.25], [cx + r * 1.2, cy - r], [cx - r * 1.2, cy - r]]
-      : marker.startsWith("square")
-        ? [[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]]
-        : marker === "cross"  // no verdict's shape: `square` is one (`UX-3776`)
-          ? [[-1, -.5], [-.5, -1], [0, -.5], [.5, -1], [1, -.5], [.5, 0], [1, .5], [.5, 1], [0, .5], [-.5, 1], [-1, .5], [-.5, 0]]
-            .map(([dx, dy]) => [cx + dx * r * 1.2, cy + dy * r * 1.2])
-          : [[cx, cy - r * 1.4], [cx + r * 1.4, cy], [cx, cy + r * 1.4],
-             [cx - r * 1.4, cy]];
-  return svg("polygon", {
-    ...(marker === "square-open" ? { "stroke-width": 0.7, "fill-opacity": 0.25 } : {}),
-    points: points.map(([px, py]) => `${px.toFixed(2)},${py.toFixed(2)}`)
-      .join(" "),
-    ...shaped,
-  });
 }
 
 

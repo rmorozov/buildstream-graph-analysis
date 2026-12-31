@@ -1,7 +1,7 @@
 // `UX-4650`: the questions of the Perfetto page, drawn; `questions.js` holds them as data.
 import { identify, labelFor, uniqueId } from "./controls.js";
 import { tally, title } from "./format.js";
-import { CATEGORIES, ELEMENT_TOKEN, QUESTIONS, WORKED_EXAMPLE, byId, copyButton, inCategory, renderedSql, requirementLine, takesElement } from "./questions.js";
+import { CATEGORIES, ELEMENT_TOKEN, QUESTIONS, byId, copyButton, inCategory, renderedSql, requirementLine, takesElement } from "./questions.js";
 
 /**
  * `UX-431`: what the dependency graph's edges became, in the section
@@ -48,10 +48,18 @@ const LOSS_SENTENCES = {
     + "so an arrow would point the wrong way",
 };
 
+/** The questions under their own heading, for the page the trace is opened from. */
 export function renderQuestions(make, options = {}) {
-  const section = make("section", { "data-section": "perfetto-questions",
-                                    id: "perfetto-questions" });
-  section.append(make("h2", {}, "Questions worth asking in Perfetto"));
+  // `UX-650`: **unmapped, deliberately.** The questions span every role, so
+  // the list of them has no one reader; `UX-643` left `findings` alone for it.
+  const section = make("section", { "data-section": "perfetto-questions" }, make("h2", {}, "Questions to paste into its Query (SQL) page"), questionList(make, { ...options, opener: false }));
+  section.id = "perfetto-questions";
+  return section;
+}
+
+/** `UX-4660`: what this trace holds, the element the queries ask about, and every question, one a line. */
+export function questionList(make, options = {}) {
+  const section = make("div", { class: "timeline-questions" });
   // `UX-650`: **unmapped, deliberately.** The library's own titles span
   // every role - per-element time (R1), what one element executed (R2),
   // what ran at each level of the graph (R3), whether the run finished
@@ -92,11 +100,8 @@ export function renderQuestions(make, options = {}) {
       + "`bga timeline` writes the trace. The queries below are what to "
       + "ask it once there is one.";
   } else {
-    // One copy of the how-to-open half, so the two trace shapes differ
-    // only where they actually differ - and so the button's name stays
-    // a contiguous string that `UX-326`'s guard can read out of the
-    // source and match against the control `index.html` draws.
-    const openIt =
+    // `UX-326` reads the button's name out of this string; the page that is the button needs no way to it.
+    const openIt = options.opener === false ? "" :
       " Open it with \u201cOpen timeline in Perfetto\u201d at the top of "
       + "this page, then Query (SQL), and paste one of these.";
     intro.textContent = (planes.includes("2")
@@ -116,46 +121,29 @@ export function renderQuestions(make, options = {}) {
       intro.textContent = `${options.timelineDegraded} ${intro.textContent}`;
     }
   }
-  section.append(make("p", { class: "section-answer", "data-role": "section-answer" }, options.hasTimeline
-    ? "Queries to copy into this run's timeline." : "Queries to copy. This snapshot has no timeline to open."));
   section.append(intro);
   const accounting = flowAccounting(make, options);
   if (accounting) section.append(accounting);
-  // `UX-369`: the element these queries ask about, and the control
-  // that swaps it. Before the worked example, because the example is
-  // one of the queries the choice applies to.
+  // `UX-369`: the element these queries ask about, and the control that swaps it.
   const chosen = elementPicker(section, make, options);
-  const worked = byId(WORKED_EXAMPLE);
-  if (worked) section.append(workedExample(worked, make, chosen, options.tracePlanes));
   const said = new Set();
   for (const category of CATEGORIES) {
-    // UX-1147: the worked question is already open above; a fold repeating it is a second heading.
-    const entries = inCategory(category).filter((q) => !worked || q.id !== worked.id);
-    if (!entries.length) continue;
-    // UX-209 item 4: one `<details>` per category, collapsed - with the
-    // full SQL still in the DOM, because Ctrl-F must keep finding it
-    // and the export must keep carrying it.
-    const fold = make("details", { class: "question-group",
-                                   "data-category": category,
-                                   // UX-211: nameable, so "the query I
-                                   // had open" travels in the link.
-                                   "data-fold": `questions-${category}` });
-    const label = make("summary", { class: "category" });
-    label.textContent = `${title(category)} (${entries.length})`;
-    fold.append(label);
-    section.append(fold);
-    for (const question of entries) {
-      const heading = make("h4", {});
-      heading.setAttribute("data-query-id", question.id);
-      heading.textContent = question.title;
-      const why = make("p", { class: "muted" });
-      why.textContent = question.why;
-      const needs = requirementLine(question, make, said, options.tracePlanes);
-      fold.append(heading, why, ...(needs ? [needs] : []),
-                  ...sqlBlock(question, make, chosen));
-    }
+    const list = make("ul", { class: "asks" });
+    for (const question of inCategory(category)) list.append(ask(question, make, chosen, requirementLine(question, make, said, options.tracePlanes)));
+    section.append(make("h3", { "data-category": category }, CATEGORY_SAYS[category] ?? title(category)), list);
   }
   return section;
+}
+
+const CATEGORY_SAYS = { scheduling: "Waiting and scheduling", execution: "What ran", dependencies: "Dependencies", resources: "Cores and memory" };
+
+/** `UX-4660`: one question, its Copy beside it while it is shut; what it returns and its SQL open. */
+function ask(question, make, element, needs) {
+  const [block, copy] = sqlBlock(question, make, element);
+  const comes = question.returns ?? [];
+  return make("li", {}, make("details", { class: "question", "data-fold": `question-${question.id}` },
+    make("summary", { "data-query-id": question.id }, question.title), make("p", { class: "note" }, question.why), ...(needs ? [needs] : []),
+    ...(comes.length ? [make("p", { class: "note", "data-role": "answer-shape" }, `It returns ${comes.map(([column, sentence]) => `${column}, ${sentence}`).join("; ")}.`)] : []), block), copy);
 }
 
 //: `UX-527`: how many of the population the control draws at once.
@@ -188,7 +176,7 @@ function elementPicker(section, make, options) {
     ? options.element : (population[0] ?? null);
   if (!asks) return chosen;
 
-  const lead = `${asks} of the queries below ask about one element. `;
+  const lead = `${asks} of the queries ask about one element. `;
   const box = make("div", { class: "query-element",
                             "data-control": "query-element" });
   const note = make("p", { class: "muted" });
@@ -247,10 +235,7 @@ function elementPicker(section, make, options) {
     return hits.length;
   };
   fill("");
-  note.textContent = `${lead}Type any part of a uid to search this run's `
-                   + `${tally(population.length)} elements; the box offers the `
-                   + `first ${PICKER_SHOWN} that match. The default is the `
-                   + "one the report's first action names.";
+  note.textContent = `${lead}Type any part of one of this run's ${tally(population.length)}.`;
   box.append(label, search, list, note);
   section.append(box);
   const told = note.textContent;
@@ -309,42 +294,4 @@ function applyElement(section, element) {
       node.textContent = sql;
     }
   }
-}
-
-/**
- * `UX-348`: one question, open, with the shape of its answer.
- *
- * Not a `details`: the acceptance is that a reader meets a worked
- * example *before* any fold, and a fold that happens to be open is one
- * click from being the closed thing this item was filed about.
- */
-function workedExample(question, make, element = null, planes = null) {
-  const box = make("div", { class: "worked-example",
-                            "data-worked": question.id });
-  box.append(make("p", { class: "worked-lead" },
-                  "One of them, worked through:"));
-  const heading = make("h3", {});
-  heading.setAttribute("data-query-id", question.id);
-  heading.textContent = question.title;
-  const why = make("p", { class: "muted" });
-  why.textContent = question.why;
-  const needs = requirementLine(question, make, new Set(), planes);
-  box.append(heading, why, ...(needs ? [needs] : []),
-             ...sqlBlock(question, make, element));
-  const returns = question.returns ?? [];
-  if (returns.length) {
-    box.append(make("p", { class: "muted" },
-                    `What comes back: ${returns.length} columns, one row `
-                    + "per element."));
-    const list = make("dl", { class: "pairs", "data-role": "answer-shape" });
-    for (const [column, sentence] of returns) {
-      const term = make("dt", {});
-      term.textContent = column;
-      const value = make("dd", { class: "muted" });
-      value.textContent = sentence;
-      list.append(term, value);
-    }
-    box.append(list);
-  }
-  return box;
 }

@@ -31,6 +31,7 @@ _MEASURE = (
     + r"""
 (() => {
   for (const box of document.querySelectorAll("section.chapter")) box.setAttribute("data-open", "true");
+  for (const row of document.querySelectorAll("details.answer-row")) { row.open = true; row.dispatchEvent(new Event("toggle")); }
   const shown = (node) => { const r = node.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const sans = getComputedStyle(document.documentElement).fontFamily;
   const out = {};
@@ -49,18 +50,18 @@ _MEASURE = (
     // clientHeight: a scrolling one-line box's scrollbar is not a second line.
     return { lines, tall: code.clientHeight > line * 1.6, text: code.textContent.slice(0, 50) };
   }).filter((one) => one.lines !== 1 || one.tall);
-  out.overview = [...document.querySelectorAll("#overview .wf-row")].filter(shown).map((row) => {
-    const label = row.querySelector(".wf-label").getBoundingClientRect();
-    const value = row.querySelector(".wf-value");
+  out.overview = [...document.querySelectorAll("#attribution .bar-line:not(.bar-head)")].filter(shown).map((row) => {
+    const label = row.querySelector(".bar-name").getBoundingClientRect();
+    const value = row.querySelector(".bar-value");
     const range = document.createRange();
     range.selectNodeContents(value);
     return Math.round(range.getBoundingClientRect().left - label.right);
   });
-  out.intervals = [...document.querySelectorAll(".interval[data-drawn='true']")].map((wrap) => {
-    const values = [...wrap.querySelectorAll("table[data-role='drawing-twin'] tbody tr td:last-child")]
-      .map((td) => td.textContent);
-    const box = wrap.querySelector("svg").getBoundingClientRect();
-    const clipped = [...wrap.querySelectorAll("svg circle")].filter((mark) => {
+  // `UX-4658`: a row's bars are what compares values now; one line alone says its value and compares nothing.
+  out.intervals = [...document.querySelectorAll(".bar-lines")].filter(shown).filter((list) => list.querySelectorAll(".track").length > 1).map((wrap) => {
+    const values = [...wrap.querySelectorAll(".bar-line")].map((line) => line.textContent);
+    const box = wrap.querySelector(".track").getBoundingClientRect();
+    const clipped = [...wrap.querySelectorAll(".track > *")].filter((mark) => {
       const r = mark.getBoundingClientRect();
       return r.left < box.left - 0.5 || r.right > box.right + 0.5;
     }).length;
@@ -136,7 +137,7 @@ class TestTheSixLowDefectsStayFixed:
 
     def test_l6_a_strip_compares_at_least_two_values_and_clips_no_mark(self, measured):
         bad = [one for one in measured[1440]["intervals"] if one["distinct"] < 2 or one["clipped"]]
-        assert bad == [], (measured["label"], measured[1440]["intervals"])
+        assert measured[1440]["intervals"] and bad == [], (measured["label"], measured[1440]["intervals"])
 
     @pytest.mark.parametrize("width", [1440, 390])
     def test_l6_a_decomposition_keeps_its_labels_inside_its_axis(self, measured, width):

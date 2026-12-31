@@ -55,7 +55,18 @@ _COUNTS = """(() => {
   }
   const published = {};
   for (const key of keys) {
-    const s = document.querySelector(`section[data-section="${key}"]`);
+    // `UX-4658`: these two lists are bars in the time part, one an element, and the path's sentence counts those that took no time.
+    const bars = document.querySelector(`#${key}`);
+    const fold = bars?.querySelector('details');
+    if (fold) { fold.open = true; fold.dispatchEvent(new Event('toggle')); }
+    const drawn = bars?.querySelectorAll('.bar-lines a[data-element]').length;
+    if (drawn) {
+      const rest = bars.querySelector('.more-lines'), still = bars.textContent.match(/([\d,]+) more elements? on the path took no time/);
+      rest?.click();
+      published[key] = new Set([...bars.querySelectorAll('.bar-lines a[data-element]')].map((link) => link.getAttribute('href'))).size + (still ? Number(still[1].replace(/,/g, '')) : 0);
+      continue;
+    }
+    const s = document.querySelector(`#table-${key}, section[data-section="${key}"]`);
     published[key] = s ? new Set([...s.querySelectorAll('td[data-column="element_uid"]')]
       .map((td) => td.dataset.raw)).size : 0;
   }
@@ -77,7 +88,7 @@ def uris(tmp_path_factory):
 def test_a_preset_counts_what_its_section_publishes(uris, label):
     lists = [(p, key) for p, key, spec in _pairs() if "array" in (spec.get("type") or [])]
     with Browser(find_chrome()) as browser:
-        seen = browser.measure(uris[label], _COUNTS % [key for _, key in lists], 1440, 900)
+        seen = browser.measure(uris[label], pages.every_table(_COUNTS % [key for _, key in lists]), 1440, 900)
     rows = [(p["name"], seen["offered"].get(p["name"]) or 0, seen["published"][key]) for p, key in lists]
     assert lists and all(drawn == published for _, drawn, published in rows), (
         f"{label}: (preset, drawn, section) {rows}"

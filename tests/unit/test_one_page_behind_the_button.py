@@ -71,8 +71,8 @@ _LOOK = r"""
     absent: line ? line.getAttribute("data-handoff") : null,
     line: line ? (line.textContent || "").trim() : null,
     section: section ? section.getAttribute("data-section") : null,
-    questions: document.querySelectorAll("#questions h4").length,
-    categories: [...document.querySelectorAll("#questions details")]
+    questions: document.querySelectorAll("#questions summary[data-query-id]").length,
+    categories: [...document.querySelectorAll("#questions h3[data-category]")]
       .map((d) => d.getAttribute("data-category")),
     // `UX-527`: the control is an `<input list>` and its options live
     // in the datalist beside it, bounded at eight.

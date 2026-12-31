@@ -28,7 +28,7 @@
  * worth?") and `next_steps` ("What should I run next?") are three
  * spellings of *what should I do*, and they are one chapter.
  *
- * **Why the table is here and not in the schema.** Fifteen of the
+ * **Why the table is here and not in the schema.** Twelve of the
  * forty-eight sections on the synthetic run (`UX-286`, round 39) are
  * built by the page and published by no contract at all - the decision
  * panel, the drawn critical path, the blast box, the element blocks. A
@@ -39,6 +39,7 @@
  * belongs to rather than in a bucket at the end.
  */
 
+import { contained } from "./controls.js";
 import { el, quantity, title } from "./format.js";
 import { headRow } from "./primitives.js";
 import { CHAPTERS, RAIL_CHAPTER, UNCHAPTERED } from "./outline.js";
@@ -72,7 +73,7 @@ export function drawParts(root, parts, context) {
   for (const part of parts) {
     if (!part.draw) continue;
     for (const key of part.sections ?? []) [...root.children].find((node) => node.getAttribute("data-section") === key)?.remove();
-    for (const node of part.draw(context).filter(Boolean)) {
+    for (const node of [contained(document, part.id, "report.json", () => part.draw(context))].flat().filter(Boolean)) {
       node.setAttribute("data-part", part.id);
       root.append(node);
     }
@@ -417,8 +418,7 @@ export function chapterBox(root, id) {
 
 /** `UX-4490`: a block whose figures the page already draws, and the drawing it stands under. */
 export const TWINS = {
-  headline: "decision", overview: "critical-path-drawn", attribution: "overview", critical_path_detail: "critical-path-drawn",
-  optimization_horizon: "decision", joint_saving: "decision",
+  headline: "decision", optimization_horizon: "decision", joint_saving: "decision",
 };
 
 /** Each twin on the page beside its drawing becomes one shut line: its question, and what is under it. */
@@ -438,15 +438,13 @@ export function foldTwins(root, make) {
   }
 }
 
-/** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it.
- *  A block that carries its chapter's drawing stays open. */
-const DRAWN = new Set(["utilization_envelope", "binary_cost", "confidence"]);
+/** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it. */
 export function foldAnswers(root, make) {
   for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
     const heading = section.querySelector("h2, h3");
     const said = [...section.children].find((node) => /^(section-answer|status)$/.test(node.getAttribute("data-role")))
       ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
-    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs, .checks"))) continue;
+    if (!heading || !said) continue;
     const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
     // The shim has no `childNodes`.
     if (said.childNodes) answer.append(...said.childNodes); else answer.textContent = said.textContent;
@@ -465,55 +463,21 @@ export function foldAnswers(root, make) {
 /** `UX-4622`: a question and the ones that are parts of it, which stand under it. */
 export const PARTS = {
   // A part of a part stands beside it, never under it: a press past its question, not two.
-  binary_cost: ["by_binary", "configure_phase", "cpu_time", "peak_memory"],
-  cpu_time: ["peak_memory"],
-  capacity_recommendation: ["agent_sizing", "capacity_verdict"],
-  occupancy: ["ready_queue", "utilisation"],
-  utilization_envelope: ["underutilized_intervals", "overcommitted_intervals"],
   graph_metrics: ["bottleneck", "sensitivity", "graph_summary", "parallelism", "blast_radius_distribution", "fan_in_distribution"],
   blast_radius_distribution: ["fan_in_distribution"],
   sensitivity: ["graph_summary"],
-  confidence: ["provenance"],
-  plane2_coverage: ["element_join_coverage", "resource_pressure"],
-  timestamp_agreement: ["duration_resolution"],
-  run_instance: ["producer", "summary", "document_shape"],
 };
 //: What each block looks for, said where it found none.
 const SOUGHT = {
-  latent_heavies: "long elements off the critical path", restructuring: "dependencies nothing reads", fetch_build_overlap: "fetches that held up a build",
-  underutilized_intervals: "windows with an idle core", overcommitted_intervals: "windows past the cores",
+  restructuring: "dependencies nothing reads",
   deferrability: "elements to build later", batch_opportunities: "elements to fix together", consolidation_candidates: "elements to merge",
-  serialization_point_risks: "points that force one task at a time", leaf_analysis: "leaves to leave out", violations: "records that contradict each other",
+  serialization_point_risks: "points that force one task at a time", leaf_analysis: "leaves to leave out",
 };
 
-/** `UX-4626`: the figures behind a drawing are one line under it: the plan's in its "Why this order", the path's in one fold. */
-function gatherTwins(sectionOf, why, make) {
+/** `UX-4626`: the figures behind the plan are one line each in its "Why this order". */
+function gatherTwins(sectionOf, why) {
   const twin = (key) => [sectionOf(key)].filter((section) => section?.children[0]?.className === "twin-row");
   why?.append(...["headline", "optimization_horizon", "joint_saving"].flatMap(twin));
-  const path = sectionOf("critical-path-drawn");
-  const held = path ? [...[...path.children].filter((node) => node.className === "rest"), ...["overview", "attribution", "critical_path_detail"].flatMap(twin)] : [];
-  if (held.length > 1) path.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${held.length}`), ...held));
-}
-
-/** `UX-4629`: a chapter that opens on its answer holds the rest of that question in one fold under it. */
-function gatherUnder(sectionOf, make) {
-  // `UX-4635`: the checks say it; the figures of each are in one fold.
-  const trust = sectionOf("confidence");
-  if (trust?.querySelector(".checks")) {
-    const each = [...trust.parentNode.children].filter((node) => node.hasAttribute("data-section") && node !== trust && !node.getAttribute("data-section").startsWith("findings-")
-      && (node.getAttribute("data-section") !== "violations" || node.querySelector(".empty-population")));
-    const own = [...trust.children].filter((node) => !/\b(section-head|trust)\b/.test(node.className) && !/^h/i.test(node.tagName));
-    if (each.length + own.length) {
-      trust.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Every check, and its figures \u00b7 ${each.length + 1}`), ...own, ...each));
-    }
-  }
-  const cores = sectionOf("utilization_envelope");
-  if (!cores?.querySelector(".lanes")) return;
-  const chapter = cores.parentNode;
-  chapter.insertBefore(cores, [...chapter.children].find((node) => node.hasAttribute("data-section")));
-  const held = [...cores.children].filter((node) => node.className === "rest" || node.hasAttribute("data-section") || node.getAttribute("data-role") === "section-answer");
-  const parts = held.filter((node) => node.hasAttribute("data-section")).length;
-  cores.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${parts + 1}`), ...held));
 }
 
 /** `UX-4622`: each question once - its parts under it, and a chapter's empty searches on one line. */
@@ -532,18 +496,16 @@ export function foldParts(root, make) {
   }
   for (const [key, parts] of Object.entries(PARTS)) {
     const lead = sectionOf(key);
-    // `UX-4635`: under the checks each stands on its own, for the same reason.
-    if (!lead || (["confidence", "run_instance", "plane2_coverage", "timestamp_agreement"].includes(key) && sectionOf("confidence")?.querySelector(".checks"))) continue;
+    if (!lead) continue;
     for (const part of parts.map(sectionOf)) {
       if (!part || !row(part)) continue;
       // A part whose sentence its question already says holds the figures behind it.
       const [whole, own] = [lead, part].map((one) => row(one)?.querySelector(".section-answer"));
       if (whole && own?.textContent && whole.textContent.includes(own.textContent)) own.textContent = "The figures behind it.";
-      (row(lead) ?? (DRAWN.has(key) && key !== "utilization_envelope" ? [...lead.children].find((node) => node.className === "rest") : null) ?? lead).append(part);
+      (row(lead) ?? lead).append(part);
     }
   }
-  gatherTwins(sectionOf, root.querySelector?.(".plan-why"), make);
-  gatherUnder(sectionOf, make);
+  gatherTwins(sectionOf, root.querySelector?.(".plan-why"));
   for (const part of root.querySelectorAll?.("section section section[data-section]") ?? []) {
     if (!part.hasAttribute("data-element")) part.removeAttribute("hidden");
   }

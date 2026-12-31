@@ -58,8 +58,11 @@ def _open_set(hash_text):
 #: `data-fold="evidence"` - so `o=` naming it is this click's doing.
 _FOLD = r"""(async () => {
   const settle = () => new Promise((go) => setTimeout(go, 120));
-  const key = (n) => n.getAttribute("data-fold")
-    ?? n.getAttribute("data-fold-path");
+  // `UX-4658`: a question's row is a fold many blocks share, so the link names it by what it opens.
+  const key = (n) => {
+    const own = n.getAttribute("data-fold") ?? n.getAttribute("data-fold-path");
+    return ["element", "finding", "rest", "twin"].includes(own) ? `${own}@${n.closest("[id]")?.id ?? ""}` : own;
+  };
   const folds = [...document.querySelectorAll(
     "#report details[data-fold],#report details[data-fold-path]")];
   const seen = {};

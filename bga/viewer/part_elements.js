@@ -301,6 +301,8 @@ const found = (payload, id) => (payload?.findings ?? []).find((one) => one.id ==
 const short = (uid) => String(uid).split("/").at(-1).replace(/\.bst$/, "");
 /** D3: the sources two elements or more take, by what a commit to each rebuilds; `ask` is the same question of anything else. */
 function sourcesRow(context, ask, figures, door) {
+  // UX-650: **unmapped, deliberately.** The row stands in `resource_blast`, whose readers the contract names;
+  // what was not read serves the same ones, and a second list of them could disagree.
   const { payload } = context;
   const { rows = [], unreadable = {} } = payload.resource_blast ?? {};
   const counted = rows.filter((one) => typeof one.blast_count === "number").sort((a, b) => b.blast_count - a.blast_count);

@@ -34,31 +34,17 @@ _READ = r"""
   for (const open of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) open.click();
   for (let i = 0; i < 10; i += 1) await new Promise((d) => requestAnimationFrame(d));
   const rec = document.querySelector('[data-section="capacity_recommendation"]');
-  const series = rec?.querySelector('[data-role="series"]');
-  rec?.scrollIntoView();
+  const fold = rec.querySelector("details");
+  fold.open = true;
   for (let i = 0; i < 5; i += 1) await new Promise((d) => requestAnimationFrame(d));
-  // Each dot, and whether every box that clips it holds all of it: what the reader sees, not the markup.
-  const whole = (dot) => {
-    // `UX-4480`: a dot is a round cap on a path of no length, so its size is its stroke's.
-    const at = dot.getBoundingClientRect(), half = parseFloat(getComputedStyle(dot).strokeWidth) / 2;
-    const r = { left: at.left - half, right: at.right + half, top: at.top - half, bottom: at.bottom + half, width: 2 * half };
-    for (let n = dot.ownerSVGElement; n && n !== document.documentElement; n = n.parentElement) {
-      const s = getComputedStyle(n);
-      if (s.overflowX === "visible" && s.overflowY === "visible") continue;
-      const c = n.getBoundingClientRect();
-      if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5) return false;
-    }
-    return r.width > 0;
-  };
-  const dots = [...(series?.querySelectorAll(".spark-point") ?? [])]
-    .map((c) => ({ mark: c.dataset.mark, at: Number(c.dataset.at), whole: whole(c) }));
+  // `UX-4659`: a bar a number of builders, the last standing for every number past which nothing changes.
+  const bars = [...rec.querySelectorAll(".bar-lines > .bar-line")].filter((n) => /^\d/.test(n.textContent)).map((n) => {
+    const track = n.querySelector(".track").getBoundingClientRect(), bar = n.querySelector(".track > span").getBoundingClientRect();
+    return { name: n.querySelector(".bar-name").textContent.trim(), whole: bar.width > 0 && bar.left >= track.left - 0.5 && bar.right <= track.right + 0.5 }; });
   return {
-    dots,
-    points: series ? Number(series.dataset.points) : null,
-    unit: series?.dataset.unit ?? null,
-    marks: series ? series.querySelectorAll('svg[data-role="sparkline"] rect').length : null,
+    bars,
     step: document.querySelector('li.action [data-field="step"]')?.textContent ?? null,
-    text: [rec, document.querySelector('[data-section="agent_sizing"]')].map((n) => n?.textContent ?? "").join(" "),
+    text: rec.textContent,
   };
 })()
 """
@@ -104,24 +90,27 @@ def read(page):
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 @pytest.mark.parametrize("width", [w for w, _ in VIEWPORTS])
-def test_the_curve_is_drawn_one_mark_a_point(page, read, width):
+def test_the_sweep_is_drawn_one_bar_a_number_of_builders(page, read, width):
     got = read[width]
-    count = len(page[0]["capacity_recommendation"]["sweep"])
-    assert (got["points"], got["marks"], got["unit"]) == (count, count, "builder"), got
+    rec = page[0]["capacity_recommendation"]
+    count, names = len(rec["sweep"]), [bar["name"] for bar in got["bars"]]
+    assert [int(name.split()[0]) for name in names] == list(range(1, len(names) + 1)), names
+    # Every number swept has its bar, or the last bar says how far it goes.
+    assert len(names) == count or names[-1] == f"{len(names)} to {count}", names
     assert FLOORED.search(got["step"] or ""), got["step"]
     assert not re.search(rf"knee is at {count} builders", got["text"]), got["text"]
 
 
 @pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 @pytest.mark.parametrize("width", [w for w, _ in VIEWPORTS])
-def test_the_curve_dots_its_ends_whole_and_the_points_the_page_names(page, read, width):
-    """Round 165's walk: end dots were half-clipped at x 0 and 100, and the knee the sentence names was not drawn."""
+def test_the_bars_are_whole_and_hold_the_points_the_page_names(page, read, width):
+    """Round 165's walk: end marks were half-clipped, and the knee the sentence names was not drawn."""
     rec = page[0]["capacity_recommendation"]
     knee = next(c["allows"] for c in rec["constraints"] if c["name"] == "graph")
-    dots = {d["mark"]: d for d in read[width]["dots"]}
-    assert all(d["whole"] for d in read[width]["dots"]), read[width]["dots"]
-    assert dots["knee"]["at"] == min(knee, len(rec["sweep"])) - 1, dots
-    assert dots["configured"]["at"] == rec["builders"] - 1, dots
+    bars = read[width]["bars"]
+    assert all(bar["whole"] for bar in bars), bars
+    assert len(bars) >= min(knee, len(rec["sweep"])), (knee, bars)
+    assert [bar["name"] for bar in bars if "as now" in bar["name"]] == [f"{rec['builders']} as now"], bars
 
 
 def test_a_knee_at_the_range_top_is_no_knee():
@@ -152,15 +141,17 @@ _PROBE = """
 globalThis._installDocument ??= (await import(process.env.BGA_DOM_SHIM)).installDocument;
 _installDocument();
 const app = await import("./tests/viewer.mjs");
-const text = (n) => !n ? "" : (n._text ?? "") + (n.children ?? []).map(text).join("");
-console.log(JSON.stringify(text(app.renderSection("agent_sizing", JSON.parse(process.env.CARD), {}, undefined, null, {}, {}))));
+const said = (row) => { const fold = row.querySelector("details"); fold.open = true; fold.dispatchEvent({ type: "toggle" }); return row.textContent; };
+console.log(JSON.stringify(said(app.partMachine.draw({ payload: { capacity_recommendation: JSON.parse(process.env.CARD) }, schemas: {} }).find((n) => n?.id === "capacity_recommendation"))));
 """
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("ceiling,said", [(8, "no knee within 8"), (6, "the graph allows 6")])
+@pytest.mark.parametrize("ceiling,said", [(8, "The dependencies can use 8 or more"), (6, "The dependencies can use 6")])
 def test_the_sizing_card_says_no_knee_at_the_top(ceiling, said):
-    card = {"builders": {"recommended": 4, "graph_ceiling": ceiling, "swept_to": 8, "observed": 4}}
+    # `UX-4659`: the sizing card is the builders' row, which reads the recommendation itself.
+    graph = {"name": "graph", "allows": ceiling, "reason": "read off the sweep"}
+    card = {"recommended_builders": 4, "builders": 4, "constraints": [graph], "sweep": [9, 8, 7, 6, 5, 4, 3, 2]}
     done = subprocess.run(
         [shutil.which("node"), "--input-type=module", "-e", _PROBE],
         capture_output=True,
@@ -170,4 +161,5 @@ def test_the_sizing_card_says_no_knee_at_the_top(ceiling, said):
         env=dict(os.environ, BGA_DOM_SHIM=str(REPO / "tests" / "dom_shim.mjs"), CARD=json.dumps(card)),
     )
     assert done.returncode == 0, done.stderr[-3000:]
-    assert said in json.loads(done.stdout), done.stdout
+    row = json.loads(done.stdout)
+    assert said in row and ("or more" in row) == (ceiling == 8), row

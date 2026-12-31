@@ -21,13 +21,13 @@ _JUMP = """(async () => {
   const tools = (t) => document.querySelector(`table[data-table="${t}"]`).parentNode.querySelector(".table-tools");
   const read = (t) => [tools(t).querySelector(".badge").textContent, tools(t).querySelector("input.table-filter").value];
   const jump = document.getElementById("jump");
-  const mounted = [...document.querySelectorAll("#by_binary tr[data-binary]")].pop().dataset.binary;
+  const mounted = "__TOP__";
   let unmounted = null;
   for (let i = 0; !unmounted && i < 1000; i += 1) {
     jump.value = `lognormal-${String(i).padStart(3, "0")}`;
     jump.dispatchEvent(new Event("input", { bubbles: true }));
     unmounted = [...document.querySelectorAll(".jump-hits button[data-jump^='lognormal-']")].map((b) => b.dataset.jump)
-      .find((name) => !document.querySelector(`#by_binary [data-binary="${name}"]`)) ?? null;
+[0] ?? null;
   }
   const landed = {};
   for (const key of [mounted, unmounted]) {
@@ -37,7 +37,7 @@ _JUMP = """(async () => {
     await turn(600);
     landed[key] = { hash: location.hash.split("~")[0], by_binary: read("by_binary") };
   }
-  document.querySelector(`#by_binary tr[data-binary="${unmounted}"] td[data-column="binary"] a`)?.click();
+  document.querySelector(`#table-by_binary tr[data-binary="${unmounted}"] td[data-column="binary"] a`)?.click();
   await turn(300);
   return { landed, unmounted, linked: read("binary_cost") };
 })()"""
@@ -58,39 +58,46 @@ def test_a_jump_to_a_binary_lands_on_it(page):
     run, uri = page
     report = payloads(str(run))["report.json"]
     ran = collections.Counter(row["binary"] for row in report["binary_cost"])
+    jump = _JUMP.replace("__TOP__", report["by_binary"][0]["binary"])
     with Browser(find_chrome()) as browser:
-        got = {width: browser.measure(uri, _JUMP, width, 900) for width in (1440, 390)}
+        got = {width: browser.measure(uri, jump, width, 900) for width in (1440, 390)}
     for width, read in got.items():
         assert len(read["landed"]) == 2, (width, read)
         for key, landed in read["landed"].items():
             assert key in {row["binary"] for row in report["by_binary"]}, (width, read)
-            assert landed == {"hash": "#by_binary", "by_binary": ["1 matched", f"binary:{key}"]}, (width, read)
+            assert landed == {"hash": "#table-by_binary", "by_binary": ["1 matched", f"binary:{key}"]}, (width, read)
         key = read["unmounted"]
         assert ran[key] > 12 and read["linked"] == [f"10 of {ran[key]:,} matched", f"binary:{key}"], (width, read)
 
 
-# UX-1261: binary_cost's answer names by_binary's leader; its link is that binary, and one click lands on its row.
+# UX-1261, `UX-4658`: the row on the programs names the costliest one; its one link draws the whole table of them.
 _ANSWER = """(async () => {
   const turn = (ms = 50) => new Promise((done) => setTimeout(done, ms));
-  const tools = (t) => document.querySelector(`table[data-table="${t}"]`).parentNode.querySelector(".table-tools");
-  const links = [...document.querySelectorAll("#binary_cost .section-answer a")];
+  const row = document.querySelector("#by_binary > details");
+  row.open = true;
+  await turn();
+  const links = [...row.querySelectorAll(".note a")];
   if (links.length !== 1) return { links: links.length };
+  const named = row.querySelector(".section-answer").textContent;
   links[0].click();
   await turn(600);
-  const box = tools("by_binary");
-  return { links: 1, named: links[0].textContent, hash: location.hash.split("~")[0],
-           by_binary: [box.querySelector(".badge").textContent, box.querySelector("input.table-filter").value] };
+  const table = document.querySelector('table[data-table="binary_cost"]');
+  const top = table.getBoundingClientRect().top;
+  return { links: 1, named, hash: location.hash.split("~")[0], rows: Number(table.dataset.rows), seen: table.checkVisibility() && top > 0 && top < innerHeight };
 })()"""
 
 
 @pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
-def test_the_cost_answer_reaches_its_binary_in_one_click(page):
-    """The answer's one link is by_binary's leader; clicked, by_binary reads "1 matched" under `binary:<name>`."""
+def test_the_programs_reach_their_whole_table_in_one_click(page):
+    """The answer names by_binary's leader; the link under the bars lands on every element and program."""
     from tools.bga_view import payloads
 
     run, uri = page
-    top = payloads(str(run))["report.json"]["by_binary"][0]["binary"]
+    report = payloads(str(run))["report.json"]
+    top = max(report["by_binary"], key=lambda row: row["cpu_us"] or 0)["binary"]
     with Browser(find_chrome()) as browser:
         got = {width: browser.measure(uri, _ANSWER, width, 900) for width in (1440, 390)}
-    want = {"links": 1, "named": top, "hash": "#by_binary", "by_binary": ["1 matched", f"binary:{top}"]}
-    assert got == {1440: want, 390: want}, got
+    for width, read in got.items():
+        assert read["links"] == 1 and read["named"].startswith(top), (width, read)
+        assert read["hash"] == "#table-binary_cost" and read["seen"], (width, read)
+        assert read["rows"] == len(report["binary_cost"]), (width, read)

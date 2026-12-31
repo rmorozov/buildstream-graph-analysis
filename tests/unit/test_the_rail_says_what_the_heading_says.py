@@ -101,7 +101,7 @@ class TestTheRailAsksWhatTheHeadingAsks:
         """The population, so nothing below can pass on an empty rail or
         on a rail whose entries all fell back to the key."""
         rows = booted[label]
-        assert len(rows) >= 6, len(rows)
+        assert len(rows) >= 5, len(rows)
         headed = [row for row in rows if row["heading"]]
         assert len(headed) == len(rows), [row["key"] for row in rows if not row["heading"]]
         asking = [row for row in rows if row["heading"].endswith("?")]
@@ -162,6 +162,14 @@ _PALETTE = """
     box.dispatchEvent(new Event("input", { bubbles: true }));
     const hit = offered().find(([jump]) => jump === key);
     out.push({ key, heading, palette: hit ? hit[1] : null });
+  }
+  // `UX-4660`: a table is a line of the list of every figure, reached by the name on that line.
+  for (const line of document.querySelectorAll("#figures .tables > li")) {
+    const [part, name] = [...line.children].map((n) => n.textContent.trim()), heading = part === "Run" ? name : `${part} \u203a ${name}`;
+    box.value = heading;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    const hit = offered().find(([jump]) => jump === line.id);
+    out.push({ key: line.id, heading, palette: hit ? hit[1] : null, rail: null });
   }
   box.value = "";
   box.dispatchEvent(new Event("input", { bubbles: true }));

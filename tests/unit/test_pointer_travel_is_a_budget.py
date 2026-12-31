@@ -96,7 +96,11 @@ HEADROOM_WHEEL = 1.10
 #: Chapters no section of which offers ?, JSON and fold together. `change`'s one-row
 #: `restructuring` holds nested tables, so it stays a table (`UX-1152`'s fixer).
 #: `UX-4633`: the first chapter is the plan alone, which composes many keys and so has no JSON of its own.
-UNOFFERED = {"macro_micro": ["decide"], "both_scale": ["compare", "decide"]}
+#: `UX-4658`: the parts drawn in rows hold no table of their own; each figure's JSON is in the list of figures.
+UNOFFERED = {
+    "macro_micro": ["believe", "decide", "machine", "time"],
+    "both_scale": ["believe", "compare", "decide", "machine", "time"],
+}
 
 #: `UX-4627`: only a table long enough for a filter box has "more tools".
 UNBOXED = {("macro_micro", "button.tools-more")}
@@ -248,6 +252,9 @@ _DOCUMENT = (
              dom: kids.map((_, i) => i), visual };
   }).filter((row) => row.dom.length > 1);
   let table = null;
+  // `UX-4660`: a run's other tables are drawn when they are asked for, so the journey starts where a link to one lands.
+  __TABLES__
+  await settle();
   out.J4 = await journey(async () => {
     // The longest table offering the full tool row (`viewstate.js`'s lookup).
     const tools = (t) => t.parentNode?.querySelector(":scope > .table-tools");
@@ -256,6 +263,8 @@ _DOCUMENT = (
       .filter((t) => /[<>]/.test(tools(t)?.querySelector("input.table-filter")?.placeholder ?? ""))
       .sort((a, b) => b.rows.length - a.rows.length)[0];
     const row = t && tools(t);
+    row?.scrollIntoView({ block: "center" });
+    await settle();
     await hop("table filter", row && $("input.table-filter", row)[0], false);
     await hop("top-n", row && $("select.top-n", row)[0], false);
     await hop("sort first header", t && $("th", t)[0]);
@@ -266,7 +275,7 @@ _DOCUMENT = (
   out.chapters = [...document.querySelectorAll("nav.toc button.toc-chapter-open")]
     .map((b) => b.getAttribute("data-toc-chapter"));
   return out;
-})()"""
+})()""".replace("__TABLES__", pages.EVERY_TABLE_JS)
 )
 
 #: J2 for one chapter: its row in the list (`UX-4654`: a phone's select), its first section's row, ?, JSON twice, fold.

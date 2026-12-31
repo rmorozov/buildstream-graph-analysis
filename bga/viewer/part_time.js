@@ -1,275 +1,133 @@
-// `UX-4650`: part B of the page, where the time went.
-import { SERIES_MIN_POINTS } from "./drawings.js";
-import { ONE_COLOUR, TERMS, el, quantity, tally, title } from "./format.js";
-import { programIs, programRows } from "./pairs.js";
-import { bar, duration, elementAnchor } from "./primitives.js";
-import { declareReaders, foldPath, foldRest, foldedLabel, heaviest, largest, many, sandboxDaemonsSentence } from "./views.js";
+// `UX-4650`, `UX-4658`: part B of the page, where the time went.
+import { TERMS, el, elementLink, quantity, tally } from "./format.js";
+import { alsoFound, asked, rowsOf, wholeTable } from "./findings.js";
+import { programIs } from "./pairs.js";
+import { questionList } from "./perfetto_questions.js";
+import { elementUids } from "./element.js";
+import { duration } from "./primitives.js";
+import { barList, note, row } from "./rows.js";
+import { plural } from "./tables.js";
+import { heaviest, largest, many, sandboxDaemonsSentence } from "./views.js";
 
-/** `UX-4496`: how many elements took how long, over fixed steps a reader can say; the percentiles are under it. */
-const STEPS_US = [1e5, 1e6, 1e7, 6e7, 3e8, 9e8, 3.6e9];
+/** The end of an element's name, for a sentence that has no room for its path; the whole name is on its bar. */
+const bare = (uid) => String(uid).split(/[/:]/).pop().replace(/\.bst$/, "");
+const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
-export function drawDurations(section, value, payload) {
-  const took = Object.values(payload?.elements?.element_durations ?? {}).filter((us) => typeof us === "number");
-  if (took.length !== value?.n || took.length < SERIES_MIN_POINTS) return;
-  const said = (us) => duration(us).replace(".0 ", " ");
-  // A step under a two-thousandth of the longest is no step here.
-  const steps = STEPS_US.filter((us) => us >= Math.max(...took) / 2000);
-  const bins = [0, ...steps].map((from, at) => ({ from, to: steps[at] ?? Infinity,
-    name: !from ? `under ${said(steps[0])}` : steps[at] ? `${said(from)} to ${said(steps[at])}` : `${said(from)} or more` }))
-    .map((bin) => ({ ...bin, held: took.filter((us) => us >= bin.from && us < bin.to) }));
-  const drawn = bins.slice(bins.findIndex((bin) => bin.held.length), bins.findLastIndex((bin) => bin.held.length) + 1);
-  if (drawn.length < 2) return;
-  const all = took.reduce((a, b) => a + b, 0), most = Math.max(...drawn.map((bin) => bin.held.length));
-  const long = drawn.map((bin) => { const held = took.filter((us) => us >= bin.from);
-    return { from: bin.from, n: held.length, share: held.reduce((a, b) => a + b, 0) / all }; })
-    .reverse().find((tail) => tail.n && tail.share >= 0.5);
-  const kids = [...section.children].slice(1);
-  if (all && long?.from) {
-    section.append(el("p", { class: "section-answer", "data-role": "section-answer" }, `${tally(long.n)} of ${many(took.length, "element")} took ${said(long.from)} or more, `
-      + `and that is ${quantity(long.share, "share")} of all the time elements took.`));
-  }
-  section.append(el("div", { class: "histogram", role: "img", "aria-label": `Elements by how long they took: ${drawn.map((bin) => `${bin.name}, ${bin.held.length}`).join("; ")}.` },
-    drawn.map((bin) => {
-      const column = el("span", { class: "histogram-bar" });
-      column.style.setProperty("--w", String(bin.held.length / most));
-      return el("div", { "data-count": String(bin.held.length) }, el("span", { class: "num" }, tally(bin.held.length)), column, el("span", { class: "muted" }, bin.name));
-    })));
-  const fold = el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, "As percentiles"), ...kids);
-  section.append(fold);
-}
-
-/** `UX-4631`: the CPU by program, the costliest first and the others together; the two tables are under it. */
-const PROGRAMS_DRAWN = 6;
-
-export function drawPrograms(section, kids, payload) {
-  const ranked = programsByCpu(payload), all = cpuOf(payload, ranked);
-  if (ranked.length < 2 || !all) return;
-  const most = new Map();
-  for (const row of payload.binary_cost) if (row.cpu_us > (most.get(row.binary)?.cpu_us ?? 0)) most.set(row.binary, row);
-  const drawn = ranked.slice(0, PROGRAMS_DRAWN), others = ranked.slice(PROGRAMS_DRAWN), rest = payload.by_binary.length - PROGRAMS_DRAWN;
-  if (others.length) drawn.push({ binary: "", name: many(rest, "other"), cpu_us: others.reduce((sum, row) => sum + row.cpu_us, 0) });
-  const note = (row) => {
-    const top = most.get(row.binary);
-    if (!top) return "";
-    const name = el("a", { class: "element", href: `#${elementAnchor(top.element)}`, title: top.element }, top.element.split(/[/:]/).pop().replace(/\.bst$/, ""));
-    return el("span", {}, row.elements === 1 ? "all in " : `most: ${quantity(top.cpu_us, "duration_us")} in `, name);
-  };
-  section.insertBefore(programRows(drawn, (row) => row.cpu_us / all, note), kids[0]);
-  foldRest(section, kids, `All ${many(payload.by_binary.length, "binary", "binaries")}, and which element ran each`);
-}
-
-export const programsByCpu = (payload) => (Array.isArray(payload?.by_binary) ? payload.by_binary : []).filter((row) => row.cpu_us > 0).sort((one, two) => two.cpu_us - one.cpu_us);
-
-export const cpuOf = (payload, ranked) => Math.max(payload?.cpu_time?.total_cpu_us ?? 0, ranked.reduce((sum, row) => sum + row.cpu_us, 0));
-
-// The waterfall, in the order the time is spent. Each entry names the
-// published field it reads; nothing here adds, subtracts or divides.
-const WATERFALL = ["untracked_head_us", "execution_on_chain_us", "dependency_wait_us", "resource_wait_us",
-  "scheduler_wait_us", "retry_wait_us", "idle_us", "untracked_tail_us"]
-  .map((key) => ({ key, label: TERMS[key], from: "attribution" }));
-
-// The certified floors, read the same way.
-const FLOORS = ["t_infinity_observed", "lb", "t_c", "certified_headroom"]
-  .map((key) => ({ key, label: TERMS[key] }));
-
-export function renderOverview(payload) {
-  const total = payload?.total_duration_us;
-  const attribution = payload?.attribution;
-  if (typeof total !== "number" || !attribution) return null;
-
-  const section = document.createElement("section");
-  section.setAttribute("data-section", "overview");
-  section.setAttribute("id", "overview");
-  const heading = document.createElement("h2");
-  heading.textContent = "Where the time went";
-  section.append(heading);
-  // `UX-650`: **unmapped, deliberately.** This is the whole run's
-  // duration split into every published bucket - the index shape
-  // `UX-643` refused for `summary`, one level up from a reader's
-  // question. `floors` carries R1/R3/R4 in the join, but those are the
-  // floors' readers and this draws four of their bars among twelve.
-
-  // `UX-4496`: one bar, a span a published bucket, longest first, and a key that says each - none summed (UX-207).
-  const parts = WATERFALL.map((entry) => ({ ...entry, value: attribution[entry.key] }))
-    .filter((part) => typeof part.value === "number" && part.value > 0).sort((a, b) => b.value - a.value);
-  const drawn = el("div", { class: "split", role: "img",
-    "aria-label": `${duration(total)}: ${parts.map((part) => `${part.label} ${duration(part.value)}`).join(", ")}.` });
-  for (const part of parts) {
-    const span = el("span", { title: `${part.label}: ${duration(part.value)}`, "data-field": `attribution.${part.key}` });
-    span.style.flexGrow = String(part.value / total);
-    drawn.append(span);
-  }
-  // `UX-4626`: a bar one part fills to `ONE_COLOUR` says what the chapter's sentence does.
-  if (!(parts[0]?.value / total >= ONE_COLOUR)) section.append(drawn);
-  section.append(el("ul", { class: "split-key" }, parts.map((part) => el("li", { "data-section-link": "attribution" },
-    el("span", { class: "num", "data-field": `attribution.${part.key}`, "data-raw": String(part.value) }, duration(part.value)), " ", el("span", { class: "muted" }, part.label)))));
-
-  const floors = payload?.floors;
-  if (floors) {
-    const under = [bar("Total duration", total, total, { "data-field": "total_duration_us" })];
-    for (const entry of FLOORS) {
-      const value = floors[entry.key];
-      if (typeof value !== "number") continue;
-      under.push(bar(entry.label, value, total, {
-        "data-field": `floors.${entry.key}`,
-        "data-section-link": "floors",
-      }));
-    }
-    // `UX-1269`: the waits, the chain and the floors' gaps drawn together; folded, as the 390 travel budget is spent.
-    const para = (role, text) => el("p", { "data-role": role }, text);
-    const relate = el("details", { class: "overview-relation", "data-fold": "overview-relation" },
-      el("summary", {}, "The floors underneath it, and how these figures relate"), ...under,
-      para("chain-relation", `${TERMS.execution_on_chain_us} is the path that set this finish; `
-        + `${TERMS.t_infinity_observed} is the graph's longest.`),
-      para("wait-relation", `${TERMS.scheduling_gap_us} is the wall clock beyond ${TERMS.t_infinity_observed}; `
-        + `it overlaps ${TERMS.resource_wait_us}.`),
-      para("headroom-relation", `${TERMS.certified_headroom} is the wall clock beyond ${TERMS.lb}; `
-        + `it overlaps ${TERMS.scheduling_gap_us}.`));
-    section.append(relate);
-  }
-  return section;
-}
-
-/**
- * The critical path, drawn: the chain the report already prints as
- * text, as a sequence of boxes sized by their published share.
- *
- * `share_of_path` is a *published field*, so no width here is computed
- * from a duration - the same rule the overview waterfall follows, and
- * the reason the geometry can be asserted from the payload.
- *
- * `UX-187`'s fold, expandable in place: a 1,202-element chain is not a
- * drawing, and the middle is where a reader stops looking anyway.
- */
-export function renderCriticalPath(payload) {
-  const detail = payload?.critical_path_detail;
-  if (!Array.isArray(detail) || !detail.length) return null;
-
-  const section = document.createElement("section");
-  section.setAttribute("data-section", "critical-path-drawn");
-  section.setAttribute("id", "critical-path-drawn");
-  const heading = document.createElement("h2");
-  heading.textContent = "The critical path, in order";
-  section.append(heading);
-  // `UX-650`: R1 - every box carries its `realizable_saving_us` and the
-  // strip is ordered by `share_of_path`, so what this draws is "which
-  // element should I shorten first", which is R1's question. No finding
-  // cites `critical_path_detail`, so the argument is the drawing's own
-  // content rather than the join.
-  declareReaders(section, ["R1"]);
-
-  const strip = document.createElement("div");
-  strip.className = "path-strip";
-  strip.setAttribute("data-elements", String(detail.length));
-
-  // `UX-4623`: to scale and in order - a bar starts where the one before it ended, on the published shares.
-  const starts = [];
+function path(context) {
+  const { payload } = context;
+  const rows = [...(payload.critical_path_detail ?? [])], took = rows.filter((row) => row.duration_us > 0);
+  if (!rows.length) return null;
+  const { chain, span_us: span } = payload.build_over_time ?? {};
+  const at = new Map((chain ?? []).map((one) => [one.element_uid ?? one.element, one]));
+  // Where the run was not drawn over time, each stands after the one before it.
+  const starts = new Map();
   let gone = 0;
-  for (const entry of detail) { starts.push(gone); gone += share(entry); }
-  for (const run of foldPath(detail)) {
-    if (!run.folded) { strip.append(pathBox(detail[run.at], starts[run.at])); continue; }
-    const hidden = run.folded.map((at) => pathBox(detail[at], starts[at]));
-    for (const box of hidden) { box.hidden = true; strip.append(box); }
-    const more = document.createElement("button");
-    more.className = "path-more";
-    more.setAttribute("type", "button");
-    more.setAttribute("data-folded", String(hidden.length));
-    const sum = (read) => run.folded.reduce((total, at) => total + (read(detail[at]) || 0), 0);
-    const short = document.createElement("span");
-    short.textContent = run.idle ? foldedLabel(run) : `Show ${hidden.length} more`;
-    more.append(short, pathBar(starts[run.folded[0]], sum(share)));
-    const took = pathTime(sum((entry) => entry.duration_us));
-    if (!run.idle) more.append(took);
-    more.setAttribute("aria-label", `${short.textContent}${run.idle ? "" : `, ${took.textContent} together`}`);
-    // In place: the fold opens between the two ends rather than
-    // scrolling the reader somewhere else.
-    more.addEventListener("click", () => {
-      for (const box of hidden) box.hidden = false;
-      more.hidden = true;
-    });
-    strip.append(more);
-  }
-  section.append(strip);
-  return section;
+  for (const row of rows) { starts.set(row, gone); gone += Math.max(0, row.share_of_path ?? 0); }
+  const place = (row) => {
+    const one = at.get(row.element_uid);
+    return one && span ? { from: one.start_offset_us / span, to: (one.start_offset_us + one.duration_us) / span }
+      : { from: starts.get(row), to: starts.get(row) + (row.share_of_path ?? 0) };
+  };
+  const top = [...took].sort((a, b) => b.duration_us - a.duration_us), still = rows.length - took.length;
+  return asked({ id: "critical_path_detail", readers: ["R1"], question: "What is on the critical path?", also: ["critical-path-drawn"], json: ["critical_path_detail"],
+    findings: ["time-concentration", "criticality", "unread-gating-chain"],
+    answer: top.length ? `${many(took.length, "element")}; the longest is ${bare(top[0].element_uid)}, ${duration(top[0].duration_us)}.` : `${many(rows.length, "element")}, and none took any time.`,
+    body: () => [top.length ? barList(top.map((row) => ({ label: elementLink(row.element_uid), segments: [place(row)], value: duration(row.duration_us),
+      aside: typeof row.share_of_path === "number" ? quantity(row.share_of_path, "share") : "" })), { head: ["Element", "Took", "Of the path"] }) : null,
+    still && top.length ? note(`A bar stands where the element ran. ${many(still, "more element")} on the path took no time in this run.`) : null] }, context);
 }
 
-const share = (entry) => Math.max(0, Number(entry?.share_of_path) || 0);
-
-function pathBar(from, width) {
-  const track = document.createElement("span");
-  track.className = "path-track";
-  const bar = document.createElement("span");
-  bar.style.setProperty("--from", `${from * 100}%`);
-  bar.style.setProperty("--w", `${width * 100}%`);
-  track.append(bar);
-  return track;
+function programs(context) {
+  const { payload } = context, rows = Array.isArray(payload.by_binary) ? payload.by_binary : [];
+  if (!rows.length && !payload.cpu_time) return null;
+  const cost = rows.some((row) => row.cpu_us > 0), size = (row) => (cost ? row.cpu_us : row.calls) ?? 0;
+  const top = [...rows].sort((a, b) => size(b) - size(a)).slice(0, 8), first = top[0], all = payload.cpu_time?.total_cpu_us;
+  const is = first && programIs(first.binary), where = (row) => (row.elements ? `, in ${many(row.elements, "element")}` : "");
+  return asked({ id: "by_binary", question: cost ? "Which programs used the CPU?" : "Which programs ran?", also: ["binary_cost", "cpu_time", "configure_phase"],
+    json: ["by_binary", "binary_cost", "cpu_time", "configure_phase"], findings: ["costliest-binary", "configure-share", "configure-tax"],
+    answer: !first ? "No program was named in this run." : cost
+      ? `${first.binary}${is ? `, ${is}` : ""}: ${duration(first.cpu_us)}${all ? ` of ${duration(all)}` : ""} of CPU${where(first)}.`
+      : `${many(rows.length, "program")} ran, ${first.binary} the most: ${many(first.calls, "time")}. ${payload.cpu_time ? "Their CPU was not read one by one." : "No CPU was read."}`,
+    body: () => [first ? barList(top.map((row) => ({ label: row.binary, note: `${programIs(row.binary) ?? ""}${where(row)}`.replace(/^, /, ""),
+      segments: [{ to: size(row) / (size(first) || 1) }], value: cost ? duration(row.cpu_us) : tally(row.calls), aside: cost ? many(row.calls, "run") : "" })),
+    { head: ["Program", cost ? "CPU" : "Runs", ""] }) : null,
+    payload.binary_cost?.length ? wholeTable("binary_cost", `All ${many(rows.length, "program")}, and which element ran each`) : null,
+    ...["cpu_time", "configure_phase"].map((key) => TIME_ANSWERS[key](payload[key], payload)).filter(Boolean).map((said) => note(said))] }, context);
 }
 
-function pathTime(us) {
-  const time = document.createElement("span");
-  time.className = "path-time num";
-  time.textContent = duration(us ?? 0);
-  return time;
+function heavies(context) {
+  const rows = context.payload.latent_heavies;
+  if (!Array.isArray(rows)) return null;
+  const top = [...rows].sort((a, b) => b.duration_us - a.duration_us);
+  return asked({ id: "latent_heavies", question: "What is big but off the path?", json: ["latent_heavies"], findings: ["latent-heavies"],
+    answer: top.length ? `${bare(top[0].element_uid)}, ${duration(top[0].duration_us)}${top.length > 1 ? `, and ${tally(top.length - 1)} more` : ""}. Worth nothing to fix today.`
+      : "Nothing: no long element is off the critical path.",
+    body: () => (top.length ? barList(top.map((row) => ({ label: elementLink(row.element_uid), segments: [{ to: row.duration_us / top[0].duration_us, tone: "rest" }], value: duration(row.duration_us) })))
+      : note("Such an element would matter only once the path is shorter.")) }, context);
 }
 
-function pathBox(entry, from = 0) {
-  const box = document.createElement("a");
-  box.className = "path-box";
-  box.setAttribute("data-element", entry.element_uid ?? "");
-  box.setAttribute("data-share", String(entry.share_of_path ?? 0));
-  box.setAttribute("data-duration-us", String(entry.duration_us ?? 0));
-  // UX-199's anchors: the drawing points back at the section that
-  // explains it. UX-216: and that is now the *element's* section
-  // rather than the whole signals block - a reader who clicks a box
-  // asked about that element, not about the table it came from.
-  box.setAttribute("href", `#${elementAnchor(entry.element_uid ?? "")}`);
-  const name = document.createElement("span");
-  name.className = "path-name";
-  // UX-1172: a chain name breaks after a `/`, not inside a token.
-  (entry.element_uid ?? "").split(/(?<=\/)/).forEach((part, i) => {
-    if (i) name.append(document.createElement("wbr"));
-    name.append(part);
-  });
-  const time = pathTime(entry.duration_us);
-  box.append(name, pathBar(from, share(entry)), time);
-  // A saving under a hundredth of the path is not worth its words.
-  if (entry.realizable_saving_us > 0 && entry.realizable_saving_us * share(entry) >= entry.duration_us / 100) {
-    const worth = document.createElement("span");
-    worth.className = "path-worth";
-    worth.textContent = `saves up to ${duration(entry.realizable_saving_us)}`;
-    box.append(worth);
-  }
-
-  // UX-208 item 1: the popover, read from the published entry. Every
-  // line here is a field - there is no fixture on which a recomputed
-  // share would pass, which is what the acceptance asks for.
-  const detail = [
-    entry.element_uid,
-    typeof entry.duration_us === "number" ? duration(entry.duration_us) : null,
-    typeof entry.share_of_path === "number"
-      ? `${(entry.share_of_path * 100).toFixed(1)}% of the path` : null,
-    entry.element_kind ? `kind: ${entry.element_kind}` : null,
-    typeof entry.realizable_saving_us === "number"
-      ? `fixing it shortens the path by up to ${duration(entry.realizable_saving_us)}` : null,
-  ].filter(Boolean).join(" \u00b7 ");
-  box.setAttribute("title", detail);
-  box.setAttribute("data-popover", detail);
-  // UX-834: three stacked spans glue into one run with no separator -
-  // the accessible name is the same three values, comma-joined.
-  box.setAttribute("aria-label",
-    [name.textContent, time.textContent, entry.element_kind]
-      .filter(Boolean).join(", "));
-  return box;
+function lengths(context) {
+  const { n, steps, long_tail: tail, deciles } = context.payload.element_duration_distribution ?? {};
+  const said = (us) => (us >= 3.6e9 ? `${us / 3.6e9} h` : us >= 6e7 ? `${us / 6e7} min` : duration(us).replace(".0 ", " ")), drawn = (steps ?? []).filter((step) => step.elements);
+  if (!n) return null;
+  const name = ({ from_us: from, to_us: to }) => (!from && to ? `under ${said(to)}` : to ? `${said(from)} to ${said(to)}` : from ? `${said(from)} or more` : "any length");
+  return asked({ id: "element_duration_distribution", question: "How long does an element take?", json: ["element_duration_distribution"],
+    answer: tail?.from_us ? `${tally(tail.elements)} of ${tally(n)} took ${said(tail.from_us)} or more, and they are ${quantity(tail.work_share, "share")} of all the work.`
+      : typeof deciles?.p50 === "number" ? `Half of ${many(n, "element")} took ${said(deciles.p50)} or less.` : `${many(n, "element")} were timed.`,
+    body: () => [drawn.length ? barList(drawn.map((step) => ({ label: name(step), segments: [{ to: step.work_share }], value: duration(step.work_us), aside: many(step.elements, "element") })),
+      { head: ["Each took", "All of them", ""] }) : null, note("A bar is its share of the time all elements took together.")] }, context);
 }
 
-/** The answer of each block of this part, read off published fields. */
+/** A length as the run published it, with the field it was read from. */
+const figure = (path, us) => el("span", { "data-field": path, "data-raw": String(us) }, duration(us));
+
+//: The parts of the wall clock that no element was building in, by the name each has on every surface.
+const LOST = ["resource_wait_us", "scheduler_wait_us", "dependency_wait_us", "retry_wait_us", "untracked_head_us", "idle_us", "untracked_tail_us"];
+
+function lost(context) {
+  const { payload } = context, { attribution, floors, attribution_hints: advice } = payload;
+  if (!attribution) return null;
+  const parts = LOST.map((key) => ({ key, us: attribution[key] })).filter(({ us }) => us > 0).sort((a, b) => b.us - a.us);
+  const spare = floors?.certified_headroom, said = ({ key, us }, at) => `${at ? TERMS[key].toLowerCase() : TERMS[key]}, ${duration(us)}`;
+  return asked({ id: "attribution", question: "What was lost outside building?", also: ["overview", "pipeline_overhead", "floors"], json: ["attribution", "floors", "pipeline_overhead"],
+    findings: ["wait-category", "execution-bound", "certified-headroom", "efficiency-score"],
+    answer: parts.length ? `${parts.slice(0, 3).map(said).join("; ")}.` : "Nothing: the critical path was building all the time.",
+    body: () => [parts.length ? barList(parts.map(({ key, us }) => ({ label: TERMS[key], note: advice?.[key], segments: [{ to: us / parts[0].us }], value: figure(`attribution.${key}`, us) }))) : null,
+      typeof spare === "number" ? note(`With every task as long as it was, no schedule on the same resources finishes `, ...(spare > 0 ? ["more than ", figure("floors.certified_headroom", spare), " "] : []), "sooner.") : null,
+      TIME_ANSWERS.pipeline_overhead(payload.pipeline_overhead) ? note("BuildStream's own work before the tasks: ", TIME_ANSWERS.pipeline_overhead(payload.pipeline_overhead)) : null] }, context);
+}
+
+const CACHE_FINDINGS = ["cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "recc-cache-worth", "recc-compiled-elsewhere",
+  "junction-cache-gap", "artifact-weight"];
+
+function cached(context) {
+  const { payload } = context, { cache, confidence, fetch_build_overlap: overlap } = payload;
+  if (!cache && !overlap) return null;
+  const { built_elements: built, cached_elements: had, hit_share: share, fetch } = cache ?? {}, reused = confidence?.critical_path_cached;
+  const on = Array.isArray(reused) ? reused.length : reused;
+  return asked({ id: "cache", question: "What came from the cache?", also: ["fetch_build_overlap"], json: ["cache", "fetch_build_overlap"], findings: CACHE_FINDINGS,
+    answer: typeof built !== "number" || typeof had !== "number" ? "This run does not say." : !had ? `Nothing: all ${many(built, "element")} were built.`
+      : `${many(had, "element")}; ${tally(built)} ${built === 1 ? "was" : "were"} built.`,
+    body: () => [typeof share === "number" ? note(`The cache answered for ${quantity(share, "share")} of the two together.`) : null,
+      fetch?.fetched === 0 && fetch.already_present ? note("Nothing was downloaded: every source was already on this machine.")
+        : fetch?.fetched ? note(`${many(fetch.fetched, "source")} had to be downloaded.`) : null,
+      on > 0 ? note(`${many(on, "element")} of the critical path came from the cache too, so a build from nothing takes longer.`) : null,
+      typeof overlap?.overlap_us === "number" ? note(`Downloads and builds ran together for ${duration(overlap.overlap_us)}; ${duration(overlap.fetch_prefix_us)} of downloads came before the first build.`) : null] }, context);
+}
+
+/** A saved page has no Perfetto page beside it, so its questions stand in the report. */
+function timelineQueries({ payload, run, served }) {
+  // `UX-650`: **unmapped, deliberately.** The questions span every role, from a recipe's owner to whoever runs the machines, so the row has no one reader.
+  if (served) return null;
+  const options = { hasTimeline: Boolean(run?.has_timeline), tracePlanes: run?.trace_planes, flowLosses: run?.trace_flow_losses, timelineDegraded: run?.timeline_degraded,
+    timelineOmitted: run?.timeline_omitted, timelineRecipe: run?.timeline_recipe, elements: elementUids(payload),
+    element: payload.headline?.top_actions?.find((one) => one?.element_uid)?.element_uid ?? null };
+  return row({ id: "perfetto-questions", question: "What can I ask its timeline?", answer: `Queries to copy.${options.hasTimeline ? "" : " This file holds no timeline to open."}`,
+    body: () => questionList(el, options) });
+}
+
+/** The answers a row of this part says as a sentence, read off published fields. */
 export const TIME_ANSWERS = {
-  // `UX-4495`: and one for each block that opened on its figures alone.
-  latent_heavies: (rows) => heaviest(rows, "duration_us", (top, took, tied) => `${tied ? "One of the heaviest" : "The heaviest"}, ${top.element_uid}, took ${took}. It is off the critical path and in no ranking.`),
-  wall_clock_share_us(value) {
-    const rows = Object.entries({ ...value }).map(([task, us]) => ({ task: task.split("|")[0], us }));
-    return heaviest(rows, "us", (top, took, tied) => (top.us > 0 ? `${top.task} held ${tied ? "as much as any" : "the most"}: ${took}, with the time it shared split between the tasks that ran.` : null));
-  },
   pipeline_overhead(value) {
     const { total_us: total, fraction_of_horizon: share, phases } = value ?? {};
     if (typeof total !== "number" || typeof share !== "number") return null;
@@ -280,19 +138,13 @@ export const TIME_ANSWERS = {
     const { available, configure_cpu_us: cpu, configure_share: share } = value ?? {};
     return available && cpu === 0 ? "Plane 2 saw no CPU spent on it."
       : available && typeof cpu === "number" && typeof share === "number"
-        ? `At least ${quantity(cpu, "duration_us")} of CPU, ${quantity(share, "share")} of all that Plane 2 saw.` : null;
+        ? `At least ${quantity(cpu, "duration_us")} of CPU went on configure steps, ${quantity(share, "share")} of all that Plane 2 saw.` : null;
   },
-  by_binary: (rows) => heaviest(rows, "cpu_us", (top, took, tied) => (tied ? null : `${top.binary} took the most CPU: ${took}, in ${many(top.elements, "element")}.`)),
   joint_saving(value) {
     const { elements, joint_saving_us: joint, sum_of_individual_us: apart } = value ?? {};
     if (!elements?.length || typeof joint !== "number" || typeof apart !== "number") return null;
     return `A projection: if ${elements.length === 1 ? "this element" : `these ${tally(elements.length)} elements`} took no time, the critical path would be `
       + `${quantity(joint, "duration_us")} shorter${elements.length === 1 ? "." : `; priced one at a time, their savings add up to ${quantity(apart, "duration_us")}.`}`;
-  },
-  cache(value) {
-    const { built_elements: built, cached_elements: had, hit_share: share } = value ?? {};
-    return [built, had, share].every((v) => typeof v === "number")
-      ? `${many(built, "element")} built and ${tally(had)} restored from the cache, ${quantity(share, "share")} of the two together.` : null;
   },
   cpu_time(value, payload) {
     const total = value?.total_cpu_us;
@@ -309,65 +161,26 @@ export const TIME_ANSWERS = {
       // Off the payload, not `value`: a member the lead reads is a pair it drops, and the block's details stay drawn.
       + sandboxDaemonsSentence(daemons);
   },
-  binary_cost(rows, payload) {
-    // UX-1247: the answer is by_binary's first row, the analyzer's own ranking.
-    const totals = payload?.by_binary;
-    if (!Array.isArray(rows) || !rows.length || !Array.isArray(totals) || !totals.length) return null;
-    const top = totals[0];
-    const elements = new Set(rows.map((row) => row.element)).size;
-    if (typeof top.cpu_us !== "number") {
-      return `${many(totals.length, "binary", "binaries")} ran; ${top.binary} ran the most, `
-        + `${many(top.calls, "call")}.`;
-    }
-    const cost = `${many(top.calls, "call")}, ${quantity(top.cpu_us, "duration_us")} of CPU`;
-    // `UX-4631`: the few programs that took half the CPU, named for a reader who does not know them.
-    const ranked = programsByCpu(payload), all = cpuOf(payload, ranked);
-    let held = 0;
-    const half = ranked.findIndex((row) => (held += row.cpu_us) >= all / 2) + 1;
-    const called = ranked.slice(0, half).map((row) => (programIs(row.binary) ? `${row.binary} (${programIs(row.binary)})` : row.binary));
-    if (totals.length > 1 && half && half <= 3) {
-      return `${["One binary", "Two binaries", "Three binaries"][half - 1]} took ${quantity(held / all, "share")} of the ${quantity(all, "duration_us")} of CPU: `
-        + `${called.length > 1 ? `${called.slice(0, -1).join(", ")} and ` : ""}${called.at(-1)}.`;
-    }
-    return totals.length === 1
-      ? `One binary, ${top.binary}, ran in ${many(top.elements, "element")}: ${cost}.`
-      : `${many(totals.length, "binary", "binaries")} ran in `
-        + `${many(elements, "element")}; ${top.binary} cost the most, `
-        + `${cost} in ${many(top.elements, "element")}.`;
-  },
 };
 
 /** The answer that stands beside this part's question while it is shut. */
 export const partTime = {
   id: "time",
-  // The run's wall-clock and the biggest thing it went on, named by
-  // the attribution split rather than by this file's opinion.
   answer({ payload }) {
-    const total = payload?.total_duration_us;
-    const buckets = Object.fromEntries(
-      Object.entries(payload?.attribution ?? {}).filter(
-        ([key, value]) => key.endsWith("_us") && typeof value === "number"));
-    const worst = largest(buckets);
+    const total = payload?.total_duration_us, share = payload?.headline?.chain_share;
+    const worst = largest(Object.fromEntries(Object.entries(payload?.attribution ?? {}).filter(([key]) => key.endsWith("_us"))));
     if (typeof total !== "number" || !worst) return null;
-    return `${quantity(worst.value / total, "share")} of the ${duration(total)} was ${title(worst.key, "duration_us").toLowerCase()}`
-      + `${longest(payload?.critical_path_detail)}.`
-      + (worst.value / total >= ONE_COLOUR ? theRest(buckets, worst.key) : "");
+    const held = payload.findings?.find((finding) => finding.id === "time-concentration")?.evidence, names = held?.rows?.map((row) => bare(row.element_uid)) ?? [];
+    const chain = worst.key === "execution_on_chain_us";
+    const first = chain && typeof share === "number" ? `The critical path is ${quantity(share, "share")} of the time tasks were running.`
+      : `${duration(worst.value)} of the ${duration(total)} was ${chain ? "the critical path building" : TERMS[worst.key]?.toLowerCase() ?? "lost"}.`;
+    return first + (names.length && typeof held.share_of_path === "number"
+      ? ` ${names.length === 1 ? "One element" : `${tally(names.length)} elements`}, ${list(names)}, ${names.length === 1 ? "is" : "are"} ${quantity(held.share_of_path, "share")} of it.` : "");
+  },
+  // The older blocks these rows say in one place each.
+  sections: ["overview", "attribution", "critical-path-drawn", "critical_path_detail", "binary_cost", "by_binary", "cpu_time", "configure_phase", "latent_heavies",
+    "cache", "fetch_build_overlap", "wall_clock_share_us", "element_duration_distribution", "pipeline_overhead", "floors", "perfetto-questions"],
+  draw(context) {
+    return [...rowsOf([path, programs, heavies, lengths, lost, cached], context), alsoFound("time", context.payload.findings), timelineQueries(context)];
   },
 };
-
-/** `UX-4626`: the parts of the wall clock its longest one leaves, longest first, where no bar is drawn. */
-function theRest(buckets, but) {
-  const parts = Object.entries(buckets).filter(([key, value]) => key !== but && value > 0).sort((a, b) => b[1] - a[1]);
-  return parts.length ? ` The rest: ${parts.map(([key, value]) => `${duration(value)} ${title(key, "duration_us").toLowerCase()}`).join(", ")}.` : "";
-}
-
-/** `UX-4623`: the fewest of the path's longest elements that hold half of it, up to four; nothing where that takes more. */
-function longest(path) {
-  if (!Array.isArray(path) || path.length < 3) return "";
-  const rows = [...path].sort((a, b) => (b.share_of_path ?? 0) - (a.share_of_path ?? 0));
-  let held = 0, n = 0;
-  while (held < .5 && n < rows.length) held += rows[n++].share_of_path ?? 0;
-  if (held < .5 || n > 4) return "";
-  const names = rows.slice(0, n).map((row) => row.element_uid);
-  return `; ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are` : `${names[0]} is`} ${quantity(held, "share")} of the critical path`;
-}

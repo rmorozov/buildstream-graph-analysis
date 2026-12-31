@@ -14,7 +14,7 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-#: Read at 1600, a place the landed page has, take the box's MODE result, Back, Forward.
+#: Read at 1200, a place the landed page has, take the box's MODE result, Back, Forward.
 _JUMP = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -29,11 +29,12 @@ _JUMP = r"""
   // An entry of the page's own, so a Back that keeps no place stays on the page to be read.
   history.pushState(null, "", location.href);
   const length = history.length;
-  scrollTo(0, 1600);
+  // `UX-4658`: the page as it lands ends near 1,500 px, so the place read is above that.
+  scrollTo(0, 1200);
   await rest();
   // A section first rendered where this lands trades its 600 px placeholder for its size, and anchoring moves; land again.
   // UX-1350: and read there past the page's 1 s dwell, or the re-land is the climb's first step.
-  if (Math.round(scrollY) !== 1600) { scrollTo(0, 1600); await rest(); await wait(1100); }
+  if (Math.round(scrollY) !== 1200) { scrollTo(0, 1200); await rest(); await wait(1100); }
   const y = Math.round(scrollY);
   // UX-1350: the block read, since the climb renders sections above it and anchoring moves scrollY.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
@@ -51,7 +52,7 @@ _JUMP = r"""
   await wait(1500);
   const after = Math.round(scrollY);
   const pushed = history.length - length;
-  const row = MODE === "binary" ? document.querySelector("#by_binary [data-binary]") : null;
+  const row = MODE === "binary" ? document.querySelector("#table-by_binary [data-binary]") : null;
   const tools = row?.closest("table")?.parentNode?.querySelector(":scope > .table-tools");
   const land = row && tools ? { stuck: Math.round(tools.getBoundingClientRect().bottom), top: Math.round(row.getBoundingClientRect().top),
     shown: [...row.closest("table").querySelectorAll(":scope > tbody > tr")].filter((r) => r.offsetParent).length } : null;
@@ -95,10 +96,10 @@ def test_the_narrow_rail_jump_box_keeps_the_place_read(browser, big, big_binarie
         big_binaries if mode == "binary" else big, _JUMP.replace("MODE", f'"{mode}"'), width=390, height=844
     )
     assert got["reach"], "the search is out of the reader's sight"
-    assert got["y"] == 1600 and abs(got["drift"]) <= 1, got
+    assert got["y"] == 1200 and abs(got["drift"]) <= 1, got
     assert got["answers"] == 0, got
     if mode == "binary":
-        assert got["pushed"] == 1 and got["hash"].startswith("#by_binary"), got
+        assert got["pushed"] == 1 and got["hash"].startswith("#table-by_binary~"), got
         land = got["land"]
         assert land and 0 < land["stuck"] <= land["top"] + 1 and land["shown"] == 1, got
     else:

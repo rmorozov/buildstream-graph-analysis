@@ -55,8 +55,11 @@ _LOOK = r"""
   for (const b of document.querySelectorAll("section.chapter")) {
     b.setAttribute("data-open", "true");
   }
+  document.querySelector("#figures .more-lines")?.click();
   const keys = [...document.querySelectorAll("section[data-section]")]
-    .map((s) => s.getAttribute("data-section"));
+    .map((s) => s.getAttribute("data-section"))
+    // `UX-4658`, `UX-4660`: a population a question draws as bars has its table in the list of every figure, and a record its lines there.
+    .concat([...document.querySelectorAll("#figures [data-figure]")].map((n) => n.getAttribute("data-figure").split(".")[0]));
   const text = (document.querySelector("main") || document.body).textContent;
   return { sections: keys, text: text.replace(/\s+/g, " ") };
 })()
@@ -74,7 +77,7 @@ def booted(browser, tmp_path_factory):
     """`macro_micro` - the one committed fixture with a Plane 2 report
     beside its run (`UX-359` is why the whole snapshot is copied)."""
     uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path_factory.mktemp("u370"))
-    return browser.measure(uri, _LOOK, 1440, 900)
+    return browser.measure(uri, pages.every_table(_LOOK), 1440, 900)
 
 
 def _report():

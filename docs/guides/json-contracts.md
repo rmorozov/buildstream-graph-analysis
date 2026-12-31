@@ -189,7 +189,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **930 keys** today, and
+its own nine buckets are not. The surface is **936 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -242,7 +242,7 @@ can look one up.
 | `cpu_time` | The run-level CPU totals beside `element_cpu_time`, with the sentence saying what a CPU figure here is and is not. |
 | `resource_pressure` | The run-level coverage beside `element_resource_pressure`, and what each counter counts. |
 | `configure_phase` | The share of CPU spent configuring rather than building. A floor, for the reason its own `note` gives. |
-| `element_duration_distribution` | How this run's element durations are spread — the answer to "is 40s slow *here*?". Nearest-rank percentiles. |
+| `element_duration_distribution` | How this run's element durations are spread — the answer to "is 40s slow *here*?". Nearest-rank percentiles. `steps` counts the elements from `from_us` to `to_us` long, with the time they took (`work_us`) and its part of all (`work_share`), over fixed lengths; `long_tail` is the longest that hold at least half of it (`UX-4658`). |
 | `blast_radius_distribution` | How many elements sit downstream of each, across this graph. "753 downstream" is p99.9 in 1,202 elements and unremarkable in 40,000. |
 | `fan_in_distribution` | Its mirror: how many elements each *pulls in*, across this graph. "8 upstream" is unremarkable in a 40,000-element run and p99 in a graph of forty. |
 | `element_join_coverage` | How far the two-plane join reaches: `joined_elements`, each plane's count, and the elements only one plane saw. `joined_elements` is `0` where the Plane 2 report shares no element with the run, and none of the report is then used (`UX-1999`). |

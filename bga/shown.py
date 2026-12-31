@@ -67,3 +67,30 @@ def command(text, limit: int = 60) -> str:
         return text
     kept = text[: limit + 1].rsplit(" ", 1)[0]
     return (kept if limit // 2 < len(kept) <= limit else text[:limit]).rstrip() + " …"
+
+
+#: `UX-4658`: the lengths a reader can say, in microseconds.
+DURATION_STEPS_US = (100_000, 1_000_000, 10_000_000, 60_000_000, 300_000_000, 900_000_000, 3_600_000_000)
+
+
+def duration_steps(values) -> dict:
+    """`{steps, long_tail}`: how many elements took how long, and the share of all their time each step holds.
+
+    `long_tail` is the longest elements that hold at least half of it, cut at a step; absent where no time was recorded.
+    """
+    took = sorted(int(v) for v in values if v is not None)
+    total, longest = sum(took), took[-1] if took else 0
+    if not total:
+        return {}
+
+    def held(start, end=None):
+        some = [us for us in took if us >= start and (end is None or us < end)]
+        return {'elements': len(some), 'work_us': sum(some), 'work_share': sum(some) / total}
+
+    # A step under a two-thousandth of the longest is no step here, and an end no element reaches is no step at all.
+    edges = [0, *(us for us in DURATION_STEPS_US if longest / 2000 <= us <= longest)]
+    steps = [{'from_us': start, 'to_us': end, **held(start, end)} for start, end in zip(edges, [*edges[1:], None])]
+    tail = next(
+        cut for cut in ({'from_us': start, **held(start)} for start in reversed(edges)) if cut['work_share'] >= 0.5
+    )
+    return {'steps': steps, 'long_tail': tail}

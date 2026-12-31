@@ -33,7 +33,7 @@ How: `python3 -m tools.bga_view RUN --export page.html` on round 373's page and 
 `PYTHONPATH=. python3 docs/audits/data/round-371/page_heights.py page.html`. The build is `fdsdk@798668ba` of round 352, 131 elements built. With every
 chapter open the page is longer: a drawing of the CPU stands where one line did.
 
-One limit went up: the page's own half of an export, 213,000 to 218,000 bytes (216,144 read).
+One limit went up: the page's own half of an export, 213,000 to 218,000 bytes (216,234 read).
 
 ## Checks
 

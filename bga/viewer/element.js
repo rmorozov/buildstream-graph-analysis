@@ -177,6 +177,8 @@ function pathSegments(path) {
  * reader, the page prints the prose.
  */
 function joinDetail(record, entry) {
+  // The wait covers the processes it was read for, so it stands beside their CPU and no other.
+  record.queue = { ran: entry.runq_cpu_us, waited: entry.runq_us, of: entry.runq_measured, not: entry.runq_unmeasured };
   for (const advice of entry.recommendations ?? []) {
     if (!advice?.text) continue;
     record.advice.push({
@@ -681,7 +683,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
   const figures = [...record.rows, ...record.maps ?? []].filter((one, at, all) => one.field !== "element_durations"
     && all.findIndex((two) => two.field === one.field) === at);
   const read = (field) => figures.find((one) => one.field === field)?.value;
-  const [ran, waited] = [read("cpu_us"), read("runq_us")], split = ran > 0 && typeof waited === "number";
+  const { ran, waited, of, not } = record.queue ?? {}, split = ran > 0 && typeof waited === "number";
   const programs = record.binaries.filter((row) => row.cpu_us > 0).sort((one, two) => two.cpu_us - one.cpu_us);
   const drawn = new Set([split && "starved-for-a-core", programs.length && "cpu-concentration"]);
   const advice = (record.advice ?? []).filter((one) => !drawn.has(one.id));
@@ -696,7 +698,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
     const bar = el("div", { class: "split", "aria-hidden": "true" }, el("span"), el("span"));
     [...bar.children].forEach((part, at) => { part.style.flexGrow = String([ran, waited][at]); });
     section.append(el("p", { "data-role": "ran-and-waited", "data-advice": full?.id, "data-severity": full?.severity },
-      `Its processes ran for ${format(ran, "duration_us")} of CPU and waited ${format(waited, "duration_us")} for a free core.`
+      `${not > 0 ? `${format(of, "count")} of its ${format(of + not, "count")} processes` : "Its processes"} ran for ${format(ran, "duration_us")} of CPU and waited ${format(waited, "duration_us")} for a free core.`
       + (full ? " It needs less CPU work or more cores, not another recipe." : "")),
     bar, el("p", { class: "split-ends muted", "aria-hidden": "true" }, el("span", {}, "ran"), el("span", {}, "waited")));
   }

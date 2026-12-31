@@ -37,7 +37,7 @@ folds between a reader and what ran              3        0
 folds                                            4        2
 ```
 
-git opens on *Its processes ran for 30.7 min of CPU and waited 1 h 4 min for a free core. It needs less CPU work or more cores, not another recipe*, then
+git opens on *9,060 of its 9,081 processes ran for 30.6 min of CPU and waited 1 h 4 min for a free core. It needs less CPU work or more cores, not another recipe*, then
 lto1, 74.6% of its CPU in 578 runs.
 
 | mutation | reddened |
@@ -53,8 +53,13 @@ lto1, 74.6% of its CPU in 578 runs.
 | the figures a reader decides by are lost | the same |
 | the link to the findings opens nothing | the same |
 | the largest memory is lost | the same |
+| the CPU of every process, beside the wait of some | `test_a_fix_says_why_it_is_slow.py`, what it ran and waited |
+| the processes whose wait was not read are not counted | the same |
 
 *The figures nobody decides by are lost* passed the first form of the guard, which looked for two of the others. It looks for `cpu_coverage` and
 `saving_share` now.
+
+The review found the first form comparing the wait with the CPU of every process, while the wait is read for some of them only. The CPU is
+`runq_cpu_us` now, and the sentence counts the processes when any had no reading.
 
 **Deviation from the Required Fix:** none.

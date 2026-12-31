@@ -77,10 +77,15 @@ def _measured(said):
         row["cpu_us"] = CPU.get(row["binary"], 0)
         row["elements"] = 1 if row["binary"] == "ld" else 7
     said["cpu_time"]["total_cpu_us"] = sum(CPU.values())
-    waits = {"core.bst": 30_000_000, "lib-a.bst": 0}
+    waits = {
+        "core.bst": (30_000_000, 3_000_000, 1_201, 9),
+        "lib-a.bst": (0, 1_000_000, 4, 0),
+        "lib-b.bst": (5_000_000, None, 4, 0),
+    }
     for entry in said["element_join"]:
         if entry["element"] in waits:
-            entry["runq_us"] = waits[entry["element"]]
+            fields = ("runq_us", "runq_cpu_us", "runq_measured", "runq_unmeasured")
+            entry.update(zip(fields, waits[entry["element"]], strict=True))
         if entry["element"] == "core.bst":
             entry["recommendations"].insert(0, {"id": "starved-for-a-core", "severity": "high", "text": FULL})
     return said
@@ -207,16 +212,21 @@ class TestTheCpuStandsByProgram:
 @_WIDTHS
 class TestAnElementOpensOnWhereItsTimeWent:
     def test_it_says_what_it_ran_and_waited(self, got, width):
-        cards, said = got["measured", width]["cards"], _join(got["measured", width]["payload"])
+        """The CPU beside a wait is that of the processes the wait was read for, and the rest are counted."""
+        cards = got["measured", width]["cards"]
         core, idle, other = cards["core.bst"], cards["lib-a.bst"], cards["lib-b.bst"]
-        cpu = said["core.bst"]["cpu_us"]
         assert core["said"] == (
-            f"Its processes ran for {shown.duration(cpu)} of CPU and waited 30.0 s for a free core."
+            "1,201 of its 1,210 processes ran for 3.0 s of CPU and waited 30.0 s for a free core."
             " It needs less CPU work or more cores, not another recipe."
         )
-        assert abs(core["parts"] - cpu / (cpu + 30_000_000)) < 0.01
+        assert abs(core["parts"] - 3 / 33) < 0.01
         assert "starved-for-a-core" not in core["advice"], "the sentence says it"
-        assert idle["said"].endswith("for a free core.") and other["said"] is None and other["parts"] is None
+        assert (
+            idle["said"].startswith("Its processes ran for 1.0 s")
+            and idle["said"].endswith("for a free core.")
+            and other["said"] is None
+            and other["parts"] is None
+        )
 
     @pytest.mark.parametrize("name", ["path", "small", "measured"])
     def test_what_ran_is_its_costliest_programs(self, got, name, width):

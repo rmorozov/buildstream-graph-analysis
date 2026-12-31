@@ -15,6 +15,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 EXIT_OK = 0
 EXIT_DURATION_REGRESSION = 4
 EXIT_EFFICIENCY_REGRESSION = 5
@@ -138,6 +140,19 @@ def test_the_two_gates_are_independent(tmp_path):
     )
     assert efficiency_only.returncode == EXIT_EFFICIENCY_REGRESSION
     assert duration_only.returncode == EXIT_OK
+
+
+@pytest.mark.parametrize("threshold, says", [("5", True), ("500", False)])
+def test_the_efficiency_exit_hides_no_other_failure(tmp_path, threshold, says):
+    """UX-4343: with both gates failed the exit is the efficiency gate's, and stderr names both."""
+    pair = _concurrent(tmp_path, "baseline"), _serialized(tmp_path, "candidate")
+    done = _run_bga(
+        ["compare", *map(str, pair), "--fail-on-efficiency-regression", "--fail-on-regression"]
+        + ["--regression-threshold", threshold]
+    )
+    assert done.returncode == EXIT_EFFICIENCY_REGRESSION, done.stderr
+    assert "Efficiency gate FAILED" in done.stderr
+    assert ("Regression gate FAILED" in done.stderr) is says, done.stderr
 
 
 def test_neither_gate_requested_still_exits_zero(tmp_path):

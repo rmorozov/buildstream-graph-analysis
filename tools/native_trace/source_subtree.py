@@ -5,7 +5,7 @@ The compiler proper is `cc1`, `cc1plus`, a `clang -cc1`, or a `clang -c`/`-S` dr
 is the first token with a source suffix that is no option's value; a path is normalised (`..`) and keyed by its
 directory. At `finish` an element's tree is the top-level component holding the most CPU, its root the common
 directory under it, and its directories are summed under that root at depth 1 and 2. A relative path, an
-`argv=cut` record, one with no input and one outside the tree go to the published unkeyed bucket, so for every
+`argv=cut` record, one with no input, one outside the tree and a build system's scratch folder go to the published unkeyed bucket, so for every
 element `sum(depth_N) + depth_N_rest + unkeyed == compiler_cpu_us`, exactly (`invariant_holds`). Integer sums and
 lists merged by `absorb`, drivers resolved at `finish`: N shards' fold is the one-pass fold.
 """
@@ -66,6 +66,19 @@ def input_path(words, driver: bool = False):
 def directory_key(path: str) -> str:
     """An absolute input's directory, `..` resolved; two files of one name in two directories stay apart."""
     return os.path.dirname(os.path.normpath("/" + path.lstrip("/")))
+
+
+def is_scratch(directory: str) -> bool:
+    """UX-4466: a folder made for a probe or a generated file, never a source's: meson's and cmake's own, g-ir-scanner's, and all of /tmp, where BuildStream stages no source.
+
+    `CMakeFiles/<target>.dir` is kept: a target's precompiled header is compiled there."""
+    parts = directory.split("/")[1:]
+    return (
+        parts[0] == "tmp"
+        or "meson-private" in parts
+        or any(name.startswith("tmp-introspect") for name in parts)
+        or any(name == "CMakeFiles" and not after.endswith(".dir") for name, after in zip(parts, [*parts[1:], ""]))
+    )
 
 
 def _empty() -> dict:
@@ -164,7 +177,10 @@ def _keyed(record: dict, words, driver: bool) -> str:
     path = input_path(words, driver)
     if path is None:
         return PATHLESS
-    return directory_key(path) if os.path.isabs(path) else RELATIVE
+    if not os.path.isabs(path):
+        return RELATIVE
+    directory = directory_key(path)
+    return OUTSIDE if is_scratch(directory) else directory
 
 
 def _top(directory: str) -> str:

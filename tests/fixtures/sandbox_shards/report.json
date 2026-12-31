@@ -1,60 +1,70 @@
 {
  "_opens_coverage": {
   "e0.bst": {
+   "hook_only": 30,
    "opens_coverage": 1.0,
    "opens_covered": 36,
    "processes": 36,
    "spine_only": 0
   },
   "e1.bst": {
+   "hook_only": 30,
    "opens_coverage": 1.0,
    "opens_covered": 36,
    "processes": 36,
    "spine_only": 0
   },
   "e2.bst": {
+   "hook_only": 30,
    "opens_coverage": 1.0,
    "opens_covered": 36,
    "processes": 36,
    "spine_only": 0
   },
   "e3.bst": {
+   "hook_only": 31,
    "opens_coverage": 1.0,
    "opens_covered": 37,
    "processes": 37,
    "spine_only": 0
   },
   "hook.bst": {
+   "hook_only": 17,
    "opens_coverage": 1.0,
    "opens_covered": 17,
    "processes": 17,
    "spine_only": 0
   },
   "loose.bst": {
+   "hook_only": 14,
    "opens_coverage": 1.0,
    "opens_covered": 17,
    "processes": 17,
    "spine_only": 0
   },
   "old.bst": {
+   "hook_only": 14,
    "opens_coverage": 1.0,
    "opens_covered": 17,
    "processes": 17,
    "spine_only": 0
   },
   "shared.bst": {
+   "hook_only": 42,
    "opens_coverage": 1.0,
    "opens_covered": 51,
    "processes": 51,
    "spine_only": 0
   },
   "spine0.bst": {
+   "hook_only": 0,
    "opens_coverage": 1.0,
    "opens_covered": 3,
    "processes": 3,
    "spine_only": 0
   },
   "strips.bst": {
+   "hook_only": 3,
    "opens_coverage": 1.0,
    "opens_covered": 3,
    "processes": 3,
@@ -1250,281 +1260,185 @@
  "compile_cost_by_subtree": {
   "e0.bst": {
    "compiler_cpu_us": 1800000,
-   "depth_1": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 14,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 1600000,
-    "outside_tree": 0,
+    "cpu_us": 1800000,
+    "outside_tree": 2,
     "pathless": 0,
-    "processes": 12,
+    "processes": 14,
     "relative": 12
    }
   },
   "e1.bst": {
    "compiler_cpu_us": 1800000,
-   "depth_1": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 14,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 1600000,
-    "outside_tree": 0,
+    "cpu_us": 1800000,
+    "outside_tree": 2,
     "pathless": 0,
-    "processes": 12,
+    "processes": 14,
     "relative": 12
    }
   },
   "e2.bst": {
    "compiler_cpu_us": 1800000,
-   "depth_1": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 14,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 1600000,
-    "outside_tree": 0,
+    "cpu_us": 1800000,
+    "outside_tree": 2,
     "pathless": 0,
-    "processes": 12,
+    "processes": 14,
     "relative": 12
    }
   },
   "e3.bst": {
    "compiler_cpu_us": 1800000,
-   "depth_1": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 200000,
-     "processes": 2,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 14,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 1600000,
-    "outside_tree": 0,
+    "cpu_us": 1800000,
+    "outside_tree": 2,
     "pathless": 0,
-    "processes": 12,
+    "processes": 14,
     "relative": 12
    }
   },
   "hook.bst": {
    "compiler_cpu_us": 900000,
-   "depth_1": [
-    {
-     "cpu_us": 100000,
-     "processes": 1,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 100000,
-     "processes": 1,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 7,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 800000,
-    "outside_tree": 0,
+    "cpu_us": 900000,
+    "outside_tree": 1,
     "pathless": 0,
-    "processes": 6,
+    "processes": 7,
     "relative": 6
    }
   },
   "loose.bst": {
    "compiler_cpu_us": 900000,
-   "depth_1": [
-    {
-     "cpu_us": 100000,
-     "processes": 1,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 100000,
-     "processes": 1,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 7,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 800000,
-    "outside_tree": 0,
+    "cpu_us": 900000,
+    "outside_tree": 1,
     "pathless": 0,
-    "processes": 6,
+    "processes": 7,
     "relative": 6
    }
   },
   "old.bst": {
    "compiler_cpu_us": 900000,
-   "depth_1": [
-    {
-     "cpu_us": 100000,
-     "processes": 1,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 100000,
-     "processes": 1,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 7,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 800000,
-    "outside_tree": 0,
+    "cpu_us": 900000,
+    "outside_tree": 1,
     "pathless": 0,
-    "processes": 6,
+    "processes": 7,
     "relative": 6
    }
   },
   "shared.bst": {
    "compiler_cpu_us": 2700000,
-   "depth_1": [
-    {
-     "cpu_us": 300000,
-     "processes": 3,
-     "subtree": "."
-    }
-   ],
+   "depth_1": [],
    "depth_1_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
-   "depth_2": [
-    {
-     "cpu_us": 300000,
-     "processes": 3,
-     "subtree": "."
-    }
-   ],
+   "depth_2": [],
    "depth_2_rest": {
     "cpu_us": 0,
     "subtrees": 0
    },
    "processes": 21,
-   "root": "/tmp",
+   "root": null,
    "unkeyed": {
     "argv_cut": 0,
-    "cpu_us": 2400000,
-    "outside_tree": 0,
+    "cpu_us": 2700000,
+    "outside_tree": 3,
     "pathless": 0,
-    "processes": 18,
+    "processes": 21,
     "relative": 18
    }
   }

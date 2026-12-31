@@ -293,5 +293,15 @@
   "file": "tests/unit/test_the_viewer_splits_along_its_seams.py",
   "sha": "e9e33a42305c70a09296bc3ecf67ffc5b30fc310",
   "round": 371
+ },
+ {
+  "file": "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",
+  "sha": "80fe1eaca13674246650e01a95de9db1c8503ad2",
+  "round": 378
+ },
+ {
+  "file": "tests/unit/test_nothing_the_lab_starts_outlives_it.py",
+  "sha": "80fe1eaca13674246650e01a95de9db1c8503ad2",
+  "round": 378
  }
 ]

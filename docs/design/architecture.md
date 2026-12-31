@@ -453,7 +453,7 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
-Updated 2026-12-31 (after `UX-4663`), covering two counts in the chapter
+Updated 2026-12-31 (after `UX-4660`), covering two counts in the chapter
 paragraph and this entry: how builds changed over time is a page of its
 own, so the document has six chapters, and twelve of its sections are
 built by the page. `bga/viewer/` holds **34 modules**

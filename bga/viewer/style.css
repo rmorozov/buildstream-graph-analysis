@@ -1507,7 +1507,11 @@ section:has(> .row-menu) { position: relative; }
 }
 @media print {
   .row-menu, .views, section.chapter[data-chapter="decide"] > .chapter-head { display: none; }
-  .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 1.5rem minmax(0, 13.5rem) minmax(0, 1fr) 5rem 6rem; }
+  /* Every fix is printed, on a line that needs no box to tick and no button. */
+  .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 0 minmax(0, 16rem) minmax(0, 1fr) 5rem 6rem; padding: var(--space-1) 0; }
+  .fix-card > .more-lines { display: none; }
+  .fix-line { break-inside: avoid; }
+  .fix-line:not(:has(> .track)) > .fix-name { grid-column: 2 / -1; }
 }
 
 /* == the first screen: `part_first.js` == */

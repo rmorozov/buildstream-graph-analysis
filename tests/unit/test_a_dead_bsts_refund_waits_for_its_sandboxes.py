@@ -27,7 +27,7 @@ from tools.bst_run_wrapped import Launched, run_wrapped, shutdown_build_group, s
 from tools.jobserver import Pool, PoolSpec, _io, audit, bst_patch, bst_scheduler, controller, keeper
 from tools.jobserver.controller import PoolController
 
-pytestmark = pytest.mark.timeout(120)
+pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("pipes_let_go")]
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CEILING, RECIPE_S, KILL_AT = 4, 5, 2.0
 UNSTAGE_S = 1.5  # a TERMed recipe's end: past one audit interval, so an audit inside the drain is seen

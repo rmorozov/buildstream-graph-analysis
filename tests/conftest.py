@@ -39,7 +39,6 @@ import json
 import os
 import pathlib
 import signal
-import stat
 import subprocess
 import sys
 import time
@@ -47,6 +46,7 @@ import time
 import pytest
 import token_fault
 from _pytest.junitxml import xml_key
+from descriptors import descriptors, memory_path, pipes_let_go, pool_fifos  # noqa: F401
 from tiers import LARGE, MEDIUM, PAGE, PLACED_FLOOR_S, WIDE
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
@@ -131,19 +131,6 @@ def scratch_handlers():
         for sig in made._ENDS:
             if signal.getsignal(sig) is made._end:
                 signal.signal(sig, signal.SIG_DFL)
-
-
-@pytest.fixture(autouse=True)
-def pool_fifos(request):
-    """`UX-3828`: a FIFO of the test's own that it leaves open is let go: a user's pipes share one quota, and past it
-    Linux gives each new one 8 KB. `/dev/null` takes the number, so a thread parked on it can harm no later test."""
-    yield
-    if own := request.node.funcargs.get("tmp_path"):
-        for fd in map(int, os.listdir("/proc/self/fd")):
-            with contextlib.suppress(OSError):
-                if os.readlink(f"/proc/self/fd/{fd}").startswith(f"{own}/") and stat.S_ISFIFO(os.fstat(fd).st_mode):
-                    with open(os.devnull, "r+b", buffering=0) as null:
-                        os.dup2(null.fileno(), fd, inheritable=False)
 
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.

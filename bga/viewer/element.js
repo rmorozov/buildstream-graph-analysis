@@ -16,7 +16,7 @@
 import { identify, labelFor, shellLine } from "./controls.js";
 import { elementsDrawn, plural } from "./tables.js";
 import { CEILING, COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
-         title } from "./format.js";
+         quantity, title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
 import { joinHash } from "./viewstate.js";
 import {
@@ -925,58 +925,50 @@ export function renderCulprits(compare, schema = null) {
  * There is no third path. A subset the page cannot read and cannot ask
  * about renders the question, never a guess.
  */
-export function renderWhatIf(payload, ask = null, options = {}) {
+export function renderHorizon(payload, ask = null, options = {}) {
   const steps = payload?.optimization_horizon ?? [];
-  // `UX-2931`: the ranked fixes first, then the chain's plan; the plan's own order is what a prefix is read by.
+  const total = payload?.total_duration_us;
+  // `UX-2931`: the chain's plan in its own order, then a ranked fix it does not hold.
   const ranked = (payload?.headline?.top_actions ?? []).map((action) => action?.element_uid).filter(Boolean);
   const plan = steps.map((step) => step.element_uid);
-  const choices = [...new Set([...ranked, ...plan])];
-  if (!choices.length) return null;
+  const choices = [...new Set([...plan, ...ranked])];
+  if (!choices.length || !total) return null;
   const run = options.run ?? "RUN";
 
-  const section = document.createElement("section");
-  section.className = "whatif";
-  section.setAttribute("data-section", "whatif");
-  section.setAttribute("data-toc-label", "Choose the fixes");
-  const heading = document.createElement("h2");
-  heading.textContent = "Choose the fixes";
-  section.append(heading);
-  // `UX-650`: R1, derived rather than argued - the whole section is
-  // `payload.optimization_horizon`, and that key joins to R1 in
-  // `schemas._SECTION_READERS` through the `joint-saving`
-  // finding.
+  const section = el("section", { "data-section": "horizon", "data-toc-label": "What if I fix these?", "data-total-us": String(total) },
+    el("h2", {}, "What if I fix these?"));
+  // `UX-650`: R1 - this is `payload.optimization_horizon` as a plan, and that key joins to R1.
   declareReaders(section, ["R1"]);
-
-  const list = document.createElement("ul");
-  list.className = "whatif-choices";
-  const chosen = new Set();
-  const boxes = [];
-  for (const uid of choices) {
-    const row = document.createElement("li");
-    row.className = "whatif-choice";
-    row.setAttribute("data-element", uid);
-    const box = document.createElement("input");
-    box.setAttribute("type", "checkbox");
-    box.setAttribute("data-whatif-element", uid);
-    const label = document.createElement("label");
-    label.textContent = uid;
-    // UX-334: the label points at its box. It sat *beside* it with no
-    // `for`, which is a label that names nothing - the element name is
-    // not clickable and the checkbox has no accessible name at all.
-    labelFor(label, box, `whatif-${uid}`);
-    row.append(box, label);
+  const list = el("ol", { class: "horizon" });
+  // The critical path as it stands, which the bars below shorten: the run's own length is another figure where capacity binds.
+  const now = steps.length ? steps[0].makespan_after_us + steps[0].saving_us : total;
+  if (steps.length) list.append(horizonRow({ makespanUs: now, total: now }));
+  const chosen = new Set(plan);
+  const boxes = choices.map((uid, at) => {
+    const box = el("input", { type: "checkbox", "data-whatif-element": uid });
+    box.checked = chosen.has(uid);
+    const row = horizonRow({ box, element: uid, total: now, makespanUs: steps[at]?.makespan_after_us, saving: steps[at]?.saving_us });
     list.append(row);
-    boxes.push([box, uid]);
-  }
+    return [box, uid, row];
+  });
   section.append(list);
-
-  const answer = document.createElement("p");
-  answer.className = "whatif-answer";
-  answer.setAttribute("data-role", "whatif-answer");
+  if (steps.length) section.append(el("p", { class: "muted" }, "Each bar is the critical path with that fix and every one above it."));
+  // `UX-4496`: one tool, so the anchor the choices had lands on its answer.
+  const answer = el("p", { id: "whatif", class: "whatif-answer", "data-role": "whatif-answer" });
   section.append(answer);
+  // Why the savings stop adding up: what each step puts on the path.
+  const joins = steps.filter((step) => step.entering?.length);
+  if (joins.length) {
+    section.append(el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, "What joins the critical path after each fix"),
+      joins.map((step) => el("p", { class: "muted", "data-entering": step.entering.join(",") }, el("span", {}, `after ${step.element_uid}: `),
+        options.bounded?.("entering", step.entering) ?? step.entering.flatMap((uid, at) => [at ? ", " : "", el("a", { class: "element", href: `#${elementAnchor(uid)}` }, uid)])))));
+  }
 
   const show = () => {
-    const selected = [...new Set([...plan, ...choices])].filter((uid) => chosen.has(uid));
+    const selected = choices.filter((uid) => chosen.has(uid));
+    // A bar is that fix on top of every one above it, so one left out leaves the rest of the bars unsaid.
+    const out = plan.findIndex((uid) => !chosen.has(uid));
+    boxes.forEach(([, , row], at) => row.setAttribute("data-out", String(out >= 0 && at >= out)));
     if (!selected.length) {
       answer.setAttribute("data-source", "none");
       answer.removeAttribute("data-makespan-us");
@@ -985,13 +977,13 @@ export function renderWhatIf(payload, ask = null, options = {}) {
     }
     const published = publishedPrefix(payload, selected);
     if (published !== null) {
+      const saving = steps[selected.length - 1].cumulative_saving_us;
       answer.setAttribute("data-source", "published");
       answer.setAttribute("data-field",
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `If these took no time, the critical path would drop to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
-        + `${plural(selected.length, "step")} of the plan.`;
+        `If these took no time, the critical path would drop to ${duration(published)}${saved(saving)}${saving > 0 ? `, ${quantity(saving / total, "share")} of the build` : ""}.`;
       return;
     }
     if (!ask) {
@@ -1035,8 +1027,32 @@ export function renderWhatIf(payload, ask = null, options = {}) {
       show();
     });
   }
-  show();
+  // `UX-2841`: where capacity sets the wall the path's saving is not the build's, and no server is asked before a press.
+  if (steps.length && publishedPrefix(payload, plan) === null) {
+    answer.setAttribute("data-source", "published");
+    answer.textContent = `These would take ${duration(steps.at(-1).cumulative_saving_us)} off the critical path. This build waits on its capacity, `
+      + "so the build itself may save less: change a box to price a choice.";
+  } else show();
   return section;
+}
+
+function horizonRow({ box = null, element = null, makespanUs, total, saving }) {
+  const measured = typeof makespanUs === "number";
+  const row = el("li", { class: "horizon-step", "data-element": element, "data-makespan-after-us": measured ? String(makespanUs) : null,
+                         "data-saving-us": typeof saving === "number" ? String(saving) : null });
+  const name = el("span", { class: "horizon-label" }, element ? el("a", { class: "element", href: `#${elementAnchor(element)}` }, element) : "now");
+  if (box) {
+    const label = el("label", { "aria-label": `Fix ${element}` }, "fix");
+    labelFor(label, box, `whatif-${element}`);
+    name.prepend(box, label, " ");
+  }
+  row.append(name);
+  if (!measured) return row;
+  const bar = el("span", { class: "horizon-bar", "data-role": "bar" });
+  // A proportion of a published total; `setProperty`, as a custom property has no CSSOM alias (`UX-263`).
+  bar.style.setProperty("--w", `${(makespanUs / total) * 100}%`);
+  row.append(bar, el("span", { class: "horizon-value" }, duration(makespanUs)));
+  return row;
 }
 
 /** `UX-2931`: the published saving beside the total it leaves; a replay that ends later says so. */
@@ -1112,130 +1128,6 @@ export function renderEdgeWhatIf(payload, ask = null, options = {}) {
   return el("div", { "data-role": "edge-whatif" }, el("p", {}, label, select, " ", button), answer, pruned);
 }
 
-export function renderHorizon(payload, bounded = null) {
-  const steps = payload?.optimization_horizon ?? [];
-  const total = payload?.total_duration_us;
-  if (!steps.length || !total) return null;
-
-  const section = document.createElement("section");
-  section.setAttribute("data-section", "horizon");
-  section.setAttribute("data-toc-label", "What if I fix these");
-  section.setAttribute("data-total-us", String(total));
-  const heading = document.createElement("h2");
-  heading.textContent = "What if I fix these";
-  section.append(heading);
-  // `UX-650`: R1, the same derivation as `whatif` - this is
-  // `payload.optimization_horizon` as a plan, and that key joins to R1.
-  declareReaders(section, ["R1"]);
-
-  const list = document.createElement("ol");
-  list.className = "horizon";
-
-  // The run as it stands, so the bars below have something to shorten.
-  list.append(horizonRow({
-    label: "now", makespanUs: total, total,
-    element: null, saving: null, entering: [],
-  }));
-
-  let taken = [];
-  for (const step of steps) {
-    taken = taken.concat([step.element_uid]);
-    list.append(horizonRow({
-      label: taken.length === 1
-        ? `fix ${step.element_uid}`
-        : `+ fix ${step.element_uid}`,
-      makespanUs: step.makespan_after_us,
-      total,
-      element: step.element_uid,
-      saving: step.saving_us,
-      entering: step.entering ?? [],
-    }, bounded));
-  }
-  section.append(list);
-
-  // The total, from the last step's own published cumulative saving.
-  // Not a sum computed here - the payload already decided what the
-  // sequence is worth, and re-adding it would be a second answer.
-  const last = steps[steps.length - 1];
-  const cumulative = last?.cumulative_saving_us;
-  if (cumulative !== null && cumulative !== undefined) {
-    const summary = document.createElement("p");
-    summary.className = "horizon-total";
-    summary.setAttribute("data-role", "horizon-total");
-    summary.setAttribute("data-cumulative-saving-us", String(cumulative));
-    summary.setAttribute("data-total-us", String(total));
-    const share = (cumulative / total) * 100;
-    summary.textContent =
-      `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → up to ${duration(cumulative)} off the critical path, ${share.toFixed(0)}% of the run's ${duration(total)}`;
-    section.append(summary);
-  }
-  return section;
-}
-
-function horizonRow({ label, makespanUs, total, element, saving, entering },
-                    bounded = null) {
-  const row = document.createElement("li");
-  row.className = "horizon-step";
-  // The published value, on the element, so a guard can check the
-  // drawing against the payload without reading computed style.
-  row.setAttribute("data-makespan-after-us", String(makespanUs));
-  if (element) row.setAttribute("data-element", element);
-  if (saving !== null && saving !== undefined) {
-    row.setAttribute("data-saving-us", String(saving));
-  }
-
-  const name = document.createElement("span");
-  name.className = "horizon-label";
-  if (element) {
-    const link = document.createElement("a");
-    link.className = "element";
-    link.setAttribute("href", `#${elementAnchor(element)}`);
-    link.textContent = element;
-    name.append(document.createTextNode(label.startsWith("+") ? "+ fix " : "fix "),
-                link);
-  } else {
-    name.textContent = label;
-  }
-
-  const bar = document.createElement("span");
-  bar.className = "horizon-bar";
-  bar.setAttribute("data-role", "bar");
-  // One division, UX-202's rule: a proportion of a published total, not
-  // a quantity derived in the page.
-  // A custom property has no CSSOM alias, so `setProperty` is the
-  // only route that is not a style attribute (`UX-263`).
-  bar.style.setProperty("--w", `${(makespanUs / total) * 100}%`);
-
-  const value = document.createElement("span");
-  value.className = "horizon-value";
-  value.textContent = duration(makespanUs);
-
-  row.append(name, bar, value);
-
-  // What joins the critical path once this step is taken. The reason
-  // the savings stop adding up, and the reason this is a plan.
-  if (entering.length) {
-    const note = document.createElement("span");
-    note.className = "horizon-entering muted";
-    note.setAttribute("data-role", "entering");
-    note.append(document.createTextNode("→ "));
-    const folded = bounded?.("entering", entering);
-    if (folded) note.append(folded);
-    else entering.forEach((uid, i) => {
-      if (i) note.append(document.createTextNode(", "));
-      const link = document.createElement("a");
-      link.className = "element";
-      link.setAttribute("href", `#${elementAnchor(uid)}`);
-      link.textContent = uid;
-      note.append(link);
-    });
-    note.append(document.createTextNode(
-      entering.length === 1 ? " enters the path" : " enter the path"));
-    row.append(note);
-  }
-  return row;
-}
 
 // UX-226: what happened to this element since last time.
 //

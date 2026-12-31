@@ -33,11 +33,11 @@ import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch,
 // a module it would never inline (`UX-199`).
 import { renderCulprits, renderElementHistory, renderHorizon,
          renderElementSections, cardBody, ensureElementSection, uidForAnchor,
-         renderEdgeWhatIf, renderWhatIf, elementUids } from "./element.js";
+         renderEdgeWhatIf, elementUids } from "./element.js";
 import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
-import { anchor, collapsible, toc, scrollspy, stepper, runSelector,
+import { anchor, collapsible, currentChapter, toc, scrollspy, stepper, runSelector,
          jumpTargets, matches, paletteResults } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldSnapshot, foldTwins, markSince,
+import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldSnapshot, foldTwins, markSince,
          revealAndLand, setAllOpen } from "./chapters.js";
 // UX-302: the second of §1's two deliberate raw-JSON sites - the one
 // the reader asks for, per section, because pasting a section into an
@@ -830,22 +830,11 @@ async function boot() {
     });
     if (chain) root.append(chain);
 
-    // UX-219: the horizon as a plan rather than a five-column table.
-    // Placed with the chain, because "what is the path" and "what does
-    // fixing it buy" are the same question one step apart.
-    const horizon = contained(document, "horizon", "report.json",
-                              () => renderHorizon(payload, bounded));
+    // `UX-4496`: the plan as bars with a box each. A prefix of it is published; any other choice is asked of a
+    // server, or shown as the command where there is none (`UX-230`, `UX-199`).
+    const horizon = contained(document, "horizon", "report.json", () => renderHorizon(payload, served()
+      ? (elements) => ask("elements")(elements.join(",")) : null, { run: run.command_run, bounded }));
     if (horizon) root.append(horizon);
-
-    // UX-230: and the same plan with checkboxes. A prefix of the
-    // published sequence is read from the payload; anything else is
-    // asked of the server, which runs the projection `bga whatif`
-    // runs. Offline there is no server, so `ask` is null and the
-    // section shows the command instead of a control that cannot
-    // answer - `UX-199`'s shape for the blast box.
-    const whatif = renderWhatIf(payload, served()
-      ? (elements) => ask("elements")(elements.join(",")) : null, { run: run.command_run });
-    if (whatif) root.append(whatif);
 
     const overview = contained(document, "overview", "report.json",
                                () => renderOverview(payload));
@@ -1022,6 +1011,7 @@ async function boot() {
     jsonToggles(root, { document });
     headDoors(root);
     foldTwins(root, el);
+    foldAnswers(root, el);
     // `UX-355`: the rail's pair drives both fold layers. It used to
     // drive only the sections, which are default-open - so "Expand all"
     // did nothing at all from a fresh load, and "Collapse all" shut the
@@ -1223,7 +1213,8 @@ async function boot() {
     const keepPlace = (railed) => {
       // `UX-1203` follow-up: with no such place, an opened rail's reader is at the anchor.
       const place = !railed ? here() : read?.[0] === location.hash ? read[1] : { scrollY: window.scrollY, at: null };
-      window.history.replaceState({ ...window.history.state, folds: foldSnapshot(root), sections: controls.shut(), open: openFolds(root), line: null, path: null, ...place }, "");
+      window.history.replaceState({ ...window.history.state, folds: foldSnapshot(root), sections: controls.shut(), open: openFolds(root), line: null, path: null,
+        chapter: document.querySelector(".toc li[data-chapter][data-current]")?.dataset.chapter, ...place }, "");
     };
     // `UX-1203` follow-up: Chrome fires popstate inside a followed fragment link's click; that is no traversal.
     let following = false;
@@ -1305,6 +1296,8 @@ async function boot() {
       if (saved.sections) controls.restore(saved.sections);
       if (saved.open) shutFolds(root, saved.open);
       if (saved.rail) document.querySelector(".toc")?._fold?.(saved.rail === "true");
+      // `UX-4499`: on a narrow page the rail stands above the report, as long as the chapter it lists.
+      if (saved.chapter) currentChapter(document.querySelector(`.toc li[data-chapter="${saved.chapter}"]`), root);
       window.scrollTo?.(0, saved.scrollY ?? 0);
       const read = marked(saved);
       if (read && !read.closest("[hidden]")) { window.scrollBy?.(0, read.getBoundingClientRect().top - saved.lineTop); return; }

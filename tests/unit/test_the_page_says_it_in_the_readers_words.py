@@ -162,7 +162,8 @@ def test_the_decision_and_its_runbook_fit_two_pages_and_the_print_is_bounded(tmp
     page = pages.two_plane_uri(shape=("--layers", "8", "--width", "14"))
     after_the_runbooks_heading = """
 (() => {
-  let at = [...document.querySelectorAll("#decision *")].find((n) => !n.children.length && n.textContent.trim() === "What should I run next?");
+  // `UX-4494`: the fixes and what to run next are one list.
+  let at = document.querySelector('#decision [aria-label="What should I run next?"]');
   for (; at !== document.body; at = at.parentElement) while (at.nextElementSibling) at.nextElementSibling.remove();
 })()
 """

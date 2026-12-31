@@ -179,8 +179,7 @@ _ORDER = r"""
     const shown = [...decision.children].filter((n) => n.getBoundingClientRect().height > 0);
     const top = (n) => n.getBoundingClientRect().top;
     const fixes = top(decision.querySelector(".section-head, h2"));
-    return { above: shown.filter((n) => top(n) < fixes - 1).map((n) => n.className), picture: top(decision.querySelector(".lanes")) < fixes,
-      beside: Math.abs(top(decision.querySelector(".decision-fix")) - top(decision.querySelector(".decision-next"))) }; };
+    return { above: shown.filter((n) => top(n) < fixes - 1).map((n) => n.className), picture: top(decision.querySelector(".lanes")) < fixes }; };
   const out = [await read()];
   // A headline from an analysis that carries its own record has this fold (`renderProvenance`).
   decision.querySelector(".lanes").insertAdjacentHTML("beforebegin", '<details class="provenance"><summary>Why this?</summary></details>');
@@ -195,7 +194,6 @@ def test_the_picture_stands_above_the_fixes_whatever_is_over_it(tmp_path):
         plain, folded = browser.measure(pages.export_uri(HOST_CPU, tmp_path), _ORDER)
     assert plain["picture"] and folded["picture"], (plain, folded)
     assert len(folded["above"]) == len(plain["above"]) + 1, (plain, folded)
-    assert plain["beside"] < 1 and folded["beside"] < 1, (plain, folded)
 
 
 _SAID = r"""

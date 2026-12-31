@@ -241,7 +241,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   them into eight chapters, each named for a question the reader has -
   and the sections that answer it are the ones whose published
   `bga:question` is a spelling of that question. The table is in the
-  viewer rather than the schema because fourteen of the forty-eight
+  viewer rather than the schema because thirteen of the forty-eight
   sections are built by the page and published by no contract;
   `bga:rail` is the fallback, so a payload key added later lands in
   the chapter its rail already names. The rail lists the chapters and
@@ -441,6 +441,13 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-30 (after `UX-4496`), covering one count in the chapter
+table and this entry: the page builds thirteen of its sections itself,
+one fewer, because the plan and the choice of its fixes are one section
+(`UX-4496`). No contract id moves. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **67 top-level properties**) and
+`bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-30 (after `UX-4485`), covering one change to this
 document, this entry. `analyze/v7` gains the optional

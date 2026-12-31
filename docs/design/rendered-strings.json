@@ -12,11 +12,6 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What should I run next?"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "What this run supports"
   },
   {
@@ -43,11 +38,6 @@
     "exception": null,
     "role": "heading",
     "text": "Blast radius"
-  },
-  {
-    "exception": null,
-    "role": "heading",
-    "text": "Choose the fixes"
   },
   {
     "exception": null,
@@ -157,11 +147,6 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "And the floors underneath it"
-  },
-  {
-    "exception": null,
-    "role": "heading",
     "text": "Where did the wall-clock go?"
   },
   {
@@ -177,7 +162,7 @@
   {
     "exception": null,
     "role": "heading",
-    "text": "What if I fix these"
+    "text": "What if I fix these?"
   },
   {
     "exception": null,
@@ -457,7 +442,7 @@
   {
     "exception": null,
     "role": "button",
-    "text": "Copy command"
+    "text": "Copy bga blast"
   },
   {
     "exception": null,
@@ -473,6 +458,11 @@
     "exception": null,
     "role": "button",
     "text": "?"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Copy command"
   },
   {
     "exception": null,
@@ -562,7 +552,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Why ##"
+    "text": "Why ## \u00b7 all of its # ms"
   },
   {
     "exception": null,
@@ -587,6 +577,16 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Blast radius"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Questions worth asking in Perfetto"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Scheduling (#)"
   },
   {
@@ -607,7 +607,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "How these figures relate"
+    "text": "The floors underneath it, and how these figures relate"
   },
   {
     "exception": null,
@@ -627,6 +627,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "What joins the critical path after each fix"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "What is fixing each element in turn worth? as a table of # rows"
   },
   {
@@ -637,7 +642,82 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "What is big and off the chain?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How much of the run did each task hold?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What does this run want from this host?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Were the builders busy?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What did the machine cost to run this?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Buckets \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How much faster could this run possibly be?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Was the capacity right for this run?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How much ready work had not started?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What shape is this graph, in one line?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What shape is this dependency graph?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What does everything wait on?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How wide can this graph run?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How much faster could this graph go?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What could be built later, or not at all?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What could be built together?"
   },
   {
     "exception": null,
@@ -647,7 +727,27 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "What could be merged?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What forces this run to serialize?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which elements does nothing wait on?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Across the run \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How confident is each part of this report?"
   },
   {
     "exception": null,
@@ -657,7 +757,12 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "All # claims"
+    "text": "What did not add up?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Why does bga believe this?"
   },
   {
     "exception": null,
@@ -722,7 +827,27 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Run"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "When, and on what machine, was this captured?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which build of bga measured this?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Contracts \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How deep is this document?"
   },
   {
     "exception": null,
@@ -787,11 +912,6 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "Choose the fixes"
-  },
-  {
-    "exception": null,
-    "role": "rail-entry",
     "text": "Questions worth asking in Perfetto"
   },
   {
@@ -817,7 +937,7 @@
   {
     "exception": null,
     "role": "rail-entry",
-    "text": "What if I fix these"
+    "text": "What if I fix these?"
   },
   {
     "exception": null,
@@ -1397,6 +1517,11 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Copy bga correlate"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "Staged by"
   },
   {
@@ -1482,6 +1607,21 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Why"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Why ## \u00b7 of its #.# s, then another chain is the longest"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Why ## \u00b7 all of its #.# s"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "More findings \u00b7 #: # medium, # info, # also noted"
   },
   {
@@ -1502,12 +1642,52 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "How much of this run came from the cache?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Target closure \u00b7 # levels, # rows"
   },
   {
     "exception": null,
     "role": "summary",
+    "text": "Which binaries cost this build its time?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "As percentiles"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What did BuildStream spend outside the elements?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What does configuring cost, before anything is built?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What should the capacity be, and what decides it?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Pinned elements \u00b7 # levels, # row"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How are blast radii spread across this graph?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How are fan-ins spread across this graph?"
   },
   {
     "exception": null,
@@ -1518,6 +1698,11 @@
     "exception": null,
     "role": "summary",
     "text": "Binaries \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Do the two planes agree about the clock?"
   },
   {
     "exception": null,
@@ -1557,7 +1742,27 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "How much did Plane # see?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Static census \u00b7 # levels, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "How much of the build did the two planes agree on?"
+  },
+  {
+    "exception": "acronym",
+    "role": "summary",
+    "text": "What did the whole build cost in CPU?"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "What does a peak-memory figure here mean?"
   },
   {
     "exception": null,
@@ -1947,6 +2152,11 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Copy bga sweep"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "+# More"
   },
   {
@@ -2017,6 +2227,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Why ##"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "The rule \u00b7 # level, # row"
   },
   {
@@ -2053,6 +2268,11 @@
     "exception": null,
     "role": "summary",
     "text": "Criticality \u00b7 # level, # row"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Which durations could this run not express?"
   },
   {
     "exception": null,

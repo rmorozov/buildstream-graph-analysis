@@ -36,7 +36,7 @@ _READ = r"""
   return {
     first: chapter?.querySelector(":scope > section[data-section]")?.dataset.section ?? null,
     rows,
-    absence: card?.querySelector("p.empty-population")?.textContent ?? null,
+    absence: card?.querySelector(".empty-population")?.textContent ?? null,
   };
 })()
 """

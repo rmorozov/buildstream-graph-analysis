@@ -453,7 +453,8 @@ class TestTheControlsSayWhatTheyDo:
 
     def test_no_collapse_button_is_unnamed(self, census, label):
         out = census[label]
-        assert out["collapse"] > 20, out  # the walk found them
+        # `UX-4495`: a block with an answer opens on its own row, so the button is on the blocks that stand open.
+        assert out["collapse"] >= 8, out
         assert out["unnamed"] == 0, (
             f"{label}: {out['unnamed']} of {out['collapse']} collapse buttons have no accessible name"
         )

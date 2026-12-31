@@ -28,7 +28,7 @@
  * worth?") and `next_steps` ("What should I run next?") are three
  * spellings of *what should I do*, and they are one chapter.
  *
- * **Why the table is here and not in the schema.** Fourteen of the
+ * **Why the table is here and not in the schema.** Thirteen of the
  * forty-eight sections on the synthetic run (`UX-286`, round 39) are
  * built by the page and published by no contract at all - the decision
  * panel, the drawn critical path, the blast box, the element blocks. A
@@ -203,7 +203,7 @@ export const CHAPTERS = [
     // chapters guard's fixture is a single-plane run and this section
     // only exists when Plane 2 is present.
     sections: ["resource_blast", "blast", "blast-tree", "restructuring",
-               "whatif", "perfetto-questions"],
+               "perfetto-questions"],
     // The widest change this graph can absorb, from `elements.blast_radius`
     // - the population the chapter's own first table ranks.
     answer(payload) {
@@ -827,6 +827,30 @@ export function foldTwins(root, make) {
   }
 }
 
+/** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it.
+ *  A block that carries its chapter's drawing stays open. */
+const DRAWN = new Set(["utilization_envelope", "element_duration_distribution"]);
+export function foldAnswers(root, make) {
+  for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
+    const heading = section.querySelector("h2, h3");
+    const said = [...section.children].find((node) => node.getAttribute("data-role") === "section-answer")
+      ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
+    if (!heading || !said || DRAWN.has(section.getAttribute("data-section"))) continue;
+    const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
+    // The shim has no `childNodes`.
+    if (said.childNodes) answer.append(...said.childNodes); else answer.textContent = said.textContent;
+    said.remove();
+    const held = [...section.children].filter((node) => node !== heading).flatMap((node) => {
+      if (node.className !== "rest") return [node];
+      const [label, ...kids] = node.children;
+      return /figures$/.test(label.textContent) ? kids : [make("p", { class: "muted" }, label.textContent), ...kids];
+    });
+    const row = make("details", { class: "twin-row answer-row", "data-fold": "twin" }, make("summary", {}, heading, " ", answer));
+    row.append(...held);
+    section.replaceChildren(row);
+  }
+}
+
 export function applyRole(root, role) {
   const chosen = role || null;
   const sections = [...(root?.querySelectorAll?.("section[data-section]") ?? [])];
@@ -937,7 +961,7 @@ export function revealAndLand(node, behavior, at) {
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
   // `UX-4484`, `UX-4486`, `UX-4490`: a link to a finding, an element or a twin opens its row.
-  const row = (node?.className === "finding" || node?.hasAttribute?.("data-element") || TWINS[node?.id]) && node.querySelector?.(":scope > details");
+  const row = (node?.className === "finding" || node?.hasAttribute?.("data-element") || node?.querySelector?.(":scope > details.twin-row")) && node.querySelector?.(":scope > details");
   if (row) row.open = true;
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");

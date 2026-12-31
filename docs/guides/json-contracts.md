@@ -466,7 +466,7 @@ and `parallelism`:
 | `serialization_share` | How much of the graph has to run one thing after another. |
 | `cyclomatic_complexity` | Edges minus elements plus one — how tangled the graph is. |
 | `bottleneck_count`, `deferrable_leaves` | In `graph_summary`: elements everything funnels through, and leaf elements nothing downstream waits on. |
-| `best_case_speedup` | How much faster an unlimited-capacity replay of this graph would be. A multiplier, and a ceiling rather than a plan. Published in `graph_summary` and in `sensitivity`. |
+| `best_case_speedup` | How much faster this graph would be with unlimited capacity and critical-path elements that took no time. A multiplier, and a ceiling rather than a plan. Published in `graph_summary` and in `sensitivity`. |
 | `min_width`, `max_width`, `mean_width`, `width_uniformity` | In `parallelism`: the narrowest and widest levels, elements per level averaged, and how evenly that width is spread. Low uniformity means the graph pinches somewhere. |
 | `critical_path_us`, `total_improvable_time_us` | In `sensitivity`: the chain's duration, which the savings are measured against, and how much of it sits in elements that could move. |
 | `deepest_depth`, `deepest_path`, `deeper_than_three`, `deeper_than_three_share` | In `document_shape`, measured on the document as published: how far down its deepest leaf sits, one path that reaches it (`[]` for a list step), and the leaves more than three levels down as a count and a share. |

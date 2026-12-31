@@ -49,7 +49,7 @@ _READ = r"""
   await frames(20);
   const collapsed = cards.every((s) => !s.querySelector("details.element-row").open);
   const rest = [...document.querySelectorAll("details.rest")].map((d) => ({ key: d.closest("[data-section]").dataset.section, open: d.open,
-    above: [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit/.test(n.className)
+    above: [...d.parentElement.children].slice(0, [...d.parentElement.children].indexOf(d)).some((n) => /section-(answer|lead)|exhibit|whatif-answer/.test(n.className)
       && n.textContent.trim().length > 20), pairs: d.querySelectorAll(":scope > dl > dt").length, said: d.querySelector("summary").textContent }));
   const loose = [...document.querySelectorAll('section.chapter:not([data-chapter="decide"]) > section[data-section]')].filter((s) => !s.dataset.element
     && [...s.children].some((n) => /section-(answer|lead)|exhibit/.test(n.className))
@@ -90,7 +90,8 @@ class TestAnElementCardIsARow:
 
     def test_a_block_of_figures_folds_under_what_it_says(self, got, width):
         rest = got[width]["rest"]
-        assert len(rest) >= 8, rest
+        # A block with an answer is a row of its own (`test_a_chapter_is_questions_and_answers.py`); these are what is left.
+        assert len(rest) >= 3, rest
         for fold in rest:
             assert fold["open"] is False and fold["above"], fold
             if fold["said"].startswith("All "):
@@ -189,9 +190,9 @@ _SAVINGS = r"""
 (async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((d) => requestAnimationFrame(d));
   const said = (css) => [...document.querySelectorAll(css)].map((n) => n.textContent.trim()).filter(Boolean);
-  document.querySelector("#whatif input[type=checkbox]").click();
-  return { rows: said("details.element-row > summary > .worth"), fixes: said('.actions [data-field="saving_us"].worth'), total: said(".horizon-total"),
-    picked: said("#whatif [data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
+  [...document.querySelectorAll("#horizon input[type=checkbox]")].findLast((box) => box.checked).click();
+  return { rows: said("details.element-row > summary > .worth"), fixes: said('.actions [data-field="saving_us"].worth'),
+    picked: said("#whatif[data-source=published]"), drawn: [...document.querySelectorAll("[data-popover]")].map((n) => n.dataset.popover).filter((t) => /fixing it/.test(t)),
     basis: [...document.querySelectorAll('details.element-row > summary > .worth, .actions [data-field="saving_us"].worth')].filter((n) => n.textContent).map((n) => n.title) };
 })()
 """
@@ -204,7 +205,6 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
         got = browser.measure(uri, _SAVINGS, 1440, 900)
     assert all(got.values()), got
     assert [t for t in got["rows"] + got["fixes"] if not t.startswith("saves up to ")] == []
-    assert [t for t in got["total"] if " up to " not in t] == []
     assert [t for t in got["picked"] if not t.startswith("If these took no time, the critical path would ")] == []
     assert [t for t in got["drawn"] if "shortens the path by up to " not in t] == []
     assert all("takes no time" in t for t in got["basis"]), got["basis"]

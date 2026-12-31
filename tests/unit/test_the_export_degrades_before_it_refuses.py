@@ -178,7 +178,7 @@ const find = (n, pred) => {
   return null;
 };
 const intro = (options) => find(
-  app.renderQuestions(_makeNode, options), (n) => n.tagName === "p");
+  app.renderQuestions(_makeNode, options), (n) => n.tagName === "p" && n.attrs["data-planes"]);
 
 const NARROWED = { hasTimeline: true, tracePlanes: ["1"], elements: [],
                    timelineDegraded: "The whole timeline did not fit - it "

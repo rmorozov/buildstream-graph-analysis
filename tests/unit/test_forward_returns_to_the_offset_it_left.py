@@ -58,9 +58,10 @@ def browser():
 #: From UX-4484 on `#element_join_coverage` moves 44 px at 390, so 390 reads `#cpu_time`, which moves 649.
 #: From UX-4488 on `#cpu_time` holds still at 390, so 390 read `#binary_cost`, which moves 411 in Inter and 0 in DejaVu Sans;
 #: `#capacity_recommendation` moves 881 and 832.
+#: From UX-4495 on both of those hold still; `#by_binary` moves 1,031 at 1440 and 588 at 390.
 CASES = {
-    "1440": ("#binary_cost", "#restructuring--edges", 1440, 900),
-    "390": ("#capacity_recommendation", "#restructuring--edges", 390, 844),
+    "1440": ("#by_binary", "#restructuring--edges", 1440, 900),
+    "390": ("#by_binary", "#restructuring--edges", 390, 844),
 }
 
 

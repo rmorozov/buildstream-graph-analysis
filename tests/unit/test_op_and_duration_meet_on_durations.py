@@ -179,7 +179,7 @@ _MAP_NAMES = r"""
   Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => { copied = s; } }, configurable: true });
   localStorage.setItem("bga.copy-format", "markdown");
   const out = [];
-  for (const t of document.querySelectorAll("section[data-section] > div.map-table > table")) {
+  for (const t of document.querySelectorAll("section[data-section] > div.map-table > table, .answer-row > div.map-table > table")) {
     const heads = [...t.querySelectorAll(":scope > thead th")];
     const name = (th) => (th.querySelector("button.th-sort") ?? th).textContent.trim();
     const tools = t.parentNode.querySelector(".table-tools");

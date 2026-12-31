@@ -269,7 +269,8 @@ class TestARoleDemotesRatherThanHides:
         reached = page["reached"]
         assert reached, "no unmapped section was folded into a shut chapter"
         assert reached["chapterOpen"] == "true", reached
-        assert reached["collapsed"] == "false", reached
+        # `UX-4495`: a block with an answer is a row, which its chapter alone folds.
+        assert reached["collapsed"] in ("false", None), reached
         assert reached["height"] > 0, f"{reached['key']} is folded and cannot be brought back on screen: {reached}"
         assert reached["words"] > 3, reached
 
@@ -438,7 +439,7 @@ class TestTheDeclarationReachesThePage:
         declared = _declared_by_key()
         landed = driven[label]["landed"]["declares"]
         on_page = {key: roles for key, roles in landed.items() if key in declared}
-        assert len(on_page) >= 5, (
+        assert len(on_page) >= 4, (
             f"{label}: only {sorted(on_page)} of the page-built sections "
             f"that declare a role rendered; nothing below measures"
         )

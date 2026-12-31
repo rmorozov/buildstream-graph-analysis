@@ -98,6 +98,11 @@ next cut would be (`UX-1078`).
   The machine chapter draws the busy cores and the stretches with a core idle or too much work over the build (`UX-4487`).
 - **`bga view` says each thing once** (`UX-4490`, `UX-4492`): a section that repeats a drawing is one line under it, five findings stand open and the rest are counted, and a section's head is one quiet row.
   **A table opens on ten rows** (`UX-4491`), with a bar in the column it is sorted by, where it opened on 40.
+- **`bga view` asks and answers** (`UX-4495`): a block is one row, its question and what this run says, with the figures under it.
+  The fixes and the next steps are one list, each with its own command to copy (`UX-4494`). The build's time is one split bar, the plan carries the
+  boxes that choose its fixes, and element durations are counted by how long they took (`UX-4496`).
+- **Three faults of the page are gone**: a finding still open from an earlier run stood a word a line (`UX-4497`), a table's tools stood over
+  each other from 1,100 to 1,440 px (`UX-4498`), and the rail marked a neighbour of an entry pressed near the page's foot (`UX-4499`).
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.

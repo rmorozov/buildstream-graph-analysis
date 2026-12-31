@@ -66,7 +66,7 @@ _MEASURE = r"""
     .filter((node) => !node.hidden && node.getClientRects().length)
     .map((node) => ({ id: node.id, lines: lines(node) }));
   // The answer to `#cache`'s question is a share; the section opens with it (`UX-4488`).
-  const lead = document.querySelector('section[data-section="cache"] > .section-answer');
+  const lead = document.querySelector('section[data-section="cache"] > .answer-row > summary > .section-answer');
   const answer = lead?.dataset.said.split(" ").includes("hit_share") && /\d%/.test(lead.textContent) ? lead : null;
   for (const door of document.querySelectorAll("button.describe")) door.click();
   const opened = [...document.querySelectorAll("dl.pairs > dt[data-none] + dd > .description")]

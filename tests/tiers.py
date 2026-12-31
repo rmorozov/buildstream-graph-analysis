@@ -1298,6 +1298,8 @@ MEDIUM = (
     # `UX-1155`: 6.31 / 6.33s.
     "tests/unit/test_an_accessible_name_says_what_it_acts_on.py",  #  6.3s
     "tests/unit/test_a_page_says_each_thing_once.py",  #  3.9s
+    # `UX-4495`: 11.4s.
+    "tests/unit/test_a_chapter_is_questions_and_answers.py",  # 13.0s
     # `UX-1156`: 3.28 / 3.30s.
     "tests/unit/test_each_sentence_is_drawn_once.py",  #  3.3s
     # `UX-1158`: 10.11 / 10.59s.

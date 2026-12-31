@@ -79,11 +79,13 @@ DX_ONLY = ("button.copy-rows", "select.top-n")
 #: stands between the verdict and the first Copy (`UX-4482`; macro_micro 390 J1 466 -> 896). J3 and J4 wheel less.
 #: `UX-4488` re-bases all four J2s: a block's ? is with its figures, under the press that opens them; `UX-4486`'s rows halve J3's wheel.
 #: macro_micro 390 J2 is 17.15 in Inter and 17.72 in DejaVu Sans, which CI draws; two landings at once made it 18.81 and 20.47.
+#: `UX-4494`, `UX-4495` re-base all four, the larger of Inter and DejaVu Sans: rows halve the opened page, so J3's wheel is a third and
+#: the next chapter's button is often on screen, a longer hop in place of a scroll (1440 J3 5.64 -> 13.75 bits, 18,115 -> 6,915 px).
 MEASURED = {
-    ("macro_micro", 1440): {"J1": (4.58, 0), "J2": (23.28, 0), "J3": (5.64, 18115), "J4": (12.44, 7348)},
-    ("macro_micro", 390): {"J1": (2.11, 896), "J2": (17.72, 1524), "J3": (2.7, 25365), "J4": (7.69, 11622)},
-    ("both_scale", 1440): {"J1": (4.79, 0), "J2": (23.32, 1949), "J3": (6.47, 22364), "J4": (12.28, 6203)},
-    ("both_scale", 390): {"J1": (2.07, 965), "J2": (17.18, 2321), "J3": (3.45, 30269), "J4": (9.26, 8136)},
+    ("macro_micro", 1440): {"J1": (4.83, 0), "J2": (20.98, 0), "J3": (13.75, 6915), "J4": (11.34, 0)},
+    ("macro_micro", 390): {"J1": (2.37, 459), "J2": (14.73, 0), "J3": (2.87, 11693), "J4": (8.07, 0)},
+    ("both_scale", 1440): {"J1": (4.9, 0), "J2": (20.07, 0), "J3": (14.09, 7729), "J4": (11.68, 1779)},
+    ("both_scale", 390): {"J1": (2.41, 616), "J2": (14.22, 0), "J3": (3.47, 12610), "J4": (9.25, 3365)},
 }
 HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10
@@ -270,7 +272,8 @@ _RAIL = (
     folded = nav.getAttribute("data-folded");
   }
   const cid = __CHAPTER__;
-  const DOORS = ["button.describe", "button.json-toggle", "button.collapse"];
+  // `UX-4495`: a question's row folds by its own line.
+  const DOORS = ["button.describe", "button.json-toggle", "button.collapse, .answer-row > summary"];
   let walked = true;
   const j = await journey(async () => {
     await hop("rail row", nav.querySelector(`button.toc-chapter-open[data-toc-chapter="${cid}"]`));
@@ -290,7 +293,7 @@ _RAIL = (
     await hop("?", own("button.describe"));
     await hop("JSON", own("button.json-toggle"));
     await hop("JSON (close)", own("button.json-toggle"));
-    await hop("fold", own("button.collapse"));
+    await hop("fold", own(DOORS[2]));
   });
   j.folded = folded;
   j.walked = walked;

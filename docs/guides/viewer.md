@@ -245,7 +245,7 @@ them, in
 [`tests/unit/test_the_printed_sentences_are_contracts.py`](../../tests/unit/test_the_printed_sentences_are_contracts.py).
 
 Same list in `--format json` as `next_steps`, and in the page's
-decision panel with a Copy button beside each — one function, so the
+decision panel, each in the row of the fix it runs, with a Copy button — one function, so the
 terminal, CI and the page cannot advise differently.
 
 **Which** step is right depends on the run, so it is decided in the
@@ -280,6 +280,12 @@ not describe renders it raw rather than guessing at a unit.
 The first five findings stand open, and every High one; the rest are one
 line that counts them by severity (`UX-4490`). A section that repeats a
 drawing is one line under it, "as a table of N rows".
+
+### A chapter is questions with their answers (`UX-4495`)
+
+Each block of a chapter is one row: its question, and what this run says.
+Press it for the figures. A link, Expand all, the browser's own find and
+print all reach them.
 
 ### Everything about one element, in one place (`UX-216`)
 
@@ -443,7 +449,7 @@ was:
 | constant | the bound | measured against | when it is the one that bit |
 | --- | --- | --- | --- |
 | `EXPORT_BUDGET_B` | 8 MiB | the whole written file: source + contract + data | nothing to do; the note says an attachment may not survive it |
-| `PAGE_BUDGET_B` | 187,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
+| `PAGE_BUDGET_B` | 193,000 B | the **page half**: the file less its data blocks — `index.html`, the stylesheet, and the viewer module gzipped with its loader (`UX-1052`) | nothing; it bounds the viewer `bga` writes, never your run. `--export` prints the page and data halves apart, and a release is held to it |
 | `TRACE_BUDGET_B` | 4 MiB | the **gzipped trace** before it is base64-encoded — one part of the data half | the trace is left out and the page names the bound; `bga timeline` renders one beside the snapshot |
 | `TRACE_TRACK_BUDGET` | 8,000 tracks | the rows Perfetto opens: one process track per element, one thread track per traced pid — **processes**, not slices, so the spine's second record of one process is not a second row (`UX-406`) | nothing, for an export: it renders again with `--planes 1` and the handoff sentence says it did (`UX-530`). For `bga timeline`, `--planes 1` or `--only-element` narrow what is *drawn* rather than what is carried |
 

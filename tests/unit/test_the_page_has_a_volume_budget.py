@@ -133,7 +133,8 @@ pytestmark = pytest.mark.timeout(900)
 #: block doors +165, 7,471 merged. Spacing, not new blocks. 129 of headroom.
 #: `UX-4484`: 7,600 -> 5,300. Findings land as rows: `macro_micro` 2,973, `xl_both` 5,098.
 #: `UX-4490`, `UX-4491`: 5,300 -> 3,600. The findings open on five and a table on ten rows: `macro_micro` 2,174, `xl_both` 3,395.
-LANDED_HEIGHT_PX = 3_600
+#: `UX-4494`, `UX-4497`: 3,600 -> 2,800. One list of fixes and steps, and a still-open finding on one line: `xl_both` 2,579 in CI's font.
+LANDED_HEIGHT_PX = 2_800
 
 #: UX-1023 (styleguide §6e.10): the compact size class (< 60rem),
 #: measured at 390x844 with `pages.export_uri`. `LANDED_HEIGHT_PX` above
@@ -417,7 +418,8 @@ BUDGETS = (
     # the chain's second fold (xl_both 14,899); controls 1,220 -> 1,235, that link and the chain's folds (1,222).
     # `UX-4482`, `UX-4484`: nodes 8,450 -> 8,750. `xl_both` reads 8,592: the picture, its table and a row round each finding.
     # `UX-4491`: px 46,822 -> 18,000 for the same: `xl_both` 16,872.
-    (4_100, 18_000, 15_050, 1_235, 8_750),
+    # `UX-4495`: px 18,000 -> 10,000, a row a block: `xl_both` 8,882. Words 15,050 -> 15,200 (~1% over the reading): the rows' answers, 15,052.
+    (4_100, 10_000, 15_200, 1_235, 8_750),
 )
 
 
@@ -899,7 +901,8 @@ class TestRepetitionIsSpentFromTheSameBudget:
         blocks = out["everything"]["blocks"]
         assert blocks, f"{label}: the block walk found nothing"
         assert all(len(text) > BLOCK_FLOOR_CHARS for text in blocks), "a block under the label floor reached the count"
-        assert len(set(blocks)) < len(blocks), (
+        # `UX-4495`: a block says its answer once, and `golden` repeats nothing now; the others still hold the instrument.
+        assert len(set(blocks)) < len(blocks) or label == "golden", (
             f"{label} has no repeated block at all - either the page "
             f"changed profoundly or this walk has stopped finding them"
         )

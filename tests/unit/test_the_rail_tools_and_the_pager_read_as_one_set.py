@@ -113,7 +113,8 @@ _CLICKED = r"""
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const links = [...document.querySelectorAll(".toc [data-toc]")].map((a) => a.getAttribute("href"));
   // Short, as `_STEP` makes it: the mark passes it once the press has landed.
-  for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head)")) n.style.display = "none";
+  for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head, .answer-row), #latent_heavies > .answer-row > :not(summary)")) n.style.display = "none";
+  document.querySelector("#latent_heavies > .answer-row > summary").style.cssText = "height: 20px; padding: 0; overflow: hidden";
   document.querySelector('.toc [href="#latent_heavies"]').click();
   await wait(1000);
   // `UX-4490`: a landing keeps its mark, so the page moves a little for the mark to pass.

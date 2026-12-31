@@ -29,7 +29,7 @@ import { resolvePath } from "./element.js";
 import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_TASK_UID, QUANTITY, SERIES, SEVERITY, attachBlockDoor, bytes, childNode, cssId, describedTerm, el, guessQuantity, heading, hintsOf, keyAsShown, quantity, quantityFor, readerLabel, sectionHead, spoken, taskUid, TERMS, tally, title } from "./format.js";
 import { matches } from "./nav.js";
 import { handOff } from "./perfetto.js";
-import { findingAnchor, plainValue, served } from "./primitives.js";
+import { duration, findingAnchor, plainValue, served } from "./primitives.js";
 import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
@@ -882,7 +882,9 @@ export function renderSummary(payload, hints) {
   }
   const door = attachBlockDoor(list, doors);
   return el("section", { "data-section": "summary" },
-            el("h2", {}, "Run"), door, list);
+            el("h2", {}, "Run"),
+            payload.schema ? el("p", { class: "section-answer", "data-role": "section-answer" },
+                                `One run's analysis, written as ${payload.schema}.`) : null, door, list);
 }
 
 const many = (n, noun, plural = `${noun}s`) =>
@@ -944,6 +946,38 @@ function coresOverTime(payload) {
     twin: [["Stretch", "From", "Took"], [...listed("A core idle", idle), ...listed("Overcommitted", over)]] });
 }
 
+/** `UX-4496`: how many elements took how long, over fixed steps a reader can say; the percentiles are under it. */
+const STEPS_US = [1e5, 1e6, 1e7, 6e7, 3e8, 9e8, 3.6e9];
+function drawDurations(section, value, payload) {
+  const took = Object.values(payload?.elements?.element_durations ?? {}).filter((us) => typeof us === "number");
+  if (took.length !== value?.n || took.length < SERIES_MIN_POINTS) return;
+  const said = (us) => duration(us).replace(".0 ", " ");
+  // A step under a two-thousandth of the longest is no step here.
+  const steps = STEPS_US.filter((us) => us >= Math.max(...took) / 2000);
+  const bins = [0, ...steps].map((from, at) => ({ from, to: steps[at] ?? Infinity,
+    name: !from ? `under ${said(steps[0])}` : steps[at] ? `${said(from)} to ${said(steps[at])}` : `${said(from)} or more` }))
+    .map((bin) => ({ ...bin, held: took.filter((us) => us >= bin.from && us < bin.to) }));
+  const drawn = bins.slice(bins.findIndex((bin) => bin.held.length), bins.findLastIndex((bin) => bin.held.length) + 1);
+  if (drawn.length < 2) return;
+  const all = took.reduce((a, b) => a + b, 0), most = Math.max(...drawn.map((bin) => bin.held.length));
+  const long = drawn.map((bin) => { const held = took.filter((us) => us >= bin.from);
+    return { from: bin.from, n: held.length, share: held.reduce((a, b) => a + b, 0) / all }; })
+    .reverse().find((tail) => tail.n && tail.share >= 0.5);
+  const kids = [...section.children].slice(1);
+  if (all && long?.from) {
+    section.append(el("p", { class: "section-answer", "data-role": "section-answer" }, `${tally(long.n)} of ${many(took.length, "element")} took ${said(long.from)} or more, `
+      + `and that is ${quantity(long.share, "share")} of all the time elements took.`));
+  }
+  section.append(el("div", { class: "histogram", role: "img", "aria-label": `Elements by how long they took: ${drawn.map((bin) => `${bin.name}, ${bin.held.length}`).join("; ")}.` },
+    drawn.map((bin) => {
+      const column = el("span", { class: "histogram-bar" });
+      column.style.setProperty("--w", String(bin.held.length / most));
+      return el("div", { "data-count": String(bin.held.length) }, el("span", { class: "num" }, tally(bin.held.length)), column, el("span", { class: "muted" }, bin.name));
+    })));
+  const fold = el("details", { class: "rest", "data-fold": "rest" }, el("summary", {}, "As percentiles"), ...kids);
+  section.append(fold);
+}
+
 /** `UX-4488`: a block's figures under its answer, one press away; paper and the browser's find open it. */
 const REST_ABOVE = 4;
 function foldRest(section, kids, label) {
@@ -983,9 +1017,20 @@ function foldFigures(section, key, value, payload) {
     const own = doored ? [door, ...kids.slice(kids.indexOf(list))] : kids.slice(kids.indexOf(list));
     foldRest(section, own, `All ${terms} figures`);
   }
+  if (key === "element_duration_distribution") drawDurations(section, value, payload);
   const drawn = key === "utilization_envelope" ? coresOverTime(payload) : null;
   if (drawn) section.insertBefore(drawn, [...section.children].find((node) => /\brest\b/.test(String(node.className ?? ""))) ?? null);
 }
+
+/** The row with the most of `key`, said by `say(row, its figure, whether another has as much)`; `null` with none measured. */
+function heaviest(rows, key, say) {
+  const measured = (Array.isArray(rows) ? rows : []).filter((row) => typeof row?.[key] === "number");
+  if (!measured.length) return null;
+  const top = measured.reduce((a, b) => (b[key] > a[key] ? b : a));
+  return say(top, quantity(top[key], "duration_us"), measured.some((row) => row !== top && row[key] === top[key]));
+}
+const spread = (value, say) => (typeof value?.deciles?.p50 === "number" && typeof value.max === "number"
+  ? say(tally(value.deciles.p50), tally(value.max)) : null);
 
 /**
  * `UX-1151`: each Plane 2 section's answer, one sentence read off
@@ -1001,6 +1046,86 @@ export const SECTION_ANSWERS = {
     (share) => `The host was overcommitted for ${share} of the sampled build: load above its cores, or pages written to swap.`),
   provenance: (rows) => (Array.isArray(rows) && rows.length > 1
     ? `This report makes ${many(rows.length, "claim")}. Each has its rule, and the fields it was read from where it names them.` : null),
+  // `UX-4495`: and one for each block that opened on its figures alone.
+  latent_heavies: (rows) => heaviest(rows, "duration_us", (top, took, tied) => `${tied ? "One of the heaviest" : "The heaviest"}, ${top.element_uid}, took ${took}. It is off the critical path and in no ranking.`),
+  wall_clock_share_us(value) {
+    const rows = Object.entries({ ...value }).map(([task, us]) => ({ task: task.split("|")[0], us }));
+    return heaviest(rows, "us", (top, took, tied) => (top.us > 0 ? `${top.task} held ${tied ? "as much as any" : "the most"}: ${took}, with the time it shared split between the tasks that ran.` : null));
+  },
+  pipeline_overhead(value) {
+    const { total_us: total, fraction_of_horizon: share, phases } = value ?? {};
+    if (typeof total !== "number" || typeof share !== "number") return null;
+    return `${quantity(total, "duration_us")}, ${quantity(share, "share")} of the run`
+      + (heaviest(phases, "elapsed_us", (top, took, tied) => (tied || !top.elapsed_us ? "" : `; the longest part was \u201c${top.phase}\u201d, ${took}`)) ?? "") + ".";
+  },
+  configure_phase(value) {
+    const { available, configure_cpu_us: cpu, configure_share: share } = value ?? {};
+    return available && cpu === 0 ? "Plane 2 saw no CPU spent on it."
+      : available && typeof cpu === "number" && typeof share === "number"
+        ? `At least ${quantity(cpu, "duration_us")} of CPU, ${quantity(share, "share")} of all that Plane 2 saw.` : null;
+  },
+  by_binary: (rows) => heaviest(rows, "cpu_us", (top, took, tied) => (tied ? null : `${top.binary} took the most CPU: ${took}, in ${many(top.elements, "element")}.`)),
+  agent_sizing(value) {
+    const { builders, cores, memory } = value ?? {};
+    if (typeof builders?.recommended !== "number") return null;
+    return [many(builders.recommended, "builder"),
+      typeof cores?.average === "number" ? `${cores.average.toFixed(1)} cores on average` : null,
+      memory?.bound === "upper" && typeof memory.bytes === "number" ? `at most ${bytes(memory.bytes)} of memory` : null,
+    ].filter(Boolean).join(", ") + ".";
+  },
+  graph_summary(value) {
+    const { best_case_speedup: best, bottleneck_count: waists } = value ?? {};
+    return typeof best === "number" && typeof waists === "number"
+      ? `With unlimited capacity and a critical path that took no time, it would be ${best.toFixed(2)} times as fast; `
+        + `everything funnels through ${waists ? many(waists, "element") : "no one element"}.` : null;
+  },
+  deferrability(value) {
+    const { recommended_deferrals: leaves, total_deferrable_work_us: work } = value ?? {};
+    if (!Array.isArray(leaves) || typeof work !== "number") return null;
+    return leaves.length ? `${many(leaves.length, "element")} recommended for later; all that could wait is ${quantity(work, "duration_us")} of work.`
+      : "No element is recommended for later.";
+  },
+  batch_opportunities(value) {
+    if (!Array.isArray(value?.groups)) return null;
+    return value.groups.length ? `${many(value.groups.length, "group")} of elements would save time fixed together.`
+      : "No group of elements was found that saves time fixed together.";
+  },
+  consolidation_candidates: (rows) => (rows?.length
+    ? `${many(rows.length, "group")} of elements ${rows.length === 1 ? "is" : "are"} always used together, and each could be one element.` : null),
+  leaf_analysis(value) {
+    const leaves = Object.keys(value?.leaves_detail ?? {}).length, later = value?.deferrable_count;
+    return leaves && typeof later === "number"
+      ? `${many(leaves, "element")}; ${later ? tally(later) : "none"} of them could be built later or not at all.` : null;
+  },
+  blast_radius_distribution: (value) => spread(value, (half, most) => `At least half of the elements have ${half} or fewer downstream; the most is ${most}.`),
+  fan_in_distribution: (value) => spread(value, (half, most) => `At least half of the elements pull in ${half} or fewer; the most is ${most}.`),
+  confidence(value) {
+    const { primary, band } = value ?? {};
+    return typeof primary === "number" ? `${quantity(primary, "share")} over all${band ? `: ${band}` : ""}.` : null;
+  },
+  timestamp_agreement(value) {
+    const { tasks_compared: all, tasks_shorter_than_bst: short, worst_shortfall_us: worst } = value ?? {};
+    if (typeof all !== "number" || typeof short !== "number") return null;
+    // The shortfall is published below zero.
+    return short ? `The log's own stamps give ${tally(short)} of ${many(all, "task")} less time than BuildStream does`
+      + (worst ? `, by ${quantity(Math.abs(worst), "duration_us")} at most.` : ".")
+      : `The log's own stamps give none of ${many(all, "task")} less time than BuildStream does.`;
+  },
+  resource_pressure(value) {
+    const { measured, unmeasured } = value ?? {};
+    return typeof measured === "number" && typeof unmeasured === "number"
+      ? `The counters were read for ${tally(measured)} of ${many(measured + unmeasured, "process", "processes")}.` : null;
+  },
+  run_instance(value) {
+    const { started_at: at, host_manifest: host } = value ?? {};
+    return at ? `${at}${host?.cpu_model ? `, on ${host.cpu_model}${host.cpu_count ? ` with ${many(host.cpu_count, "core")}` : ""}` : ""}.`
+      : Object.keys(value ?? {}).length ? "This capture does not say when it ran." : null;
+  },
+  producer: (value) => (value?.tool && value.version ? `${value.tool} ${value.version}.` : null),
+  document_shape(value) {
+    const { leaves, deepest_depth: deep } = value ?? {};
+    return typeof leaves === "number" && typeof deep === "number" ? `${many(leaves, "value")}, ${many(deep, "level")} deep at most.` : null;
+  },
   occupancy(value) {
     const { average_concurrency: mean, peak_concurrency: peak } = value ?? {};
     return typeof mean === "number" && typeof peak === "number"

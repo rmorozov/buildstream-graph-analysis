@@ -185,7 +185,7 @@ const asked = [];
 const ask = __SERVED__
   ? (elements) => { asked.push([...elements]); return Promise.resolve(__ANSWER__); }
   : null;
-const section = views.renderWhatIf(__PAYLOAD__, ask, { run: "RUN" });
+const section = views.renderHorizon(__PAYLOAD__, ask, { run: "RUN" });
 const find = (n) => {
   let hit = null;
   (function walk(m) { if (!m || hit) return;
@@ -204,12 +204,12 @@ const state = () => {
            field: answer.attrs["data-field"] ?? null,
            text: answer.textContent };
 };
-// Tick the first box: a prefix of the published sequence.
-boxes[0].listeners.change[0]();
-const prefix = state();
-// Untick it and tick the second: a subset the payload does not answer.
-boxes[0].listeners.change[0]();
+// The plan opens whole (`UX-4496`). Untick the second box: a prefix of the published sequence.
 boxes[1].listeners.change[0]();
+const prefix = state();
+// Tick it again and untick the first: a subset the payload does not answer.
+boxes[1].listeners.change[0]();
+boxes[0].listeners.change[0]();
 await new Promise((r) => setTimeout(r, 0));
 const other = state();
 console.log(JSON.stringify({ prefix, other, asked }));

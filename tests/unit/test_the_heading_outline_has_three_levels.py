@@ -44,8 +44,9 @@ _OUTLINE = """
                    id: n.id,
                    text: n.textContent,
                    size: parseFloat(getComputedStyle(n).fontSize),
-                   section: n.parentElement?.matches('section[data-section]')
-                     && n.parentElement.parentElement?.matches('section[data-chapter]')}));
+                   section: n.matches('section[data-chapter] > section[data-section] > h3, section[data-chapter] > section[data-section] > h2, '
+                     // `UX-4495`: a block with an answer has its head on the row's own line.
+                     + 'section[data-chapter] > section[data-section] > .answer-row > summary > :is(h2, h3)')}));
 })()
 """
 

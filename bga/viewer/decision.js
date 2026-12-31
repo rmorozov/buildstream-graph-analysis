@@ -759,9 +759,14 @@ export function renderDecision(payload, investigate = null, copy = null,
   // `UX-4494`: one list. A published step stands in the row of the fix it runs; one of its own keeps its place among them.
   const steps = Array.isArray(payload?.next_steps) ? payload.next_steps : [];
   const own = (step, action) => (action?.element_uid ? step.argv?.[1] === "blast" && step.argv[2] === action.element_uid
-    : Boolean(action?.finding_id) && step.follows_from === action.finding_id);
+    // Two capacity fixes share one finding, so the step is matched by the fix its reason states.
+    : Boolean(action?.step) && String(step.reason ?? "").includes(action.step));
   const actions = Array.isArray(headline.top_actions) ? headline.top_actions : [];
-  const loose = steps.filter((step) => !actions.some((action) => own(step, action)));
+  const loose = [...steps];
+  const ran = new Map(actions.map((action) => {
+    const at = loose.findIndex((step) => own(step, action));
+    return [action, at < 0 ? undefined : loose.splice(at, 1)[0]];
+  }));
   const list = el("ol", { class: "actions" });
   const lead = actions.length ? steps.findIndex((step) => !loose.includes(step)) : 0;
   const alone = (some) => list.append(...some.map((step) => stepRow(step, copy, payload, options.reportSchema)));
@@ -816,7 +821,7 @@ export function renderDecision(payload, investigate = null, copy = null,
             ? `the ${tally(logical)} CPUs declared for this build.`
             : `this host's ${tally(logical)} logical CPUs, as if the build had them to itself.`)));
       }
-      const step = steps.find((one) => own(one, action));
+      const step = ran.get(action);
       const argv = step?.argv ?? (blast && action?.element_uid ? blast.argv.with(2, action.element_uid) : null);
       list.append(actionRow(action, investigate, why, options.store?.build_rate ?? options.buildRate, logical,
                             { took: took[action?.element_uid], longest, step, from: step && followsFrom(step.follows_from, payload, options.reportSchema), command: argv && commandLine(argv, { copy, label: copyLabel(argv) }) }));

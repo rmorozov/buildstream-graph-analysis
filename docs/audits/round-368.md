@@ -34,9 +34,10 @@ height went down, 3,600 to 2,800, and that class's opened height, 18,000 to 10,0
 
 ## Checks
 
-- **19 of 19 mutations red**, in the tasks' Outcomes.
+- **24 of 24 mutations red**, in the tasks' Outcomes.
 - 457 test files that read the page ran before the pull request; 20 held the page as it was, and four of their reds were faults of the new one.
 - Every new sentence was read against its field on two real builds and a generated one. Four said more than the field holds and were rewritten.
+- The outside review found three more: one command on two rows, and two sentences wider than their figure. Each has a guard.
 - Desktop, phone, dark, light and paper were looked at, and every entry of the rail was pressed.
 
 ## Agents

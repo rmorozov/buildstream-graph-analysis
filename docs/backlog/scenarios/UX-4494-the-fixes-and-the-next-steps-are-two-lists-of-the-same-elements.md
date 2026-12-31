@@ -42,16 +42,18 @@ page as it lands, px at 390        4,323    3,925
 |---|---|
 | a step left out of the row it runs | `test_a_published_step_is_in_the_row_of_the_fix_it_runs` |
 | every row copies the first command; no row holds the filled control | `test_every_row_copies_its_own_command_and_the_first_is_the_primary_one` |
+| a capacity fix matched by its finding; a step not taken off the list; a row's step looked up again | `test_a_command_stands_in_the_row_of_the_fix_it_runs_and_no_other` |
 
 The acceptance test, on the pages of `tests/pages.py`:
 
 ```text
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_chapter_is_questions_and_answers.py
-23 passed
+24 passed
 ```
 
-A fix that no step names carries a command only in the shape of a step the payload publishes. A step that follows from a finding and
-not from an element is matched by that finding, or it stood in the list twice.
+A fix that no step names carries a command only in the shape of a step the payload publishes. A step that runs
+no element's fix is matched by the fix its reason states, and used once. The outside review met a capacity-bound run whose two fixes share one
+finding: `bga sweep` stood under "Remove `notparallel`" too, whose price it does not measure. That row has no command now.
 
 The landed bound went down, 3,600 to 2,800 px. The pointer journey to the first Copy wheels 459 px on a phone, from 896.
 

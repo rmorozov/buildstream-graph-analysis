@@ -316,3 +316,13 @@ def test_none_is_said_as_none():
     assert said[1].startswith("No element"), said
     assert "no one element" in said[2] and "none of them" in said[3] and "no CPU" in said[4], said
     assert not any(re.search(r"\b0\b", text or "") for text in said), said
+
+
+def test_a_sentence_says_what_its_figure_counts():
+    """The deferrable work covers more leaves than the recommended ones; the ratio is of a critical path made free."""
+    waits, ratio = _said(
+        ["deferrability", {"recommended_deferrals": ["test.bst"], "total_deferrable_work_us": 1_400_000}],
+        ["graph_summary", {"best_case_speedup": 1.5, "bottleneck_count": 2}],
+    )
+    assert waits.startswith("1 element recommended for later; all that could wait is 1.4 s"), waits
+    assert "unlimited capacity and a critical path that took no time" in ratio and "1.50 times" in ratio, ratio

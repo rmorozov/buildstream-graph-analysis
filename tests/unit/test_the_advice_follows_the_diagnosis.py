@@ -214,3 +214,25 @@ def test_the_headline_table_names_each_fix_and_its_worth():
     assert "Run with 6 builders" in rows[0]["cells"][0]
     assert [row["cells"][1] for row in rows] == ["60.0 s", "5.0 s", "4.0 s"], rows
     assert not any("none" in cell.lower() for row in rows for cell in row["cells"]), rows
+
+
+@needs_node
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_command_stands_in_the_row_of_the_fix_it_runs_and_no_other(tmp_path, order):
+    """`UX-4494`: two capacity fixes share one finding, and the first one's command was drawn on both."""
+    result = _core_bound(tmp_path, ["big.bst"], recommended_builders=3)
+    headline = compute_headline(result)
+    steps = compute_next_steps(result, headline)
+    fixes = [action for action in headline["top_actions"] if action.get("step")]
+    assert len(fixes) == 2 and len({fix["finding_id"] for fix in fixes}) == 1, fixes
+    owed = [[" ".join(s["argv"]) for s in steps if fix["step"] in s["reason"]] for fix in fixes][::order]
+    assert sorted(map(len, owed)) == [0, 1], steps
+    report = {"schema": schemas.ANALYZE, "headline": {**headline, "top_actions": fixes[::order]}, "next_steps": steps}
+    rows = _node(f"""const {{ renderDecision }} = await import("./bga/viewer/decision.js");
+      const every = (n) => [n, ...(n.children ?? []).flatMap(every)], attr = (n, name) => n.getAttribute?.(name);
+      const list = every(renderDecision({json.dumps(report)}, () => {{}}, {{}})).find((n) => attr(n, "id") === "decision-next");
+      console.log(JSON.stringify(list.children.map((li) => [li.textContent,
+        every(li).map((n) => attr(n, "data-argv")).filter(Boolean)])));""")
+    drawn = [next(argvs for text, argvs in rows if fix["step"] in text) for fix in fixes[::order]]
+    assert drawn == owed, rows
+    assert sorted(argv for _, argvs in rows for argv in argvs) == sorted(" ".join(s["argv"]) for s in steps), rows

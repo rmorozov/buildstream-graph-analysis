@@ -3383,10 +3383,9 @@ _STRUCTURAL_TABLES = {
             "deferrable_leaves": {QUANTITY: "count", "description": "Leaf elements nothing downstream is waiting on."},
             "best_case_speedup": {
                 QUANTITY: "ratio",
-                "description": "How much faster an unlimited-"
-                "capacity replay of this graph "
-                "would be. A multiplier, and a "
-                "ceiling rather than a plan.",
+                "description": "How much faster this graph would be with unlimited "
+                "capacity and critical-path elements that took no time. "
+                "A multiplier, and a ceiling rather than a plan.",
             },
         },
     },
@@ -3667,7 +3666,8 @@ _STRUCTURAL_TABLES = {
             },
             "best_case_speedup": {
                 QUANTITY: "ratio",
-                "description": "How much faster an unlimited-capacity replay would be. A ceiling, not a plan.",
+                "description": "How much faster it would be with unlimited capacity and "
+                "critical-path elements that took no time. A ceiling, not a plan.",
             },
             "top_opportunities": {
                 GROWS: False,

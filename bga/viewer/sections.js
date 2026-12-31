@@ -1076,13 +1076,13 @@ export const SECTION_ANSWERS = {
   graph_summary(value) {
     const { best_case_speedup: best, bottleneck_count: waists } = value ?? {};
     return typeof best === "number" && typeof waists === "number"
-      ? `Replayed with unlimited capacity it is ${best.toFixed(2)} times as fast; `
+      ? `With unlimited capacity and a critical path that took no time, it would be ${best.toFixed(2)} times as fast; `
         + `everything funnels through ${waists ? many(waists, "element") : "no one element"}.` : null;
   },
   deferrability(value) {
     const { recommended_deferrals: leaves, total_deferrable_work_us: work } = value ?? {};
     if (!Array.isArray(leaves) || typeof work !== "number") return null;
-    return leaves.length ? `${many(leaves.length, "element")} recommended for later, ${quantity(work, "duration_us")} of work.`
+    return leaves.length ? `${many(leaves.length, "element")} recommended for later; all that could wait is ${quantity(work, "duration_us")} of work.`
       : "No element is recommended for later.";
   },
   batch_opportunities(value) {

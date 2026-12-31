@@ -39,7 +39,9 @@ paper, whole document   102,124   99,713
 ```
 
 Blocks that opened on figures alone say a sentence read off their fields; four first versions said more than their field
-held and were rewritten (a tie, a share of shared time, a sign, a missing date).
+held and were rewritten (a tie, a share of shared time, a sign, a missing date). The outside review met two more: the deferrable work counts
+medium-risk leaves the recommendation leaves out, and `best_case_speedup` is of a critical path made free. That field's own description said
+unlimited capacity alone, and was corrected in the schema and the contracts guide.
 
 | mutation | reddened |
 |---|---|
@@ -48,6 +50,7 @@ held and were rewritten (a tie, a share of shared time, a sign, a missing date).
 | the row's own grid kept on paper | `test_paper_gives_the_question_the_whole_line` |
 | a tie said as one longest | `test_a_tie_is_not_said_as_the_one_longest` |
 | a duration said as shorter when it is longer | `test_a_field_that_is_absent_is_not_said` |
+| the deferrable work said as the recommended leaves'; the ratio said as unlimited capacity's alone | `test_a_sentence_says_what_its_figure_counts` |
 | the question given two thirds of its row at 390 | `test_a_heading_is_its_question_alone.py` |
 
 457 test files that read the page ran on it. 20 held the page as it was; four of their reds were faults of the new one, fixed here:

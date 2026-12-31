@@ -49,6 +49,21 @@ On Ubuntu this allows it until the next boot: sudo sysctl -w kernel.apparmor_res
     printf '#!/bin/sh\n' > "$TMPDIR/runs"
     chmod +x "$TMPDIR/runs"
     "$TMPDIR/runs" || no "programs cannot run from $DIR (is it mounted noexec?); choose another folder"
+    # BuildStream mounts its sandboxes under the cache; Ubuntu's AppArmor profile of fusermount3 allows that in few places
+    mkdir -p "$TMPDIR/mount"
+    python3 - "$TMPDIR/mount" << 'PY' || no "FUSE cannot mount in $DIR. Since 25.04 Ubuntu allows it under your home, /mnt, /media and /tmp; choose a folder there"
+import os
+import socket
+import subprocess
+import sys
+
+ours, theirs = socket.socketpair()
+env = dict(os.environ, _FUSE_COMMFD=str(theirs.fileno()))
+code = subprocess.run(["fusermount3", "-o", "rw", "--", sys.argv[1]], env=env, pass_fds=[theirs.fileno()]).returncode
+if code == 0:
+    subprocess.run(["fusermount3", "-u", "-z", sys.argv[1]], check=True)
+sys.exit(code)
+PY
     local free
     free=$(df --output=avail -BG "$DIR" | tail -1 | tr -dc 0-9)
     [ -e "$DIR/prepared" ] || [ "$free" -ge "${ROOM:-60}" ] || no "$DIR has $free GB free; ${ROOM:-60} are needed"

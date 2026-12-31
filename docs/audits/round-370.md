@@ -3,9 +3,9 @@
 Run on 2026-12-31 on `claude/project-thread-9eqppv`, base main `67326a4c1`. It asks round 364's question again, on a larger machine.
 
 ```text
-filed         UX-4524, UX-4525 (Medium)
+filed         UX-4524, UX-4525 (Medium), and UX-4526 (Medium) after the merge
 closed        UX-4524
-unused        UX-4526 to UX-4539
+unused        UX-4527 to UX-4539
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

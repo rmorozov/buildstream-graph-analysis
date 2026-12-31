@@ -53,24 +53,24 @@ jobs:
           tools/ci_apt.sh bubblewrap lzip python3-venv
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo mkdir /bench && sudo chown "$USER" /bench
-          find ~ -newer /bench | sort > /tmp/before
       - name: Download and build it, stopped in the second build
         env:
           CHANGES: smoke-local
           ROOM: 28
         run: |
           local=docs/audits/data/round-364/local.sh
-          $local /bench/pool prepare
+          # AppArmor lets FUSE mount in the home and not here: the script has to say so before it downloads
+          if $local /bench/pool prepare; then exit 1; fi
+          test ! -e /bench/pool/fdsdk
+          $local ~/pool prepare
           # a job in the background ignores Ctrl-C; this one takes it, as one on a terminal does
           python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
-            "$local" /bench/pool run & pid=$!
-          until [ -e /bench/pool/cores/smoke-local/arms/2-2x2+pool ]; do sleep 5; kill -0 $pid; done
+            "$local" ~/pool run & pid=$!
+          until [ -e ~/pool/cores/smoke-local/arms/2-2x2+pool ]; do sleep 5; kill -0 $pid; done
           sleep 40
           kill -INT -- -$pid; wait $pid || true
-          test ! -e /bench/pool/cores/smoke-local/done
-          $local /bench/pool
-          find ~ -newer /bench | grep -v "^$GITHUB_WORKSPACE" | sort > /tmp/after
-          diff /tmp/before /tmp/after || true
+          test ! -e ~/pool/cores/smoke-local/done
+          $local ~/pool
           for own in ~/.cache/buildstream ~/.config/buildstream ~/.local/share/buildstream; do test ! -e "$own"; done
 
   # The project's cache answers slowly from some hosts, so one free job pulls the base for all and hands it on.

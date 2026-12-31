@@ -5,10 +5,11 @@
 #   local.sh DIR run        the builds, about 4 hours; leave the machine alone meanwhile
 #   local.sh DIR result     the table, and DIR/result-<cpus>.tar.xz with the captures
 # CPUS=cores (default) uses one thread of each real core; CPUS=all uses every thread. CHANGES names jobs of series.json.
+# ROOM is the free space it asks for in GB, 60.
 # Everything it writes is in DIR: your BuildStream cache and settings are not read or written, and it never asks for root.
 # Delete DIR when you are done.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,9p' "$0" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
 STEP=${2:-all}
 CPUS=${CPUS:-cores}
 case "$STEP:$CPUS" in all:cores | all:all | prepare:cores | prepare:all | run:cores | run:all | result:cores | result:all) ;; *)
@@ -50,7 +51,7 @@ On Ubuntu this allows it until the next boot: sudo sysctl -w kernel.apparmor_res
     "$TMPDIR/runs" || no "programs cannot run from $DIR (is it mounted noexec?); choose another folder"
     local free
     free=$(df --output=avail -BG "$DIR" | tail -1 | tr -dc 0-9)
-    [ -e "$DIR/prepared" ] || [ "$free" -ge 60 ] || no "$DIR has $free GB free; 60 are needed"
+    [ -e "$DIR/prepared" ] || [ "$free" -ge "${ROOM:-60}" ] || no "$DIR has $free GB free; ${ROOM:-60} are needed"
 }
 
 prepare() {

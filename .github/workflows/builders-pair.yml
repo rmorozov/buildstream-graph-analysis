@@ -57,6 +57,7 @@ jobs:
       - name: Download and build it, stopped in the second build
         env:
           CHANGES: smoke-local
+          ROOM: 28
         run: |
           local=docs/audits/data/round-364/local.sh
           $local /bench/pool prepare

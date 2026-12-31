@@ -32,12 +32,34 @@ every chapter open, 390                  10,409    9,975
 How: `python3 -m tools.bga_view RUN --export page.html` on round 374's page and on this change, then
 `PYTHONPATH=. python3 docs/audits/data/round-371/page_heights.py page.html`. The build is `fdsdk@798668ba` of round 352, 131 elements built.
 
-One limit went up: the page's own half of an export, 218,000 to 223,000 bytes (220,854 read). The largest page
+One limit went up: the page's own half of an export, 218,000 to 223,000 bytes (221,449 read). The largest page
 was 79 words over its 15,500, so eight descriptions of the contract say the same in fewer words.
+
+## What each new sentence rests on
+
+A review of the pull request found three sentences that said more than the record holds, so every one the round added or reworded was read
+against its field.
+
+| sentence | field | when it is partial, missing or zero |
+|---|---|---|
+| All N recorded tasks were timed; the chapter's *every recorded task* | `task_coverage`, `task_count` | the share; no row when missing. A task whose span was lost is in neither, so it says *recorded* (was *built element*) |
+| BuildStream's own clock never reads longer | `timestamp_agreement` | *on the N compared* below all tasks (was unsaid); nothing when none was compared |
+| CPU was read for N% of recorded processes | `cpu_time` | the share, a warning under 90%. A process the hook never saw is in neither, so it says *recorded* (was unsaid) |
+| Nothing was read inside the elements | no `cpu_time`, no `plane2_coverage` | is that case |
+| The records agree with each other, N of N checks passed | `hard_gates`, `violations` | a check that failed or a contradiction turns it. The run id check passes with no id, so the row adds *no run id to compare* (was unsaid) |
+| The machine did not fit the work | `violations`, five kinds | no row at zero. Said *the records stay sound* beside records that contradict; now only counts |
+| N tasks failed | `failed_task_count` | no row at zero. Said what depends on them *was not built*, false after a retry; now *may be missing* |
+| The build did not finish | `violations`, `build_failed` | no row when absent |
+| It was not a full build | `run_mode`, `critical_path_cached` | *unknown* was unsaid; now *not recorded* |
+| N elements in N levels, the critical path on N of them | `unweighted_depth`, `critical_path_detail` | the general sentence with no depths; no path clause at zero |
+| N built | `task_durations_us`, kind `BUILD` | a fetched, failed or cut build is not counted (failed and cut were) |
+| N with no finished build recorded | the levels less those | was *not built in this run*, which a lost span does not show |
+| N findings, and the worst | `findings` | no line at zero |
+| The most elements at one depth (`max_parallelism`) | the widest level | was *could run at once*, which the widest level only bounds from below |
 
 ## Checks
 
-- **35 of 35 mutations red**, in the tasks' Outcomes. Three passed the first form: no build of the guard met what two broke, and it counted folds for the third.
+- **42 of 42 mutations red**, in the tasks' Outcomes. Three passed the first form: no build of the guard met what two broke, and it counted folds for the third.
 - The 420 files that draw the page: 12,275 passed, 91 skipped. 2 cases and one fixture still held the old words and the old list, and pass now.
 - Desktop, phone, dark, light and a build with one plane were looked at.
 

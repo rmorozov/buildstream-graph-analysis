@@ -3345,7 +3345,7 @@ _STRUCTURAL_TABLES = {
             },
             "max_parallelism": {
                 QUANTITY: "count",
-                "description": "The most elements that could run at once given the build dependencies alone.",
+                "description": "The most elements at one depth, counting build dependencies alone.",
             },
             "avg_parallelism": {
                 QUANTITY: "ratio",

@@ -106,13 +106,18 @@ def _doubted(said):
     said["confidence"].update(
         run_mode="incremental", task_coverage=0.5, failed_task_count=2, critical_path_cached=["core.bst"]
     )
+    said["confidence"]["run_identity_available"] = False
+    said["timestamp_agreement"].update(tasks_compared=5, tasks_shorter_than_bst=0)
     del said["elements"]["element_durations"]["codegen.bst"]
     ran = said["task_durations_us"]
     del ran["codegen.bst|BUILD|BUILD|0"]
     ran["app.bst|FETCH|FETCH|0"] = ran.pop("app.bst|BUILD|BUILD|0")
     gates = said["confidence"]["hard_gates"]
     gates[next(iter(gates))] = False
-    said["violations"] = [{"type": "ordering_violation"}, {"type": "build_failed", "failed_count": 2}]
+    said["violations"] = [
+        {"type": "ordering_violation"},
+        {"type": "build_failed", "failed_count": 1, "failed_elements": ["lib-a.bst"]},
+    ]
     said["cpu_time"].update(measured_processes=10, unmeasured_processes=90)
     return said
 
@@ -235,6 +240,8 @@ class TestTheGraphIsDrawn:
         page = got[name, width]
         depth = page["payload"]["elements"]["unweighted_depth"]
         built = {key.split("|")[0] for key in page["payload"]["task_durations_us"] if "|BUILD|" in key}
+        if name == "doubted":
+            built.remove("lib-a.bst")
         each = Counter(depth.values())
         on = {depth[row["element_uid"]] for row in page["payload"]["critical_path_detail"]}
         levels = page["levels"]
@@ -253,8 +260,8 @@ class TestTheGraphIsDrawn:
         assert levels["high"] > unit * max(each.values())
         assert levels["fold"] == [["Figures of the graph", False]]
         made = sum(uid in built for uid in depth)
-        assert levels["key"][0] == f"{made:,} built" and len(depth) - made == (2 if name == "doubted" else 0)
-        assert made == len(depth) or levels["key"][1] == f"{len(depth) - made:,} not built in this run"
+        assert levels["key"][0] == f"{made:,} built" and len(depth) - made == (3 if name == "doubted" else 0)
+        assert made == len(depth) or levels["key"][1] == f"{len(depth) - made:,} with no finished build recorded"
 
     def test_a_deep_graph_shares_its_bars(self, got, width):
         levels = got["deep", width]["levels"]
@@ -277,7 +284,7 @@ class TestOneListSaysWhatWasChecked:
         read, lost = cpu["measured_processes"], cpu["unmeasured_processes"]
         assert [row[:2] for row in found["rows"]] == [
             [True, f"All {page['payload']['confidence']['task_count']} recorded tasks were timed"],
-            [read / (read + lost) >= 0.9, f"CPU was read for {read / (read + lost):.1%} of processes"],
+            [read / (read + lost) >= 0.9, f"CPU was read for {read / (read + lost):.1%} of recorded processes"],
             [True, "The records agree with each other"],
         ]
         assert found["captured"].startswith("Captured 20") and got["plain", width]["believe"]["captured"] is None
@@ -286,7 +293,7 @@ class TestOneListSaysWhatWasChecked:
         found = got["doubted", width]["believe"]
         assert [row[1] for row in found["rows"] if not row[0]] == [
             "50.0% of recorded tasks were timed",
-            "CPU was read for 10.0% of processes",
+            "CPU was read for 10.0% of recorded processes",
             "The records contradict each other",
             "2 tasks failed",
             "It was not a full build",
@@ -298,7 +305,12 @@ class TestOneListSaysWhatWasChecked:
 
     def test_a_contradiction_is_counted_alone(self, got, width):
         row = next(row for row in got["doubted", width]["believe"]["rows"] if "contradict" in row[1])
-        assert row[2].endswith("1 contradiction found")
+        assert row[2].endswith("1 contradiction found; no run id to compare")
+
+    def test_a_row_says_no_more_than_was_recorded(self, got, width):
+        timed, *_, failed, _ = got["doubted", width]["believe"]["rows"]
+        assert timed[2] == "BuildStream's own clock never reads longer on the 5 compared"
+        assert failed[2] == "What depends on them may be missing"
 
     @pytest.mark.parametrize(
         ("name", "reason", "sure"),
@@ -313,6 +325,12 @@ class TestOneListSaysWhatWasChecked:
     def test_a_run_with_no_plane_two_says_what_is_missing(self, got, width):
         assert [False, "Nothing was read inside the elements"] in [
             row[:2] for row in got["plain", width]["believe"]["rows"]
+        ]
+
+    def test_a_run_of_no_known_mode_says_so(self, got, width):
+        assert got["plain", width]["believe"]["rows"][-1][:2] == [
+            False,
+            "Whether it was a full build is not recorded",
         ]
 
     @pytest.mark.parametrize("name", ["path", "small", "plain"])

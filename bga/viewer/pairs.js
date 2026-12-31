@@ -548,9 +548,9 @@ export function programRows(rows, share, note) {
 /** `UX-4634`: the graph by depth over every dependency: how many elements each level has, how many were built, whether the critical path stands on it. */
 export function graphLevels(payload) {
   const depth = Object.entries(payload?.elements?.unweighted_depth ?? {}), ran = payload?.[TASK_DURATIONS];
-  // An element that was only fetched has a duration too.
-  const built = new Set(ran ? Object.keys(ran).map((key) => key.split("|")).filter(([, kind]) => kind === "BUILD").map(([uid]) => uid)
-    : Object.keys(payload?.elements?.element_durations ?? {}));
+  // An element that was only fetched, or whose build failed or was cut, has a duration too.
+  const broke = (payload?.violations ?? []).flatMap((row) => [...row?.failed_elements ?? [], ...row?.cut_elements ?? []]);
+  const built = new Set(Object.keys(ran ?? {}).map((key) => key.split("|")).filter(([uid, kind]) => kind === "BUILD" && !broke.includes(uid)).map(([uid]) => uid));
   if (!depth.length) return null;
   const levels = [];
   for (const [uid, at] of depth) {
@@ -583,36 +583,36 @@ export function drawLevels(payload) {
   const key = (kind, text) => el("li", { "data-kind": kind }, text);
   return el("figure", { class: "levels" }, el("div", { class: "levels-plot", "aria-hidden": "true" }, bars),
     el("div", { class: "levels-ends muted" }, el("span", {}, "depends on nothing"), el("span", {}, `level ${tally(levels.length)}`)),
-    el("ul", { class: "levels-key" }, made ? key("built", `${tally(made)} built`) : null, all > made ? key("rest", `${tally(all - made)} not built in this run`) : null,
+    el("ul", { class: "levels-key" }, made ? key("built", `${tally(made)} built`) : null, all > made ? key("rest", `${tally(all - made)} with no finished build recorded`) : null,
       levels.some((one) => one.path) ? key("path", "the critical path") : null, per > 1 ? key("per", `a bar is ${per} levels, as wide as the widest of them`) : null));
 }
 
 /** `UX-4635`: what was checked of this run and what to watch for, one a row; `captured` says when and where. */
 export function trustChecks(payload, captured) {
-  const { task_coverage: timed, task_count: tasks, hard_gates: gates, failed_task_count: failed, run_mode: mode, critical_path_cached: reused } = payload?.confidence ?? {};
+  const { task_coverage: timed, task_count: tasks, hard_gates: gates, failed_task_count: failed, run_identity_available: named, run_mode: mode, critical_path_cached: reused } = payload?.confidence ?? {};
   const rows = [], say = (good, text, detail) => rows.push(el("li", { "data-good": String(good) }, el("span", { class: "mark", role: "img", "aria-label": good ? "Good" : "Watch for" }),
     el("span", {}, text), el("span", { class: "muted" }, detail ?? "")));
   if (typeof timed === "number") {
     const { tasks_compared: compared, tasks_shorter_than_bst: short, worst_shortfall_us: worst } = payload.timestamp_agreement ?? {};
     say(timed === 1, timed === 1 && tasks ? `${tasks === 1 ? "The one recorded task was" : `All ${tally(tasks)} recorded tasks were`} timed` : `${quantity(timed, "share")} of recorded tasks were timed`,
       typeof compared !== "number" || typeof short !== "number" ? null : short ? `BuildStream's own clock reads longer on ${tally(short)}${worst ? `, by ${quantity(Math.abs(worst), "duration_us")} at most` : ""}`
-        : "BuildStream's own clock never reads longer");
+        : `BuildStream's own clock never reads longer${compared < tasks ? ` on the ${tally(compared)} compared` : ""}`);
   }
   const { measured_processes: read, unmeasured_processes: lost } = payload?.cpu_time ?? {};
   if (typeof read === "number" && typeof lost === "number" && read + lost > 0) {
-    say(read / (read + lost) >= 0.9, `CPU was read for ${quantity(read / (read + lost), "share")} of processes`, `${tally(read)} of ${tally(read + lost)}`);
+    say(read / (read + lost) >= 0.9, `CPU was read for ${quantity(read / (read + lost), "share")} of recorded processes`, `${tally(read)} of ${tally(read + lost)}`);
   } else if (!payload?.plane2_coverage) say(false, "Nothing was read inside the elements", "This run has no Plane 2, so no program is named");
   const passed = Object.values(gates ?? {}), good = passed.filter(Boolean).length, { apart, unfit, stopped } = doubts(payload);
   if (passed.length) {
     say(good === passed.length && !apart, good < passed.length || apart ? "The records contradict each other" : "The records agree with each other",
-      `${tally(good)} of ${plural(passed.length, "check")} passed${apart ? `, ${plural(apart, "contradiction")} found` : ""}`);
+      `${tally(good)} of ${plural(passed.length, "check")} passed${apart ? `, ${plural(apart, "contradiction")} found` : ""}${named === false ? "; no run id to compare" : ""}`);
   }
-  if (unfit) say(false, "The machine did not fit the work", `${plural(unfit, "warning")}; the records stay sound`);
-  if (failed > 0) say(false, `${plural(failed, "task")} failed`, "What depends on them was not built");
+  if (unfit) say(false, "The machine did not fit the work", `${plural(unfit, "warning")}`);
+  if (failed > 0) say(false, `${plural(failed, "task")} failed`, "What depends on them may be missing");
   else if (stopped) say(false, "The build did not finish", "What it had not reached is not here");
   if (mode === "incremental") {
     say(false, "It was not a full build", reused?.length ? `${plural(reused.length, "element")} of the critical path came from the cache; a clean build makes ${reused.length === 1 ? "it" : "them"} too`
       : "Some elements came from the cache; a clean build makes them too");
-  }
+  } else if (mode === "unknown") say(false, "Whether it was a full build is not recorded");
   return rows.length ? el("div", { class: "trust" }, el("ul", { class: "checks" }, rows), captured ? el("p", { class: "muted captured" }, `Captured ${captured}`) : null) : null;
 }

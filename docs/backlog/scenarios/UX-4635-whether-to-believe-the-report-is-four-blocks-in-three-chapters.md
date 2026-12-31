@@ -49,6 +49,9 @@ The list reads *All 131 recorded tasks were timed*, *CPU was read for 99.5% of p
 | a build cut short is not said | the same |
 | a build that took work from the cache is not said | the same |
 | *High confidence* of any run | the same |
+| a clock compared on some tasks is said of all | `test_findings_stand_with_their_question.py`, a row says no more than was recorded |
+| a run with no id reads as compared | `test_findings_stand_with_their_question.py`, a contradiction is counted alone |
+| a run of no known mode says nothing | `test_findings_stand_with_their_question.py`, a run of no known mode |
 | a run with one plane does not say what is missing | `test_findings_stand_with_their_question.py`, a run with no Plane 2 |
 | a capture with no time says *Captured* all the same | `test_findings_stand_with_their_question.py`, a sound run says so |
 | the other blocks stand loose | `test_findings_stand_with_their_question.py`, the other blocks are in its fold |

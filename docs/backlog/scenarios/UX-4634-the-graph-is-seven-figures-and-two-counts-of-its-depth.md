@@ -48,6 +48,7 @@ figures in sight                              7             0, a drawing and one
 | the figures stand loose | the same |
 | the sentence counts build dependencies alone | the same |
 | an element that was only fetched counts as built | the same |
+| an element whose build failed counts as built | the same |
 | a graph of three levels is drawn | `test_findings_stand_with_their_question.py`, a shallow graph is a sentence |
 | a bar a level at any depth | `test_findings_stand_with_their_question.py`, a deep graph shares its bars |
 | a shared bar does not say so | the same |

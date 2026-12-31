@@ -22,10 +22,11 @@ the layout saving           -1.5 ms against 4.5            a load on one of its 
 ## Checks
 
 - **6 of 6 mutations red**, in the tasks' Outcomes.
-- **The disk's red was reproduced**: on a stalled disk main's walk failed 3 of 6 runs, at the same seed and the same open as main's own red, and the new one 0 of 4.
-- **The other two were replayed**, by adding the load's shape to the reading: main's layout probe reads -6.1 ms under it and the new one 26.1.
+- **The disk's red was reproduced**: on a stalled disk main's walk failed 4 of 14 runs, each at a memory's first open as in CI, and the new one 0 of 14.
+- **The other two were replayed**, by adding the load's shape to the reading: main's layout probe reads 0.7 ms saved under it and the new one 23.4.
 - A gate that waits 120 ms past its deadline is red, and so is a hook that waits 150 ms.
-- **Not reproduced:** CI's own loads for the relay and the page. 24 busy loops on 4 processors did not reach either red.
+- **Not reproduced:** CI's own loads for the relay and the page. 24 busy loops on 4 processors did not reach the relay's.
+- The outside review found no command beside the readings. The scripts are in `docs/audits/data/round-369/`, and the tasks give their output.
 
 ## Agents
 

@@ -36,22 +36,36 @@ Green on a disk that stalls for 300 ms in every 350, where main's test is red. R
 
 ## Outcome
 
-The slowest opens of 40 seeds, and a loop ext4 inside another whose freezes stall it (`docs/audits/data/round-346/on_a_stalled_disk.sh` makes such a disk), with the test's `--basetemp` on it:
+`docs/audits/data/round-369/walk_on_a_stalled_disk.sh` puts the test's `--basetemp` on a loop ext4 inside another whose freezes stall it for 0.3 s in every 0.35. A run prints its red seeds and pytest's last line:
 
 ```text
-idle                      0.5 ms
-24 busy loops, 4 CPUs     4.3 ms, of it 4.2 ms on a run queue
-stalled disk              334 ms, 0.0 ms of it on a run queue: seed 12, G:a6_0, the same open as main's red
-stalled disk, main        3 of 6 runs red, three of the six with each wait printed
-stalled disk, new         0 of 4 runs red
+$ sudo bash docs/audits/data/round-369/walk_on_a_stalled_disk.sh 14 bbe9cab21     # main's test: 4 of 14 runs red
+seed 28 (F close stop actor)    wait: G:a6_0 348.9 ms, 348.9 beyond its stall
+seed 14 (F kcmp eperm actor)    wait: G:a6_0 330.1 ms, 330.1 beyond its stall
+seed 20 (T2 getrandom kill)     wait: T1:a2_0 338.0 ms, 338.0 beyond its stall
+seed 24 (G kcmp eperm group)    wait: G:a6_0 336.8 ms, 336.8 beyond its stall
+seed 7 (C getpid exec actor)    wait: G:a6_0 327.3 ms, 327.3 beyond its stall
+$ sudo bash docs/audits/data/round-369/walk_on_a_stalled_disk.sh 14               # this one: 0 of 14
+============================== 3 passed in 4.81s ===============================
 ```
 
-So the processor cannot reach the bound here and the disk can. The new `test_the_walk_keeps_off_the_disk` holds the place.
+Every wait is at a memory's first open, the one that writes, as in both reds of CI. `test_the_walk_keeps_off_the_disk` holds the place.
 
-| mutation | reddened |
-|---|---|
-| the walk in the temp directory | `test_the_walk_keeps_off_the_disk` |
-| an install waits up to 1 s for one in flight | the walk, both builds, 18 of 40 seeds, 1,078 to 1,093 ms |
-| the same, up to 150 ms | the walk, both builds, 18 of 40 seeds, 159 to 164 ms |
+The mutations are `docs/audits/data/round-369/mutations.sh`, which makes each in a worktree of `HEAD` and runs its test.
+
+```text
+$ bash docs/audits/data/round-369/mutations.sh
+== the walk on the disk
+E   AssertionError: the walk's log is on a disk: /tmp/bga-walk-...
+1 failed
+== an install waits up to 1000 ms for one in flight
+E   seed 0 (C mmap kill group) fired: wait: V:a4_0 1084.1 ms, 1084.1 beyond its stall      # and 17 more seeds of 40
+2 failed, 1 passed
+== an install waits up to 150 ms for one in flight
+E   seed 36 (T2 mmap jump actor) fired: wait: T1:a2_0 160.9 ms, 160.9 beyond its stall     # and 17 more
+2 failed, 1 passed
+```
 
 **Not covered:** a host with no writable `/dev/shm` keeps the temp directory, as in `UX-4183`.
+
+**Outside review** of `32e806908`, one finding, fixed: these readings named no command. The scripts are kept now, and the figures are their runs, on 4 processors.

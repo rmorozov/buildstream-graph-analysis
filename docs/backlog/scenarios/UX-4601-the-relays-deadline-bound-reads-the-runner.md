@@ -33,19 +33,38 @@ Green with 0.2 s added to one start or to every start. Red with a gate that wait
 
 ## Outcome
 
-Seconds from the parse to the first job, the three makes:
+`docs/audits/data/round-369/relay_starts.sh` runs a copy of the test that prints each start: seconds from make's parse to its first job, for make 4.2.1, 4.3 and 4.4.1. Its argument is a number of `while :; do :; done` shells beside it:
 
 ```text
-                       held, late r      /bin/false, the control
-idle                   1.005 to 1.006    0.005 to 0.007
-24 busy loops, 4 CPUs  1.024 to 1.047    0.044 to 0.052
+$ bash docs/audits/data/round-369/relay_starts.sh 0       9 passed
+/bin/false 0.006 0.005 0.006    held 1.006 1.006 1.006    late r 1.005 1.005 1.006
+$ bash docs/audits/data/round-369/relay_starts.sh 24      9 passed
+/bin/false 0.064 0.037 0.044    held 1.037 1.014 1.036    late r 1.045 1.044 1.028
 ```
 
-The control carries the load's cost. With 0.2 s added to the first start alone, and with it added to every start, the `held` cells pass: 6 of 6.
+`/bin/false` is the control, and it carries the load's cost. With 0.2 s added to a start by the script, all pass where a bound of 1.1 s would not:
 
-| mutation | reddened |
-|---|---|
-| the gate waits 200 ms past its deadline | `held` on the clock, `(1.207, 0.006)` three times; `late r` on its peak of 4 |
-| the gate waits 120 ms past it | `held` and `late r` on the clock, 1.126 to 1.127 s against 0.006 to 0.007 s, three times each |
+```text
+$ bash docs/audits/data/round-369/relay_starts.sh first   # the first start alone: a second pair is read
+3 passed    held 1.207 1.207 1.207
+$ bash docs/audits/data/round-369/relay_starts.sh every   # each start, the control's too
+3 passed    held 1.206 1.206 1.206
+```
 
-**Not covered:** a gate that waits too long only now and then passes on a later pair. **Not reproduced:** CI's own 1.114 s; 24 busy loops reached 1.047 s here.
+The mutations are `docs/audits/data/round-369/mutations.sh`, which makes each in a worktree of `HEAD` and runs its test. Here on make 4.4.1, `held` and `late r`:
+
+```text
+$ bash docs/audits/data/round-369/mutations.sh
+== the gate waits 200 ms past its deadline
+E   AssertionError: late r: rc 0, 12 jobs, peak 4
+E   Failed: the first job started over 1.1 s later than with no wait, (s, control s): [(1.205, 0.005), (1.206, 0.005), (1.206, 0.005)]
+2 failed
+== the gate waits 120 ms past its deadline
+E   Failed: the first job started over 1.1 s later than with no wait, (s, control s): [(1.126, 0.005), (1.126, 0.005), (1.126, 0.006)]
+E   Failed: the first job started over 1.1 s later than with no wait, (s, control s): [(1.126, 0.005), (1.126, 0.005), (1.126, 0.006)]
+2 failed
+```
+
+**Not covered:** a gate that waits too long only now and then passes on a later pair. **Not reproduced:** CI's own 1.114 s.
+
+**Outside review** of `32e806908`, one finding, fixed: these readings named no command. The scripts are kept now, and the figures are their runs, on 4 processors.

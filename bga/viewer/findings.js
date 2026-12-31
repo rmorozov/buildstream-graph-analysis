@@ -8,9 +8,10 @@ import {
 import { handOff } from "./perfetto.js";
 import { duration, findingAnchor, plainValue } from "./primitives.js";
 import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
-import { recordSource } from "./rawjson.js";
+import { recordSource, sectionJson } from "./rawjson.js";
 import { TABLE_OPENS_BOUNDED_ABOVE, foldedList } from "./structured.js";
 import { boundCards, copy, plural } from "./tables.js";
+import { GRADES } from "./chapters.js";
 import { investigationsFor } from "./trace_context.js";
 import { INCOMPLETE } from "./views.js";
 import { elementFacts, renderElementHistory } from "./element.js";
@@ -105,10 +106,9 @@ const FINDINGS_OPEN = 5;
 //: `UX-4633`: the chapter whose question each finding answers; one this page has not met is about what the run can be trusted for.
 export const ANSWERS_IN = {
   time: ["time-concentration", "joint-saving", "latent-heavies", "criticality", "slot-saving-ranking", "unread-gating-chain",
-    "execution-bound", "wait-category", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "recc-cache-worth", "recc-compiled-elsewhere", "junction-cache-gap", "artifact-weight"],
-  machine: ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "costliest-binary", "configure-share",
-    "configure-tax", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape", "certified-headroom", "builders-starve-chain", "memory-envelope", "slot-memory",
-    "swap-observed", "capacity-recommendation", "remote-execution-whatif", "efficiency-score"],
+    "execution-bound", "wait-category", "certified-headroom", "efficiency-score", "costliest-binary", "configure-share", "configure-tax", "cache-hit-ratio", "cache-capacity", "cache-transfer-cost", "cache-trend-regression", "recc-cache-worth", "recc-compiled-elsewhere", "junction-cache-gap", "artifact-weight"],
+  machine: ["jobs-starved", "jobs-serial", "jobs-waiting", "jobs-on-files", "serial-stretch", "below-granted-width", "cpu-stolen", "disk-wait", "host-saturated", "pool-escape", "builders-starve-chain", "memory-envelope", "slot-memory",
+    "swap-observed", "capacity-recommendation", "remote-execution-whatif"],
   elements: ["blast-radius-reach", "blast-radius-ranking", "blast-radius-foundation", "blast-radius-structural", "shared-source-blast", "upstream-exposure",
     "foundation-candidates", "split-by-co-change", "split-candidate", "pruning-edge", "chain-graph", "mesh-graph", "graph-width", "fan-in-ranking", "fan-in-foundation", "fan-in-structural", "consolidate-by-co-change",
     "merge-candidate", "merge-not-indicated"],
@@ -130,13 +130,38 @@ export function foundCard(id) {
 }
 
 /** Cards that are written once their row opens, bounded as a list is. */
-function boundFound(holder, cards) {
+function boundFound(holder, cards, fold = holder) {
   // UX-921: a card past the bound is a shell until its row opens.
   const write = (all) => cards.forEach((card) => { if (all || !card.hidden) card._hydrate?.(); });
-  holder.addEventListener?.("toggle", () => write(false), true);
+  fold.addEventListener?.("toggle", () => write(false), true);
   // `UX-413`: bounded as the list was; Show all writes the rest.
   boundCards(holder, "article.finding", TABLE_OPENS_BOUNDED_ABOVE, "finding")
     ?.querySelector("button")?.addEventListener("click", () => write(true));
+}
+
+/** The readers the blocks behind a row are declared for, on the row (`UX-643`). */
+export function serve(node, keys, { payload, schemas }, own = []) {
+  const declared = schemas?.[payload?.schema]?.properties ?? {};
+  const readers = [...new Set([...own, ...keys.flatMap((key) => heading(key, hintsOf(declared[key])).readers)])];
+  if (readers.length) node.setAttribute("data-readers", readers.sort().join(" "));
+  return node;
+}
+
+/**
+ * `UX-4658`: a `row` that some findings answer: `{ id, question, answer, findings, also, json, grade, readers, body }`.
+ *
+ * `findings` are ids: the card of each this run has stands at the foot of the row, which takes the worst grade of them. `also` are
+ * the names an older link may use for it. `json` are the payload keys behind it.
+ */
+export function asked({ id, question, answer, findings = [], also = [], json = [], grade = null, readers = [], body = null }, context) {
+  const { payload } = context, held = findings.flatMap((one) => (payload?.findings ?? []).filter((finding) => finding.id === one));
+  const kept = json.filter((key) => payload?.[key] !== undefined && payload[key] !== null), worst = held.map((one) => String(one.severity ?? "info").toLowerCase());
+  const node = row({ id, question, answer: String(answer).replace(/[^.?!]$/, "$&."), grade: grade ?? GRADES.find((one) => worst.includes(one)) ?? null, body,
+    menu: kept.length ? [{ label: "Copy as JSON", run: () => copy(sectionJson(kept.length === 1 ? payload[kept[0]] : Object.fromEntries(kept.map((key) => [key, payload[key]])))) }] : null });
+  // The cards stand under the drawing, which is made when the row opens.
+  node.children[0].append(...findings.map(foundCard).filter(Boolean));
+  node.querySelector("h3").append(...also.map((name) => el("span", { id: name })));
+  return serve(node, json, context, readers);
 }
 
 /** `UX-4651`: what a part found and does not draw, as its last row: `shown` are the ids the part says itself; null when that is all of them. */
@@ -145,9 +170,10 @@ export function alsoFound(chapter, findings, shown = []) {
   const cards = [...(seat?.querySelectorAll("article.finding") ?? [])].filter((card) => !shown.includes(card.getAttribute("data-finding-id")));
   seat?.remove();
   if (!cards.length) return null;
-  const holder = el("div", { class: "also-found" }, cards);
-  boundFound(holder, cards);
-  const made = row({ id: `also-${chapter}`, question: "Also found", grade: cards[0].getAttribute("data-severity"), answer: `${cards.length} more: ${cards[0]._title}`, body: holder });
+  // A note whose finding stands in a row above is nobody's lead.
+  const holder = el("div", { class: "also-found" }, cards), lead = cards.find((card) => !card.getAttribute("data-note-of")) ?? cards[0];
+  const made = row({ id: `also-${chapter}`, question: "Also found", grade: lead.getAttribute("data-severity"), answer: `${cards.length} more: ${lead._title}`, body: holder });
+  boundFound(holder, cards, made);
   made.prepend(el("span", { id: `findings-${chapter}`, class: "was" }), ...seat.querySelectorAll("#findings"));
   return made;
 }

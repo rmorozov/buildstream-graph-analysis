@@ -2,4 +2,4 @@
 
 | round | agent | model | task | tokens (fresh: input + cache creation, `UX-710`) | tool calls | wall | cost | outcome | what cost the most / what went wrong |
 |---|---|---|---|---|---|---|---|---|---|
-| 379 | session | opus-5-6 | UX-4650 | 540k | 152 | 44.9 m | $11.49 | the page's code in one module a part | moving the names older tests read a file for took longer than the move |
+| 379 | session | opus-5-6 | UX-4650 to UX-4665 | 1539k | 610 | 371.2 m | $37.83 | the page in shared shapes, five parts joined and walked | joining: each part passed alone, and 33 older tests read what another part had moved |

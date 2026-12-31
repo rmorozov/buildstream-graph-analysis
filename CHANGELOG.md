@@ -94,34 +94,16 @@ next cut would be (`UX-1078`).
 - **The cache line of a build of hundreds of targets names three and counts the rest** (`UX-4465`), and **a build system's probe folders are no source subtrees** (`UX-4466`): their CPU is counted as outside the tree.
 - **`bga view` opens on the build itself** (`UX-4483`): how long it took, what limited it, and a picture of its critical path, its elements building and its busy cores over time (`UX-4482`).
   Findings are rows that open (`UX-4484`), so the page of a build of 131 elements lands at 3,748 px where it was 8,083. The diagnosis sentence is shorter, in the terminal too.
-- **`bga view`'s other chapters are shorter** (`UX-4486`, `UX-4488`): an element's card is a row that opens, and a block of figures folds under one sentence that answers its question.
-  The machine chapter draws the busy cores and the stretches with a core idle or too much work over the build (`UX-4487`).
-- **`bga view` says each thing once** (`UX-4490`, `UX-4492`): a section that repeats a drawing is one line under it, five findings stand open and the rest are counted, and a section's head is one quiet row.
-  **A table opens on ten rows** (`UX-4491`), with a bar in the column it is sorted by, where it opened on 40.
-- **`bga view` asks and answers** (`UX-4495`): a block is one row, its question and what this run says, with the figures under it.
-  The fixes and the next steps are one list, each with its own command to copy (`UX-4494`). The build's time is one split bar, the plan carries the
-  boxes that choose its fixes, and element durations are counted by how long they took (`UX-4496`).
-- **Three faults of the page are gone**: a finding still open from an earlier run stood a word a line (`UX-4497`), a table's tools stood over
-  each other from 1,100 to 1,440 px (`UX-4498`), and the rail marked a neighbour of an entry pressed near the page's foot (`UX-4499`).
-- **`bga view` has one list of elements** (`UX-4620`): an element opens inside the table, under its row, and a new column says what stands out of it.
-  Its card starts with what is wrong, then its main figures (`UX-4621`). The main view draws fewer columns; the filter box still reads the ones left out.
-- **`bga view` asks each question once** (`UX-4622`): a question that is part of another stands under it, and what found nothing is one line a chapter.
-- **A shut chapter is one row with its answer, and the critical path is drawn in order and to scale** (`UX-4623`). From an hour up a duration reads `1 h 24 min`,
-  where it read `83.6 min`, on the page and in the text of a finding.
-- **`bga view` opens on one plan** (`UX-4624`): where the critical path sets the build's length, the fixes are one list with boxes and the length left after each,
-  and a dependency worth more than any of them is asked first, with its saving and its command. What ranked them is one fold.
-- **More than five findings stand in five topics** (`UX-4625`), each a row with its gravest severity, its first finding and its count.
-- **The time chapter is shorter** (`UX-4626`): a wall clock that is 90% or more one part is a sentence and no bar, and the figures and tables behind the path are one line.
-- **The element table stands by what a fix saves** (`UX-4627`) where the critical path sets the build's length, and says how many elements save nothing. Its tools are one
-  line; Copy, the number of rows and the help are behind **⋯**. The column that said what stands out of an element is gone; its card says it.
-- **"What if I change this?" answers in the page** (`UX-4628`): type an element and read how many others rebuild and how much build work that is. A copied link keeps it.
-- **Each fix says why it is slow** (`UX-4630`): under its name, what the element took, the program that took most of its CPU, and the cores it kept busy where it was granted more.
-- **"What was the CPU doing?"** (`UX-4631`) replaces the row that named one binary: six programs in plain words with their share of the CPU and the element that spent most of it.
-- **An opened element says where its time went** (`UX-4632`): what it ran and waited for a core, its four costliest programs, and one line of figures. The rest is in *All figures*.
-- **Findings stand with the question they answer** (`UX-4633`): each chapter holds its own, and says how many and how grave while it is shut. They were five topics on the first screen.
-- **The graph is drawn** (`UX-4634`): a bar a level, what this run built, and where the critical path stands. Its depth and width are the element table's own; they were 70 and 40 beside 84 and 38.
-- **"How much of this can I believe?" is one list** (`UX-4635`) of what was checked and what to watch for. *Which run is this?* and *What this run supports* are in its fold.
-- **"Was the machine used well?" says yes, mostly or no** (`UX-4629`) where the host was sampled, with the cores over time first.
+- **`bga view` is a new page** (`UX-4486` to `UX-4499`, `UX-4620` to `UX-4635`, `UX-4650` to `UX-4660`): six questions, each a card of rows, a row being a smaller question with this
+  run's answer in one sentence and the figures under it. The header holds a search over elements, questions and programs, who to show first for, and one menu for the rest.
+  - The first screen lists the fixes with the length left after each, why each is slow, and boxes to choose among them. A dependency worth more than any fix is asked first.
+  - The time, the machine and the graph are each told once, with their findings under the question they answer; the builders are read off a drawn sweep.
+  - An element opens in the table, under its row: what is wrong with it, where its time went, what it needs and what needs it, and what a change to it rebuilds.
+  - "How much of this can I believe?" is one list, and every figure and table of the run is in another.
+  - From an hour up a duration reads `1 h 24 min`, where it read `83.6 min`, on the page and in the text of a finding.
+- **A trial in `bga view` answers for the build on screen** (`UX-4653`); with an older build of the store open it answered for the newest.
+- **`bga view` sets a build beside the others** (`UX-4661`): which elements took longer, whether its length is usual, and what was rebuilt to the same output (`UX-4662`).
+- **All builds of a project have a page** (`UX-4663`), `many.html` beside the report: how long builds take on each kind of machine, how many machines a day needs, and what a year of changes cost.
 - **`underutilized_intervals` and `overcommitted_intervals` hold stretches, not samples** (`UX-4487`): a build overcommitted for 92% of its time listed 40 samples of two seconds,
   all from its first 12 minutes. It has four rows now. The keys are the same; `swap-observed` still counts samples, and now all of them.
   `utilization_envelope` says how many there were before the cap, in two optional keys: `underutilized_stretches` and `overcommitted_stretches`.

@@ -134,7 +134,15 @@ _CONSTRUCTED = (
 @pytest.mark.parametrize(
     "comparison,sentence",
     _CONSTRUCTED,
-    ids=["slower-regressed", "faster-inside", "host-speed", "twice-as-long", "host-speed-ranged", "rekeyed-named", "rekeyed-noise"],
+    ids=[
+        "slower-regressed",
+        "faster-inside",
+        "host-speed",
+        "twice-as-long",
+        "host-speed-ranged",
+        "rekeyed-named",
+        "rekeyed-noise",
+    ],
 )
 def test_the_sign_and_the_verdict_word_are_the_comparisons(comparison, sentence):
     source = (

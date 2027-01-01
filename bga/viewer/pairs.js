@@ -128,7 +128,7 @@ export function elementSignalTable(elements, node, join = null,
     .filter((name) => name !== "element" && name !== SAVES);
   const hint = {
     [COLUMNS]: [{ key: "element", title: "Element" },
-                ...saves?.size ? [{ key: SAVES, title: "A fix saves, alone", quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
+                ...saves?.size ? [{ key: SAVES, title: ALONE, quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
                 ...columns.map((name) => {
                   // `UX-835`: no blanket "count" here - `mapTable`'s
                   // record branch above already learned this default
@@ -166,6 +166,10 @@ const UNPRICED = new WeakSet();
 
 /** `UX-4670`: whether the critical path sets the length of the build. Elsewhere what a fix takes off the path is not what it takes off the build. */
 const chainSetsIt = (payload) => payload?.headline?.diagnosis === "chain_bound";
+
+const ALONE = "A fix saves, alone";
+/** What a card calls the saving of the path: the table's own title where the path is the build, else what it is. */
+export const pathSavingTitle = (payload) => (chainSetsIt(payload) ? ALONE : "Fixing it shortens the path by");
 
 /** `UX-4670`: what fixing one element takes off the build, in the one sentence its card and its page both say: the first screen's figure, the path's only
  * where the path sets the length, else that it was not priced. */

@@ -22,17 +22,19 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 _SAID = """(async () => {
   const wait = async (find) => { for (let i = 0; i < 200 && !find(); i += 1) await new Promise((go) => setTimeout(go, 25)); return find(); };
   await wait(() => document.documentElement.dataset.bgaBooted);
-  const payload = JSON.parse(document.getElementById("bga-report").textContent), out = {};
+  const payload = JSON.parse(document.getElementById("bga-report").textContent), out = {}, titles = [];
   for (const one of ["big.bst", "chain1.bst", "crowd0.bst"]) {
     location.hash = "element-" + one.replace(".", "-");
     const card = await wait(() => document.getElementById("element-" + one.replace(".", "-"))?.querySelector('[data-role="verdict"]'));
     const said = card?.textContent;
+    const saves = () => document.getElementById("element-" + one.replace(".", "-")).querySelector('dd[data-field="realizable_saving_us"]');
+    if (one === "chain1.bst") titles.push((await wait(saves))?.previousElementSibling.textContent);
     location.hash = "recipe-" + one.replace(".", "-");
     await wait(() => document.querySelector("#recipe h2")?.textContent === one && document.querySelector("#recipe .diagnosis"));
     out[one] = [said, document.querySelector("#recipe .diagnosis")?.textContent];
   }
   const head = payload.analyze?.headline ?? payload.headline;
-  return { out, diagnosis: head.diagnosis, first: head.top_actions, screen: document.querySelector(".decision-fix")?.textContent };
+  return { out, titles, diagnosis: head.diagnosis, first: head.top_actions, screen: document.querySelector(".decision-fix")?.textContent };
 })()"""
 
 
@@ -48,6 +50,7 @@ def test_where_slots_set_the_wall_the_card_and_the_recipe_say_the_first_screens_
     first = {one["element_uid"]: one["replayed_delta_us"] for one in got["first"] if "element_uid" in one}
     assert first == {"big.bst": 9_000_000, "chain1.bst": 2_000_000}
     assert "big.bsttook 18.0 s, replayed, not measured\u22129.0 s" in got["screen"]
+    assert got["titles"] == ["Fixing it shortens the path by"], got["titles"]
     for uid, said in got["out"].items():
         figure = f"it saves up to {first[uid] / 1e6:.1f} s." if uid in first else "was not priced: bga whatif"
         assert all(figure in one and "saves nothing now" not in one for one in said), (uid, said)

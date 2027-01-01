@@ -16,7 +16,7 @@
 import { CARD_ROW, elementsDrawn, ownBody, plural } from "./tables.js";
 import { READER_LABELS, TERMS, attachBlockDoor, describedTerm, el, findingLink, title } from "./format.js";
 import { filterSection } from "./structured.js";
-import { elementStandsOut, programIs, savingSentence } from "./pairs.js";
+import { elementStandsOut, pathSavingTitle, programIs, savingSentence } from "./pairs.js";
 import { barList, copyText } from "./rows.js";
 import { joinHash } from "./viewstate.js";
 import { duration, elementAnchor, plainValue, svg } from "./primitives.js";
@@ -249,7 +249,7 @@ export function elementFacts(payload) {
           // source declaration rather than written per field, so a new
           // entry in SOURCES is still one line.
           record.rows.push({
-            label: label ?? title(field, kind), value, kind, field, help,
+            label: typeof label === "function" ? label(payload) : label ?? title(field, kind), value, kind, field, help,
             path: `${array}[${idKey}=${entry[idKey]}].${field}`,
           });
         }
@@ -478,7 +478,7 @@ const SOURCES = [
   ["critical_path_detail", "element_uid", [
     ["share_of_path", null, "share"],
     ["duration_us", null, "duration_us"],
-    ["realizable_saving_us", "Fixing it shortens the path by", "duration_us"],
+    ["realizable_saving_us", pathSavingTitle, "duration_us"],
     ["element_kind", null, null]]],
   ["optimization_horizon", "element_uid", [
     ["makespan_after_us", null, "duration_us"]]],

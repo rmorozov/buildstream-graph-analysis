@@ -17,7 +17,7 @@ The pages of eight real captures were exported at 1,440 and 390 px and every but
 
 ## Checks
 
-- **16 of 16 mutations red**, in the tasks' Outcomes.
+- **17 of 17 mutations red**, in the tasks' Outcomes.
 - The first change moved the advice on unread dependencies: one that holds the path back through a runtime need was no longer looked at. Found by an older test, and given two guards.
 - **Not shown:** the pool at 3 builders on 8 cores, which the line now proposes for two of the three changes; the readings are at 4. Nothing was read at 5 to 7 cores.
 

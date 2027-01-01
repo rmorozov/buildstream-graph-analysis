@@ -44,7 +44,7 @@ the-rest, gcc, not listed         saves nothing now                             
 giants-llvm, llvm, path-bound     saves up to 1 h 56 min                        the same
 ```
 
-### Mutations verified red and reverted (5)
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -53,7 +53,8 @@ giants-llvm, llvm, path-bound     saves up to 1 h 56 min                        
 | B3 | the card does not read the replayed figure | `test_where_slots_set_the_wall_the_card_and_the_recipe_say_the_first_screens_figure` |
 | B4 | the recipe's page reads the path | the same |
 | B5 | a row stands out by the path on any build | `test_the_paths_saving_is_the_builds_only_where_the_path_sets_its_length` |
+| B6 | a card calls the path's saving what a fix saves, on any build | `test_where_slots_set_the_wall_the_card_and_the_recipe_say_the_first_screens_figure` |
 
 ### Deviation from the Required Fix
 
-None. An opened element's row and the column of the path are now titled "Fixing it shortens the path by". The element table said the path's saving of a row on any build as well (`elementStandsOut`), and an older guard held it to that on a build that its scheduler holds; the guard now asks that no row there says one.
+None. An opened element's row and the column of the path are now titled "Fixing it shortens the path by". Where the path sets the length, the opened element keeps the element table's title, "A fix saves, alone" (`UX-1226`). The element table said the path's saving of a row on any build as well (`elementStandsOut`), and an older guard held it to that on a build that its scheduler holds; the guard now asks that no row there says one.

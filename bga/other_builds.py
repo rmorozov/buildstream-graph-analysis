@@ -46,7 +46,7 @@ def pair(baseline: str, run: str) -> dict:
     views = []
     for one in (baseline, run):
         analyzer = BuildEfficiencyAnalyzer()
-        run_id = analyzer.analyze(Path(one)).run_id
+        run_id = analyzer.read(Path(one))
         views.append({**cutoff.run_view(analyzer), "run": run_store.as_typed(one), "run_id": run_id})
     return cutoff.project(*views)
 

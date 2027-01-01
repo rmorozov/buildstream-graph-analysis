@@ -10,6 +10,8 @@ import urllib.request
 import pytest
 
 from bga import other_builds
+from bga.analyzer import BuildEfficiencyAnalyzer
+from tests.unit.test_a_trial_is_bgas_own_answer import write_programs
 from tests.unit.test_the_page_moves_between_runs import _project
 from tests.viewer_source import VIEWER
 from tools import bga_view as view
@@ -117,3 +119,20 @@ def test_a_saved_page_carries_it_and_not_a_refusal(tmp_path, monkeypatch):
     monkeypatch.setattr(other_builds, "pair", lambda *_: 1 / 0)
     view.export(str(run), str(tmp_path / "without.html"))
     assert 'id="bga-cutoff"' not in (tmp_path / "without.html").read_text(encoding="utf-8")
+
+
+def test_what_a_saved_page_carries_beside_the_report_analyses_nothing_again(tmp_path, monkeypatch):
+    """`UX-4673`: the report is one analysis and the comparison two; the recipes and the rebuilt read tasks and graph alone."""
+    run = _project(tmp_path, 2)
+    for stamp in ("20260101T000000Z", "20260102T000000Z"):
+        _recorded(run.parents[1] / stamp / "run")
+    built = json.loads((run / "trace.json").read_text(encoding="utf-8"))["spans"]
+    write_programs(run, {span["task_key"].split("|")[0]: {"cc1": 30} for span in built})
+    analysed, analyze = [], BuildEfficiencyAnalyzer.analyze
+    monkeypatch.setattr(
+        BuildEfficiencyAnalyzer, "analyze", lambda self, *a, **k: analysed.append(a) or analyze(self, *a, **k)
+    )
+    view.export(str(run), str(tmp_path / "page.html"))
+    page = (tmp_path / "page.html").read_text(encoding="utf-8")
+    assert all(f'id="bga-{name}' in page for name in ("report", "recipes", "cutoff"))
+    assert len(analysed) == 3, analysed

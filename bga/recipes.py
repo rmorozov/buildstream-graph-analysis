@@ -98,7 +98,7 @@ def read(run: str) -> dict:
     from .edge_whatif import native_report_beside
 
     analyzer = BuildEfficiencyAnalyzer()
-    analyzer.analyze(Path(run))
+    analyzer.read(Path(run))
     tasks = analyzer.normalized_tasks
     spans, sources = _spans(tasks), _sources(run)
     known = [element.uid for element in getattr(analyzer.graph, "elements", ())]

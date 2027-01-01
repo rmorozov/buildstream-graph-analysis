@@ -542,6 +542,15 @@ class BuildEfficiencyAnalyzer:
         # two captures apart, and the path is half of what can.
         self.loaded_from = str(path)
 
+    def read(self, run_dir: Path) -> str:
+        """`UX-4673`: a run's tasks and its graph, for a page that shows no finding of it; returns the run's id."""
+        self.load(run_dir)
+        self.normalize()
+        return self._run_id()
+
+    def _run_id(self) -> str:
+        return ((self.run_context and self.run_context.run_identity) or {}).get('manifest_hash', '') or ''
+
     def load_from_data(
         self,
         run_context: RunContext,
@@ -1546,8 +1555,7 @@ class BuildEfficiencyAnalyzer:
         # read a `run_id`/`uuid` attribute RunContext has never actually
         # defined (always '' in practice) - now the real run-identity
         # manifest_hash (P1-37), when available.
-        if self.run_context and self.run_context.run_identity:
-            result.run_id = self.run_context.run_identity.get('manifest_hash', '') or ''
+        result.run_id = self._run_id()
         # UX-95: the run *instance*, beside the run *identity*. Two fdsdk
         # captures taken 100 minutes apart, of different workflow runs
         # and 28 seconds apart in total duration, both print

@@ -388,5 +388,15 @@
   "file": "tests/unit/test_a_card_label_is_its_column_title.py",
   "sha": "fbcb7fc47072bd9b06b1a2a0bbccfd35b1e5078a",
   "round": 380
+ },
+ {
+  "file": "tests/unit/test_a_finding_title_leads_with_its_number.py",
+  "sha": "ff61db4f1812d929b206597d09f34fd7f744d4c1",
+  "round": 383
+ },
+ {
+  "file": "tests/unit/test_a_release_records_a_contract_state.py",
+  "sha": "ff61db4f1812d929b206597d09f34fd7f744d4c1",
+  "round": 383
  }
 ]

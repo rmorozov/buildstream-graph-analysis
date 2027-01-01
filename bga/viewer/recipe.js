@@ -219,7 +219,7 @@ function recipeMap(data, uid, payload) {
   const fill = () => {
     const [label, value, words] = sides[Number(pick.value)];
     rows.children[1]?.remove();
-    rows.append(barList(all.map((one) => ({ label: link(recipes, one), segments: [{ to: recipes[one].duration_us / longest }], value: duration(recipes[one].duration_us), aside: typeof value(one) === "number" ? words(value(one)) : "none" })), { shown: 12, head: ["Recipe", "Length", label.split(",")[0]] }));
+    rows.append(barList(all.map((one) => ({ label: link(recipes, one), segments: [{ to: recipes[one].duration_us / longest }], value: duration(recipes[one].duration_us), aside: typeof value(one) === "number" ? words(value(one)) : "no figure" })), { shown: 12, head: ["Recipe", "Length", label.split(",")[0]] }));
   };
   rows.addEventListener("toggle", () => { if (rows.open) fill(); });
   pick.addEventListener("change", draw);

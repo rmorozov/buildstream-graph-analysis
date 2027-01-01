@@ -14,13 +14,14 @@ _DRAW = r"""
 const { installDocument } = await import(process.env.BGA_REPO + "/tests/dom_shim.mjs");
 installDocument();
 const { partMachine } = await import(process.env.BGA_REPO + "/bga/viewer/part_machine.js");
+const { partTime, partElements } = await import(process.env.BGA_REPO + "/tests/viewer.mjs");
 const { mostlyRead, recipeSentences } = await import(process.env.BGA_REPO + "/bga/viewer/recipe.js");
 const many = await import(process.env.BGA_REPO + "/bga/viewer/many_page.js");
 const { payload, id, make, value } = JSON.parse(process.env.BGA_ASK);
 if (make === "map") console.log(JSON.stringify(value.map((one) => mostlyRead(one) ?? null)));
 else if (make === "recipe") console.log(JSON.stringify({ text: recipeSentences({ names: {}, usual: {} }, {}, value).join(" ") }));
 else {
-  const row = make ? many[make](value) : partMachine.draw({ payload, schemas: {} }).find((one) => one?.id === id);
+  const row = make ? many[make](value) : [partMachine, partTime, partElements].flatMap((part) => part.draw({ payload, run: {}, schemas: {}, ask: () => null })).find((one) => one?.id === id);
   const fold = row.querySelector("details");
   fold.open = true;
   fold.dispatchEvent({ type: "toggle" });
@@ -115,6 +116,39 @@ def test_the_page_for_all_builds_says_how_many_a_figure_is_from():
     assert "with a reading" not in _drawn(make="manyTrend", value=trend)["text"]
 
 
+@pytest.mark.parametrize("builders", [None, 7])
+def test_a_search_that_stopped_is_not_a_number_that_does_not_exist(builders):
+    rate = {"arrivals_per_day": 400, "builders": builders, "rows": []}
+    fleet = {"target_wait_us": 300_000_000, "needs_runs": 10, "most_machines": 500}
+    text = _drawn(make="manyFleet", value={"fleet": {**fleet, "machines": [{"host_class": "fast", "rates": [rate]}]}})[
+        "text"
+    ]
+    assert text.count("more than 500") == (0 if builders else 2) and "no number" not in text, text
+
+
+@pytest.mark.parametrize(("count", "said"), [(3, ", and 2 more."), (5, ", and at least 4 more.")])
+def test_a_list_that_is_full_may_have_more(count, said):
+    rows = [{"element_uid": f"{n}.bst", "duration_us": 10**7 - n} for n in range(count)]
+    assert said in _drawn(payload={"latent_heavies": rows}, id="latent_heavies")["text"]
+
+
+@pytest.mark.parametrize(
+    ("read", "said"),
+    [
+        (None, "This run does not say."),
+        ({"rows": [], "unreadable": {"a.bst": "no ref"}}, "No source that was read is taken by two elements."),
+        ({"rows": []}, "No source is taken by two elements."),
+    ],
+)
+def test_a_source_nobody_read_is_not_one_nobody_shares(read, said):
+    assert said in _drawn(payload={"resource_blast": read} if read else {}, id="resource_blast")["text"]
+
+
+def test_moves_too_small_to_rank_are_not_none_at_all():
+    text = _drawn(make="manyMoves", value={"moves": []})["text"]
+    assert "would spare enough rebuilds to matter" in text, text
+
+
 def test_a_cause_nobody_timed_is_not_one_that_cost_nothing():
     causes = [
         {"name": "a.bst", "commits": 2, "rekeyed_builds": 9, "build_us": 36 * 10**8},
@@ -126,6 +160,10 @@ def test_a_cause_nobody_timed_is_not_one_that_cost_nothing():
         value={"commits": commits, "build_us": 36 * 10**8, "priced_elements": 1, "priced_share": 0.7, "causes": causes},
     )["text"]
     assert text.count("not known") == 1, text
+    year = {"build_us": None, "not_priced": "no run", "causes": []}
+    for unread, said in ((0, False), (2, True)):
+        text = _drawn(make="manyYear", value={**year, "commits": {**commits, "not_judged": unread}})["text"]
+        assert ("2 more changes could not be judged." in text) is said, text
     move = {
         "move": "cutoff",
         "name": "a.bst",

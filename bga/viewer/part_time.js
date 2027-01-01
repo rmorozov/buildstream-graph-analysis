@@ -55,12 +55,15 @@ function programs(context) {
     ...["cpu_time", "configure_phase"].map((key) => TIME_ANSWERS[key](payload[key], payload)).filter(Boolean).map((said) => note(said))] }, context);
 }
 
+//: How many of them an analysis lists, `bga/graph/edg.py`'s `LATENT_HEAVIES_SHOWN`.
+const HEAVIES_LISTED = 5;
+
 function heavies(context) {
   const rows = context.payload.latent_heavies;
   if (!Array.isArray(rows)) return null;
   const top = [...rows].sort((a, b) => b.duration_us - a.duration_us);
   return asked({ id: "latent_heavies", question: "What is big but off the path?", json: ["latent_heavies"], findings: ["latent-heavies"],
-    answer: top.length ? `${bare(top[0].element_uid)}, ${duration(top[0].duration_us)}${top.length > 1 ? `, and ${tally(top.length - 1)} more` : ""}. Worth nothing to fix today.`
+    answer: top.length ? `${bare(top[0].element_uid)}, ${duration(top[0].duration_us)}${top.length > 1 ? `, and ${top.length < HEAVIES_LISTED ? "" : "at least "}${tally(top.length - 1)} more` : ""}. Worth nothing to fix today.`
       : "Nothing: no long element is off the critical path.",
     body: () => (top.length ? barList(top.map((row) => ({ label: elementLink(row.element_uid), segments: [{ to: row.duration_us / top[0].duration_us, tone: "rest" }], value: duration(row.duration_us) })))
       : note("Such an element would matter only once the path is shorter.")) }, context);

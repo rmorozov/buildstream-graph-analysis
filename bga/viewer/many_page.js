@@ -84,7 +84,7 @@ export function manyFleet({ fleet }) {
   const seat = el("div");
   const draw = (rate) => seat.replaceChildren(...fleet.machines.map((machine) => {
     const [name] = machineName(machine.host_class), { builders, rows } = at(machine, rate);
-    return el("div", { class: "fleet" }, el("h4", {}, `${name}: ${builders === null ? "no number keeps up" : plural(builders, "machine")}`),
+    return el("div", { class: "fleet" }, el("h4", {}, `${name}: ${builders === null ? `more than ${fleet.most_machines} machines` : plural(builders, "machine")}`),
       barList(rows.map((one) => ({
         label: plural(one.builders, "machine"), note: one.builders === builders ? `the first with a wait under ${target}` : null,
         segments: [{ to: Math.min(1, one.utilization), tone: one.wait_us === null ? "bad" : "time" }],
@@ -95,7 +95,7 @@ export function manyFleet({ fleet }) {
   draw(usual);
   return row({
     id, question,
-    answer: `For ${usual} builds a day: ${fleet.machines.map((one) => `${at(one, usual).builders ?? "no number"} of ${machineName(one.host_class)[0]}`).join(", or ")}.`,
+    answer: `For ${usual} builds a day: ${fleet.machines.map((one) => `${at(one, usual).builders ?? `more than ${fleet.most_machines}`} of ${machineName(one.host_class)[0]}`).join(", or ")}.`,
     body: [views(rates.map((rate) => [String(rate), `${rate} a day`]), String(usual), (rate) => draw(Number(rate)), "Builds a day"), seat,
       note(`Builds are taken to come at random over the whole day, one to a machine. If they all come in working hours, more are needed. The wait aimed at, ${target}, is assumed here. Only kinds of machine with ${fleet.needs_runs} builds or more are shown.`)],
   });
@@ -109,14 +109,14 @@ export function manyTrend({ kinds, releases }) {
     : judged ? "The cache holds." : "Too few builds to say for the cache.";
   return row({
     id: "worse", question: "Is it getting worse?", grade: worse.length ? "high" : null,
-    answer: `${cache} ${releases.length ? `Releases: ${plural(releases[0].releases.length, "release")} below.` : "No build names a release."}`,
+    answer: `${cache} ${releases.length ? `Releases: ${plural(releases[0].releases.length, "release")} below.` : "No build names both its kind and its release."}`,
     body: [
       cached.length ? barList(cached.map(({ kind, builds, cache: held }) => ({
         label: `Newest ${kindName(kind)}${held.builds < builds ? " with a reading" : ""}`, note: `${percent(held.lowest)} to ${percent(held.highest)} over ${plural(held.builds, "build")}`,
         segments: [{ to: held.newest, tone: held.worse.length ? "bad" : "time" }], value: percent(held.newest),
       })), { head: ["", "From cache"] }) : null,
       ...releases.map(releaseLines),
-      releases.length ? null : note("Builds that name their release, with BGA_RELEASE=NAME, get a line each here, with the elements that grew."),
+      releases.length ? null : note("Builds that name both, with BGA_BUILD_TYPE=KIND and BGA_RELEASE=NAME, get a line each here, with the elements that grew."),
     ],
   });
 }
@@ -124,7 +124,9 @@ export function manyTrend({ kinds, releases }) {
 function releaseLines({ kind, host_class: host, releases, changes }) {
   const most = Math.max(1, ...releases.map((one) => one.longest_us ?? one.duration_us ?? 0));
   return el("div", {}, el("h4", {}, `${kind ?? "All"} builds on ${machineName(host)[0]}`),
-    barList(releases.map((one) => ({ label: one.release, note: one.read && one.read < one.finished ? `the newest ${one.read} of ${plural(one.finished, "build")}` : plural(one.finished, "build"), segments: [{ to: (one.duration_us ?? 0) / most }], value: one.duration_us === null ? "" : duration(one.duration_us), aside: one.longest_us === null ? "" : duration(one.longest_us) })), { head: ["Release", "Middle", "Longest"] }),
+    barList(releases.map((one) => ({
+      label: one.release, note: one.read && one.read < one.finished ? `the newest ${one.read} of ${plural(one.finished, "build")}` : plural(one.finished, "build"),
+      segments: [{ to: (one.duration_us ?? 0) / most }], value: one.duration_us === null ? "" : duration(one.duration_us), aside: one.longest_us === null ? "" : duration(one.longest_us) })), { head: ["Release", "Middle", "Longest"] }),
     ...changes.map((change) => el("p", {}, `${change.before} to ${change.after}: ${change.duration_change_us === null ? "not compared" : `${change.duration_change_us < 0 ? "" : "+"}${duration(change.duration_change_us)}`}${change.inside_noise ? ", inside the usual spread" : ""}. `,
       ...change.moved.flatMap((one, i) => [i ? ", " : "Most: ", inReport(one.element_uid), one.change_us === null ? ` ${one.presence.replaceAll("_", " ")}` : ` ${one.change_us < 0 ? "" : "+"}${duration(one.change_us)}`]))));
 }
@@ -136,7 +138,7 @@ export function manyYear(year) {
   const most = Math.max(1, ...year.causes.map(value));
   return row({
     id: "year", question: "What did a year of changes cost?", grade: "medium",
-    answer: `${whole(commits.keying)} of ${whole(commits.replayed)} changes rebuilt something, ${whole(commits.rekeying_half)} of them half of the graph.`,
+    answer: `${whole(commits.keying)} of ${whole(commits.replayed)} changes rebuilt something, ${whole(commits.rekeying_half)} of them half of the graph.${commits.not_judged ? ` ${plural(commits.not_judged, "more change")} could not be judged.` : ""}`,
     body: [
       note(timed ? "Time of building, had every change been built by itself on this build's machine. The widest element of a change gets all of it." : `Counted in rebuilds, without their length: ${year.not_priced}`),
       barList(year.causes.map((one) => ({ label: inReport(one.name), segments: [{ to: value(one) / most }], value: !timed ? whole(one.rekeyed_builds) : one.build_us === null ? "not known" : hours(one.build_us), aside: plural(one.commits, "change") })), { head: ["Changed", timed ? "Built" : "Rebuilds", ""] }),
@@ -153,7 +155,7 @@ const MOVES = {
 
 /** M5: `bga moves` over the same year. */
 export function manyMoves({ moves, moves_found: found, ranked_by: by, before, after }) {
-  if (!moves.length) return row({ id: "moves", question: "What should change in the graph first?", answer: "Nothing found that would spare a rebuild.", body: note("`bga moves` says what it looked at.") });
+  if (!moves.length) return row({ id: "moves", question: "What should change in the graph first?", answer: "Nothing found that would spare enough rebuilds to matter.", body: note("`bga moves` says what it looked at.") });
   const said = (one) => (by === "build_us" ? hours(one.build_us) : `${whole(one.builds)} rebuilds`);
   const [first] = moves;
   return row({

@@ -167,7 +167,7 @@ const MACHINE_ANSWERS = {
     const rows = (Array.isArray(payload?.element_join) ? payload.element_join : []).filter((row) => typeof row?.peak_rss_bytes === "number");
     if (!rows.length) return null;
     const top = rows.reduce((a, b) => (b.peak_rss_bytes > a.peak_rss_bytes ? b : a));
-    return `No single process exceeded ${bytes(top.peak_rss_bytes)}; the largest ran in ${top.element}.`;
+    return `No process that was measured exceeded ${bytes(top.peak_rss_bytes)}; the largest ran in ${top.element}.`;
   },
 };
 

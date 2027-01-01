@@ -155,6 +155,7 @@ def store(project: str, listing: dict) -> dict:
         "fleet": {
             "target_wait_us": TARGET_WAIT_US,
             "needs_runs": capacity_model.FLEET_RUNS,
+            "most_machines": capacity_model.FLEET_MAX,
             "machines": capacity_model.fleets(listing, RATES, TARGET_WAIT_US),
         },
         "releases": _releases(project),
@@ -190,7 +191,9 @@ def year(project: str, run: str, asked: tuple = (), pair_read: Optional[dict] = 
     counts = document["commits"]
     return {
         "window": document["window"],
-        "commits": {key: counts[key] for key in ("replayed", "keying", "half", "rekeying_half", "rekeyed_builds")},
+        "commits": {
+            key: counts[key] for key in ("replayed", "not_judged", "keying", "half", "rekeying_half", "rekeyed_builds")
+        },
         "ranked_by": ranked["ranked_by"],
         "not_priced": cost.get("not_priced"),
         "build_us": cost.get("build_us"),

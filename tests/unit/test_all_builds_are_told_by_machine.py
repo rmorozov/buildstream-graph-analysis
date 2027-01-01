@@ -27,7 +27,9 @@ def test_no_middle_stands_over_two_machines(monkeypatch):
     ]
     rows += [_row(8, 1, reason="failed"), _row(9, 90, "slow · 4 cores", "review")]
     got = _store(rows, monkeypatch)
-    assert (got["builds"], got["left_out"]["count"]) == (6, 1)
+    assert (got["builds"], got["left_out"]["count"]) == (6, 1) and got["fleet"][
+        "most_machines"
+    ] == capacity_model.FLEET_MAX
     night, review = got["kinds"]
     assert (night["kind"], night["builds"], review["kind"]) == ("night", 5, "review")
     assert "median_us" not in night, "a middle over two machines is nobody's build"
@@ -50,6 +52,13 @@ def test_the_fewest_machines_within_the_wait_are_the_answer():
     listing = {"snapshots": [_row(n, 28 + n % 5) for n in range(12)] + [_row(n, 5, "rare") for n in range(20, 23)]}
     [fleet] = capacity_model.fleets(listing, (100, 400), 5 * MINUTE)
     assert fleet["host_class"] == "fast · 4 cores", "three builds are too few to size anything by"
+    day_and_a_half = {"snapshots": [_row(n, 36 * 60) for n in range(10)]}
+    [slow] = capacity_model.fleets(day_and_a_half, (400,), 5 * MINUTE)
+    assert slow["rates"][0]["builders"] is None
+    [wider] = capacity_model.model(day_and_a_half, 650, 400)["host_classes"]
+    assert any(one["name"] == "wait_us" and one["value"] < MINUTE for one in wider["answers"]), (
+        "the search stopped; it did not fail"
+    )
     for rate in fleet["rates"]:
         waits = {row["builders"]: row["wait_us"] for row in rate["rows"]}
         answer = rate["builders"]

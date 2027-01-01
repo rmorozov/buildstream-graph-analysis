@@ -251,8 +251,8 @@ export const ELEMENTS_ANSWERS = {
   },
   batch_opportunities(value) {
     if (!Array.isArray(value?.groups)) return null;
-    return value.groups.length ? `${many(value.groups.length, "group")} of elements would save time fixed together.`
-      : "No group of elements was found that saves time fixed together.";
+    return value.groups.length ? `${many(value.groups.length, "group")} of the costliest elements would save time fixed together.`
+      : "No group of the costliest elements saves time fixed together.";
   },
   consolidation_candidates: (rows) => (rows?.length
     ? `${many(rows.length, "group")} of elements ${rows.length === 1 ? "is" : "are"} always used together, and each could be one element.` : null),
@@ -310,7 +310,7 @@ function sourcesRow(context, ask, figures, door) {
   const finding = found(payload, "shared-source-blast"), worst = finding?.evidence?.resource ? finding.evidence : null, top = counted[0];
   const most = Math.max(1, top?.blast_count ?? 0), unknown = rows.filter((one) => typeof one.blast_count !== "number"), unread = Object.entries(unreadable);
   const answer = worst ? `Any commit to ${worst.resource} rebuilds ${tally(worst.blast_count)} of ${plural(worst.element_count, "element")}`
-    : top ? `A change to ${top.identity} rebuilds ${plural(top.blast_count, "element")}` : "No source is taken by two elements";
+    : top ? `A change to ${top.identity} rebuilds ${plural(top.blast_count, "element")}` : !payload.resource_blast ? "This run does not say" : unread.length ? "No source that was read is taken by two elements" : "No source is taken by two elements";
   return asked({ id: "resource_blast", question: "Which sources rebuild the most?", answer, findings: ["shared-source-blast"], json: ["resource_blast"], body: [
     counted.length ? barList(counted.map((one) => ({ label: el("span", { "data-raw": one.identity }, one.identity), 
       note: [one.kind?.replaceAll("_", " "), one.measured_us > 0 ? `${duration(one.measured_us)} of work` : null].filter(Boolean).join(", "),

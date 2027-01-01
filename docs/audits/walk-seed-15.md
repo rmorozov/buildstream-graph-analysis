@@ -34,3 +34,5 @@ friction     the example's sandbox has no `sleep`, `cp` or `mkdir`
 
 `UX-4682` and `UX-4683` move what is said of a build that did not finish. The four such builds of B, analysed again: the path's time is execution in all four, and the stopped one has 4 built and none cached.
 The finished builds of B and 45 captures of real projects keep their attribution.
+
+Finding 5 waited for the new version number. At 0.12.0 the page of the 0.11.0 capture says "analysed at capture by bga 0.11.0; this is bga 0.12.0, whose analysis may differ — re-run with bga view RUN --reanalyse".

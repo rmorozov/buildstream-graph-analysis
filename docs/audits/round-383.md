@@ -1,10 +1,11 @@
-# Round 383 - before the 0.12.0 release: a newcomer's test, a review, and a wording
+# Round 383 - the 0.12.0 release: a newcomer's test, a review, and a wording
 
 Run on 2027-01-01 on `claude/project-thread-3nbrow`, base main `3292fb3d4`. The owner asked for the two readings that a release needs, and for one wording fix with them.
 
 ```text
-closed        UX-4493 (Low, open since round 362), UX-4682 (filed here, High), UX-4683 (filed here, Medium)
-filed, open   UX-4684, UX-4685 and UX-4686 (Medium), UX-4681 (Low); UX-4680 is the cut; UX-4687 to UX-4699 unused
+closed        UX-4493 (Low, open since round 362), UX-4682 (filed here, High), UX-4683 (filed here, Medium),
+              UX-4680 (0.12.0 extending, 2275 → 2380)
+filed, open   UX-4684, UX-4685 and UX-4686 (Medium), UX-4681 (Low); UX-4687 to UX-4699 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -23,6 +24,10 @@ Review 79: the documents still described the page that round 379 replaced. 22 se
 ## The wording
 
 `bga analyze` and `bga correlate` say "saves up to" (`UX-4493`), as the page does.
+
+## The release
+
+The Unreleased section stands under "In detail"; the head is new. `TestEveryVersionedReleaseIsTagged` is red until the tag `v0.12.0`, which is the owner's. It goes on the branch's last commit.
 
 ## Checks
 

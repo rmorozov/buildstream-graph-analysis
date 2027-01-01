@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** document review 79, 2027-01-01 | **Serves:** R7 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Lows:** `viewer` · dead code
+**Lows:** `page` · ours
 
 **Guard:** none — open, no guard named yet
 

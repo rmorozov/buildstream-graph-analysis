@@ -39,7 +39,9 @@ def _one_edge(tmp_path):
 def test_under_a_larger_edges_step_the_element_comes_after_it(capsys):
     edges, element, *_ = _next(_said(capsys, ["analyze", str(MACRO), "--plane2", str(PLANE2)]))
     assert "never-read build edges" in edges
-    assert element.startswith(f"{AFTER} is the first element to fix: worth 12.1 s on the graph as built — "), element
+    assert element.startswith(f"{AFTER} is the first element to fix: worth up to 12.1 s on the graph as built — "), (
+        element
+    )
 
 
 def test_correlate_says_the_same_order(capsys):
@@ -60,7 +62,7 @@ def test_with_no_larger_edges_step_the_sentences_are_as_they_were(tmp_path, caps
 
 def test_one_edge_is_said_as_one():
     one = findings._first_fix_reason("a.bst", 2_000_000, "", [{"edges": [["b.bst", "a.bst"]]}])
-    assert one == "After that edge, a.bst is the first element to fix: worth 2.0 s on the graph as built — " + (
+    assert one == "After that edge, a.bst is the first element to fix: worth up to 2.0 s on the graph as built — " + (
         "this is what changing it rebuilds."
     )
 

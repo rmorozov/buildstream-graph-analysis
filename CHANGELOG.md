@@ -78,7 +78,7 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 What has landed since `0.11.0` and not been cut. The state below is this tree's, and the kind in the table is what the
 next cut would be (`UX-1078`).
 
-- **The critical path no longer runs through cached elements** (`UX-4468`). A build that finds an element in the cache does not wait for what that element was made from, and `bga` counted it as
+- **The critical path no longer runs through what a cached element was made from** (`UX-4468`). A build that finds an element in the cache does not wait for what that element was made from, and `bga` counted it as
   a wait. On a build of six large elements the path was 121.6% of the time tasks ran, and is 71.3%. The path, the floors, the slack and the "fixing it saves" figures of a partly cached build can change;
   a build with nothing cached reads as before, but for what a remote compiler would save: another chain than the critical path can now be what is left.
 - **A stopped build is called stopped** (`UX-4469`): the elements that a Ctrl-C or `--on-error terminate` cut short are no longer told as failures to look into. `build_outcome` names them in `cut_elements`,
@@ -139,6 +139,9 @@ next cut would be (`UX-1078`).
 - **What a fix of an element saves is one figure on the page** (`UX-4670`). Where the builders set the length, an element's card and its recipe's page read the critical path, and could say "saves nothing now" of the first fix on the first screen.
   The column of the critical path that said "Fixing it saves" says "Fixing it shortens the path by".
 - **What a fix saves is said as the most it can save** (`UX-4493`), in `bga analyze` and `bga correlate` as on the page: "fixing it saves up to 5.9 min". The figures are the same.
+- **A stopped build has no cached element that it did not have** (`UX-4683`). BuildStream counts an element that a stop ended as skipped, and `bga` read that as cached: "2 already cached" with an empty cache.
+  A run extracted before keeps its counts; `bga extract` on its log writes them anew.
+- **The critical path of a build that did not reach its target is its work, not idle time** (`UX-4682`), and `bga snapshot` no longer says of such a build that it could not run.
 - **On 8 to 15 cores `bga analyze` proposes `--jobserver auto`** (`UX-4525`) where its replay asks for two builders or more and the critical path's `max-jobs` fills the cores. It proposed `off`, and three real changes on 8 took
   6% and 5% less time with the pool, and 1% more. On 4 cores, and for one wide element alone, it stays `off`. Only the text report says it.
 

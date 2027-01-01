@@ -222,7 +222,10 @@ def test_a_saving_is_said_as_a_ceiling(tmp_path):
     with Browser(chrome) as browser:
         got = browser.measure(uri, pages.every_table(_SAVINGS), 1440, 900)
     assert all(got.values()), got
-    assert (got["rows"], got["path"]) == (["A fix saves, alone"], ["Fixing it saves"])  # each says "most" on a press
+    assert (got["rows"], got["path"]) == (
+        ["A fix saves, alone"],
+        ["Fixing it shortens the path by"],
+    )  # each says "most" on a press
     assert ["saves at most" in t for t in got["fixes"]] == [True], got["fixes"]
     assert [
         t

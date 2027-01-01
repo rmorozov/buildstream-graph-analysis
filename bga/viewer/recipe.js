@@ -29,12 +29,11 @@ const link = (recipes, uid) => el("a", { href: recipes[uid] ? `#${recipeAnchor(u
 export function recipeSentences({ names, usual }, one, record) {
   const read = (field) => record.rows.find((row) => row.field === field)?.value;
   const kinds = Object.entries(one.work ?? {}), [top] = kinds, more = one.more_than_usual;
-  const saves = read("saving_us") ?? read("realizable_saving_us");
   return [
     top ? `${top[1][1] > 0.5 ? "Most" : "The largest part"} of its CPU went to ${lower(names[top[0]])}: ${portion(top[1][1])}${more === top[0] ? `, against ${portion(usual[more])} in the middle recipe` : ""}.` : "Too little of its CPU was read to say what work it did.",
     more && more !== top[0] ? `It spends more on ${lower(names[more])} than most: ${portion(one.work[more][1])}, against ${portion(usual[more])}.` : null,
     record.queue?.waited > 0 ? `${record.queue.not > 0 ? `${record.queue.of} of its ${record.queue.of + record.queue.not} processes` : "Its programs"} waited ${duration(record.queue.waited)} in all for a free core.` : null,
-    saves > 0 ? `Made faster, it saves up to ${duration(saves)} of the build.` : read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null,
+    record.saving?.(read),
   ].filter(Boolean);
 }
 
@@ -170,7 +169,7 @@ function mapSides(data, payload) {
   return [
     ...spent ? Object.entries(data.names).map(([kind, name]) => [`${name}, share of its CPU`, (uid) => data.recipes[uid].work && (data.recipes[uid].work[kind]?.[1] ?? 0), portion]) : [],
     ...joined.size ? [["Waited for a free core", (uid) => mostlyRead(joined.get(uid)), duration], ["Peak memory", (uid) => joined.get(uid)?.peak_rss_bytes, (value) => quantity(value, "bytes")]] : [],
-    ["What a fix saves", (uid) => path.get(uid)?.realizable_saving_us, duration],
+    ["What a fix takes off the critical path", (uid) => path.get(uid)?.realizable_saving_us, duration],
     ["What a change there rebuilds", (uid) => payload.elements?.rebuild_count?.[uid], (value) => plural(value, "other")],
   ];
 }

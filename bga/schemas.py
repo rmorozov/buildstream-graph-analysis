@@ -3137,7 +3137,7 @@ EVIDENCE_QUANTITIES.update(
                     },
                     "realizable_saving_us": {
                         QUANTITY: "duration_us",
-                        "description": "What removing it would take off the makespan.",
+                        "description": "How much shorter the critical path is with it at no time.",
                     },
                     "share_of_path": {
                         INLINE: "name",
@@ -3988,10 +3988,11 @@ _SIGNALS_TABLES = {
             {"key": "share_of_path", "title": "Share of path", "quantity": "share", "sortable": True},
             {
                 "key": "realizable_saving_us",
-                "title": "Fixing it saves",
+                "title": "Fixing it shortens the path by",
                 "quantity": "duration_us",
                 "sortable": True,
-                "description": "What removing this element entirely would take off the makespan, not off the path.",
+                "description": "How much shorter the critical path is with this element at no time. "
+                "The build saves it only where the path sets its length.",
             },
         ],
     },

@@ -136,6 +136,8 @@ next cut would be (`UX-1078`).
   The box that priced a dependency under the critical path is gone; the page asks for any one.
 - **A build waits for what its dependencies need to run** (`UX-4561`), and `bga` now counts it where the dependency was built too. In 3 of 10 real captures the critical path is 2% to 5% longer than it was told,
   and the time it did not explain is less by as much. The path, the floors, the slack and the savings of an old capture can change. An unread dependency that holds the path back so is named with what it saves.
+- **What a fix of an element saves is one figure on the page** (`UX-4670`). Where the builders set the length, an element's card and its recipe's page read the critical path, and could say "saves nothing now" of the first fix on the first screen.
+  The column of the critical path that said "Fixing it saves" says "Fixing it shortens the path by".
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

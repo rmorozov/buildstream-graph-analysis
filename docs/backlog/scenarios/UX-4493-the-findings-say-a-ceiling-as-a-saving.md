@@ -5,6 +5,7 @@
 **Lows:** `report` · message
 
 **Guard:** `tests/unit/test_one_saving_per_element.py`
+**Raises:** `bga/findings.py` - two longer sentences wrap.
 
 ## Motivation
 

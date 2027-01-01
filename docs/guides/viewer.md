@@ -342,7 +342,8 @@ element's full answer, are one press under it.
 With Plane 2, each fix in *What to fix first* says what its element took and
 the program that took most of its CPU. An opened element says how long its
 processes ran and how long they waited for a free core, then its four costliest
-programs. A long wait means the host was full: give it less CPU work or more
+programs. Where a figure was read for a part of the processes, elements or
+builds, the page says which part, and never sets it beside the whole. A long wait means the host was full: give it less CPU work or more
 cores. *All figures* holds everything measured of it.
 
 ### What the CPU was doing (`UX-4631`)

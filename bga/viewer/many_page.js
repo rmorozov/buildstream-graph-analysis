@@ -111,8 +111,8 @@ export function manyTrend({ kinds, releases }) {
     id: "worse", question: "Is it getting worse?", grade: worse.length ? "high" : null,
     answer: `${cache} ${releases.length ? `Releases: ${plural(releases[0].releases.length, "release")} below.` : "No build names a release."}`,
     body: [
-      cached.length ? barList(cached.map(({ kind, cache: held }) => ({
-        label: `Newest ${kindName(kind)}`, note: `${percent(held.lowest)} to ${percent(held.highest)} over ${plural(held.builds, "build")}`,
+      cached.length ? barList(cached.map(({ kind, builds, cache: held }) => ({
+        label: `Newest ${kindName(kind)}${held.builds < builds ? " with a reading" : ""}`, note: `${percent(held.lowest)} to ${percent(held.highest)} over ${plural(held.builds, "build")}`,
         segments: [{ to: held.newest, tone: held.worse.length ? "bad" : "time" }], value: percent(held.newest),
       })), { head: ["", "From cache"] }) : null,
       ...releases.map(releaseLines),
@@ -124,7 +124,7 @@ export function manyTrend({ kinds, releases }) {
 function releaseLines({ kind, host_class: host, releases, changes }) {
   const most = Math.max(1, ...releases.map((one) => one.longest_us ?? one.duration_us ?? 0));
   return el("div", {}, el("h4", {}, `${kind ?? "All"} builds on ${machineName(host)[0]}`),
-    barList(releases.map((one) => ({ label: one.release, note: plural(one.finished, "build"), segments: [{ to: (one.duration_us ?? 0) / most }], value: one.duration_us === null ? "" : duration(one.duration_us), aside: one.longest_us === null ? "" : duration(one.longest_us) })), { head: ["Release", "Middle", "Longest"] }),
+    barList(releases.map((one) => ({ label: one.release, note: one.read && one.read < one.finished ? `the newest ${one.read} of ${plural(one.finished, "build")}` : plural(one.finished, "build"), segments: [{ to: (one.duration_us ?? 0) / most }], value: one.duration_us === null ? "" : duration(one.duration_us), aside: one.longest_us === null ? "" : duration(one.longest_us) })), { head: ["Release", "Middle", "Longest"] }),
     ...changes.map((change) => el("p", {}, `${change.before} to ${change.after}: ${change.duration_change_us === null ? "not compared" : `${change.duration_change_us < 0 ? "" : "+"}${duration(change.duration_change_us)}`}${change.inside_noise ? ", inside the usual spread" : ""}. `,
       ...change.moved.flatMap((one, i) => [i ? ", " : "Most: ", inReport(one.element_uid), one.change_us === null ? ` ${one.presence.replaceAll("_", " ")}` : ` ${one.change_us < 0 ? "" : "+"}${duration(one.change_us)}`]))));
 }
@@ -139,7 +139,7 @@ export function manyYear(year) {
     answer: `${whole(commits.keying)} of ${whole(commits.replayed)} changes rebuilt something, ${whole(commits.rekeying_half)} of them half of the graph.`,
     body: [
       note(timed ? "Time of building, had every change been built by itself on this build's machine. The widest element of a change gets all of it." : `Counted in rebuilds, without their length: ${year.not_priced}`),
-      barList(year.causes.map((one) => ({ label: inReport(one.name), segments: [{ to: value(one) / most }], value: timed ? hours(one.build_us) : whole(one.rekeyed_builds), aside: plural(one.commits, "change") })), { head: ["Changed", timed ? "Built" : "Rebuilds", ""] }),
+      barList(year.causes.map((one) => ({ label: inReport(one.name), segments: [{ to: value(one) / most }], value: !timed ? whole(one.rekeyed_builds) : one.build_us === null ? "not known" : hours(one.build_us), aside: plural(one.commits, "change") })), { head: ["Changed", timed ? "Built" : "Rebuilds", ""] }),
       timed ? note(`${hours(year.build_us)} in all, for the ${whole(year.priced_elements)} elements whose length is known. They are ${percent(year.priced_share)} of the ${whole(commits.rekeyed_builds)} rebuilds.`) : null,
     ],
   });
@@ -161,7 +161,7 @@ export function manyMoves({ moves, moves_found: found, ranked_by: by, before, af
     answer: `${first.name}: ${(MOVES[first.move] ?? first.does).replace(/^./, (letter) => letter.toLowerCase())}. At most ${said(first)} a year.`,
     body: [
       barList(moves.map((one) => ({ label: el("span", {}, ...one.name.split(" -> ").flatMap((uid, i) => [i ? " \u2192 " : "", inReport(uid)])), note: `${MOVES[one.move] ?? one.does}: ${one.evidence}`, segments: [{ to: one[by] / first[by] }], value: said(one), aside: percent(one.share) })), { head: ["Change", "Saves at most", "Of the year"] }),
-      note(`Best first; each is counted after the ones above it. All ${found} together: ${said(before)} becomes ${said(after)}, at most.`),
+      note(`Best first; each is counted after the ones above it. All ${found} together: ${said(before)} becomes ${said(after)}, at most.${by === "build_us" ? " Only elements whose length is known are in it." : ""}`),
     ],
   });
 }

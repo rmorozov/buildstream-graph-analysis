@@ -40,9 +40,9 @@ def _advice(said, sweep, builders=3, recommended=3):
 
 
 def _waited(said):
-    """Three elements whose processes waited for a core, the longest wait last, and one that never did."""
+    """Three elements whose processes waited for a core, the longest wait last, and one that never did; a third of each one's CPU is of processes whose wait was read."""
     for row, (cpu, runq) in zip(said["element_join"], [(9e6, 1e6), (2e6, 4e6), (5e6, 8e6), (7e6, 0)], strict=False):
-        row.update(cpu_us=int(cpu), runq_us=int(runq))
+        row.update(cpu_us=int(cpu * 3), runq_cpu_us=int(cpu), runq_us=int(runq))
     return said
 
 
@@ -86,13 +86,13 @@ class TestTheBuildersAreThePublishedSweep:
 def test_a_wait_for_a_core_is_the_wait_that_was_measured(got):
     page = got["waited"]
     rows = sorted(
-        (row for row in page["payload"]["element_join"] if (row.get("runq_us") or 0) > 0 and row["cpu_us"] > 0),
+        (row for row in page["payload"]["element_join"] if (row.get("runq_us") or 0) > 0 and row["runq_cpu_us"] > 0),
         key=lambda row: -row["runq_us"],
     )[:8]
     assert len(rows) >= 3 and [bar["name"] for bar in page["cores"]] == [row["element"] for row in rows]
-    most = max(row["cpu_us"] + row["runq_us"] for row in rows)
+    most = max(row["runq_cpu_us"] + row["runq_us"] for row in rows)
     for bar, row in zip(page["cores"], rows, strict=True):
         ran, waited = bar["parts"]
-        assert ran[:2] == pytest.approx([0, row["cpu_us"] / most], abs=1e-6)
-        assert waited[:2] == pytest.approx([row["cpu_us"] / most, row["runq_us"] / most], abs=1e-6)
+        assert ran[:2] == pytest.approx([0, row["runq_cpu_us"] / most], abs=1e-6)
+        assert waited[:2] == pytest.approx([row["runq_cpu_us"] / most, row["runq_us"] / most], abs=1e-6)
     assert page["wide"] <= 0

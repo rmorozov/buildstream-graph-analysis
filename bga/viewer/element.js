@@ -644,7 +644,7 @@ function whatRan(uid, programs, count, format) {
   const only = new URLSearchParams({ "f.binary_cost": `element:${uid}` });
   const rest = more > 0 ? el("a", { href: joinHash("binary_cost", only.toString()) }, `${plural(more, "more program")}`) : null;
   rest?.addEventListener?.("click", () => filterSection(document, "binary_cost", only.get("f.binary_cost")));
-  return el("div", { "data-role": "what-ran" }, el("p", { class: "muted" }, "What ran"),
+  return el("div", { "data-role": "what-ran" }, el("p", { class: "muted" }, "What ran, and its part of the CPU that was read"),
     barList(top.map((row) => ({ label: el("span", { "data-program": row.binary, "data-cpu-us": String(row.cpu_us) }, row.binary), note: [programIs(row.binary), row.calls && plural(row.calls, "run")].filter(Boolean).join(", "),
       segments: [{ to: row.cpu_us / top[0].cpu_us }], value: format(row.cpu_us, "duration_us"), aside: typeof row.cpu_share === "number" ? format(row.cpu_share, "share") : "" }))),
     rest && el("p", { class: "note", "data-more": more }, rest));

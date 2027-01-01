@@ -246,9 +246,9 @@ def test_a_stretch_is_named_only_where_the_analysis_counts_them():
     cut = {**old, "utilization_envelope": {**idle, "underutilized_stretches": 57}}
     key = "underutilized_intervals"
     samples, both, listed, none = _said([key, rows, old], [key, rows, new], [key, rows, cut], [key, [], new])
-    assert "50.0% of the build." in samples and "stretch" not in samples, samples
-    assert "50.0% of the build, in 2 stretches; the longest took 3.0 s." in both, both
-    assert "50.0% of the build, in 57 stretches; the longest listed took 3.0 s." in listed, listed
+    assert "50.0% of the sampled build." in samples and "stretch" not in samples, samples
+    assert "50.0% of the sampled build, in 2 stretches; the longest took 3.0 s." in both, both
+    assert "50.0% of the sampled build, in 57 stretches; the longest listed took 3.0 s." in listed, listed
     assert "Never, while an element ran or was ready." in none, none
     # What was building in a stretch is its bar's own name, the longest first.
     assert both.index("a.bst") < both.index("nothing"), both

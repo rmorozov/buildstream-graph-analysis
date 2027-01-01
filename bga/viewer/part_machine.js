@@ -67,17 +67,20 @@ function builders(context) {
 }
 
 function coresAsked(context) {
-  const { payload } = context, rows = (Array.isArray(payload.element_join) ? payload.element_join : []).filter((row) => row.runq_us > 0 && row.cpu_us > 0);
+  const { payload } = context, joined = Array.isArray(payload.element_join) ? payload.element_join : [], rows = joined.filter((row) => row.runq_us > 0 && row.runq_cpu_us > 0);
   if (!rows.length) return null;
   const starved = payload.findings?.find((finding) => finding.id === "jobs-starved")?.evidence;
-  const top = [...rows].sort((a, b) => b.runq_us - a.runq_us).slice(0, 8), all = (row) => row.cpu_us + row.runq_us, most = Math.max(...top.map(all));
+  const top = [...rows].sort((a, b) => b.runq_us - a.runq_us).slice(0, 8), all = (row) => row.runq_cpu_us + row.runq_us, most = Math.max(...top.map(all));
+  // The CPU beside a wait is of the processes the wait was read for, and what was not read is said.
+  const partly = ({ runq_measured: of, runq_unmeasured: not }) => (not > 0 ? `read for ${tally(of)} of ${many(of + not, "process", "processes")}` : null);
+  const unread = joined.filter((row) => row.cpu_us > 0 && typeof row.runq_us !== "number").length;
   return asked({ id: "cores-asked", question: "Did elements get the cores they asked for?", json: ["element_join"], findings: ["jobs-starved"],
     answer: starved?.element_count ? `No: ${tally(starved.element_count)} asked for ${many(starved.requested_jobs, "job")} and mostly waited for a free core.`
       : `Mostly: the longest wait for a core was ${duration(top[0].runq_us)}, in ${top[0].element}.`,
     body: () => [el("p", {}, key("time", "ran on a core"), key("rest", "ready, and waiting for one")),
-      barList(top.map((row) => ({ label: elementLink(row.element), segments: [{ to: row.cpu_us / most }, { from: row.cpu_us / most, to: all(row) / most, tone: "rest" }],
-        value: duration(row.cpu_us), aside: duration(row.runq_us) })), { head: ["Element", "Ran", "Waited"] }),
-      note("Added up over the processes of each element, so it can be longer than the element took."),
+      barList(top.map((row) => ({ label: elementLink(row.element), note: partly(row), segments: [{ to: row.runq_cpu_us / most }, { from: row.runq_cpu_us / most, to: all(row) / most, tone: "rest" }],
+        value: duration(row.runq_cpu_us), aside: duration(row.runq_us) })), { head: ["Element", "Ran", "Waited"] }),
+      note("Added up over the processes of each element, so it can be longer than the element took.", unread ? ` The wait of ${many(unread, "element")} was not read.` : ""),
       rows.length > top.length ? wholeTable("element_join", `All ${many(rows.length, "element")} that waited`) : null] }, context);
 }
 
@@ -93,7 +96,7 @@ function idleCores(context) {
     json: ["utilization_envelope", "underutilized_intervals", "overcommitted_intervals"], findings: ["host-saturated", "disk-wait", "cpu-stolen"],
     grade: !read.available ? null : share > WELL_USED ? "medium" : null,
     answer: !read.available ? absence ?? "The cores were not sampled in this run." : !rows.length ? "Never, while an element ran or was ready."
-      : `${quantity(share, "share")} of the build${count === null ? "" : `, in ${many(count, "stretch", "stretches")}; the longest${count > rows.length ? " listed" : ""} took ${duration(rows[0].duration_us)}`}.`,
+      : `${quantity(share, "share")} of the sampled build${count === null ? "" : `, in ${many(count, "stretch", "stretches")}; the longest${count > rows.length ? " listed" : ""} took ${duration(rows[0].duration_us)}`}.`,
     body: () => [coresOverTime(payload), rows.length && span ? barList(rows.slice(0, 8).map((row) => ({ label: beside(row),
       segments: [{ from: row.start_offset_us / span, to: (row.start_offset_us + row.duration_us) / span, tone: "warn" }], value: duration(row.duration_us),
       aside: `${row.busy_cores.toFixed(1)} of ${plural(row.capacity_cores, "core")}` })), { head: ["Building then", "For", "Busy"] }) : null,
@@ -113,7 +116,8 @@ function memory(context) {
     answer: has ? `${held.fits === false ? "No" : "Yes"}: ${many(held.builders, "builder")} peak near ${bytes(held.envelope_bytes)} of ${bytes(held.host_memory_bytes)}.` : largest ?? said,
     body: () => [typeof held?.share_of_host === "number" ? barList([{ label: many(held.builders, "builder"), segments: [{ to: Math.min(1, held.share_of_host), tone: held.fits === false ? "bad" : "time" }],
       value: quantity(held.share_of_host, "share"), aside: "of the memory" }]) : null,
-    held?.first_builders_that_does_not_fit ? note(`${many(held.first_builders_that_does_not_fit, "builder")} of this shape would not fit. ${many(held.elements_measured, "element")} were measured.`) : null,
+    held?.first_builders_that_does_not_fit ? note(`${many(held.first_builders_that_does_not_fit, "builder")} of this shape would not fit.`) : null,
+    held?.elements_measured ? note(`Read from the ${many(held.elements_measured, "element")} whose memory was measured.`) : null,
     has && largest ? note(largest) : null, said && (has ? sized.builders !== held.builders : largest) ? note(said) : null, swapped > 0 ? note(`${bytes(swapped)} went to and from swap.`) : null] }, context);
 }
 
@@ -181,7 +185,7 @@ export const partMachine = {
       const said = idle <= WELL_USED ? "Yes" : idle < 0.5 ? "Mostly" : "No";
       const used = typeof busy === "number" && cores ? `${busy.toFixed(1)} of ${quantity(cores, "count")} cores were busy on average` : null;
       const why = said === "Yes" ? (over >= WELL_USED ? "more builders would only wait for one" : null)
-        : `a core stood idle with work to do for ${quantity(idle, "share")} of the build`;
+        : `a core stood idle with work to do for ${quantity(idle, "share")} of the sampled build`;
       const act = payload.capacity_recommendation?.verdict?.split(": ")[0];
       return `${said}${used || why ? `: ${[used, why].filter(Boolean).join(", and ")}` : ""}.`
         + (swapped > 0 ? ` It moved ${quantity(swapped, "bytes")} to and from swap.` : "") + (act ? ` ${act}.` : "");

@@ -33,7 +33,7 @@ export function recipeSentences({ names, usual }, one, record) {
   return [
     top ? `${top[1][1] > 0.5 ? "Most" : "The largest part"} of its CPU went to ${lower(names[top[0]])}: ${portion(top[1][1])}${more === top[0] ? `, against ${portion(usual[more])} in the middle recipe` : ""}.` : "Too little of its CPU was read to say what work it did.",
     more && more !== top[0] ? `It spends more on ${lower(names[more])} than most: ${portion(one.work[more][1])}, against ${portion(usual[more])}.` : null,
-    record.queue?.waited > 0 ? `Its programs waited ${duration(record.queue.waited)} in all for a free core.` : null,
+    record.queue?.waited > 0 ? `${record.queue.not > 0 ? `${record.queue.of} of its ${record.queue.of + record.queue.not} processes` : "Its programs"} waited ${duration(record.queue.waited)} in all for a free core.` : null,
     saves > 0 ? `Made faster, it saves up to ${duration(saves)} of the build.` : read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null,
   ].filter(Boolean);
 }
@@ -131,7 +131,7 @@ function trialParts(data, uid, { payload, run, ask }) {
   };
   const press = (these) => { for (const [kind] of kinds) set(kind, these.includes(kind) ? 0 : 1); trial(); };
   const works = kinds.length ? el("section", { class: "recipe-work" }, el("h3", {}, ask ? "What it did, and what if it did less" : "What it did"),
-    note(Object.keys(usual).length ? "The line on a bar is the middle recipe of this build." : "", ask ? " A slider says how much of that work is left; bga answers when you let it go." : "", one.unseen >= 0.01 ? ` ${portion(one.unseen)} of its CPU was in programs the capture did not see; that part always stays.` : ""),
+    note(Object.keys(usual).length ? "The line on a bar is the middle one of the recipes whose programs were read." : "", ask ? " A slider says how much of that work is left; bga answers when you let it go." : "", one.unseen >= 0.01 ? ` ${portion(one.unseen)} of its CPU was in programs the capture did not see; that part always stays.` : ""),
     el("ul", { class: "bar-lines work-lines", "data-tried": ask ? "" : null }, kinds.map(line)),
     ask ? el("div", { class: "view-line" }, TRIES.filter(([, these]) => these.some((kind) => one.work[kind])).map(([label, these]) => button(label, () => press(these))), button("Start again", again),
       views([["one", "In this recipe"], ["every", "In every recipe"]], "one", (value) => { every = value === "every"; trial(); }, "Where there is less of it")) : null) : null;
@@ -160,13 +160,16 @@ function trialParts(data, uid, { payload, run, ask }) {
   return [works, kinds.length || ask ? trialCard : null, tied];
 }
 
+/** An element's wait for a core, where it was read for as many of its processes as not. */
+export const mostlyRead = (row) => (row?.runq_measured >= (row?.runq_unmeasured ?? 0) ? row.runq_us : null);
+
 /** What the map can put up its side: `[label, value of a recipe, its words]`. */
 function mapSides(data, payload) {
   const joined = new Map((payload.element_join ?? []).map((row) => [row.element, row])), path = new Map((payload.critical_path_detail ?? []).map((row) => [row.element_uid, row]));
   const spent = Object.values(data.recipes).some((one) => one.work);
   return [
     ...spent ? Object.entries(data.names).map(([kind, name]) => [`${name}, share of its CPU`, (uid) => data.recipes[uid].work && (data.recipes[uid].work[kind]?.[1] ?? 0), portion]) : [],
-    ...joined.size ? [["Waited for a free core", (uid) => joined.get(uid)?.runq_us, duration], ["Peak memory", (uid) => joined.get(uid)?.peak_rss_bytes, (value) => quantity(value, "bytes")]] : [],
+    ...joined.size ? [["Waited for a free core", (uid) => mostlyRead(joined.get(uid)), duration], ["Peak memory", (uid) => joined.get(uid)?.peak_rss_bytes, (value) => quantity(value, "bytes")]] : [],
     ["What a fix saves", (uid) => path.get(uid)?.realizable_saving_us, duration],
     ["What a change there rebuilds", (uid) => payload.elements?.rebuild_count?.[uid], (value) => plural(value, "other")],
   ];

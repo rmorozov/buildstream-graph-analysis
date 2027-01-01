@@ -102,8 +102,8 @@ function buildFacts(payload, options) {
 function coresClause(envelope) {
   if (!envelope?.available) return null;
   const { cores, overcommitted_share: over, underutilized_share: idle } = envelope;
-  if (over >= 0.05) return `The ${plural(cores, "core")} had more work than they could run for ${quantity(over, "share")} of the build.`;
-  return idle >= 0.05 ? `A core stood idle while there was work to run for ${quantity(idle, "share")} of the build.` : null;
+  if (over >= 0.05) return `The ${plural(cores, "core")} had more work than they could run for ${quantity(over, "share")} of the sampled build.`;
+  return idle >= 0.05 ? `A core stood idle while there was work to run for ${quantity(idle, "share")} of the sampled build.` : null;
 }
 
 /** `UX-4655`: the published diagnosis in plain words, or null where the published sentence is the plain one. */
@@ -571,7 +571,7 @@ function whySlow(payload, uid) {
   const narrow = (joined?.recommendations ?? []).some((advice) => advice.id === "below-granted-width");
   const granted = joined?.resolved_jobs ?? joined?.requested_jobs;
   return [typeof took === "number" ? `took ${duration(took)}` : null,
-    binary && typeof part === "number" ? `${quantity(part, "share")} of its CPU in ${binary}` : null,
+    binary && typeof part === "number" ? `${quantity(part, "share")} of its measured CPU in ${binary}` : null,
     narrow && granted ? `${joined.cores_busy.toFixed(1)} of ${granted} cores busy` : null].filter(Boolean).join(", ");
 }
 

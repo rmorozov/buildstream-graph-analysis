@@ -313,11 +313,11 @@ def _verdict(**fields):
         ({"underutilized_share": 0.1}, "Yes: 3.8 of 4 cores were busy on average. Keep 4 builders."),
         (
             {"underutilized_share": 0.11},
-            "Mostly: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 11.0% of the build. Keep 4 builders.",
+            "Mostly: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 11.0% of the sampled build. Keep 4 builders.",
         ),
         (
             {"underutilized_share": 0.5},
-            "No: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 50.0% of the build. Keep 4 builders.",
+            "No: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 50.0% of the sampled build. Keep 4 builders.",
         ),
         (
             {"overcommitted_share": 0.3, "swapped_bytes": 2**30},

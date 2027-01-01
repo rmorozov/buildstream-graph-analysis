@@ -31,7 +31,7 @@ as it lands, 1200                         1,945    1,969
 as it lands, 390                          3,137    2,596
 every chapter open, 1200                  6,303    4,447
 every chapter open, 390                  10,022    6,635
-page half of the export, bytes          221,449  193,359
+page half of the export, bytes          221,449  193,921
 ```
 
 How: `python3 -m tools.bga_view RUN --export page.html` on `eb0b996be` and on this change, then
@@ -41,7 +41,7 @@ How: `python3 -m tools.bga_view RUN --export page.html` on `eb0b996be` and on th
 
 | limit | before | now | read |
 |---|---|---|---|
-| page half, bytes | 223,000 | 203,000 | 193,361 |
+| page half, bytes | 223,000 | 203,000 | 193,921 |
 | words, 50 / 4,100 elements | 14,400 / 15,500 | 10,900 / 11,000 | 9,901 / 10,147 |
 | controls | 908 / 1,235 | 620 / 650 | 559 / 597 |
 | nodes | 7,900 / 8,750 | 5,250 / 5,500 | 4,754 / 4,966 |
@@ -64,13 +64,36 @@ recipe that waited longer than it ran, since the wait adds up over its programs.
 
 ## Checks
 
-- **63 mutations red**, in the tasks' Outcomes.
+- **74 mutations red**, in the tasks' Outcomes.
 - The outside review found two faults in the recipe's trials: CPU that no program reported was taken for the kinds of work that were read, and a report that
   cannot tell its elements apart was believed. Both refuse or keep the unseen part now. A second pass found that a packed report
   opened no JSON, and that a copy the browser refused read *Copied*; the command is shown to copy by hand now.
   A third found that a need moved to runtime no longer held up whoever builds on its needer, 40 s where 60 s is right; `--drop-edge` alone had it right.
+  A fourth found a wait for a core, read for some processes, drawn beside the CPU of all. Every sum, share and bar of the three pages was read for that then:
 - The 397 files that draw the page, joined, in the font CI draws in: 6,473 passed, 89 skipped, none failed.
 - Desktop, phone, dark and light were looked at, on all three pages.
+
+## What each figure covers
+
+Every figure of the three pages that adds, divides or draws two measured ones. *Before* is `c75a91b8e`.
+
+| figure | one side covers | the other covers | where they differ the page said | says now |
+|---|---|---|---|---|
+| ran and waited for a core, by element | processes whose wait was read | all measured processes | nothing | the CPU of the same processes, and *read for 2 of 40* |
+| elements that waited for a core | elements with a wait read | elements with CPU | nothing | how many were not read |
+| a recipe's wait for a core | processes whose wait was read | its processes | nothing | *2 of its 8 processes waited* |
+| the recipe map's wait | the same | the same | nothing | not drawn where fewer than half were read |
+| the middle recipe | recipes whose programs were read | all recipes | *of this build* | *of the recipes whose programs were read* |
+| a program's part of an element | CPU read by program | the element's CPU | *of its CPU* | *of its measured CPU* |
+| a core stood idle, overcommitted | the time sampled | the build | *of the build* | *of the sampled build* |
+| the memory builders need | elements with a peak read | elements built | only where it did not fit | always from how many |
+| a release's middle and longest | its newest 20 builds | all its builds | the count of all | *the newest 20 of 30* |
+| the newest build's cache share | builds with a reading | builds | nothing | *with a reading* |
+| a cause of rebuilds, in hours | elements with a length | rebuilds | *0 s* where none was known | *not known* |
+| what a move spares, in hours | elements with a length | rebuilds | nothing | that only those are in it |
+| CPU by program, by kind of work | CPU of measured processes | the same; unseen CPU stays apart | the processes not read | unchanged |
+| hours of a year, output that was there already | elements timed, compared | rebuilds | the share, the count | unchanged |
+| path, steps of length, cache, slots, sweep, trials | one population | the same | nothing to say | unchanged |
 
 ## Agents
 

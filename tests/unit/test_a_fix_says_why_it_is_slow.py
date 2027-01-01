@@ -139,7 +139,7 @@ def _why(said, uid):
         part
         for part in (
             f"took {shown.duration(said['elements']['element_durations'][uid])}",
-            f"{shown.share(top['cpu_share'])} of its CPU in {top['binary']}" if top.get("cpu_share") else None,
+            f"{shown.share(top['cpu_share'])} of its measured CPU in {top['binary']}" if top.get("cpu_share") else None,
             f"{entry['cores_busy']:.1f} of {granted} cores busy" if narrow else None,
         )
         if part
@@ -159,7 +159,7 @@ class TestEachFixSaysWhyItIsSlow:
 
     def test_the_three_figures_are_all_met(self, got, width):
         whys = [row["why"] for name in ("path", "small", "plain") for row in got[name, width]["fixes"]["rows"]]
-        assert any("cores busy" in why for why in whys) and any(" of its CPU in " in why for why in whys)
+        assert any("cores busy" in why for why in whys) and any(" of its measured CPU in " in why for why in whys)
         assert any("," not in why for why in whys), "a build with no Plane 2 says the time alone"
 
     def test_what_is_under_the_list_is_one_line(self, got, width):

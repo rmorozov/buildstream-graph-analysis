@@ -54,3 +54,27 @@ def test_every_job_states_its_limit():
     }
     assert len(found) >= 7
     assert {name: jobs for name, jobs in found.items() if jobs} == {}, "one stalled step may hold a runner for 6 hours"
+
+
+def outside_a_cgroup(workflow):
+    """`UX-4672`: (job, step) pairs that run the suite without the cgroup its lab cells need, which then skip."""
+    return [
+        (job, step.get("name", step["run"][:40]))
+        for job, body in (workflow.get("jobs") or {}).items()
+        for step in body.get("steps") or []
+        if SUITE.search(step.get("run") or "")
+        and "tools/ci_lab_cgroup.sh make test" not in " ".join(step["run"].split())
+    ]
+
+
+def test_every_job_that_runs_the_suite_gives_the_lab_a_cgroup():
+    found = {
+        path.name: outside_a_cgroup(yaml.safe_load(path.read_text(encoding="utf-8")))
+        for path in sorted((REPO / ".github/workflows").glob("*.yml"))
+    }
+    assert {name: rows for name, rows in found.items() if rows} == {}
+
+
+def test_a_suite_step_outside_the_cgroup_is_found():
+    workflow = {"jobs": {"t": {"steps": [{"run": "make test"}, {"run": "tools/ci_lab_cgroup.sh make test"}]}}}
+    assert outside_a_cgroup(workflow) == [("t", "make test")]

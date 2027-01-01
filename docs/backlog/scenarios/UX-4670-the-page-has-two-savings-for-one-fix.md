@@ -3,6 +3,7 @@
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-4665 | **Found by:** a read of the exported pages of eight real captures before the next release, 2026-12-31 | **Serves:** R1, R2 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_a_fix_saves_one_figure_on_the_page.py`
+**Raises:** `bga/schemas.py` - a description that says what the figure is of.
 
 ## Motivation
 
@@ -43,7 +44,7 @@ the-rest, gcc, not listed         saves nothing now                             
 giants-llvm, llvm, path-bound     saves up to 1 h 56 min                        the same
 ```
 
-### Mutations verified red and reverted (4)
+### Mutations verified red and reverted (5)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -51,7 +52,8 @@ giants-llvm, llvm, path-bound     saves up to 1 h 56 min                        
 | B2 | an unpriced element gets the path's sentence | the same, and `test_where_slots_set_the_wall_the_card_and_the_recipe_say_the_first_screens_figure` |
 | B3 | the card does not read the replayed figure | `test_where_slots_set_the_wall_the_card_and_the_recipe_say_the_first_screens_figure` |
 | B4 | the recipe's page reads the path | the same |
+| B5 | a row stands out by the path on any build | `test_the_paths_saving_is_the_builds_only_where_the_path_sets_its_length` |
 
 ### Deviation from the Required Fix
 
-None. An opened element's row and the column of the path are now titled "Fixing it shortens the path by".
+None. An opened element's row and the column of the path are now titled "Fixing it shortens the path by". The element table said the path's saving of a row on any build as well (`elementStandsOut`), and an older guard held it to that on a build that its scheduler holds; the guard now asks that no row there says one.

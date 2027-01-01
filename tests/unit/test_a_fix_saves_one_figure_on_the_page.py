@@ -54,9 +54,14 @@ def test_where_slots_set_the_wall_the_card_and_the_recipe_say_the_first_screens_
 
 
 _SENTENCES = r"""
-const { savingSentence } = await import(`${process.env.BGA_REPO}/tests/viewer.mjs`);
+const { elementStandsOut, savingSentence } = await import(`${process.env.BGA_REPO}/tests/viewer.mjs`);
 const said = (diagnosis, held, built) => savingSentence({ headline: { diagnosis } }, "a.bst", (field) => held[field], built);
+const row = (diagnosis, actions) => elementStandsOut({ headline: { diagnosis, top_actions: actions },
+  critical_path_detail: [{ element_uid: "a.bst", duration_us: 9e6, realizable_saving_us: 5e6 }] }).get("a.bst") ?? null;
 process.stdout.write(JSON.stringify([
+  row("chain_bound", []),
+  row("capacity_bound", []),
+  row("capacity_bound", [{ element_uid: "a.bst", replayed_delta_us: 3e6 }]),
   said("chain_bound", { realizable_saving_us: 5e6 }),
   said("chain_bound", { observed_critical: false }),
   said("chain_bound", { observed_critical: true }),
@@ -77,6 +82,9 @@ def test_the_paths_saving_is_the_builds_only_where_the_path_sets_its_length():
     assert done.returncode == 0, done.stderr
     unpriced = "What a fix of it saves was not priced: bga whatif RUN --element a.bst replays one."
     assert json.loads(done.stdout) == [
+        "Saves up to 5.0 s",
+        None,
+        "Saves up to 3.0 s",
         "Made faster, it saves up to 5.0 s.",
         "It is off the critical path, so making it faster saves nothing now.",
         None,

@@ -1,8 +1,8 @@
 # UX-4681: the chips of the blast box are drawn nowhere
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** document review 79, 2027-01-01 | **Serves:** R7 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** document review 79, 2027-01-01 | **Serves:** R7 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Lows:** none · no reader meets it, the function is never called
+**Lows:** `viewer` · dead code
 
 **Guard:** none — open, no guard named yet
 
@@ -20,7 +20,7 @@ tests/unit/test_one_click_from_investigation.py:514:const node = views.blastChip
 
 surfaces: `bga/viewer/part_elements.js`, `tests/unit/test_one_click_from_investigation.py`
 inputs: none beyond the tree
-track: mechanical
+track: judgement
 
 ## Required Fix
 

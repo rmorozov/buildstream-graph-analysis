@@ -1,4 +1,4 @@
-"""UX-4468: which elements a build waited for, where some of them were in the cache.
+"""UX-4468, UX-4561: which elements a build waited for, some of them in the cache or needed only at run time.
 
 BuildStream starts an element when each of its build dependencies is cached and each of their runtime dependencies is too,
 all the way down (`_buildable`, `_update_ready_for_runtime_and_cached` in bst 2.8.2's `element.py`). So nothing waits for
@@ -19,6 +19,9 @@ class Ran(NamedTuple):
     built: bool  # by a BUILD; else by a PULL, which waits for no element
     start_us: int
     finish_us: int
+
+
+BUILT = Ran(True, 0, 0)
 
 
 def what_ran(trace: Trace) -> dict[str, Ran]:
@@ -47,17 +50,22 @@ def waited_pairs(dependencies: Iterable[DependencyEdge], tasks: Iterable[Normali
 
 
 def gating_dependencies(graph: Graph) -> list[DependencyEdge]:
-    """The edges a build of `graph` waits on: its build edges, and where `graph.ran` says that a cached or pulled element
-    stands behind one that ran, that edge replaced by what the elements built on top of it waited for."""
+    """The edges a build of `graph` waits on: its build edges, one from each element that a build dependency needs at run
+    time, and none from one that ran into one that `graph.ran` says was cached or pulled. With no `ran`, all are built."""
     if graph.gating_cache is None:
         edges = [dep for dep in graph.dependencies if dep.dependency_type != "runtime"]
-        graph.gating_cache = _past_the_cached(graph, edges, graph.ran) if graph.ran else edges
+        ran = graph.ran or dict.fromkeys(
+            (uid for dep in graph.dependencies for uid in (dep.predecessor, dep.successor)), BUILT
+        )
+        graph.gating_cache = _past_the_cached(graph, edges, ran)
     return graph.gating_cache
 
 
 def _past_the_cached(graph: Graph, edges: list[DependencyEdge], ran: Mapping[str, Ran]) -> list[DependencyEdge]:
-    if all(_is_built(dep.successor, ran) or dep.predecessor not in ran for dep in graph.dependencies):
-        return edges  # no edge leaves what ran for what did not build
+    if len(edges) == len(graph.dependencies) and all(
+        _is_built(dep.successor, ran) or dep.predecessor not in ran for dep in edges
+    ):
+        return edges  # no runtime need, and no edge leaves what ran for what did not build
     into: dict[str, list[DependencyEdge]] = defaultdict(list)
     for dep in graph.dependencies:
         into[dep.successor].append(dep)
@@ -84,7 +92,7 @@ def _crosses(dep: DependencyEdge, ran: Mapping[str, Ran]) -> bool:
 def _through_the_cached(
     order: list[str], into: Mapping[str, list[DependencyEdge]], ran: Mapping[str, Ran]
 ) -> list[DependencyEdge]:
-    """An edge into each built element from every one that ran and that it waited for behind a cached one."""
+    """An edge into each built element from every one that ran and that it waited for through a dependency's runtime needs."""
     uids = list(ran)
     bit = {uid: 1 << at for at, uid in enumerate(uids)}
     sure: dict[str, int] = defaultdict(int)  # what ran and must be here before this element can be used
@@ -106,10 +114,8 @@ def _through_the_cached(
         held = unsure = found = 0
         for pred in (dep.predecessor for dep in deps if dep.dependency_type != "runtime"):
             held |= bit.get(pred, 0) | waited_for[pred]
-            # what a built one needs to run is not told of a build with nothing cached either
-            if not _is_built(pred, ran):
-                found |= sure[pred]
-                unsure |= perhaps[pred]
+            found |= sure[pred]
+            unsure |= perhaps[pred]
         for other in _members(unsure & ~found & ~held, uids):  # not recorded: the clock says whether it waited
             found |= bit[other] if ran[other].finish_us <= how.start_us else 0
         added += [DependencyEdge(other, uid, "build") for other in _members(found & ~held, uids)]

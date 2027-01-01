@@ -682,20 +682,37 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
     return view
 
 
+def _runs_with_the_path(on_path: set, dependencies) -> set:
+    """The elements that need one of `on_path` at run time, at any depth: a build that waits for one waits for it (`UX-4561`)."""
+    needed_by: dict[str, list[str]] = {}
+    for edge in dependencies or ():
+        if edge.dependency_type == "runtime" or getattr(edge, "also_runtime", None):
+            needed_by.setdefault(edge.predecessor, []).append(edge.successor)
+    found, left = set(), list(on_path)
+    while left:
+        for uid in needed_by.get(left.pop(), ()):
+            if uid not in found:
+                found.add(uid)
+                left.append(uid)
+    return found
+
+
 # UX-82: an unread edge is only worth restructuring around if it is
-# holding the build up. Both endpoints on the critical path is the
+# holding the build up. An end on the critical path, and a start that is
+# on it or runs with one of it, is the
 # cheapest honest filter - the projection below then tells the truth
 # about what removing them is actually worth, so this bound only has to
 # be *permissive enough*, not exact.
-def _unread_gating_edges(analysis: dict, native_report: dict) -> list[tuple]:
+def _unread_gating_edges(analysis: dict, native_report: dict, dependencies=None) -> list[tuple]:
     """`(predecessor, successor)` build edges measured never-read that
-    also sit on the critical path.
+    also sit on the critical path, or make an element of it wait for one.
 
     The producer reports `{element, dependency}` where `element` is the
     consumer, so the graph edge runs `dependency -> element`.
     """
     declared = native_report.get("declared_vs_used") or {}
     on_path = set(schemas.critical_path_uids(analysis))
+    gating = on_path | _runs_with_the_path(on_path, dependencies)
     known = _declared_elements(analysis)
     edges = []
     for entry in declared.get("unused_candidates") or []:
@@ -704,7 +721,7 @@ def _unread_gating_edges(analysis: dict, native_report: dict) -> list[tuple]:
             continue
         if known and (predecessor not in known or successor not in known):
             continue
-        if predecessor in on_path and successor in on_path:
+        if predecessor in gating and successor in on_path:
             edges.append((predecessor, successor))
     return sorted(set(edges))
 
@@ -3469,13 +3486,16 @@ def find_restructuring_findings(
     reason to look at the group at all, which five separate rows at the
     bottom of a list did not provide.
     """
-    edges = _unread_gating_edges(analysis, native_report)
+    edges = _unread_gating_edges(analysis, native_report, dependencies)
     if not edges:
         return []
     findings = []
+    on_path = set(schemas.critical_path_uids(analysis))
     for group in _connected_edge_groups(edges):
         elements = sorted({uid for edge in group for uid in edge})
         projection = project_without_edges(tasks, run_context, group, dependencies)
+        if not (projection or {}).get('saving_us') and not on_path.issuperset(elements):
+            continue  # UX-4561: an edge off the path is named for what it saves only
         findings.append(
             {
                 'id': 'unread-gating-chain',

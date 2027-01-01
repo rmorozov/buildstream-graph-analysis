@@ -39,14 +39,10 @@ def build_element_graph(
             queries (reachability, blast radius, leaf/deferrability, Part
             24/25), which must count a `runtime`-only edge just as much
             as a `build`-type one. Pass `{"runtime"}` for the *gating*
-            chain specifically (compute_critical_path/compute_slack, Part
-            14.1) - a `runtime`-only edge doesn't actually constrain
-            build scheduling (BuildStream: "an element's runtime
-            dependencies are not available to the element at build
-            time"), so including it there would inflate T∞,observed
-            past what Part 14.1 itself claims it certifies ("no schedule
-            ... can complete faster than this value" - not true if the
-            value counts a non-gating edge as if it were gating).
+            graph's own shape: an element's own `runtime`-only edge does
+            not constrain its build. What a build waited for, a build
+            dependency's runtime needs among it, is `build_waiting_graph`
+            (UX-4561).
 
     Returns:
         Tuple of (predecessors, successors) adjacency lists
@@ -709,13 +705,10 @@ def compute_critical_path(
     The critical path is the longest weighted path through the graph.
     T∞,observed = weighted longest path using observed durations
 
-    Only `build`-type edges gate this traversal (P4-11) - Part 14.1
-    itself defines T∞,observed as a *certified* claim ("no schedule with
-    unlimited relevant capacity can complete faster than this value"),
-    which would be false if a `runtime`-only edge (not actually
-    constraining build scheduling - BuildStream's own semantics) were
-    counted as if it gated ordering: a real schedule could beat that
-    inflated value by simply not waiting on it.
+    `gating_dependencies` gates this traversal: build edges, and what a
+    build dependency needs at run time (UX-4561). An element's own
+    `runtime`-only edge does not (P4-11): Part 14.1 *certifies* that no
+    schedule is faster, and a real one could beat a value that waits on it.
 
     UX-60: `head_durations` is the per-element stage that waits on
     nothing - a FETCH, under unlimited capacity, starts at t=0. An

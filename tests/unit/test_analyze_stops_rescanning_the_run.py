@@ -170,6 +170,8 @@ class TestTheIndexedAnswersMatchTheScan:
 
 
 class _Edge:
+    also_runtime = None
+
     def __init__(self, predecessor, successor, dependency_type="build"):
         self.predecessor = predecessor
         self.successor = successor

@@ -2166,7 +2166,7 @@ BST_DEFAULT_BUILDERS = 4
 
 
 #: UX-4525: cores the chain alone can fill, where several elements at once crowd them and a pool was read to pay
-#: (round 370, 8 CPUs: 6% faster to 1% slower). On 4 it saved nothing (UX-4520); 5 to 7, and 16 and more, are not read.
+#: (UX-4524, 8 CPUs: 6% faster to 1% slower). On 4 it saved nothing (UX-4520); 5 to 7, and 16 and more, are not read.
 CROWDED_HOST_CPUS = range(8, 16)
 
 

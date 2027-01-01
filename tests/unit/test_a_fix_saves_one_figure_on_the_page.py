@@ -1,4 +1,4 @@
-"""`UX-4670`: what a fix of an element saves is one figure on the first screen, its card and its own page.
+"""`UX-4670`: what a fix of an element saves is one figure on the first screen, its card and its own page (styleguide §3o).
 
 Where the builders set the wall, a fix is a replay at them; the critical path's saving is another question.
 """

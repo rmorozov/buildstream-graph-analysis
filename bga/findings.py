@@ -2175,7 +2175,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             _finding(
                 'joint-saving',
                 SEVERITY_HIGH,
-                f"Up to {qty.duration(joint_us)} ({qty.share(joint_us / total)} of the build) is what "
+                f"{qty.duration(joint_us)} at most ({qty.share(joint_us / total)} of the build) is what "
                 # UX-3420: "the top N" only where they are the table's first N.
                 + ("these " if shown and set(shown[: len(joint['elements'])]) != set(joint['elements']) else "the top ")
                 + f"{len(joint['elements'])} are worth together",
@@ -3275,7 +3275,7 @@ def _width_unused_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
         _finding(
             'below-granted-width',
             SEVERITY_MEDIUM,
-            f"Up to {qty.duration(saving)} on {uid} at {cores:.2f} of {granted} granted cores busy{more}",
+            f"{qty.duration(saving)} at most on {uid} at {cores:.2f} of {granted} granted cores busy{more}",
             detail=[f"    {r[0]}: {width_unused_text(impact_text(r[3], r[1], r[2]), r[4], r[5])}" for r in rows],
             elements=[r[0] for r in rows],
             # The top element's readings; every element's are its detail line.

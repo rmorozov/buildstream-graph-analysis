@@ -45,12 +45,12 @@ $ python3 tools/dev_refresh_analysis.py --write && git diff tests/fixtures/with_
 -  core.bst     19.1 s (44.1% of path)  -> fixing it saves 12.1 s (26.1% of the build)
 +  core.bst     19.1 s (44.1% of path)  -> fixing it saves up to 12.1 s (26.1% of the build)
 -  23.1 s (50.0% of the build) is what these 3 are worth together
-+  Up to 23.1 s (50.0% of the build) is what these 3 are worth together
++  23.1 s at most (50.0% of the build) is what these 3 are worth together
 -  core.bst is the first thing to fix, worth 12.1 s: the longest thing on the critical path at 19.1 s, 44.1% of it.
 +  core.bst is the first thing to fix, worth up to 12.1 s: the longest thing on the critical path at 19.1 s, 44.1% of it.
 ```
 
-`bga correlate` says "fixing it is worth up to" and "shortens the path by up to"; where the CPU floor caps the figure it says "at most", as before.
+`bga correlate` says "fixing it is worth up to" and "shortens the path by up to"; where the CPU floor caps the figure it says "at most", as before. So do the two titles that open with the figure, as a title does (`UX-1248`): they first read "Up to", and CI found it.
 In `bga/schemas.py` three descriptions say that the figure is with the element at no time. No figure moves: the two fixtures differ in these sentences alone.
 
 ### Mutations verified red and reverted (12)

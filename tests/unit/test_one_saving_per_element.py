@@ -104,11 +104,11 @@ def test_no_sentence_says_a_saving_without_up_to(readings):
     assert "worth up to 1.0 s on the graph as built" in after_an_edge
 
 
-def test_a_figure_that_opens_a_saving_says_up_to(readings):
-    """The two titles that lead with the figure, and the ranking where the builders set the length."""
+def test_a_figure_that_opens_a_saving_says_at_most(readings):
+    """The titles that lead with the figure, and the ranking where the builders set the length."""
     result, *_ = readings
     (joint,) = [f["title"] for f in compute_findings(result) if f["id"] == "joint-saving"]
-    assert re.match(rf"Up to {FIGURE.pattern}", joint)
+    assert re.match(rf"{FIGURE.pattern} at most ", joint)
     rows = [{"element_uid": f"{name}.bst", "saving_us": S} for name in "ab"]
     slots = {"rows": rows, "joint": {"saving_us": 2 * S, "builders": 2}, "replayed": 2}
     (ranking,) = _slot_saving_findings(SimpleNamespace(slot_savings=slots, run_dir=None))

@@ -95,7 +95,7 @@ def test_a_compute_bound_verdict_does_not_stand_under_half_the_width(analysed):
 def test_analyze_publishes_the_same_line_as_a_finding_with_its_rule(analysed):
     _run, result, analysis = analysed
     finding = next(f for f in compute_findings(result) if f["id"] == "below-granted-width")
-    assert finding["title"] == "Up to 10.0 s on slow.bst at 1.49 of 4 granted cores busy"
+    assert finding["title"] == "10.0 s at most on slow.bst at 1.49 of 4 granted cores busy"
     correlate_text = next(
         r["text"] for r in _slow(correlate(analysis, _native()))["recommendations"] if r["id"] == "below-granted-width"
     )

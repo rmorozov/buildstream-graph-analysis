@@ -2039,7 +2039,7 @@ Joined 9 element(s) on element UID (11 in Plane 1, 9 traced in Plane 2)
 
 What to do next (ranked by Plane 1 impact):
   core.bst:
-    - holds 45% of the critical path and fixing it is worth 8.0s (20.2% of the build),
+    - holds 45% of the critical path and fixing it is worth up to 8.0s (20.2% of the build),
       but runs at only 0.89 cores busy - it computes serially, about one core on average,
       82% of its CPU in `cc1plus`, and its native build asked for -j1: remove `notparallel`
       / raise its job count before touching its sources

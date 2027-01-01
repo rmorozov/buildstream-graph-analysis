@@ -1068,9 +1068,9 @@ def _time_concentration_findings(
         worth = ""
         if saving is not None and total:
             worth = (
-                f"  -> fixing it shortens the path by {qty.duration(saving)}"
+                f"  -> fixing it shortens the path by up to {qty.duration(saving)}"
                 if slots
-                else f"  -> fixing it saves {qty.duration(saving)} ({qty.share(saving / total)} of the build)"
+                else f"  -> fixing it saves up to {qty.duration(saving)} ({qty.share(saving / total)} of the build)"
             )
         detail.append(
             f"    {d['element_uid']:<{width}}  {qty.duration(d['duration_us']):>8} "
@@ -2175,7 +2175,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             _finding(
                 'joint-saving',
                 SEVERITY_HIGH,
-                f"{qty.duration(joint_us)} ({qty.share(joint_us / total)} of the build) is what "
+                f"{qty.duration(joint_us)} at most ({qty.share(joint_us / total)} of the build) is what "
                 # UX-3420: "the top N" only where they are the table's first N.
                 + ("these " if shown and set(shown[: len(joint['elements'])]) != set(joint['elements']) else "the top ")
                 + f"{len(joint['elements'])} are worth together",
@@ -2805,10 +2805,13 @@ def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
     top = rows[0]
     # The title holds the first row: a card names an element once.
     detail = [
-        f"    {i}. {row['element_uid']}: {qty.duration(row['saving_us'])}" for i, row in enumerate(rows[1:], start=2)
+        f"    {i}. {row['element_uid']}: up to {qty.duration(row['saving_us'])}"
+        for i, row in enumerate(rows[1:], start=2)
     ]
     if len(rows) > 1:
-        together = qty.duration(joint['saving_us']) if joint['saving_us'] > 0 else "nothing, the order gets worse"
+        together = (
+            f"up to {qty.duration(joint['saving_us'])}" if joint['saving_us'] > 0 else "nothing, the order gets worse"
+        )
         detail.append(f"    Together: {together}.")
     detail.append(
         f"    Each is the run replayed at its {plural(joint['builders'], 'builder')} with that build instant, over the "
@@ -3272,7 +3275,7 @@ def _width_unused_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
         _finding(
             'below-granted-width',
             SEVERITY_MEDIUM,
-            f"{qty.duration(saving)} on {uid} at {cores:.2f} of {granted} granted cores busy{more}",
+            f"{qty.duration(saving)} at most on {uid} at {cores:.2f} of {granted} granted cores busy{more}",
             detail=[f"    {r[0]}: {width_unused_text(impact_text(r[3], r[1], r[2]), r[4], r[5])}" for r in rows],
             elements=[r[0] for r in rows],
             # The top element's readings; every element's are its detail line.
@@ -4144,11 +4147,11 @@ def _first_fix_reason(uid: str, worth: Optional[int], where: str, edges_first: O
     figure = qty.duration(worth) if worth and worth >= 100_000 else ""
     tail = f"{where}." if where else "this is what changing it rebuilds."
     if edges_first is None:
-        said = f"{uid} is the first thing to fix" + (f", worth {figure}" if figure else "")
+        said = f"{uid} is the first thing to fix" + (f", worth up to {figure}" if figure else "")
         return said + (f": {tail}" if where else f" — {tail}")
     one = sum(len(group['edges']) for group in edges_first) == 1
     said = f"After {'that edge' if one else 'those edges'}, {uid} is the first element to fix"
-    return f"{said}: worth {figure} on the graph as built — {tail}" if figure else f"{said}: {tail}"
+    return f"{said}: worth up to {figure} on the graph as built — {tail}" if figure else f"{said}: {tail}"
 
 
 def _pool_steps(result: AnalysisResult, run_dir: str, instance: dict) -> list[dict]:

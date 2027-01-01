@@ -169,3 +169,29 @@ def test_an_element_with_no_task_is_not_called_cached_after_a_stop(tmp_path):
     ended = _run(tmp_path, "ended", queues, interrupted=False)[1]
     stopped = _run(tmp_path, "stopped", queues, cut_elements="it")[1]
     assert [r.confidence["critical_path_cached"] for r in (ended, stopped)] == [["seed.bst"], []]
+
+
+QUEUE = "Pipeline Summary\n    Total:       8\n    Build Queue: processed 4, skipped {}, failed 0"
+
+
+@pytest.mark.parametrize("skipped, cached", ((2, 1), (1, 0), (0, 0)))
+def test_a_cut_element_is_not_counted_as_cached(tmp_path, monkeypatch, skipped, cached):
+    """`UX-4683`: BuildStream's build queue counts a job that the stop ended as skipped, where it counts the cached."""
+    _outcome(tmp_path, monkeypatch, *CUT, STOPPED, QUEUE.format(skipped))
+    context = json.loads((tmp_path / "run" / "run-context.json").read_text())
+    assert context["queue_summary"]["build"] == {"processed": 4, "skipped": cached, "failed": 0, "cut": 1}
+
+
+def test_the_cached_of_a_finished_build_stay(tmp_path, monkeypatch):
+    _outcome(tmp_path, monkeypatch, BUILT, QUEUE.format(2), code="Return code: 0")
+    context = json.loads((tmp_path / "run" / "run-context.json").read_text())
+    assert context["queue_summary"]["build"] == {"processed": 4, "skipped": 2, "failed": 0}
+
+
+@pytest.mark.parametrize("queue, cached", (({"skipped": 1, "cut": 1}, 1), ({"skipped": 2}, 2)), ids=("now", "before"))
+def test_the_cut_are_scheduled_once(tmp_path, queue, cached):
+    """A run extracted before the key `cut` still has them in `skipped`."""
+    queues = {"build": {"processed": 4, "failed": 0, **queue}}
+    result = _run(tmp_path, "cut", queues, cut_elements="it")[1]
+    (said,) = [row for row in result.violations if row["type"] == "build_failed"]
+    assert (said["built_count"], said["cached_count"], said["scheduled_count"]) == (4, cached, 6)

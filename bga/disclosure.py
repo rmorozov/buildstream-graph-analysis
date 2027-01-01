@@ -629,6 +629,7 @@ POLICIES = {
         "queue_seam.requested_at_us": "H",
         "queue_seam.started_at_source": "B:provenance",
         "queue_seam.started_at_us": "H",
+        "queue_summary.{B:action}.cut": "C",
         "queue_summary.{B:action}.failed": "C",
         "queue_summary.{B:action}.processed": "C",
         "queue_summary.{B:action}.skipped": "C",

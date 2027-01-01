@@ -315,7 +315,7 @@ def test_the_joint_saving_of_the_recommended_set_is_stated():
     leave the reader to guess whether they compose."""
     text = _key_findings(_with_outlook())
 
-    assert "43.4 min (72.6% of the build)" in text
+    assert "43.4 min at most (72.6% of the build)" in text
     assert "exactly the sum" in text
 
 

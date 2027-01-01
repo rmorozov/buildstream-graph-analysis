@@ -46,7 +46,7 @@ def _pinned(cpu_s, cores=4, total_s=20, worth_s=10, budget=None, slots=False):
 def test_on_a_full_host_the_figure_is_the_time_above_the_floor_and_names_the_busy_cores():
     step = _pinned(cpu_s=64)  # LB_cpu 16 s of 20 s, 3.20 of 4 cores busy
     assert "fixing it is worth at most 4.0 s (20.0% of the build)" in step["text"]
-    assert "fixing it is worth 10.0 s" not in step["text"]
+    assert "fixing it is worth up to 10.0 s" not in step["text"]
     for text in (step["text"], step["note"]):  # the element's card carries the note
         assert "No wider build saves more than 4.0 s: the build took 20.0 s" in text
         assert "its measured CPU alone holds 4 cores for 16.0 s" in text
@@ -62,20 +62,26 @@ def test_a_capped_step_on_a_host_with_cores_to_spare_names_none_busy():
 
 def test_a_step_that_prices_the_path_gets_no_sentence_about_the_build():
     text = _pinned(cpu_s=64, slots=True)["text"]  # slots set the wall: the step says what the path loses
-    assert "fixing it shortens the path by 10.0 s" in text
+    assert "fixing it shortens the path by up to 10.0 s" in text
     assert "No wider build saves" not in text and "at most 4.0 s" not in text
+
+
+def test_where_the_cpu_fills_the_build_a_step_that_prices_the_path_loses_its_figure():
+    text = _pinned(cpu_s=80, slots=True)["text"]  # LB_cpu 20 s of 20 s
+    assert "a wider build is not expected to shorten this build" in text
+    assert "shortens the path" not in text and "10.0 s" not in text
 
 
 def test_on_an_idle_host_the_step_is_what_it_was():
     text = _pinned(cpu_s=16)["text"]
-    assert "fixing it is worth 10.0 s (50.0% of the build)" in text
+    assert "fixing it is worth up to 10.0 s (50.0% of the build)" in text
     assert text.endswith("at least 2.0 s (8.0 s of measured CPU over the host's 4 cores)")
     assert "at most" not in text and "already use the cores" not in text
 
 
 def test_with_no_core_count_there_is_no_floor_and_no_cap():
     text = _pinned(cpu_s=64, cores=None)["text"]
-    assert "fixing it is worth 10.0 s (50.0% of the build)" in text
+    assert "fixing it is worth up to 10.0 s (50.0% of the build)" in text
     assert text.endswith("That worth is an upper bound, engine.bst taking no time")
 
 

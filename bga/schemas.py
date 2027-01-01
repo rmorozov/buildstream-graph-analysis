@@ -2891,8 +2891,8 @@ _EVIDENCE_FIELDS = {
     ),
     "joint_saving_us": (
         "duration_us",
-        "What fixing the named elements together is worth. Less than "
-        "their sum, because their savings overlap on the path.",
+        "The most that fixing the named elements together can save, with them at no time at all. "
+        "Less than their sum, because their savings overlap on the path.",
     ),
     "lb_us": (
         "duration_us",
@@ -4507,9 +4507,9 @@ _SIGNALS_TABLES = {
             },
             "joint_saving_us": {
                 QUANTITY: "duration_us",
-                "description": "What fixing the candidates together is "
-                "worth, simulated — not the sum of what "
-                "each is worth alone.",
+                "description": "The most that fixing the candidates together can "
+                "save: simulated with them at no time at all, not "
+                "the sum of what each saves alone.",
             },
             "sum_of_individual_us": {
                 # `UX-344`: the caveat `_EVIDENCE_INLINE` already puts on
@@ -6476,9 +6476,9 @@ _ANALYZE_HINTS = {
                     "properties": {
                         "saving_us": {
                             QUANTITY: "duration_us",
-                            "description": "What fixing this element is "
-                            "worth on its own, before any "
-                            "other fix moves the path.",
+                            "description": "The most that fixing this element can save on its own, "
+                            "before any other fix moves the path: a replay "
+                            "with it at no time at all.",
                         },
                         "downstream_count": {
                             QUANTITY: "count",

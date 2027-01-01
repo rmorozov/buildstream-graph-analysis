@@ -178,6 +178,14 @@ def qualify_from_pipeline(header_targets: Sequence[str], names: Sequence[str]) -
     return [taken[name].pop(0) if taken[name] else name for name in header_targets]
 
 
+def _less_the_cut(queues: dict, cut: int) -> dict:
+    """UX-4683: the queue counts with no stopped build among the `skipped`, where BuildStream puts it beside the cached."""
+    build = queues.get("build") or {}
+    if not cut or not isinstance(build.get("skipped"), int):
+        return queues
+    return {**queues, "build": {**build, "skipped": max(0, build["skipped"] - cut), "cut": cut}}
+
+
 def _git_consistency_note(project_dir: str):
     """Best-effort time-of-extraction consistency signal (see
     docs/spec/ingestion-pipeline.md's "time-of-extraction consistency" note):
@@ -996,7 +1004,7 @@ def extract_run(
     # and the analysis is only about the few that rebuilt. Nothing else
     # in the capture says which one happened.
     if converter.queue_summary:
-        run_context["queue_summary"] = converter.queue_summary
+        run_context["queue_summary"] = _less_the_cut(converter.queue_summary, len(cut))
     # UX-110: every task's duration, measured twice - the wrapper's own
     # timestamps against BuildStream's elapsed prefix. It is the
     # resolution of every duration this run reports, and a task the

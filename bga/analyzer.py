@@ -620,15 +620,17 @@ class BuildEfficiencyAnalyzer:
             # comparison downstream cannot recover these - and a verdict
             # that refuses without saying "0 of 7 elements built" is
             # refusing without evidence.
+            cut = self.run_context.cut_elements if self.run_context else []
             queue = self.run_context.build_queue if self.run_context else {}
             counts = [queue.get('processed'), queue.get('skipped'), queue.get('failed')]
+            counts.append(len(cut) if 'cut' in queue else 0)  # UX-4683: without the key `skipped` holds them
             recorded = all(isinstance(value, int) for value in counts)
             self.violations.append(
                 {
                     'type': 'build_failed',
                     'failed_count': len(failed),
                     'failed_elements': failed,
-                    'cut_elements': self.run_context.cut_elements if self.run_context else [],
+                    'cut_elements': cut,
                     'replayed_failures': (getattr(self.run_context, 'build_outcome', None) or {}).get(
                         'replayed_failures', []
                     ),
@@ -1010,6 +1012,12 @@ class BuildEfficiencyAnalyzer:
             if rep_key is None:
                 rep_key = max(elem_task_keys, key=lambda k: task_finish_times.get(k, 0))
             terminal_tasks.add(rep_key)
+        # UX-4682: a build that stopped short of its target ends where the work did; from the target nothing leads back.
+        reached = build_task_by_element.keys() | {
+            t.task_key.element_uid for t in self.normalized_tasks if t.task_key.task_kind == TaskKind.PULL
+        }
+        if any(uid in tasks_by_element and uid not in reached for uid in terminal_element_uids):
+            terminal_tasks.update(build_task_by_element.values())
 
         # Compute full attribution
         blame_chain, task_attributions, segments = self.blame_chain_analyzer.compute_full_attribution(

@@ -638,7 +638,7 @@ Percentiles are **nearest-rank**: for `n` sorted samples, `p` is the
 value at index `ceil(p × n) − 1`. No interpolation, so every figure is
 a duration some build actually took.
 
-`bga view`'s store trend draws the median–p95 band behind its points
+`bga view`'s store trend says the median and the p95 under its bars
 from this document, and nothing at all when the store mixes host
 classes — it prints the refusal instead.
 

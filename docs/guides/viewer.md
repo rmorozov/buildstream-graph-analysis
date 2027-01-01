@@ -27,7 +27,7 @@ parameter:
 
 `bga view` is started on one run, but it serves any snapshot in that
 project's store: `?run=20260101T000000Z` builds that run's documents on
-demand and the page renders them. The rail draws a picker when the
+demand and the page renders them. The header's **⋯** menu holds a picker when the
 store holds **two or more** — below that there is no choice to offer,
 so there is no control. `?run=` naming a stamp the store does not have
 falls back to the run the server was started on, rendered whole rather
@@ -72,18 +72,15 @@ can be written without this project blessing a frontend stack.
 
 The page carries three things a table could not say:
 
-- **The band.** Compare's noise band as a strip, the baseline runs as
-  dots, the candidate as a marker. `UX-170`'s **disputed region** — a
-  candidate outside the band but inside the range the baselines
-  themselves spanned — took a paragraph in prose and read like a
-  paradox; drawn, the marker simply sits between the strip's edge and
-  the dots' extent. `bga view RUN --compare BASELINE` draws it against
+- **The band.** Three bars on one scale: the usual range, what earlier
+  builds reached, and this build. In `UX-170`'s **disputed region** the
+  last bar ends outside the first and inside the second. `bga view RUN --compare BASELINE` draws it against
   `BASELINE` (an alias, stamp prefix or path) instead of the newest
   earlier run of the same store that
   [counts](ci-comment.md#which-earlier-builds-count) for `RUN`.
 - **The store trend.** `--list` made visual. Snapshots that are not
-  measurements (failed, interrupted, suspended) are drawn as crosses
-  rather than dropped — they are on the disk, so they are on the chart.
+  measurements (failed, interrupted, suspended) have their bar too, and it
+  says *not finished*. Every other bar has the build's length and its verdict.
   Each is judged by the last 100 runs of its class, kind and host before
   it, as the band above is (`UX-4005`).
 - **The blast explorer.** A box taking a url, a path or an element
@@ -92,7 +89,7 @@ The page carries three things a table could not say:
   `bga blast --format json` (`--no-cost`, because a page should not
   block on the full pipeline).
 
-Exactly two custom SVGs, no library behind either, and nothing
+No library is behind the drawings, and nothing is
 recomputed in the browser — the payloads already carry the band edges,
 the observed extent and the verdict.
 
@@ -107,19 +104,16 @@ drawing and the terminal cannot disagree about what is on disk.
 
 Two things a list of tables could not say:
 
-- **The evidence header**: confidence and its band, Plane 2's
-  coverage, the host line, and the run's incompleteness. It stands
-  under *How much of this can I believe?* (`UX-4635`). A failed,
+- **What the capture supports**: *How much of this can I believe?* lists
+  what was checked (`UX-4635`) and where and how the run was captured. A failed,
   interrupted or suspended run also says so in a line at the top of
   the page, before any number is read.
-- **Where the time went**: the real duration by part, under *Where
-  did the time go?*. One bar holds the parts, and where one of them is 90%
-  or more a sentence names each instead (`UX-4626`). The certified floors,
-  and how they relate, are a fold under it.
+- **Where the time went**: *What was lost outside building?*, under *Where
+  did the time go?*, has a bar for each part of the time in which no element was building (`UX-4626`),
+  and says how much sooner any schedule could finish.
 
 **Every number in both is read from a published field.** Nothing is
-computed in the browser; the one division in the waterfall is a CSS
-width. A gap the JSON does not carry enters `analyze/v7` first, where
+computed in the browser but the length of a bar. A gap the JSON does not carry enters `analyze/v7` first, where
 `--format json`, CI and every other consumer get it too — which is why
 `confidence.band`, `run_instance.incomplete_reason` and
 `plane2_coverage` are fields rather than viewer logic.
@@ -131,8 +125,8 @@ bga view @last --reanalyse    # analyse with this build, not the capture's
 ```
 
 The page serves the analysis the **capture** published, so a run
-captured by an older build renders that build's answer. The evidence
-header says which: *analysed at capture by bga X*, *analysed here by
+captured by an older build renders that build's answer. The line at
+the foot of the page says which: *analysed at capture by bga X*, *analysed here by
 bga X*, or — when the stored file records a contract set this build has
 moved past — the same sentence plus how many of `analyze`'s always-published
 sections are absent from it, and the command to re-run with.
@@ -146,9 +140,12 @@ analysis came from another version of bga (`UX-1367`).
 
 ### Finding your way around it (`UX-199`)
 
-Every section carries an `id`, a generated table of contents sits at the
-top, sections collapse (and remember it), and a jump box finds an
-element by name. An exported report keeps all of it, plus the questions
+The side list holds one button for each question of the page, and the search in
+the header finds an element, a question, a block, a view of the table or a
+program; `/` puts the cursor in it. Every section carries an `id`, and sections collapse (and remember it).
+**Show first for** puts first what one role needs, and the **⋯** menu opens
+or shuts everything, copies a link to the view, and shows the run as JSON
+(`UX-4654`). An exported report keeps all of it, plus the questions
 page inlined and the blast search box hidden — it asks a server, and an
 export does not have one.
 
@@ -158,8 +155,8 @@ The first screen is a **decision**, and everything below it is the
 evidence for that decision. It says how long the build took, what limits
 it and whether the cores had room, then draws the build over its own time:
 the critical path, how many elements were building, and how many cores
-were busy (`UX-4482`; a run with no host series has the first two). `Show the
-values` holds every build drawn.
+were busy (`UX-4482`; a run with no host series has the first two). **As
+table** holds every build drawn.
 
 Under the drawing is what to fix first (`UX-4624`). A dependency worth more
 than any fix is asked about at the top, with the command that replays the
@@ -177,7 +174,7 @@ about it. The panel renders that block; it derives nothing, so the
 terminal, CI and the page cannot disagree about what should be fixed
 first.
 
-### Sections named as questions, and a rail (`UX-209`)
+### Sections named as questions (`UX-209`)
 
 Sections are titled by the question they answer — *"Where did the
 wall-clock go?"*, *"How much faster could this build possibly be?"* —
@@ -186,18 +183,17 @@ an issue still reads. The question is a schema declaration
 (`bga:question`), not a viewer table, so it reaches the text renderer
 too.
 
-The rail lists them under the page's chapters, each a question too:
+They stand in the page's chapters, each a question too:
 
 ```text
 What should I do?
-What if I change this?
 Where did the time go?
 Was the machine used well?
-Which elements, and how do they connect?
+Which elements, and what if I change one?
 How much of this can I believe?
 ```
 
-A run with an earlier one to compare has one more chapter for it. The
+A run with an earlier one to compare has one more, *What changed since last time?*. The
 schema also names a rail for each section (`decide`, `act`, `prove`,
 `investigate`, `raw`), which places one that no chapter names.
 A section whose schema declares no rail lands in `raw` — never nowhere.
@@ -208,13 +204,10 @@ A section whose schema declares no rail lands in `raw` — never nowhere.
   and every row of such a table earns the same mark, ⌕: it finds that
   element elsewhere in the report. In the element table the mark is ▸ and
   opens the element under its row. One loop in the renderer, no per-table code.
-- Critical-path boxes carry a popover with the element, its kind, its
-  duration and its share, read from the published entry.
 - Every SQL block has a **Copy** button.
 - Tables get a `Top 10 ▾` preset over any declared quantity column; the
   badge still says `10 of 1,202`, because a reader who cannot see the
   denominator cannot tell a filtered table from a small one.
-- The blast box opens with the payload's top-ranked targets as chips.
 
 ### What to run next (`UX-218`)
 
@@ -230,7 +223,7 @@ clone has, advising a `compare` that store refused with exit 6.
 
 ```text
 Next:
-  layer02/mod001.bst is the first thing to fix, worth 6.6 s: the longest thing on the critical path at 14.4 s, 54.2% of it.
+  layer02/mod001.bst is the first thing to fix, worth up to 6.6 s: the longest thing on the critical path at 14.4 s, 54.2% of it.
     bga blast layer02/mod001.bst @20260303T091500Z
   Plane 2 measured this run, so the join can say whether layer02/mod001.bst is compute-bound or under-parallelized.
     bga correlate @20260303T091500Z
@@ -297,7 +290,7 @@ drawing is one line under it, "as a table of N rows".
 ### A chapter is questions with their answers (`UX-4495`)
 
 Each block of a chapter is one row: its question, and what this run says.
-Press it for the figures. A link, Expand all, the browser's own find and
+Press it for the figures. A link, **Open everything**, the browser's own find and
 print all reach them.
 
 A question that is part of another stands under it, and the searches of a
@@ -311,8 +304,8 @@ with what is wrong first, then where its time went. Press it again to shut it.
 The filter box reads the columns of every view, so `downstream > 100` works
 in the main one.
 
-Where the critical path sets the build's length, the rows stand by what
-*Fixing it saves* at most, and a line under them says how many built elements
+Where the critical path sets the build's length, the rows stand by
+*A fix saves, alone*, the most that it can save, and a line under them says how many built elements
 save nothing. An element past the 64 that `bga` prices says *not priced*.
 Where it does not, they stand by what they took (`UX-4627`), and an opened
 element says what the first screen does of a fix, or that none was priced
@@ -334,10 +327,23 @@ what to watch for, such as a build that took some elements from the cache.
 
 ### What one change rebuilds (`UX-4628`)
 
-*What if I change this?* opens on a box. Type an element, or a part of its
-name, and the page says how many others rebuild and how much measured build
-work that is. A copied link keeps the element. Shared sources, and one
-element's full answer, are one press under it.
+*Which sources rebuild the most?*, under *Which elements, and what if I change one?*,
+holds a box. Type an element, a path in the project or a git url, and the page says how many
+elements rebuild and how much measured build work that is.
+
+### A page for one recipe (`UX-4665`)
+
+**Open its page**, in an opened element, leads to the recipe's own page: when it ran, where its
+CPU went, what it needs and what needs it, and a map of every recipe. A slider for each kind of work, and
+a tick for each dependency, answer what the build would take with less of it, which is
+[`bga whatif --left`](cli.md#bga-whatif). A saved file asks no server, so it shows the command instead.
+
+### A page for all builds (`UX-4661`, `UX-4663`)
+
+*What changed since last time?* sets this build beside the others: which elements took longer, whether its
+length is usual, and what was rebuilt to the same output. **All builds, side by side**, in the **⋯** menu, opens
+`many.html`: how long builds take on each kind of machine, how many machines a day needs, what a
+year of changes cost and what to change first. An exported report has no store, so it has no such page.
 
 ### Why an element is slow (`UX-4630`, `UX-4632`)
 
@@ -379,7 +385,7 @@ The guard now resolves every one of them.
 
 ### A link that shows what you were looking at (`UX-211`)
 
-**Copy link to this view**, beside the contents. The filter, the
+**Copy a link to this view**, in the **⋯** menu. The filter, the
 thresholds, the sort, the Top-N, the collapsed sections and the folds
 travel in the URL fragment, so what lands in the issue is the view you
 built rather than the unfiltered wall. `#floors` still means exactly
@@ -390,10 +396,8 @@ at all.
 
 ### Verdicts without the palette (`UX-212`)
 
-The trend's dots differ by **shape** as well as colour — one per
-verdict kind, from a map the schema declares — and the band's noise
-strip and observed extent differ by outline. Both survive a grayscale
-print and a colour-blind reader.
+Each bar of the trend says its verdict in words, and each bar of the band has its
+name, so both survive a grayscale print and a colour-blind reader.
 
 ### Interrogating the tables (`UX-205`)
 
@@ -410,7 +414,7 @@ A table of more than 12 rows opens on ten, but for the critical path's, with a b
 
 The unit parses because the schema *declares* what the column is — and
 the comparison runs against the published value, never the formatted
-text. A cell copies on double-click as its raw value; **Copy shown
+text. A cell copies on double-click as its raw value; **Copy N
 rows** puts the filtered rows on the clipboard as JSON that parses.
 
 Measured at 4,000 rows: 146 ms to render, 20 ms to filter. There is no
@@ -438,8 +442,8 @@ answers no question anyone asks. The argument is in
 bga view @last --export report.html
 ```
 
-The same page, as an attachment: the run's JSON inlined, the CSS and
-both modules inlined, the timeline carried as a `data:` URL. No port, no
+The same page, as an attachment: the run's JSON inlined, the styles and
+modules in one packed block, the timeline carried as a `data:` URL. No port, no
 server, no network — it opens from a downloads folder, a CI artifact
 viewer, or an email.
 

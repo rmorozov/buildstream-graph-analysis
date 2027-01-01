@@ -9,7 +9,7 @@ import random
 import pytest
 
 from bga import edge_whatif
-from bga.analyzer import BuildEfficiencyAnalyzer
+from bga.analyzer import BuildEfficiencyAnalyzer, analyze_run
 from bga.correlate import find_restructuring_findings, project_without_edges
 from bga.graph.edg import compute_critical_path
 from bga.graph.waits import gating_dependencies, what_ran
@@ -291,3 +291,56 @@ def test_what_is_waited_for_is_the_rule_followed_by_hand(seed):
         assert _closure(gates) == _closure(rule)
         for a, b in gates - build:
             assert (a, b) not in _closure(gates - {(a, b)}), "an added edge that another path implies"
+
+
+def _attributed(tmp_path, spans):
+    """A chain of two and one beside it, then the target; `spans` are `(uid, kind, start, finish, status)` in seconds."""
+    edges = [("tool.bst", "lib.bst"), ("side.bst", "app.bst"), ("lib.bst", "app.bst"), ("app.bst", "all.bst")]
+    needs = [{"predecessor": a, "successor": b, "dependency_type": "build"} for a, b in edges]
+    needs.append({"predecessor": "doc.bst", "successor": "all.bst", "dependency_type": "runtime"})
+    names = ["tool.bst", "side.bst", "lib.bst", "app.bst", "doc.bst", "all.bst"]
+    graph = {"elements": [{"uid": u, "requested_target": u == "all.bst"} for u in names], "dependencies": needs}
+    spans = [("all.bst", "FETCH", 0, 0, "SUCCESS"), *spans]
+    trace = {
+        "phases": [],
+        "spans": [
+            {"task_key": f"{u}|{k}|{k}|0", "ts_us": a * 10**6, "dur_us": (b - a) * 10**6, "status": s}
+            for u, k, a, b, s in spans
+        ],
+    }
+    broke = [uid for uid, _kind, _start, _finish, status in spans if status == "FAILURE"]
+    context = {"max_jobs": 4, "build_outcome": {"failed_elements": broke, "failed_count": len(broke)}}
+    for name, doc in (("graph", graph), ("trace", trace), ("run-context", context)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(doc))
+    return analyze_run(tmp_path).attribution
+
+
+@pytest.mark.parametrize("last", (("app.bst", 30, 31, "FAILURE"), None), ids=("app.bst failed", "stopped before it"))
+def test_the_path_of_a_build_that_never_reached_its_target_is_not_idle(tmp_path, last):
+    """`UX-4682`: all 21.3 s of a failed build were called idle, because its target had no build to walk back from."""
+    spans = [
+        ("tool.bst", "BUILD", 0, 10, "SUCCESS"),
+        ("side.bst", "BUILD", 0, 5, "SUCCESS"),
+        ("lib.bst", "BUILD", 10, 30, "SUCCESS"),
+    ]
+    spans += [(last[0], "BUILD", *last[1:])] if last else []
+    told = _attributed(tmp_path, spans)
+    assert (told["execution_on_chain_us"], told["idle_us"]) == ((31 if last else 30) * 10**6, 0)
+
+
+@pytest.mark.parametrize("kind", ("BUILD", "PULL"))
+def test_a_finished_build_is_walked_from_its_target_alone(tmp_path, kind):
+    """`doc.bst` ran longest and nothing waited for it."""
+    spans = [("tool.bst", "BUILD", 0, 10, "SUCCESS"), ("lib.bst", "BUILD", 10, 30, "SUCCESS")]
+    spans += [("app.bst", "BUILD", 30, 31, "SUCCESS"), ("all.bst", kind, 31, 32, "SUCCESS")]
+    alone = _attributed(tmp_path, spans)["execution_on_chain_us"]
+    assert _attributed(tmp_path, [*spans, ("doc.bst", "BUILD", 0, 60, "SUCCESS")])["execution_on_chain_us"] == alone
+
+
+def test_a_step_that_the_path_did_not_wait_for_does_not_fill_its_wait(tmp_path):
+    """`lib.bst` started 2 s after its need; `side.bst` ran then, and the element that needs it ran later."""
+    spans = [("tool.bst", 0, 10), ("side.bst", 0, 12), ("lib.bst", 12, 30)]
+    told = _attributed(
+        tmp_path, [*((u, "BUILD", a, b, "SUCCESS") for u, a, b in spans), ("app.bst", "BUILD", 30, 31, "FAILURE")]
+    )
+    assert told["execution_on_chain_us"] == 29 * 10**6

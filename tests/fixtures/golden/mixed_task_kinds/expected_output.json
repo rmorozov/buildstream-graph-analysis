@@ -9,9 +9,9 @@
             "severity": "high",
             "title": "100.0% of the 14 ms critical path is 3 elements \u2014 chain-bound, not scheduler-bound",
             "detail": [
-                "    base.bst      6 ms (42.9% of path)  -> fixing it saves 6 ms (37.5% of the build)",
-                "    lib.bst       5 ms (35.7% of path)  -> fixing it saves 5 ms (31.2% of the build)",
-                "    app.bst       3 ms (21.4% of path)  -> fixing it saves 3 ms (18.8% of the build)"
+                "    base.bst      6 ms (42.9% of path)  -> fixing it saves up to 6 ms (37.5% of the build)",
+                "    lib.bst       5 ms (35.7% of path)  -> fixing it saves up to 5 ms (31.2% of the build)",
+                "    app.bst       3 ms (21.4% of path)  -> fixing it saves up to 3 ms (18.8% of the build)"
             ],
             "elements": [
                 "base.bst",
@@ -47,7 +47,7 @@
                 "text": "Make these elements faster, or take them off the chain: the critical path is made of them."
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 100.0% of the 14 ms critical path is 3 elements \u2014 chain-bound, not scheduler-bound\n      base.bst      6 ms (42.9% of path)  -> fixing it saves 6 ms (37.5% of the build)\n      lib.bst       5 ms (35.7% of path)  -> fixing it saves 5 ms (31.2% of the build)\n      app.bst       3 ms (21.4% of path)  -> fixing it saves 3 ms (18.8% of the build)\n  Path 14 ms\n  Share of path 100.0%\n  Chain bound True\n  Elements: base.bst, lib.bst, app.bst\n  Next: Make these elements faster, or take them off the chain: the critical path is made of them.\n    bga blast base.bst <run>\n  Run: golden-fixture-manifest-hash-v1",
+            "copy_text": "BGA finding: 100.0% of the 14 ms critical path is 3 elements \u2014 chain-bound, not scheduler-bound\n      base.bst      6 ms (42.9% of path)  -> fixing it saves up to 6 ms (37.5% of the build)\n      lib.bst       5 ms (35.7% of path)  -> fixing it saves up to 5 ms (31.2% of the build)\n      app.bst       3 ms (21.4% of path)  -> fixing it saves up to 3 ms (18.8% of the build)\n  Path 14 ms\n  Share of path 100.0%\n  Chain bound True\n  Elements: base.bst, lib.bst, app.bst\n  Next: Make these elements faster, or take them off the chain: the critical path is made of them.\n    bga blast base.bst <run>\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "cost-by-executable"
         },
         {
@@ -71,7 +71,7 @@
         {
             "id": "joint-saving",
             "severity": "high",
-            "title": "11 ms (68.8% of the build) is what these 3 are worth together",
+            "title": "11 ms at most (68.8% of the build) is what these 3 are worth together",
             "detail": [
                 "    That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap",
                 "    In this order: base.bst (build 8 ms after it) -> lib.bst (build 4 ms after it) -> extra.bst (build 3 ms after it)",
@@ -94,7 +94,7 @@
                 "command": "bga blast base.bst <run>"
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 11 ms (68.8% of the build) is what these 3 are worth together\n      That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap\n      In this order: base.bst (build 8 ms after it) -> lib.bst (build 4 ms after it) -> extra.bst (build 3 ms after it)\n      Not the table above: the table holds the elements with the most time on the critical path, this order what each step saves once the steps before it are done, so step 3 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  Joint saving 11 ms\n  Sum of individual 11 ms\n  Savings add True\n  Relation add\n  Elements: base.bst, lib.bst, extra.bst\n  Next: Start with base.bst, then the rest.\n    bga blast base.bst <run>\n  Run: golden-fixture-manifest-hash-v1",
+            "copy_text": "BGA finding: 11 ms at most (68.8% of the build) is what these 3 are worth together\n      That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap\n      In this order: base.bst (build 8 ms after it) -> lib.bst (build 4 ms after it) -> extra.bst (build 3 ms after it)\n      Not the table above: the table holds the elements with the most time on the critical path, this order what each step saves once the steps before it are done, so step 3 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  Joint saving 11 ms\n  Sum of individual 11 ms\n  Savings add True\n  Relation add\n  Elements: base.bst, lib.bst, extra.bst\n  Next: Start with base.bst, then the rest.\n    bga blast base.bst <run>\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "waited-on-flow",
             "trace_queries": [
                 "waited-on-flow",

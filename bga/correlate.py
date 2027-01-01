@@ -235,9 +235,9 @@ def impact_text(share, saving_us, saving_share, slots_rank=False) -> str:
     if share is not None:
         parts.append(f"holds {qty.share(share)} of the critical path")
     if slots_rank and saving_us:
-        parts.append(f"fixing it shortens the path by {qty.duration(saving_us)}")
+        parts.append(f"fixing it shortens the path by up to {qty.duration(saving_us)}")
     elif saving_share is not None and saving_us:
-        parts.append(f"fixing it is worth {qty.duration(saving_us)} ({qty.share(saving_share)} of the build)")
+        parts.append(f"fixing it is worth up to {qty.duration(saving_us)} ({qty.share(saving_share)} of the build)")
     return " and ".join(parts) if parts else "on the critical path"
 
 
@@ -1363,7 +1363,7 @@ def _capped_worth(text: str, joined: ElementJoin, total_us, lb_cpu_us, cores) ->
     share = joined.saving_share
     if most is None or share is None or joined.potential_saving_us <= most:
         return None
-    said = f"fixing it is worth {qty.duration(joined.potential_saving_us)} ({qty.share(share)} of the build)"
+    said = f"fixing it is worth up to {qty.duration(joined.potential_saving_us)} ({qty.share(share)} of the build)"
     if said not in text:  # a slot-ranked run prices the path, not the build
         return None
     build, floor, room = _floor_figures(total_us, lb_cpu_us, most)
@@ -1391,7 +1391,7 @@ def _busy_host(capacity: dict) -> str:
 _WIDEN_THE_PIN = ": remove `notparallel` / raise its job count before touching its sources"
 FLOOR_FILLS = "the measured CPU already fills the cores, so a wider build is not expected to shorten this build"
 _WORTH_CLAUSE = re.compile(
-    r"(?: and )?fixing it (?:is worth [^,]*? of the build\)|shortens the path by [\d.]+ \w+(?: \d+ min)?)"
+    r"(?: and )?fixing it (?:is worth [^,]*? of the build\)|shortens the path by up to [\d.]+ \w+(?: \d+ min)?)"
 )
 
 

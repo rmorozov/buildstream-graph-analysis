@@ -69,7 +69,7 @@ def test_correlate_gives_the_chain_element_one_line_naming_both_readings(analyse
     joined = correlate(analysis, _native())
     texts = [r["text"] for r in _slow(joined)["recommendations"] if r["id"] == "below-granted-width"]
     assert len(texts) == 1
-    assert "fixing it is worth 10.0 s (10.0% of the build)" in texts[0] and LINE in texts[0]
+    assert "fixing it is worth up to 10.0 s (10.0% of the build)" in texts[0] and LINE in texts[0]
     assert "slow.bst" in [e["element"] for e in joined["actionable"]]
     assert LINE in format_correlation(joined).split("What to do next")[1]
 
@@ -95,7 +95,7 @@ def test_a_compute_bound_verdict_does_not_stand_under_half_the_width(analysed):
 def test_analyze_publishes_the_same_line_as_a_finding_with_its_rule(analysed):
     _run, result, analysis = analysed
     finding = next(f for f in compute_findings(result) if f["id"] == "below-granted-width")
-    assert finding["title"] == "10.0 s on slow.bst at 1.49 of 4 granted cores busy"
+    assert finding["title"] == "Up to 10.0 s on slow.bst at 1.49 of 4 granted cores busy"
     correlate_text = next(
         r["text"] for r in _slow(correlate(analysis, _native()))["recommendations"] if r["id"] == "below-granted-width"
     )

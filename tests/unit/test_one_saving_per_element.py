@@ -5,11 +5,14 @@ whose 1 s slack was the structural ceiling's cap for every element on the chain.
 """
 
 import json
+import re
+from types import SimpleNamespace
 
 import pytest
 
 from bga.analyzer import BuildEfficiencyAnalyzer
-from bga.correlate import correlate
+from bga.correlate import correlate, format_correlation, impact_text
+from bga.findings import _first_fix_reason, _slot_saving_findings, compute_findings, compute_next_steps
 from bga.report.json import format_json
 from bga.report.text import format_text
 from bga.whatif import project
@@ -69,10 +72,45 @@ def test_the_structural_opportunities_are_whatifs_savings(readings):
     for row in rows:
         assert row["saving_us"] == whatif[row["element_uid"]]
     assert f"- {CHAIN[-1]}: up to 65.0 s off the finish" in text
-    assert "-> fixing it saves 65.0 s" in text
+    assert "-> fixing it saves up to 65.0 s" in text
 
 
 def test_correlate_publishes_whatifs_saving_for_every_chain_element(readings):
     _result, _analysis, joined, whatif, _text = readings
     published = {e["element"]: e["potential_saving_us"] for e in joined["elements"] if e["element"] in whatif}
     assert published == whatif
+
+
+#: A figure said to be what a fix saves, in each of the words that the analysis has for it.
+SAVES = re.compile(
+    r"(?:fixing it (?:saves|is worth|shortens the path by)|thing to fix, worth|element to fix: worth) +(up to|at most|)"
+)
+FIGURE = re.compile(r"[\d.]+ (?:ms|s|min|h)\b")
+
+
+def _unbounded(text):
+    return [m.group(0) for m in SAVES.finditer(text) if not m.group(1)]
+
+
+def test_no_sentence_says_a_saving_without_up_to(readings):
+    """UX-4493: a saving is a replay with the element at no time, so no fix saves more."""
+    result, _analysis, joined, _whatif, text = readings
+    steps = " ".join(step["reason"] for step in compute_next_steps(result))
+    for said in (text, steps, impact_text(0.2, S, 0.1), impact_text(0.2, S, 0.1, slots_rank=True)):
+        assert SAVES.search(said), said
+        assert _unbounded(said) == []
+    assert _unbounded(format_correlation(joined)) == []
+    after_an_edge = _first_fix_reason("a.bst", S, "on the path", [{"edges": [1]}])
+    assert "worth up to 1.0 s on the graph as built" in after_an_edge
+
+
+def test_a_figure_that_opens_a_saving_says_up_to(readings):
+    """The two titles that lead with the figure, and the ranking where the builders set the length."""
+    result, *_ = readings
+    (joint,) = [f["title"] for f in compute_findings(result) if f["id"] == "joint-saving"]
+    assert re.match(rf"Up to {FIGURE.pattern}", joint)
+    rows = [{"element_uid": f"{name}.bst", "saving_us": S} for name in "ab"]
+    slots = {"rows": rows, "joint": {"saving_us": 2 * S, "builders": 2}, "replayed": 2}
+    (ranking,) = _slot_saving_findings(SimpleNamespace(slot_savings=slots, run_dir=None))
+    assert " at most " in ranking["title"]
+    assert ranking["detail"][:2] == ["    2. b.bst: up to 1.0 s", "    Together: up to 2.0 s."]

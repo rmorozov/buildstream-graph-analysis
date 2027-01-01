@@ -53,7 +53,7 @@ def test_correlate_says_the_same_order(capsys):
 def test_with_no_larger_edges_step_the_sentences_are_as_they_were(tmp_path, capsys):
     plane2 = str(_one_edge(tmp_path))
     element = _next(_said(capsys, ["analyze", str(MACRO), "--plane2", plane2]))[0]
-    assert element.startswith("core.bst is the first thing to fix, worth 12.1 s: the longest thing"), element
+    assert element.startswith("core.bst is the first thing to fix, worth up to 12.1 s: the longest thing"), element
     ranked = _next(_said(capsys, ["correlate", str(MACRO), plane2]))[0]
     assert ranked.startswith("core.bst heads the ranked rows: what fixing it would save."), ranked
 

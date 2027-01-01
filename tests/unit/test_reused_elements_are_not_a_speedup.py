@@ -456,7 +456,7 @@ def test_the_page_reads_the_same_total():
     }
     comparison["reused"]["read_delta_share"] = 1 / 9
     script = (
-        "import {compareLead} from './bga/viewer/chapters.js'; import {bandGeometry} from './bga/viewer/views.js';"
+        "import { compareLead } from './bga/viewer/findings.js'; import { bandGeometry } from './bga/viewer/part_compare.js';"
         f"const c = {json.dumps(comparison)}; console.log(compareLead(c)); console.log(bandGeometry(c).candidate.value)"
     )
     done = subprocess.run(
@@ -473,7 +473,7 @@ def test_the_page_says_why_it_names_no_direction(side, whose):
     totals = {"baseline": {"total_duration_us": 180 * S}, "candidate": {"total_duration_us": 124 * S}}
     comparison = {"verdict_kind": "different_work", **totals, "reused": {"elements": {"a.bst": side}, **saved}}
     script = (
-        "import {compareLead} from './bga/viewer/chapters.js';"
+        "import { compareLead } from './bga/viewer/findings.js';"
         f"const c = {json.dumps(comparison)}; console.log(compareLead(c)); delete c.reused; console.log(compareLead(c))"
     )
     done = subprocess.run(

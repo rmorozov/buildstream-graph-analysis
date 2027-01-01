@@ -60,7 +60,7 @@ _LABEL = re.compile(r"^Sort by (?P<column>.+), (?P<order>ascending|descending): 
 def pressed(tmp_path_factory):
     uri = pages.pages(tmp_path_factory, "ux1279", ("macro_micro",))["macro_micro"]
     with Browser(chrome) as browser:
-        return browser.measure(uri, _PRESS, 1440, 900)
+        return browser.measure(uri, pages.every_table(_PRESS), 1440, 900)
 
 
 def _order(state):

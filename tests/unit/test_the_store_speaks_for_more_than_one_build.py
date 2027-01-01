@@ -261,8 +261,8 @@ class TestTheCliAndTheContract:
 
 
 class TestTheTrendDrawsThePublishedBand:
-    """`renderTrend` gains the band the distribution implies - and
-    draws none over a mix, because one band across two machines is the
+    """`renderTrend` says the middle the distribution has - and
+    none over a mix, because one middle across two machines is the
     blend the aggregate refuses."""
 
     def _node(self, script):
@@ -278,26 +278,26 @@ class TestTheTrendDrawsThePublishedBand:
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
 
-    def test_the_band_edges_are_the_published_figures(self, tmp_path):
+    def test_the_middle_it_says_is_the_published_figure(self, tmp_path):
         document = _aggregate(tmp_path, [(10, FAST_HOST), (12, FAST_HOST), (14, FAST_HOST)])
         out = self._node(_HARNESS.replace("__AGGREGATE__", json.dumps(document)))
         shape = document["blended"]["duration_us"]
-        assert out["band"] == {"median": str(shape["median"]), "p95": str(shape["p95"])}
-        assert out["median_line"] == str(shape["median"])
+        assert out["notes"] == [
+            f"Median {shape['median'] / 1e6:.1f} s · p95 {shape['p95'] / 1e6:.1f} s over 3 finished runs"
+        ], out
 
-    def test_a_mixed_store_draws_no_band_and_says_why(self, tmp_path):
+    def test_a_mixed_store_says_no_middle_and_says_why(self, tmp_path):
         document = _aggregate(
             tmp_path,
             [(10, FAST_HOST), (12, FAST_HOST), (14, FAST_HOST), (50, SLOW_HOST), (55, SLOW_HOST), (60, SLOW_HOST)],
         )
+        assert document["refusal"], "the store is not mixed, so nothing below measures"
         out = self._node(_HARNESS.replace("__AGGREGATE__", json.dumps(document)))
-        assert out["band"] is None
-        assert out["note"] == document["refusal"]["sentence"]
-        assert out["note_kind"] == "refused"
+        assert out["notes"] == ["These builds are of 2 kinds and machines, so no one middle describes them."], out
 
     def test_no_aggregate_draws_the_trend_it_always_did(self):
         out = self._node(_HARNESS.replace("__AGGREGATE__", "null"))
-        assert out["band"] is None and out["note"] is None
+        assert out["notes"] == []
         assert out["points"] == 3, "the trend itself stopped rendering"
 
 
@@ -316,23 +316,17 @@ const store = { schema: "store/v1", snapshots: [
   { stamp: "b", total_duration_us: 12000000 },
   { stamp: "c", total_duration_us: 14000000 },
 ]};
-const node = views.renderTrend(store, undefined, __AGGREGATE__);
-let band = null, medianLine = null, note = null, noteKind = null, points = 0;
+const node = views.renderTrend(store, { aggregate: __AGGREGATE__ });
+views.fillRows(node);
+const notes = [];
+let points = 0;
 (function walk(n) {
   if (!n) return;
-  if (n.attrs["data-band"]) {
-    band = { median: n.attrs["data-median"], p95: n.attrs["data-p95"] };
-  } else if (n.attrs["data-median"] !== undefined) {
-    medianLine = n.attrs["data-median"];
-  }
-  if (n.attrs["data-distribution"]) {
-    note = n.textContent; noteKind = n.attrs["data-distribution"];
-  }
-  if (n.attrs["data-points"]) points = Number(n.attrs["data-points"]);
+  if (n.attrs.class === "note") notes.push(n.textContent);
+  if (n.attrs.class === "bar-line") points += 1;
   (n.children ?? []).forEach(walk);
 })(node);
-console.log(JSON.stringify({ band, median_line: medianLine, note,
-                             note_kind: noteKind, points }));
+console.log(JSON.stringify({ notes, points }));
 """
 
 

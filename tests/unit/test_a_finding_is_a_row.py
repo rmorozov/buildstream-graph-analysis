@@ -30,10 +30,10 @@ _READ = r"""
   const last = rows.at(-1);
   location.hash = `#${last.id}`;
   await frames(20);
-  const rail = document.querySelector("nav.toc");
-  const order = [...rail.children].map((n) => n.id || n.className.split(" ")[0] || n.tagName);
-  const counts = [...rail.querySelectorAll(".toc-count")].map((n) => Math.round(n.getBoundingClientRect().right));
-  return { read, noted, landed: last.querySelector(".finding-row").open, order, counts };
+  const at = (n) => { const r = n.getBoundingClientRect(); return r.width ? [Math.round(r.left), Math.round(r.top)] : null; };
+  const places = { find: at(document.getElementById("jump")), menu: at(document.querySelector("#run-menu summary")),
+                   rows: [...document.querySelectorAll(".toc [data-toc-chapter]")].map(at).filter(Boolean) };
+  return { read, noted, landed: last.querySelector(".finding-row").open, places };
 })()
 """
 
@@ -65,11 +65,15 @@ class TestAFindingIsARow:
         assert True not in got[width]["noted"]
 
 
-def test_the_rail_leads_with_the_jump_box_and_its_tools_follow_the_map(got):
-    order = got[1440]["order"]
-    at = order.index
-    assert at("jump") < at("chapters") < at("toc-steps") < at("toc-controls"), order
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_jump_box_leads_and_the_page_s_tools_follow_it(got, width):
+    """`UX-4654`: both are in the header, over the list, and the tools are one button after the box."""
+    places = got[width]["places"]
+    assert places["find"][0] < places["menu"][0], places
+    assert all(places["find"][1] < top for _, top in places["rows"]), places
 
 
-def test_the_counts_stand_in_one_column(got):
-    assert len(got[1440]["counts"]) > 4 and len(set(got[1440]["counts"])) == 1, got[1440]["counts"]
+def test_the_questions_stand_in_one_column_and_a_phone_draws_none(got):
+    rows = got[1440]["places"]["rows"]
+    assert len(rows) > 4 and len({left for left, _ in rows}) == 1, rows
+    assert got[390]["places"]["rows"] == [], got[390]["places"]

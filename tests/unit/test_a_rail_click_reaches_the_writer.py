@@ -59,9 +59,8 @@ def _query(hash_text):
 #: Collapse a section, click a rail entry, and read the fragment with
 #: **no** further interaction. The entry is chosen outside the
 #: collapsed section so the hashchange reveal cannot be what re-opens
-#: it, and the anchor is a real `<a href="#key">` click rather than a
-#: dispatched event: the navigation that used to overwrite the query
-#: is the browser's own default action and only a real click runs it.
+#: it. `UX-4654`: the list's rows are its questions, so the anchor is
+#: the question's own.
 _RAIL = r"""(async () => {
   const settle = () => new Promise((go) => setTimeout(go, 120));
   const report = document.getElementById("report");
@@ -72,12 +71,9 @@ _RAIL = r"""(async () => {
   collapse.click();
   await settle();
   const set = location.hash;
-  const entry = [...document.querySelectorAll("nav.toc [data-toc]")].find(
-    (a) => {
-      const target = document.getElementById(a.getAttribute("data-toc"));
-      return target && !section.contains(target) && target !== section;
-    });
-  const to = entry.getAttribute("data-toc");
+  const entry = [...document.querySelectorAll("nav.toc [data-toc-chapter]")].find((b) =>
+    !document.getElementById(`chapter-${b.dataset.tocChapter}`).contains(section));
+  const to = `chapter-${entry.dataset.tocChapter}`;
   const inReport = report.contains(entry);
   entry.click();
   await settle();
@@ -132,8 +128,7 @@ class TestTheFragmentSurvivesARailClick:
             assert out["key"] in collapsed.split(","), (label, out)
 
     def test_the_rail_still_takes_the_reader_to_the_section(self, railed):
-        """The anchor half is untouched: `UX-640` established the hrefs
-        are `#${key}`, and the fix must not have cost the navigation.
+        """The anchor half is the question's id, and the fix must not have cost the navigation.
         Read apart from the query, so this says only that the reader
         arrived."""
         for label, out in railed.items():

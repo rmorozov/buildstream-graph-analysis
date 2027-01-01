@@ -1,5 +1,7 @@
 """UX-4627, UX-4628, UX-4629: elements by what a fix saves, a box that says what one change rebuilds, a verdict on the machine.
 
+`UX-4656`: the box is the element table's own, and the widest changes are its view and the sources' row.
+
 Styleguide §3s.
 """
 
@@ -24,7 +26,7 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   await frames(10);
-  for (const id of ["elements", "change", "machine"]) document.querySelector(`section.chapter[data-chapter="${id}"][data-open="false"] [data-chapter-open]`)?.click();
+  for (const id of ["elements", "machine"]) document.querySelector(`section.chapter[data-chapter="${id}"][data-open="false"] [data-chapter-open]`)?.click();
   await frames(10);
   const table = () => document.querySelector('table[data-table="elements"]');
   const heads = () => [...table().querySelectorAll("thead th")].map((th) => th.dataset.column);
@@ -36,7 +38,7 @@ _READ = r"""
   const lines = (nodes) => nodes.filter((n) => n?.checkVisibility()).map(box).filter((b) => b.width).sort((a, b) => a.top - b.top)
     .reduce((kept, b) => (kept.some((k) => k.bottom > (b.top + b.bottom) / 2) ? kept : [...kept, b]), []).length;
   const held = slot.querySelector(".more-rows");
-  const landed = { held: held && box(held).top - box(table()).bottom, heads: heads(), rows: rows(), note: slot.querySelector(".saves-nothing")?.textContent ?? null, before: box(table()).top - box(slot).top,
+  const landed = { held: held && box(held).top - box(table()).bottom, heads: heads(), rows: rows(), note: slot.querySelector(".saves-nothing")?.textContent ?? null, before: box(table()).top - box(slot.querySelector(".preset-view")).bottom,
     lines: lines([slot.querySelector(".preset-view"), ...tools.children]), caption: [...slot.querySelectorAll(":scope > .preset-body > p:not(.saves-nothing)")].map((n) => n.textContent),
     rest: rest && { shut: !rest.checkVisibility() && more.getAttribute("aria-expanded") === "false", held: [...rest.children].map((n) => n.className.split(" ")[0]) } };
   if (more) { more.click(); await frames(3); landed.rest.open = rest.checkVisibility() && more.getAttribute("aria-expanded") === "true" && more.getAttribute("aria-controls") === rest.id; }
@@ -49,33 +51,41 @@ _READ = r"""
   view.selectedIndex = 0; view.dispatchEvent(new Event("change", { bubbles: true })); await frames(4);
   for (let step = 0; step < 20 && slot.querySelector(".more-rows")?.checkVisibility(); step += 1) { slot.querySelector(".more-rows").click(); await frames(3); }
   const others = rows().filter((row) => !Number(row.raw.realizable_saving_us)).map((row) => Number(row.raw.element_durations));
-  const change = document.querySelector('section[data-section="rebuilds"]'), ask = change.querySelector("input");
-  const answer = () => ({ value: ask.value, uid: change.querySelector(".reach-said").dataset.element, said: change.querySelector(".reach-said").textContent, of: change.querySelector(".reach-of").checkVisibility() ? change.querySelector(".reach-of").textContent : null,
-    wide: change.querySelector(".reach").checkVisibility() ? box(change.querySelector(".reach > span")).width / box(change.querySelector(".reach")).width : null });
-  const type = async (text) => { ask.value = text; ask.dispatchEvent(new Event("input", { bubbles: true })); await wait(250); return answer(); };
-  const first = answer(), hash = location.hash;
-  ask.dispatchEvent(new Event("focus"));
-  const names = change.querySelectorAll("datalist option").length;
-  const uids = [...change.querySelectorAll("datalist option")].map((n) => n.value);
-  const asked = { first, names, empty: await type(""), none: await type("no such thing"), many: await type(".bst"), last: await type(uids.at(-1)), named: change.querySelector("label").htmlFor === ask.id, role: change.querySelector(".reach-said").getAttribute("role"),
-    most: [...change.querySelectorAll(".reach-most > li")].map((li) => [...li.children].map((n) => n.textContent)), link: change.querySelector(".reach-most a")?.getAttribute("href"), above: change.parentElement.querySelector(".chapter-answer")?.checkVisibility() ?? null,
-    fold: [...change.querySelectorAll(":scope > details.rest section")].map((n) => n.dataset.section) };
-  asked.hash = { before: hash, after: location.hash };
+  const ask = slot.querySelector("input.table-filter"), hash = location.hash, uids = rows().map((row) => row.uid);
+  const type = async (text) => { ask.value = text; ask.dispatchEvent(new Event("input", { bubbles: true })); await wait(250);
+    return { value: ask.value, uids: rows().map((row) => row.uid), rebuilds: rows().map((row) => Number(row.raw.rebuild_count)), badge: slot.querySelector(".table-tools .badge").textContent }; };
+  const sources = document.querySelector('section[data-section="resource_blast"]');
+  const asked = { box: Boolean(ask), name: ask?.placeholder ?? null, label: ask?.getAttribute("aria-label") ?? null, answer: document.querySelector('[data-chapter="elements"] .chapter-answer').textContent,
+    widest: sources.querySelector(".section-answer").textContent, bars: [...sources.querySelectorAll(".bar-line")].map((li) => [li.querySelector("[data-raw]").dataset.raw, Number(li.querySelector(".bar-value").textContent.replaceAll(",", ""))]),
+    under: [...sources.querySelectorAll("section")].map((n) => n.dataset.section) };
+  if (ask) {
+    asked.none = await type("no such thing"); asked.many = await type("layer0"); asked.last = await type(uids.at(-1));
+    asked.hash = { before: hash, after: location.hash };
+    table().querySelector(`tr[data-element="${CSS.escape(uids.at(-1))}"]`).cells[0].click(); await frames(4);
+    asked.opened = document.querySelector(`section[data-element="${CSS.escape(uids.at(-1))}"] [data-rebuilds]`).textContent;
+    view.value = "Rebuilds the most"; view.dispatchEvent(new Event("change", { bubbles: true })); ask.value = ""; ask.dispatchEvent(new Event("input", { bubbles: true })); await wait(250);
+    asked.most = rows().map((row) => Number(row.raw.rebuild_count));
+  }
   const lead = document.querySelector('section.chapter[data-chapter="machine"]'), cores = document.querySelector('section[data-section="utilization_envelope"]');
   const machine = { answer: lead.querySelector(".chapter-answer").textContent, first: [...lead.children].find((n) => n.dataset.section)?.dataset.section, drawn: Boolean(cores.querySelector(".lanes")),
-    waited: [...cores.children].filter((n) => n.matches("p") && n.checkVisibility()).map((n) => n.textContent), fold: [...cores.querySelectorAll(":scope > details.rest section")].map((n) => n.dataset.section) };
+    waited: [cores.querySelector("summary")].filter((n) => n.checkVisibility()).map((n) => n.textContent), stretches: cores.querySelectorAll(".bar-lines > .bar-line").length };
   return { landed, others, byTime, other, asked, machine, wide: document.documentElement.scrollWidth - innerWidth };
 })()
 """
 
 _WIDTHS = pytest.mark.parametrize("width", [1440, 390])
 
-_PAPER = """(() => { const said = document.querySelector(".reach-said");
-  return { uid: said.dataset.element, before: getComputedStyle(said, "::before").content, box: document.querySelector("input.reach-ask").checkVisibility() }; })()"""
+#: What a printed page says of the one element its box held.
+_PAPER = """(async () => { await new Promise((d) => setTimeout(d, 400)); const box = document.querySelector('[data-section="elements"] input.table-filter');
+  return { value: box.value, box: box.checkVisibility(), rows: [...document.querySelectorAll('table[data-table="elements"] > tbody > tr[data-element]')].filter((tr) => tr.checkVisibility()).map((tr) => tr.dataset.element),
+    after: getComputedStyle(document.querySelector('[data-section="elements"] .table-tools .badge'), "::after").content }; })()"""
+
+_LINKED = """(async () => { await new Promise((d) => setTimeout(d, 400)); const box = document.querySelector('[data-section="elements"] input.table-filter');
+  return { value: box.value, uids: [...document.querySelectorAll('table[data-table="elements"] > tbody > tr[data-element]')].filter((tr) => !tr.hidden).map((tr) => tr.dataset.element) }; })()"""
 
 
-_UNSHARED = """(async () => { await new Promise((d) => setTimeout(d, 400)); const n = document.querySelector('section[data-section="rebuilds"]');
-  return { said: n?.querySelector(".reach-said").textContent, most: n?.querySelectorAll(".reach-most > li").length, chapters: document.querySelectorAll("section.chapter").length }; })()"""
+_UNSHARED = """(async () => { await new Promise((d) => setTimeout(d, 400)); const n = document.querySelector('section[data-section="resource_blast"]');
+  return { said: n?.querySelector(".section-answer").textContent, bars: n?.querySelectorAll(".bar-line").length, chapters: document.querySelectorAll("section.chapter").length }; })()"""
 
 
 _UNPRICED = """(async () => { await new Promise((d) => setTimeout(d, 400));
@@ -116,20 +126,15 @@ def got(tmp_path_factory):
             for width in (1440, 390)
         }
         seen = kept["path", 1440]["asked"]
-        kept["linked"] = {
-            **seen["last"],
-            "seen": browser.measure(
-                uris["path"] + seen["hash"]["after"],
-                """(async () => { await new Promise((d) => setTimeout(d, 400)); const n = document.querySelector('section[data-section="rebuilds"]');
-                return { value: n.querySelector("input").value, uid: n.querySelector(".reach-said").dataset.element }; })()""",
-                1440,
-                900,
-            ),
-        }
+        kept["linked"] = [
+            browser.measure(uris["path"] + link, _LINKED, 1440, 900)
+            # The second is the shape a link had while the question was asked in a box of its own (`UX-4628`).
+            for link in (seen["hash"]["after"], f"#~w={seen['last']['value'].replace('/', '%2F')}")
+        ]
         long = pages.two_plane_uri(("--layers", "90", "--width", "2"))
         kept["long"] = {**browser.measure(long, _UNPRICED, 1440, 900), "payload": payload(long)}
         kept["unshared"] = browser.measure(_unshared(uris["small"], root / "unshared.html"), _UNSHARED, 1440, 900)
-        kept["paper"] = browser.measure(uris["path"], _PAPER, 718, 900, media="print")
+        kept["paper"] = browser.measure(uris["path"] + seen["hash"]["after"], _PAPER, 718, 900, media="print")
         yield kept
 
 
@@ -194,7 +199,9 @@ class TestElementsStandByWhatAFixSaves:
     def test_the_tools_are_one_line_and_the_rest_is_one_press_away(self, got, width):
         for name in ("path", "builders"):
             landed = got[name, width]["landed"]
-            assert landed["lines"] == (1 if width == 1440 else 2), landed["lines"]
+            assert landed["lines"] == (2 if width == 1440 else 3), landed[
+                "lines"
+            ]  # `UX-4656`: the views are a line of their own
             assert landed["caption"] == [] and landed["before"] < (60 if width == 1440 else 100), landed["before"]
             assert landed["held"] is None or landed["held"] >= 0, "the rows held back stand over the ones shown"
             assert landed["rest"]["shut"] and landed["rest"]["open"], landed["rest"]
@@ -206,82 +213,74 @@ class TestElementsStandByWhatAFixSaves:
 @needs_browser
 @_WIDTHS
 class TestAChangeIsAnsweredWhereItIsAsked:
-    @pytest.mark.parametrize("name", ["path", "builders", "small"])
-    def test_it_opens_on_the_first_fix_with_its_published_reach(self, got, name, width):
+    @pytest.mark.parametrize("name", ["path", "builders"])
+    def test_a_name_typed_says_its_published_reach(self, got, name, width):
         seen, said = got[name, width]["asked"], got[name, width]["payload"]
         reach = said["elements"]["blast_radius"]
-        first = next(
-            (row["element_uid"] for row in said["headline"]["top_actions"]),
-            max(reach, key=lambda uid: reach[uid]["rebuild_count"]),
+        assert seen["name"] == f"Any of {len(reach):,} by name: what if I change it?" and seen["label"]
+        (uid,) = seen["last"]["uids"]
+        assert uid == seen["last"]["value"] and seen["last"]["rebuilds"] == [reach[uid]["rebuild_count"]]
+        count, us = reach[uid]["rebuild_count"], reach[uid]["weighted_duration_us"]
+        words = f"{count:,} other{'s rebuild' if count != 1 else ' rebuilds'}" if count else "Nothing else rebuilds"
+        assert seen["opened"].replace("\u00a0", " ") == words + (
+            f", {shown.duration(us)} of work." if count and us else "."
         )
-        for answer, uid in ((seen["first"], first), (seen["last"], list(reach)[-1])):
-            count, us = reach[uid]["rebuild_count"], reach[uid]["weighted_duration_us"]
-            words = (
-                f"{count:,} other element{'s rebuild' if count != 1 else ' rebuilds'}"
-                if count
-                else "No other element rebuilds"
-            )
-            assert answer["uid"] == answer["value"] == uid
-            assert answer["said"] == words + (
-                f", {shown.duration(us)} of measured build work." if count and us else "."
-            )
-            assert answer["of"] == f"{count:,} of {len(reach):,}." and abs(answer["wide"] - count / len(reach)) < 0.01
-        assert seen["names"] == len(reach) and seen["named"] and seen["role"] == "status"
+
+    def test_a_small_build_has_each_reach_in_sight(self, got, width):
+        seen = got["small", width]
+        reach = seen["payload"]["elements"]["blast_radius"]
+        assert {row["uid"]: int(row["raw"]["rebuild_count"]) for row in seen["landed"]["rows"]} == {
+            uid: row["rebuild_count"] for uid, row in reach.items()
+        }
 
     def test_a_name_that_is_none_or_many_says_so(self, got, width):
-        for name in ("path", "small"):
-            seen, reach = got[name, width]["asked"], got[name, width]["payload"]["elements"]["blast_radius"]
-            assert seen["empty"]["said"] == "Type an element's name."
-            assert seen["none"]["said"].startswith("No element has \u201cno such thing\u201d")
-            assert seen["many"]["said"].startswith(
-                f"{sum('.bst' in uid for uid in reach):,} elements have \u201c.bst\u201d"
-            )
-            assert all(
-                seen[key]["of"] is None and seen[key]["wide"] is None and not seen[key]["uid"]
-                for key in ("empty", "none", "many")
-            )
+        seen, reach = got["path", width]["asked"], got["path", width]["payload"]["elements"]["blast_radius"]
+        assert seen["none"]["uids"] == [] and seen["none"]["badge"] == f"none of {len(reach):,} match", seen["none"]
+        many = sum("layer0" in uid for uid in reach)
+        assert many > 10 and seen["many"]["badge"] == f"{many:,} matched" and len(seen["many"]["uids"]) == many, seen[
+            "many"
+        ]
 
-    def test_the_widest_stand_under_it_and_the_rest_in_one_fold(self, got, width):
+    def test_the_widest_are_a_view_and_a_row(self, got, width):
         seen, said = got["path", width]["asked"], got["path", width]["payload"]
         reach, sources = said["elements"]["blast_radius"], said["resource_blast"]["rows"]
-        most = max(row["rebuild_count"] for row in reach.values())
-        element, source = seen["most"]
-        assert reach[element[1]]["rebuild_count"] == most and element[2].startswith(f"{most:,} · ")
-        assert re.fullmatch(r"(The|One of the) widest element", element[0]) and seen["link"].startswith("#element-")
-        assert source[1] in {
-            row["identity"] for row in sources if row["blast_count"] == max(r["blast_count"] for r in sources)
-        }
-        assert seen["fold"] == ["resource_blast", "blast"] and seen["above"] is False
-        assert len(got["small", width]["asked"]["most"]) == (
-            2 if got["small", width]["payload"].get("resource_blast") else 1
-        )
+        counts = sorted((row["rebuild_count"] for row in reach.values()), reverse=True)
+        assert seen["most"] == counts[:10]
+        named = re.search(r"A change to (\S+) rebuilds ([\d,]+) others?, the most", seen["answer"])
+        assert named and reach[named[1]]["rebuild_count"] == int(named[2].replace(",", "")), seen["answer"]
+        most = max(row["blast_count"] for row in sources)
+        assert dict(seen["bars"]) == {row["identity"]: row["blast_count"] for row in sources[: len(seen["bars"])]}
+        assert seen["bars"][0][1] == most and seen["bars"][0][0] in seen["widest"] and f"{most:,}" in seen["widest"]
+        assert seen["under"] == ["blast", "source-figures"]
 
 
 @needs_browser
 def test_paper_names_the_element_its_box_held(got):
-    """A box prints nothing, so the sentence has to say which element it is about."""
+    """A box prints nothing, so the table's own count has to say which element it was asked about."""
     paper = got["paper"]
-    assert paper["uid"] and not paper["box"] and paper["uid"] in paper["before"], paper
+    assert paper["value"] and not paper["box"] and paper["rows"] == [paper["value"]], paper
+    assert paper["value"] in paper["after"], paper
 
 
 @needs_browser
 def test_a_link_carries_the_element_asked_about(got):
-    assert got["linked"]["seen"] == {"value": got["linked"]["value"], "uid": got["linked"]["uid"]}
-    assert got["linked"]["uid"] != got["path", 1440]["asked"]["first"]["uid"]
+    uid = got["path", 1440]["asked"]["last"]["value"]
+    assert got["linked"] == [{"value": uid, "uids": [uid]}] * 2
+    assert uid != got["path", 1440]["landed"]["rows"][0]["uid"]
 
 
 @needs_browser
 @_WIDTHS
 def test_the_machine_s_chapter_opens_on_its_drawing(got, width):
     seen, said = got["sampled", width]["machine"], got["sampled", width]["payload"]
-    assert seen["drawn"] and seen["first"] == "utilization_envelope"
+    assert seen["drawn"] and seen["first"] == "capacity_recommendation"  # `UX-4659`: the builders, then the cores
     assert re.match(r"(Yes|Mostly|No): \d+\.\d of 4 cores were busy on average", seen["answer"]), seen["answer"]
     longest = max(said["underutilized_intervals"], key=lambda row: row["duration_us"])
     assert len(seen["waited"]) == 1 and shown.duration(longest["duration_us"]) in seen["waited"][0].replace(
         "\u00a0", " "
     )
-    assert seen["waited"][0].startswith("A core stood idle with work to do: ")
-    assert "underutilized_intervals" in seen["fold"]
+    assert seen["waited"][0].startswith("When did a core stand idle?")
+    assert seen["stretches"] >= min(8, len(said["underutilized_intervals"]))
     plain = got["small", width]["machine"]
     assert not plain["drawn"] and plain["first"] == "capacity_recommendation" and "builder slots" in plain["answer"]
 
@@ -296,8 +295,8 @@ def _verdict(**fields):
         "capacity_recommendation": {"verdict": "Keep 4 builders: the graph allows 5."},
     }
     script = (
-        "import { CHAPTERS } from './bga/viewer/chapters.js';"
-        f"console.log(CHAPTERS.find((one) => one.id === 'machine').answer({json.dumps(said)}))"
+        "import { partMachine } from './bga/viewer/part_machine.js';"
+        f"console.log(partMachine.answer({json.dumps({'payload': said})}))"
     )
     return subprocess.run(
         ["node", "--input-type=module", "-e", script], cwd=REPO, capture_output=True, text=True, check=True, timeout=60
@@ -314,11 +313,11 @@ def _verdict(**fields):
         ({"underutilized_share": 0.1}, "Yes: 3.8 of 4 cores were busy on average. Keep 4 builders."),
         (
             {"underutilized_share": 0.11},
-            "Mostly: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 11.0% of the build. Keep 4 builders.",
+            "Mostly: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 11.0% of the sampled build. Keep 4 builders.",
         ),
         (
             {"underutilized_share": 0.5},
-            "No: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 50.0% of the build. Keep 4 builders.",
+            "No: 3.8 of 4 cores were busy on average, and a core stood idle with work to do for 50.0% of the sampled build. Keep 4 builders.",
         ),
         (
             {"overcommitted_share": 0.3, "swapped_bytes": 2**30},
@@ -334,4 +333,4 @@ def test_the_machine_s_verdict_is_a_yes_or_a_no(fields, said):
 def test_a_build_whose_elements_share_no_source_still_has_its_page(got):
     """The capture publishes the shared sources as an empty list, and the widest of none is not a row."""
     seen = got["unshared"]
-    assert seen["chapters"] > 4 and seen["most"] == 1 and "rebuild" in seen["said"], seen
+    assert seen["chapters"] > 4 and seen["bars"] == 0 and seen["said"] == "No source is taken by two elements.", seen

@@ -16,7 +16,6 @@ import contextlib
 import io
 import json
 import os
-import pathlib
 import re
 import shutil
 import subprocess
@@ -25,6 +24,7 @@ import tempfile
 import pytest
 
 from bga import schemas
+from tests.viewer_source import home
 
 GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 REAL = "examples/06-macro-micro-optimization/.bga/runs/20260821T170127Z/run"
@@ -150,15 +150,15 @@ class TestSectionsAreNamedAsQuestions:
 
 
 def _chapters():
-    """The chapter table, read out of `chapters.js`.
+    """The chapter table, read out of the page's outline.
 
     Read rather than restated: a copy here would pass while the page
     grouped by something else entirely, which is `UX-235`'s defect in a
     different file."""
-    source = pathlib.Path("bga/viewer/chapters.js").read_text(encoding="utf-8")
+    source = home("CHAPTERS").read_text(encoding="utf-8")
     table = source.split("export const CHAPTERS = [", 1)[1].split("\n];", 1)[0]
     found = re.findall(r'id:\s*"([a-z]+)",\s*\n\s*title:\s*"([^"]+)"', table)
-    assert len(found) >= 6, f"read {found} out of chapters.js"
+    assert len(found) >= 6, f"read {found} out of the outline"
     return found
 
 
@@ -178,10 +178,8 @@ class TestTheRailGroupsTheContents:
         in a declared order - but it is now the *page's* grouping, so
         the list and the document cannot describe different reports."""
         out = _render(_report())
-        # `UX-667`: a row now names its chapter's count too ("<title> ·
-        # <n>"), and `UX-1044` its glyph ("▸ <title> · <n>").
-        # `UX-4485`: the count is a column of its own, with no dot before it.
-        rails = [re.sub(r"^[▸▾] ", "", re.split(r" \d+$", one)[0]) for one in out["toc_rails"]]
+        # `UX-4654`: a row is the question alone, with no count and no glyph.
+        rails = out["toc_rails"]
         assert rails, "the contents has no groups"
         titles = _chapter_titles()
         order = [title for title in titles if title in rails]
@@ -208,8 +206,8 @@ class TestTheRailGroupsTheContents:
 
 @needs_node
 class TestInvestigationIsOneClickAway:
-    def test_a_path_box_popover_is_read_from_the_published_entry(self):
-        """The acceptance's phrasing: a popover reading recomputed
+    def test_a_bar_of_the_path_is_read_from_the_published_entry(self):
+        """The acceptance's phrasing: a bar reading recomputed
         values has no fixture to pass, because every line is checked
         against the payload."""
         run = REAL if os.path.isdir(REAL) else GOLDEN
@@ -217,11 +215,11 @@ class TestInvestigationIsOneClickAway:
         out = _render(payload)
         detail = payload["critical_path_detail"]
         by_uid = {e["element_uid"]: e for e in detail}
-        assert out["popovers"], "no path box carried a popover"
-        for box in out["popovers"]:
+        assert {box["element"] for box in out["bars"]} == {e["element_uid"] for e in detail if e["duration_us"] > 0}
+        for box in out["bars"]:
             entry = by_uid[box["element"]]
-            assert box["text"].startswith(entry["element_uid"])
-            share = f"{entry['share_of_path'] * 100:.1f}% of the path"
+            assert entry["element_uid"] in box["text"]
+            share = f"{entry['share_of_path'] * 100:.1f}%"
             assert share in box["text"], (share, box["text"])
 
     def test_a_declared_element_column_gives_every_row_an_inspect(self):
@@ -267,7 +265,7 @@ class TestInvestigationIsOneClickAway:
 
     def test_every_sql_block_carries_its_exact_text_to_copy(self):
         out = _node(
-            'const q = await import("./bga/viewer/questions.js");'
+            'const q = Object.assign({}, await import("./bga/viewer/questions.js"), await import("./bga/viewer/perfetto_questions.js"));'
             'const shim = await import(process.env.BGA_DOM_SHIM);'
             'const make = (t, a = {}, ...c) => { const n = shim.makeNode(t);'
             '  for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);'
@@ -321,12 +319,12 @@ class TestInvestigationIsOneClickAway:
 
 @needs_node
 class TestTheWallOfQuestionsFolds:
-    def test_one_details_per_category_and_every_query_still_in_the_dom(self):
+    def test_one_details_per_question_and_every_query_still_in_the_dom(self):
         """`UX-209` item 4, both halves. The fold is worth nothing if it
         costs the reader Ctrl-F, so the SQL text is asserted present -
         `<details>` hides pixels, not the DOM."""
         out = _node(
-            'const q = await import("./bga/viewer/questions.js");'
+            'const q = Object.assign({}, await import("./bga/viewer/questions.js"), await import("./bga/viewer/perfetto_questions.js"));'
             'const shim = await import(process.env.BGA_DOM_SHIM);'
             'const make = (t, a = {}, ...c) => { const n = shim.makeNode(t);'
             '  for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);'
@@ -341,10 +339,11 @@ class TestTheWallOfQuestionsFolds:
             '  folds: all(root, (n) => n.tagName === "details").length,'
             '  open: all(root, (n) => n.tagName === "details")'
             '    .filter((n) => n.attrs.open).length,'
-            '  categories: q.CATEGORIES.length,'
+            '  categories: all(root, (n) => n.attrs["data-category"]).length, declared: q.CATEGORIES.length, questions: q.QUESTIONS.length,'
             '  text: text(root) }));'
         )
-        assert out["folds"] == out["categories"], out
+        # `UX-4660`: one fold a question under its category's heading, so a reader opens the one they want.
+        assert out["folds"] == out["questions"] and out["categories"] == out["declared"], out
         assert out["open"] == 0, "the fold opens itself"
         rendered = out["text"]
         sql = _node(
@@ -364,21 +363,18 @@ class TestTheLongExplanationsMoveBehindAFold:
     the first version of this guard stayed green while the caption was
     replaced by the paragraph it was meant to retire."""
 
-    def test_the_trend_caption_is_the_declared_one_line_summary(self):
+    def test_the_trend_answers_in_one_line_and_says_what_did_not_finish(self):
         out = _node(_SHIM + _TREND_PROBE)
-        assert out["caption"] == ["3 snapshots · 2 not measurements"], out
-        assert len(out["folded"]) == 1, out["folded"]
-        assert "they are on disk, so they are on the chart" in out["folded"][0]
-        assert "failed" in out["folded"][0] and "interrupted" in out["folded"][0]
+        assert out["answer"] == "All 3: 100 ms to 100 ms.", out
+        assert "failed" in out["body"] and "interrupted" in out["body"] and out["body"].count("not finished") == 2, out
 
-    def test_the_band_caption_states_the_answer_and_folds_the_rest(self):
+    def test_the_band_states_the_answer_and_keeps_the_reason_in_its_body(self):
         out = _node(_SHIM + _BAND_PROBE)
-        assert out["caption"], out
-        assert out["caption"][0].endswith("so compare declines to call it."), out["caption"]
-        assert len(out["caption"][0]) < 160, "still a paragraph"
-        assert len(out["folded"]) == 1, out["folded"]
-        assert "Why this is not a regression" in out["folded"][0]
-        assert "UX-170 calls this the disputed region" in out["folded"][0]
+        assert out["answer"].startswith(
+            "It cannot be said: it is outside the usual range, but earlier builds went as far."
+        ), out
+        assert len(out["answer"]) < 160, "still a paragraph"
+        assert "too scattered" in out["body"] and "too scattered" not in out["answer"], out
 
 
 _SHIM = """
@@ -426,30 +422,29 @@ const headings = all(root, (n) => n.tagName === "h2").map((n) => {
                           ?? null };
 });
 
+const { chapters } = await import("./bga/viewer/chapters.js");
+chapters(root, globalThis.document, payload);
 const contents = nav.toc(root, { document: globalThis.document });
-// `UX-667`: the first chapter's row is still a plain `.toc-rail`
-// caption - it has no disclosure to draw - and every other chapter's
-// is now the `.toc-chapter-open` button that shares the document's own
-// fold. One list, in document order, over both.
+// `UX-4654`: the list is the questions, one button each, in document order.
 const tocRails = contents
-  ? all(contents, (n) => n.className === "toc-rail"
-                       || n.className === "toc-chapter-open")
+  ? all(contents, (n) => n.className === "toc-chapter-open")
       .map((n) => n.textContent)
   : [];
-const tocLinks = contents
-  ? all(contents, (n) => n.attrs["data-toc"])
-      .map((n) => ({ key: n.attrs["data-toc"], rail: n.attrs["data-rail"] }))
-  : [];
+const asked = contents ? all(contents, (n) => n.attrs["data-toc-chapter"]).map((n) => n.attrs["data-toc-chapter"]) : [];
+const tocLinks = all(root, (n) => n.tagName === "section" && n.className === "chapter" && asked.includes(n.attrs["data-chapter"]))
+  .flatMap((box) => all(box, (n) => n.attrs["data-section"]).map((n) => ({ key: n.attrs["data-section"], rail: box.attrs["data-chapter"] })));
 
-const chain = (await import("./tests/viewer.mjs")).renderCriticalPath(payload);
-const popovers = chain
-  ? all(chain, (n) => n.attrs["data-popover"])
-      .map((n) => ({ element: n.attrs["data-element"],
-                     text: n.attrs["data-popover"] }))
-  : [];
+// `UX-4658`: the path is bars, and what a box said in a popover stands on its bar.
+const chain = app.partTime.draw({ payload, run: {}, served: false, ask: () => null }).find((n) => n?.id === "critical_path_detail");
+const fold = chain.querySelector("details");
+fold.open = true;
+fold.dispatchEvent({ type: "toggle" });
+all(chain, (n) => n.className === "more-lines")[0]?.click();
+const bars = all(chain, (n) => n.className === "bar-line").map((n) => ({
+  element: all(n, (c) => c.attrs["data-element"])[0]?.attrs["data-element"], text: text(n) }));
 
 console.log(JSON.stringify({
-  sections, headings, toc_rails: tocRails, toc_links: tocLinks, popovers,
+  sections, headings, toc_rails: tocRails, toc_links: tocLinks, bars,
   inspect_rows: all(root, (n) => n.className === "inspect").length,
   // This table's own body rows and its own Inspect anchors.
   //
@@ -530,20 +525,18 @@ const all = (n, p, f = []) => { if (!n) return f; if (p(n)) f.push(n);
   (n.children ?? []).forEach((c) => all(c, p, f)); return f; };
 const text = (n) => (n.textContent ?? "")
   + (n.children ?? []).map(text).join("");
-console.log(JSON.stringify({
-  caption: all(node, (n) => n.className === "muted" && n.tagName === "p")
-    .map((n) => n.textContent),
-  folded: all(node, (n) => n.tagName === "details").map(text),
-}));
+views.fillRows(node);
+const answer = all(node, (n) => n.attrs["data-role"] === "section-answer")[0];
+console.log(JSON.stringify({ answer: text(answer), body: node.children[0].children.slice(1).map((n) => n.textContent).join(" ") }));
 """
 
 _TREND_PROBE = (
     """
 const views = await import("./tests/viewer.mjs");
 const rows = [
-  { run_id: "a", total_duration_us: 100, incomplete_reason: null },
-  { run_id: "b", total_duration_us: 120, incomplete_reason: "failed" },
-  { run_id: "c", total_duration_us: 110, incomplete_reason: "interrupted" },
+  { run_id: "a", total_duration_us: 100000, incomplete_reason: null },
+  { run_id: "b", total_duration_us: 120000, incomplete_reason: "failed" },
+  { run_id: "c", total_duration_us: 110000, incomplete_reason: "interrupted" },
 ];
 const node = views.renderTrend({ snapshots: rows });
 """
@@ -557,10 +550,10 @@ _BAND_PROBE = (
     """
 const views = await import("./tests/viewer.mjs");
 const node = views.renderBand({
-  baseline_band: { low_us: 99, high_us: 101, median_us: 100,
-                   observed_low_us: 100, observed_high_us: 200,
+  baseline_band: { low_us: 99000, high_us: 101000, median_us: 100000,
+                   observed_low_us: 100000, observed_high_us: 200000,
                    edges_outside_band: 1 },
-  candidate: { total_duration_us: 150 },
+  candidate: { total_duration_us: 150000 },
 });
 """
     + _PROBE_TAIL

@@ -1,25 +1,16 @@
 """UX-223: the jump box as an index over what the page can already do.
 
-`wireJumpBox` searched section names and element uids and scrolled to
-the hit. By the time a reader has typed `openssl`, the page knows six
-things they might want to do with it and offered one.
+Every answer is a place that exists elsewhere in the page: substring matching over a list the page
+already holds, no fuzzy matching and no search index. `UX-4654`: an element's answer is the element
+itself, so the actions listed under it (show, focus, blast, Perfetto) are its own card's controls.
 
-Every row is a link or a control that exists elsewhere in the page. This
-is an index over affordances, not a new capability - which is why it is
-cheap and why it must not grow into one. No fuzzy matching, no ranking
-heuristic, no search index: substring matching over a list the page
-already holds.
-
-The two rules with teeth:
-
-* **an action whose precondition is absent is not listed.** UX-194's
-  rule, applied to more buttons than it was written for - a Perfetto
-  row on a run with no timeline is a dead affordance.
-* **the numbers beside an element are read, never recomputed.**
+* **the numbers beside an element are read, never recomputed**, and the slowest is first;
+* **nothing is offered that the page cannot do.**
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -60,10 +51,10 @@ def _js(body):
     return json.loads(result.stdout)
 
 
-def _palette(query, context=None):
+def _palette(query):
     return _js(f'''
       const {{ paletteResults }} = await import("./bga/viewer/nav.js");
-      console.log(JSON.stringify(paletteResults({json.dumps(_TARGETS)}, {json.dumps(query)}, {json.dumps(_PAYLOAD)}, {json.dumps(context or {})})));
+      console.log(JSON.stringify(paletteResults({json.dumps(_TARGETS)}, {json.dumps(query)}, {json.dumps(_PAYLOAD)})));
     ''')
 
 
@@ -80,11 +71,29 @@ class TestTheResultsAreGrouped:
 
     def test_an_empty_query_offers_nothing(self):
         out = _palette("")
-        assert out == {"elements": [], "actions": [], "sections": [], "binaries": []}
+        assert out == {
+            "elements": [],
+            "sections": [],
+            "binaries": [],
+            "found": {"elements": 0, "sections": 0, "binaries": 0},
+        }
 
-    def test_a_query_matching_nothing_offers_no_actions(self):
+    def test_a_query_matching_nothing_offers_nothing(self):
         out = _palette("nothing-like-this")
-        assert out["actions"] == []
+        assert not any(out[group] for group in ("elements", "sections", "binaries")), out
+
+    def test_a_cut_group_says_how_many_it_is_cut_from(self):
+        """`UX-208`: six elements of nine are drawn, and nine are said."""
+        many = [{"kind": "element", "key": f"lib{n}.bst", "text": f"lib{n}.bst"} for n in range(9)]
+        out = _js(f'''
+          const {{ paletteResults }} = await import("./bga/viewer/nav.js");
+          console.log(JSON.stringify(paletteResults({json.dumps(many)}, "lib", {{}})));
+        ''')
+        assert (len(out["elements"]), out["found"]["elements"]) == (6, 9), out
+
+    def test_the_slowest_element_is_first(self):
+        """`docs.bst` is listed last and took least; `openssl.bst` took most."""
+        assert [e["key"] for e in _palette(".bst")["elements"]] == ["openssl.bst", "zlib.bst", "docs.bst"]
 
 
 @needs_node
@@ -120,63 +129,28 @@ class TestTheNumbersAreRead:
 
 
 @needs_node
-class TestAnAbsentPreconditionIsNotOffered:
-    def test_no_perfetto_row_without_a_timeline(self):
-        """UX-194's rule. The fixture is a run with no timeline."""
-        out = _palette("openssl", {"hasTimeline": False})
-        assert "perfetto" not in [a["id"] for a in out["actions"]]
-
-    def test_the_perfetto_row_appears_when_there_is_a_timeline(self):
-        """Otherwise the guard above passes because nothing is offered."""
-        out = _palette("openssl", {"hasTimeline": True})
-        assert "perfetto" in [a["id"] for a in out["actions"]]
-
-    def test_no_blast_row_in_an_export(self):
-        """`bga blast` is a *transport* - it asks a server. An export is
-        a `file://` document with no server."""
-        out = _palette("openssl", {"hasBlast": False})
-        assert "blast" not in [a["id"] for a in out["actions"]]
-
-    def test_the_always_available_actions_are_always_there(self):
-        out = _palette("openssl", {})
-        assert [a["id"] for a in out["actions"]] == ["show", "focus"]
-
-    def test_nothing_errors_on_a_run_with_no_preconditions_at_all(self):
-        out = _palette("openssl", {})
-        assert out["elements"], "the query still resolves"
+class TestNothingIsOfferedThatThePageCannotDo:
+    def test_every_answer_is_a_place_the_page_has(self):
+        """`UX-194`: a row for a timeline or a server the run lacks was a dead affordance; now no row needs either."""
+        kept = {(one["kind"], one["key"]) for one in _TARGETS}
+        for query in ("openssl", "bst", "path", "s"):
+            out = _palette(query)
+            offered = [
+                (one["kind"], one["key"]) for group in ("elements", "sections", "binaries") for one in out[group]
+            ]
+            assert offered and set(offered) <= kept, out
 
 
-@needs_node
 class TestTheAnchorIsNotSpeltTwice:
-    def test_the_show_action_points_at_the_element_section(self):
-        out = _palette("openssl", {})
-        show = next(a for a in out["actions"] if a["id"] == "show")
-        assert show["href"].startswith("#element-")
-
-    def test_it_is_the_same_expression_views_uses(self):
-        """UX-216 made a link and its target one expression. A palette
-        with its own spelling of the anchor would reopen exactly the
-        defect that item closed."""
-        out = _js('''
-          const { paletteResults } = await import("./bga/viewer/nav.js");
-          const { elementAnchor } = await import("./tests/viewer.mjs");
-          const groups = paletteResults(
-            [{kind: "element", key: "a/weird:name.bst", text: "a/weird:name.bst"}],
-            "weird", {}, {});
-          const show = groups.actions.find((a) => a.id === "show");
-          console.log(JSON.stringify({
-            href: show.href,
-            expected: `#${elementAnchor("a/weird:name.bst")}`,
-          }));
-        ''')
-        assert out["href"] == out["expected"]
-
-    def test_nav_does_not_declare_its_own_anchor_function(self):
-        source = open(os.path.join(REPO, "bga/viewer/nav.js"), encoding="utf-8").read()
-        code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
-        assert "function cssId" not in code
-        assert "function elementAnchor" not in code
-        assert 'import { elementAnchor }' in code
+    def test_the_search_goes_to_the_anchor_views_draws(self):
+        """`UX-216` made a link and its target one expression, and the search must not spell a second."""
+        for name in ("nav.js", "app.js"):
+            source = open(os.path.join(REPO, "bga/viewer", name), encoding="utf-8").read()
+            code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
+            assert "function cssId" not in code and "function elementAnchor" not in code
+            assert "`element-${" not in code and '"element-" +' not in code, name
+        assert re.search(r'import \{[^}]*\belementAnchor\b[^}]*\} from "\./primitives\.js"', code)
+        assert "joinHash(elementAnchor(target.key)" in code
 
 
 class TestTheFlattenedExportHasNoDuplicateNames:

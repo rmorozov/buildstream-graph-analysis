@@ -267,6 +267,8 @@ class TestStatusToneIsNeverAlone:
     CHANNELS = {
         # The block's own `<h2>` says what the verdict is, and
         # `data-incomplete` / `data-warning` carry it as data.
+        # `UX-4655`: the failed build's last mark; the length above says "Failed after", the lane's words "and then it failed".
+        ".lane-end": "the words beside the lane and the page's first line",
         ".verdict.refused": "the heading names the state",
         ".verdict.warn": "the heading names the state",
         ".verdict.good": "the heading names the state",
@@ -295,12 +297,11 @@ class TestStatusToneIsNeverAlone:
         # still carries its sign.
         '.delta-mark[data-direction="better"]': "the marker glyph, and the signed value",
         '.delta-mark[data-direction="worse"]': "the marker glyph, and the signed value",
-        # `UX-212`'s markers, from the schema.
-        ".trend-point.aliased": "data-marker",
-        ".trend-point.incomplete": "data-marker",
-        ".trend-point.verdict-regressed": "data-marker",
-        ".trend-point.verdict-improved": "data-marker",
-        '.band[data-disputed="true"] .candidate': "data-disputed, and the band's own sentence",
+        # `UX-4651`: a graded row's mark is a triangle, a diamond or a dot; a bar's tone is named by the key under it.
+        '.answer-row .grade:is([data-grade="critical"], [data-grade="high"])': "a triangle, and the grade in words",
+        '.answer-row .grade:is([data-grade="warning"], [data-grade="medium"])': "a diamond, and the grade in words",
+        ':is(.track > span, .key-mark)[data-tone="warn"]': "the key's words, and the bar's accessible name",
+        ':is(.track > span, .key-mark)[data-tone="bad"]': "the key's words, and the bar's accessible name",
         # `UX-304` gave this one its channel: it had only the tone.
         ".table-filter.unparsed": "border-style: dashed, aria-invalid, and the .filter-unread sentence",
         # `UX-451`: the hand-off's refusal. The tone is the warn rule
@@ -308,8 +309,7 @@ class TestStatusToneIsNeverAlone:
         # not render at all in any other state - a block appears where
         # there was none - and that it is `role="alert"` (UX-1202), so it is
         # announced rather than only seen. The sentence inside it says
-        # what was refused and what to do instead, which is the same
-        # kind of channel `.band[data-disputed]` above relies on.
+        # what was refused and what to do instead.
         ".handoff-refusal": "role=alert, and the sentence it carries - the element is hidden in every other state",
     }
 

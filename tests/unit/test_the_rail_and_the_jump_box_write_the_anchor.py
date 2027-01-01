@@ -40,7 +40,7 @@ const waitFor = async (check, tries = 60, ms = 50) => {
 };
 """
 
-#: A preset sub-entry belonging to the `elements` section, on a run
+#: A view's answer in the search (`UX-4654`: it was a sub-entry of the rail) belonging to the `elements` section, on a run
 #: whose `elements` section sits thousands of pixels below the top -
 #: the exact shape the motivation measured.
 #: Where a landed section's top rests, under the sticky header: 105
@@ -51,8 +51,12 @@ LANDING_PX = 60
 _PRESET = (
     _WAIT
     + """(async () => {
-  const link = document.querySelector(
-    'a[data-toc-view][href^="#elements~"][data-toc-view="Critical path"]');
+  const box = document.getElementById("jump");
+  box.value = "On the path";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  const hits = () => [...document.querySelectorAll(".jump-hits button")].find((one) => one.textContent.startsWith("On the path ("));
+  await waitFor(hits);
+  const link = hits();
   const section = document.getElementById("elements");
   const before = { hash: location.hash, scrollY: window.scrollY };
   link.click();
@@ -69,26 +73,26 @@ _PRESET = (
 )
 
 #: The jump box, landed by the hit and by Enter - the two ways in the
-#: Required Fix names. `evidence` is not the run's first section, so a
+#: Required Fix names. `run_instance` is not the run's first section, so a
 #: write that only ever preserved whatever anchor was already there
 #: would still show `""`.
 _JUMP = (
     _WAIT
     + """(async () => {
   const box = document.getElementById("jump");
-  document.body.style.paddingBottom = "900px";  // `UX-4635`: `evidence` is in the last chapter, past the last screen's top
+  document.body.style.paddingBottom = "900px";  // `UX-4660`: `run_instance` is in the last chapter, past the last screen's top
   const setter = Object.getOwnPropertyDescriptor(
     window.HTMLInputElement.prototype, "value").set;
   const search = async (mode) => {
     location.hash = "";
     window.scrollTo(0, 0);
-    setter.call(box, "supports");  // UX-1019: "What this run supports" has no "e"
+    setter.call(box, "how was it captured");
     box.dispatchEvent(new Event("input", { bubbles: true }));
     await waitFor(() => document.querySelector(
-      '.jump-hits button[data-jump="evidence"]'));
+      '.jump-hits button[data-jump="run_instance"]'));
     const hit = document.querySelector(
-      '.jump-hits button[data-jump="evidence"]');
-    const section = document.getElementById("evidence");
+      '.jump-hits button[data-jump="run_instance"]');
+    const section = document.getElementById("run_instance");
     const before = { hash: location.hash, scrollY: window.scrollY };
     if (mode === "enter") {
       box.dispatchEvent(new KeyboardEvent("keydown",
@@ -96,7 +100,7 @@ _JUMP = (
     } else {
       hit.click();
     }
-    await waitFor(() => location.hash.startsWith("#evidence~"));
+    await waitFor(() => location.hash.startsWith("#run_instance~"));
     await waitFor(() => Math.abs(section.getBoundingClientRect().top - 60) < 40);  // LANDING_PX
     return { before, after: { hash: location.hash, scrollY: window.scrollY,
                               rectTop: section.getBoundingClientRect().top },
@@ -181,17 +185,17 @@ class TestTheJumpBoxWritesWhatItScrolledTo:
         out = jumped["hit"]
         assert out["before"]["hash"] == "", out["before"]
         # `UX-1158`: an untouched view writes no state, so the anchor alone.
-        assert out["after"]["hash"].partition("~")[0] == "#evidence", out["after"]
+        assert out["after"]["hash"].partition("~")[0] == "#run_instance", out["after"]
         assert abs(out["after"]["rectTop"] - LANDING_PX) < 40, out["after"]
 
     def test_enter_writes_the_anchor_too(self, jumped):
         out = jumped["enter"]
-        assert out["after"]["hash"].partition("~")[0] == "#evidence", out["after"]
+        assert out["after"]["hash"].partition("~")[0] == "#run_instance", out["after"]
         assert abs(out["after"]["rectTop"] - LANDING_PX) < 40, out["after"]
 
     def test_the_copied_link_reopens_where_the_jump_landed(self, jumped):
         out = _reopened(jumped["hit"]["link"], "jump")
-        assert out["key"] == "evidence", out
+        assert out["key"] == "run_instance", out
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -1,4 +1,4 @@
-"""UX-1203: the rail's tools and the pager read as one set; rail Next, Back and the card folds keep their order.
+"""UX-1203: the page's tools and the pager read as one set; a step, Back and the card folds keep their order.
 
 Measured on the 1,202-element page at `ce7e193c`: "Copy link to this
 view" 93x81 on three lines beside a 15 px label; Prev and Next 0 px apart
@@ -8,6 +8,8 @@ filter its entry lacked; Expand all pushed nothing; an opened Binaries
 fold sat beside the closed one; the elided-elements line sat atop the report.
 Next after a pressed `latent_heavies` entry also skipped `joint_saving`.
 `UX-1209`: the Markdown checkbox was 24x24 beside a 20 px line; now 13x13 inside a 24 px label.
+
+`UX-4654`: the tools are rows of the page's menu and a step is a question, `[` and `]`.
 
 Styleguide §3l.
 """
@@ -33,8 +35,7 @@ SMALL_PX = 13
 _LOOK = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  const nav = document.querySelector(".toc");
-  if (nav?.getAttribute("data-folded") === "true") nav.querySelector(".toc-title").click();
+  document.querySelector("#run-menu .row-menu").open = true;
   await wait(100);
   const lines = (node) => {
     const tops = new Set();
@@ -48,7 +49,7 @@ _LOOK = r"""
     return tops.size;
   };
   const px = (node) => parseFloat(getComputedStyle(node).fontSize);
-  const tools = [...document.querySelectorAll(".toc-controls > *")]
+  const tools = [...document.querySelectorAll("#run-menu .menu-list > :is(button, label)")]
     .map((n) => ({ text: n.textContent.trim(), px: px(n), lines: lines(n) }));
   for (const box of document.querySelectorAll("section.chapter")) box.setAttribute("data-open", "true");
   for (const s of document.querySelectorAll("section[data-section][hidden]")) s.removeAttribute("hidden");
@@ -91,51 +92,43 @@ _FOLDS = r"""
 })()
 """
 
+#: Forward to the last question, a press at a time, each landed: the mark follows the page between presses.
 _STEP = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  const links = [...document.querySelectorAll(".toc [data-toc]")].map((a) => a.getAttribute("href"));
-  const from = Math.max(0, links.indexOf("#latent_heavies") - 2);
-  // Short, as on the 1,202-element page: the mark passes it once the step has landed.
-  for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head)")) n.style.display = "none";
-  document.querySelector(`.toc [href="${links[from]}"]`).click();
-  await wait(1000);
-  const seen = [];
-  for (let i = 0; i < 4; i += 1) {
-    document.querySelector('[data-step="next"]').click();
-    await wait(1000);
-    seen.push(location.hash.split("~")[0]);
+  const here = () => document.querySelector(".toc li[data-current]").dataset.chapter;
+  const want = [...document.querySelectorAll(".toc li[data-chapter]")].map((li) => li.dataset.chapter);
+  const seen = [here()];
+  for (let i = 1; i < want.length; i += 1) {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true }));
+    await wait(500);
+    seen.push(here());
   }
-  return { want: links.slice(from + 1, from + 5), seen };
+  return { want, seen };
 })()
 """
 
-#: The rail entry pressed directly, not stepped to: Next goes to the entry after it.
+#: A question pressed in the list, not stepped to, and the page moved a little: a step goes to the one after it.
 _CLICKED = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  const links = [...document.querySelectorAll(".toc [data-toc]")].map((a) => a.getAttribute("href"));
-  // Short, as `_STEP` makes it: the mark passes it once the press has landed.
-  for (const n of document.querySelectorAll("#latent_heavies > :not(.section-head, .answer-row), #latent_heavies > .answer-row > :not(summary)")) n.style.display = "none";
-  document.querySelector("#latent_heavies > .answer-row > summary").style.cssText = "height: 20px; padding: 0; overflow: hidden";
-  // `UX-4631`: the page below it is shorter than a screen, and the mark passes it only where the page can move.
-  document.querySelector("main").style.paddingBottom = "900px";
-  document.querySelector('.toc [href="#latent_heavies"]').click();
-  await wait(1000);
-  // `UX-4490`: a landing keeps its mark, so the page moves a little for the mark to pass.
-  scrollBy(0, 40);
+  const rows = [...document.querySelectorAll(".toc li[data-chapter]")];
+  const here = () => document.querySelector(".toc li[data-current]").dataset.chapter;
+  rows[2].querySelector("button").click();
+  await wait(500);
+  scrollBy(0, 10);
   await wait(300);
-  const mark = document.querySelector(".toc [data-toc][data-current]")?.getAttribute("href") ?? null;
-  document.querySelector('[data-step="next"]').click();
-  await wait(1000);
-  return { want: links[links.indexOf("#latent_heavies") + 1], mark, seen: location.hash.split("~")[0] };
+  const mark = here();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true }));
+  await wait(500);
+  return { pressed: rows[2].dataset.chapter, mark, want: rows[3].dataset.chapter, seen: here() };
 })()
 """
 
 _HISTORY = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  const press = (text) => [...document.querySelectorAll(".toc-controls button")]
+  const press = (text) => [...document.querySelectorAll("#run-menu button")]
     .find((b) => b.textContent.trim() === text).click();
   const open = () => [...document.querySelectorAll("section.chapter")].map((c) => c.getAttribute("data-open")).join();
   // Padding, so a Back the page did not push stays in this document.
@@ -149,12 +142,12 @@ _HISTORY = r"""
   const mark = (name) => history.replaceState({ ...history.state, mark: name }, "");
   const out = { folds: open() };
   mark("start");
-  press("Expand all");
+  press("Open everything");
   await wait(500);
   out.expand = history.state?.mark ?? "pushed";
   const expanded = open();
   mark("expanded");
-  press("Collapse all");
+  press("Shut everything");
   await wait(500);
   out.collapse = history.state?.mark ?? "pushed";
   const collapsed = open();
@@ -167,10 +160,12 @@ _HISTORY = r"""
   out.forward = [open() === expanded];
   await go(1);
   out.forward.push(open() === collapsed);
+  EVERY_TABLE
   const box = document.querySelector(".table-tools input.table-filter");
   if (!box) return { ...out, box: null };
-  const links = [...document.querySelectorAll(".toc [data-toc]")];
-  links[0].click();
+  const link = (id) => { const a = document.querySelector("main a").cloneNode(true); a.href = `#${id}`; document.body.append(a); a.click(); };
+  const ids = [...document.querySelectorAll("section.chapter section[data-section][id]")].filter((s) => !s.closest("details")).map((s) => s.id);
+  link(ids[0]);
   await wait(500);
   const at = location.hash;
   box.value = "zzz-no-such-row";
@@ -178,7 +173,7 @@ _HISTORY = r"""
   await wait(300);
   out.filtered = location.hash !== at;
   // A followed link is no traversal: its filter stays, in the box and in the hash.
-  links.find((a) => a.getAttribute("href") !== at.split("~")[0]).click();
+  link(ids.find((id) => `#${id}` !== at.split("~")[0]));
   await wait(500);
   out.kept = [box.value, atob(location.hash.split("~")[1] ?? "").includes("zzz-no-such-row")];
   await back();
@@ -192,22 +187,21 @@ _NARROW = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   for (let i = 0; i < 4; i += 1) history.pushState(null, "", location.href);
-  const link = [...document.querySelectorAll(".toc [data-toc]")].at(-1);
-  link.click();
+  const last = [...document.querySelectorAll("#go-to option")].at(-1).value;
+  const select = document.getElementById("go-to");
+  select.value = last;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
   await wait(800);
-  const anchor = document.getElementById(location.hash.slice(1).split("~")[0]);
-  // The folded rail scrolls away, so a reader opens it from the page top.
-  scrollTo(0, 0);
-  document.querySelector(".toc-title").click();
-  await wait(300);
-  const down = Math.round(anchor.getBoundingClientRect().top);
-  [...document.querySelectorAll(".toc-controls button")].find((b) => b.textContent.trim() === "Expand all").click();
+  const anchor = document.getElementById(`chapter-${last}`);
+  const down = Math.round(anchor.getBoundingClientRect().top + scrollY);
+  const was = Math.round(anchor.getBoundingClientRect().top);
+  [...document.querySelectorAll("#run-menu button")].find((b) => b.textContent.trim() === "Open everything").click();
   await wait(500);
   await new Promise((done) => {
     addEventListener("popstate", () => setTimeout(done, 800), { once: true });
     history.back();
   });
-  return { down, height: innerHeight, back: Math.round(anchor.getBoundingClientRect().top) };
+  return { down, was, height: innerHeight, back: Math.round(anchor.getBoundingClientRect().top) };
 })()
 """
 
@@ -246,7 +240,7 @@ def browser():
 @needs_browser
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("label", ["golden", "macro_micro", "big"])
-def test_the_rail_tools_and_the_pager_share_one_size_and_line(browser, uris, label, width):
+def test_the_menu_s_tools_and_the_pager_share_one_size_and_line(browser, uris, label, width):
     got = browser.measure(uris[label], _LOOK, width=width, height=844)
     assert len(got["tools"]) >= 4, got["tools"]
     assert [t for t in got["tools"] if t["px"] != SMALL_PX or t["lines"] != 1] == [], got["tools"]
@@ -259,8 +253,7 @@ def test_the_rail_tools_and_the_pager_share_one_size_and_line(browser, uris, lab
 
 _BOX = r"""
 (async () => {
-  const nav = document.querySelector(".toc");
-  if (nav?.getAttribute("data-folded") === "true") nav.querySelector(".toc-title").click();
+  document.querySelector("#run-menu .row-menu").open = true;
   await new Promise((done) => setTimeout(done, 100));
   const box = document.querySelector("input.copy-markdown");
   const label = box.closest("label");
@@ -289,27 +282,22 @@ def test_an_opened_card_fold_sits_under_its_sibling(browser, uris):
 
 @needs_browser
 @pytest.mark.parametrize("width", [1440, 390])
-def test_rail_next_visits_every_entry_in_order(browser, uris, width):
+def test_a_step_visits_every_question_in_order(browser, uris, width):
     got = browser.measure(uris["big"], _STEP, width=width, height=844)
-    # `UX-4624`: `joint_saving` stands inside the decision, so the entry after `latent_heavies` is this one.
-    assert "#wall_clock_share_us" in got["want"], got
-    assert got["seen"] == got["want"], got
+    assert len(got["want"]) >= 5 and got["seen"] == got["want"], got
 
 
 @needs_browser
 @pytest.mark.parametrize("width", [1440, 390])
-def test_rail_next_after_a_pressed_entry_goes_to_the_entry_after_it(browser, uris, width):
+def test_a_step_after_a_pressed_question_goes_to_the_one_after_it(browser, uris, width):
     got = browser.measure(uris["big"], _CLICKED, width=width, height=844)
-    assert got["want"] == "#wall_clock_share_us", got
-    if width == 1440:  # the case: the mark has already passed the pressed entry
-        assert got["mark"] == "#wall_clock_share_us", got
-    assert got["seen"] == got["want"], got
+    assert got["mark"] == got["pressed"] and got["seen"] == got["want"], got
 
 
 @needs_browser
 @pytest.mark.parametrize("label", ["golden", "macro_micro", "big"])
 def test_expand_and_collapse_push_one_entry_and_back_drops_the_filter(browser, uris, label):
-    got = browser.measure(uris[label], _HISTORY, width=1440, height=900)
+    got = browser.measure(uris[label], _HISTORY.replace("EVERY_TABLE", pages.EVERY_TABLE_JS), width=1440, height=900)
     assert got["expand"] == got["collapse"] == "pushed", got
     assert got["back"] == ["expanded", True, "start", True], got
     assert got["forward"] == [True, True], got
@@ -319,10 +307,10 @@ def test_expand_and_collapse_push_one_entry_and_back_drops_the_filter(browser, u
 
 
 @needs_browser
-def test_back_after_the_narrow_rail_s_expand_all_lands_the_reader_s_anchor(browser, uris):
+def test_back_after_the_narrow_menu_s_open_everything_lands_the_reader_s_anchor(browser, uris):
     got = browser.measure(uris["big"], _NARROW, width=390, height=844)
     assert got["down"] > 2 * got["height"], got
-    assert 0 <= got["back"] < got["height"], got
+    assert abs(got["back"] - got["was"]) <= 24, got
 
 
 @needs_browser

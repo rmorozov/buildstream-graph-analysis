@@ -40,6 +40,7 @@ Styleguide §5b.
 """
 
 import pathlib
+import re
 import sys
 
 import pytest
@@ -405,35 +406,24 @@ class TestTheHeadlineWins:
         assert deferred[0]["leads_with"] == "time-concentration", deferred
 
 
-#: `UX-668`: the picker's own placement, and the shape §4 rule 7 spends
-#: instead of a fifth hue. `select.value = ""` last, so a fixture with
-#: no `[data-promoted]` left behind is not mistaken for one this drive
-#: never reached.
+#: `UX-668`, `UX-4655`: the picker's own placement, and the shape §4 rule 7 spends
+#: instead of a fifth hue. `select.value = ""` last, so the page is left as it landed.
 _SHAPE = r"""
 (() => {
   const header = document.querySelector("header");
   const select = header?.querySelector("select[data-role=reader]") ?? null;
-  const sections = [...document.querySelectorAll("section[data-section]")];
-  const chip = (s) => (s.querySelector("[data-reader-tag]")?.textContent
-                       || "").trim();
-  const declares = (s) => (s.querySelector("[data-reader-tag]")
-                           ?.getAttribute("data-readers") || "").trim();
-  const keyed = (fn) => sections.filter(fn)
-    .map((s) => s.getAttribute("data-section"));
-  const before = { chipped: keyed((s) => chip(s)),
-                   declaring: keyed((s) => declares(s)) };
-  let borderWidth = null;
-  if (select) {
-    const last = [...select.options].filter((o) => o.value).pop();
-    select.value = last.value;
+  const given = JSON.parse(document.getElementById("bga-report").textContent).readers.map((one) => one.id);
+  const leads = {};
+  for (const option of [...select?.options ?? []].filter((one) => one.value)) {
+    select.value = option.value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
-    const promoted = document.querySelector("[data-promoted]");
-    borderWidth = promoted
-      ? parseFloat(getComputedStyle(promoted).borderLeftWidth) : null;
-    select.value = "";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    const block = document.querySelector("[data-role=reader-lead]"), worn = block && getComputedStyle(block);
+    leads[option.value] = block && { ground: worn.backgroundColor, corner: parseFloat(worn.borderTopLeftRadius), ink: getComputedStyle(block.children[1]).color };
   }
-  return { inHeader: Boolean(select), before, borderWidth };
+  if (select) { select.value = ""; select.dispatchEvent(new Event("change", { bubbles: true })); }
+  const card = getComputedStyle(document.querySelector(".fix-card"));
+  return { inHeader: Boolean(select), given, words: [...select?.options ?? []].map((one) => one.textContent), leads,
+           card: { ground: card.backgroundColor, corner: parseFloat(card.borderTopLeftRadius), ink: getComputedStyle(document.body).color } };
 })()
 """
 
@@ -442,11 +432,9 @@ _SHAPE = r"""
 @pytest.mark.medium
 class TestAReaderIsAShapeNotAHue:
     """`UX-668`: the header carries the control (styleguide section
-    2b.2's one exception, §4 rule 7), a promoted section wears a
-    border rather than a fifth hue, and "anyone" already shows every
-    declaring section's chip - the mutation this guards against is the
-    left rule going missing, which leaves `[data-promoted]` computed
-    at 0px."""
+    2b.2, §4 rule 7), and the chosen reader's answer wears the page's
+    own card rather than a fifth hue - the mutation this guards against
+    is the card going missing, which leaves the block in the running text."""
 
     @pytest.fixture(scope="class")
     def shaped(self, browser, tmp_path_factory):
@@ -463,18 +451,17 @@ class TestAReaderIsAShapeNotAHue:
         assert shaped[label]["inHeader"], f"{label}: no reader select inside <header>"
 
     @pytest.mark.parametrize("label", sorted(pages.FIXTURES))
-    def test_a_promoted_section_wears_a_three_pixel_border(self, shaped, label):
-        width = shaped[label]["borderWidth"]
-        assert width is not None, f"{label}: no section was promoted"
-        assert width >= 3, f"{label}: [data-promoted] border-left is {width}px"
+    def test_a_chosen_reader_s_answer_wears_the_page_s_card(self, shaped, label):
+        out = shaped[label]
+        assert out["card"]["corner"] > 0, out
+        assert out["leads"] and all(lead == out["card"] for lead in out["leads"].values()), (label, out)
 
     @pytest.mark.parametrize("label", sorted(pages.FIXTURES))
-    def test_every_declaring_section_renders_a_chip(self, shaped, label):
-        before = shaped[label]["before"]
-        assert before["declaring"], f"{label}: no section declares a reader"
-        assert sorted(before["chipped"]) == sorted(before["declaring"]), (
-            f"{label}: declares {sorted(before['declaring'])}, chips {sorted(before['chipped'])}"
-        )
+    def test_every_reader_the_run_answers_is_a_choice_in_plain_words(self, shaped, label):
+        out = shaped[label]
+        assert len(out["leads"]) >= 4 and set(out["leads"]) <= set(out["given"]), out
+        assert out["words"][0] == "Everyone" and len(set(out["words"])) == len(out["words"]), out
+        assert not [word for word in out["words"] if re.match(r"R\d", word)], out
 
 
 if __name__ == "__main__":  # pragma: no cover

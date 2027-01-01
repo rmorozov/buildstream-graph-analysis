@@ -1932,6 +1932,63 @@ _SPLIT_HINTS = {
     },
 }
 
+_LEFT_HINTS = {
+    "description": "With `--left`: the run replayed with a share of some kinds of work left, in the selected elements or in "
+    "every one, and without the dropped edges.",
+    "properties": {
+        "kinds": {"description": "Each kind of work asked about, with the share of it that is left, 0 to 1."},
+        "every_element": {"description": "Whether the question was asked of every element whose programs were read."},
+        "dropped": {"description": "The edges dropped with it, each `[predecessor, successor]`."},
+        "refusals": {
+            "description": "Why there is no replay, when the kinds of work are not known: as the document's own."
+        },
+        "projected": {
+            QUESTION: "What would the build drop to with less of that work?",
+            "description": "The replay. `null` when anything was refused.",
+            "properties": {
+                "builders": {QUANTITY: "count", "description": "The builders the replay had, the run's own."},
+                "baseline_makespan_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The run replayed at them, nothing changed.",
+                },
+                "makespan_after_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The same replay with the shorter elements and without the edges.",
+                },
+                "saving_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The difference, signed: a replay can end later when shorter builds change the order.",
+                },
+                "chain_us": {QUANTITY: "duration_us", "description": "The critical path of the run."},
+                "chain_after_us": {QUANTITY: "duration_us", "description": "The critical path after the change."},
+                "entering": {
+                    "description": "Elements on the critical path after the change that were not on it before."
+                },
+                "pruned": {"description": "Built elements that nothing needs once the edges are gone."},
+                "kept_elements_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The same replay with the edges as runtime ones, so every element is still built. `null` "
+                    "when nothing would be left out.",
+                },
+                "elements": {
+                    "description": "The elements that get shorter, the largest change first.",
+                    "items": {
+                        "properties": {
+                            "element": {"description": "The element."},
+                            "duration_us": {QUANTITY: "duration_us", "description": "How long its build took."},
+                            "after_us": {QUANTITY: "duration_us", "description": "The part of it that is left."},
+                        }
+                    },
+                },
+                "not_read": {
+                    QUANTITY: "count",
+                    "description": "Built elements whose programs were not read, or reported under half of the CPU the kernel charged; they keep their length.",
+                },
+            },
+        },
+    },
+}
+
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -2003,6 +2060,7 @@ _WHATIF_HINTS = {
         },
     },
     "split": _SPLIT_HINTS,
+    "left": _LEFT_HINTS,
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
@@ -2640,7 +2698,7 @@ _JOIN_ITEM_PROPERTIES = {
         QUANTITY: "bytes",
         "description": "The largest single process's resident memory, "
         "which is what a builder count has to be "
-        "multiplied against. A **maximum**: adding two "
+        "multiplied against. A maximum: adding two "
         "elements' peaks claims they overlapped, which "
         "this cannot say — unlike the counters below, "
         "which are sums and may be added.",
@@ -3194,27 +3252,66 @@ EVIDENCE_QUANTITIES.update(
 # it), `where` tests a column the element records already carry.
 # Nothing here computes a membership the payload does not have -
 # Direction 7's boundary, and the reason `UX-288` came first.
+
+
+def _ranked_by(column: str, *more: str) -> list[str]:
+    """The four figures every labelled view has, the one it ranks by beside the element's name."""
+    figures = ["realizable_saving_us", "element_durations", "runq_us", "rebuild_count"]
+    return ["element", column, *[name for name in figures if name != column], *more]
+
+
 _ELEMENT_PRESETS = [
+    # `UX-4656`: a view with a `label` is a button over the table, the others are in its list; the same figures in each,
+    # the one it ranks by first.
     {
         "name": "All elements",
+        "label": "What a fix saves",
         "question": "Which element should I look at?",
-        "columns": [
-            "element",
-            "realizable_saving_us",
-            "element_durations",
-            "rebuild_count",
-        ],
+        "columns": _ranked_by("realizable_saving_us"),
         # `UX-4627`: what fixing it saves, where the path sets the length; then, and elsewhere, what it took.
         "sort": {"column": "realizable_saving_us", "direction": "desc", "then": "element_durations"},
     },
     {
+        "name": "Longest",
+        "label": "Longest",
+        "question": "Which element took the longest?",
+        "columns": _ranked_by("element_durations"),
+        "requires": ["realizable_saving_us"],
+        "sort": {"column": "element_durations", "direction": "desc"},
+    },
+    {
         "name": "Critical path",
+        "label": "On the path",
         "question": "Which elements are on the chain that binds?",
         # In the order the chain runs, which is the order the
         # selection is published in - the page does not need to know
         # what a critical path is to draw it in the right order.
         "from": "critical_path_detail",
-        "columns": ["element", "element_durations", "unweighted_depth", "slack", "element_kind", "probability"],
+        "columns": _ranked_by("element_durations", "unweighted_depth"),
+    },
+    {
+        "name": "Latent heavies",
+        "label": "Big, off the path",
+        "question": "What is big and off the chain?",
+        # UX-1193: the section's population, so one name counts one set.
+        "from": "latent_heavies",
+        "columns": _ranked_by("element_durations", "slack"),
+    },
+    {
+        "name": "Waited for a core",
+        "label": "Waited for a core",
+        "question": "Which element waited the longest for a free core?",
+        "columns": _ranked_by("runq_us"),
+        "requires": ["runq_us"],
+        "sort": {"column": "runq_us", "direction": "desc"},
+    },
+    {
+        "name": "Rebuilds the most",
+        "label": "Rebuilds the most",
+        "question": "Which element rebuilds the most others when it changes?",
+        "columns": _ranked_by("rebuild_count"),
+        "requires": ["rebuild_count"],
+        "sort": {"column": "rebuild_count", "direction": "desc"},
     },
     {
         "name": "Leaves",
@@ -3244,13 +3341,6 @@ _ELEMENT_PRESETS = [
             "weighted_duration_us",
             "element_kind",
         ],
-    },
-    {
-        "name": "Latent heavies",
-        "question": "What is big and off the chain?",
-        # UX-1193: the section's population, so one name counts one set.
-        "from": "latent_heavies",
-        "columns": ["element", "element_durations", "unweighted_depth", "slack", "downstream_count", "risk_score"],
     },
     # `UX-829`: the joined fields with no view of their own - measured
     # on the scale export, `unweighted_depth`, `criticality_probability`
@@ -3822,18 +3912,58 @@ _STRUCTURAL_TABLES = {
     },
 }
 
+_STEP_HELD = {
+    "from_us": {QUANTITY: "duration_us", "description": "The shortest an element here took."},
+    "elements": {QUANTITY: "count", "description": "How many elements took that long."},
+    "work_us": {QUANTITY: "duration_us", "description": "The time those elements took, added up."},
+    "work_share": {QUANTITY: "share", "description": "That time as a share of what every element took."},
+}
+
+
+def _with_steps(shape: dict) -> dict:
+    """`UX-4658`: how many elements took how long, over fixed steps a reader can say."""
+    steps = {
+        GROWS: False,
+        "maxItems": 8,
+        "description": "The elements by how long they took, over fixed steps. Absent where no time was recorded.",
+        COLUMNS: [
+            {"key": "from_us", "title": "Took at least", "quantity": "duration_us", "sortable": True},
+            {"key": "to_us", "title": "Less than", "quantity": "duration_us", "sortable": True},
+            {"key": "elements", "title": "Elements", "quantity": "count", "sortable": True},
+            {"key": "work_us", "title": "Work", "quantity": "duration_us", "sortable": True},
+            {"key": "work_share", "title": "Share of work", "quantity": "share", "sortable": True},
+        ],
+        "items": {
+            "properties": {
+                **_STEP_HELD,
+                "to_us": {
+                    QUANTITY: "duration_us",
+                    "description": "The step's end, which no element here reached; null on the last.",
+                },
+            }
+        },
+    }
+    tail = {
+        "properties": _STEP_HELD,
+        "description": "The longest elements that hold at least half of all the time elements took, cut at a step.",
+    }
+    return {**shape, "properties": {**shape.get("properties", {}), "steps": steps, "long_tail": tail}}
+
+
 _SIGNALS_TABLES = {
     # UX-303: the two populations `UX-260` publishes a shape
     # for. Both are `{n, min, max, deciles, p95, p99, is_flat}`,
     # so the hint names `n` as the count and one control draws
     # them and the store aggregate's `samples` shape alike.
-    "element_duration_distribution": _distribution(
-        "duration_us",
-        "element duration in this run",
-        "How this run's element durations are spread. The answer "
-        "to \"is 40s slow *here*?\", which has none without the "
-        "population. Nearest-rank percentiles, `null` below the "
-        "sample floor.",
+    "element_duration_distribution": _with_steps(
+        _distribution(
+            "duration_us",
+            "element duration in this run",
+            "How this run's element durations are spread. The answer "
+            "to \"is 40s slow *here*?\", which has none without the "
+            "population. Nearest-rank percentiles, `null` below the "
+            "sample floor.",
+        )
     ),
     "blast_radius_distribution": _distribution(
         "count",
@@ -6259,6 +6389,7 @@ _ANALYZE_HINTS = {
                 },
                 "follows_from": {
                     "type": "string",
+                    KEY_PATH: True,
                     "description": "The finding or the "
                     "published field this "
                     "step was chosen by, so "
@@ -6675,6 +6806,7 @@ _ANALYZE_HINTS = {
             },
             "processes": {
                 QUANTITY: "count",
+                "title": "Plane 2 processes",
                 "description": "Processes Plane 2 saw across both record "
                 "streams — the hook and the spine, counted once "
                 "each.",
@@ -9085,7 +9217,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object", "namesakes": "object", "split": "object", **_NEXT_STEPS_TOO},
+        optional={"edges": "object", "left": "object", "namesakes": "object", "split": "object", **_NEXT_STEPS_TOO},
         hints=_WHATIF_HINTS,
     ),
 }

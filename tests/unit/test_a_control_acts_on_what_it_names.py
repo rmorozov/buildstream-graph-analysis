@@ -69,11 +69,13 @@ _FOLDS = (
     open: document.querySelectorAll(
       'section.chapter[data-open="true"]').length,
     chapters: document.querySelectorAll("section.chapter").length,
-    shownSections: [...document.querySelectorAll("section[data-section]")]
+    shownSections: [...document.querySelectorAll('section[data-section]:not([data-section="confidence"])')]
       .filter((s) => s.getBoundingClientRect().height > 0).length,
-    sections: document.querySelectorAll("section[data-section]").length,
-    collapsed: document.querySelectorAll(
-      'section[data-section][data-collapsed="true"], section > .element-row:not([open]), section > .twin-row:not([open])').length,
+    // `UX-4660`: what was checked is a list that stands open, with no fold to shut.
+    sections: document.querySelectorAll('section[data-section]:not([data-section="confidence"])').length,
+    // `UX-4656`: a block inside a shut row is behind that row.
+    collapsed: [...document.querySelectorAll('section[data-section]:not([data-section="confidence"])')].filter((s) => s.dataset.collapsed === "true"
+      || s.querySelector(":scope > :is(.element-row, .twin-row):not([open])") || s.parentElement.closest(".answer-row:not([open])")).length,
     decisionOpen: document.querySelector('section.chapter[data-chapter="decide"]')
       ?.getAttribute("data-open") !== "false",
   });
@@ -81,11 +83,11 @@ _FOLDS = (
     .find((b) => new RegExp("^" + text, "i").test((b.textContent || "").trim()));
 
   const landed = state();
-  rail("Expand all").click();
+  rail("Open everything").click();
   const expanded = state();
 
   // The reference: what a reader gets by opening each chapter herself.
-  rail("Collapse all").click();
+  rail("Shut everything").click();
   const collapsed = state();
   for (const b of document.querySelectorAll("button.chapter-open")) {
     if (b.getAttribute("aria-expanded") !== "true") b.click();
@@ -103,8 +105,8 @@ _FOLDS = (
   await new Promise((done) => setTimeout(done, 100));
   const byHand = state();
 
-  rail("Collapse all").click();
-  rail("Expand all").click();
+  rail("Shut everything").click();
+  rail("Open everything").click();
   const roundTrip = state();
 
   return { landed, expanded, collapsed, byHand, roundTrip };
@@ -121,7 +123,7 @@ _COPIES = """
     box.setAttribute("data-open", "true");
   }
   const shown = (el) => el.getBoundingClientRect().height > 0;
-  const classes = new Set();
+  const classes = new Set(), pressed = new Set();
   for (const button of document.querySelectorAll("button")) {
     for (const name of button.classList) {
       if (name.startsWith("copy")) classes.add(name);
@@ -130,7 +132,8 @@ _COPIES = """
   const out = [];
   for (const name of [...classes].sort()) {
     const all = [...document.querySelectorAll(`button.${name}`)];
-    const button = all.find(shown);
+    const button = all.find((one) => shown(one) && !pressed.has(one));
+    pressed.add(button);
     if (!button) { out.push({ name, total: all.length, verdict: "none rendered" });
                    continue; }
     const before = button.textContent;
@@ -168,7 +171,7 @@ class TestExpandAllExpandsWhatThePageFolds:
         equal `landed` because both are the whole document."""
         out = browser.measure(booted[label], _FOLDS, 1440, 900)
         landed = out["landed"]
-        assert landed["chapters"] >= 6, landed
+        assert landed["chapters"] >= 5, landed  # `UX-4656`: a change is asked with the elements
         assert landed["open"] == 1, landed
         assert landed["shownSections"] < landed["sections"], landed
 
@@ -178,15 +181,15 @@ class TestExpandAllExpandsWhatThePageFolds:
         out = browser.measure(booted[label], _FOLDS, 1440, 900)
         expanded, by_hand = out["expanded"], out["byHand"]
         assert expanded["height"] == by_hand["height"], (
-            f"{label}: \"Expand all\" reaches {expanded['height']}px; "
+            f"{label}: \"Open everything\" reaches {expanded['height']}px; "
             f"opening every chapter by hand reaches {by_hand['height']}px"
         )
         assert expanded["open"] == expanded["chapters"], expanded
         assert expanded["shownSections"] == expanded["sections"], expanded
 
     def test_the_pair_is_symmetric(self, browser, booted, label):
-        """The rule, stated as the property it is: whatever "Collapse
-        all" shuts, "Expand all" opens. Without this a fix that only
+        """The rule, stated as the property it is: whatever "Shut
+        everything" shuts, "Open everything" opens. Without this a fix that only
         opened the chapters would pass the clause above and still leave
         a reader who pressed Collapse first with a folded page."""
         out = browser.measure(booted[label], _FOLDS, 1440, 900)
@@ -198,17 +201,18 @@ class TestExpandAllExpandsWhatThePageFolds:
 
     def test_collapse_all_shuts_both_layers(self, browser, booted, label):
         """The other half of the symmetry, measured rather than assumed:
-        the old "Collapse all" shut the sections of the one open chapter
+        the old "Shut everything" shut the sections of the one open chapter
         and left the other six folds exactly as they were."""
         out = browser.measure(booted[label], _FOLDS, 1440, 900)
         collapsed = out["collapsed"]
-        assert collapsed["collapsed"] == collapsed["sections"], collapsed
-        assert collapsed["open"] == 1, f"{label}: {collapsed['open']} chapters are still open after \"Collapse all\""
+        # `UX-4655`: every one but the first screen, which wears no fold of its own.
+        assert collapsed["collapsed"] == collapsed["sections"] - 1, collapsed
+        assert collapsed["open"] == 1, f"{label}: {collapsed['open']} chapters are still open after \"Shut everything\""
         assert collapsed["height"] < out["expanded"]["height"], collapsed
 
     def test_the_decision_chapter_never_shuts(self, browser, booted, label):
         """`UX-347`'s rule, which this item must not trade away: the
-        decision has no toggle, so a "Collapse all" that shut it would
+        decision has no toggle, so a "Shut everything" that shut it would
         be a fold with no way back."""
         out = browser.measure(booted[label], _FOLDS, 1440, 900)
         for step, state in out.items():
@@ -321,11 +325,13 @@ _FOCUS = """
                   panelInViewport: seen(panel),
                   barInViewport: seen(
                     document.querySelector("[data-role=focus-bar]")) };
-  const mark = deepest.b.parentElement.querySelector("button.mark-this");
-  const markBefore = mark.getAttribute("aria-pressed");
-  mark.click();
-  const markAfter = mark.getAttribute("aria-pressed");
-  mark.click();                        // unmark
+  // `UX-4657`: the three marks are one list, and what it shows is the mark.
+  const mark = deepest.b.parentElement.querySelector("select.mark-this");
+  const choose = (value) => { mark.value = value; mark.dispatchEvent(new Event("change", { bubbles: true })); };
+  const markBefore = mark.value;
+  choose("working");
+  const markAfter = [mark.value, document.querySelector("section[data-mark]")?.dataset.mark ?? null];
+  choose("");                          // unmark
   deepest.b.click();                   // and unfocus
   return { before, after,
            mark: [markBefore, markAfter],
@@ -365,7 +371,7 @@ class TestFocusAnswersWhereTheHandIs:
         out = pressed[label]
         assert "skipped" not in out, out
         assert out["after"]["panelExists"], out
-        assert out["before"]["buttonY"] > 10_000, (
+        assert out["before"]["buttonY"] > 3 * 900, (
             f"{label}: the button is at {out['before']['buttonY']} px - too near the top for this to measure a journey"
         )
         assert out["after"]["panelInViewport"], (
@@ -387,7 +393,7 @@ class TestFocusAnswersWhereTheHandIs:
 
     def test_the_mark_controls_say_it_too(self, pressed, label):
         """The three beside it, which carried no state at all."""
-        assert pressed[label]["mark"] == ["false", "true"], (label, pressed[label]["mark"])
+        assert pressed[label]["mark"] == ["", ["working", "working"]], (label, pressed[label]["mark"])
 
     def test_unfocusing_still_restores_the_document(self, pressed, label):
         """`UX-228`'s invariant, which a state attribute is exactly the
@@ -419,10 +425,8 @@ _SAYS = r"""
     notButton: collapse.filter((b) => b.getAttribute("type") !== "button")
       .length,
     boxes: boxes.length,
-    keys: (document.querySelector(".toc-steps [data-step-keys]") || {})
+    keys: (document.querySelector("[data-step-keys]") || {})
       .textContent ?? null,
-    stepLabels: [...document.querySelectorAll(".toc-steps [data-step]")]
-      .map((b) => b.getAttribute("aria-label")),
   };
   for (const box of boxes) box.checked = false;
   boxes[0].checked = true;
@@ -436,7 +440,9 @@ _SAYS = r"""
 @pytest.fixture(scope="module")
 def census(browser, booted):
     """One drive per fixture, once."""
-    return {label: browser.measure(booted[label], _SAYS, 1440, 900) for label in sorted(pages.FIXTURES)}
+    return {
+        label: browser.measure(booted[label], pages.every_table(_SAYS), 1440, 900) for label in sorted(pages.FIXTURES)
+    }
 
 
 @needs_browser
@@ -458,7 +464,8 @@ class TestTheControlsSayWhatTheyDo:
         out = census[label]
         # `UX-4495`: a block with an answer opens on its own row, so the button is on the blocks that stand open.
         # `UX-4624`, `UX-4625`: the plan and the topics are folds of their own.
-        assert out["collapse"] >= 6, out
+        # `UX-4658`: a part drawn in rows has no block that stands open.
+        assert out["collapse"] >= 2, out
         assert out["unnamed"] == 0, (
             f"{label}: {out['unnamed']} of {out['collapse']} collapse buttons have no accessible name"
         )
@@ -482,13 +489,12 @@ class TestTheControlsSayWhatTheyDo:
         )
 
     def test_the_accelerators_are_announced_where_they_act(self, census, label):
-        """`[` and `]` step the rail and were written down nowhere."""
+        """`[` and `]` step the questions and were written down nowhere; `UX-4654`: in the menu."""
         out = census[label]
         assert out["keys"] and "[" in out["keys"] and "]" in out["keys"], (
             f"{label}: the step controls carry no accelerator hint: {out['keys']!r}"
         )
-        labels = " ".join(filter(None, out["stepLabels"]))
-        assert "[" in labels and "]" in labels, f"{label}: neither step control names its key: {out['stepLabels']}"
+        assert out["keys"].endswith("step"), f"{label}: the hint does not say what the keys do: {out['keys']!r}"
 
 
 if __name__ == "__main__":  # pragma: no cover

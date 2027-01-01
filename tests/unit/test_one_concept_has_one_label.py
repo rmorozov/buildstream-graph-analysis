@@ -44,6 +44,10 @@ _COLLECT = r"""
   for (const tick of document.querySelectorAll('.draw-tick[data-mark]'))
     pairs.push([tick.getAttribute('data-mark'),
                 tick.textContent.replace(/\s+[-\d.,]+\s*\S*$/, '')]);
+  // `UX-4660`: a line of the list of every figure, its last crumb the figure's own name.
+  document.querySelector("#figures .more-lines")?.click();
+  for (const line of document.querySelectorAll('#figures li[data-figure]:not([id])'))
+    pairs.push([line.getAttribute('data-figure'), line.children[1].textContent.split(' › ').pop()]);
   const texts = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -104,7 +108,7 @@ def collected(request, tmp_path_factory):
     two = request.param == "two_plane"
     uri = _two_plane(tmp) if two else pages.export_uri(pages.FIXTURES[request.param], tmp)
     with Browser(chrome) as opened:
-        out = opened.measure(uri, _COLLECT)
+        out = opened.measure(uri, pages.every_table(_COLLECT))
     return request.param, _labels(out["pairs"]), out["texts"]
 
 

@@ -1434,7 +1434,43 @@
         "p95": 19050000,
         "p99": 19050000,
         "mean": 4563636,
-        "is_flat": false
+        "is_flat": false,
+        "steps": [
+            {
+                "from_us": 0,
+                "to_us": 100000,
+                "elements": 2,
+                "work_us": 0,
+                "work_share": 0.0
+            },
+            {
+                "from_us": 100000,
+                "to_us": 1000000,
+                "elements": 0,
+                "work_us": 0,
+                "work_share": 0.0
+            },
+            {
+                "from_us": 1000000,
+                "to_us": 10000000,
+                "elements": 8,
+                "work_us": 31150000,
+                "work_share": 0.6205179282868526
+            },
+            {
+                "from_us": 10000000,
+                "to_us": null,
+                "elements": 1,
+                "work_us": 19050000,
+                "work_share": 0.3794820717131474
+            }
+        ],
+        "long_tail": {
+            "from_us": 1000000,
+            "elements": 9,
+            "work_us": 50200000,
+            "work_share": 1.0
+        }
     },
     "optimization_horizon": [
         {
@@ -2560,10 +2596,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 1826,
+        "leaves": 1850,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 925,
-        "deeper_than_three_share": 0.5065717415115005
+        "deeper_than_three": 945,
+        "deeper_than_three_share": 0.5108108108108108
     }
 }

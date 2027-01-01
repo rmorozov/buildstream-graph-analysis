@@ -46,7 +46,6 @@ REGISTRY = {
     "a.element": (r".+", "UX-216"),  # a generic element-name link
     "a.from": (r"\w", "§1e"),  # where a published step came from, by its name
     "a.inspect": (r"^⌕$", "§1a"),  # bga:role's generic Inspect link
-    "a.path-box": (r".+", "§3c"),  # the critical chain, folded
     # `a.runbook-link` (UX-669) retired by `UX-1146`: `next_steps` is the
     # decision's rail sub-entry, not a section holding one link.
     # `a.why` (UX-207) retired by `UX-1019`: one "why" control per top
@@ -58,25 +57,30 @@ REGISTRY = {
     "button.copy-rows": (r"^Copy \d+ rows?$", "§3d"),
     "button.copy-sql": (r"^Copy ", "§4c"),
     "button.copy-step": (r"^Copy (bga [a-z-]+|command)$", "§4c"),
-    "button.copy-step.primary": (r"^Copy (bga [a-z-]+|command)$", "§6e.5"),  # UX-1027
+    "button.copy-step.copy-text": (r"^Copy$", "§4c"),  # `UX-4655`: a row of the fixes copies in blue words
     "button.copy-view": (r"^Copy ", "§4c"),
     "button.describe": (r"^\?$", "§2b"),  # the described-value affordance
-    "button.focus-this": (r"^Focus", "§4c"),
+    "button.copy-text": (r"^Copy command$", "§4c"),  # UX-4657: an element's own question
+    "button.focus-this": (r"^Show only this$", "§4c"),
     "button.fold-more.more-rows": (r"^Show [\d,]+ more rows$", "§3o"),  # UX-4491
     "button.json-toggle": (r"^\{ \}$", "§3o"),
-    "button.mark-this": (r".+", "§4c"),
+    "button.more-lines": (
+        r"^(Show all \d+|Show 60 more of \d+|Show \d+ more fix(es)?|All [\d,]+.*)$",
+        "§3k",
+    ),  # UX-4651, `UX-4655`: the rest of a list
     "button.th-sort": (r".+", "§6e.8"),  # UX-1190: a sortable header
-    "button.toc-title": (r"^Sections$", "§3c"),  # UX-1058
     "button.twin-toggle": (r"^As (table|drawing)$", "§2a"),
     "button[data-all]": (r".+", "§3c"),  # Collapse all / Expand all
-    "button[data-step]": (r".+", "§3c"),  # the Top/Prev/Next stepper
-    "button[type=button]": (r"^(Price it|Show the command)$", "UX-1357"),  # the chain card's edge what-if
+    "button[type=button]": (
+        r"^(Price it|Show the command|Copy a link to this view|See this run as JSON)$",
+        "UX-1357",
+    ),  # the edge what-if; `UX-4654`: the page's menu
     "input.copy-markdown": (r".*", "§4c"),
     "input.table-filter": (r".+", "§3d"),
-    "input.reach-ask": (r".*", "§3s"),  # the element a change is asked about
     "input[type=checkbox]": (r".*", "UX-219"),  # the what-if boxes
     "input[type=search]": (r".+", "UX-223"),  # the jump box
     "select": (r".+", "UX-1357"),  # the chain edge the what-if drops
+    "select.mark-this": (r"^Mark as", "§4c"),  # UX-4657
     "select.preset-view": (r".+", "§3d"),
     "select.top-n": (r".+", "§3d"),
 }
@@ -140,7 +144,7 @@ class TestEveryControlClassIsDeclared:
             "macro_micro should already enumerate a folded nested table"
         )
         sections = {row["section"] for row in censuses["shared_resource"]["tables_with_nested"]}
-        assert "resource_blast" in sections, (
+        assert "source-figures" in sections, (  # `UX-4656`: a row of its own under the sources
             f"the fixture built for UX-532's shape enumerated no nested "
             f"table where it should: "
             f"{censuses['shared_resource']['tables_with_nested']}"

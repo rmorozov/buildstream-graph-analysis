@@ -152,7 +152,9 @@ globalThis._makeNode ??= shim.makeNode;
 shim.installDocument();
 const views = await import("%(views)s");
 const text = (n) => (n.textContent ?? "") + (n.children ?? []).map(text).join("");
-console.log(JSON.stringify(text(views.renderTrend(%(store)s, null, null))));
+const node = views.renderTrend(%(store)s);
+views.fillRows(node);
+console.log(JSON.stringify(text(node)));
 """
 
 
@@ -172,5 +174,5 @@ def test_the_page_shows_the_tail_beside_the_build():
     )
     assert done.returncode == 0, done.stderr[-3000:]
     drawn = json.loads(done.stdout)
-    assert "bga after the build" in drawn
-    assert "1.0 s beside a 9.0 s build" in drawn, drawn
+    for second in (1, 2, 3):
+        assert f"then {second}.0 s of bga" in drawn, drawn

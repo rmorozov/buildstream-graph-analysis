@@ -68,10 +68,10 @@ _TWO_PRESSES = (
   const height = () => document.documentElement.scrollHeight;
   const deepGet = (deep) =>
     () => [window.scrollY, Math.round(deep.getBoundingClientRect().top)];
-  // The rail's own "Expand all". Every `data-expand` on a fresh load is
+  // The menu's own "Open everything". Every `data-expand` on a fresh load is
   // inside a shut chapter and has no box at all, so without this the
   // walk below has 13 buttons and nothing to choose from.
-  document.querySelector('nav.toc [data-all="false"]').click();
+  document.querySelector('#run-menu [data-all="false"]').click();
   // UX-795: every mid-flow read settles the same way now, not just the
   // one the CI flake was caught in - height and count, here, since
   // there is no button yet to read a position off.
@@ -260,7 +260,9 @@ class TestTheControlSaysWhichStateItIsIn:
 #: under test. `insertAdjacentHTML`, not the node-building call:
 #: `UX-264`'s shim census reads that as a second hand-built DOM, and
 #: this is a real page in a real browser, with no shim in it at all.
+#: `UX-4656`: with no anchoring, every row above is laid out first, or its estimate moves the table too.
 _ARM_DELAYED_REFLOW = """
+  for (const section of document.querySelectorAll("section.chapter > section")) section.style.contentVisibility = "visible";
   document.documentElement.style.overflowAnchor = "none";
   let presses = 0;
   deep.addEventListener("click", () => {

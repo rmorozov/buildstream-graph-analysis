@@ -38,7 +38,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
 from browser import NO_BROWSER, Browser, find_chrome
-from pages import snapshot_copy
+from pages import every_table, snapshot_copy
 
 FIXTURES = {
     "golden": REPO / "tests/fixtures/golden/mixed_task_kinds",
@@ -64,7 +64,7 @@ UNIT_TOKEN = {
     "percent": "pct",
 }
 
-_LABELS = """
+_LABELS = every_table("""
 (() => {
   // `UX-347`'s chapters fold. Open them: this is a claim about every
   // label in the document, not about the ones drawn right now.
@@ -103,9 +103,14 @@ _LABELS = """
     const sort = node.querySelector(":scope > button.th-sort");
     out.push({ key: column, label: own(sort ?? node), numeric: numeric(cell) });
   }
+  // `UX-4660`: a line of the list of every figure is a label and its value.
+  for (const node of document.querySelectorAll("[data-figure]")) {
+    out.push({ key: node.dataset.figure.split(".").at(-1), label: node.children[1].firstChild.textContent.trim(),
+               numeric: numeric(node.children[2]) });
+  }
   return out;
 })()
-"""
+""")
 
 #: Every *declared* quantity in the payload, by the key it is declared
 #: on - both channels, resolved through the page's own helpers, which

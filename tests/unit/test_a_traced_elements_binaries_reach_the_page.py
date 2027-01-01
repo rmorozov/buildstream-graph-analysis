@@ -81,11 +81,14 @@ def test_every_row_carries_its_wall_time_and_the_table_draws_it(heavy):
 
 
 _PAGE = """(() => {
-  const answer = document.querySelector('#binary_cost .section-answer')?.textContent ?? '';
+  const answer = document.querySelector('#by_binary .section-answer')?.textContent ?? '';
+  const row = document.querySelector('#by_binary > details');
+  row.open = true;
+  row.dispatchEvent(new Event('toggle'));
   const ran = document.querySelector('section[data-element="%s"] [data-role="what-ran"]');
-  const names = [...(ran?.querySelectorAll('.programs > li') ?? [])].map((n) => n.dataset.program);
-  const all = document.querySelector('#binary_cost > details > summary')?.textContent ?? '';
-  return { answer, all, shown: names.length, more: ran?.querySelector(':scope > p[data-more]')?.dataset.more ?? null,
+  const names = [...(ran?.querySelectorAll('[data-program]') ?? [])].map((n) => n.dataset.program);
+  const all = document.querySelector('#by_binary a[href="#table-binary_cost"]')?.textContent ?? '';
+  return { answer, all, shown: names.length, more: ran?.querySelector('p[data-more]')?.dataset.more ?? null,
            first: names[0] ?? null };
 })()"""
 
@@ -98,7 +101,7 @@ def test_the_page_counts_the_capture_and_the_card_the_element(heavy):
     with Browser(find_chrome()) as browser:
         seen = browser.measure(f"{heavy['uri']}#{anchor}", _PAGE % widest, 1440, 900)
     by_binary = json.loads(heavy["plane2"].read_text(encoding="utf-8"))["by_binary"]
-    assert seen["all"].startswith(f"All {len(by_binary)} binaries"), (seen["all"], len(by_binary))
+    assert seen["all"].startswith(f"All {len(by_binary)} programs"), (seen["all"], len(by_binary))
     costliest = max(
         (row for row in heavy["report"]["binary_cost"] if row["element"] == widest), key=lambda r: r["cpu_us"]
     )
@@ -114,12 +117,12 @@ _FOLLOW = """(async () => {
 })()"""
 
 _TABLE = """(() => {
-  const section = document.getElementById('binary_cost');
+  const section = document.getElementById('table-binary_cost');
   const rows = [...section.querySelectorAll('table[data-table="binary_cost"] > tbody > tr')].filter((tr) => !tr.hidden);
   return { filter: section.querySelector('input.table-filter')?.value ?? null,
            badge: section.querySelector('.badge')?.textContent ?? '',
            elements: [...new Set(rows.map((tr) => tr.getAttribute('data-element')))], rows: rows.length,
-           top: Math.round(section.getBoundingClientRect().top), hash: location.hash };
+           top: Math.round(document.getElementById('binary_cost').getBoundingClientRect().top), hash: location.hash };
 })()"""
 
 
@@ -145,4 +148,4 @@ def test_the_sentence_counts_the_capture_where_the_rows_are_ranked(tmp_path):
     by_binary = json.loads((fixture.parent / "plane2.json").read_text(encoding="utf-8"))["by_binary"]
     with Browser(find_chrome()) as browser:
         seen = browser.measure(pages.export_uri(fixture, tmp_path), _PAGE % "", 1440, 900)
-    assert seen["answer"].startswith(f"{len(by_binary)} binaries ran"), (seen["answer"], len(by_binary))
+    assert seen["answer"].startswith(f"{len(by_binary)} programs ran"), (seen["answer"], len(by_binary))

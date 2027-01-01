@@ -58,7 +58,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
 from browser import NO_BROWSER, Browser, find_chrome
-from pages import snapshot_copy
+from pages import every_table, snapshot_copy
 
 FIXTURES = {
     "golden": REPO / "tests/fixtures/golden/mixed_task_kinds",
@@ -81,7 +81,7 @@ def _row_cap():
     return int(found.group(1))
 
 
-_LOOK = """
+_LOOK = every_table("""
 (() => {
   for (const box of document.querySelectorAll("section.chapter")) {
     box.setAttribute("data-open", "true");
@@ -132,7 +132,7 @@ _LOOK = """
     links: document.querySelectorAll("a").length,
   };
 })()
-"""
+""")
 
 
 node = shutil.which("node")

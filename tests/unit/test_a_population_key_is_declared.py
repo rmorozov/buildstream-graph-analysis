@@ -25,9 +25,12 @@ from browser import NO_BROWSER, Browser, find_chrome
 
 needs_browser = pytest.mark.skipif(find_chrome() is None, reason=NO_BROWSER)
 
-_LOOK = r"""
+_LOOK = (
+    pages.FOCUS_JS
+    + r"""
 (async () => {
   const turn = () => new Promise((done) => setTimeout(done, 80));
+  __TABLES__
   const own = (table) => [...table.querySelectorAll(":scope > tbody > tr")];
   const keyed = () => [...document.querySelectorAll("table[data-keyed-by]")];
   const tables = keyed().map((table) => {
@@ -40,9 +43,8 @@ _LOOK = r"""
       binary: rows.filter((tr) => tr.hasAttribute("data-binary")).length,
     };
   });
-  const maps = [...document.querySelectorAll("section[data-section]")]
-    .filter((s) => ["wall_clock_share_us", "by_binary"].includes(s.getAttribute("data-section")))
-    .map((s) => [s.getAttribute("data-section"), s.querySelectorAll("dl").length]);
+  const maps = ["wall_clock_share_us", "by_binary"].map((key) => [key, document.getElementById(`table-${key}`)]).filter(([, seat]) => seat)
+    .map(([key, seat]) => [key, seat.querySelectorAll("dl").length]);
   const mountedIn = (key) => new Set([...document.querySelectorAll(`table[data-table="${key}"] tr[data-element]`)]
     .map((tr) => tr.getAttribute("data-element")));
   const inElements = mountedIn("elements");
@@ -54,8 +56,7 @@ _LOOK = r"""
     box.dispatchEvent(new Event("input", { bubbles: true }));
     await turn();
   };
-  await type(uid);
-  document.querySelector('.jump-hits button[data-action="focus"]')?.click();
+  (await focusOn(uid)).click();
   await turn();
   const focused = document.documentElement.closest("[data-focus]") ?? document.querySelector("[data-focus]");
   const underFocus = keyed().map((table) => {
@@ -82,7 +83,8 @@ _LOOK = r"""
   return { tables, maps, uid, focus: focused?.getAttribute("data-focus") ?? null, underFocus,
            binary, mounted, found, hash };
 })()
-"""
+""".replace("__TABLES__", pages.EVERY_TABLE_JS)
+)
 
 
 def _least_run_binary(run):
@@ -147,13 +149,16 @@ class TestAPopulationKeyIsDeclared:
     def test_the_jump_box_finds_a_binary_off_the_page(self, looked):
         out = looked["heavy"]
         assert not out["mounted"], f"{out['binary']} is mounted - the clause would read the DOM, not the payload"
-        assert out["found"] == "BINARY", out
-        assert out["hash"].lstrip("#").split("~")[0] in {"by_binary", "binary_cost"}, out
+        assert out["found"] == "Programs", out
+        assert out["hash"].lstrip("#").split("~")[0] in {"table-by_binary", "table-binary_cost"}, out
 
 
 # `UX-1199`: the list-keyed tables, the Leaves view, and the binary tables' ranks.
-_RANKS = r"""
+_RANKS = (
+    pages.FOCUS_JS
+    + r"""
 (async () => {
+  __TABLES__
   const turn = () => new Promise((done) => setTimeout(done, 80));
   const rows = (t) => (t ? [...t.querySelector(":scope > tbody").children] : []);
   const table = (key) => document.querySelector(`table[data-table="${key}"]`);
@@ -163,7 +168,7 @@ _RANKS = r"""
     if (option) { select.value = option.value; select.dispatchEvent(new Event("change", { bubbles: true })); }
     return Boolean(option);
   };
-  const out = { leavesTables: document.querySelectorAll('table[data-table$="leaves_detail"]').length };
+  const out = { leavesTables: [...document.querySelectorAll('table[data-table$="leaves_detail"]')].filter((t) => !t.closest("#figures")).length };
   const view = document.querySelector('select.preset-view[data-table="elements"]');
   view.value = "Leaves";
   view.dispatchEvent(new Event("change"));
@@ -178,11 +183,7 @@ _RANKS = r"""
   const chains = table("serial_chains");
   out.rankQuantity = head(chains, "rank")?.getAttribute("data-quantity") ?? null;
   out.top10 = pick(chains, "Top 10") ? rows(chains).map((tr) => Number(tr.children[0].getAttribute("data-raw"))) : null;
-  const box = document.getElementById("jump");
-  box.value = __UID__;
-  box.dispatchEvent(new Event("input", { bubbles: true }));
-  await turn();
-  document.querySelector('.jump-hits button[data-action="focus"]')?.click();
+  (await focusOn(__UID__)).click();
   await turn();
   out.focus = document.querySelector("[data-focus]")?.getAttribute("data-focus") ?? null;
   // `UX-4491`: ten rows at rest; the element's own row can be past them.
@@ -196,6 +197,7 @@ _RANKS = r"""
   return out;
 })()
 """
+)
 
 
 def _report_in(page):
@@ -222,7 +224,12 @@ def ranked(heavy, walk):
         for label, page in {"walk": walk, "heavy": heavy[1]}.items():
             report = _report_in(page)
             uid = report["consolidation_candidates"][0]["elements"][0]
-            seen = browser.measure(page.as_uri(), _RANKS.replace("__UID__", json.dumps(uid)), 1440, 900)
+            seen = browser.measure(
+                page.as_uri(),
+                _RANKS.replace("__UID__", json.dumps(uid)).replace("__TABLES__", pages.EVERY_TABLE_JS),
+                1440,
+                900,
+            )
             out[label] = {"report": report, "uid": uid, "page": seen}
     return out
 
@@ -266,8 +273,11 @@ class TestAListKeyedTableAndARankAreDeclared:
 
 # `UX-1198`: Focus filters each keyed table to the uid's row, by every way in, and unfocus hands it back.
 _KEYS = ["elements", "wall_clock_share_us", "binary_cost"]
-_FOCUSED = r"""
+_FOCUSED = (
+    pages.FOCUS_JS
+    + r"""
 (async () => {
+  if (!__RELOAD__) __TABLES__
   const turn = () => new Promise((done) => setTimeout(done, 120));
   const table = (key) => document.querySelector(`table[data-table="${key}"]`);
   const tools = (key) => table(key)?.parentNode.querySelector(".table-tools");
@@ -288,16 +298,14 @@ _FOCUSED = r"""
   const next = tools("elements")?.querySelector(".page-next");
   next?.click();
   await turn();
-  const report = document.getElementById("report");
-  const pristine = report.innerHTML;
   const rest = read();
   const atRest = Object.fromEntries(__KEYS__.filter(table).map((key) => [key,
     own(key).some((tr) => tr.dataset.element === uid)]));
-  const box = document.getElementById("jump");
-  box.value = uid;
-  box.dispatchEvent(new Event("input", { bubbles: true }));
+  // `UX-4654`: the search opens the element's card, and Focus is on it.
+  const press = await focusOn(uid);
   await turn();
-  document.querySelector('.jump-hits button[data-action="focus"]')?.click();
+  const report = document.getElementById("report"), pristine = report.innerHTML;
+  press.click();
   await turn();
   const focused = read();
   const hash = location.hash;
@@ -306,6 +314,7 @@ _FOCUSED = r"""
   return { uid, paged: Boolean(next), atRest, rest, focused, hash, cleared: read(), restored: report.innerHTML === pristine };
 })()
 """
+)
 
 
 def _past_the_first_page(page):
@@ -324,7 +333,7 @@ def focused(tmp_path_factory, heavy, walk):
     out = {}
     with Browser(find_chrome()) as browser:
         for label, uri in uris.items():
-            script = _FOCUSED.replace("__KEYS__", json.dumps(_KEYS))
+            script = _FOCUSED.replace("__KEYS__", json.dumps(_KEYS)).replace("__TABLES__", pages.EVERY_TABLE_JS)
             uid = _past_the_first_page(built[label]) if label in built else None
             pressed = browser.measure(uri, script.replace("__UID__", json.dumps(uid)).replace("__RELOAD__", "false"))
             again = script.replace("__UID__", json.dumps(pressed["uid"])).replace("__RELOAD__", "true")
@@ -375,7 +384,10 @@ class TestFocusShowsTheFocusedRow:
 
 
 # `UX-1198` follow-up: a followed link keeps the focus and the filters it drove; Back to an entry without it drops both.
-_ACROSS = r"""
+_ACROSS = (
+    pages.FOCUS_JS
+    + pages.LINK_JS
+    + r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const back = () => new Promise((done) => {
@@ -387,15 +399,13 @@ _ACROSS = r"""
   const read = () => ({ bars: document.querySelectorAll("[data-role=focus-bar]").length, box: box()?.value ?? null,
     focus: new URLSearchParams(atob(location.hash.split("~")[1] ?? "")).get("focus") });
   history.pushState(null, "", location.href);
-  const links = [...document.querySelectorAll(".toc [data-toc]")];
+  const links = ["critical_path_detail", "binary_cost"].map(linkTo);
   links[0].click();
   await wait(500);
   const rest = read();
-  const jump = document.getElementById("jump");
-  jump.value = __UID__;
-  jump.dispatchEvent(new Event("input", { bubbles: true }));
-  await wait(150);
-  document.querySelector('.jump-hits button[data-action="focus"]').click();
+  const press = await focusOn(__UID__);
+  await wait(300);
+  press.click();
   await wait(300);
   const focused = read();
   links[1].click();
@@ -406,6 +416,7 @@ _ACROSS = r"""
   return { rest, focused, linked, back: read() };
 })()
 """
+)
 
 
 @pytest.fixture(scope="module")
@@ -432,21 +443,20 @@ def test_focus_and_its_filters_agree_across_a_link_and_back(across):
 
 
 # `UX-1212`: the horizon row tells a section that lacks the uid from a section the document does not hold.
-_ABSENCE = r"""
+_ABSENCE = (
+    pages.FOCUS_JS
+    + r"""
 (async () => {
   const turn = () => new Promise((done) => setTimeout(done, 80));
   const uid = __UID__;
-  const box = document.getElementById("jump");
-  box.value = uid;
-  box.dispatchEvent(new Event("input", { bubbles: true }));
-  await turn();
-  document.querySelector('.jump-hits button[data-action="focus"]').click();
+  (await focusOn(uid)).click();
   await turn();
   const rows = Object.fromEntries([...document.querySelectorAll("[data-role=focus-investigation] [data-source]")]
     .map((row) => [row.getAttribute("data-source"), row.textContent.trim()]));
   return { rows, sections: [...document.querySelectorAll("section[data-section]")].map((s) => s.getAttribute("data-section")) };
 })()
 """
+)
 
 
 @needs_browser

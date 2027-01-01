@@ -50,13 +50,12 @@ _OUTLINE = """
 })()
 """
 
-#: `UX-1047`: `#wordmark` is text, not a heading - the census above
-#: only walks `h1`-`h4`, so this checks the element the outline is not
-#: allowed to include.
+#: `UX-1047`: the tool's name is text, not a heading. `UX-4654`: the footer says it, with the version.
 _WORDMARK = """
 (() => {
-  const w = document.getElementById('wordmark');
-  return w && {tag: w.tagName, role: w.getAttribute('role')};
+  const w = document.getElementById('version-line');
+  return w && {tag: w.tagName, role: w.getAttribute('role'), text: w.textContent, seen: w.getBoundingClientRect().height > 0,
+    headings: [...document.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].map((n) => n.textContent.trim()).filter((t) => /^bga\b/.test(t))};
 })()
 """
 
@@ -139,10 +138,11 @@ def test_the_h1_ties_the_chapter_size_rather_than_falling_under_it(browser, gold
 
 
 @needs_browser
-def test_the_wordmark_is_not_a_heading(browser, golden):
-    """§6e.1: the outline's `h1` is the run - the wordmark is text."""
+def test_the_tool_s_name_is_not_a_heading(browser, golden):
+    """§6e.1: the outline's `h1` is the run - the tool's name is text."""
     wordmark = browser.measure(golden, _WORDMARK)
-    assert wordmark, "no #wordmark on the page"
+    assert wordmark and wordmark["seen"] and "bga" in wordmark["text"], wordmark
+    assert wordmark["headings"] == [], wordmark
     assert wordmark["tag"] not in {"H1", "H2", "H3", "H4", "H5", "H6"}, wordmark
     assert wordmark["role"] != "heading", wordmark
 

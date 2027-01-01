@@ -42,6 +42,7 @@ from . import (
     refusal,
     run_store,
     schemas,
+    work_kinds,
 )
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
@@ -2599,8 +2600,8 @@ def _no_split(args: argparse.Namespace) -> Optional[str]:
         return "the --interface options describe a split: name its element with --split."
     if args.split == "":
         return "--split needs the name of an element."
-    if args.split is not None and (args.element or args.drop_edge):
-        return "--split is a question of its own: ask it without --element and --drop-edge."
+    if args.split is not None and (args.element or args.drop_edge or args.left):
+        return "--split is a question of its own: ask it without --element, --drop-edge and --left."
     return None
 
 
@@ -2622,9 +2623,9 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357).
 
     Exits 2 where nothing is asked, or an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
-    `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
+    `bga.edge_whatif.answer_asked` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
-    from bga.edge_whatif import answer, native_report_beside, render, unresolved
+    from bga.edge_whatif import answer_asked, native_report_beside, render, unresolved
 
     try:
         run_dir = resolve_run_alias(args.run)
@@ -2640,17 +2641,18 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     if not _loads(analyzer, run_dir):
         return 2
-    asks_plane2 = args.drop_edge or args.split is not None
+    asks_plane2 = args.drop_edge or args.split is not None or args.left
     native_report = native_report_beside(run_dir, _graph_uids(analyzer)) if asks_plane2 else None
     result = analyzer.analyze(Path(run_dir))
-    document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
+    asked = args.element or [], args.drop_edge or [], dict(args.left)
+    document = answer_asked(analyzer, result, asked, native_report)
     dependencies = analyzer.graph.dependencies if analyzer.graph else []
     runtime_edges = {(d.predecessor, d.successor) for d in dependencies if d.dependency_type == 'runtime'}
     if args.split is None:
         lines = render(document, runtime_edges, build_rate.of_run(run_dir), cores_held(result.run_instance))
     else:
         lines = _split_lines(args, analyzer, document, native_report)
-    if not args.element and not args.drop_edge and args.split is None:
+    if not args.element and not args.drop_edge and args.split is None and not args.left:
         lines += _whatif_examples(args.run, analyzer.graph, result)
     steps = next_steps.whatif_steps(document, run_dir, result.run_instance)
     if args.format == 'json':
@@ -4205,6 +4207,15 @@ def _add_whatif_subcommand(subparsers) -> None:
         nargs=2,
         metavar=('PRED', 'SUCC'),
         help='Replay without this dependency edge, pruning what only it pulled in. Repeatable.',
+    )
+    whatif_parser.add_argument(
+        '--left',
+        action='append',
+        default=[],
+        type=work_kinds.asked,
+        metavar='KIND=SHARE',
+        help='Replay with this share, 0 to 1, of a kind of work left, in each --element, or in every element where none is '
+        f'named: {", ".join(work_kinds.NAMES)}. Repeatable. Reads the programs a two-plane capture timed.',
     )
     whatif_parser.add_argument(
         '--split',

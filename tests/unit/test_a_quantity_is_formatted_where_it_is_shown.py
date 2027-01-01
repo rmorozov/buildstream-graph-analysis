@@ -28,7 +28,8 @@ _MEASURE = r"""
   document.querySelectorAll("article.finding").forEach((a) => a._hydrate?.());
   document.querySelectorAll("details").forEach((d) => { d.open = true; });
   await new Promise((done) => setTimeout(done, 50));
-  const skip = "code, pre, kbd, samp, script, style, svg, textarea, select, option, td";
+  // `UX-4654`: the header says the day the run was captured, and a year is not a count.
+  const skip = "code, pre, kbd, samp, script, style, svg, textarea, select, option, td, #run-instant";
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const raw = [], glued = [], bare = [], secs = [], grouped = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

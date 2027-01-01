@@ -1,10 +1,9 @@
 """UX-1173: every id is unique, and nothing a reader reads says itself twice.
 
-On the page: no id twice, no two rail entries alike, the parallelism
+On the page: no id twice, no two rail rows or search answers alike, the parallelism
 drawing numbering levels as the table does (roots are level 0), a
 list's column holding items rather than indexes, a preset sentence not
-repeating its heading, and a rail entry the ellipsis cuts carrying its
-label as a title. Chromium
+repeating its heading, and no rail row cut (`UX-4654`: a question wraps, where a link was cut). Chromium
 on `golden`, `macro_micro` and the 114-element two-plane run, at 1440.
 
 Styleguide §5a.
@@ -29,9 +28,20 @@ _LOOK = r"""
   const text = (node) => (node?.textContent ?? "").trim();
   const ids = {};
   for (const node of document.querySelectorAll("[id]")) ids[node.id] = (ids[node.id] ?? 0) + 1;
-  const rail = [...document.querySelectorAll("nav.toc a")];
+  const rail = [...document.querySelectorAll("nav.toc [data-toc-chapter]")];
   const said = {};
   for (const a of rail) said[text(a)] = (said[text(a)] ?? 0) + 1;
+  // What the rail listed under a question, the search answers: "e" is in nearly every name.
+  const box = document.getElementById("jump");
+  const found = {};
+  for (const letter of "aeiou") {
+    box.value = letter;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    const shown = [...document.querySelectorAll(".jump-hits button")].map((one) => text(one));
+    for (const one of new Set(shown)) found[one] = Math.max(found[one] ?? 0, shown.filter((other) => other === one).length);
+  }
+  box.value = "";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
   const levels = document.querySelector('#parallelism table[data-table="levels"]');
   const rows = [...(levels?.querySelectorAll("tbody tr") ?? [])].map((tr) => ({
     level: text(tr.querySelector('[data-column="level"]')),
@@ -51,6 +61,8 @@ _LOOK = r"""
     twice: Object.entries(ids).filter(([, n]) => n > 1),
     alike: Object.entries(said).filter(([, n]) => n > 1),
     railLinks: rail.length,
+    found: Object.keys(found).length,
+    foundTwice: Object.entries(found).filter(([, n]) => n > 1),
     firstLevel: rows[0]?.level ?? null,
     widestLevel: widest?.level ?? null,
     firstTick: text(series?.querySelector('.draw-tick[data-mark~="first"]')),
@@ -58,8 +70,7 @@ _LOOK = r"""
     indexed,
     presetSays,
     presetAsks,
-    cut: rail.filter((a) => a.scrollWidth > a.clientWidth)
-      .map((a) => ({ text: text(a), title: a.getAttribute("title") })),
+    cut: rail.filter((a) => a.scrollWidth > a.clientWidth || a.scrollHeight > a.clientHeight).map(text),
   };
 })()
 """
@@ -81,8 +92,8 @@ class TestThePageSaysEachThingOnce:
 
     def test_no_two_rail_entries_read_alike(self, looked):
         for label, out in looked.items():
-            assert out["railLinks"] > 20, (label, out["railLinks"])
-            assert out["alike"] == [], (label, out["alike"])
+            assert out["railLinks"] >= 5 and out["found"] >= 10, (label, out["railLinks"], out["found"])
+            assert out["alike"] == out["foundTwice"] == [], (label, out["alike"], out["foundTwice"])
 
     def test_the_drawing_counts_levels_as_the_table_does(self, looked):
         for label, out in looked.items():
@@ -100,8 +111,6 @@ class TestThePageSaysEachThingOnce:
             assert out["presetAsks"] and out["presetSays"], (label, out)
             assert out["presetAsks"] not in out["presetSays"], (label, out["presetSays"])
 
-    def test_a_cut_rail_entry_carries_its_label(self, looked):
+    def test_no_rail_row_is_cut(self, looked):
         for label, out in looked.items():
-            assert out["cut"], f"{label}: no rail entry is cut at 1440 - the clause below reads nothing"
-            for entry in out["cut"]:
-                assert entry["title"] == entry["text"], (label, entry)
+            assert out["cut"] == [], (label, out["cut"])

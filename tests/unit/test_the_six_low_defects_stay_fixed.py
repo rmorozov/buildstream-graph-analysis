@@ -31,6 +31,7 @@ _MEASURE = (
     + r"""
 (() => {
   for (const box of document.querySelectorAll("section.chapter")) box.setAttribute("data-open", "true");
+  for (const row of document.querySelectorAll("details.answer-row")) { row.open = true; row.dispatchEvent(new Event("toggle")); }
   const shown = (node) => { const r = node.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const sans = getComputedStyle(document.documentElement).fontFamily;
   const out = {};
@@ -38,8 +39,7 @@ _MEASURE = (
   out.h1 = { scroll: h1.scrollWidth, client: h1.clientWidth, text: h1.textContent };
   const keys = document.querySelector(".toc-keys");
   out.keys = keys ? { text: keys.textContent, kbd: keys.querySelectorAll("kbd").length } : null;
-  const title = document.querySelector("button.toc-title");
-  out.title = title ? { disabled: title.disabled, border: getComputedStyle(title).borderTopColor } : null;
+  out.rows = [...document.querySelectorAll(".toc button")].map((row) => ({ disabled: row.disabled, border: getComputedStyle(row).borderTopColor }));
   out.mono = [...document.querySelectorAll("th.num, .num .description")]
     .filter(shown).filter((node) => getComputedStyle(node).fontFamily !== sans)
     .map((node) => node.textContent.trim().slice(0, 40));
@@ -50,18 +50,18 @@ _MEASURE = (
     // clientHeight: a scrolling one-line box's scrollbar is not a second line.
     return { lines, tall: code.clientHeight > line * 1.6, text: code.textContent.slice(0, 50) };
   }).filter((one) => one.lines !== 1 || one.tall);
-  out.overview = [...document.querySelectorAll("#overview .wf-row")].filter(shown).map((row) => {
-    const label = row.querySelector(".wf-label").getBoundingClientRect();
-    const value = row.querySelector(".wf-value");
+  out.overview = [...document.querySelectorAll("#attribution .bar-line:not(.bar-head)")].filter(shown).map((row) => {
+    const label = row.querySelector(".bar-name").getBoundingClientRect();
+    const value = row.querySelector(".bar-value");
     const range = document.createRange();
     range.selectNodeContents(value);
     return Math.round(range.getBoundingClientRect().left - label.right);
   });
-  out.intervals = [...document.querySelectorAll(".interval[data-drawn='true']")].map((wrap) => {
-    const values = [...wrap.querySelectorAll("table[data-role='drawing-twin'] tbody tr td:last-child")]
-      .map((td) => td.textContent);
-    const box = wrap.querySelector("svg").getBoundingClientRect();
-    const clipped = [...wrap.querySelectorAll("svg circle")].filter((mark) => {
+  // `UX-4658`: a row's bars are what compares values now; one line alone says its value and compares nothing.
+  out.intervals = [...document.querySelectorAll(".bar-lines")].filter(shown).filter((list) => list.querySelectorAll(".track").length > 1).map((wrap) => {
+    const values = [...wrap.querySelectorAll(".bar-line")].map((line) => line.textContent);
+    const box = wrap.querySelector(".track").getBoundingClientRect();
+    const clipped = [...wrap.querySelectorAll(".track > *")].filter((mark) => {
       const r = mark.getBoundingClientRect();
       return r.left < box.left - 0.5 || r.right > box.right + 0.5;
     }).length;
@@ -115,12 +115,13 @@ class TestTheSixLowDefectsStayFixed:
 
     def test_l2_the_key_hint_is_keys_not_a_checkbox(self, measured):
         keys = measured[1440]["keys"]
-        assert keys and keys["kbd"] == 2 and "[ ]" not in keys["text"], keys
+        assert keys and keys["kbd"] == 3 and "[ ]" not in keys["text"], keys
 
-    def test_l2_a_rail_title_that_cannot_fold_wears_no_border(self, measured):
-        title = measured[1440]["title"]
-        assert title and title["disabled"], title
-        assert title["border"] == "rgba(0, 0, 0, 0)", title
+    def test_l2_no_rail_row_looks_pressable_and_is_not(self, measured):
+        """`UX-4654`: the title that could not fold is gone; every row of the list acts, and none is boxed."""
+        rows = measured[1440]["rows"]
+        assert len(rows) >= 5 and not [row for row in rows if row["disabled"]], rows
+        assert {row["border"] for row in rows} == {"rgba(0, 0, 0, 0)"}, rows
 
     @pytest.mark.parametrize("width", [1440, 390])
     def test_l3_no_numeric_header_or_description_is_monospace(self, measured, width):
@@ -136,7 +137,7 @@ class TestTheSixLowDefectsStayFixed:
 
     def test_l6_a_strip_compares_at_least_two_values_and_clips_no_mark(self, measured):
         bad = [one for one in measured[1440]["intervals"] if one["distinct"] < 2 or one["clipped"]]
-        assert bad == [], (measured["label"], measured[1440]["intervals"])
+        assert measured[1440]["intervals"] and bad == [], (measured["label"], measured[1440]["intervals"])
 
     @pytest.mark.parametrize("width", [1440, 390])
     def test_l6_a_decomposition_keeps_its_labels_inside_its_axis(self, measured, width):

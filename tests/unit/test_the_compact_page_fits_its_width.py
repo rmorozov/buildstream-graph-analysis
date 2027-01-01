@@ -90,9 +90,10 @@ _MEASURE = (
       .map((c) => `${dl.closest("[data-section]")?.dataset.section}: ${c.tagName}.${c.className}`));
   const tables = [...document.querySelectorAll("main table")].filter(shown);
   const name = (t) => t.dataset.table || t.closest("[data-section]")?.dataset.section;
-  const pastViewport = tables.filter((t) => t.getBoundingClientRect().right > vw + 0.5).map(name);
-  const mustFit = tables.filter((t) => t.dataset.table === "constraints"
-                                || t.querySelector("td table"));
+  const pastViewport = tables.filter((t) => !t.closest("#figures td") && t.getBoundingClientRect().right > vw + 0.5).map(name);
+  // `UX-4660`: a record of the list of every figure is raw rows in a scroll box of its own, which the page never drew before.
+  const mustFit = tables.filter((t) => /(^|\.)constraints$/.test(t.dataset.table)
+                                || t.querySelector("td table") && !t.closest("#figures"));
   const scrolling = mustFit.filter((t) => t.scrollWidth > t.clientWidth + 0.5)
     .map((t) => `${name(t)} ${t.scrollWidth}/${t.clientWidth}`);
   const splitWords = [];
@@ -112,19 +113,20 @@ _MEASURE = (
   // The review page's own run id; a fixture's "run" is too short to be cut.
   const h1 = document.querySelector("h1#run-name");
   if (h1) h1.textContent = "20260303T091500Z";
-  const mark = document.querySelector("#wordmark");
-  const sameRow = h1 && mark && Math.abs(h1.getBoundingClientRect().top - mark.getBoundingClientRect().top) < 16;
-  // The rail's Top shows once the page is scrolled past its first screen.
-  scrollTo(0, 3 * innerHeight);
-  dispatchEvent(new Event("scroll"));
-  const steps = [...document.querySelectorAll(".toc-steps button")].filter(shown);
+  // `UX-4654`: the name stands on one line of the header, with nothing of it cut.
+  const name_lines = document.createRange();
+  name_lines.selectNodeContents(h1);
+  const sameRow = new Set([...name_lines.getClientRects()].map((r) => Math.round(r.top))).size === 1;
+  // The questions of the list, and the menu's own rows.
+  document.querySelector("#run-menu details").open = true;
+  const steps = [...document.querySelectorAll(".toc button, #run-menu .menu-list > button")].filter(shown);
   const keys = document.querySelector(".toc-keys");
   const clipped = steps.filter((b) => b.scrollWidth > b.clientWidth + 0.5
       || (keys && shown(keys) && hit(b.getBoundingClientRect(), keys.getBoundingClientRect())))
     .map((b) => `${b.textContent} ${b.scrollWidth}/${b.clientWidth}`);
   return { overCaption, pastDocument, unlabelled, stacked, overlaps, offScreen, doubled, unclipped, narrowed, steps: steps.length, clipped, strayChildren, doorless, described: described.length,
            evidence: document.querySelectorAll("article.finding dl.evidence").length, pastViewport, scrolling, splitWords,
-           axes: document.querySelectorAll("[data-section=floors] .draw-axis").length,
+           axes: document.querySelectorAll("main :is(.draw-axis, .lane-axis)").length,
            dls: document.querySelectorAll("dl").length, mustFit: mustFit.map(name),
            h1: h1 ? [h1.scrollWidth, h1.clientWidth, sameRow] : null };
 })()
@@ -154,9 +156,9 @@ class TestTheCompactPageFitsItsWidth:
         label, found = measured
         for width, got in found.items():
             assert got["axes"] > 0 and got["dls"] > 0 and got["h1"], (label, width, got)
-        assert found[1440]["steps"] == 3, (label, found[1440]["steps"])
+        assert found[1440]["steps"] > found[390]["steps"] >= 3, (label, found[1440]["steps"], found[390]["steps"])
         if label != "golden":
-            assert "constraints" in found[390]["mustFit"], (label, found[390]["mustFit"])
+            assert "capacity_recommendation.constraints" in found[390]["mustFit"], (label, found[390]["mustFit"])
 
     def test_no_tick_label_overlaps_another(self, measured):
         label, found = measured
@@ -192,7 +194,7 @@ class TestTheCompactPageFitsItsWidth:
         label, found = measured
         assert {w: g["narrowed"] for w, g in found.items() if g["narrowed"]} == {}, label
 
-    def test_the_rail_steps_show_their_whole_labels(self, measured):
+    def test_the_list_and_the_menu_show_their_whole_labels(self, measured):
         label, found = measured
         assert {w: g["clipped"] for w, g in found.items() if g["clipped"]} == {}, label
 

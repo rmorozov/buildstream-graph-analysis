@@ -28,7 +28,10 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-_OPEN = 'for (const b of document.querySelectorAll("section.chapter")) b.setAttribute("data-open", "true");'
+_OPEN = (
+    'for (const b of document.querySelectorAll("section.chapter")) b.setAttribute("data-open", "true");'
+    + pages.EVERY_TABLE_JS
+)
 
 #: Every paged table walked to its end; the fragment read after two steps of the first.
 _WALK = (
@@ -123,14 +126,18 @@ def walked(browser, big):
 
 
 @needs_browser
-def test_four_tables_page_the_population(walked):
+def test_every_table_over_a_page_pages_the_population(walked):
     keys = sorted(t["key"] for t in walked["tables"])
-    assert keys == ["binary_cost", "element_deltas", "elements", "wall_clock_share_us"], keys
+    # `UX-4660`: with every table of the list of figures drawn.
+    assert {"binary_cost", "elements", "wall_clock_share_us"} <= set(keys), keys
 
 
 @needs_browser
 def test_page_two_is_rank_eleven_and_the_pages_walk_the_ranking(walked):
     for table in walked["tables"]:
+        # `UX-4660`: a population no column ranks is in the list of every figure too, in the order it was published.
+        if table.get("column") is None or table["key"] == "element_join":
+            continue
         whole = [v for page in table["pages"] for v in page]
         total = int(table["badge"].split(" of ")[1].replace(",", ""))
         assert len(whole) == total == 1202, (table["key"], len(whole), total)
@@ -245,12 +252,16 @@ _RELOAD_READ = r"""
 #: Every pager and sort button's accessible name, over every chapter opened.
 _NAMES = (
     r"""
-(() => {
+(async () => {
   """
     + _OPEN
     + r"""
+  await new Promise((done) => setTimeout(done, 50));
   const name = (b) => b.getAttribute("aria-label") || b.textContent.trim();
-  return [...document.querySelectorAll(".table-pager button, button.th-sort")].map(name);
+  const drawn = [...document.querySelectorAll("table[data-table]")].filter((t) => !t.closest("#figures")).map((t) => t.dataset.table);
+  return [...document.querySelectorAll(".table-pager button, button.th-sort")]
+    // `UX-4660`: a table that stands under its own question too is one table, met twice.
+    .filter((b) => !b.closest("#figures") || !drawn.includes(b.closest("[data-table]")?.dataset.table)).map(name);
 })()
 """
 )

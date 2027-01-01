@@ -56,7 +56,11 @@ _TEXT = r"""
     const t = node.data.trim();
     if (/(?<![\w.])\d{4,}(\.\d)? h\b/.test(t) || /(?<![\w.])\d{4,}\.\d+×/.test(t)) found.push(t.slice(0, 60));
   }
-  const started = [...document.querySelectorAll("dt, th, label")]
+  // `UX-4660`: a figure of the list, found by its name.
+  const search = document.querySelector("#figures input[type=search]");
+  search.value = "started at";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  const started = [...document.querySelectorAll("#figures .figures > li > span")]
     .find((n) => /Started at/.test(n.textContent));
   return { found, started: started?.parentElement?.textContent.replace(/\s+/g, " ") ?? null };
 })()
@@ -102,9 +106,9 @@ class TestAnInstantIsNotADuration:
     def test_no_value_reads_an_epoch_as_hours_or_a_ratio_as_thousands(self, tmp_path_factory):
         uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path_factory.mktemp("instant"))
         with Browser(chrome) as browser:
-            seen = browser.measure(uri, _TEXT)
+            seen = browser.measure(uri, pages.every_table(_TEXT))
         assert seen["found"] == []
-        assert re.search(r"Started at, since the epoch\s*\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC", seen["started"] or ""), (
+        assert re.search(r"Started at, since the epoch.*?\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC", seen["started"] or ""), (
             seen
         )
 
@@ -131,6 +135,7 @@ _COMPARE_TEXT = r"""
   const text = document.body.innerText;
   return {
     notes: [...document.querySelectorAll("[data-role=uniform-columns]")].map((n) => n.textContent),
+    moved: document.getElementById("culprits")?.textContent ?? "",
     negMs: text.match(/-\d{4,} ms/g) ?? [],
   };
 })()
@@ -157,15 +162,15 @@ def test_the_constant_column_sentence_says_both_runs_not_presence_both(two_plane
     uri, _ = two_plane
     with Browser(chrome) as browser:
         seen = browser.measure(uri, _COMPARE_TEXT)
-    said = [n for n in seen["notes"] if "both" in n]
-    assert said, seen["notes"]
-    assert not [n for n in seen["notes"] if re.search(r"Presence|[a-z]+_[a-z]+", n)], seen["notes"]
-    assert any("In both runs" in n for n in said), said
+    assert "in both builds" in seen["moved"], seen["moved"][:300]
+    # `UX-4661`: the comparison is lines, so its views say it, and no note does.
+    assert not [n for n in [*seen["notes"], seen["moved"]] if re.search(r"[Pp]resence|\b[a-z]+_[a-z]+\b", n)], seen
     assert seen["negMs"] == [], seen["negMs"]
 
 
 _BIG = ("--layers", "20", "--width", "60")
 
+#: `UX-4654`: the header's capture day holds a year, which is no count either.
 #: A count's bare run of four digits; a run touching a word, `.,:/#-` (uid, path, decimal, date, hex) is no count.
 _BARE = r"/(?<![\w.,:\/#-])\d{4,}(?!\w|[.:\/-]\d)/"
 
@@ -184,7 +189,7 @@ const BARE = %s;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (/\b\d{4,}\b rows/.test(node.data)) rows.push(node.data.trim().slice(0, 80));
-    if (!node.parentElement?.closest("script, code, pre") && BARE.test(node.data)) bare.push(node.data.trim().slice(0, 80));
+    if (!node.parentElement?.closest("script, code, pre, #run-instant") && BARE.test(node.data)) bare.push(node.data.trim().slice(0, 80));
   }
   const out = { cards: cards.length, demand: /Is leaf(yes|no)/.test(document.getElementById("element-layer10-mod010-bst")?.textContent ?? ""), bools, rows, bare, badges: null };
   const table = document.querySelector('table[data-table="elements"]');

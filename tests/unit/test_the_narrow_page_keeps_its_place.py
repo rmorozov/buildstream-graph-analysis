@@ -45,6 +45,9 @@ _LAYOUT = (
     + r"""
 (async () => {
   await open();
+  """
+    + pages.EVERY_TABLE_JS
+    + r"""
   const lines = (node) => {
     const range = document.createRange();
     range.selectNodeContents(node);
@@ -60,7 +63,7 @@ _LAYOUT = (
   const code = [...document.querySelectorAll("main code")]
     .filter((c) => !/\s/.test(c.textContent.trim()) && lines(c) > 1)
     .map((c) => c.textContent.slice(0, 40));
-  const cells = [...document.querySelectorAll('[data-section="binary_cost"] td.num')];
+  const cells = [...document.querySelectorAll('table[data-table^="binary_cost"] td.num')];
   return { stacked, code, cells: cells.length,
            wrapped: cells.filter((c) => lines(c) > 1).map((c) => c.textContent) };
 })()
@@ -82,7 +85,7 @@ _TOP = (
   press();
   await wait(300);
   const again = history.length - before;
-  const all = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Expand all");
+  const all = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Open everything");
   all.click();
   await wait(1500);
   const box = document.querySelector(`section.chapter[data-chapter="${id}"]`);
@@ -96,7 +99,7 @@ _TOP = (
 _YIELD = r"""
 (async () => {
   const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
-  const all = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Expand all");
+  const all = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Open everything");
   all.click();
   await frame();
   const to = Math.min(window.scrollY + 1500, document.documentElement.scrollHeight - window.innerHeight);
@@ -106,14 +109,11 @@ _YIELD = r"""
 })()
 """
 
-#: `UX-1208`: the reader reads at `y`, climbs to the folded rail by `climb`, opens it and presses `press`, then Back.
+#: `UX-1208`: the reader reads at `y`, presses `press` from there, then Back. `UX-4654`: the header's row
+#: of tools stays in sight, so there is no climb to a rail and no place to remember across one.
 _RAILED = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  const rest = () => new Promise((done) => {
-    addEventListener("scrollend", () => setTimeout(done, 100), { once: true });
-    setTimeout(done, 1000);
-  });
   // Under load the page is still laying out after a fixed wait: measure once height and scrollY hold for 250 ms.
   const settle = async () => {
     for (let last = "", i = 0; i < 40; i++) {
@@ -123,38 +123,36 @@ _RAILED = r"""
       await wait(250);
     }
   };
-  let y = Math.min(9000, document.documentElement.scrollHeight - innerHeight);
-  scrollTo(0, y);
-  await rest();
+  scrollTo(0, Math.min(9000, document.documentElement.scrollHeight - innerHeight));
   await settle();
-  y = scrollY;
-  // A reread: up to half way and dwell there 2 s, the last place read (UX-1208 follow-up, walk N2).
-  if (CLIMB === "reread") { y = Math.round(y / 2); scrollTo(0, y); await rest(); await wait(2000); await settle(); }
+  const y = scrollY;
   // UX-1350: the block read, since a scrollY moves under the reader as unrendered sections settle.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
-  const read = document.elementFromPoint(innerWidth / 2, under).closest("main [id]");
+  let read = null;
+  for (let at = under; !read && at < innerHeight; at += 8) read = document.elementFromPoint(innerWidth / 2, at).closest("main [id]");
   const readTop = read.getBoundingClientRect().top;
-  // A wheel climbs in notches, each a scrollend of its own (UX-1208 follow-up); a jump is one.
-  if (CLIMB !== "jump") while (scrollY > 0) { scrollBy(0, -400); await rest(); }
-  else { scrollTo(0, 0); await rest(); }
-  const rail = document.querySelector(".toc");
-  const folded = rail.getAttribute("data-folded");
-  document.querySelector(".toc-title").click();
-  await wait(300);
-  const press = PRESS === "all"
-    ? document.querySelector(".toc [data-all='false']")
-    : [...document.querySelectorAll(PRESS === "chapter" ? ".toc [data-toc-chapter]" : ".toc [data-toc]")].at(-1);
-  press.click();
-  await wait(1500);
+  const tool = document.querySelector(PRESS === "all" ? "#run-menu summary" : "#go-to"), seat = tool.getBoundingClientRect();
+  const reach = seat.top >= 0 && tool.contains(document.elementFromPoint(seat.left + 9, seat.top + 9));
+  if (PRESS === "chapter") {
+    tool.value = document.querySelector("#go-to option").value;
+    tool.dispatchEvent(new Event("change", { bubbles: true }));
+  } else if (PRESS === "all") {
+    document.querySelector("#run-menu [data-all='false']").click();
+  } else {
+    const link = document.querySelector("main a").cloneNode(true);
+    link.href = "#" + [...document.querySelectorAll("section.chapter section[data-section][id]")].find((s) => !s.closest("details")).id;
+    document.body.append(link);
+    link.click();
+  }
+  await wait(1200);
   const after = Math.round(scrollY);
   await new Promise((done) => {
-    addEventListener("popstate", () => setTimeout(done, 1000), { once: true });
+    addEventListener("popstate", () => setTimeout(done, 600), { once: true });
     history.back();
   });
   await settle();
-  return { y: Math.round(y), after, back: Math.round(scrollY), height: innerHeight, read: read.id,
-           drift: Math.round(read.getBoundingClientRect().top - readTop),
-           folded, rail: rail.getAttribute("data-folded") };
+  return { y: Math.round(y), after, reach, back: Math.round(scrollY), height: innerHeight, read: read.id,
+           drift: Math.round(read.getBoundingClientRect().top - readTop) };
 })()
 """
 
@@ -227,13 +225,12 @@ def test_a_reader_who_scrolls_during_the_landing_is_not_pulled_back(browser, uri
 
 
 @needs_browser
-@pytest.mark.parametrize("climb", ["jump", "steps", "reread"])
 @pytest.mark.parametrize("press", ["link", "all", "chapter"])
 @pytest.mark.parametrize("label", ["big", *sorted(pages.FIXTURES)])
-def test_back_after_a_rail_link_or_expand_all_lands_where_the_reader_read(browser, uris, big, label, press, climb):
-    drive = _RAILED.replace("PRESS", f'"{press}"').replace("CLIMB", f'"{climb}"')
+def test_back_after_a_link_a_question_or_open_everything_lands_where_the_reader_read(browser, uris, big, label, press):
+    drive = _RAILED.replace("PRESS", f'"{press}"')
     got = browser.measure({**uris, "big": big}[label], drive, width=390, height=844)
-    # `UX-4490`, `UX-4633`: golden's landed page is 2.7 screens at 390, and a reread is half way down it.
+    # `UX-4490`, `UX-4633`: golden's landed page is 2.6 screens at 390.
     assert got["y"] > 0.8 * got["height"], got
     assert abs(got["drift"]) <= LINE_PX, got
-    assert got["rail"] == got["folded"] == "true", got
+    assert got["reach"], "the control is out of the reader's sight"

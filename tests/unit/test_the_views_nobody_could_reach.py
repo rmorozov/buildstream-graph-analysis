@@ -113,7 +113,7 @@ class TestTheBandIsReachable:
 
         out = _render("renderBand", compare)
         assert out["rendered"], "renderBand still returns null for what the server serves"
-        assert out["attrs"]["data-where"]
+        assert out["answer"].startswith(("Yes, it is ", "No, it is ", "It cannot be said")), out["answer"]
 
     @needs_node
     def test_it_still_returns_nothing_for_an_analyze_document(self, tmp_path):
@@ -202,14 +202,14 @@ class TestTheTrendPlotsWhatItPromised:
         )
 
     @needs_node
-    def test_the_y_axis_is_duration_not_size(self, tmp_path):
+    def test_the_bar_is_duration_not_size(self, tmp_path):
         """The guard that was missing. The old tests asserted that a
         trend was drawn and never what it plotted, which is how the
         narrowing survived a round.
 
         Discriminating by construction: duration and size move in
-        *opposite* directions across these rows, so a chart of one is
-        upside down against a chart of the other.
+        *opposite* directions across these rows, so a list of bars of one
+        is upside down against a list of the other.
         """
         rows = [
             {
@@ -243,13 +243,11 @@ class TestTheTrendPlotsWhatItPromised:
         out = _render(
             "renderTrend", {"schema": schemas.STORE, "project": "/p", "count": 3, "total_bytes": 600, "snapshots": rows}
         )
-        ys = [float(p["cy"]) for p in out["points"] if "cy" in p]
-        assert len(ys) == 3, out
-        # y grows downward, so a rising duration means a falling y.
-        assert ys[0] > ys[1] > ys[2], f"y went {ys} - the axis is following size, not duration"
+        # Newest first, so a rising duration reads as a shortening list.
+        assert [round(one["to"], 3) for one in out["bars"]] == [1, 0.667, 0.333], out["bars"]
 
     @needs_node
-    def test_the_verdict_colours_the_point(self, tmp_path):
+    def test_the_verdict_stands_on_the_line_it_is_of(self, tmp_path):
         rows = [
             {
                 "stamp": s,
@@ -265,7 +263,7 @@ class TestTheTrendPlotsWhatItPromised:
         out = _render(
             "renderTrend", {"schema": schemas.STORE, "project": "/p", "count": 2, "total_bytes": 2, "snapshots": rows}
         )
-        assert any("verdict-regressed" in (p.get("class") or "") for p in out["points"]), out["points"]
+        assert [one["aside"] for one in out["bars"]] == ["regressed", ""], out["bars"]
 
     @needs_node
     def test_size_survives_in_the_tooltip(self, tmp_path):
@@ -335,27 +333,22 @@ _installDocument();
 
 const views = await import("./tests/viewer.mjs");
 const node = views["%s"](%s);
+if (node) views.fillRows(node);
 
-const points = [];
-let text = "";
+const bars = [];
+let text = "", answer = null;
 (function walk(n) {
   if (!n) return;
-  text += " " + (n.textContent ?? "");
-  if (n.className) n.attrs.class = n.attrs.class ?? n.className;
-  if ((n.attrs.class ?? "").includes("trend-point")) points.push(n.attrs);
+  text += " " + (n.textContent ?? "") + " " + (n.attrs?.title ?? "");
+  if (n.attrs?.["data-role"] === "section-answer") answer = n.textContent;
+  if (n.attrs?.class === "bar-line") {
+    const [, track, , aside] = n.children;
+    bars.push({ to: Number(track.children[0].style.getPropertyValue("--w")), aside: aside.textContent });
+  }
   (n.children ?? []).forEach(walk);
 })(node);
 
-const firstWithWhere = (function find(n) {
-  if (!n) return null;
-  if (n.attrs && n.attrs["data-where"]) return n.attrs;
-  for (const c of (n.children ?? [])) { const r = find(c); if (r) return r; }
-  return null;
-})(node);
-
-console.log(JSON.stringify({
-  rendered: Boolean(node), points, text, attrs: firstWithWhere ?? {},
-}));
+console.log(JSON.stringify({ rendered: Boolean(node), bars, text, answer }));
 """
 
 

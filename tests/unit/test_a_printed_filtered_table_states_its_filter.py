@@ -44,7 +44,7 @@ def test_a_printed_filtered_table_states_its_filter(uris):
             for width in (1440, 390)
         }
     for at, read in got.items():
-        assert read["print"] and read["more"] == "+1,160 more", (at, read)
+        assert read["print"] and read["more"] == "and 1,188 more", (at, read)
         assert read["before"]["filter"] is None and read["before"]["after"] == "none", (at, read)
         after = read["after"]
         assert "matched" in after["text"] and after["shown"], (at, read)

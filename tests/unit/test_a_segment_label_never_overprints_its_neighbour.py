@@ -68,14 +68,21 @@ _CONSTRUCTED = (
 """
 )
 
-_PAGE = (
-    "(() => {"
-    + _HITS
-    + """
-  return [...document.querySelectorAll(".decomposition .draw-axis")].map(hits);
+#: `UX-4658`: the page's own parts are lines of a list, so a line's name, bar, value and aside are what may not meet.
+_PAGE = r"""
+(async () => {
+  for (const row of document.querySelectorAll("section.chapter")) row.setAttribute("data-open", "true");
+  for (const row of document.querySelectorAll("details.answer-row")) row.open = true;
+  await new Promise((done) => setTimeout(done, 300));
+  return [...document.querySelectorAll(".bar-lines")].map((list) => ({ lines: list.children.length,
+    hits: [...list.children].flatMap((line) => {
+      const boxes = [...line.children].filter((n) => n.getClientRects().length).map((n) => [n.textContent || n.className, n.getBoundingClientRect()]);
+      const over = line.getBoundingClientRect();
+      return boxes.flatMap(([a, r], i) => [...(r.right > over.right + 1 ? [`${a} strays`] : []), ...boxes.slice(i + 1).filter(([, s]) =>
+        r.left < s.right - 0.5 && s.left < r.right - 0.5 && r.top < s.bottom - 0.5 && s.top < r.bottom - 0.5).map(([b]) => `${a} / ${b}`)]);
+    }) }));
 })()
 """
-)
 
 
 @pytest.fixture(scope="module")
@@ -114,6 +121,5 @@ class TestASegmentLabelNeverOverprintsItsNeighbour:
     def test_a_page_s_floors_never_intersect(self, browser, tmp_path_factory, label, width):
         uri = pages.export_uri(pages.FIXTURES[label], tmp_path_factory.mktemp(f"u1251-{label}-{width}"))
         out = browser.measure(uri, _PAGE, width, 900)
-        assert out, "no decomposition on the page"
+        assert out and all(o["lines"] for o in out), "no list of bars on the page"
         assert [o["hits"] for o in out] == [[] for _ in out], out
-        assert [o["strayed"] + o["untoned"] for o in out] == [[] for _ in out], out

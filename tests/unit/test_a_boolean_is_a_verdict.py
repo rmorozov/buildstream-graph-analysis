@@ -41,11 +41,12 @@ _READ = r"""
   };
   const where = (cell) => cell.closest("article[id]")?.id ?? cell.closest("[data-section]")?.dataset.section;
   const cells = [...document.querySelectorAll("dd, td")].map((cell) => [where(cell), cell.tagName, value(cell)]);
-  const verdict = document.querySelector('[data-section="capacity_verdict"]');
+  // `UX-4659`: the verdict is said in the row on the builders.
+  const verdict = document.querySelector('[data-section="capacity_recommendation"]');
   const label = (dt) => { const c = dt.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); };
   return {
     cells,
-    lead: verdict?.querySelector(":scope > .answer-row > summary > .section-answer")?.textContent ?? null,
+    said: [...verdict?.querySelectorAll(".note") ?? []].map((n) => n.textContent),
     terms: verdict ? [...verdict.querySelectorAll("dt")].map(label) : null,
   };
 })()
@@ -65,8 +66,8 @@ def read(browser, tmp_path_factory):
     for label, make in _BUILD.items():
         into = root / label
         uris[label] = pages.in_place_uri(make(into), into, f"{label}.html")
-    got = {(label, 1440): browser.measure(uri, _READ, 1440, 900) for label, uri in uris.items()}
-    got[("two_plane", 390)] = browser.measure(uris["two_plane"], _READ, 390, 844)
+    got = {(label, 1440): browser.measure(uri, pages.every_table(_READ), 1440, 900) for label, uri in uris.items()}
+    got[("two_plane", 390)] = browser.measure(uris["two_plane"], pages.every_table(_READ), 390, 844)
     yield got
     shutil.rmtree(root, ignore_errors=True)
 
@@ -88,7 +89,9 @@ def test_no_value_cell_reads_a_boolean_or_a_dash(read, label, width):
 @pytest.mark.parametrize("label,width", PAGES)
 def test_the_capacity_verdict_is_a_sentence(read, label, width):
     got = read[(label, width)]
-    assert got["lead"], f"{label} @{width}: #capacity_verdict does not open with a sentence"
+    kinds = ("Capacity matched demand", "Oversubscribed", "Undersubscribed", "The capacity checks did not run")
+    assert sum(note.startswith(kinds) for note in got["said"]) == 1, got["said"]
+    assert got["terms"] is not None, f"{label} @{width}: the capacity verdict is not said as a sentence"
     drawn = {"Oversubscribed", "Undersubscribed", "Checks ran"} & set(got["terms"])
     assert drawn == set(), f"{label} @{width}: the booleans the sentence answers are drawn again: {drawn}"
 

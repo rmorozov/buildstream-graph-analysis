@@ -71,13 +71,13 @@ LAYOUT_FOLDS = {
     "provenance": "one prose block: why this verdict. No depth to announce",
     "why-ranked": "one ranked reason, one block each - same",
     "long-text": "`UX-269`'s truncation: it shows the string it cut, and the rest is the same string",
-    "question-group": "counted already, in its own summary - `scheduling (3)`",
+    "row-menu": "a list of actions on its row (`UX-4650`). No depth to announce",
     "also-noted": "counted already, in its own summary - `Also noted · 4`, one level of cards (`UX-1249`)",
     "twin-row": "counted already, in its own summary - `as a table of 5 rows` (`UX-4490`)",
     "finding-row": "one finding behind its severity, title and next step (`UX-4484`). No depth to announce",
     "element-row": "one element behind its name, time and worth (`UX-4486`). No depth to announce",
     "rest": "counted already, in its own summary - `All 8 figures`, `4 stretches` (`UX-4488`)",
-    "overview-relation": "three sentences on how the overview's figures relate (`UX-1269`). No depth to announce",
+    "question": "one question for the trace viewer, its SQL and the control that runs it (`UX-4658`). No depth to announce",
 }
 
 
@@ -155,18 +155,17 @@ console.log(JSON.stringify({
     })(root, 0);
     return depths;
   })(),
-  // §3b: every section, and whether the rail lists it.
+  // §3b: every section, and whether the list has its question.
   sections: (() => {
     const nav = all(body, (n) => n.tagName === "nav"
       && String(n.className ?? "").includes("toc"))[0] ?? null;
-    const linked = new Set((nav ? all(nav, (n) => n.attrs?.["data-toc"]) : [])
-      .map((n) => n.attrs["data-toc"]));
+    // `UX-4654`: the list holds the questions, so a section's way in is the question it stands in.
+    const asked = new Set((nav ? all(nav, (n) => n.attrs?.["data-toc-chapter"]) : [])
+      .map((n) => `chapter-${n.attrs["data-toc-chapter"]}`));
     return all(root, (n) => n.attrs?.["data-section"]).map((s) => ({
       key: s.attrs["data-section"],
-      linked: linked.has(s.attrs["data-section"]) || (() => {
-        // `UX-4620`, `UX-4622`: an element's way in is its row, a part's the question it stands under.
-        if (s.attrs["data-element"] !== undefined) return linked.has("elements");
-        for (let up = s.parentNode; up; up = up.parentNode) if (linked.has(up.attrs?.["data-section"])) return true;
+      linked: (() => {
+        for (let up = s.parentNode; up; up = up.parentNode) if (asked.has(up.attrs?.id)) return true;
         return false;
       })(),
       collapsed: s.attrs["data-collapsed"] === "true" }));
@@ -297,11 +296,11 @@ class TestTheGradeWalk:
         """And the variables those `${H}` boxes interpolate - or the
         clause above has a hole shaped like a local constant, which is
         how the store diagram's `const H = 40` would have survived."""
-        source = (VIEWER / "views.js").read_text(encoding="utf-8")
-        assigns = re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", source)
-        assert assigns, "no figure height assigned in views.js"
-        for expr in assigns:
-            assert "SCALE[" in expr, f"a figure's height is a local constant: {expr}"
+        texts = [path.read_text(encoding="utf-8") for path in sorted((REPO / "bga/viewer").glob("*.js"))]
+        assert any('svg("svg"' in text for text in texts), "no figure is composed anywhere"
+        for text in texts:
+            for expr in re.findall(r"const (?:W = [^,;]+, )?H = ([^;]+);", text):
+                assert "SCALE[" in expr, f"a figure's height is a local constant: {expr}"
 
     def test_every_box_comes_from_the_scale(self, pages):
         boxes = _boxes()
@@ -351,8 +350,9 @@ class TestTheApparatusWalk:
         from test_apparatus_in_its_place import HEADER_LINE_BUDGET
 
         for name, path in exports.items():
-            blocks = re.findall(r"<(h1|p|div|ul|ol|table|section)\b", self._header(path))
-            assert len(blocks) <= HEADER_LINE_BUDGET, (name, blocks)
+            # `UX-4654`: the header's own children; what is in one is on its line.
+            blocks = re.findall(r"^  <(h1|p|div|ul|ol|table|section)\b", self._header(path), re.M)
+            assert 0 < len(blocks) <= HEADER_LINE_BUDGET, (name, blocks)
 
 
 @needs_node
@@ -388,10 +388,13 @@ class TestTheDepthWalk:
 
     def test_the_evidence_fold_is_one_of_the_counting_ones(self, pages):
         """Named, because it is what the pass found. A regression here
-        is a fold going quiet again, not a class disappearing."""
+        is a fold going quiet again, not a class disappearing.
+
+        `UX-4660`: the values it held are lines of the list of every
+        figure, so the folds named here are the ones its tables draw."""
         for name, page in pages.items():
-            evidence = [f for f in page["folds"] if f["cls"] == "evidence-detail"]
-            assert evidence, f"{name} has no evidence fold at all"
+            evidence = [f for f in page["folds"] if f["cls"] == "map"]
+            assert evidence, f"{name} folds no published value at all"
             for fold in evidence:
                 assert fold["levels"] and int(fold["rows"]) > 0, (name, fold)
 
@@ -413,11 +416,11 @@ class TestTheDepthWalk:
 class TestTheClickWalk:
     """§3b, over every section on the page. `UX-319`'s file measures the
     worst path and records the numbers; this asserts the property that
-    makes the measurement meaningful - every section is *in* the rail,
-    and none opens collapsed, so the budget is spent on navigation
+    makes the measurement meaningful - every section is under a
+    question of the list, and none opens collapsed, so the budget is spent on navigation
     rather than on undoing a default."""
 
-    def test_every_section_is_in_the_rail(self, pages):
+    def test_every_section_is_under_a_question_of_the_list(self, pages):
         for name, page in pages.items():
             missing = [s["key"] for s in page["sections"] if not s["linked"]]
             assert missing == [], (name, missing)

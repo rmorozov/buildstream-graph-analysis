@@ -14,22 +14,17 @@
  * comments and strings stripped and then read, rather than trusted.
  */
 import { plainValue, served } from "./primitives.js";
+import { fillRows } from "./rows.js";
 import { COPY_FORMAT_MIRROR, readCopyFormat } from "./viewstate.js";
-import { BARE_KEY, COMMAND, QUANTITY, COLUMNS, SERIES, UNDRAWN, DISTRIBUTION, KEYED_BY,
-         KEYED_BY_BINARY, KEYED_BY_ELEMENTS, KEYED_BY_TASK_UID, bytes,
-         childNode, cssId, dataKeyed, el, elementColumn, guessQuantity, heading,
-         hintsOf, itemsAsShown, keyAsShown, quantity, quantityFor, readerLabel,
-         sectionHead, tally, taskUid, title } from "./format.js";
+import {
+  COLUMNS, COMMAND, DISTRIBUTION, KEYED_BY, KEYED_BY_BINARY, KEYED_BY_ELEMENTS,
+  KEYED_BY_TASK_UID, QUANTITY, SERIES, UNDRAWN, childNode, cssId,
+  el, elementColumn, guessQuantity, heading, hintsOf, itemsAsShown,
+  quantity, quantityFor, readerLabel, sectionHead, tally, taskUid,
+  title,
+} from "./format.js";
 import { commandLine, identify, say } from "./controls.js";
-// UX-303: §2's two drawings. They import nothing and take their
-// formatter, so the quantity table stays here and the geometry stays
-// there.
-import { sparkline, strip, columnStrip, SERIES_MIN_POINTS,
-         GRADE_ANNOTATION, GRADE_EXHIBIT } from "./drawings.js";
-// UX-302: the style guide's §1 dispatch table, which decides *which*
-// control draws a structured value. The controls live here; the choice
-// between them lives there, so that "raw JSON unless deliberate" is a
-// rule with one enforcement point rather than a habit.
+import { GRADE_EXHIBIT, SERIES_MIN_POINTS, sparkline, strip } from "./drawings.js";
 import { CONTROLS, UNMAPPED, classify, noteUnmapped, depthSentence,
          distributionStrip, shapeOf } from "./shapes.js";
 import { enterTableFocus, focusedTable, leaveTableFocus, registerFocusTarget }
@@ -39,6 +34,14 @@ import { parseQuery, applyFilters, badgeText, rowJson, jsonNames, cellText,
          everyRow, ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, TABLE_OPENS_AT, drawBars, reorder, CARD_ROW, RECORDS }
   from "./tables.js";
 import { PATH_HEAD, PATH_TAIL, foldPath, foldedLabel } from "./views.js";
+import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, CELL_TEXT_CAP, OBJECT_INLINE_FIELDS, REVEAL_STEP, columnSpecs, inlineObject, isExplanation, memberTitle } from "./cells.js";
+// UX-303: §2's two drawings. They import nothing and take their
+// formatter, so the quantity table stays here and the geometry stays
+// there.
+// UX-302: the style guide's §1 dispatch table, which decides *which*
+// control draws a structured value. The controls live here; the choice
+// between them lives there, so that "raw JSON unless deliberate" is a
+// rule with one enforcement point rather than a habit.
 
 /**
  * `bga:columns` v2: an entry is a name, or an object saying what the
@@ -49,94 +52,6 @@ import { PATH_HEAD, PATH_TAIL, foldPath, foldedLabel } from "./views.js";
  * looking strings sorted as numbers and a column that should never be
  * sorted was sortable anyway. Declared beats sampled.
  */
-export function columnSpecs(hint, rows, node) {
-  const declared = hint[COLUMNS];
-  const present = (key) => rows.some((r) => key in (r ?? {}));
-  const drawable = (c) => present(c.key) || (c.or && present(c.or));
-  const itemNode = node?.items;
-  const fallback = () => [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))]
-    .filter((key) => !hint[UNDRAWN]?.includes(key))
-    .map((key) => ({ key }));
-  const specs = declared && declared.length
-    ? declared.map((c) => (typeof c === "string" ? { key: c } : { ...c }))
-              .filter(drawable)
-    : fallback();
-  return specs.map((spec) => {
-    const child = childNode(itemNode, spec.key);
-    const quantityName = spec.quantity ?? hintsOf(child)[QUANTITY]
-      ?? guessQuantity(spec.key);
-    return {
-      ...spec,
-      title: spec.title ?? title(spec.key, quantityName),
-      quantity: quantityName,
-      // Numeric-ness is declared by carrying a quantity, or observed
-      // only when nothing declared anything.
-      numeric: quantityName
-        ? true : rows.some((r) => typeof r?.[spec.key] === "number"),
-      sortable: spec.sortable !== false,
-      description: spec.description ?? hintsOf(child).description ?? null,
-    };
-  });
-}
-
-// UX-267: how a nested value is drawn, chosen by its measured shape.
-//
-// Every object and every array that was not an array-of-objects used to
-// render as `<details><summary>object</summary><pre>{raw JSON}</pre>`.
-// One branch, four complaints: a summary that says `object` so a reader
-// clicks each one to find out what it is, a wall of `JSON.stringify`
-// behind it, arrays read as JSON, and nothing searchable or bounded.
-//
-// Measured on a served 44-element run: 34 such cells, 32,393 characters
-// of `<pre>`, the largest 8,191 - and `elements.blast_radius` scales to
-// ~224,000 characters at 1,202 elements behind a label saying `object`.
-//
-// **The rule is width, not depth.** The document is 7 levels deep and
-// three nodes live at level 7; the mass is at 3-4 and the pain is the
-// level-2 maps with one key per element (Direction 12).
-//
-// **The fold is not the defect.** A spike replaced folds with tables
-// and took the document from 13.8 screens to 35.5; row-bounding got it
-// to 32.3 and a bounded height to 20.8. Keeping the fold and labelling
-// it `Blast radius · 44 entries` gives zero raw JSON at 14.9.
-export const OBJECT_INLINE_FIELDS = 4;
-
-export const ARRAY_INLINE_ITEMS = 6;
-
-// `UX-277`: how far the rule recurses *inside a cell*.
-//
-// The rule is width, not depth - but that governs which of the three
-// renderings a value gets, not how many tables may nest inside one
-// another. A table cell holding a table holding a table is three sets
-// of column headers and three sets of tools for one value, and the
-// document this page renders is seven levels deep.
-//
-// Two is where it stops: a cell may hold a table, and that table's
-// cells may hold one more. Past that the value is folded as text -
-// still labelled, still bounded, still one click from the whole thing,
-// which is what `renderText` already does for a long string.
-export const CELL_NEST_LIMIT = 2;
-
-// `UX-1029` (styleguide §3k): `boundedList`'s paging step - a reveal
-// mounts at most this many names besides the head and tail it keeps,
-// whatever number of times it is pressed.
-export const REVEAL_STEP = 60;
-
-/** `{k: v}` as one line - no click, because there is nothing to hide. */
-function inlineObject(value, node) {
-  const parts = [];
-  for (const [name, member] of Object.entries(value)) {
-    const kind = quantityFor(childNode(node, name), name);
-    parts.push(el("span", { class: "pair" },
-      el("span", { class: "pair-key", "data-key": name },
-        `${readerLabel(title(name, kind, dataKeyed(node, name)))} `),
-      el("span", { class: typeof member === "number" ? "num" : null,
-                   "data-raw": member === null ? "" : String(member) },
-         typeof member === "number" ? quantity(member, kind) : plainValue(member))));
-  }
-  return el("span", { class: "inline-object" }, ...parts);
-}
-
 /**
  * A map as a bounded, searchable table - the table only, never a
  * section (`buildTable`, not `renderTable`).
@@ -435,7 +350,7 @@ export function renderStructured(key, value, hint = {}, node = undefined,
   // `commandLine` returns `[code, button]` and this branch is a
   // *cell*, so it takes the code alone - the button belongs where
   // there is room for it, which is the two step lists in
-  // `decision.js` and `views.js`.
+  // `part_first.js` and `views.js`.
   //
   // Restored by `UX-450`. It was deleted to buy `UX-429` four
   // lines under the 1,500 ceiling, which left one branch of a §1
@@ -914,9 +829,26 @@ function foldTheMiddle(table, total, { runs, noun = "rows" }) {
   }
 }
 
+/** `UX-4660`: table `key` in the list of every figure, drawn; from then on it is where a link to `key` lands. */
+export function showTable(doc, key) {
+  if (!doc.getElementById(`table-${key}`)) fillRows(doc);
+  const seat = doc.getElementById(`table-${key}`);
+  seat?.querySelector("button[data-show]")?.click();
+  return seat;
+}
+
+/** The tables that the view in a link is about. */
+export function showNamed(doc, query) {
+  for (const name of new URLSearchParams(query ?? "").keys()) {
+    const path = /^[fnpsv]\./.test(name) ? name.slice(2).split(".") : [];
+    // A table inside a cell is named under its own table's path.
+    while (path.length && !showTable(doc, path.join("."))) path.pop();
+  }
+}
+
 /** `UX-1177`: narrow section `id`'s table to `query`, as a reader typing it would. */
 export function filterSection(doc, id, query) {
-  const box = doc.getElementById(id)?.querySelector("input.table-filter");
+  const box = (showTable(doc, id) ?? doc.getElementById(id))?.querySelector("input.table-filter");
   if (!box) return;
   box.value = query;
   box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -931,6 +863,13 @@ export function renderTable(key, rows, hint = {}, node = undefined,
                          "data-rail": heading(key, hint).rail },
     sectionHead(key, hint), tools, table);
 }
+
+/** `UX-4651`: a table inside a row: up to ten rows are read, not searched, so they carry no tools. */
+export function listTable(key, rows, hint = {}, node = undefined, options = {}) {
+  const { table, tools } = buildTable(key, rows, hint, node, 0, options);
+  return el("div", { class: "list-table" }, rows.length > LIST_READ ? tools : null, table);
+}
+const LIST_READ = 10;
 
 /**
  * The filter bar (one grammar: words, `column:value`, thresholds) and the copy affordances.
@@ -952,7 +891,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   // `UX-1177`: a phrase - "levels.1.elements" reads "Level 1 elements"; a published name keeps its case.
   const parts = key.split(".");
   // `UX-1197`: the task table's tools are named for its tasks, not for the share it also holds.
-  const named = parts.length === 1 && specs.some((spec) => spec?.role === KEYED_BY_TASK_UID) ? "Tasks" : parts.map((part, i) => {
+  const named = parts.length === 1 && specs.some((spec) => spec?.role === KEYED_BY_TASK_UID) && key !== "task_durations_us" ? "Tasks" : parts.map((part, i) => {
     const said = title(part, guessQuantity(part));
     const word = i && said !== part ? said.toLowerCase() : said;
     return /^\d+$/.test(parts[i + 1] ?? "") ? word.replace(/s$/, "") : word;
@@ -1421,51 +1360,6 @@ export function liftedCriticalPath(document, node) {
   return section;
 }
 
-// UX-269: a long value is truncated; a long *sentence* is not.
-//
-// Measured per field on a 44-element run:
-//
-//   678 chars  findings[].copy_text
-//   572 chars  floors.capacity_model_note
-//   393 chars  findings[].copy_text
-//   293 chars  attribution_hints.resource_wait_us
-//
-// Two families that want opposite treatment. `copy_text` is a
-// paragraph meant to be copied whole (`UX-224`) - truncating the cell
-// is right, truncating what the button yields would break it.
-// `capacity_model_note` and the `attribution_hints` strings are
-// *explanations*: long because they are careful, and hiding them by
-// default is how a reader stops seeing the caveat on a number.
-//
-// So a flat character cap is the wrong instrument, and the split is
-// declared rather than sniffed.
-export const CELL_TEXT_CAP = 160;
-
-export const EXPLANATIONS = {
-  capacity_model_note: "the caveat on the capacity numbers - hiding it "
-    + "by default is how a reader stops seeing it",
-  resource_wait_us: "attribution_hints prose: it explains what the "
-    + "number does and does not include",
-  note: "a field named `note` is an explanation by construction",
-  sentence: "UX-220's published sentence for a number - the whole "
-    + "point is that the reader sees it without asking",
-};
-
-function isExplanation(name) {
-  return Object.prototype.hasOwnProperty.call(EXPLANATIONS, name)
-    || name.endsWith("_note") || name.endsWith("_sentence");
-}
-
-/**
- * `UX-1141`: a map table's key column names a declared record member
- * by its title, never its key; a data-keyed map's names are data.
- */
-function memberTitle(column, raw, node) {
-  if (column !== "key" || !node || !BARE_KEY.test(raw)) return null;
-  if (readerLabel(raw) !== raw || dataKeyed(node, raw)) return null;
-  return title(raw, quantityFor(childNode(node, raw), raw));
-}
-
 /**
  * A long string as a truncated cell with the whole thing one click
  * away. The `…` is visible, never silent, and the full text stays
@@ -1496,5 +1390,3 @@ export function renderText(name, value, shown = null) {
 export const TABLE_OPENS_BOUNDED_ABOVE = 40;
 // `UX-1152`: at or under this many rows a table's tools carry no badge and no strip.
 const FEW_ROWS = 2;
-
-

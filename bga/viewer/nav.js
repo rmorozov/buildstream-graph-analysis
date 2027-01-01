@@ -21,8 +21,10 @@ export const RAILS = ["decide", "act", "prove", "investigate", "raw"];
 // UX-286: and the chapters the rail lists, which are the document's
 // grouping rather than a second one written here.
 // UX-1046: the rail row goes to its chapter; the fold is the document's.
-import { CHAPTERS, UNCHAPTERED, chapterFor, chapterBox, labelFold,
-         revealAndLand } from "./chapters.js";
+import { chapterBox, revealAndLand } from "./chapters.js";
+import { headRow } from "./primitives.js";
+import { el } from "./format.js";
+import { rowMenu } from "./rows.js";
 
 /** The sections the page actually rendered, in document order. */
 export function sections(root) {
@@ -38,127 +40,22 @@ export function sections(root) {
 // rather than re-exported through `views.js`: a re-export is
 // invisible to the export's `_module_order`, which walks `import`
 // lines, so the module would never be inlined.
-import { elementAnchor } from "./primitives.js";
-import { headRow } from "./primitives.js";
 
-/**
- * The named things inside one section, as a nested list - or `null`.
- *
- * A subsection is anything the section gave a name and an anchor:
- * today that is the folded maps `UX-267` labels. Bounded, because a
- * section with one entry per element would put the run's size back in
- * the rail (`UX-254` capped the one group that grows).
- */
-export const SUBSECTIONS_SHOWN = 8;
-
-/**
- * UX-289: the named views a section offers, as rail entries.
- *
- * "Reachable from the rail and from a link" is one requirement, not
- * two: the entry's `href` is `UX-211`'s fragment for that view, so it
- * is the link a reader copies, and the click applies it live rather
- * than waiting for a reload - the page reads the fragment once, at
- * load, and a rail that needed a reload to work would be a rail that
- * does not work.
- */
-function viewEntries(section, doc) {
-  const select = section?.querySelector?.("select.preset-view");
-  const options = [...(select?.children ?? [])];
-  if (options.length < 2) return null;
-  const table = select.getAttribute?.("data-table") ?? "elements";
-  const key = section.getAttribute("data-section");
-  const list = doc.createElement("ul");
-  list.className = "toc-sub";
-  for (const option of options) {
-    const name = option.value;
-    if (!name) continue;
-    const item = doc.createElement("li");
-    const link = doc.createElement("a");
-    link.href = `#${key}~v.${table}=${encodeURIComponent(name)}`;
-    link.setAttribute("data-toc-view", name);
-    // `UX-535`: the option's *label*, which already carries the count -
-    // the bare name collides with the section of the same name, and a
-    // rail with one label on two hrefs cannot be navigated by reading.
-    link.textContent = option.textContent ?? name;
-    link.addEventListener?.("click", () => {
-      if (select.value !== name) {
-        select.value = name;
-        select.dispatchEvent?.(new Event("change", { bubbles: true }));
-      }
-      // UX-671: only the reveal - `href`'s own default navigation
-      // already carries `key` into `location.hash`, and `UX-647`'s
-      // document-scoped listener recaptures the rest from there.
-      revealAndLand(section, "smooth");
-    });
-    item.append(link);
-    list.append(item);
-  }
-  return list;
-}
-
-export function subsections(section, doc) {
-  const views = viewEntries(section, doc);
-  if (views) return views;
-  // `UX-1146`: a published section drawn inside this one is its sub-entry.
-  const drawn = [...(section?.querySelectorAll?.("[data-rail-sub][id]") ?? [])];
-  if (drawn.length) {
-    const list = doc.createElement("ul");
-    list.className = "toc-sub";
-    for (const head of drawn) {
-      const item = doc.createElement("li");
-      const link = doc.createElement("a");
-      link.href = `#${head.getAttribute("id")}`;
-      link.setAttribute("data-toc-sub", head.getAttribute("data-rail-sub"));
-      link.textContent = String(head.getAttribute("aria-label") ?? head.textContent ?? "").trim();
-      item.append(link);
-      list.append(item);
-    }
-    return list;
-  }
-  const all = [...(section?.querySelectorAll?.("details.map > summary") ?? [])];
+/** `UX-1173`: an address for each fold a section names, so a link to one keeps landing; one id per fold. */
+export function nameFolds(section) {
+  const folds = [...(section?.querySelectorAll?.("details.map > summary") ?? [])];
   const bare = (fold) => fold.querySelector?.(".map-name")?.textContent ?? fold.textContent;
-  const names = all.map(bare);
-  // `UX-4489`: a fold in a table's cell is on the map only where its row has a name - a time is not one.
-  const folds = all.filter((fold) => {
-    const row = fold.closest?.("td")?.parentElement;
-    if (!row) return true;
-    if (/_us$/.test(row.querySelector("td").getAttribute("data-column") ?? "")) return false;
-    return names.filter((n) => n === bare(fold)).length < 2 || rowOf(fold) !== "";
-  });
-  if (folds.length < 2) return null;
-  const list = doc.createElement("ul");
-  list.className = "toc-sub";
+  const names = folds.map(bare);
   const taken = new Set();
-  for (const fold of folds.slice(0, SUBSECTIONS_SHOWN)) {
+  for (const fold of folds) {
     const target = fold.parentElement ?? fold;
-    // UX-1173: a name two folds share takes its row, so each rail entry reads apart.
-    const name = names.filter((n) => n === bare(fold)).length > 1
-      ? `${bare(fold)}${rowOf(target)}` : bare(fold);
-    const base = `${section.getAttribute("data-section")}--${
-      String(name).trim().toLowerCase().replace(/[^\w]+/g, "-")}`;
-    // UX-1173: one id per fold - a section's ids carry its key, so its own folds are the only rivals.
+    const name = names.filter((n) => n === bare(fold)).length > 1 ? `${bare(fold)}${rowOf(target)}` : bare(fold);
+    const base = `${section.getAttribute("data-section")}--${String(name).trim().toLowerCase().replace(/[^\w]+/g, "-")}`;
     let id = base;
     for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
     taken.add(id);
     if (!target.getAttribute?.("id")) target.setAttribute?.("id", id);
-    const item = doc.createElement("li");
-    const link = doc.createElement("a");
-    // A fold id is slugged DOM text; encode it so the href cannot carry markup.
-    link.href = `#${encodeURIComponent(target.getAttribute?.("id") ?? id)}`;
-    link.setAttribute("data-toc-sub", id);
-    link.textContent = String(name).trim();
-    item.append(link);
-    list.append(item);
   }
-  if (folds.length > SUBSECTIONS_SHOWN) {
-    const more = doc.createElement("li");
-    more.className = "toc-more muted";
-    // `UX-208`'s rule: a reader who cannot see the denominator cannot
-    // tell a bounded list from a short one.
-    more.textContent = `+${folds.length - SUBSECTIONS_SHOWN} More`;
-    list.append(more);
-  }
-  return list;
 }
 
 /** UX-1173: " · Level 3" for a fold in a record row - its first cell under its header; a map row's key already names the fold. */
@@ -279,7 +176,8 @@ export function collapsible(root, { document: doc, storage,
   for (const section of sections(root)) {
     const key = section.getAttribute("data-section");
     const heading = section.querySelector?.("h2, h3");  // UX-1018
-    if (!heading) continue;
+    // `UX-4655`: the first screen stays open, as its chapter does.
+    if (!heading || key === "decision") continue;
     const named = (heading.textContent || key).trim();
     // A finding card names its own; a nested section comes later and names its own over these.
     for (const door of section.querySelectorAll?.(".describe") ?? []) {
@@ -288,7 +186,7 @@ export function collapsible(root, { document: doc, storage,
       if (!door.closest("article")) door.setAttribute("aria-label", `What these mean: ${named}${term ? ` › ${term}` : ""}`);
     }
     // `UX-4486`: an element's card is a row, which folds itself.
-    if (heading.parentElement?.tagName === "SUMMARY") continue;
+    if (heading.closest?.("summary")) continue;
 
     const button = doc.createElement("button");
     button.className = "collapse";
@@ -345,227 +243,78 @@ export function collapsible(root, { document: doc, storage,
 }
 
 /**
- * The table of contents.
+ * `UX-4654`: the side list, the page's questions and nothing else.
  *
- * Generated from what was *rendered*, not from a hardcoded list, so a
- * section that a schema addition brings into being appears in the
- * contents with no edit here - the same property `UX-193` bought for
- * the sections themselves.
+ * Made from the chapters the page drew, so a question with nothing to say is not in it.
+ * A press is navigation: it opens the question and never shuts it.
+ * `UX-271` declined a third column for what is under a question; its own page lists that.
  */
-export function toc(root, { document: doc, controls } = {}) {
-  const keys = anchor(root);
-  if (!keys.length) return null;
-
-  const nav = doc.createElement("nav");
-  nav.className = "toc";
-  nav.setAttribute("aria-label", "Sections");
-
-  // UX-1058: a native button - Tab, Enter and Space come with it.
-  const heading = doc.createElement("button");
-  heading.setAttribute("type", "button");
-  heading.className = "toc-title";
-  heading.textContent = "Sections";
-  nav.append(heading);
-
-  // UX-286: grouped by chapter - the question the reader has - rather
-  // than by payload key order or by the rail. `UX-209` grouped this
-  // list by `bga:rail` and the document by nothing, so the rail's five
-  // groups described an arrangement the page did not have: `decision`,
-  // `findings` and `summary` all landed under `raw`, because they are
-  // built by the page and no schema node declares their rail. The
-  // chapters are the document's own grouping, so the list and the page
-  // agree by construction.
-  //
-  // Still generated from what was actually rendered, and the rail is
-  // still what places a section the chapter table does not name.
-  const order = [...CHAPTERS, UNCHAPTERED];
-  const grouped = new Map(order.map((chapter) => [chapter.id, []]));
-  for (const key of keys) {
-    const section = root.querySelector?.(`[data-section="${key}"]`)
-      ?? [...(root.children ?? [])].find(
-        (n) => n.getAttribute?.("data-section") === key);
-    // `UX-4620`: an element is a row of its table, not a section of the page.
-    if (section?.hasAttribute?.("data-element")) continue;
-    // `UX-4622`: nor is a part of a question, which stands under it.
-    if (section?.parentNode?.closest?.("section[data-section]")) continue;
-    const id = section?.getAttribute?.("data-chapter")
-      ?? chapterFor(key, section?.getAttribute?.("data-rail"));
-    grouped.get(grouped.has(id) ? id : UNCHAPTERED.id).push(key);
-  }
-
-  // Styleguide §3h: one `li[data-chapter]` per chapter, and only the row
-  // carrying `data-current` (the reader's chapter) shows its `ul.sections`.
-  const chapterList = doc.createElement("ul");
-  chapterList.className = "chapters";
-  nav.append(chapterList);
-
-  let marked = false;
-  for (const chapter of order) {
-    const members = grouped.get(chapter.id);
-    if (!members.length) continue;
-    const row = doc.createElement("li");
-    row.setAttribute("data-chapter", chapter.id);
-    const rail = chapter.id;
-    const list = doc.createElement("ul");
-    list.className = "sections";
-    // UX-254: the rail this list belongs to, so the stylesheet can
-    // bound the one group that grows with the run (`investigate` is
-    // one entry per focused element) without JS truncating anything.
-    list.setAttribute("data-rail", rail);
-
-    const box = chapterBox(root, chapter.id);
-    if (!marked) row.setAttribute("data-current", "true");
-    marked = true;
-    // Every row, the decision's included, is a press to its chapter (§3b).
-    const toggle = doc.createElement("button");
-    toggle.className = "toc-chapter-open";
-    toggle.setAttribute("type", "button");
-    toggle.setAttribute("data-toc-chapter", chapter.id);
-    toggle.textContent = `${chapter.title} ${members.length}`;
-    // A plain reference: the rail is still detached here, so `labelFold`
-    // could not find this button by query.
-    if (box) box.__railToggle = toggle;
-    // Navigation, not a fold: opens the chapter, never shuts it.
-    toggle.addEventListener("click", () => {
-      currentChapter(row, root);
-      const target = chapterBox(root, chapter.id);
+export function toc(root, { document: doc } = {}) {
+  anchor(root);
+  // Once the parts are in their places, so a fold's id carries the section it is drawn in, as a link to it always did.
+  for (const section of sections(root)) if (!section.hasAttribute?.("data-element")) nameFolds(section);
+  const boxes = [...(root.querySelectorAll?.("section.chapter") ?? [])];
+  if (!boxes.length) return null;
+  const list = el("ul", { class: "chapters" }, boxes.map((box) => {
+    const id = box.getAttribute("data-chapter");
+    const button = el("button", { type: "button", class: "toc-chapter-open", "data-toc-chapter": id }, box.getAttribute("aria-label"));
+    const row = el("li", { "data-chapter": id }, button);
+    button.addEventListener?.("click", () => {
+      currentChapter(row);
+      const target = chapterBox(root, id);
       if (target) revealAndLand(target);
     });
-    row.append(toggle);
-    if (row.getAttribute("data-current")) toggle.setAttribute("aria-current", "location");
-    labelFold(box);
-
-    for (const key of members) {
-      const item = doc.createElement("li");
-      const link = doc.createElement("a");
-      link.href = `#${key}`;
-      link.setAttribute("data-toc", key);
-      link.setAttribute("data-rail", rail);
-      // `UX-640`: the destination's own heading first - one label
-      // authority, so a question added to a heading reaches the rail.
-      const section = root.querySelector?.(`[data-section="${key}"]`);
-      link.textContent = sectionLabel(section, key);
-      // `UX-388`: a section that came back empty is still in the map,
-      // and says so there. Before this it was not in the document at
-      // all, so the rail was a list of what happened to be non-empty on
-      // this run and a reader comparing two runs had nothing to compare.
-      if (section?.getAttribute?.("data-empty") === "true") {
-        link.setAttribute("data-empty", "true");
-      }
-      item.append(link);
-      // UX-271: one level of nesting, so the rail stops being a flat
-      // list of 30+ entries.
-      //
-      // The request was a third column carrying the JSON structure.
-      // Declined and argued in Direction 12: a structural tree makes
-      // the *document's shape* the organising principle, which
-      // `UX-207` and `UX-199` moved away from - the rail is grouped by
-      // what you are trying to do - and a third column leaves under
-      // 900px of reading width at 1440, undoing `UX-254`. What the
-      // request is actually asking for is that the rail stop being
-      // flat, and that needs no column.
-      const inner = subsections(section, doc);
-      if (inner) item.append(inner);
-      list.append(item);
-    }
-    row.append(list);
-    chapterList.append(row);
-  }
-
-  if (controls) {
-    const row = doc.createElement("p");
-    row.className = "toc-controls";
-    for (const [text, shut] of [["Collapse all", true], ["Expand all", false]]) {
-      const button = doc.createElement("button");
-      button.textContent = text;
-      button.setAttribute("data-all", String(shut));
-      button.addEventListener("click", () => {
-        controls.all(shut);
-        // UX-1178: the chapter the rail names is the top again once the folds' heights are in.
-        const at = nav.querySelector?.("[data-current][data-chapter]")?.getAttribute("data-chapter");
-        const box = !shut && at ? chapterBox(root, at) : null;
-        if (box) revealAndLand(box);
-      });
-      row.append(button);
-    }
-    nav.append(row);
-  }
-  // UX-1173: a rail entry the ellipsis cuts is still readable whole on hover.
-  for (const a of nav.querySelectorAll?.("a") ?? []) {
-    if (!a.getAttribute("title")) a.setAttribute("title", a.textContent);
-  }
+    return row;
+  }));
+  const nav = el("nav", { class: "toc", "aria-label": "Questions" }, list);
+  currentChapter(list.children[0]);
   return nav;
 }
 
-/** Move the rail's chapter mark (`data-current`) to `row`; `labelFold`
- *  repaints the glyph of each row it touched. */
-export function currentChapter(row, root) {
+/** The side list as one control, for a page with no room beside the report: choosing a question is a press on its row. */
+export function goTo(nav) {
+  const rows = [...nav.querySelectorAll("[data-toc-chapter]")];
+  const select = el("select", { id: "go-to", name: "go-to", "aria-label": "Go to a question" },
+    rows.map((row) => el("option", { value: row.getAttribute("data-toc-chapter") }, row.textContent)));
+  select.addEventListener?.("change", () => rows.find((row) => row.getAttribute("data-toc-chapter") === select.value)?.click());
+  return select;
+}
+
+/** Move the "you are here" mark to `row`, in the list and in the phone's select. */
+export function currentChapter(row) {
   if (!row || row.getAttribute?.("data-current")) return;
-  const touched = [row];
   for (const other of row.parentElement?.children ?? []) {
-    if (!other.getAttribute?.("data-current")) continue;
     other.removeAttribute("data-current");
     other.querySelector?.("[data-toc-chapter]")?.removeAttribute("aria-current");
-    touched.push(other);
   }
   row.setAttribute("data-current", "true");
   row.querySelector?.("[data-toc-chapter]")?.setAttribute("aria-current", "location");
-  for (const one of touched) {
-    labelFold(chapterBox(root, one.getAttribute("data-chapter")));
-  }
+  const select = row.ownerDocument?.getElementById?.("go-to");
+  if (select) select.value = row.getAttribute("data-chapter");
 }
 
-/**
- * The rail learns where the reader is (`UX-399`, styleguide §6c).
- *
- * The rail has 77 entries on a real report and is 7.4 screens tall in
- * the document beside it, and until this it said nothing about which of
- * the 77 you were looking at. `IntersectionObserver` is the platform's
- * answer - no scroll handler, no layout read per frame, no library.
- *
- * `data-current` is the mark. One entry carries it: the topmost section
- * currently intersecting the viewport, which is the one whose heading a
- * reader would say they are "at". `aria-current="location"` is the same
- * fact for a screen reader, and is the attribute the spec has for
- * exactly this.
- *
- * Returns the observer so a caller can disconnect it, or `null` where
- * the platform has none - the DOM shim the module guards run on, and
- * any browser old enough to lack it. The rail is complete without the
- * mark; nothing here decides what is in it (`UX-199`'s rule for this
- * whole file).
- */
-/**
- * `UX-393`: **next section, previous section, back to the top.**
- *
- * Counted on the round-63 export: 9,316 px of page (7.4 screens at
- * 1,260), 77 rail entries, and *one* control matching next/prev/top -
- * an ordinary link to `#next_steps` inside a sentence. A reader
- * working through the findings in order had to move the pointer to
- * the rail, find the entry after the one they were on among 77, and
- * click it, for every section.
- *
- * **The rail is where they live, not a banner.** `UX-347`'s distance
- * budget measures scroll distance to content, and a 60px chrome bar
- * makes every measurement on every screen worse. The rail is already
- * sticky and already beside the content, so three buttons at its head
- * cost the reading column nothing.
- *
- * **The order is the rail's**, which is `anchor(root)`'s, which is
- * `UX-235`'s declared order - so "next" means the next section the
- * page says comes next, not the next one in the DOM. And "here" is
- * `scrollspy`'s `data-current` mark, so the two controls cannot
- * disagree about where the reader is: one of them puts the mark there
- * and the other reads it.
- *
- * Moving is a **click on the rail link**, not a second implementation
- * of what a rail link does. A folded chapter opens, the anchor
- * updates, the scroll happens - whatever the rail does, this does
- * (`UX-347`'s "every way in opens it first").
- *
- * Returns `{ node, next, previous, top }` so a guard can drive the
- * steps without a browser's chrome, or `null` where there is no rail.
- */
+/** `UX-4654`: what the page can do beside being read, behind one button: `items` are `rowMenu`'s, `more` the nodes under them. */
+export function pageMenu(root, nav, { controls, items = [], more = [] }) {
+  const all = (shut) => () => {
+    controls.all(shut);
+    // UX-1178: the question the list names is the top again once the folds' heights are in.
+    const at = nav.querySelector?.("[data-current][data-chapter]")?.getAttribute("data-chapter");
+    const box = !shut && at ? chapterBox(root, at) : null;
+    if (box) revealAndLand(box);
+    menu.open = false;
+    menu.querySelector("summary").focus?.({ preventScroll: true });
+  };
+  const menu = rowMenu([...items, { label: "Open everything", run: all(false) }, { label: "Shut everything", run: all(true) }], "this page");
+  const list = menu.children[1];
+  for (const button of list.children) {
+    if (/everything$/.test(button.textContent)) button.setAttribute("data-all", String(button.textContent.startsWith("Shut")));
+  }
+  const cap = (key) => el("kbd", {}, key);
+  list.append(...more, el("p", { class: "toc-keys", "data-step-keys": "[]" }, "Keys: ", cap("/"), " find, ", cap("["), " and ", cap("]"), " step"));
+  menu.ownerDocument?.addEventListener?.("pointerdown", (event) => { if (menu.open && !menu.contains(event.target)) menu.open = false; });
+  return menu;
+}
+
 /**
  * `UX-394`: **a run selector, in the page.**
  *
@@ -597,7 +346,7 @@ export function currentChapter(row, root) {
  * The identity is `UX-95`'s: what the run *is* - its stamp, its alias
  * and what it measured - never a directory name.
  */
-export function runSelector(nav, store, { document: doc, current = null,
+export function runSelector(nav, store, { document: doc, current = null, many = false,
                                           location: where = null } = {}) {
   const owner = doc ?? nav?.ownerDocument;
   if (!nav || !owner) return null;
@@ -685,260 +434,83 @@ export function runSelector(nav, store, { document: doc, current = null,
     box.append(other);
   }
 
-  const title = nav.querySelector?.(".toc-title");
-  if (title?.nextSibling) nav.insertBefore(box, title.nextSibling);
-  else nav.append(box);
+  // The page over all of them, where the server says it has one.
+  if (many) box.append(el("a", { href: "many.html" }, "All builds, side by side"));
+  nav.append(box);
   return { node: box, select, go };
 }
 
-export function stepper(root, nav, { document: doc, window: win } = {}) {
-  if (!nav) return null;
+/** `UX-393`, `UX-4654`: `[` and `]` step through the questions in the list's order; a step past an end stops there. */
+export function stepper(root, nav, { document: doc } = {}) {
   const owner = doc ?? root?.ownerDocument;
-  if (!owner) return null;
-  const view = win ?? owner.defaultView ?? null;
-
-  const links = () => [...(nav.querySelectorAll?.("[data-toc]") ?? [])];
-  //: Where the reader is, by `scrollspy`'s mark. With no mark - no
-  //: `IntersectionObserver`, or the page not yet scrolled - "next"
-  //: means the first section, which is what a reader at the top means.
-  const at = () => links().findIndex((link) => link.hasAttribute("data-current"));
-
-  // The mark is asynchronous: `IntersectionObserver` fires on a later
-  // task and the scroll it is watching is smooth, so two clicks in a
-  // row both read the *pre-click* mark and the second one goes
-  // nowhere. Measured in Chrome before this: six presses of Next, six
-  // times `decision`.
-  //
-  // So the stepper carries its own cursor and adopts the mark only
-  // when the mark has **moved on its own** - which is the reader
-  // scrolling, and is the one case where the mark knows something the
-  // cursor does not. A mark that is merely behind reads as the same
-  // value it had at the previous step, and that is what tells the two
-  // apart.
-  let cursor = -1;
-  let lastMark = -1;
+  if (!nav || !owner) return null;
   const step = (by) => {
-    const all = links();
-    if (!all.length) return null;
-    const marked = at();
-    // `UX-1203`: a short section still where the step landed it is not the reader scrolling past it.
-    const top = owner.getElementById?.(all[cursor]?.getAttribute?.("href")?.slice(1))
-      ?.getBoundingClientRect?.().top;
-    const landed = top >= 0 && top < (view?.innerHeight ?? 0) / 2;
-    const behind = cursor >= 0 && marked >= 0
-      && (marked === lastMark || landed) && marked !== cursor;
-    if (!behind && marked >= 0) cursor = marked;
-    lastMark = marked;
-    // From nowhere, `next` is the first and `previous` is the last:
-    // the ends of the order, not an error.
-    const to = cursor < 0 ? (by > 0 ? 0 : all.length - 1) : cursor + by;
-    // Clamped, not wrapped. The Falsification asks that pressing next
-    // past the end *stops*, and a reader who has reached the end of a
-    // report has not asked to start it again.
-    const bounded = Math.max(0, Math.min(all.length - 1, to));
-    cursor = bounded;
-    all[bounded].click?.();
-    return all[bounded];
+    const rows = [...nav.querySelectorAll("li[data-chapter]")];
+    const at = rows.findIndex((row) => row.hasAttribute("data-current"));
+    const row = rows[Math.max(0, Math.min(rows.length - 1, at + by))];
+    row?.querySelector("[data-toc-chapter]").click?.();
+    return row ?? null;
   };
-  // A pressed rail entry is a landing too, so the cursor starts from it, not from the mark.
-  nav.addEventListener?.("click", (event) => {
-    const link = event.target?.closest?.("[data-toc]");
-    if (!link) return;
-    cursor = links().indexOf(link);
-    lastMark = at();
-  });
-
-  const bar = owner.createElement("p");
-  bar.className = "toc-steps";
-  const button = (text, name, label, run) => {
-    const node = owner.createElement("button");
-    node.setAttribute("type", "button");
-    node.setAttribute("data-step", name);
-    node.setAttribute("aria-label", label);
-    node.textContent = text;
-    node.addEventListener("click", run);
-    bar.append(node);
-    return node;
-  };
-  const previous = () => step(-1);
-  const next = () => step(1);
-  const top = () => {
-    view?.scrollTo?.({ top: 0, behavior: "smooth" });
-    // The mark follows the scroll through `scrollspy`; nothing here
-    // writes it, so there is still one authority on "here".
-  };
-  button("\u2191 Top", "top", "Back to the top", top);
-  button("\u2190 Prev", "previous", "Previous section, or the [ key", previous);
-  button("Next \u2192", "next", "Next section, or the ] key", next);
-  // `UX-536`: the two accelerators were announced nowhere. Beside the
-  // controls they drive, which is where a reader looking for them is
-  // already looking.
-  const keys = owner.createElement("span");
-  keys.className = "toc-keys";
-  keys.setAttribute("data-step-keys", "[]");
-  // `UX-1153`: key caps, not "[ ]" - that read as an empty checkbox.
-  const cap = (key) => {
-    const node = owner.createElement("kbd");
-    node.textContent = key;
-    return node;
-  };
-  keys.append(cap("["), " and ", cap("]"), " step");
-  bar.append(keys);
-
-  // `UX-393`: back to the top appears once there *is* a top to go
-  // back to. Below the first screen it is a control that does nothing,
-  // which is the dead affordance `UX-194` ruled out.
-  const topButton = bar.querySelector?.('[data-step="top"]');
-  const showTop = () => {
-    const past = (view?.scrollY ?? 0) > (view?.innerHeight ?? 0);
-    if (topButton) topButton.hidden = !past;
-  };
-  showTop();
-  view?.addEventListener?.("scroll", showTop, { passive: true });
-
-  // The accelerator, for the keyboard reader `UX-223` established.
-  // Bracket keys because they are unmodified, unclaimed here, and on
-  // every layout; ignored while the reader is typing, or the palette
-  // would lose two characters.
+  // Not while the reader is typing.
   owner.addEventListener?.("keydown", (event) => {
-    if (event.key !== "[" && event.key !== "]") return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const tag = event.target?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if ((event.key !== "[" && event.key !== "]") || event.metaKey || event.ctrlKey || event.altKey
+        || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "")) return;
     event.preventDefault?.();
-    (event.key === "]" ? next : previous)();
+    step(event.key === "]" ? 1 : -1);
   });
-
-  // `UX-4485`: under the chapters, held at the rail's foot; the map leads.
-  const chapters = nav.querySelector?.("ul.chapters");
-  if (chapters?.nextSibling) nav.insertBefore(bar, chapters.nextSibling);
-  else nav.append(bar);
-  return { node: bar, next, previous, top };
+  return { next: () => step(1), previous: () => step(-1) };
 }
 
-/** `block: "nearest"` on `nav.scrollTop` alone (`UX-1054`): scroll the
- * rail just far enough to bring `link` inside its own box, never past
- * it, and never through `Element.scrollIntoView` - which would move
- * the document's sequential focus starting point along with it. A
- * link already inside the box is left exactly where it is. */
-function scrollRailTo(nav, link) {
-  if (!nav || typeof nav.scrollTop !== "number"
-      || typeof nav.getBoundingClientRect !== "function"
-      || typeof link?.getBoundingClientRect !== "function") return;
-  const navRect = nav.getBoundingClientRect();
-  const linkRect = link.getBoundingClientRect();
-  if (linkRect.top < navRect.top) nav.scrollTop -= navRect.top - linkRect.top;
-  else if (linkRect.bottom > navRect.bottom) {
-    nav.scrollTop += linkRect.bottom - navRect.bottom;
-  }
-}
-
+/**
+ * `UX-399`: the list says where the reader is.
+ *
+ * `data-current` is on one question: the last one that has started above the reading line, or the one
+ * a link landed on. Returns the observer, or null where the platform has none.
+ */
 export function scrollspy(root, nav, { observer } = {}) {
-  const Observer = observer
-    ?? (typeof IntersectionObserver === "function" ? IntersectionObserver
-                                                   : null);
-  if (!Observer || !nav) return null;
-  const links = new Map(
-    [...(nav.querySelectorAll?.("[data-toc]") ?? [])]
-      .map((link) => [link.getAttribute("data-toc"), link]));
-  const targets = sections(root)
-    .filter((s) => links.has(s.getAttribute("data-section")));
-  if (!targets.length) return null;
-
+  const Observer = observer ?? (typeof IntersectionObserver === "function" ? IntersectionObserver : null);
+  const targets = [...(root.querySelectorAll?.("section.chapter") ?? [])];
+  if (!Observer || !nav || !targets.length) return null;
+  const view = root.ownerDocument?.defaultView;
   const visible = new Set();
-  // Which of the sections on screen the reader would call "here": the
-  // last one that has already started above the reading line. Not the
-  // first in document order - the sticky header leaves the tail of the
-  // previous section on screen after a jump, and that section would
-  // keep the mark. Measured on `macro_micro`: jumping to `overview`
-  // marked `readers` under the first-in-order rule, and `evidence`
-  // under a nearest-to-the-top rule, because two headings 103px apart
-  // are both within a header's height of the top.
-  //
-  // The line is a fraction of the window rather than the header's
-  // measured height: the header is sticky and its height is a layout
-  // read of its own, and any line between the header and the first
-  // fifth of the screen picks the same section.
   const READING_LINE = 0.15;
-  const here = (on, height) => {
-    const line = height * READING_LINE;
-    // `UX-4490`: one-line sections end above the line, so the one a link landed on is here by its place under the header.
-    const view = root.ownerDocument?.defaultView;
+  const here = (on) => {
+    const line = (view?.innerHeight ?? 900) * READING_LINE;
+    const top = (box) => box.getBoundingClientRect?.().top ?? 0;
+    // `UX-4490`: a one-line question ends above the line, so the one a link landed on is here by its place under the header.
     const landed = Math.min(line, parseFloat(view?.getComputedStyle?.(on[0]).scrollMarginTop) || line);
-    const at = on.find((section) => Math.abs((section.getBoundingClientRect?.().top ?? Infinity) - landed) <= 2);
-    if (at && landed < line) return at;
-    let started = null;
-    for (const section of on) {
-      if ((section.getBoundingClientRect?.().top ?? 0) <= line) started = section;
-    }
-    // `UX-1046`: a section that ended above the line (a chapter head sits
-    // between it and the next) is not "here"; the next one on screen is.
-    const next = on[on.indexOf(started) + 1];
-    if (started && next
-        && (started.getBoundingClientRect?.().bottom ?? Infinity) <= landed) {
-      return next;
-    }
-    return started ?? on[0];
+    return on.find((box) => landed < line && Math.abs(top(box) - landed) <= 2) ?? on.filter((box) => top(box) <= line).pop() ?? on[0];
   };
-  // `UX-4499`: near the foot the page ends before what was pressed reaches the line, so the address says where "here" is.
-  const named = (view) => {
-    const id = view?.location?.hash?.slice(1).split("~")[0];
-    return id ? targets.find((s) => s.id === id || s.closest?.("section.chapter")?.id === id) : null;
-  };
-  // Already there: nothing scrolls, so no observer speaks.
-  nav.addEventListener?.("click", (event) => {
-    if (event.target?.closest?.("a[data-toc], [data-toc-chapter]")) setTimeout(() => { if (atFoot(root.ownerDocument?.defaultView)) mark(); }, 0);
-  });
-  const atFoot = (view) => {
+  const atFoot = () => {
     const page = root.ownerDocument?.documentElement;
     return page && view && page.scrollHeight - view.innerHeight - view.scrollY <= 1;
   };
-  const mark = () => {
-    // Document order: `targets` is in document order and `visible` is a
-    // set, so filtering here rather than iterating the set is what makes
-    // "the last one that has started" mean anything.
-    const on = targets.filter((s) => visible.has(s));
-    const view = root.ownerDocument?.defaultView;
-    const pressed = atFoot(view) ? named(view) : null;
-    const current = on.includes(pressed) ? pressed : on.length ? here(on, view?.innerHeight ?? 900) : null;
-    for (const link of links.values()) {
-      link.removeAttribute("data-current");
-      link.removeAttribute("aria-current");
-    }
-    const link = current && links.get(current.getAttribute("data-section"));
-    if (link) {
-      link.setAttribute("data-current", "true");
-      link.setAttribute("aria-current", "location");
-      currentChapter(link.closest?.("li[data-chapter]"), root);
-      // `UX-667`: the mark moves with the reader; the rail's own scroll
-      // follows it rather than leaving "you are here" to scroll off a
-      // rail the document has already carried past. `UX-1054`:
-      // `Element.scrollIntoView` moves Chrome's sequential focus
-      // starting point to the scrolled element, so the rail's own
-      // `scrollTop` is set instead, clamped the way `block: "nearest"`
-      // would be - a no-op once the link is already in view.
-      scrollRailTo(nav, link);
-    }
+  // `UX-4499`: near the foot the page ends before what was pressed reaches the line, so the address says where "here" is.
+  const named = () => {
+    const id = view?.location?.hash?.slice(1).split("~")[0];
+    return id ? targets.find((box) => box.id === id || box.querySelector(`[id="${CSS.escape(id)}"]`)) : null;
   };
-
+  const mark = () => {
+    const on = targets.filter((box) => visible.has(box));
+    if (!on.length) return;
+    const pressed = atFoot() ? named() : null;
+    const id = (on.includes(pressed) ? pressed : here(on)).getAttribute("data-chapter");
+    currentChapter(nav.querySelector(`li[data-chapter="${id}"]`));
+  };
+  // Already there: nothing scrolls, so no observer speaks.
+  nav.addEventListener?.("click", (event) => {
+    if (event.target?.closest?.("[data-toc-chapter]")) setTimeout(() => { if (atFoot()) mark(); }, 0);
+  });
   const watch = new Observer((entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) visible.add(entry.target);
-      else visible.delete(entry.target);
-    }
+    for (const entry of entries) visible[entry.isIntersecting ? "add" : "delete"](entry.target);
     mark();
-  // The whole viewport, so a section taller than the screen still
-  // counts as on screen while the reader is inside it. The reading
-  // line above is what turns "on screen" into "here".
   }, { threshold: 0 });
-  // A zero-height root on the reading line: a section edge crossing it,
-  // by scroll or by layout, is what moves the mark, and `watch` alone
-  // sees nothing while the set on screen stays the same.
+  // A zero-height root on the reading line: a question's edge crossing it moves the mark while the set on screen stays the same.
   const pct = READING_LINE * 100;
   const line = new Observer(mark, { rootMargin: `-${pct}% 0px -${100 - pct}% 0px` });
-  for (const section of targets) {
-    watch.observe(section);
-    line.observe(section);
+  for (const box of targets) {
+    watch.observe(box);
+    line.observe(box);
   }
   return watch;
 }
@@ -951,17 +523,37 @@ export function scrollspy(root, nav, { observer } = {}) {
  * anything - `UX-205` is where finding things *inside* a section
  * lives.
  */
-export function jumpTargets(root, payload, rail = null, uids = []) {
+export function jumpTargets(root, payload, uids = []) {
   // `UX-648`: the same label authority the rail asks, so rail, palette
   // and heading carry one string per section.
-  const targets = anchor(root).map((key) => ({
-    kind: "section", key,
-    text: sectionLabel(root.querySelector?.(`[data-section="${key}"]`), key),
-  }));
-  // `UX-1177`: and every fold and preset the rail lists, by its entry's text; a hit presses the entry.
-  for (const link of rail?.querySelectorAll?.("a[data-toc-sub], a[data-toc-view]") ?? []) {
-    const text = String(link.textContent ?? "").trim();
-    if (text) targets.push({ kind: "rail", key: link.getAttribute("href"), text, link });
+  const targets = anchor(root).map((key) => [key, root.querySelector?.(`[data-section="${key}"]`)])
+    .filter(([, section]) => !section?.hasAttribute?.("data-element"))
+    .map(([key, section]) => ({ kind: "section", key, text: sectionLabel(section, key) }));
+  // `UX-4654`: and the page's own questions, ahead of the ones under them.
+  targets.unshift(...[...(root.querySelectorAll?.("section.chapter") ?? [])]
+    .map((box) => ({ kind: "section", key: box.getAttribute("id"), text: box.getAttribute("aria-label") })));
+  const next = root.querySelector?.("#decision-next");
+  if (next) targets.push({ kind: "section", key: "decision-next", text: next.getAttribute("aria-label") });
+  // `UX-1177`: and every fold that has a name, by it and the row it is in.
+  const folds = [];
+  for (const fold of root.querySelectorAll?.("details.map[id] > summary") ?? []) {
+    const own = fold.parentElement;
+    // Not one in an element's card, nor one in a row an element's name or a time is all that tells apart.
+    const first = own.closest("td")?.parentElement.querySelector("td")?.getAttribute("data-column") ?? "";
+    if (own.closest("section[data-element]") || /identity|uid|_us$/.test(first)) continue;
+    const name = (fold.querySelector(".map-name") ?? fold).textContent.trim(), row = rowOf(own);
+    folds.push([{ kind: "section", key: own.getAttribute("id"), text: name.endsWith(row) ? name : name + row }, own.closest("section")]);
+  }
+  // Two cells of one table whose folds read alike have no name to be found by.
+  targets.push(...folds.filter(([one, at]) => folds.filter(([two, there]) => there === at && two.text === one.text).length === 1).map(([one]) => one));
+  // `UX-289`: and every named view of a table, which the answer picks as its reader would.
+  for (const option of root.querySelectorAll?.("select.preset-view option") ?? []) {
+    const select = option.closest("select"), section = select.closest("section[data-section]");
+    if (!option.value || !section) continue;
+    targets.push({ kind: "section", key: section.getAttribute("id"), text: option.textContent, pick: () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    } });
   }
 
   const seen = new Set();
@@ -981,17 +573,11 @@ export function jumpTargets(root, payload, rail = null, uids = []) {
       }
     }
   }
-  // `UX-1186`: from the payload; the DOM mounts one page.
+  // `UX-1186`, `UX-4660`: from the payload: its table is drawn on the jump. `UX-1225`: the one keyed by it alone, ahead of the pair's.
   const binaries = new Set();
-  // `UX-1225`: a binary's place is the table keyed by it alone, ahead of a pair table that also holds it.
-  const alone = (table) => table.getAttribute("data-keyed-by") === "binary";
-  for (const table of [...root.querySelectorAll?.("table[data-keyed-by]") ?? []].sort((a, b) => alone(b) - alone(a))) {
-    if (!table.getAttribute("data-keyed-by").split(" ").includes("binary")) continue;
-    const key = table.getAttribute("data-table");
-    const section = table.closest?.("section[data-section]")?.getAttribute("data-section") ?? key;
-    const value = payload?.[key];
-    const names = Array.isArray(value) ? value.map((row) => row?.binary) : Object.keys(value ?? {});
-    for (const name of names) {
+  for (const section of ["by_binary", "binary_cost"]) {
+    const value = payload?.[section];
+    for (const name of Array.isArray(value) ? value.map((row) => row?.binary) : Object.keys(value ?? {})) {
       if (typeof name !== "string" || binaries.has(name)) continue;
       binaries.add(name);
       targets.push({ kind: "binary", key: name, text: name, section });
@@ -1042,38 +628,12 @@ export function paletteFacts(payload, uid) {
   };
 }
 
-/**
- * What the palette offers for one query, in groups.
- *
- * `context` says which preconditions this run meets. An action whose
- * precondition is absent is **not listed** - `UX-194`'s rule, applied
- * to more buttons than it was written for: a Perfetto row on a run with
- * no timeline is a dead affordance, and offering it is worse than not
- * having it.
- */
-export function paletteResults(targets, query, payload, context = {}, limit = 8) {
-  const hits = matches(targets, query, limit);
-  const elements = hits.filter((hit) => hit.kind === "element")
-    .map((hit) => ({ ...hit, facts: paletteFacts(payload, hit.key) }));
-  const sections = hits.filter((hit) => hit.kind === "section" || hit.kind === "rail");
-  const binaries = hits.filter((hit) => hit.kind === "binary");
-
-  const actions = [];
-  const first = elements[0];
-  if (first) {
-    actions.push({ id: "show", label: `Show everything about ${first.key}`,
-                   element: first.key,
-                   href: `#${elementAnchor(first.key)}` });
-    actions.push({ id: "focus", label: `Focus ${first.key}`,
-                   element: first.key, focus: true });
-    if (context.hasTimeline) {
-      actions.push({ id: "perfetto", label: `Inspect ${first.key} in Perfetto`,
-                     element: first.key, investigate: true });
-    }
-    if (context.hasBlast) {
-      actions.push({ id: "blast", label: `Blast radius of ${first.key}`,
-                     element: first.key, blast: true });
-    }
-  }
-  return { elements, actions, sections, binaries };
+/** What the box offers for one query: elements by the time they took, the longest first, then questions, then programs. */
+export function paletteResults(targets, query, payload) {
+  const of = (kind) => matches(targets.filter((one) => one.kind === kind), query, Infinity);
+  const elements = of("element").map((hit) => ({ ...hit, facts: paletteFacts(payload, hit.key) }))
+    .sort((a, b) => (b.facts?.duration_us ?? -1) - (a.facts?.duration_us ?? -1));
+  const sections = of("section"), binaries = of("binary");
+  return { elements: elements.slice(0, 6), sections: sections.slice(0, 4), binaries: binaries.slice(0, 4),
+           found: { elements: elements.length, sections: sections.length, binaries: binaries.length } };
 }

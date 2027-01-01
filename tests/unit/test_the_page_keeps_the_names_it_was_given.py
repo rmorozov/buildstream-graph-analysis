@@ -151,7 +151,9 @@ def browser():
 def looked(browser, tmp_path_factory):
     into = tmp_path_factory.mktemp("u374")
     return {
-        label: browser.measure(pages.export_uri(pages.FIXTURES[label], into, name=f"{label}.html"), _LOOK, 1440, 900)
+        label: browser.measure(
+            pages.export_uri(pages.FIXTURES[label], into, name=f"{label}.html"), pages.every_table(_LOOK), 1440, 900
+        )
         for label in sorted(pages.FIXTURES)
     }
 

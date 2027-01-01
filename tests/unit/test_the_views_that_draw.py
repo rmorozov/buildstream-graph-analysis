@@ -31,12 +31,16 @@ from bga import schemas
 GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 # `UX-337`: the sections used to be one file. They are three - the
 # chapters `views.js` grew too long to hold moved to `element.js`
-# and `decision.js` unchanged - and these clauses are about the
-# *sections*, not about a filename, so they read all three. Reading
+# and the parts unchanged - and these clauses are about the
+# *sections*, not about a filename, so they read them all. Reading
 # only `views.js` would have quietly stopped seeing
 # `renderElementHistory`, which is exactly the drawing the set
 # below argues for.
-SECTION_MODULES = ("views.js", "element.js", "decision.js")
+SECTION_MODULES = (
+    "views.js",
+    "element.js",
+    *(f"part_{one}.js" for one in ["first", "time", "machine", "elements", "compare", "trust"]),
+)
 
 
 def _sections_source():
@@ -253,7 +257,7 @@ class TestTheStoreTrend:
 
     def test_failed_and_interrupted_snapshots_are_marked_distinctly(self):
         """Marked, not hidden: they are on the disk, so they are on the
-        chart. A trend that quietly dropped them would answer the drift
+        list. A trend that quietly dropped them would answer the drift
         question with a curated subset."""
         rendered = self._render(
             self._store_doc(
@@ -265,31 +269,24 @@ class TestTheStoreTrend:
                 ]
             )
         )
-        assert rendered["points"] == 4, "a snapshot was dropped from the chart"
-        assert rendered["incomplete"] == {"b": "failed", "c": "interrupted"}
-        assert "polygon" in rendered["shapes"] and "circle" in rendered["shapes"], (
-            "complete and incomplete snapshots draw the same shape"
-        )
-        assert "What the crosses are" in rendered["text"]
-        assert "The store (4 snapshots)" in rendered["text"]
-        assert "failed" in rendered["text"] and "interrupted" in rendered["text"]
+        said = {line["name"]: (line["tone"], line["aside"]) for line in rendered["lines"]}
+        assert said == {
+            "d @last": ("time", ""),
+            "c @prev, interrupted": ("rest", "not finished"),
+            "b failed": ("rest", "not finished"),
+            "a": ("time", ""),
+        }, "a snapshot was dropped from the list, or a finished and an unfinished one read alike"
 
-    def test_every_verdict_and_an_unmeasured_build_has_its_own_shape(self):
-        """UX-1685: `square` and `square-open` were drawn as the diamond; an unmeasured build is no verdict's shape."""
+    def test_every_verdict_and_an_unmeasured_build_has_its_own_word(self):
+        """UX-1685: no two verdicts read alike, and an unmeasured build reads as none of them."""
         kinds = [*schemas.VERDICT_KINDS, None]
         rows = [
             {"stamp": str(at), "bytes": 1, "alias": None, "has_run": True, "total_duration_us": 5, "verdict_kind": kind}
             | {"incomplete_reason": None if kind else "failed"}
             for at, kind in enumerate(kinds)
         ]
-        drawn = self._render(self._store_doc(rows), schemas.schema(schemas.STORE))["drawn"]
-        assert len(drawn) == len(kinds)
-        looks = {}
-        for marker, verdict, tag, points, cx, cy, opacity in drawn:
-            at = [tuple(map(float, one.split(","))) for one in (points or "").split()]
-            left, top = (min(x for x, _ in at), min(y for _, y in at)) if at else (cx, cy)
-            looks[verdict or marker] = (tag, tuple((round(x - left, 1), round(y - top, 1)) for x, y in at), opacity)
-        assert len(set(looks.values())) == len(kinds), looks
+        lines = self._render(self._store_doc(rows))["lines"]
+        assert len({line["aside"] for line in lines}) == len(kinds), lines
 
     def test_one_snapshot_is_not_a_trend(self):
         assert self._render(
@@ -366,13 +363,6 @@ class TestTheViewsStayThin:
     # in, with the reason beside it. A fourth still fails; adding one
     # means naming it here and saying what the table could not have said.
     DRAWINGS = {
-        # A candidate's position between a noise band and the range the
-        # baselines actually spanned. In prose this took a paragraph and
-        # still read like a paradox (UX-170's disputed region).
-        "renderBand",
-        # A series of runs with a verdict shape per point. A table of
-        # the same rows cannot show the shape of a drift.
-        "renderTrend",
         # UX-226: one element's duration across the snapshots, beside
         # its sentence. Three rows of a table per element section, in a
         # report with hundreds of them, is not a thing anyone reads.
@@ -424,7 +414,7 @@ class TestTheViewsStayThin:
         # legitimately contains the word "regression" (it is quoting what
         # compare declines to call the result), and the first draft of
         # this guard flagged its own explanation.
-        bare = re.sub(r'"[^"\n]*"|\'[^\'\n]*\'|`[^`]*`|//[^\n]*', "", source)
+        bare = re.sub(r'"[^"\n]*"|\'[^\'\n]*\'|`[^`]*`|//[^\n]*|/\*.*?\*/', "", source, flags=re.S)
         for word in ("percentile", "stddev", "regress", "quantile", "Math.sqrt"):
             assert word.lower() not in bare.lower(), (
                 f"{word} in code suggests the page is recomputing the analysis rather than rendering it"
@@ -454,22 +444,16 @@ const mod = await import("./tests/viewer.mjs");
 const out = mod.%s(%s);
 if (!out) { console.log(JSON.stringify({ empty: true })); }
 else {
-  const shapes = new Set(), incomplete = {};
-  let drawn = [], points = 0, text = "";
+  mod.fillRows(out);
+  const lines = [];
   (function walk(node) {
-    text += " " + (node.text ?? "") + " " + (node.textContent ?? "");
-    if (String(node.className).includes("trend-point")
-        || String(node.attrs.class ?? "").includes("trend-point")) {
-      points += 1;
-      shapes.add(node.tagName);
-      drawn.push([node.attrs["data-marker"], node.attrs["data-verdict"], node.tagName, node.attrs["points"],
-                  node.attrs["cx"], node.attrs["data-cy"], node.attrs["fill-opacity"]]);
-      if (node.attrs["data-incomplete"])
-        incomplete[node.attrs["data-stamp"]] = node.attrs["data-incomplete"];
+    if (node.attrs.class === "bar-line") {
+      const [name, track, , aside] = node.children;
+      lines.push({ name: name.textContent, tone: track.children[0].attrs["data-tone"], aside: aside.textContent });
     }
     (node.children ?? []).forEach(walk);
   })(out);
-  console.log(JSON.stringify({ drawn, points, shapes: [...shapes], incomplete, text }));
+  console.log(JSON.stringify({ lines }));
 }
 """
 

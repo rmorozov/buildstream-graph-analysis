@@ -74,9 +74,9 @@ listed under its topic as `§6e.N`; since round 142 every one is binding.
 | | §6e.6 | spacing comes from a 4px scale of tokens | binding |
 | | §5 | dark is the design surface; light and print carry the same tokens | binding |
 | **Controls** | §4c | a control acts on the scope its label names, and acknowledges the press | binding |
-| | §6d | every control is one of six resting grades | binding |
+| | §6d | every control is one of five resting grades | binding |
 | | §6e.4 | one `?` door per block, opening every description in it | binding |
-| | §6e.5 | at most one `primary` control per chapter | binding |
+| | §6e.5 | no control is filled with the accent | binding |
 | | §6e.7 | a hit area is at least 24x24 px, 44x44 under a coarse pointer | binding |
 | | §6e.8 | one focus ring on every focusable element; Tab follows reading order | binding |
 | | §6e.13 | one disclosure glyph pair; a fold's label names its content and count | binding |
@@ -384,7 +384,7 @@ the measurements:
    magnitude is length, state is status tone. A drawing that wants
    multi-hue series must amend this guide first (and will be asked
    what a legend would say that direct labels cannot).
-2. **One accent, eight jobs.** One hue does every job below, in rule
+2. **One accent, seven jobs.** One hue does every job below, in rule
    5's two grades: `--accent` for text-grade jobs, `--accent-mark` for
    fills. A job not in this table is a defect, and so is a second accent;
    `test_the_accent_does_only_its_listed_jobs.py` reads `style.css` and
@@ -392,18 +392,18 @@ the measurements:
 
    | job | grade | channel | selectors |
    |---|---|---|---|
-   | 1 links | accent | color | `a` `.path-box > .path-name` |
-   | 2 hover | accent | border | `button:hover` `button.primary:hover` `.investigate button:hover` `.chip:hover` |
+   | 1 links and text controls | accent | color | `a` `button.fold-more` `.more-lines` `.fix-line .copy-text` `.names button` |
+   | 1 links and text controls | accent | accent-color | `.work-left > input` |
+   | 2 hover | accent | border | `button:hover` `.investigate button:hover` `.chip:hover` |
    | 3 a toggle that is on | accent | border, box-shadow | `button[aria-pressed="true"]` |
    | 4 the current focus (§6e.8) | accent | outline | `a:focus-visible` `button:focus-visible` `input:focus-visible` `select:focus-visible` `summary:focus-visible` `[tabindex]:focus-visible` `code.next-command:focus-visible` `section[data-jumped="true"]` `[data-jumped="true"]` `.jump-hits li[data-active="true"] > button` |
    | 4 the current focus | accent | border | `.focus-bar` `.mark-summary` |
-   | 5 decision and promotion (rule 7) | accent | border | `.reader-lead` `section[data-promoted]` `.ask` |
+   | 5 decision and promotion (rule 7) | accent | border | `section[data-promoted]` |
    | 6 info and low severity | accent | border | `.finding[data-severity="info"]` `.finding[data-severity="low"]` `.advice[data-severity="info"]` `.advice[data-severity="low"]` |
-   | 7 the primary control (§6e.5) | accent-mark | background, border | `button.primary` |
-   | 8 drawing marks | accent-mark | fill | `.band-strip` `.trend-band` `.trend-point` `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
-   | 8 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.trend-median` `.series.exhibit .spark-point` |
-   | 8 drawing marks | accent-mark | background | `.wf-fill` `.horizon-bar` `.lane-mark` `td[data-bar]` `.saving-bar > span + span` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.histogram-bar` `.path-track > span` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.reach > span` |
-   | 8 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
+   | 7 drawing marks | accent-mark | fill | `.spark-point` `.decomposition-part:first-of-type` `.interval-mark` `.lane-level` |
+   | 7 drawing marks | accent-mark | stroke | `.spark-line` `.density-tick` `.series.exhibit .spark-point` |
+   | 7 drawing marks | accent-mark | background | `.wf-fill` `.lane-mark` `td[data-bar]` `.finding-row .title > .badge:first-child::before` `.split > span:first-child` `.chapter-findings .badge::before` `[data-section^="findings-"] .answer-row > summary .badge::before` `.levels-plot > span` `.levels-key > [data-kind="built"]::before` `.grade` `.track > span` `.fix-line > .track > [data-tone="rest"]` `.key-mark` `.dot` `.map-dot[data-tone="time"]` |
+   | 7 drawing marks | accent-mark | border | `.decomposition .draw-tick[data-tone="lead"]` |
 3. **Status tones are reserved and never alone.** good/warn/bad
    carry a shape, marker or label in the same element, always —
    `UX-212`'s rule, promoted from the trend dots to the whole page.
@@ -421,17 +421,15 @@ the measurements:
 6. **Emphasis is budgeted: one emphasized element per block.** The
    headline number is large once; a finding bolds its subject once;
    everything else is regular or muted. If two things in one block
-   demand emphasis, the block is two blocks. A `primary` control
-   spends none of the block's emphasis: §4.6 budgets type per block,
-   §6e.5 affordance per chapter.
+   demand emphasis, the block is two blocks.
 7. **A reader is a shape, not a hue** (`UX-668`). Five roles are past
    what §4.1 lets a drawing carry as a series and §4.2's one accent is
-   already spent on rule 2's eight jobs — a
+   already spent on rule 2's seven jobs — a
    fifth hue for "which role am I" would be a second accent and the
    CVD numbers §5 validates against were never budgeted for it. A
    promoted section wears rule 2's accent on a border, not a fill;
-   fills belong to rule 3's status tones, the one primary control
-   (§6e.5) and the drawings' marks (accent-mark) — plus the existing muted
+   fills belong to rule 3's status tones
+   and the drawings' marks (accent-mark) — plus the existing muted
    chip. "Anyone" wears every declared role's chip, muted — a
    reader sees what each role would promote before choosing one.
 
@@ -787,7 +785,7 @@ column re-read in round 73:
                  elements   landed   opened    words   controls    nodes
 golden                  4    3,800   15,618    7,144        427    2,498
 macro_micro            11    5,965   31,804   12,002        750    5,686
-budget, to 50 elts             2,800    8,000   14,400        908    7,900
+budget, to 50 elts             2,800    5,300   10,900        620    5,250
 
 scale               1,202    4,763   26,242   36,542      1,941   24,294
 budget, to 4,000 elts          7,000   32,000   41,000      2,300   27,500
@@ -814,7 +812,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          2,800   10,000   15,500      1,235    8,750
+budget, to 4,100 elts          2,800    5,000   11,000        650    5,500
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -1085,6 +1083,8 @@ and the bound.
   200 of 600 matched rows"); unfiltered it takes the rows shown. A
   boolean copies as a JSON boolean, and the format is one page-wide
   "Copy tables as Markdown" box, not one per table.
+- **A copy the browser refuses says so** and puts the text beside the
+  button, selected (`UX-4651`). "Copied" is read off the write, not the press.
 
 ## 6a. What this borrows from Apple, and what each borrowing costs (round 55)
 
@@ -1324,7 +1324,7 @@ paragraph below had aged by one module before anything read it.
 
 ```text
 $ git ls-files -- 'bga/viewer/*.js' | wc -l
-23                                  viewer modules
+35                                  viewer modules
 $ git grep -l 'el("table"' -- 'bga/viewer/*.js' | wc -l
 1                                   modules that construct a table
 ```
@@ -1432,20 +1432,19 @@ default. Counted over the booted export at 1440x900:
 that otherwise runs on a declared token palette. That is not a matter of
 taste: it is a control no rule in this repository has ever described.
 
-**The six grades**, keyed on the part of the appearance that carries
-them — background, border style, radius. A control is one of these or
+**The five grades**, keyed on the part of the appearance that carries
+them — background, border style, radius, colour. A control is one of these or
 it is a defect, and
 `tests/unit/test_every_control_has_a_resting_appearance.py` reads them
 out of a real browser rather than out of this file.
 
 | grade | look | what it is for |
 |---|---|---|
-| **standing** | `--muted-bg`, solid, 3px | a control you press on purpose — copy, investigate, the rail's steps |
-| **quiet** | transparent, solid, 3px | an inline toggle beside something it must not compete with — a fold, a chapter, a JSON door |
-| **reveal** | transparent, **dashed**, 3px | shows more of what is already here rather than acting: `fold-more`, `path-more` |
+| **standing** | `--muted-bg`, solid, 8px | a control you press on purpose — copy, investigate, the rail's steps |
+| **quiet** | transparent, solid, 8px | an inline toggle beside something it must not compete with — a fold, a chapter, a JSON door |
+| **text** | transparent, solid, 8px, **`--accent` words** | shows more of what is already here, or copies one line: `fold-more`, `more-lines`, `copy-text` (`UX-4652`; dashed until then) |
 | **door** | transparent, solid, **50%** | `UX-317`'s circular `?` |
-| **primary** | `--accent-mark`, solid, 3px | at most one per chapter: the first runnable next step's copy (§6e.5, `UX-1027`) |
-| **form-control** | `--panel`, solid, 3px | every `select` and text `input` at rest — the query builder, the view picker, the run picker (`UX-1051`) |
+| **form-control** | `--muted-bg`, solid, 8px | every `select` and text `input` at rest — the query builder, the view picker, the run picker (`UX-1051`) |
 
 The **quiet** grade declares no weight: it inherits its context's, 400 in body text and 700 in an `h2`/`h3`, and the guard reads the declared weight, not a comparison with the parent's.
 
@@ -1455,8 +1454,8 @@ not grades: the rail's "you are here" (`aria-current="location"`, weight
 and `--fg`, on the current chapter row and its section link alike) is
 one such state, and the guard reads each button with it lifted.
 
-`UX-436` asked for three. There were four, because **reveal** is a real
-distinction with exactly two members that now match each other, and
+`UX-436` asked for three. There were four, because **text** (dashed, and named reveal, until `UX-4652`) is a real
+distinction, and
 deleting it to reach a number would be the number driving the design;
 §6e.5 added the fifth.
 
@@ -1517,7 +1516,7 @@ distinct margin/padding/gap lengths                23 in style.css
 | 2 | **Consistency** | one concept, one word, one control, one place, on every bga surface — this page, its Perfetto and SQL pages, `describe()`; the reader's nouns (run, element, task, chain) are listed once, in this guide | two "why" controls per top action; three disclosure glyphs | 2 | the terminology matrix, below |
 | 3 | **Writing** | sentence case for every heading, label, button and rail entry — no `text-transform` on words; a plural follows its count, never `(s)` | four conventions; `element(s)`, `core(s)` | 2 | a rendered-string inventory first, below |
 | 4 | **Deference** | one `?` door per block, opening every description in it as one list | 191 doors in 39 blocks | 2 | booted: doors per block ≤ 1 |
-| 5 | **One primary action** | a fifth control grade, `primary` (accent fill), worn by at most one control **per chapter**; a chapter with no runnable next step has none | §6a's row, never decided | 3 | the scope, below |
+| 5 | **One primary action** | no control is filled with the accent: the fixes are rows of one kind, each with its own text-grade Copy (`UX-4655`; `UX-1027`'s one `primary` a chapter until then) | §6a's row, never decided | 3 | the scope, below |
 | 6 | **Harmony** | spacing comes from a scale on a 4px grid (`--space-1` 4px to `--space-8` 32px); no bare length in `margin`, `padding` or `gap` | 23 distinct lengths | 3 | source: every spacing value is a token |
 | 7 | **Accessibility: targets** | every control's hit area is at least 24x24 CSS px with a fine pointer and 44x44 with a coarse one — stricter than WCAG 2.2 AA, below; a small glyph takes padding, not a bigger glyph | door 14x14px | 2 | both pointers, links included, below |
 | 8 | **Accessibility: keyboard** | one focus ring, 2px accent, on every focusable element; Tab follows reading order; Escape leaves table focus; a sortable header is a button that shows its resting direction, sorts a quantity largest first on its first press, and ranks the whole population before any bound (`UX-1190`); a table of 10 rows or fewer has no sort, save a listing whose order is a claim - the critical path - which sorts at any length (`UX-1196`) | a designed ring on `button` only | 1 | the keyboard journey, below |
@@ -1552,7 +1551,7 @@ against the matrix, so a new word for an old concept reddens.
 
 Measured on `main` at `98ab850`, booted on `golden`/`macro_micro`: two
 "why" affordances on every top action (a plain `a.why` link to
-`#findings` and `renderWhyRanked`'s disclosure); `bga/viewer/views.js`'s
+`#findings` and `renderWhyRanked`'s disclosure); `bga/viewer/part_trust.js`'s
 "What this **capture** supports" heading against "Could not load this
 **run**", "This **run** names this element..." elsewhere on the same
 page; `bga/schemas.py` (651 `"description"` fields feeding the `?`
@@ -1568,7 +1567,7 @@ text. A row with no measured drift keeps its one word for completeness.
 |---|---|---|---|
 | the whole thing analyzed | run | build, capture | this report's headings/banners; 49 schema descriptions still say "build"/"capture" - not swept this round, `UX-1019` |
 | a BuildStream recipe | element | — | this report; `element\|KIND\|KIND\|n` is register (§4g item 3), not this row - a scheduler task (one fetch or build attempt on an element) is a different, kept concept, not a synonym for the element it acts on |
-| the longest dependency path | critical path | — | most prose already says "critical path" (`element.js`, `questions.js`, 20+ schema descriptions); four `decision.js`/`views.js` labels still say "chain", found but not fixed - renaming them costs 6 words, over §3e's `macro_micro` volume budget by 6 (`test_the_page_has_a_volume_budget.py`), so the guard does not yet enforce this row rather than trading one guard's red for another's |
+| the longest dependency path | critical path | — | most prose already says "critical path" (`element.js`, `questions.js`, 20+ schema descriptions); four `part_first.js`/`part_time.js` labels still say "chain", found but not fixed - renaming them costs 6 words, over §3e's `macro_micro` volume budget by 6 (`test_the_page_has_a_volume_budget.py`), so the guard does not yet enforce this row rather than trading one guard's red for another's |
 | an answer the page ranks | finding | — | this report |
 | the runbook step a reader takes | next step | — | this report |
 | the cap of builders at the host's cores (`UX-861`), as a binding constraint | host cores | — | the 2,402-element two-plane page read "Binding constraint: CPU" while 0.86 of 4 cores were busy (`UX-1246`); "CPU" stays the word for a CPU figure that binds unclamped, so it is not a rejected synonym here |
@@ -1631,12 +1630,10 @@ entry, `th` and `option` rendered on `golden`, `macro_micro`, the
 pages. The case rule and its exceptions (code, units, product names,
 acronyms) are then written from that inventory, and the guard reads it.
 
-**Rule 5, the scope.** A chapter is the unit a reader opens, and several
-can be open at once, so the budget is per chapter. The decision
-chapter's primary is the first next step's copy control; a chapter whose
-next step is not a runnable command has no primary rather than a
-promoted lesser control. The guard counts `primary` controls per
-chapter with every chapter open.
+**Rule 5, the scope.** Every chapter, open or shut. The first screen
+ranks its fixes by order and by a bar, so a filled button would say a
+second time which one is first. The guard counts `button.primary` with
+every chapter open and finds none.
 
 **Rule 7, the standard and this project's choice.** WCAG 2.2's 2.5.8
 (AA) asks for 24x24 CSS px but excepts a smaller target with enough
@@ -1664,7 +1661,7 @@ and its `aria-details` names the table (`UX-1202`,
 names its route: the density strip, decomposition and interval draw
 their table twin (§2a, §2f) behind a control in the same figure, and an
 annotation-grade drawing points at the table or values it sits beside
-with `aria-details`. The two exhibit drawings in `views.js`, the
+with `aria-details`. The two exhibit drawings in `part_compare.js`, the
 comparison band and the store trend, have no twin named here, so the
 row that lands this rule draws one for each. The guard asserts, per
 `svg[role=img]`, a non-empty name and a route that resolves to a node
@@ -1764,8 +1761,8 @@ not monospace, no `code` element, no copy control. Behind it:
 "argv": ["bga", "blast", "layer08/mod073.bst", "/tmp/…/run"]
 ```
 
-**The same field renders correctly two other places.** `decision.js:737`
-and `views.js:500` both do `argv.join(" ")` and attach a copy control.
+**The same field renders correctly two other places.** `part_trust.js`
+and `part_first.js` both do `argv.join(" ")` and attach a copy control.
 The third site declares it a table column (`bga/schemas.py:3134`) and
 gets the generic array path.
 
@@ -2290,9 +2287,8 @@ the plan is a fold under it, *What if I fix these?*.
 gravest severity, the words of its first finding and how many it holds. The
 groups were topics of their own; §3u seats them in the chapters.
 
-**A bar of one colour is a sentence** (`UX-4626`, `ONE_COLOUR`). Where one part
-is 90% of the wall clock or more, the chapter's sentence says every part and
-no bar is drawn. The figures and tables behind the path are one line under
+**A bar of one colour is a sentence** (`UX-4626`). The chapter's
+sentence says every part of the wall clock, and no bar repeats it (`UX-4658`). The figures and tables behind the path are one line under
 it.
 
 ## 3s. An order that answers, a question with a box, a verdict (round 373)
@@ -2381,6 +2377,26 @@ doubt, a mark and a sentence a row. The chapter's sentence says *High
 confidence* only where every recorded task was timed and no check failed. When,
 where and by what the run was captured is one line under it, and the rest is
 one fold.
+
+## 3v. The shapes every part is drawn in (round 379)
+
+Nine rounds drew four kinds of row: a question, a finding, a fix, an element,
+each with a mark, a bar and buttons of its own.
+
+**A part is drawn in the shapes of `rows.js`** (`UX-4651`) and builds no fold,
+bar or menu itself: `row` is a question with its answer beside it; `barList`
+is bars, eight in sight and the rest one press away; `fixRow` is what to fix,
+what it saves and its command; `views` is a choice of a few; what a row can do
+besides opening is behind one menu; `alsoFound` is a part's last row, the
+findings it does not draw. A shape takes words and shares and works nothing
+out. A body that is a function is made when its row opens, or once the page is
+idle, so the browser's search and paper meet every row. A table of ten rows or
+fewer has no tools (`listTable`).
+
+**A chapter is a card on the ground, a well stands in a card** (`UX-4652`).
+Blue is only what can be pressed (§4.2); measured time is teal; a field has
+one look and a button one of five (§6d). The styles travel in the modules'
+gzip, and the page's ground and ink are inline, so nothing flashes white.
 
 ## 3i. The header budget (round 115)
 
@@ -2519,12 +2535,12 @@ the census runs at the largest class.
 | population | bound at rest | the step past it | named in |
 |---|---|---|---|
 | table rows (§1: array of objects, array of arrays) | opens whole at `UNROLL_AT` rows or fewer, a row holding a fold counted as `FOLD_ROW_WEIGHT` (`UX-2853`), bounded past it (`UX-1185`) | filter, preset, Top-N, table focus; "All rows" under `ALL_ROWS_CEILING`, the paging step past it (`UX-1028`) | `structured.js`, `tables.js` |
-| nested cell | `CELL_NEST_LIMIT` levels inline | table focus (§3a) | `structured.js` |
-| cell text | `CELL_TEXT_CAP` characters | the labeled fold | `structured.js` |
+| nested cell | `CELL_NEST_LIMIT` levels inline | table focus (§3a) | `cells.js` |
+| cell text | `CELL_TEXT_CAP` characters | the labeled fold | `cells.js` |
 | long scalar array | count + folded list | not measured here | `shapes.js` |
 | map (`dl`), one key per element | bounded pairs (`UX-419`) | the rest leave the document (`UX-526`) | §3e |
-| chain and element lists | `PATH_HEAD` + `PATH_TAIL` | "+N more" pages `REVEAL_STEP` names at a time (`UX-1029`) | `views.js`, `structured.js`; `element.js` through `app.js`'s `bounded` (`UX-1037`); a finding's `elements` in `sections.js` (`UX-1053`) |
-| a blast answer's elements, served page only | `BLAST_ROWS` rows, nearest first | "‹ Prev" and "Next ›" replace the page (`UX-2940`) | `views.js` |
+| chain and element lists | `PATH_HEAD` + `PATH_TAIL` | "+N more" pages `REVEAL_STEP` names at a time (`UX-1029`) | `views.js`, `cells.js`; `element.js` through `app.js`'s `bounded` (`UX-1037`); a finding's `elements` in `findings.js` (`UX-1053`) |
+| a blast answer's elements, served page only | `BLAST_ROWS` rows, nearest first | "‹ Prev" and "Next ›" replace the page (`UX-2940`) | `part_elements.js` |
 | findings | 40 cards, the rest as fragment targets | "Show all" hydrates once (§3j) | §3j |
 | a list inside a sentence (finding text, a chapter's answer) | the top few by name, the rest as a count | the section or table the sentence cites | the analyzer's sentences |
 | evidence, overview | `EVIDENCE_SHOWN`, `OVERVIEW_SHOWN` | not measured here | `sections.js`, `primitives.js`; the culprits are table rows (`UX-1188`) |
@@ -2642,7 +2658,7 @@ and holds each path to it, both ways.
 | `element_join[].unused_dependencies` | reveal | element list |
 | `optimization_horizon[].entering` | reveal | element list, per step |
 | `element_join[].recommendations` | table | element list |
-| `findings[].evidence.steps[].entering` | JSON door | `findings`' door |
+| `findings[].evidence.steps[].entering` | JSON door | the menu of the row its finding stands in |
 | `restructuring[].elements` | JSON door | `restructuring`'s door |
 | `element_join[].aggregating_dependencies` | not drawn | by construction |
 | `element_join[].worst_redundancy.elements` | not drawn | by construction |
@@ -2756,7 +2772,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 |---|---|---|
 | §1 | `test_the_mapping_is_law.py` | named |
 | §1a | `test_a_command_renders_as_a_command.py`, `test_a_counted_figure_is_derived.py`, `test_a_new_control_class_lands_declared.py`, `test_the_contract_names_its_vocabulary.py`, `test_the_vocabulary_has_the_shape.py` | |
-| §1b | `test_the_page_names_who_held_a_job_slot.py`, `test_the_host_series_names_what_slowed_it.py`, `test_the_merge_carries_every_field.py`, `test_a_finding_says_whether_it_is_new_since_the_baseline.py`, `test_a_traced_elements_binaries_reach_the_page.py`, `test_a_low_cores_busy_chain_element_is_recommended.py`, `test_analyze_finds_the_report_beside_a_capture.py`, `test_physical_cores_are_context_beside_the_logical_denominator.py`, `test_a_build_tool_source_reach_is_expected.py` |  |
+| §1b | `test_the_page_names_who_held_a_job_slot.py`, `test_the_host_series_names_what_slowed_it.py`, `test_the_merge_carries_every_field.py`, `test_a_finding_says_whether_it_is_new_since_the_baseline.py`, `test_a_traced_elements_binaries_reach_the_page.py`, `test_a_low_cores_busy_chain_element_is_recommended.py`, `test_analyze_finds_the_report_beside_a_capture.py`, `test_physical_cores_are_context_beside_the_logical_denominator.py`, `test_a_build_tool_source_reach_is_expected.py`, `test_every_figure_is_in_one_list.py` |  |
 | §1c | `test_the_first_finding_is_an_action.py`, `test_findings_are_listed_by_severity.py`, `test_the_binary_question_has_a_binary_total.py`, `test_the_page_checks_its_verdicts_agree.py`, `test_the_hero_leads_with_the_largest_saving.py` |  |
 | §1d | `test_a_next_step_names_the_run_by_its_snapshot.py`, `test_every_finding_publishes_its_step.py`, `test_a_controls_words_fit_and_stand_apart.py` | `UX-429`'s `test_a_command_renders_as_a_command.py` also holds it and cites §1 and §1a, not §1d |
 | §1e | `test_a_new_control_class_lands_declared.py`, `test_a_runbook_is_not_a_table.py`, `test_the_decision_is_said_once.py` | |
@@ -2764,7 +2780,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §2a | `test_a_drawing_is_graded.py`, `test_a_new_control_class_lands_declared.py`, `test_emphasis_is_a_budget.py`, `test_the_page_conforms_to_its_sections.py`, `test_the_report_you_can_attach.py`, `test_the_views_that_draw.py`, `test_the_vocabulary_has_the_shape.py`, `test_a_segment_label_never_overprints_its_neighbour.py` | |
 | §2b | `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_a_new_control_class_lands_declared.py`, `test_the_page_conforms_to_its_sections.py`, `test_the_report_is_read_not_decoded.py`, `test_the_report_you_can_attach.py`, `test_a_printed_filtered_table_states_its_filter.py`, `test_print_fits_the_sheet_and_prints_no_dead_apparatus.py`, `test_print_opens_every_fold_and_drops_its_controls.py` | |
 | §2c | | `UX-350`'s `test_the_shape_channel_is_built.py` built the channel and cites §2 |
-| §2d | `test_the_vocabulary_has_the_shape.py`, `test_the_builder_sweep_is_drawn.py`, `test_the_build_is_drawn_over_time.py` | |
+| §2d | `test_the_vocabulary_has_the_shape.py`, `test_the_builder_sweep_is_drawn.py`, `test_the_build_is_drawn_over_time.py`, `test_the_first_screen_fits_any_build.py`, `test_the_builders_are_read_off_the_sweep.py` | |
 | §2e | `test_a_ranked_card_shows_the_map_rows.py` | `UX-1267`: the map rows ride the ranked card, in a closed fold |
 | §2f | `test_a_distribution_twin_draws_every_mark.py` | |
 | §3 | `test_the_tools_scale_with_the_table.py`, `test_one_click_from_investigation.py` | named |
@@ -2775,25 +2791,26 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3e | `test_the_chain_folds_and_clicks_are_counted.py`, `test_the_page_has_a_volume_budget.py`, `test_the_export_ships_no_indentation.py` |  |
 | §3f | `test_the_handoff_box_is_measured_served.py`, `test_the_page_has_a_volume_budget.py`, `test_a_press_at_390_opens_no_keyboard.py`, `test_the_narrow_page_keeps_its_place.py` | `UX-1050`: the 4,100 class with both planes |
 | §3g | `test_the_ceilings_reach_a_reader.py`, `test_a_page_half_is_read_once.py`, `test_the_ceilings_table_states_each_bound.py` |  |
-| §3h | `test_the_rail_is_a_source_list.py`, `test_jump_finds_what_the_rail_lists.py`, `test_the_narrow_rail_jump_box_keeps_the_place_read.py`, `test_the_rail_mark_follows_the_reading_line.py`, `test_the_rail_mark_is_drawn_where_it_is_seen.py`, `test_a_finding_is_a_row.py`, `test_an_element_card_is_a_row.py` | |
-| §3i | `test_the_header_keeps_its_budget.py`, `test_the_layout_yields_to_what_it_holds.py` | |
+| §3h | `test_the_rail_is_a_source_list.py`, `test_jump_finds_what_the_rail_lists.py`, `test_the_narrow_rail_jump_box_keeps_the_place_read.py`, `test_the_rail_mark_follows_the_reading_line.py`, `test_the_rail_mark_is_drawn_where_it_is_seen.py`, `test_a_finding_is_a_row.py`, `test_an_element_card_is_a_row.py`, `test_the_header_holds_the_page_s_tools.py` | |
+| §3i | `test_the_header_keeps_its_budget.py`, `test_the_layout_yields_to_what_it_holds.py`, `test_the_header_holds_the_page_s_tools.py` | |
 | §3j | `test_a_fold_bounds_its_interactive_descendants.py` | `UX-921` |
-| §3k | `test_a_findings_element_list_is_bounded.py`, `test_every_step_past_a_bound_is_bounded.py`, `test_a_pager_continues_the_view.py`, `test_a_population_key_is_declared.py`, `test_a_fold_label_reads_as_its_cell.py`, `test_a_blast_answer_opens_one_page_of_elements.py` | `UX-1032`'s census, at the 4,002-element run; `UX-1028`/`UX-1029`/`UX-1030` closed the three violations it found |
+| §3k | `test_a_findings_element_list_is_bounded.py`, `test_every_step_past_a_bound_is_bounded.py`, `test_a_pager_continues_the_view.py`, `test_a_population_key_is_declared.py`, `test_a_fold_label_reads_as_its_cell.py`, `test_a_blast_answer_opens_one_page_of_elements.py`, `test_a_new_control_class_lands_declared.py` | `UX-1032`'s census, at the 4,002-element run; `UX-1028`/`UX-1029`/`UX-1030` closed the three violations it found |
 | §3m | `test_a_finding_is_a_row.py` | `UX-4484` |
 | §3n | `test_an_element_card_is_a_row.py` | `UX-4486`, `UX-4488` |
 | §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py` | `UX-4490`, `UX-4491`, `UX-4492` |
 | §3p | `test_a_chapter_is_questions_and_answers.py` | `UX-4494`, `UX-4495`, `UX-4496` |
 | §3q | `test_an_element_opens_inside_its_table.py` | `UX-4620`, `UX-4621`, `UX-4622`, `UX-4623` |
 | §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |
-| §3s | `test_the_page_answers_what_to_fix_and_change.py`, `test_a_new_control_class_lands_declared.py` | `UX-4627`, `UX-4628`, `UX-4629` |
+| §3s | `test_the_page_answers_what_to_fix_and_change.py` | `UX-4627`, `UX-4628`, `UX-4629` |
 | §3t | `test_a_fix_says_why_it_is_slow.py` | `UX-4630`, `UX-4631`, `UX-4632` |
-| §3u | `test_findings_stand_with_their_question.py` | `UX-4633`, `UX-4634`, `UX-4635` |
+| §3u | `test_findings_stand_with_their_question.py`, `test_every_finding_has_a_seat.py` | `UX-4633`, `UX-4634`, `UX-4635` |
+| §3v | `test_every_row_is_one_kind.py`, `test_the_year_loads_after_the_page.py`, `test_an_opened_element_says_what_became_of_it.py`, `test_every_list_of_elements_is_one_table.py`, `test_a_recipe_has_a_page_of_its_own.py` | `UX-4651` |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |
 | §4b | `test_a_runbook_is_not_a_table.py`, `test_the_page_says_it_in_the_readers_words.py` | `UX-351`'s `test_the_label_is_for_the_reader.py` holds it and cites no section; `UX-669`'s clause holds the half that says a citation is a question, never a key |
-| §4c | `test_a_new_control_class_lands_declared.py`, `test_a_command_renders_as_a_command.py`, `test_a_control_acts_on_what_it_names.py`, `test_copy_takes_the_matched_population.py`, `test_a_sort_button_names_its_next_press.py`, `test_all_rows_after_top_10_keeps_the_chain_order.py`, `test_an_accessible_name_says_what_it_acts_on.py`, `test_back_after_collapse_all_reopens_what_it_folded.py`, `test_copy_follows_the_order_on_screen.py`, `test_filter_and_back_state_is_kept_and_told.py`, `test_focus_is_one_step_back.py`, `test_escape_folds_the_narrow_sections_list.py`, `test_forward_returns_to_the_offset_it_left.py` | |
-| §4d | `test_a_new_control_class_lands_declared.py`, `test_a_page_names_the_run_where_its_reader_is.py` | `UX-665`'s registry names the § each class belongs to, which is how this one first acquired a guard; `UX-368` and `UX-369` are still the filed items |
+| §4c | `test_a_new_control_class_lands_declared.py`, `test_a_command_renders_as_a_command.py`, `test_a_control_acts_on_what_it_names.py`, `test_copy_takes_the_matched_population.py`, `test_a_sort_button_names_its_next_press.py`, `test_all_rows_after_top_10_keeps_the_chain_order.py`, `test_an_accessible_name_says_what_it_acts_on.py`, `test_back_after_collapse_all_reopens_what_it_folded.py`, `test_copy_follows_the_order_on_screen.py`, `test_filter_and_back_state_is_kept_and_told.py`, `test_focus_is_one_step_back.py`, `test_escape_folds_the_narrow_sections_list.py`, `test_forward_returns_to_the_offset_it_left.py`, `test_a_page_hands_over_what_it_holds.py` | |
+| §4d | `test_a_new_control_class_lands_declared.py`, `test_a_page_names_the_run_where_its_reader_is.py`, `test_a_trial_asks_the_build_on_screen.py`, `test_an_edge_what_if_prunes_the_closure_it_alone_pulled.py` | `UX-665`'s registry names the § each class belongs to, which is how this one first acquired a guard; `UX-368` and `UX-369` are still the filed items |
 | §4e | `test_the_ceilings_reach_a_reader.py`, `test_the_served_handoff_counts_its_edges.py` | |
 | §4f | `test_the_type_scale_is_four_steps.py`, `test_the_build_is_drawn_over_time.py` | |
 | §4g | `test_the_json_toggle_carries_the_key.py`, `test_a_reader_never_sees_the_register.py`, `test_a_reader_sees_labels_not_keys.py`, `test_the_provenance_names_its_rule.py`, `test_a_key_path_stays_where_it_is_copied.py`, `test_a_finding_title_leads_with_its_number.py`, `test_a_quantity_is_formatted_where_it_is_shown.py`, `test_a_value_is_what_it_names.py`, `test_reader_text_has_no_backtick_or_ascii_arrow.py`, `test_the_ready_queue_asks_what_it_counts.py`, `test_the_page_says_it_in_the_readers_words.py` | item 2; items 1-4 in the second file (`UX-824`); item 2 as values, gate ids and the rule's constant in the third and fourth (`UX-1141`); item 2 as key paths in the fifth (`UX-1159`); item 5 is `UX-823`'s, item 6 is §1c/§4c's; item 9 in the sixth (`UX-1248`) |

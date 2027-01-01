@@ -801,9 +801,17 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-4664`: real `bga whatif` runs over a toy build. Alone, -n 0: 5.7s.
+    "tests/unit/test_a_trial_is_bgas_own_answer.py",  # 5.7s
+    # `UX-4651`: one fixture's export, packed and not, opened in a browser. Alone, -n 0: 2.7s.
+    "tests/unit/test_a_page_hands_over_what_it_holds.py",  # 2.7s
+    # `UX-4665`: seven pages of one toy build. Alone, -n 0: 5.5s.
+    "tests/unit/test_a_recipe_has_a_page_of_its_own.py",  # 5.5s
     # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.
     "tests/unit/test_the_compare_step_says_how_it_judges.py",  # 2.2s
     "tests/unit/test_a_blast_is_what_the_cache_keys_say.py",  # 2.7s
+    # `UX-4663`: three pages over a store of copied runs, and one replay of a git log. Alone, -n 0: 3.4s.
+    "tests/unit/test_the_year_loads_after_the_page.py",  # 3.4s
     # `UX-3415`: real `bga compare` runs over written run directories. Alone, -n 0: 5.3s.
     "tests/unit/test_a_verdict_is_beyond_its_control_groups_noise.py",  # 5.3s
     # `UX-2757`: past the large floor on CI's record, under it alone, -n 0.
@@ -946,6 +954,7 @@ MEDIUM = (
     "tests/unit/test_the_readers_are_drawn_once.py",  #  2.3s
     "tests/unit/test_a_distribution_twin_draws_every_mark.py",  #  3.5s
     "tests/unit/test_the_header_keeps_its_budget.py",  #  2.9s
+    "tests/unit/test_the_header_holds_the_page_s_tools.py",  #  5.5s
     "tests/unit/test_the_layout_yields_to_what_it_holds.py",  #  9.4s
     "tests/unit/test_the_page_says_it_in_the_readers_words.py",  #  8.4s
     "tests/unit/test_the_page_names_who_held_a_job_slot.py",  #  2.3s
@@ -1132,6 +1141,7 @@ MEDIUM = (
     "tests/unit/test_the_page_that_answers_why.py",  #    1.3s
     "tests/unit/test_graph_performance.py",  #    1.2s
     "tests/unit/test_the_first_screen_is_a_decision.py",  #    1.2s
+    "tests/unit/test_the_first_screen_fits_any_build.py",  #  5.3s
     "tests/unit/test_every_element_is_one_object.py",  #    1.2s
     "tests/unit/test_the_next_step_is_a_command.py",  #    1.1s
     "tests/unit/test_blast_query_and_kinds.py",  #    1.1s
@@ -1318,6 +1328,16 @@ MEDIUM = (
     # `UX-1155`: 6.31 / 6.33s.
     "tests/unit/test_an_accessible_name_says_what_it_acts_on.py",  #  6.3s
     "tests/unit/test_a_page_says_each_thing_once.py",  #  3.9s
+    # `UX-4651`, `UX-4653`: 2.5s and 2.0s, a browser each.
+    "tests/unit/test_every_row_is_one_kind.py",  #  2.5s
+    "tests/unit/test_a_trial_asks_the_build_on_screen.py",  #  2.0s
+    # `UX-4656`, `UX-4657`: 9.5s each alone, two widths each.
+    "tests/unit/test_every_list_of_elements_is_one_table.py",  #  9.5s
+    "tests/unit/test_an_opened_element_says_what_became_of_it.py",  #  9.5s
+    # `UX-4658` to `UX-4660`: 4.8s, 2.9s and 6.0s alone.
+    "tests/unit/test_every_finding_has_a_seat.py",  #  4.8s
+    "tests/unit/test_the_builders_are_read_off_the_sweep.py",  #  2.9s
+    "tests/unit/test_every_figure_is_in_one_list.py",  #  6.0s
     # `UX-4620`: 7.0s.
     "tests/unit/test_an_element_opens_inside_its_table.py",  #  7.0s
     # `UX-4624`: 13.1s alone.

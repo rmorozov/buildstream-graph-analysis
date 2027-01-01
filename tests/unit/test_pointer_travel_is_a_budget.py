@@ -85,18 +85,24 @@ DX_ONLY = ("button.copy-rows", "select.top-n")
 #: `UX-4623` re-bases both_scale 390 J3 (3.47 -> 4.12, DejaVu Sans): a shut chapter's button is its glyph; the whole row takes the press, which this walk does not count.
 #: and macro_micro 1440 J3 (13.75 -> 17.41 bits in Inter, 12.99 in DejaVu Sans): one more next chapter is on screen, so a hop stands for a scroll (6,915 -> 5,755 px).
 #: `UX-4625` re-bases three J2s and both_scale 1440 J3 (one hop), the larger of the two fonts: the findings are five rows, so their landing is the page's end and { } moves when it opens.
+#: `UX-4650`..`UX-4663` re-base all four on the new page, the larger of the two fonts. On a phone the parts take 4,511 px of wheel for 12,610
+#: and hop between heads that are now on one screen, 10.57 bits for 4.12; J2 halves its bits and scrolls once, 698 px; no J4 scrolls.
 MEASURED = {
-    ("macro_micro", 1440): {"J1": (4.83, 0), "J2": (22.75, 0), "J3": (17.41, 5755), "J4": (11.34, 0)},
-    ("macro_micro", 390): {"J1": (2.37, 459), "J2": (15.67, 0), "J3": (2.87, 11693), "J4": (8.07, 0)},
-    ("both_scale", 1440): {"J1": (4.9, 0), "J2": (21.25, 0), "J3": (14.75, 7729), "J4": (11.68, 1779)},
-    ("both_scale", 390): {"J1": (2.41, 616), "J2": (14.22, 0), "J3": (4.12, 12610), "J4": (9.25, 3365)},
+    ("macro_micro", 1440): {"J1": (5.03, 0), "J2": (13.55, 0), "J3": (8.42, 2939), "J4": (11.29, 0)},
+    ("macro_micro", 390): {"J1": (3.06, 465), "J2": (7.16, 698), "J3": (2.64, 5130), "J4": (8.51, 0)},
+    ("both_scale", 1440): {"J1": (4.95, 0), "J2": (12.46, 0), "J3": (13.32, 2535), "J4": (11.86, 0)},
+    ("both_scale", 390): {"J1": (4.35, 0), "J2": (7.16, 634), "J3": (10.57, 4511), "J4": (9.43, 0)},
 }
 HEADROOM_BITS = 0.5
 HEADROOM_WHEEL = 1.10
 #: Chapters no section of which offers ?, JSON and fold together. `change`'s one-row
 #: `restructuring` holds nested tables, so it stays a table (`UX-1152`'s fixer).
 #: `UX-4633`: the first chapter is the plan alone, which composes many keys and so has no JSON of its own.
-UNOFFERED = {"macro_micro": ["change", "decide"], "both_scale": ["change", "compare", "decide"]}
+#: `UX-4658`: the parts drawn in rows hold no table of their own; each figure's JSON is in the list of figures.
+UNOFFERED = {
+    "macro_micro": ["believe", "decide", "machine", "time"],
+    "both_scale": ["believe", "compare", "decide", "machine", "time"],
+}
 
 #: `UX-4627`: only a table long enough for a filter box has "more tools".
 UNBOXED = {("macro_micro", "button.tools-more")}
@@ -161,7 +167,7 @@ _DOCUMENT = (
   const out = {};
   out.J1 = await journey(async () => {
     await hop("verdict", $(".diagnosis")[0], false);
-    await hop("first next step's Copy", $("button.primary")[0]);
+    await hop("first next step's Copy", $("#decision button.copy-step")[0]);
   });
   out.J3 = await journey(async () => {
     for (const b of $("section.chapter button.chapter-open")) {
@@ -248,6 +254,9 @@ _DOCUMENT = (
              dom: kids.map((_, i) => i), visual };
   }).filter((row) => row.dom.length > 1);
   let table = null;
+  // `UX-4660`: a run's other tables are drawn when they are asked for, so the journey starts where a link to one lands.
+  __TABLES__
+  await settle();
   out.J4 = await journey(async () => {
     // The longest table offering the full tool row (`viewstate.js`'s lookup).
     const tools = (t) => t.parentNode?.querySelector(":scope > .table-tools");
@@ -256,6 +265,8 @@ _DOCUMENT = (
       .filter((t) => /[<>]/.test(tools(t)?.querySelector("input.table-filter")?.placeholder ?? ""))
       .sort((a, b) => b.rows.length - a.rows.length)[0];
     const row = t && tools(t);
+    row?.scrollIntoView({ block: "center" });
+    await settle();
     await hop("table filter", row && $("input.table-filter", row)[0], false);
     await hop("top-n", row && $("select.top-n", row)[0], false);
     await hop("sort first header", t && $("th", t)[0]);
@@ -266,35 +277,28 @@ _DOCUMENT = (
   out.chapters = [...document.querySelectorAll("nav.toc button.toc-chapter-open")]
     .map((b) => b.getAttribute("data-toc-chapter"));
   return out;
-})()"""
+})()""".replace("__TABLES__", pages.EVERY_TABLE_JS)
 )
 
-#: J2 for one chapter: rail row, its first section, ?, JSON twice, fold.
+#: J2 for one chapter: its row in the list (`UX-4654`: a phone's select), its first section's row, ?, JSON twice, fold.
 _RAIL = (
     "(async () => {"
     + _PRELUDE
     + r"""
-  const nav = document.querySelector("nav.toc");
-  let folded = nav.getAttribute("data-folded");
-  if (folded === "true") {
-    nav.querySelector(".toc-title").click(); await settle();
-    folded = nav.getAttribute("data-folded");
-  }
   const cid = __CHAPTER__;
+  const listed = document.querySelector(`nav.toc button.toc-chapter-open[data-toc-chapter="${cid}"]`), select = document.getElementById("go-to");
+  const way = [listed, select].filter(vis);
   // `UX-4495`: a question's row folds by its own line.
   const DOORS = ["button.describe", "button.json-toggle", "button.collapse, .answer-row > summary"];
   let walked = true;
   const j = await journey(async () => {
-    await hop("rail row", nav.querySelector(`button.toc-chapter-open[data-toc-chapter="${cid}"]`));
+    await hop("rail row", way[0], way[0] === listed);
+    if (way[0] === select) { select.value = cid; select.dispatchEvent(new Event("change", { bubbles: true })); await settle(); }
     // The chapter's first section offering all three; none walks no further.
-    const target = (a) => document.getElementById(a.getAttribute("href").slice(1));
     const owned = (sec, s) => [...sec.querySelectorAll(s)]
       .filter((n) => n.closest("section[data-section]") === sec)[0];
-    const offers = (a) => { const s = target(a); return s && DOORS.every((d) => owned(s, d)); };
-    const link = $(`li[data-chapter="${cid}"] a[data-toc]`, nav).find(offers);
-    if (!link) { walked = false; return; }
-    await hop("rail section link", link);
-    const sec = target(link);
+    const sec = $(`#chapter-${cid} > section[data-section]`).find((s) => DOORS.every((d) => owned(s, d)));
+    if (!sec) { walked = false; return; }
     const own = (s) => owned(sec, s);
     // `UX-4484`: a `?` in a shut row costs the press that opens the row.
     const row = own("button.describe").closest("details:not([open])");
@@ -304,7 +308,7 @@ _RAIL = (
     await hop("JSON (close)", own("button.json-toggle"));
     await hop("fold", own(DOORS[2]));
   });
-  j.folded = folded;
+  j.ways = way.length;
   j.walked = walked;
   return j;
 })()"""
@@ -435,7 +439,9 @@ def test_a_journey_stays_under_its_budget(walked, label, size, name):
     out = walked[label, size]
     if name == "J2":
         runs = out["J2"]
-        assert all(j["folded"] == "false" for j in runs.values()), f"{label} at {_page(size)}: the rail did not open"
+        assert all(j["ways"] == 1 for j in runs.values()), (
+            f"{label} at {_page(size)}: the list and the select are not one of the two"
+        )
         unwalked = sorted(c for c, j in runs.items() if not j["walked"])
         assert unwalked == UNOFFERED[label], (
             f"{label}: chapters with no section offering ?, JSON and fold are {unwalked}, not {UNOFFERED[label]}"

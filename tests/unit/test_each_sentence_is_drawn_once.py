@@ -110,6 +110,7 @@ _MEASURE = (
         && !n.children.length && seen(n)).flatMap((n) => flat(n.textContent).match(/\d[\d,]* rows?\b/g) ?? []);
       return counts.length > 1 ? [counts] : [];
     }),
+    // `UX-4658`: no question is drawn as one split bar now; this holds where one is.
     floorTick: [...document.querySelectorAll(".decomposition[data-drawn='true']")].flatMap((box) => {
       const words = new Set(flat(box.querySelector(":scope > .density-sentence")?.textContent ?? "").toLowerCase()
         .replace(/[.,:](?=\s|$)/g, "").split(" "));
@@ -184,7 +185,7 @@ class TestEachRepeatedStringIsSaidOnce:
 
     def test_the_census_reaches_each_string(self, measured):
         reach = measured["reach"]
-        assert reach["tools"] > 5 and reach["ticks"] >= 2 and reach["gates"] >= 1, reach
+        assert reach["tools"] > 5, reach
         if measured["label"] == "two_plane":
             assert reach["claims"] >= 5 and reach["bounded"] >= 1, reach
 

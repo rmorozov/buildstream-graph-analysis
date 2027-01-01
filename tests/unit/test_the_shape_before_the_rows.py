@@ -510,6 +510,7 @@ const text = (n) => !n ? "" : ((n.children ?? []).length
   ? (n._text ?? "") + n.children.map(text).join("") : (n._text ?? ""));
 console.log(JSON.stringify({
   error: failure,
+  lengths: text(all(root, (n) => n.attrs?.id === "element_duration_distribution" || n.id === "element_duration_distribution")[0]),
   series: all(root, (n) => n.attrs?.["data-role"] === "series").map(
     (n) => ({ drawn: n.attrs["data-drawn"], unit: n.attrs["data-unit"],
               sentence: text(all(n,
@@ -584,12 +585,14 @@ class TestTheRealPagesDrawThem:
         is `density-self`, which `drawings.js` sets and this reads."""
         published = [one for one in booted["macro_micro"]["density"] if "density-self" not in (one["klass"] or "")]
         sentences = [one["sentence"] for one in published]
-        assert len(sentences) == 3, sentences
-        # `UX-863`: `median` (p50) is too close to the wide `min`/`p10`
-        # merge here (both 0 ms) to keep its own label -
-        # `STRIP_LABEL_GAP_PCT_PER_CHAR` drops it, not the strip.
-        assert "0 ms → 19.1 s, p10 0 ms, p90 7.0 s, p99 19.1 s — n=11." in sentences
-        # `UX-681`: two of the three, and they are **the same
+        assert len(sentences) == 2, sentences
+        # `UX-4658`: the durations are bars over round lengths, and say their population in a sentence.
+        assert re.search(
+            r"of 11 took \d+ (ms|s|min) or more, and they are \d+(\.\d)?% of all the work",
+            booted["macro_micro"]["lengths"],
+        )
+        assert not booted["golden"]["lengths"], booted["golden"]["lengths"]
+        # `UX-681`: the two, and they are **the same
         # sentence** - blast radius and fan-in are different maps on
         # this fixture (`toolchain` is 10 and 0, `all` is 0 and 10) and
         # their five published figures happen to coincide (`p90`, the
@@ -600,7 +603,7 @@ class TestTheRealPagesDrawThem:
         # identity and a reader of this clause should not conclude the
         # two strips are one.
         # `UX-4492`: a label is measured with its name, so each keeps two: 5 and 8, and 5 alone.
-        assert {"0 → 10, median 5, p90 8, p99 10 — n=11.", "0 → 10, median 5, p99 10 — n=11."} < set(sentences), (
+        assert {"0 → 10, median 5, p90 8, p99 10 — n=11.", "0 → 10, median 5, p99 10 — n=11."} == set(sentences), (
             sentences
         )
         assert not [one for one in booted["golden"]["density"] if "density-self" not in (one["klass"] or "")]

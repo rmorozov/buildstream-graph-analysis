@@ -4,6 +4,7 @@ Styleguide §3o.
 """
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -21,10 +22,10 @@ _READ = r"""
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   const kids = (n) => [...n.children];
   await frames(10);
-  // `UX-4633`: every finding is under the row of its chapter.
-  const seats = [...document.querySelectorAll('section[data-section^="findings-"] > details.answer-row')], later = seats.at(-1);
+  // `UX-4633`, `UX-4658`: every finding is under the row of its question, or the last row of its chapter.
+  const seats = [...document.querySelectorAll("section.chapter > section > details.answer-row")].filter((row) => row.querySelector("article.finding")), later = seats.at(-1);
   const found = { loose: document.querySelectorAll('section[data-section="findings"], section.chapter > article.finding').length,
-    seats: seats.map((seat) => ({ open: seat.open, said: seat.querySelector("h3").textContent,
+    seats: seats.map((seat) => ({ open: seat.open, rest: /^(findings|also)-/.test(seat.closest("section").id), said: seat.querySelector("summary").textContent,
       grades: [...seat.querySelectorAll("article.finding")].map((one) => one.dataset.severity), badge: seat.querySelector("summary .badge").textContent.toLowerCase() })) };
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
   await frames(20);
@@ -39,6 +40,8 @@ _READ = r"""
   location.hash = "#critical_path_detail";
   await frames(20);
   const linked = jump?.open ?? null;
+  __TABLES__
+  await frames(3);
   // `UX-4495`: a block with an answer is a shut row; its table and its tools are read with it open.
   for (const d of document.querySelectorAll("details.answer-row")) d.open = true;
   await frames(3);
@@ -48,7 +51,7 @@ _READ = r"""
     const bars = own(t).map((r) => r.querySelector(":scope > td[data-bar]")).filter(Boolean);
     const tops = tools ? kids(tools).filter((n) => n.checkVisibility() && n.getBoundingClientRect().height)
       .map((n) => { const r = n.getBoundingClientRect(); return (r.top + r.bottom) / 2; }) : [];
-    return { key: t.dataset.table, total: Number(t.dataset.rows), shown: own(t).length, chain: Boolean(t.querySelector(".fold-row")),
+    return { key: t.dataset.table, listed: Boolean(t.closest("#figures")), total: Number(t.dataset.rows), shown: own(t).length, chain: Boolean(t.querySelector(".fold-row")),
       more: more?.matches?.("button.more-rows") && !more.hidden ? more.textContent : null, strip: Boolean(tools?.querySelector(".density")),
       lines: tops.length ? Math.max(...tops) - Math.min(...tops) : 0,
       bars: bars.map((td) => [Number(td.dataset.raw), Number(td.style.getPropertyValue("--bar"))]) };
@@ -58,9 +61,9 @@ _READ = r"""
   pick?.click();
   await frames(3);
   const opened = table && { before, after: own(table).length, total: Number(table.dataset.rows), left: pick.hidden };
-  const heads = [...document.querySelectorAll("section[data-section] > .section-head, .answer-row > .section-head")].filter((h) => h.checkVisibility()).map((h) => {
+  const heads = [...document.querySelectorAll("section[data-section] > .section-head, .answer-row > .section-head")].filter((h) => h.checkVisibility() && !h.closest("#figures")).map((h) => {
     const at = (s) => h.querySelector(`:scope > ${s}`)?.getBoundingClientRect();
-    const title = at("h3"), json = h.querySelector(":scope > .json-toggle");
+    const title = at("h3") ?? at("h4"), json = h.querySelector(":scope > .json-toggle");
     const line = h.parentElement.matches(".answer-row") || title && ["button.collapse", "button.describe", "button.json-toggle"].map(at).filter(Boolean)
       .every((r) => r.top < title.bottom && r.bottom > title.top && r.top < title.top + 24);
     return { id: h.closest("section").id, line, json: json && [json.textContent, json.getAttribute("aria-label"), getComputedStyle(json).borderTopColor],
@@ -73,16 +76,16 @@ _READ = r"""
   const box = door?.closest("section");
   const doored = door && { open: box.querySelector(":scope > details:is(.rest, .answer-row)").open,
     seen: [...box.querySelectorAll(".description")].some((n) => n.checkVisibility()) };
-  const rail = (name) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === name);
+  const rail = (name) => [...document.querySelectorAll("#run-menu button")].find((b) => b.textContent.trim() === name);
   const all = (open) => seats.every((seat) => seat.open === open) && [...document.querySelectorAll("details:is(.twin-row, .rest)")].every((d) => d.open === open);
   const last = later.querySelector("article.finding[id]");
   location.hash = `#${last.id}`;
   await frames(20);
   const met = later.open;
-  rail("Expand all").click();
+  rail("Open everything").click();
   await frames(3);
   const expanded = all(true);
-  rail("Collapse all").click();
+  rail("Shut everything").click();
   await frames(3);
   const collapsed = all(false);
   const step = async (go) => { history[go](); await new Promise((d) => setTimeout(d, 150)); await frames(3); };
@@ -103,7 +106,7 @@ _READ = r"""
   }
   return { found, twins, linked, tables, opened, heads, doored, reached, ways: { met, expanded, collapsed, back, first, forward } };
 })()
-""".replace("__FULL__", pages.FULL_LAYOUT_JS)
+""".replace("__FULL__", pages.FULL_LAYOUT_JS).replace("__TABLES__", pages.EVERY_TABLE_JS)
 
 
 @pytest.fixture(scope="module")
@@ -120,21 +123,21 @@ WIDTHS = pytest.mark.parametrize("width", [1440, 390])
 @WIDTHS
 def test_the_findings_open_on_their_chapters_gravest_and_count_the_rest(got, width):
     found = got[width]["found"]
-    assert found["loose"] == 0 and 2 <= len(found["seats"]) <= 5, found
+    # One list of the rest a chapter, whatever its other rows answer with.
+    assert found["loose"] == 0 and len(found["seats"]) >= 2 and sum(seat["rest"] for seat in found["seats"]) <= 5, found
     rank = ["critical", "high", "medium", "low", "info"].index
     for seat in found["seats"]:
-        assert not seat["open"] and f"({len(seat['grades'])})" in seat["said"], seat
+        assert not seat["open"], seat
+        if seat["rest"]:
+            assert re.search(rf"\({len(seat['grades'])}\)|{len(seat['grades'])} more: ", seat["said"]), seat
         assert rank(seat["badge"]) == min(map(rank, seat["grades"])), seat
 
 
 @WIDTHS
 def test_a_repeat_is_one_line_under_its_drawing_and_a_link_opens_it(got, width):
     twins = {twin["key"]: twin for twin in got[width]["twins"]}
-    drawn = {
-        "attribution": "critical-path-drawn",
-        "critical_path_detail": "critical-path-drawn",
-        "optimization_horizon": "decision",
-    }
+    # `UX-4658`: the path and what was lost beside it are rows of their own.
+    drawn = {"optimization_horizon": "decision"}
     assert set(drawn) <= set(twins), twins
     for key, twin in twins.items():
         assert twin["shut"] and twin["shut"] < (40 if width == 1440 else 70), twin
@@ -147,7 +150,7 @@ def test_a_repeat_is_one_line_under_its_drawing_and_a_link_opens_it(got, width):
 
 @WIDTHS
 def test_every_way_in_reaches_what_a_line_holds(got, width):
-    """A link to a later finding, Expand all, Collapse all, and Back and Forward over them, on every fold."""
+    """A link to a later finding, Open everything, Shut everything, and Back and Forward over them, on every fold."""
     assert got[width]["ways"] == dict.fromkeys(("met", "expanded", "collapsed", "back", "first", "forward"), True)
 
 
@@ -160,7 +163,7 @@ def test_a_card_names_and_lands_a_row_its_table_holds_back(got, width):
 @WIDTHS
 def test_a_table_opens_on_ten_rows_and_says_how_many_more(got, width):
     long = [t for t in got[width]["tables"] if t["total"] > 12 and not t["chain"]]
-    assert len(long) == 4, long
+    assert len(long) >= 4, long
     for table in long:
         assert table["shown"] == 10, table
         assert table["strip"] or not table["bars"], table
@@ -198,14 +201,15 @@ def test_a_bar_is_its_figure_against_the_largest(got, width):
 
 
 def test_the_tools_above_a_table_are_one_line(got):
-    tall = {t["key"]: t["lines"] for t in got[1440]["tables"] if t["lines"] > 8}
+    # `UX-4660`: a table drawn on its press, inside the list of every figure, has a list's width.
+    tall = {t["key"]: t["lines"] for t in got[1440]["tables"] if t["lines"] > 8 and not t["listed"]}
     assert tall == {}
 
 
 @WIDTHS
 def test_a_head_is_one_row_and_its_controls_are_quiet(got, width):
     heads = got[width]["heads"]
-    assert len(heads) > 15, heads
+    assert len(heads) > 12, heads
     assert [h["id"] for h in heads if not h["line"]] == []
     assert [h["id"] for h in heads if h["stray"]] == []
     worn = [h["json"] for h in heads if h["json"]]

@@ -60,7 +60,7 @@ function columnNames(specs, labels = {}) {
   const words = new Map();
   for (const spec of specs) {
     if (!spec) continue;
-    const said = [spec.key, spec.role, spec.title, labels[spec.key]].map(slug).filter(Boolean);
+    const said = [spec.key, spec.role, spec.title, spec.called, labels[spec.key]].map(slug).filter(Boolean);
     for (const name of said) names.set(name, names.get(name) ?? spec);
     if (spec.role === "task_uid") { names.set("op", spec); names.set("element", names.get("element") ?? spec); }
     for (const word of said.flatMap((name) => name.split("_"))) {

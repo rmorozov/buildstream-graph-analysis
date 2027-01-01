@@ -75,49 +75,45 @@ class TestTheOverviewReadsRatherThanComputes:
     )
     def test_every_number_is_a_published_field(self, run):
         payload = _report(run)
-        out = _render("renderOverview", payload)
-        assert out["bars"], "the overview rendered nothing"
+        out = _render("lost", payload)
+        assert out["bars"], "the row rendered nothing"
         for bar in out["bars"]:
             field = bar["field"]
             assert field, bar
             published = _dig(payload, field)
             assert float(bar["raw"]) == float(published), f"{field}: rendered {bar['raw']}, payload says {published}"
 
-    def test_it_shows_the_total_and_the_gaps_and_the_floors(self):
-        out = _render("renderOverview", _report())
-        fields = {bar["field"] for bar in out["bars"]}
-        assert "total_duration_us" in fields
-        assert any(f.startswith("attribution.") for f in fields), fields
-        assert any(f.startswith("floors.") for f in fields), fields
+    def test_it_shows_the_gaps_and_the_floor_under_them(self):
+        """`UX-4658`: what no element was building in, longest first, and what a better schedule could win back."""
+        payload = _report()
+        payload["attribution"].update(resource_wait_us=5_000_000, idle_us=9_000_000, untracked_head_us=0)
+        payload["floors"]["certified_headroom"] = 4_000_000
+        fields = [bar["field"] for bar in _render("lost", payload)["bars"]]
+        assert fields[:2] == ["attribution.idle_us", "attribution.resource_wait_us"], fields
+        assert fields[-1] == "floors.certified_headroom" and "attribution.untracked_head_us" not in fields, fields
 
-    def test_each_segment_points_at_the_section_that_explains_it(self):
-        out = _render("renderOverview", _report())
-        for bar in out["bars"]:
-            if bar["field"].startswith("attribution."):
-                assert bar["link"] == "attribution", bar
-            if bar["field"].startswith("floors."):
-                assert bar["link"] == "floors", bar
+    def test_the_chain_is_never_called_lost(self):
+        payload = _report()
+        assert payload["attribution"]["execution_on_chain_us"] > 0
+        assert "attribution.execution_on_chain_us" not in {bar["field"] for bar in _render("lost", payload)["bars"]}
 
     def test_a_payload_without_attribution_renders_nothing(self):
-        """Rather than an overview of one bar that implies the rest is
-        zero."""
-        out = _render("renderOverview", {"schema": schemas.ANALYZE, "total_duration_us": 10})
+        """Rather than a row of no waits, which claims there were none."""
+        out = _render("lost", {"schema": schemas.ANALYZE, "total_duration_us": 10})
         assert out["rendered"] is False
 
 
 @needs_node
 class TestTheEvidenceHeader:
     def test_it_states_what_the_capture_supports(self):
-        out = _render("renderEvidence", _report())
-        fields = {row["field"] for row in out["rows"]}
-        assert "confidence.primary" in fields, fields
+        payload = _report()
+        said = _render("checks", payload)["said"]
+        assert f"{payload['confidence']['task_count']} recorded tasks were timed" in said, said
 
     def test_the_band_comes_from_the_payload_not_from_a_threshold_here(self):
         payload = _report()
-        assert payload["confidence"]["band"], "the payload carries no band"
-        out = _render("renderEvidence", payload)
-        shown = [r for r in out["rows"] if r["field"] == "confidence.primary"][0]
-        assert payload["confidence"]["band"] in shown["value"], shown
+        payload["confidence"]["band"] = "peculiar"
+        assert _render("answer", payload)["said"].startswith("Peculiar confidence")
 
     @pytest.mark.parametrize("reason", ["failed", "interrupted", "suspended"])
     def test_each_incompleteness_gets_the_banner(self, reason):
@@ -137,31 +133,24 @@ class TestTheEvidenceHeader:
         fixture before this."""
         payload = _report()
         payload["run_instance"]["incomplete_reason"] = reason
-        banners = (
-            _render("renderVerdict", payload)["incomplete_count"]
-            + _render("renderEvidence", payload)["incomplete_count"]
-        )
+        banners = _render("renderVerdict", payload)["incomplete_count"] + _render("checks", payload)["incomplete_count"]
         assert banners == 1, (
             f"{banners} refusal banners for one run - a reader meets the "
             f"same sentence twice and wonders which is the answer"
         )
 
     def test_plane2_coverage_is_stated_when_plane_2_was_there(self):
-        """The Required Fix asks for `stream_coverage` in this header.
-        It lives in the Plane 2 report, so it had to reach `analyze/v2`
-        first - the same additive route the band took."""
         payload = _report()
         payload["plane2_coverage"] = {"processes": 813, "opens_coverage": 1.0}
-        out = _render("renderEvidence", payload)
-        shown = [r for r in out["rows"] if r["field"] == "plane2_coverage.processes"]
-        assert shown, out["rows"]
-        assert "813" in shown[0]["value"], shown
+        payload["cpu_time"] = {"measured_processes": 800, "unmeasured_processes": 13}
+        said = _render("checks", payload)["said"]
+        assert "800 of 813" in said and "Nothing was read inside" not in said, said
 
     def test_no_plane_2_report_means_no_coverage_row(self):
         """Rather than a 0% row, which claims the hook saw nothing when
         the truth is that nobody looked."""
-        out = _render("renderEvidence", _report())
-        assert not [r for r in out["rows"] if r["field"].startswith("plane2_coverage")]
+        said = _render("checks", _report())["said"]
+        assert "Nothing was read inside the elements" in said and "CPU was read" not in said, said
 
     def test_a_finished_run_gets_no_banner(self):
         out = _render("renderVerdict", _report())
@@ -309,34 +298,23 @@ const app = await import("./tests/viewer.mjs");
 // tests is now about.
 const name = "%s";
 const payload = %s;
-const produced = name === "renderVerdict"
-  ? app.renderVerdict(payload) : [views[name](payload)];
+const context = { payload, run: {}, schemas: {}, served: false, ask: () => null };
+const rowOf = (part, id) => {
+  const row = part.draw(context).find((node) => node?.id === id) ?? null, fold = row?.querySelector("details");
+  if (fold) { fold.open = true; fold.dispatchEvent({ type: "toggle" }); }
+  return row;
+};
+const produced = name === "renderVerdict" ? app.renderVerdict(payload)
+  : name === "answer" ? [Object.assign(_makeNode("p"), { textContent: views.partTrust.answer(context) })]
+  : [name === "lost" ? rowOf(views.partTime, "attribution") : views.trustChecks(payload)];
 const node = produced.length === 1
   ? produced[0] : { children: produced.filter(Boolean) };
 
-const bars = [], rows = [];
+const bars = [];
 let incomplete = null, banner = "", incompleteCount = 0;
 (function walk(n) {
   if (!n) return;
-  const classes = (x) => String(x.className ?? "").split(/\s+/);
-  if (classes(n).includes("wf-row")) {
-    const value = (function find(x) {
-      if (classes(x).includes("wf-value")) return x;
-      for (const c of x.children) { const r = find(c); if (r) return r; }
-      return null;
-    })(n);
-    bars.push({ field: n.attrs["data-field"] ?? null,
-                link: n.attrs["data-section-link"] ?? null,
-                raw: value ? value.attrs["data-raw"] : null });
-  }
-  // `UX-4496`: the split bar's key, a line a bucket.
-  if (n.tagName === "li" && n.attrs["data-section-link"] === "attribution") {
-    const figure = n.children.find((x) => classes(x).includes("num"));
-    bars.push({ field: figure.attrs["data-field"], link: n.attrs["data-section-link"], raw: figure.attrs["data-raw"] });
-  }
-  if (n.attrs && n.tagName === "dd" && n.attrs["data-field"]) {
-    rows.push({ field: n.attrs["data-field"], value: n.textContent });
-  }
+  if (n.attrs?.["data-field"] && n.attrs["data-raw"]) bars.push({ field: n.attrs["data-field"], raw: n.attrs["data-raw"] });
   if (n.attrs && n.attrs["data-incomplete"]) {
     incomplete = n.attrs["data-incomplete"];
     // The sentence lives in a child `<p>` now, not on the banner node
@@ -353,7 +331,7 @@ let incomplete = null, banner = "", incompleteCount = 0;
 })(node);
 
 console.log(JSON.stringify({
-  rendered: Boolean(node), bars, rows, incomplete, banner,
+  rendered: Boolean(node), bars, said: node?.textContent ?? "", incomplete, banner,
   incomplete_count: incompleteCount,
 }));
 """

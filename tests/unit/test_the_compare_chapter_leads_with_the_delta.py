@@ -86,6 +86,11 @@ _CONSTRUCTED = (
         {"total_duration_delta_share": 0.104, "deltas": {"total_duration_us": 1.8e6}, "verdict_kind": "host_speed"},
         "+10.4% (1.8 s slower) than the run before, no change beyond host speed.",
     ),
+    # Twice as long or more: the time alone, where a percentage would read +1798.3%.
+    (
+        {"total_duration_delta_share": 17.983, "deltas": {"total_duration_us": 5820e6}, "verdict_kind": "regressed"},
+        "1 h 37 min slower than the run before, outside the noise band: regressed.",
+    ),
     # `UX-3415`: a wide range hides a change, so the lead says how wide.
     (
         {
@@ -129,11 +134,19 @@ _CONSTRUCTED = (
 @pytest.mark.parametrize(
     "comparison,sentence",
     _CONSTRUCTED,
-    ids=["slower-regressed", "faster-inside", "host-speed", "host-speed-ranged", "rekeyed-named", "rekeyed-noise"],
+    ids=[
+        "slower-regressed",
+        "faster-inside",
+        "host-speed",
+        "twice-as-long",
+        "host-speed-ranged",
+        "rekeyed-named",
+        "rekeyed-noise",
+    ],
 )
 def test_the_sign_and_the_verdict_word_are_the_comparisons(comparison, sentence):
     source = (
-        f"import {{ compareLead }} from {json.dumps((REPO / 'bga/viewer/chapters.js').as_uri())};"
+        f"import {{ compareLead }} from {json.dumps((REPO / 'bga/viewer/findings.js').as_uri())};"
         f"console.log(compareLead({json.dumps(comparison)}));"
     )
     said = subprocess.run(

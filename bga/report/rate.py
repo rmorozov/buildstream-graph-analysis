@@ -38,7 +38,7 @@ DENOMINATORS = ("machine-hour", "build-hour")
 
 _GRAMMAR = re.compile(r"^\s*(-?[0-9]+(?:\.[0-9]+)?)\s+([^/\s]+)\s*/\s*([a-z-]+)\s*$")
 
-#: What a build is taken to reserve; `decision.js` says it in the same words.
+#: What a build is taken to reserve; `part_first.js` says it in the same words.
 _CPUS = {
     "declared": "the {} CPUs declared for this build",
     "detected": "this host's {} logical CPUs, as if the build had them to itself",
@@ -105,7 +105,7 @@ def cores_held(instance: Optional[dict]) -> Optional[dict]:
 
 
 def core_hours(duration_us: float, cores: dict) -> str:
-    """The compute that much of the machine's time is, to three figures and four decimals; `decision.js` says it in the same words."""
+    """The compute that much of the machine's time is, to three figures and four decimals; `part_first.js` says it in the same words."""
     value = duration_us / 3_600_000_000 * cores["count"]
     if 0 < value < 0.00005:
         return "under 0.0001 core-hours"

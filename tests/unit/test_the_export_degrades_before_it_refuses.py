@@ -162,11 +162,10 @@ class TestTheLadder:
 
 _PROBE = """
 // `UX-537`: the shared shim, not a hand-built document. This harness
-// needs nothing the shim's defaults do not already give it; `makeNode`
-// is the shim's own, which `renderQuestions` takes as its factory.
+// needs nothing the shim's defaults do not already give it, and
+// `renderQuestions` takes the page's own `el` as its factory.
 const shim = await import(process.env.BGA_DOM_SHIM);
 shim.installDocument();
-const _makeNode = shim.makeNode;
 const app = await import("./tests/viewer.mjs");
 
 const text = (n) => !n ? "" : ((n.children ?? []).length
@@ -178,7 +177,7 @@ const find = (n, pred) => {
   return null;
 };
 const intro = (options) => find(
-  app.renderQuestions(_makeNode, options), (n) => n.tagName === "p" && n.attrs["data-planes"]);
+  app.renderQuestions(app.el, options), (n) => n.tagName === "p" && n.attrs["data-planes"]);
 
 const NARROWED = { hasTimeline: true, tracePlanes: ["1"], elements: [],
                    timelineDegraded: "The whole timeline did not fit - it "

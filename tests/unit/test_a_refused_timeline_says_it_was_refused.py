@@ -42,13 +42,14 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from tests import pages
+from tests.viewer_source import source
 
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 
 #: The sentence that was wrong, read out of the module that writes it,
 #: so a reword is a failure here rather than a guard that stops looking.
-QUESTIONS = (REPO / "bga/viewer/questions.js").read_text(encoding="utf-8")
+QUESTIONS = source("renderQuestions")
 NO_LOG = "This snapshot carries no build log"
 
 #: `UX-545`'s addition to the shared probe: the sentence the booted page

@@ -3,7 +3,7 @@
 Measured on `main` at `98ab850`, booted: `▾` on the boxed section-fold
 button (`nav.js`), the browser's own `▶`/`▼` marker on every `<details>`
 - two glyphs for one idea. `style.css` now draws `▸`/`▾` on `summary`
-too, matching state; `renderProvenance`'s unlabeled folds (`decision.js`)
+too, matching state; `renderProvenance`'s unlabeled folds (`part_trust.js`)
 said "1 level, N rows" alone, which `test_the_fold_says_how_deep_it_goes.py`
 already guards at the data level (`data-levels`/`data-rows`) - this
 file is the rendered-label half.
@@ -27,11 +27,11 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 _DEPTH_COUNT_ALONE = re.compile(r"^\d+ levels?, \d+ rows?$")
 
 #: Force every `<details>` open once, so the guard sees both glyphs -
-#: never the JSON door, which is not this rule's disclosure.
+#: never the JSON door, nor a "⋯" menu (`UX-4650`), which are not this rule's disclosure.
 _MEASURE = r"""
 (() => {
   const rows = [];
-  for (const d of document.querySelectorAll("details:not(.raw-json)")) {
+  for (const d of document.querySelectorAll("details:not(.raw-json):not(.row-menu)")) {
     const summary = d.querySelector(":scope > summary");
     if (!summary) continue;
     const before = getComputedStyle(summary, "::before").content;

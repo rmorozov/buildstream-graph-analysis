@@ -515,7 +515,7 @@ export function sparkline(values, {
 /**
  * `UX-4482` (§2d): lanes, the fifth instrument - published series on one time axis.
  *
- * A lane is `{label, note, values, top}`, a level per step, or `{label, note, marks}`, where a mark
+ * A lane is `{label, note, values, top, failed}`, a level per step, or `{label, note, marks}`, where a mark
  * is `{at, wide, name, short, text}` in shares of the axis, `short` where the mark has a name to draw. `ticks` are its evenly spaced labels, `twin` is `[headers, rows]`.
  */
 export function lanes(rows, { ticks, sentence, twin, doc = document } = {}) {
@@ -551,6 +551,8 @@ export function lanes(rows, { ticks, sentence, twin, doc = document } = {}) {
       : (numeric(all[i - 1]) ? "" : `M${(i * step).toFixed(2)},${size.lane}`) + `V${y(v)}H${((i + 1) * step).toFixed(2)}`
         + (numeric(all[i + 1]) ? "" : `V${size.lane}Z`))).join("");
     line.append(titled(make(doc, "path", { class: "lane-level", d: level }), `${row.label}: ${row.note}`));
+    // Where the build failed, at the end of what ran.
+    if (row.failed) line.append(make(doc, "rect", { class: "lane-end", x: size.width * .99, y: 0, width: size.width / 100, height: size.lane }));
     plot.append(line);
   }
   plot.append(box(doc, "div", { class: "lane-axis muted" }, ...ticks.map((tick) => box(doc, "span", {}, tick))));

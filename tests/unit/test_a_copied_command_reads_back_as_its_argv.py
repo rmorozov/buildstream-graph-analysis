@@ -35,12 +35,9 @@ const text = (n) => [n.textContent ?? "", ...[...(n.childNodes ?? n.children ?? 
 const step = { id: "s", reason: "r", argv: ["bga", "blast", uid, run], follows_from: "x" };
 const payload = { next_steps: [step], elements: {}, critical_path_detail: chain.map((element_uid) => ({ element_uid })) };
 const inspected = (doc) => text(v.renderInvestigation(doc, uid));
-const edge = v.renderEdgeWhatIf(payload, null, { run });
-const all = (n) => [n, ...[...(n.childNodes ?? n.children ?? [])].flatMap(all)];
-all(edge).find((n) => n.tagName?.toLowerCase() === "button").click();
 console.log(JSON.stringify({ copied: argvs.map(button), whatif: v.whatIfCommand(run, [uid, "plain.bst"]),
   blast: text(v.renderBlastOffline(payload, null, v.el)), published: inspected(payload),
-  typed: inspected({ ...payload, next_steps: [] }), edge: text(edge) }));
+  typed: inspected({ ...payload, next_steps: [] }), trial: v.trialCommand(run, chain[1], ["lto=0"], [chain[0]]) }));
 """
 
 
@@ -91,7 +88,8 @@ def test_every_command_the_page_composes_reads_back():
     assert command_line(["bga", "blast", uid, run]) in said["blast"]
     assert command_line(["bga", "blast", uid, run]) in said["published"]
     assert command_line(["bga", "blast", uid]) in said["typed"]
-    assert command_line(["bga", "whatif", run, "--drop-edge", "a b.bst", "$c.bst"]) in said["edge"]
+    trial = ["bga", "whatif", run, "--element", "$c.bst", "--left", "lto=0", "--drop-edge", "a b.bst", "$c.bst"]
+    assert said["trial"] == command_line(trial)
 
 
 def test_a_plain_argv_and_the_target_to_fill_in_stay_bare():

@@ -14,7 +14,7 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-#: Press rail link A, read 400 px into it, press B; Back, Back, Forward.
+#: Press link A, read 400 px into it, press B; Back, Back, Forward.
 _DRIVE = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -24,7 +24,8 @@ _DRIVE = r"""
   });
   await wait(800);
   const top = () => document.getElementById(A.slice(1)).getBoundingClientRect().top;
-  const press = (href) => document.querySelector(`nav.toc a[href='${href}']`).click();
+  __LINK__
+  const press = (href) => linkTo(href.slice(1)).click();
   press(A);
   await wait(900);
   scrollBy(0, 400);
@@ -39,7 +40,7 @@ _DRIVE = r"""
   await pop(() => history.forward());
   return { left, forward: { y: scrollY, at: top() } };
 })()
-"""
+""".replace("__LINK__", pages.LINK_JS)
 
 
 @pytest.fixture(scope="module")
@@ -62,9 +63,10 @@ def browser():
 #: `#capacity_recommendation` moves 881 and 832.
 #: From UX-4495 on both of those hold still; `#by_binary` moves 1,031 at 1440 and 588 at 390.
 #: From UX-4622 on `#by_binary` is a part of `#binary_cost`, which moves 1,031 at 1440.
+#: From UX-4658 on `#binary_cost` is a table of the figures, and its question is `#by_binary`.
 #: From UX-4624 on nothing above any anchor moves at 1440, so the findings grow 300 px there; from UX-4631 on, at 390 too.
 CASES = {
-    "1440": ("#binary_cost", "#restructuring--edges", 1440, 900),
+    "1440": ("#by_binary", "#restructuring--edges", 1440, 900),
     "390": ("#by_binary", "#restructuring--edges", 390, 844),
 }
 
@@ -85,7 +87,7 @@ def test_forward_puts_the_anchor_back_at_its_offset(browser, page, case):
 
 
 @needs_browser
-@pytest.mark.parametrize("anchor", ["#binary_cost", "#capacity_recommendation"])
+@pytest.mark.parametrize("anchor", ["#by_binary", "#capacity_recommendation"])
 def test_forward_holds_the_offset_while_a_block_below_the_anchor_settles(browser, page, anchor):
     """The anchor stands above the view and the block between them is drawn after the landing:
     the view moved with it, 459 and 580 px, and the landing took that for the reader's own scroll."""

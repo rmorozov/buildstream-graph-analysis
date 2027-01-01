@@ -83,15 +83,14 @@ chrome = find_chrome()
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
-#: §2b.2's budget, in block-level lines. Identity is a name, a path and
-#: a producer stamp; a fourth line in a sticky band is paid on every
-#: screen, and the guard is what makes "the header carries identity
-#: only" a rule rather than a preference.
+#: §2b.2's budget, in block-level lines: identity, then the tools
+#: (`UX-4654`), and on a phone who it is shown for between them. A
+#: fourth line in a sticky band is paid on every screen.
 HEADER_LINE_BUDGET = 3
 
 
 # --------------------------------------------------------------------------
-# 1. The header carries identity only.
+# 1. The header carries identity, then the page's four tools.
 # --------------------------------------------------------------------------
 
 
@@ -101,10 +100,10 @@ def _header_html():
     return match.group(1)
 
 
-class TestTheHeaderCarriesIdentityOnly:
+class TestTheHeaderCarriesIdentityThenTools:
     def test_it_holds_no_control(self):
-        """§2b.2. Not "few controls" - none: the header is what this run
-        *is*, and every control is a thing to do about it."""
+        """§2b.2: the markup is what this run *is* and four empty slots;
+        a control is put in its slot by the page that can answer it."""
         body = re.sub(r"<!--.*?-->", "", _header_html(), flags=re.S)
         for tag in ("button", "select", "input", "<a "):
             assert tag not in body, (
@@ -114,8 +113,10 @@ class TestTheHeaderCarriesIdentityOnly:
 
     def test_it_fits_the_line_budget(self):
         body = re.sub(r"<!--.*?-->", "", _header_html(), flags=re.S)
-        blocks = re.findall(r"<(h1|p|div|ul|ol|table|section)\b", body)
-        assert len(blocks) <= HEADER_LINE_BUDGET, (
+        blocks = re.findall(r'^  <(?:h1|p|div|ul|ol|table|section)\b[^>]*id="([\w-]+)"', body, re.M)
+        slots = re.findall(r'^    <(?:p|div)\b[^>]*id="([\w-]+)"', body, re.M)
+        assert slots == ["run-search", "run-menu", "run-goto", "run-producer"], slots
+        assert 1 < len(blocks) <= HEADER_LINE_BUDGET, (
             f"the header is {len(blocks)} lines against a budget of "
             f"{HEADER_LINE_BUDGET}: {blocks}. It is sticky, so each one is "
             f"paid on every screen."
@@ -164,10 +165,13 @@ class TestTheHeaderIsAsSmallAsItSays:
     && n.getBoundingClientRect().height > 0;
   return {
     header_px: Math.round(box.height),
+    // `UX-4654`: what stays as the reader scrolls, which is what an anchor clears.
+    stays_px: Math.round((scrollTo(0, 3000), header.getBoundingClientRect().bottom)),
     viewport: window.innerHeight,
     sticky: getComputedStyle(header).position,
     blocks: [...header.children].filter(shown).length,
-    controls: header.querySelectorAll("button, select, input, a").length,
+    controls: [...header.querySelectorAll("button, select, input, a, summary")].filter((n) => n.checkVisibility()
+      && !n.closest("details > .menu-list")).map((n) => n.dataset.role || n.id || n.tagName),
     head_px: head.endsWith("rem") ? Math.round(parseFloat(head) * rem)
       : Math.round(parseFloat(head)),
     group_px: Math.round(
@@ -178,11 +182,12 @@ class TestTheHeaderIsAsSmallAsItSays:
 
     @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
     def test_the_header_is_identity_and_fits(self, browser, page, width, height):
-        """`UX-668`: one exception to "zero controls" - the reader
-        selector is a whole-page control (styleguide §2b.2, §4 rule 7),
-        never a second one."""
+        """`UX-668`, `UX-4654`: whole-page controls only, each once: find,
+        the menu, who it is shown for, and on a phone the go-to select."""
         out = browser.measure(page, self._MEASURE, width=width, height=height)
-        assert out["controls"] <= 1, out
+        want = {"jump", "SUMMARY", "reader"} | ({"go-to"} if width == 390 else set())
+        assert set(out["controls"]) <= want and len(set(out["controls"])) == len(out["controls"]), out
+        assert {"jump", "SUMMARY"} <= set(out["controls"]), out
         assert out["blocks"] <= HEADER_LINE_BUDGET, out
         assert out["header_px"] / out["viewport"] <= self.MAX_SHARE, out
 
@@ -194,10 +199,10 @@ class TestTheHeaderIsAsSmallAsItSays:
         held the actions."""
         out = browser.measure(page, self._MEASURE, width=width, height=height)
         assert out["sticky"] == "sticky", out
-        assert out["head_px"] >= out["header_px"], (
-            f"--head is {out['head_px']}px against a {out['header_px']}px "
-            f"sticky header: an anchor lands "
-            f"{out['header_px'] - out['head_px']}px under it"
+        assert out["stays_px"] > 0 and out["head_px"] >= out["stays_px"] - 1, (
+            f"--head is {out['head_px']}px against the {out['stays_px']}px of "
+            f"the header that stays: an anchor lands "
+            f"{out['stays_px'] - out['head_px']}px under it"
         )
 
     @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])

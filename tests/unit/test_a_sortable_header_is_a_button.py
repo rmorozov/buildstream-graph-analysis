@@ -82,7 +82,7 @@ def read(tmp_path_factory):
         **pages.pages(tmp_path_factory, "sort", ("golden", "macro_micro")),
     }
     with Browser(chrome) as browser:
-        return {label: browser.measure(uri, _READ, 1440, 900) for label, uri in uris.items()}
+        return {label: browser.measure(uri, pages.every_table(_READ), 1440, 900) for label, uri in uris.items()}
 
 
 @needs_browser
@@ -98,7 +98,7 @@ def test_every_sortable_header_of_a_long_table_takes_focus(read):
 def test_the_opening_ranking_shows_at_rest(read):
     # `UX-4491`: any table past twelve rows opens on a ranking; these four page it.
     keys = {o["key"] for o in read["big"]["openings"]}
-    assert keys >= {"binary_cost", "element_deltas", "elements", "levels", "wall_clock_share_us"}, keys
+    assert keys >= {"binary_cost", "elements", "levels", "wall_clock_share_us"}, keys
     for label, got in read.items():
         for opening in got["openings"]:
             assert opening["sort"] == "descending" and "▼" in opening["glyph"], (label, opening)
@@ -107,8 +107,7 @@ def test_the_opening_ranking_shows_at_rest(read):
 @needs_browser
 def test_one_press_on_a_quantity_puts_the_population_maximum_first(read):
     assert any(p["key"] == "elements" for p in read["big"]["presses"]), read["big"]["presses"]
-    # golden's one long table has no quantity to press.
-    assert read["macro_micro"]["presses"] and not read["golden"]["presses"], read["golden"]["presses"]
+    assert read["macro_micro"]["presses"], read["macro_micro"]["presses"]
     for label, got in read.items():
         for press in got["presses"]:
             numbers = [float(v) for v in press["values"] if v != ""]

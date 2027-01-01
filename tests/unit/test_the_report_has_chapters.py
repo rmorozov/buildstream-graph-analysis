@@ -36,6 +36,8 @@ import tempfile
 
 import pytest
 
+from tests.viewer_source import home
+
 node = shutil.which("node")
 needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -45,18 +47,18 @@ GOLDEN = REPO / "tests" / "fixtures" / "golden" / "mixed_task_kinds"
 #: unchaptered sections were hiding.
 MACRO_MICRO = REPO / "tests" / "fixtures" / "macro_micro" / "run"
 FIXTURES = {"golden": GOLDEN, "macro_micro": MACRO_MICRO}
-CHAPTERS_JS = REPO / "bga" / "viewer" / "chapters.js"
+CHAPTERS_JS = home("chapters")
 
 # The acceptance test's bound, stated here rather than counted off the
 # module. Reading the table and asserting its length against itself is
 # the mutation that passes.
-CHAPTERS_AT_LEAST = 6
+CHAPTERS_AT_LEAST = 5  # `UX-4656`: what a change rebuilds is asked with the elements
 CHAPTERS_AT_MOST = 8
 
 
 def _table():
-    """`[(id, title)]`, read out of `chapters.js`."""
-    source = CHAPTERS_JS.read_text(encoding="utf-8")
+    """`[(id, title)]`, read out of the page's outline."""
+    source = home("CHAPTERS").read_text(encoding="utf-8")
     block = source.split("export const CHAPTERS = [", 1)[1].split("\n];", 1)[0]
     found = re.findall(r'id:\s*"([a-z]+)",\s*\n\s*title:\s*"([^"]+)"', block)
     assert found, "could not read the chapter table"
@@ -264,7 +266,7 @@ console.log(JSON.stringify({
 
 @needs_node
 class TestTheReportHasChapters:
-    def test_the_page_is_grouped_into_six_to_eight_chapters(self):
+    def test_the_page_is_grouped_into_five_to_eight_chapters(self):
         """The acceptance test's first clause, on the booted page."""
         out = _boot_chapters()
         ids = [chapter["id"] for chapter in out["chapters"]]
@@ -310,9 +312,9 @@ class TestTheReportHasChapters:
     #: so a section filed under the wrong heading is invisible to every
     #: other clause here. Both of these carry `bga:rail: act`, which
     #: `RAIL_CHAPTER` sends to "Where did the time go?" - right for
-    #: `binary_cost`, wrong for `restructuring`, which is a list of
+    #: `by_binary` (`UX-4658`: `binary_cost` until its row was folded into it), wrong for `restructuring`, which is a list of
     #: dependency edges to delete.
-    PLANE2_CHAPTERS = {"restructuring": "change", "binary_cost": "time"}
+    PLANE2_CHAPTERS = {"restructuring": "elements", "by_binary": "time"}
 
     def test_the_two_plane_sections_are_where_they_answer(self):
         where = dict(_boot_chapters(source=MACRO_MICRO)["all"])
@@ -326,7 +328,7 @@ class TestTheReportHasChapters:
         exactly the ones golden does not have."""
         one = {key for key, _ in _boot_chapters(source=GOLDEN)["all"]}
         two = {key for key, _ in _boot_chapters(source=MACRO_MICRO)["all"]}
-        assert {"restructuring", "binary_cost"} <= two - one, (
+        assert {"restructuring", "by_binary"} <= two - one, (
             f"the two-plane fixture adds {sorted(two - one)}, which does "
             f"not include the sections this leg was added for"
         )
@@ -360,12 +362,12 @@ class TestTheReportHasChapters:
         # `UX-344`: and `document_shape`, which says how deep the
         # document itself turned out to be - a fact about the artifact,
         # like the producer stamp above it.
-        assert out["chapters"][-1]["members"][-5:] == [
-            "summary",
+        # `UX-4660`: both are lines of the list of every figure, under what was captured.
+        assert out["chapters"][-1]["members"][-4:] == [
+            "provenance",
+            "also-believe",
             "run_instance",
-            "producer",
-            "document_shape",
-            "findings-believe",
+            "figures",
         ], out["chapters"][-1]
 
     def test_the_blast_control_sits_with_the_table_it_answers(self):
@@ -374,8 +376,8 @@ class TestTheReportHasChapters:
         to append it - document order would have left `whatif` between
         the shared-resource table and the query over it."""
         out = _boot_chapters(inventory=SHARED_MONOREPO)
-        change = [c for c in out["chapters"] if c["id"] == "change"]
-        assert change, "the run with an inventory drew no query chapter"
+        change = [c for c in out["chapters"] if c["id"] == "elements"]
+        assert change, "the run with an inventory drew no chapter on the elements"
         members = change[0]["members"]
         assert "resource_blast" in members, members
         # `UX-348`: the export draws the same `blast` section the served

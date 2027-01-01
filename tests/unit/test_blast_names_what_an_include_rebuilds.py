@@ -13,9 +13,10 @@ from test_one_click_from_investigation import _node, needs_node
 
 from bga import churn, sources
 from bga.blast import format_blast_text
+from tests.viewer_source import home
 from tools.bga_view import blast_answer
 
-VIEWS = pathlib.Path(__file__).resolve().parents[2] / "bga/viewer/views.js"
+VIEWS = home("renderBlastAnswer")
 ELEMENTS = {"kernel.bst": "manual", "tool.bst": "manual", "app.bst": "manual"}
 
 

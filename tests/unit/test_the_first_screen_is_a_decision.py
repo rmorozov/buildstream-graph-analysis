@@ -371,8 +371,8 @@ class TestThePanel:
         DOM order, which is the only form of it a reader experiences."""
         out = _render(_report())
         order = out["order"]
-        assert order.index("decision") < order.index("evidence"), order
-        assert order.index("evidence") < order.index("overview"), order
+        # `UX-4658`, `UX-4660`: where the time went stands under the decision, and what it all rests on under both.
+        assert order == ["decision", "overview", "evidence"], order
 
 
 @needs_node
@@ -380,7 +380,7 @@ class TestTheEvidenceHeaderCompresses:
     def test_it_leads_with_one_status_line(self):
         out = _render(_report())
         assert out["status_line"], "the header says nothing at a glance"
-        assert "confidence" in out["status_line"]
+        assert "confidence" in out["status_line"].lower()
 
     def test_the_numbers_move_behind_a_details(self):
         """Six rows at the top of a page for values that matter only
@@ -392,14 +392,14 @@ class TestTheEvidenceHeaderCompresses:
         """Not a threshold the page applies to `primary` itself - that
         would be the second copy of the thresholds `UX-202` removed."""
         line = _render({"schema": schemas.ANALYZE, "confidence": {"primary": 0.87, "band": "low"}})
-        assert "low confidence" in line["status_line"], line["status_line"]
+        assert "Low confidence" in line["status_line"], line["status_line"]
         # 0.87 would read "high" to anyone applying a threshold here;
         # the published band says low, and the band wins.
-        assert "high" not in line["status_line"]
+        assert "high" not in line["status_line"].lower()
 
     def test_a_run_with_no_plane_2_says_so_rather_than_staying_silent(self):
         line = _render(_report())
-        assert "Plane 2 not captured" in line["status_line"]
+        assert "Plane 2 was not captured" in line["checks"]
 
 
 @needs_node
@@ -481,10 +481,11 @@ if (panel) {
   }
   decision = {
     diagnosis: panel.attrs["data-diagnosis"],
-    sentence: (find(panel, (n) => n.className === "diagnosis") ?? {}).textContent,
+    // `UX-4655`: said in plain words above, and the published sentence in the fold.
+    sentence: find(panel, (n) => n.attrs["data-field"] === "headline.sentence")?.textContent,
     values,
     actions: all(panel, (n) => n.className === "action").map((n) => {
-      const worth = find(n, (x) => (x.className ?? "").startsWith("worth"));
+      const worth = find(n, (x) => (x.className ?? "").startsWith("worth num"));
       return { element: n.attrs["data-element"],
                finding: n.attrs["data-finding"],
                worth: worth ? worth.attrs["data-raw"] : null,
@@ -493,22 +494,25 @@ if (panel) {
   };
 }
 
-const evidence = views.renderEvidence(payload);
-const overview = views.renderOverview(payload);
-const status = evidence && find(evidence, (n) => n.className === "status-line");
-const fold = evidence && find(evidence, (n) => n.tagName === "details");
-const tail = overview && find(overview, (n) => n.className === "overview-tail");
+// `UX-4658`, `UX-4660`: the overview is the row of what was lost, and the evidence the rows of the last part, whose answer is the status line.
+const context = { payload, schemas: {}, run: {}, ask: () => null };
+const evidence = views.partTrust.draw(context).filter(Boolean);
+const status = views.partTrust.answer({ payload });
+const list = evidence.find((n) => n.id === "figures"), fold = list && find(list, (n) => n.tagName === "details");
+const overview = views.partTime.draw(context).find((n) => n?.id === "attribution");
+if (overview) { const own = find(overview, (n) => n.tagName === "details"); own.open = true; own.dispatchEvent({ type: "toggle" }); }
+const tail = overview && find(overview, (n) => n.className === "more-lines");
 
 console.log(JSON.stringify({
   decision,
   overview: Boolean(overview),
-  order: [panel && "decision", evidence && "evidence", overview && "overview"]
-    .filter(Boolean),
-  status_line: status ? status.textContent : "",
-  evidence_dl_in_details: Boolean(fold && find(fold, (n) => n.tagName === "dl")),
+  order: views.CHAPTERS.map(({ id }) => ({ decide: panel && "decision", time: overview && "overview", believe: evidence.length && "evidence" })[id]).filter(Boolean),
+  status_line: status ?? "",
+  checks: evidence.map((n) => n.textContent).join(" "),
+  evidence_dl_in_details: Boolean(fold && !fold.open && !evidence.some((n) => find(n, (one) => one.tagName === "dl"))),
   overview_folded: tail ? Number(tail.attrs["data-folded"]) : 0,
   bar_fields: overview
-    ? all(overview, (n) => n.className === "wf-row")
+    ? all(overview, (n) => n.attrs?.["data-field"])
         .map((n) => n.attrs["data-field"]) : [],
 }));
 """

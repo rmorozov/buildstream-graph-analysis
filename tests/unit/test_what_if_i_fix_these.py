@@ -87,8 +87,8 @@ def drawn(report):
       const section = renderHorizon({json.dumps(report)});
       if (section === null) {{ console.log(JSON.stringify(null)); }}
       else {{
-        const rows = all(section, (n) => n.className === "horizon-step").map((li) => {{
-          const bar = all(li, (n) => n.attrs["data-role"] === "bar")[0];
+        const rows = all(section, (n) => "data-makespan-after-us" in (n.attrs ?? {{}})).map((li) => {{
+          const bar = all(li, (n) => n.attrs["data-tone"] === "rest")[0];
           return {{
             element: li.attrs["data-element"] ?? null,
             makespan: li.attrs["data-makespan-after-us"],
@@ -140,16 +140,14 @@ class TestEveryWidthIsAPublishedMakespan:
         """One division of two published durations - UX-202's rule.
 
         Compared as a number, not as a string: JavaScript renders an
-        integral ratio as `100` where Python formats `100.0`, and a
+        integral ratio as `1` where Python formats `1.0`, and a
         guard that failed on that would be testing number formatting
         rather than the drawing.
         """
         total = _path_now(report)
         for row in drawn["rows"]:
-            width = _decl(row["style"], "--w")
-            assert width.endswith("%"), row
-            drawn_pct = float(width.rstrip("%"))
-            assert drawn_pct == pytest.approx((int(row["makespan"]) / total) * 100), row
+            assert float(_decl(row["style"], "--from")) == 0, row
+            assert float(_decl(row["style"], "--w")) == pytest.approx(int(row["makespan"]) / total), row
 
     def test_a_width_is_never_a_sum_of_savings(self, report, drawn):
         """The mutation this fixture discriminates: on every step the
@@ -297,7 +295,7 @@ class TestAbsenceStaysAbsent:
 def _decl(style, name):
     """The value of one declaration in a browser-serialised `style`.
 
-    A real DOM writes `flex-grow: 428.571;` — with the semicolon, and
+    A real DOM writes `--w: 0.428;` — with the semicolon, and
     with any other declarations beside it. The `.replace("flex-grow: ",
     "")` this replaced read the shim's semicolon-less form and would
     have broken on the real one, which is `UX-263`'s lesson in the

@@ -13,6 +13,7 @@ from bga import shown
 from bga.findings import SEVERITY_HIGH, SEVERITY_INFO, _opportunity_findings, compute_findings
 from bga.structural.analyzer import ElementDependencyGraph, StructuralAnalyzer
 from tests.unit.test_a_capacity_bound_run_is_priced_at_its_builders import _analyzed, _full_slots
+from tests.viewer_source import source
 
 REPO = Path(__file__).resolve().parents[2]
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -81,17 +82,16 @@ def test_fewer_builders_is_high_only_where_more_of_them_contend(tmp_path, bindin
 # ----------------------------------------------------------------- UX-2924
 
 _CHAIN = """
-const { foldPath, renderCriticalPath, liftedCriticalPath } = await import("./tests/viewer.mjs");
+const { foldPath, liftedCriticalPath } = await import("./tests/viewer.mjs");
 const took = __TOOK__;
 const rows = took.map((us, i) => ({ element_uid: `e${i}.bst`, duration_us: us, share_of_path: 0.1 }));
 const all = (n, pred, out = []) => { if (pred(n)) out.push(n); for (const c of n.children ?? []) all(c, pred, out); return out; };
 const text = (n) => (n.children ?? []).length ? (n._text ?? "") + n.children.map(text).join("") : (n._text ?? "");
-const strip = all(renderCriticalPath({ critical_path_detail: rows }), (n) => n.className === "path-strip")[0];
 const table = liftedCriticalPath({ critical_path_detail: rows }, undefined);
 const body = all(table, (n) => n.tagName === "tbody")[0];
 console.log(JSON.stringify({
   runs: foldPath(rows),
-  drawn: strip.children.filter((c) => !c.hidden).map((c) => c.attrs["data-element"] ?? text(c)),
+  drawn: body.children.filter((r) => !r.hidden).map((r) => r.attrs["data-fold-rows"] ? text(r).split(" (")[0].replace(" elements", "") : r.children[0].attrs["data-raw"]),
   listed: body.children.filter((r) => !r.hidden).map((r) => r.attrs["data-fold-rows"] ? text(r) : text(r.children[0])),
 }));
 """
@@ -182,6 +182,7 @@ console.log(JSON.stringify({json.dumps(list(_SPELLED))}.map((us) => [duration(us
 
 @needs_node
 def test_the_first_action_says_its_saving_as_the_findings_do():
-    source = (REPO / "bga" / "viewer" / "decision.js").read_text(encoding="utf-8")
-    assert "saves up to ${duration(action.saving_us)}" in source
+    text = source("renderDecision")
+    # `UX-4655`: the column says "saves at most", and the one speller says how much.
+    assert '"saves at most"' in text and "\\u2212${duration(us)}" in text
     assert not [p.name for p in (REPO / "bga" / "viewer").glob("*.js") if "function seconds(" in p.read_text("utf-8")]

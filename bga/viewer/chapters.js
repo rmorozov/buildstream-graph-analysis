@@ -28,7 +28,7 @@
  * worth?") and `next_steps` ("What should I run next?") are three
  * spellings of *what should I do*, and they are one chapter.
  *
- * **Why the table is here and not in the schema.** Thirteen of the
+ * **Why the table is here and not in the schema.** Twelve of the
  * forty-eight sections on the synthetic run (`UX-286`, round 39) are
  * built by the page and published by no contract at all - the decision
  * panel, the drawn critical path, the blast box, the element blocks. A
@@ -39,8 +39,10 @@
  * belongs to rather than in a bucket at the end.
  */
 
-import { ONE_COLOUR, doubts, el, quantity, title } from "./format.js";
-import { duration, headRow } from "./primitives.js";
+import { contained } from "./controls.js";
+import { el, quantity, title } from "./format.js";
+import { headRow } from "./primitives.js";
+import { CHAPTERS, RAIL_CHAPTER, UNCHAPTERED } from "./outline.js";
 
 /**
  * `UX-347`: **the distance budget, and what a folded chapter says.**
@@ -61,369 +63,22 @@ import { duration, headRow } from "./primitives.js";
  * document does not publish - a chapter summary that derived its own
  * numbers would be a second pipeline, disagreeing quietly.
  */
-function largest(map, field) {
-  let best = null;
-  for (const [key, value] of Object.entries(map ?? {})) {
-    const at = typeof value === "number" ? value : value?.[field];
-    if (typeof at !== "number") continue;
-    if (!best || at > best.value) best = { key, value: at, row: value };
-  }
-  return best;
-}
-
-const BAND = {
-  no_significant_change: "inside the noise band",
-  within_observed_range: "outside the noise band, inside the baseline runs' range",
-  improved: "outside the noise band: improved",
-  regressed: "outside the noise band: regressed",
-  host_speed: "no change beyond host speed",
-};
-
-/** `UX-1257`: the wall delta against the run before, published fields only; the decision panel's link. */
-export function compareDelta(comparison) {
-  const read = comparison?.reused;  // UX-3621: the totals the verdict cites
-  const share = read?.read_delta_share ?? comparison?.total_duration_delta_share;
-  const delta = read?.read_delta_us ?? comparison?.deltas?.total_duration_us;
-  if (typeof share !== "number" || typeof delta !== "number" || !BAND[comparison?.verdict_kind]) return null;
-  const pct = (share * 100).toFixed(1).replace(/^-(0\.0)$/, "$1");
-  return `${share > 0 && pct !== "0.0" ? "+" : ""}${pct}% (${duration(Math.abs(delta))} `
-    + `${delta < 0 ? "faster" : "slower"}) than the run before`;
-}
-
-/** `UX-3415`: how far the control group's own ratio is uncertain, so the lead does not read as "the change did nothing". */
-function hiddenBy({ verdict_kind: kind, shift_discount: shift }) {
-  const ends = [shift?.ratio_low, shift?.ratio_high];
-  if (shift?.rekeyed) return changedBy(shift.rekeyed);
-  if (kind !== "host_speed" || ends.some((end) => typeof end !== "number")) return "";
-  const [low, high] = ends.map((end) => Math.round((end - 1) * 100));
-  const said = (pct) => (pct ? `${Math.abs(pct)}% ${pct > 0 ? "longer" : "shorter"}` : "the same time");
-  return low === high ? "" : `: the elements that did not change ran from ${said(low)} to ${said(high)}, `
-    + "and a change smaller than that does not show";
-}
-
-/** `UX-3425`: what the elements with a new cache key did by themselves, against what the unchanged ones predict. */
-function changedBy({ n, ratio, ratio_high: high, moved }) {
-  const pct = Math.abs(Math.round((ratio - 1) * 100));
-  const noise = Math.max(1, Math.round((high - ratio) * 100));
-  return `; the ${n === 1 ? "one element" : `${n} elements`} with a new cache key ran `
-    + (moved ? `${pct}% ${moved === "slower" ? "longer" : "shorter"} than the unchanged ones predict`
-      : `within ${noise}% of what the unchanged ones predict, which is noise`);
-}
-
-/** `UX-3621`: why no direction is named where one run reused what the other built. */
-function reuseRange(comparison) {
-  const said = [["baseline", "the run before's"], ["candidate", "this run's"]].flatMap(([side, whose]) => {
-    const total = comparison[side]?.total_duration_us, saved = comparison.reused?.[`${side}_saved_us`];
-    return total && saved ? [`${whose} ${duration(total)} would be up to ${duration(total + saved)}`] : [];
-  });
-  return said.length ? `No direction is named: with the reused elements built, ${said.join(" and ")}.` : null;
-}
-
-/** `UX-3622`: the elements only one run timed, from stored output: no total has what building them takes. */
-function reusedAlone({ elements, partly } = {}) {
-  const uids = Object.keys({ ...elements, ...partly });
-  if (!uids.length) return null;
-  const more = uids.length > 3 ? ` and ${uids.length - 3} more` : "";
-  return `Not in either total: what building ${uids.slice(0, 3).join(", ")}${more} takes. Only one run timed `
-    + `${uids.length === 1 ? "it" : "them"}, from stored output.`;
-}
-
-/** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
-export function compareLead(comparison) {
-  return [leadOf(comparison), reusedAlone(comparison?.reused_alone)].filter(Boolean).join(" ") || null;
-}
-
-function leadOf(comparison) {
-  if (comparison?.verdict_kind === "different_work") return reuseRange(comparison);
-  const delta = compareDelta(comparison);
-  const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
-  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"}` : "";
-  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}${read}.`;
-}
-
-/** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */
-export function markSince(root, comparison) {
-  const diff = comparison?.findings_diff;
-  // `UX-4633`: one list, or one a chapter.
-  const seats = [...(root?.querySelectorAll?.('[data-section="findings"], [data-section^="findings-"]') ?? [])];
-  const section = seats.find((one) => one.querySelector("#findings")) ?? seats[0];
-  if (!diff || !section) return;
-  const since = new Map([
-    ...(diff.new ?? []).map((row) => [row.id, { since: "new", text: "New since the run before" }]),
-    ...(diff.persisting ?? []).map((row) => [row.id, { since: "persisting",
-      text: `Still open · ${row.age_exact ? "" : "at least "}${quantity(row.age, "count")} runs` }]),
-  ]);
-  for (const article of seats.flatMap((one) => [...one.querySelectorAll("article.finding[data-finding-id]")])) {
-    const mark = since.get(article.getAttribute("data-finding-id"));
-    if (!mark || article.hasAttribute("data-since")) continue;
-    article.setAttribute("data-since", mark.since);
-    article.querySelector(".title .badge")?.after(
-      el("span", { class: "badge since", "data-since": mark.since }, mark.text));
-  }
-  // `UX-4633`: a shut chapter says how many of its findings are new.
-  for (const seat of seats) {
-    const fresh = seat.querySelectorAll('article[data-since="new"]').length;
-    const link = root.querySelector(`.chapter-findings a[href="#${seat.getAttribute("data-section")}"]`);
-    if (fresh && link) link.textContent += `, ${fresh} new`;
-  }
-  const line = (role, lead, rows) => {
-    section.querySelector(`[data-role="${role}"]`)?.remove();
-    if (rows?.length) section.append(el("p", { class: "muted", "data-role": role },
-      `${lead} (${rows.length}): `,
-      ...rows.flatMap((row, i) => [i ? ", " : "",
-        el("span", { "data-finding-id": row.id }, row.title ?? row.id)])));
-  };
-  line("findings-resolved", "Resolved since the run before", diff.resolved);
-  line("findings-not-compared", `Not compared, ${diff.not_compared_reason ?? "planes differ"}`,
-       diff.not_compared);
-}
-
-/** `UX-4626`: the parts of the wall clock its longest one leaves, longest first, where no bar is drawn. */
-function theRest(buckets, but) {
-  const parts = Object.entries(buckets).filter(([key, value]) => key !== but && value > 0).sort((a, b) => b[1] - a[1]);
-  return parts.length ? ` The rest: ${parts.map(([key, value]) => `${duration(value)} ${title(key, "duration_us").toLowerCase()}`).join(", ")}.` : "";
-}
-
-/** `UX-4623`: the fewest of the path's longest elements that hold half of it, up to four; nothing where that takes more. */
-function longest(path) {
-  if (!Array.isArray(path) || path.length < 3) return "";
-  const rows = [...path].sort((a, b) => (b.share_of_path ?? 0) - (a.share_of_path ?? 0));
-  let held = 0, n = 0;
-  while (held < .5 && n < rows.length) held += rows[n++].share_of_path ?? 0;
-  if (held < .5 || n > 4) return "";
-  const names = rows.slice(0, n).map((row) => row.element_uid);
-  return `; ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are` : `${names[0]} is`} ${quantity(held, "share")} of the critical path`;
-}
-
-// The chapters, in the order the document reads. Each names the
-// question it answers, and holds the sections that answer it.
-//: `UX-4629`: the share of the build a core may stand idle with work to do and the machine still be well used.
-const WELL_USED = 0.1;
-export const CHAPTERS = [
-  {
-    id: "decide",
-    title: "What should I do?",
-    // `UX-207`'s first screen, plus the diagnosis that justifies it.
-    // `UX-372` put `readers` directly after the decision panel whose
-    // picker narrows it; `UX-822` (styleguide §5b) took the section
-    // back out - the picker already says the five labels, in the
-    // header, and `readers` is `sections.js`'s `DRAWN_ELSEWHERE` now.
-    // Ahead of `findings` because `UX-285`'s geometry - nothing but
-    // the diagnosis between the findings and the blast control -
-    // is a claim about what sits *after* them.
-    sections: ["decision", "findings", "headline"],
-  },
-  {
-    id: "change",
-    title: "What if I change this?",
-    // The queries rather than the measurements: what one edit rebuilds
-    // (`UX-172`), what fixing a set would be worth (`UX-219`), and the
-    // questions to ask the timeline once you leave this page.
-    // `UX-285` put the blast control next to `findings`; a chapter
-    // boundary is where that belongs, one heading below it.
-    // `UX-348`: `blast-offline` is gone - the export draws the same
-    // `blast` section, with the command instead of the search box.
-    // `UX-414`: `restructuring` is a list of dependency edges nothing
-    // ever read - the answer to "what if I change this" written as
-    // edges to delete rather than as a query to run. `UX-407`
-    // published it and it landed in "Everything else", because the
-    // chapters guard's fixture is a single-plane run and this section
-    // only exists when Plane 2 is present.
-    sections: ["rebuilds", "findings-change", "resource_blast", "blast", "blast-tree", "restructuring",
-               "perfetto-questions"],
-    // The widest change this graph can absorb, from `elements.blast_radius`
-    // - the population the chapter's own first table ranks.
-    answer(payload) {
-      const worst = largest(payload?.elements?.blast_radius, "rebuild_count");
-      if (!worst) return null;
-      if (!worst.value) return "No element's change rebuilds another.";  // UX-3414
-      const cost = worst.row?.weighted_duration_us;
-      return `A change to ${worst.key} rebuilds `
-        + `${quantity(worst.value, "count")} other element${worst.value === 1 ? "" : "s"}`
-        + (typeof cost === "number" ? ` (${duration(cost)} of work)` : "")
-        + " — the widest here.";
-    },
-  },
-  {
-    id: "compare",
-    title: "What changed since last time?",
-    // Only rendered when there is something to compare against, so the
-    // chapter is absent on a first run rather than empty.
-    sections: ["culprits", "band", "store-trend"],
-    // `UX-1257`: from `compare.json`, never the analyze payload.
-    answer: (payload, comparison) => compareLead(comparison),
-  },
-  {
-    id: "time",
-    title: "Where did the time go?",
-    // `UX-344`: the tables `signals` held that are about *time* rather
-    // than about an element - each its own section since the namespace
-    // was lifted, and each named here rather than left to its rail,
-    // because "act" reaches this chapter and "prove" does not.
-    sections: ["overview", "attribution", "attribution_hints",
-               // `UX-4490`: a block that repeats a drawing stands under it, `TWINS`.
-               "critical-path-drawn", "critical_path_detail",
-               // `UX-414`, `UX-4631`: where the time went *inside* the elements, one program a row.
-               "binary_cost", "cpu_time", "findings-time", "horizon",
-               "optimization_horizon", "joint_saving", "latent_heavies",
-               "cache", "fetch_build_overlap", "wall_clock_share_us", "task_durations_us",
-               "element_duration_distribution", "pipeline_overhead"],
-    // The run's wall-clock and the biggest thing it went on, named by
-    // the attribution split rather than by this file's opinion.
-    answer(payload) {
-      const total = payload?.total_duration_us;
-      const buckets = Object.fromEntries(
-        Object.entries(payload?.attribution ?? {}).filter(
-          ([key, value]) => key.endsWith("_us") && typeof value === "number"));
-      const worst = largest(buckets);
-      if (typeof total !== "number" || !worst) return null;
-      return `${quantity(worst.value / total, "share")} of the ${duration(total)} was ${title(worst.key, "duration_us").toLowerCase()}`
-        + `${longest(payload?.critical_path_detail)}.`
-        + (worst.value / total >= ONE_COLOUR ? theRest(buckets, worst.key) : "");
-    },
-  },
-  {
-    id: "machine",
-    title: "Was the machine used well?",
-    // `UX-275` published `capacity_recommendation` into this document,
-    // and an unchaptered section is one the guard reddens on - which is
-    // what put it here rather than at the foot of the page under
-    // "Everything else".
-    // UX-1254, `UX-4622`: the builders first, with the sizing card under them - the chapter's answer for an agent's operator.
-    sections: ["capacity_recommendation", "agent_sizing", "findings-machine", "occupancy", "utilisation", "floors", "capacity_verdict",
-               // `UX-344`: how much was runnable and not running is a
-               // fact about the machine, not about an element - the one
-               // lifted table whose rail points at the wrong chapter.
-               "ready_queue",
-               // `UX-676`: the same chapter's question asked in cores
-               // rather than job slots, and the two populations of
-               // window that answer it. Here and not in "investigate":
-               // "were the cores the binding resource" *is* "was the
-               // machine used well", and splitting the two would put
-               // the verdict and its evidence in different chapters.
-               "utilization_envelope", "underutilized_intervals",
-               "overcommitted_intervals",
-               // UX-847: the pool's own record - "was the machine used
-               // well" is what tokens idle/starved answer; `act` rail
-               // alone would route it to "Where did the time go?"
-               // instead, beside attribution categories it is not one of.
-               "jobserver"],
-    // What the run was given and how much of it was used - the two
-    // numbers the chapter's own verdict is computed from.
-    // `UX-678`: `sweep_memory_builders`/`sweep_binding` render generically
-    // as structured data on this section; naming the memory bound in this
-    // sentence is out of this track.
-    // `UX-4623`: how its cores went, where the host was sampled.
-    answer(payload) {
-      // `UX-4629`: a yes or a no first, from how long a core stood idle with work to do.
-      const { available, overcommitted_share: over, underutilized_share: idle, swapped_bytes: swapped } = payload?.utilization_envelope ?? {};
-      const { busy_cores_mean: busy, cores } = payload?.build_over_time ?? {};
-      if (available && typeof over === "number" && typeof idle === "number") {
-        const said = idle <= WELL_USED ? "Yes" : idle < 0.5 ? "Mostly" : "No";
-        const used = typeof busy === "number" && cores ? `${busy.toFixed(1)} of ${quantity(cores, "count")} cores were busy on average` : null;
-        const why = said === "Yes" ? (over >= WELL_USED ? "more builders would only wait for one" : null)
-          : `a core stood idle with work to do for ${quantity(idle, "share")} of the build`;
-        const act = payload.capacity_recommendation?.verdict?.split(": ")[0];
-        return `${said}${used || why ? `: ${[used, why].filter(Boolean).join(", and ")}` : ""}.`
-          + (swapped > 0 ? ` It moved ${quantity(swapped, "bytes")} to and from swap.` : "") + (act ? ` ${act}.` : "");
-      }
-      const slots = payload?.capacity_recommendation?.builders
-        ?? payload?.utilisation?.effective_cpus;
-      const used = payload?.floors?.occupancy_share;
-      if (typeof used !== "number") return null;
-      return (typeof slots === "number"
-        ? `${quantity(slots, "count")} builder slots, ` : "")
-        + `${quantity(used, "share")} of their time used.`;
-    },
-  },
-  {
-    id: "elements",
-    title: "Which elements, and how do they connect?",
-    // `UX-344`: `structural`'s nine tables, and the element population
-    // itself. The namespace was one section holding nine; these are the
-    // nine, in the order the document publishes them.
-    sections: ["elements", "graph_metrics", "findings-elements", "graph_summary", "bottleneck",
-               "parallelism", "sensitivity", "deferrability",
-               "batch_opportunities", "consolidation_candidates",
-               "serialization_point_risks", "leaf_analysis",
-               "blast_radius_distribution",
-               // `UX-681`: the blast distribution's mirror, in the
-               // chapter that already holds it - same question, other
-               // direction.
-               "fan_in_distribution", "element_join"],
-    // How many elements, and the one that costs the most - the row a
-    // reader opening this chapter is looking for.
-    answer(payload) {
-      const count = payload?.graph_metrics?.num_elements;
-      const worst = largest(payload?.elements?.element_durations);
-      if (typeof count !== "number") return null;
-      const built = payload?.cache?.target_closure?.elements === count ? payload.cache.target_closure.built : null;
-      return `${quantity(count, "count")} elements${typeof built === "number" && built < count ? `, ${quantity(built, "count")} of them built` : ""}`
-        + (worst ? `; the slowest is ${worst.key} at ${duration(worst.value)}.`
-                 : ".");
-    },
-    // `UX-216`'s one section per element, and `UX-278`'s built on
-    // demand: there is one per element the report names, so they are
-    // matched by prefix rather than listed.
-    prefix: "element-",
-  },
-  {
-    id: "believe",
-    title: "How much of this can I believe?",
-    sections: ["confidence", "findings-believe", "violations", "evidence", "timestamp_agreement",
-               // `UX-344`: every claim's chain, published once. It is
-               // this chapter's question by construction.
-               "provenance",
-               "plane2_coverage", "element_join_coverage",
-               // `UX-4635`: which run it is, and on what, is what its trust rests on; `UX-344`: `document_shape` is a fact about the document.
-               "summary", "run_instance", "producer", "document_shape"],
-    // The one number this chapter exists to qualify, and the count
-    // that most often explains it.
-    answer(payload) {
-      const primary = payload?.confidence?.primary;
-      if (typeof primary !== "number") return null;
-      const { ordering_violations: violations, band, task_coverage: timed, hard_gates: gates } = payload.confidence;
-      const { apart, stopped } = doubts(payload);
-      if (band === "high" && timed === 1 && !apart && !stopped && Object.values(gates ?? { none: false }).every(Boolean)) {
-        return "High confidence: every recorded task was timed, and no check failed.";
-      }
-      return `${band ? `${band[0].toUpperCase()}${band.slice(1)} confidence: ` : ""}${quantity(primary, "share")} of this report resolves to `
-        + "this run's own record"
-        + (typeof violations === "number" && violations > 0
-            ? `, and ${quantity(violations, "count")} recorded orderings `
-              + "contradict the graph." : ".");
-    },
-  },
-];
-
-// Where a section the table does not name goes, by its published
-// `bga:rail`. The contract still places it: a payload key added later
-// lands in the chapter its rail already says it belongs to.
-export const RAIL_CHAPTER = {
-  decide: "decide",
-  act: "time",
-  investigate: "elements",
-  prove: "believe",
-  raw: "believe",
-};
-
-// The last chapter, for a section with no entry and no rail. It is not
-// a hiding place: `test_the_report_has_chapters` asserts it is empty on
-// both runs, so a section that lands here reddens a guard rather than
-// disappearing into a bucket.
-//
-// `UX-414`: "both runs" used to mean two boots of the *same*
-// single-plane fixture, which is no runs at all for a section that
-// only exists when Plane 2 is present. It is the single-plane and the
-// two-plane export now. And the fallback is only half the question -
-// a section with a `bga:rail` always has *a* chapter, so being under
-// the wrong heading is invisible here; that is asserted by name.
-export const UNCHAPTERED = { id: "more", title: "Everything else" };
-
 // The focus panel `UX-222` prepends and removes again. It is not part
 // of the document - unfocusing must leave the page byte-identical to
 // never-focused - so chaptering steps over it rather than filing it.
 const TRANSIENT = "focus-investigation";
+
+/** `UX-4651`: a part that has a `draw` gives its chapter's rows, in their order; the `sections` it names are the blocks they replace. */
+export function drawParts(root, parts, context) {
+  for (const part of parts) {
+    if (!part.draw) continue;
+    for (const key of part.sections ?? []) [...root.children].find((node) => node.getAttribute("data-section") === key)?.remove();
+    for (const node of [contained(document, part.id, "report.json", () => part.draw(context))].flat().filter(Boolean)) {
+      node.setAttribute("data-part", part.id);
+      root.append(node);
+    }
+  }
+}
 
 /** Which chapter a section belongs to: the table first, then its rail. */
 export function chapterFor(key, rail) {
@@ -436,7 +91,7 @@ export function chapterFor(key, rail) {
 }
 
 function chapterOf(node) {
-  return chapterFor(node.getAttribute?.("data-section"),
+  return node.getAttribute?.("data-part") ?? chapterFor(node.getAttribute?.("data-section"),
                     node.getAttribute?.("data-rail"));
 }
 
@@ -457,7 +112,7 @@ function isTransient(node) {
  * among its neighbours; those are two separate claims and only the
  * first one is this function's.
  */
-export function chapters(root, doc, payload, comparison = null) {
+export function chapters(root, doc, payload, comparison = null, parts = []) {
   if (!root || !doc) return [];
   const boxes = openBoxes(root);
   const loose = [...(root.children ?? [])].filter(
@@ -476,7 +131,7 @@ export function chapters(root, doc, payload, comparison = null) {
     let box = boxes.get(chapter.id);
     if (!members.length && !box) continue;
     if (!box) {
-      box = makeBox(chapter, doc, payload, chapter.id === CHAPTERS[0].id, comparison);
+      box = makeBox(chapter, doc, payload, chapter.id === CHAPTERS[0].id, comparison, parts);
       boxes.set(chapter.id, box);
     }
     for (const node of members) {
@@ -500,13 +155,17 @@ export function chapters(root, doc, payload, comparison = null) {
 }
 
 /** `UX-4633`: a shut chapter says how many findings it holds and how bad the worst is; a critical one in its own words. */
+export const GRADES = ["critical", "high", "medium", "low", "info"];
 function sayFindings(box, doc) {
-  const held = [...box.children].find((node) => node.getAttribute("data-section")?.startsWith("findings-"));
-  if (!held || !doc || [...box.children].some((node) => node.className === "chapter-findings")) return;
-  const [severity, n] = [held.getAttribute("data-severity"), Number(held.getAttribute("data-findings"))];
-  const line = el("p", { class: "chapter-findings", "data-severity": severity }, el("span", { class: "badge" }, held.getAttribute("data-worst")),
-    severity === "critical" ? held.querySelector(".section-answer").textContent.replace(/^Critical /, " ") : null, " \u00b7 ",
-    el("a", { href: `#findings-${box.getAttribute("data-chapter")}` }, `${quantity(n, "count")} finding${n === 1 ? "" : "s"}`));
+  // `UX-4656`: some stand in the rows that answer with them; a short list whole on the first page is not a chapter's.
+  const cards = [...(box.querySelectorAll?.('article.finding') ?? [])].filter((card) => !card.closest('[data-section="findings"]'));
+  if (!cards.length || !doc || [...box.children].some((node) => node.className === "chapter-findings")) return;
+  const graded = (one) => cards.filter((card) => card.getAttribute("data-severity") === one);
+  const severity = GRADES.find((one) => graded(one).length) ?? "info", worst = graded(severity), id = `findings-${box.getAttribute("data-chapter")}`;
+  const line = el("p", { class: "chapter-findings", "data-severity": severity },
+    el("span", { class: "badge" }, `${worst.length > 1 && /^(critical|high)$/.test(severity) ? `${worst.length} ` : ""}${severity}`),
+    severity === "critical" ? ` ${worst[0]._title}` : null, " \u00b7 ",
+    el("a", { href: `#${box.querySelector(`#${id}, [data-section="${id}"]`) ? id : worst[0].id}` }, `${quantity(cards.length, "count")} finding${cards.length === 1 ? "" : "s"}`));
   box.insertBefore(line, [...box.children].find((node) => node.hasAttribute("data-section")));
 }
 
@@ -569,10 +228,12 @@ function ordered(chapter, members) {
     node.getAttribute?.("data-section")) ?? -1;
   const declared = members.filter((node) => at(node) >= 0)
     .sort((one, two) => at(one) - at(two));
-  return [...declared, ...members.filter((node) => at(node) < 0)];
+  // A drawn part's rows come first, in the order it gave them.
+  const drawn = members.filter((node) => node.getAttribute?.("data-part"));
+  return [...drawn, ...[...declared, ...members.filter((node) => at(node) < 0)].filter((node) => !drawn.includes(node))];
 }
 
-function makeBox(chapter, doc, payload, first, comparison) {
+function makeBox(chapter, doc, payload, first, comparison, parts) {
   const box = doc.createElement("section");
   box.className = "chapter";
   box.setAttribute("data-chapter", chapter.id);
@@ -595,7 +256,7 @@ function makeBox(chapter, doc, payload, first, comparison) {
   // other one opens to this much: its question, one line answering it,
   // and a control saying how many sections are behind it.
   box.setAttribute("data-open", String(Boolean(first)));
-  const said = safely(chapter, payload, comparison);
+  const said = safely(parts.find((one) => one.id === chapter.id), payload, comparison);
   if (said) {
     const line = doc.createElement("p");
     line.className = "chapter-answer";
@@ -630,10 +291,10 @@ function makeBox(chapter, doc, payload, first, comparison) {
  * that says so by saying nothing, which is the honest answer for a
  * payload whose fields are absent.
  */
-function safely(chapter, payload, comparison) {
-  if (typeof chapter.answer !== "function" || !payload) return null;
+function safely(part, payload, comparison) {
+  if (typeof part?.answer !== "function" || !payload) return null;
   try {
-    const said = chapter.answer(payload, comparison);
+    const said = part.answer({ payload, comparison });
     return typeof said === "string" && said.trim() ? said : null;
   } catch (error) {
     return null;
@@ -725,41 +386,21 @@ export function setAllOpen(root, open) {
   return boxes.length;
 }
 
-/**
- * The one label painter for a chapter's two controls: the document's fold
- * (`data-open`) and the rail row (`box.__railToggle`, a plain reference
- * because `nav.js` sets it while the rail is still detached). Both say
- * glyph, count and title (`UX-1044`); each glyph follows its own control's
- * disclosure - the fold's `data-open`, the rail row's `data-current`.
- */
+/** The one label painter for a chapter's fold. */
 export function labelFold(box) {
   const toggle = box?.querySelector?.("[data-chapter-open]");
-  const rail = box?.__railToggle ?? null;
-  if (!toggle && !rail) return;
+  if (!toggle) return;
   const held = [...box.children].filter((node) => node.hasAttribute?.("data-section") && !node.hasAttribute("data-element")).length;
   const title = box.getAttribute("aria-label");
   const open = isOpen(box);
-  if (toggle) {
-    toggle.setAttribute("aria-expanded", String(open));
-    const said = `Sections · ${held}`;
-    // `UX-4623`: a shut chapter is one row, its question and its answer; the count stands in its title.
-    toggle.textContent = open ? `${glyph(open)} ${said}` : glyph(open);
-    // UX-1169: the name leads with the visible label (WCAG 2.5.3).
-    toggle.setAttribute("aria-label", `${said}: ${title}`);
-    toggle.setAttribute("title", open
-      ? `Fold "${title}" back to its answer` : `Open "${title}", ${held} ${held === 1 ? "section" : "sections"}`);
-  }
-  if (rail) {
-    const current = rail.closest?.("li[data-chapter]")?.getAttribute?.("data-current");
-    // `UX-4485`: the count stands apart, at the row's right edge.
-    const part = (name, text) => {
-      const node = (rail.ownerDocument ?? document).createElement("span");
-      node.className = name;
-      node.textContent = text;
-      return node;
-    };
-    rail.replaceChildren(part("toc-name", `${glyph(Boolean(current))} ${title}`), " ", part("toc-count", String(held)));
-  }
+  toggle.setAttribute("aria-expanded", String(open));
+  const said = `Sections · ${held}`;
+  // `UX-4623`: a shut chapter is one row, its question and its answer; the count stands in its title.
+  toggle.textContent = open ? `${glyph(open)} ${said}` : glyph(open);
+  // UX-1169: the name leads with the visible label (WCAG 2.5.3).
+  toggle.setAttribute("aria-label", `${said}: ${title}`);
+  toggle.setAttribute("title", open
+    ? `Fold "${title}" back to its answer` : `Open "${title}", ${held} ${held === 1 ? "section" : "sections"}`);
 }
 
 /** §6e.13's one disclosure pair. */
@@ -775,77 +416,9 @@ export function chapterBox(root, id) {
     ?? null;
 }
 
-/**
- * `UX-643`: **the role demotes; it never hides.**
- *
- * Nothing is removed, nothing is filtered, and the export's text is
- * untouched - this only drives the two folds the document already has.
- * A section the chosen role serves is expanded and wears its `R1`-`R5`
- * tag; every other section is collapsed into `UX-199`'s own fold, and
- * a chapter with nothing promoted in it is shut. "Anyone" restores the
- * landed page: sections open, chapters shut but the first.
- *
- * 40 of the page's 51 sections declare no role. They stay folded under
- * every role and are reachable under all of them, which is what they
- * do today - the control works over an incomplete map and improves as
- * the map fills.
- */
-/** The `R1`-`R5` ids one section declares, off the tag `sectionHead`
- *  built - the document is where the producer's answer already is, so
- *  nothing re-reads the schema at click time. A `section[data-section]`
- *  holds no other one, so the tag found here is its own. */
-export function readersOf(section) {
-  const tag = section?.querySelector?.("[data-reader-tag]");
-  return (tag?.getAttribute?.("data-readers") ?? "").split(/\s+/)
-    .filter(Boolean);
-}
-
-// `UX-1034` (styleguide §4g.3): the chip prints for a reader, not for
-// the author's own `R1`-`R5` index - words off `findings.READERS`'
-// uid, the same roster `data-readers` already joins to.
-const READER_WORDS = {
-  R1: "local optimizer", R2: "recipe author",
-  R3: "graph owner", R4: "CI gatekeeper",
-  R5: "capacity operator",
-};
-
-function readerWords(id) {
-  return READER_WORDS[id] ?? id;
-}
-
-// The section's own collapse control, pressed rather than reimplemented:
-// `collapsible` owns the caret, the `aria-expanded` and the remembered
-// state, and a second writer of `data-collapsed` is the second folding
-// mechanism this item is not allowed to build.
-function foldSection(section, shut) {
-  const toggle = section?.querySelector?.("[data-collapse]");
-  if (!toggle || (toggle.getAttribute?.("aria-expanded") === "true") === !shut) {
-    return false;
-  }
-  if (typeof toggle.click === "function") toggle.click();
-  else toggle.dispatchEvent?.(new Event("click", { bubbles: true }));
-  return true;
-}
-
-// `UX-1145`: one unbreakable span per reader, so a tag breaks between readers, never inside one.
-function chipsInto(tag, words) {
-  const doc = tag.ownerDocument;
-  if (!doc?.createElement || typeof tag.replaceChildren !== "function") {
-    tag.textContent = words.join(", ");
-    return;
-  }
-  tag.replaceChildren(...words.flatMap((word, i) => {
-    const chip = doc.createElement("span");
-    chip.className = "reader-chip";
-    chip.textContent = word;
-    return i ? [", ", chip] : [chip];
-  }));
-}
-
 /** `UX-4490`: a block whose figures the page already draws, and the drawing it stands under. */
 export const TWINS = {
-  headline: "decision", overview: "critical-path-drawn", attribution: "overview", critical_path_detail: "critical-path-drawn",
-  optimization_horizon: "decision", joint_saving: "decision",
+  headline: "decision", optimization_horizon: "decision", joint_saving: "decision",
 };
 
 /** Each twin on the page beside its drawing becomes one shut line: its question, and what is under it. */
@@ -865,15 +438,13 @@ export function foldTwins(root, make) {
   }
 }
 
-/** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it.
- *  A block that carries its chapter's drawing stays open. */
-const DRAWN = new Set(["utilization_envelope", "binary_cost", "graph_metrics", "confidence"]);
+/** `UX-4495`: a block with an answer is one row, its question and what this run says; its figures are under it. */
 export function foldAnswers(root, make) {
   for (const section of root.querySelectorAll?.("section.chapter > section[data-section]") ?? []) {
     const heading = section.querySelector("h2, h3");
     const said = [...section.children].find((node) => /^(section-answer|status)$/.test(node.getAttribute("data-role")))
       ?? [...section.children].find((node) => /^section-lead$|\bempty-population\b/.test(node.className));
-    if (!heading || !said || (DRAWN.has(section.getAttribute("data-section")) && section.querySelector(".lanes, .programs, .levels, .checks"))) continue;
+    if (!heading || !said) continue;
     const answer = make("span", { class: /empty/.test(said.className) ? "section-answer empty-population" : "section-answer", "data-role": "section-answer", "data-said": said.getAttribute("data-said") });
     // The shim has no `childNodes`.
     if (said.childNodes) answer.append(...said.childNodes); else answer.textContent = said.textContent;
@@ -892,61 +463,21 @@ export function foldAnswers(root, make) {
 /** `UX-4622`: a question and the ones that are parts of it, which stand under it. */
 export const PARTS = {
   // A part of a part stands beside it, never under it: a press past its question, not two.
-  binary_cost: ["by_binary", "configure_phase", "cpu_time", "peak_memory"],
-  cpu_time: ["peak_memory"],
-  capacity_recommendation: ["agent_sizing", "capacity_verdict"],
-  occupancy: ["ready_queue", "utilisation"],
-  utilization_envelope: ["underutilized_intervals", "overcommitted_intervals"],
-  graph_metrics: ["parallelism", "blast_radius_distribution", "fan_in_distribution"],
+  graph_metrics: ["bottleneck", "sensitivity", "graph_summary", "parallelism", "blast_radius_distribution", "fan_in_distribution"],
   blast_radius_distribution: ["fan_in_distribution"],
   sensitivity: ["graph_summary"],
-  confidence: ["provenance"],
-  plane2_coverage: ["element_join_coverage", "resource_pressure"],
-  timestamp_agreement: ["duration_resolution"],
-  run_instance: ["producer", "summary", "document_shape"],
 };
 //: What each block looks for, said where it found none.
 const SOUGHT = {
-  latent_heavies: "long elements off the critical path", restructuring: "dependencies nothing reads", fetch_build_overlap: "fetches that held up a build",
-  underutilized_intervals: "windows with an idle core", overcommitted_intervals: "windows past the cores",
+  restructuring: "dependencies nothing reads",
   deferrability: "elements to build later", batch_opportunities: "elements to fix together", consolidation_candidates: "elements to merge",
-  serialization_point_risks: "points that force one task at a time", leaf_analysis: "leaves to leave out", violations: "records that contradict each other",
+  serialization_point_risks: "points that force one task at a time", leaf_analysis: "leaves to leave out",
 };
 
-/** `UX-4626`: the figures behind a drawing are one line under it: the plan's in its "Why this order", the path's in one fold. */
-function gatherTwins(sectionOf, why, make) {
+/** `UX-4626`: the figures behind the plan are one line each in its "Why this order". */
+function gatherTwins(sectionOf, why) {
   const twin = (key) => [sectionOf(key)].filter((section) => section?.children[0]?.className === "twin-row");
   why?.append(...["headline", "optimization_horizon", "joint_saving"].flatMap(twin));
-  const path = sectionOf("critical-path-drawn");
-  const held = path ? [...[...path.children].filter((node) => node.className === "rest"), ...["overview", "attribution", "critical_path_detail"].flatMap(twin)] : [];
-  if (held.length > 1) path.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${held.length}`), ...held));
-}
-
-/** `UX-4628`, `UX-4629`: a chapter that opens on its answer holds the rest of that question in one fold under it. */
-function gatherUnder(sectionOf, make) {
-  const asked = sectionOf("rebuilds");
-  const wider = ["resource_blast", "blast", "blast-tree"].map(sectionOf).filter(Boolean);
-  if (asked && wider.length) {
-    asked.append(make("details", { class: "rest", "data-fold": "rest" },
-      make("summary", {}, sectionOf("resource_blast") ? "Shared sources, and one element in full" : "One element in full"), ...wider));
-  }
-  // `UX-4635`: the checks say it; the figures of each are in one fold.
-  const trust = sectionOf("confidence");
-  if (trust?.querySelector(".checks")) {
-    const each = [...trust.parentNode.children].filter((node) => node.hasAttribute("data-section") && node !== trust && !node.getAttribute("data-section").startsWith("findings-")
-      && (node.getAttribute("data-section") !== "violations" || node.querySelector(".empty-population")));
-    const own = [...trust.children].filter((node) => !/\b(section-head|trust)\b/.test(node.className) && !/^h/i.test(node.tagName));
-    if (each.length + own.length) {
-      trust.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Every check, and its figures \u00b7 ${each.length + 1}`), ...own, ...each));
-    }
-  }
-  const cores = sectionOf("utilization_envelope");
-  if (!cores?.querySelector(".lanes")) return;
-  const chapter = cores.parentNode;
-  chapter.insertBefore(cores, [...chapter.children].find((node) => node.hasAttribute("data-section")));
-  const held = [...cores.children].filter((node) => node.className === "rest" || node.hasAttribute("data-section") || node.getAttribute("data-role") === "section-answer");
-  const parts = held.filter((node) => node.hasAttribute("data-section")).length;
-  cores.append(make("details", { class: "rest figures", "data-fold": "rest" }, make("summary", {}, `Figures and tables \u00b7 ${parts + 1}`), ...held));
 }
 
 /** `UX-4622`: each question once - its parts under it, and a chapter's empty searches on one line. */
@@ -965,59 +496,20 @@ export function foldParts(root, make) {
   }
   for (const [key, parts] of Object.entries(PARTS)) {
     const lead = sectionOf(key);
-    // `UX-4635`: under the checks each stands on its own, for the same reason.
-    if (!lead || (["confidence", "run_instance", "plane2_coverage", "timestamp_agreement"].includes(key) && sectionOf("confidence")?.querySelector(".checks"))) continue;
+    if (!lead) continue;
     for (const part of parts.map(sectionOf)) {
       if (!part || !row(part)) continue;
       // A part whose sentence its question already says holds the figures behind it.
       const [whole, own] = [lead, part].map((one) => row(one)?.querySelector(".section-answer"));
       if (whole && own?.textContent && whole.textContent.includes(own.textContent)) own.textContent = "The figures behind it.";
-      (row(lead) ?? (DRAWN.has(key) && key !== "utilization_envelope" ? [...lead.children].find((node) => node.className === "rest") : null) ?? lead).append(part);
+      (row(lead) ?? lead).append(part);
     }
   }
-  gatherTwins(sectionOf, root.querySelector?.(".plan-why"), make);
-  gatherUnder(sectionOf, make);
+  gatherTwins(sectionOf, root.querySelector?.(".plan-why"));
   for (const part of root.querySelectorAll?.("section section section[data-section]") ?? []) {
     if (!part.hasAttribute("data-element")) part.removeAttribute("hidden");
   }
   for (const box of root.querySelectorAll?.("section.chapter") ?? []) labelFold(box);
-}
-
-export function applyRole(root, role) {
-  const chosen = role || null;
-  const sections = [...(root?.querySelectorAll?.("section[data-section]") ?? [])];
-  let promoted = 0;
-  for (const section of sections) {
-    const readers = readersOf(section);
-    const owns = Boolean(chosen) && readers.includes(chosen);
-    if (owns) {
-      promoted += 1;
-      section.setAttribute("data-promoted", chosen);
-    } else section.removeAttribute?.("data-promoted");
-    const tag = section.querySelector?.("[data-reader-tag]");
-    // `UX-668`: "anyone" wears every declared role, muted - a reader
-    // sees what each one would promote before choosing. A chosen role
-    // still marks only what it owns (`UX-305`'s budget).
-    if (tag) {
-      const words = owns ? [readerWords(chosen)]
-        : (!chosen ? readers.map(readerWords) : []);
-      chipsInto(tag, words);
-    }
-    // `UX-668`: the decision panel is never folded - it held the
-    // picker before this item moved the control to the header, and it
-    // is the page's first-screen answer regardless of who is reading.
-    if (section.getAttribute("data-section") === "decision") continue;
-    foldSection(section, Boolean(chosen) && !owns);
-  }
-  for (const box of root?.querySelectorAll?.("section.chapter") ?? []) {
-    // The first chapter has no toggle and `UX-347` keeps it open; the
-    // same skip `setAllOpen` makes, for the same reason.
-    if (!box.querySelector?.("[data-chapter-open]")) continue;
-    setOpen(box, Boolean(chosen)
-                 && Boolean(box.querySelector?.("[data-promoted]")));
-  }
-  return { role: chosen, sections: sections.length, promoted,
-           folded: chosen ? sections.length - promoted : 0 };
 }
 
 /**
@@ -1093,7 +585,7 @@ export function revealAndLand(node, behavior, at) {
   // `UX-1177`: a fold an anchor names is opened, with every fold around it.
   for (let fold = node?.closest?.("details"); fold; fold = fold.parentElement?.closest?.("details")) fold.open = true;
   // `UX-4635`: and a block the reader or a role shut around it.
-  for (let shut = node?.parentElement?.closest?.('[data-collapsed="true"]'); shut; shut = shut.parentElement?.closest?.('[data-collapsed="true"]')) foldSection(shut, false);
+  for (let shut = node?.parentElement?.closest?.('[data-collapsed="true"]'); shut; shut = shut.parentElement?.closest?.('[data-collapsed="true"]')) shut.querySelector("[data-collapse]")?.click();
   // `UX-4484`, `UX-4486`, `UX-4490`: a link to a finding, an element or a twin opens its row.
   const row = (node?.className === "finding" || node?.hasAttribute?.("data-element") || node?.querySelector?.(":scope > details.twin-row")) && node.querySelector?.(":scope > details");
   if (row) row.open = true;
@@ -1105,6 +597,8 @@ export function revealAndLand(node, behavior, at) {
     while (stub && stub.className !== "fold-row") stub = stub.previousElementSibling;
     stub?.querySelector?.("button")?.click?.();
   }
+  // `UX-4657`: and the block it is in is laid out first: its 600px estimate, made good after the landing, moved the row off the screen.
+  node?.closest?.("section.chapter > section")?.style?.setProperty?.("content-visibility", "visible");
   const view = node?.ownerDocument?.defaultView ?? globalThis;
   let landed = null;
   let landedAt = null;

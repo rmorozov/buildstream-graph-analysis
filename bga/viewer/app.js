@@ -18,44 +18,41 @@
 // `import` lines, and a re-export is a module it would never inline
 // (`UX-199`).
 import { elementAnchor, served, safeStorage } from "./primitives.js";
-import { bytes, el, headDoors, heading, quantity, title, typesetAlways } from "./format.js";
+import { el, headDoors, quantity, tally, typesetAlways } from "./format.js";
 import { handOff, deepLink, tracedSize, openTab, perfettoCanFetch,
          PERFETTO_FRIENDLY_URL } from "./perfetto.js";
-// `renderBlastTree` is *not* imported here: `views.js` draws the tree
-// inside `renderBlastSearch`, and the name sat in this list unused
-// until UX-337 counted what each half of the file actually reaches for.
-import { renderBand, renderBandUnavailable, renderTrend, renderBlastSearch, renderRebuilds,
-         renderBlastOffline, renderOverview, renderEvidence,
-         renderCriticalPath } from "./views.js";
-// `UX-337`: the two chapters that moved out of `views.js`. Named
-// directly, one import per file - `views.js` could re-export them, but
-// the export's `_module_order` walks `import` lines and a re-export is
-// a module it would never inline (`UX-199`).
-import { renderCulprits, renderElementHistory, renderHorizon,
-         renderElementSections, cardBody, ensureElementSection, seatCards, pressedRow, seatOf, uidForAnchor,
-         renderEdgeWhatIf, elementUids } from "./element.js";
-import { renderDecision, renderProvenanceRecords, renderInvestigation } from "./decision.js";
-import { anchor, collapsible, currentChapter, toc, scrollspy, stepper, runSelector,
-         jumpTargets, matches, paletteResults } from "./nav.js";
-import { applyFolds, applyRole, chapters, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, markSince,
-         revealAndLand, setAllOpen } from "./chapters.js";
-// UX-302: the second of §1's two deliberate raw-JSON sites - the one
-// the reader asks for, per section, because pasting a section into an
-// issue is what people do with a report.
-import { jsonToggles } from "./rawjson.js";
-// UX-334: `name` and `id` on every control the page builds - see the
-// measured counts in the module.
+import { cardBody, elementUids, ensureElementSection, pressedRow, renderElementHistory, renderElementSections, seatCards, seatOf, uidForAnchor } from "./element.js";
+import { anchor, collapsible, currentChapter, goTo, jumpTargets, pageMenu, paletteResults, runSelector, scrollspy, stepper, toc } from "./nav.js";
+import { applyFolds, chapters, drawParts, fileInChapter, foldAnswers, foldParts, foldSnapshot, foldTwins, revealAndLand, setAllOpen } from "./chapters.js";
+import { jsonToggles, sectionJson } from "./rawjson.js";
 import { contained } from "./controls.js";
 import { applyView, joinHash, openFolds, shutFolds, splitHash, viewLink,
          wireViewState, copyFormatBox } from "./viewstate.js";
 import { applyFocus, applyMarks, clearFocus, driveFilters, focusedElement, readMarks,
          renderFocusBar, renderMarkSummary } from "./focus.js";
-import { renderQuestions } from "./questions.js";
 import { copy, elementsDrawn } from "./tables.js";
-import { strip } from "./drawings.js";
-import { decisionInvestigation, investigate, investigateButton, render,
-         renderVerdict, seatFindings, traceUrl } from "./sections.js";
-import { filterSection, nameTable, renderStructured, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
+import { render } from "./sections.js";
+import { filterSection, nameTable, renderStructured, showNamed, showTable, TABLE_OPENS_BOUNDED_ABOVE } from "./structured.js";
+import { decisionInvestigation, investigate, investigateButton, markSince, seatFindings, traceUrl } from "./findings.js";
+import { partCompare } from "./part_compare.js";
+import { partElements } from "./part_elements.js";
+import { renderDecision, renderHorizon } from "./part_first.js";
+import { partTime } from "./part_time.js";
+import { partTrust, renderInvestigation } from "./part_trust.js";
+import { partMachine } from "./part_machine.js";
+import { fillRows, fillWhenIdle } from "./rows.js";
+import { wireRecipes } from "./recipe.js";
+
+const PAGE_PARTS = [partCompare, partTime, partMachine, partElements, partTrust];
+// `UX-337`: the two chapters that moved out of `views.js`. Named
+// directly, one import per file - `views.js` could re-export them, but
+// the export's `_module_order` walks `import` lines and a re-export is
+// a module it would never inline (`UX-199`).
+// UX-302: the second of §1's two deliberate raw-JSON sites - the one
+// the reader asks for, per section, because pasting a section into an
+// issue is what people do with a report.
+// UX-334: `name` and `id` on every control the page builds - see the
+// measured counts in the module.
 
 // `UX-1037` (§3k): a bespoke element list past the table bound is §1's own.
 const bounded = (key, items) => (items.length > TABLE_OPENS_BOUNDED_ABOVE
@@ -109,11 +106,16 @@ export function stampIdentity(doc, payload, run) {
   const heading = doc.getElementById("run-name");
   // `UX-4483`: what was built names a run nobody named; its stamp is the instant beside it.
   const [target, ...more] = (run?.name === "run" && payload?.run_instance?.targets) || [];
-  if (heading) heading.textContent = target ? `Build of ${target}` + (more.length ? ` and ${more.length} more` : "")
+  if (heading) heading.textContent = target ? target + (more.length ? ` and ${more.length} more` : "")
     : runDisplayName(run) || "unnamed run";
   const instant = doc.getElementById("run-instant");
   const started = payload?.run_instance?.started_at;
-  if (instant) instant.textContent = started ? ` — ${started}` : "";
+  if (instant) {
+    // "2026-12-30 03:09:16 UTC" as a reader says it; anything else as it was published.
+    const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+    instant.textContent = String(started ?? "").replace(/^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d):\d\d(?= |$)/, (_, y, m, d, at) => `${Number(d)} ${months[m - 1]} ${y}, ${at}`);
+    if (started) instant.setAttribute("title", started);
+  }
   const path = run?.run ?? "";
   const pathSlot = doc.getElementById("run-path");
   if (pathSlot) pathSlot.textContent = path;
@@ -123,12 +125,17 @@ export function stampIdentity(doc, payload, run) {
   }
 }
 
-/** `UX-2927`: `--head` is the header's own height, so an anchor clears it whatever it holds. */
+
+/** `UX-2927`: `--head` is what of the header stays in sight, so an anchor clears it: all of it, or on a phone its last row. */
 function holdTheHead(doc) {
   const header = doc.querySelector?.("body > header");
   if (!header || typeof ResizeObserver !== "function") return;
-  new ResizeObserver(() => doc.body.style.setProperty("--head", `${Math.ceil(header.getBoundingClientRect().height)}px`))
-    .observe(header, { box: "border-box" });
+  new ResizeObserver(() => {
+    const { height, top } = header.getBoundingClientRect();
+    const last = doc.getElementById("run-goto");
+    doc.body.style.setProperty("--head-full", `${Math.ceil(height)}px`);
+    doc.body.style.setProperty("--head", `${Math.ceil(last?.offsetParent ? height - (doc.getElementById("run-menu").getBoundingClientRect().top - top) + 4 : height)}px`);
+  }).observe(header, { box: "border-box" });
 }
 
 export function stampHeader(doc, payload, run) {
@@ -182,56 +189,9 @@ export function analysisSentence(note) {
     + `absent \u2014 re-run with \`${note.reanalyse}\``;
 }
 
-/**
- * UX-254: on a narrow viewport the rail folds to its title.
- *
- * The stylesheet does the hiding - this only owns the state and the
- * click, so a browser that never matches the media query never sees a
- * folded rail. Folded by *default* below the breakpoint, because a
- * phone opening on a table of contents is the same defect this item is
- * about at a different width; expanded above it, because `UX-199`'s
- * point stands when there is room.
- *
- * Guarded rather than assumed: `matchMedia` is absent in the node
- * harness the viewer guards boot the page in, and a missing browser
- * API must not stop the page rendering.
- */
-export function foldOnNarrow(nav, doc) {
-  const title = nav.querySelector?.(".toc-title");
-  if (!title) return;
-  const narrow = doc.defaultView?.matchMedia?.("(max-width: 60rem)");
-  const apply = (folded) => {
-    nav.setAttribute("data-folded", folded ? "true" : "false");
-    title.setAttribute?.("aria-expanded", folded ? "false" : "true");
-  };
-  // Wide, the rail never folds: a disabled button is no dead tab stop.
-  const settle = (isNarrow) => {
-    apply(isNarrow);
-    title.disabled = !isNarrow;
-  };
-  settle(Boolean(narrow?.matches));
-  nav._fold = apply; // `UX-1208`: Back folds the rail as its entry found it.
-  title.addEventListener?.("click", () => {
-    apply(nav.getAttribute("data-folded") !== "true");
-  });
-  // UX-1171: a press that lands on a section folds the rail first; a chapter row keeps it open to choose one.
-  nav.addEventListener?.("click", (event) => {
-    if (narrow?.matches && event.target?.closest?.("a[href^='#'],[data-all],[data-step]")) apply(true);
-  }, true);
-  // UX-998: Escape folds the narrow list back to its toggle; wide, the rail stays open and the title disabled.
-  nav.addEventListener?.("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    apply(!title.disabled);
-    title.focus();
-  });
-  // `addEventListener` on a MediaQueryList is the modern spelling and
-  // the only one worth carrying; a browser without it keeps whatever
-  // the first `apply` decided, which is correct for its width.
-  narrow?.addEventListener?.("change", (event) => settle(event.matches));
-}
-
-export function wireJumpBox(nav, root, payload, context = {}) {
-  const targets = jumpTargets(root, payload, nav, elementUids(payload));
+/** `UX-4654`: the search in the header, over what the page already holds; its answers open under it. */
+export function wireJumpBox(host, root, payload, context = {}) {
+  const targets = jumpTargets(root, payload, elementUids(payload));
   const box = document.createElement("input");
   box.setAttribute("type", "search");
   box.setAttribute("id", "jump");
@@ -239,11 +199,11 @@ export function wireJumpBox(nav, root, payload, context = {}) {
   // set anyway so every control this page builds carries both and the
   // guard can say so without an exception list.
   box.setAttribute("name", "jump");
-  box.setAttribute("placeholder", "Jump to…");
-  box.setAttribute("aria-label", "Jump to a section, element or binary");
+  box.setAttribute("placeholder", "Find an element or a question  /");
+  box.setAttribute("aria-label", "Find an element, a question or a program");
   const list = document.createElement("ul");
   list.className = "jump-hits";
-  // `UX-1176`: mounted empty, so "Nothing matches" is announced and names the box.
+  // `UX-1176`: mounted empty, so "Nothing by that name" is announced and names the box.
   const none = document.createElement("p");
   none.className = "jump-none muted";
   none.setAttribute("id", "jump-none");
@@ -251,9 +211,8 @@ export function wireJumpBox(nav, root, payload, context = {}) {
   box.setAttribute("aria-describedby", "jump-none");
 
   const go = (target) => {
-    if (target.kind === "rail") { target.link.click(); return; }
-    // `UX-1220`: the rail's navigation step, so Back keeps the place read before the rail opened.
-    context.navigate?.(nav, true);
+    // `UX-1220`: a navigation step, so Back keeps the place read before it.
+    context.navigate?.(true);
     if (target.kind === "element") {
       // `UX-1179`: an element's place is its card, built, opened and landed as a pasted anchor is.
       history.replaceState(null, "", joinHash(elementAnchor(target.key), splitHash(location.hash).query));
@@ -261,13 +220,16 @@ export function wireJumpBox(nav, root, payload, context = {}) {
       return;
     }
     const escaped = CSS?.escape?.(target.key) ?? target.key;
-    const row = () => document.getElementById(target.section)?.querySelector(`[data-binary="${escaped}"]`);
+    const place = () => document.getElementById(`table-${target.section}`) ?? document.getElementById(target.section);
+    const row = () => place()?.querySelector(`[data-binary="${escaped}"]`);
     // `UX-1177`, `UX-1225`: a binary's own table is filtered to it, mounted or not, so the jump lands on it.
     if (target.kind === "binary") filterSection(document, target.section, `binary:${target.key}`);
+    if (target.key.startsWith("table-")) showTable(document, target.key.slice("table-".length));
     const node = target.kind === "section"
       ? document.getElementById(target.key)
-      : row() ?? document.getElementById(target.section);
+      : row() ?? place();
     if (!node) return;
+    target.pick?.();
     // UX-347: a folded chapter is not a wall. Every way in opens it
     // first - here, on a rail link, and on a pasted `#anchor` - so the
     // fold costs the interaction §3b already budgets and never a
@@ -280,7 +242,7 @@ export function wireJumpBox(nav, root, payload, context = {}) {
     // anchor the way a rail link's own navigation does - written here,
     // and `wireViewState`'s delegated "change" recaptures the rest.
     const key = target.kind === "section" ? target.key
-      : node.closest?.("[data-section]")?.getAttribute("data-section");
+      : (node.closest?.("[id^='table-']")?.id ?? node.closest?.("[data-section]")?.getAttribute("data-section"));
     if (key) {
       history.replaceState(history.state, "", joinHash(key, splitHash(location.hash).query));
       root.dispatchEvent?.(new Event("change", { bubbles: true }));
@@ -301,69 +263,51 @@ export function wireJumpBox(nav, root, payload, context = {}) {
   };
   const run = (row) => {
     if (!row) return;
-    if (row.target) go(row.target);
-    else if (row.action) act(row.action);
+    go(row.target);
     clear();
   };
-  const act = (action) => {
-    if (action.focus) {
-      context.navigate?.(nav, true);
-      applyFocus(root, action.element);
-      root.querySelector?.("[data-role=focus-bar]")?.scrollIntoView?.();
-      root.dispatchEvent?.(new Event("change", { bubbles: true }));
-      return;
+
+  // `UX-4660`: a table of the list of every figure is found by its name; the list is made by the first letter typed.
+  let listed = false;
+  const listTables = () => {
+    listed = true;
+    fillRows(root);
+    for (const line of root.querySelectorAll?.("#figures .tables > li") ?? []) {
+      const [part, name] = [...line.children].map((n) => n.textContent);
+      targets.push({ kind: "section", key: line.id, text: part === "Run" ? name : `${part} \u203a ${name}` });
     }
-    // Everything else is a place in the document; the affordance the
-    // action names already exists there, and this navigates to it.
-    go({ kind: "element", key: action.element });
   };
 
   const render = () => {
-    const groups = paletteResults(targets, box.value, payload, context);
+    if (!listed) listTables();
+    const groups = paletteResults(targets, box.value, payload);
     list.replaceChildren();
     none.textContent = "";
     rows = [];
     active = -1;
-    for (const [name, entries] of [["ELEMENT", groups.elements],
-                                   ["ACTIONS", groups.actions],
-                                   ["BINARY", groups.binaries],
-                                   ["SECTIONS", groups.sections]]) {
+    for (const [name, entries, found] of [["Elements", groups.elements, groups.found.elements], ["Questions", groups.sections, groups.found.sections], ["Programs", groups.binaries, groups.found.binaries]]) {
       if (!entries.length) continue;
       const heading = document.createElement("li");
       heading.className = "palette-group";
       heading.setAttribute("data-group", name);
-      heading.textContent = name;
+      // `UX-208`: a cut list says how many it is cut from.
+      heading.textContent = found > entries.length ? `${name}, ${entries.length} of ${tally(found)}` : name;
       list.append(heading);
       for (const entry of entries) {
         const item = document.createElement("li");
         const button = document.createElement("button");
         button.setAttribute("type", "button");
-        if (entry.kind) {
-          button.textContent = entry.text;
-          button.setAttribute("data-jump", entry.key);
-          if (entry.facts) {
-            // UX-223 clause 4: read, never recomputed.
-            const facts = document.createElement("span");
-            facts.className = "palette-facts";
-            facts.setAttribute("data-duration-us",
-                               String(entry.facts.duration_us ?? ""));
-            facts.textContent = [
-              entry.facts.duration_us !== null
-                ? quantity(entry.facts.duration_us, "duration_us") : null,
-              entry.facts.share_of_path !== null
-                ? `${(entry.facts.share_of_path * 100).toFixed(1)}% path` : null,
-              entry.facts.saving_us !== null
-                ? `saves up to ${quantity(entry.facts.saving_us, "duration_us")}` : null,
-            ].filter(Boolean).join(" · ");
-            button.append(facts);
-          }
-          rows.push({ node: item, target: entry });
-        } else {
-          button.textContent = entry.label;
-          button.setAttribute("data-action", entry.id);
-          button.setAttribute("data-element", entry.element);
-          rows.push({ node: item, action: entry });
+        button.textContent = entry.text;
+        button.setAttribute("data-jump", entry.key);
+        const took = entry.facts?.duration_us;
+        if (took !== null && took !== undefined) {
+          const facts = document.createElement("span");
+          facts.className = "palette-facts";
+          facts.setAttribute("data-duration-us", String(took));
+          facts.textContent = quantity(took, "duration_us");
+          button.append(facts);
         }
+        rows.push({ node: item, target: entry });
         const row = rows[rows.length - 1];
         button.addEventListener("click", () => run(row));
         item.append(button);
@@ -371,7 +315,7 @@ export function wireJumpBox(nav, root, payload, context = {}) {
       }
     }
     // `UX-1170`: typed and nothing found is said, not an empty list over the rail.
-    if (!rows.length && box.value.trim()) none.textContent = `Nothing matches "${box.value.trim()}".`;
+    if (!rows.length && box.value.trim()) none.textContent = `Nothing by that name: ${box.value.trim()}`;
   };
 
   box.addEventListener("input", render);
@@ -389,15 +333,16 @@ export function wireJumpBox(nav, root, payload, context = {}) {
     run(active >= 0 ? rows[active] : rows[0]);
   });
 
-  // UX-284 item 3: at the top of the rail, not after the section list.
-  // The jump box is the page's *coarse* navigation - the control a
-  // reader reaches for before they know which section they want - and
-  // appending it put it below thirty-odd entries, measured at y=1236 on
-  // an 18.8-screen report whose first screen ends at 900.
-  const title = nav.querySelector?.(".toc-title");
-  if (title && typeof title.after === "function") title.after(box, list, none);
-  else nav.prepend?.(list) ?? nav.append(box, list, none);
-  if (!box.parentNode) nav.prepend(box, list, none);
+  const shut = () => { list.replaceChildren(); none.textContent = ""; rows = []; active = -1; };
+  document.addEventListener?.("pointerdown", (event) => { if (!host.contains?.(event.target)) shut(); });
+  host.addEventListener?.("focusout", (event) => { if (event.relatedTarget && !host.contains(event.relatedTarget)) shut(); });
+  // Not while the reader is typing somewhere else.
+  document.addEventListener?.("keydown", (event) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "")) return;
+    event.preventDefault?.();
+    box.focus();
+  });
+  host.append(box, list, none);
   return { targets, box, list, none, render, rowsOf: () => rows };
 }
 
@@ -778,59 +723,19 @@ async function boot() {
     // ten more buttons than it was written for. Passed in rather than
     // reached for, so `render` stays a pure function of what it is
     // given.
+    const drawnParts = PAGE_PARTS.filter((part) => part.draw);
     render(payload, schemas[payload.schema], root,
-           run.has_timeline ? investigate : null);
-    // UX-196: the three views, each only when its payload is there.
-    //
-    // UX-203: from the *compare* document, which is what `renderBand`
-    // has always needed - it reads `baseline_band` and
-    // `candidate.total_duration_us`, neither of which an analyze
-    // document has. Handing it `payload` meant it returned null every
-    // time, so the band had never rendered for any user. `bga view`
-    // now serves the comparison against the run before this one.
+           run.has_timeline ? investigate : null, drawnParts.flatMap((part) => part.sections ?? []));
+    // UX-203: the *compare* document: an analyze one has neither the band nor the candidate's length.
     const comparison = await optional(run, "compare");
-    const band = comparison && contained(
-      document, "band", "compare.json", () => renderBand(comparison));
-    if (band) {
-      root.append(band);
-    } else if (run.comparison_unavailable) {
-      // `UX-725`: the auto-picked baseline was refused (`UX-55`), not
-      // merely absent - the page says so, once, where the band would
-      // have been.
-      root.append(renderBandUnavailable(run.comparison_unavailable));
-    }
-    // UX-221: and which elements put the candidate where the band says
-    // it is. The band states the verdict, this states the cause, and
-    // `chapters.js` is what puts them in that order - see the note on
-    // `renderDecision` below.
-    const culprits = comparison && contained(
-      document, "culprits", "compare.json",
-      () => renderCulprits(comparison, schemas[comparison.schema]));
-    if (culprits) root.append(culprits);
 
-    // UX-202: the overview above the sections, and the evidence header
-    // above even that - what the capture can support, before any
-    // number is believed. Prepended in reverse so evidence ends up
-    // first.
-    // UX-206: the chain drawn, hung off the overview's execution
-    // segment - the "where did the time go" spine, as a list with
-    // widths rather than a graph layout problem.
-    // UX-1357: the chain card prices dropping one of its edges.
-    const ask = (query) => async (value) => {
-      const response = await fetch(`whatif.json?${query}=${[value].flat().map(encodeURIComponent).join(`&${query}=`)}`);
+    const asking = async (of, pairs) => {
+      const response = await fetch(`${of}.json?${pairs.map((pair) => pair.map(encodeURIComponent).join("=")).join("&")}${runQuery().replace("?", "&")}`);
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error ?? response.status);
       return answer;
     };
-    const chain = contained(document, "critical_path", "report.json", () => {
-      const card = renderCriticalPath(payload);
-      const edge = card && renderEdgeWhatIf(payload, served() ? ask("drop_edge") : null, { run: run.command_run });
-      // `UX-4623`: a question of its own, one press under the path, and a control on paper.
-      if (edge) card.append(el("details", { class: "rest", "data-fold": "rest", "data-print": "held" }, el("summary", {}, "What would dropping one dependency on it save?"), edge));
-      return card;
-    });
-    if (chain) root.append(chain);
-
+    const ask = (query, of = "whatif") => (value) => asking(of, [value].flat().map((one) => [query, one]));
     // `UX-4496`: the plan as bars with a box each. A prefix of it is published; any other choice is asked of a
     // server, or shown as the command where there is none (`UX-230`, `UX-199`).
     const horizon = contained(document, "horizon", "report.json", () => renderHorizon(payload, served()
@@ -838,13 +743,6 @@ async function boot() {
 
     // A plan that could not be drawn says so in its chapter, not inside a fold.
     if (horizon && horizon.id !== "horizon") root.append(horizon);
-    const overview = contained(document, "overview", "report.json",
-                               () => renderOverview(payload));
-    if (overview) root.append(overview);
-    const evidence = contained(document, "evidence", "report.json",
-                               () => renderEvidence(payload));
-    if (evidence) root.append(evidence);
-
     // UX-207: **first screen = decision, everything else = evidence.**
     // The reader knows what deserves attention before reading anything
     // that justifies it.
@@ -896,7 +794,7 @@ async function boot() {
     // cross-reference is read off the rendered document, so a section
     // added later joins it with no edit here.
     for (const node of renderElementSections(payload, root, {
-      quantity, bounded,
+      quantity, bounded, recipe: offered(run, "recipes"),
       investigate: run.has_timeline
         ? (uid) => investigateButton({ title: `bga: ${uid}`, element: uid },
                                      investigate)
@@ -913,70 +811,6 @@ async function boot() {
         }
       }
       root.append(node);
-    }
-    // UX-212: the schema, so the trend draws the shape the *contract*
-    // assigns each verdict. UX-234: and the distribution the points
-    // came from, drawn behind them from published figures only.
-    const trend = store && contained(
-      document, "store_trend", "store.json",
-      // `UX-528`: the loader for the whole listing, injected the way
-      // `copy` is - `views.js` imports nothing. The server offers
-      // `store-all.json` only when the page's own copy is windowed, so
-      // this resolves to `null` on a store the page holds entire.
-      () => renderTrend(store, schemas[store.schema], aggregate,
-                        () => optional(run, "store-all")));
-    if (trend) root.append(trend);
-    // UX-199: the blast box is a *transport* - it asks the server. An
-    // export is a `file://` document with no server, so the box could
-    // never answer there and shipped as a control that always errors.
-    // Hidden in that mode, with the command to run instead.
-    // UX-285: and placed beside `resource_blast`/`findings` rather than
-    // appended, so the control sits where the question is asked.
-    const rebuilds = renderRebuilds(payload, el);
-    if (rebuilds) root.append(rebuilds);
-    if (served()) {
-      root.append(renderBlastSearch(async (target) => {
-        const response = await fetch(
-          `blast.json?target=${encodeURIComponent(target)}`);
-        const answer = await response.json();
-        if (!response.ok) throw new Error(answer.error ?? response.status);
-        return answer;
-      }));
-    } else {
-      // `UX-348`: the same capability as a command this run can run,
-      // read from the published `next_steps` - not `<target> <run>`
-      // under a rail entry reading "Blast offline". `UX-286` files it
-      // beside `resource_blast` in "What if I change this?", which is
-      // where the served page offers to compute it.
-      root.append(renderBlastOffline(payload, copy, el));
-    }
-
-    // UX-199: the export used to strip the link to the questions page
-    // and leave nothing behind it - functionality lost rather than
-    // moved. They are inlined here instead, from the same module
-    // `sql.html` renders, so the two cannot drift.
-    if (!served()) {
-      // `UX-348`: the section says how to open the timeline, so it has
-      // to know whether there is one - the same fact `UX-194`'s
-      // dead-control rule gates the header button on.
-      root.append(renderQuestions(el, {
-        hasTimeline: Boolean(run.has_timeline),
-        // UX-364: which planes are in the trace, so the lead names what
-        // the reader sees. `UX-431`: and what the edges became.
-        tracePlanes: run.trace_planes, flowLosses: run.trace_flow_losses,
-        // `UX-530`: and why a plane is missing, when this file narrowed
-        // rather than refused.
-        timelineDegraded: run.timeline_degraded,
-        // `UX-545`: and when it refused outright - what it refused, the
-        // ceiling, and the recipe. Without these the page told a
-        // refusal it had no build log.
-        timelineOmitted: run.timeline_omitted,
-        timelineRecipe: run.timeline_recipe,
-        // `UX-369`: this run's own elements, and the one the report is
-        // already pointing at. The three element-scoped queries used
-        // to substitute `macro_micro`'s `core.bst` on every project.
-        elements: elementUids(payload),
-        element: payload.headline?.top_actions?.find((a) => a?.element_uid)?.element_uid ?? null }));
     }
     // UX-194: only when there is a timeline behind it. A dead button is
     // worse than no button - the run that has no Plane 2 log is exactly
@@ -996,14 +830,10 @@ async function boot() {
     // `placeBlast` a day earlier; both are gone, because two mechanisms
     // deciding one order is how a page ends up with an order nobody can
     // predict.
-    // `UX-357`: the provenance index gains a block per claim, before
-    // the chapters file the sections. The same relationship `elements`
-    // has with the element sections - an index over the population and
-    // a detail block per row.
-    renderProvenanceRecords(payload, root, schemas[payload.schema]);
-
     seatFindings(root);
-    chapters(root, document, payload, comparison);
+    drawParts(root, PAGE_PARTS, { payload, comparison, schemas, run, store, aggregate, served: served(), later: (name) => optional(run, name), ask });
+    chapters(root, document, payload, comparison, PAGE_PARTS);
+    fillWhenIdle(root);
     markSince(root, comparison);
     for (const table of root.querySelectorAll?.("table") ?? []) nameTable(table);
 
@@ -1025,103 +855,46 @@ async function boot() {
     const controls = collapsible(root, {
       document, storage: served() ? safeStorage() : null,
       enclosing: (open) => { setAllOpen(root, open); seatCards(root); } });
-    // `UX-668`: "anyone" wears every section's reader chips, muted -
-    // run once here, over the folds `collapsible` just set, so it
-    // reproduces the landed page (`applyRole(root, null)` already had
-    // to, for the picker's own "back to anyone") and only adds the
-    // chip text nothing has filled in yet.
-    applyRole(root, null);
-    const contents = toc(root, { document, controls });
+    const contents = toc(root, { document });
+    // `UX-4665`: its listeners go first, so the report stands again before `popstate` puts the reader back in it.
+    const recipes = wireRecipes({ root, payload, run, later: (name) => optional(run, name), ask: served() ? (pairs) => asking("whatif", pairs) : null });
     if (contents) {
-      // UX-223: which actions this run can honestly offer. UX-194's
-      // rule - an affordance whose precondition is absent is not shown
-      // at all, rather than shown and dead.
-      wireJumpBox(contents, root, payload, {
-        navigate,
-        hasTimeline: Boolean(run.has_timeline),
-        hasBlast: location.protocol === "http:"
-               || location.protocol === "https:",
+      wireJumpBox(document.getElementById("run-search"), root, payload, { navigate: (push) => {
+        navigate(push);
+        // A section has no address of its own here, so the recipe's goes with its page.
+        if (document.body.dataset.page) window.history.replaceState(null, "", location.pathname + location.search);
+        recipes.leave();
+      } });
+      // UX-211: the link that shows what I was looking at.
+      const see = el("button", { type: "button", "data-role": "see-json" }, "See this run as JSON");
+      see.addEventListener("click", () => {
+        // An export has no server to ask, so the page hands over the document it holds.
+        const href = served() ? `report.json${runQuery()}` : URL.createObjectURL(new Blob([sectionJson(payload)], { type: "application/json" }));
+        el("a", { href, target: "_blank", rel: "noopener" }).click();
       });
-      // UX-211: the link that shows what I was looking at. Beside the
-      // contents, because that is where the reader already goes to
-      // reach for a section anchor.
-      const share = el("button", { type: "button", class: "copy-view" },
-                       "Copy link to this view");
+      const share = el("button", { type: "button", class: "copy-view" }, "Copy a link to this view");
       share.addEventListener("click", () => {
         copy(viewLink(root, location));
         share.textContent = "\u2713 copied";
-        setTimeout(() => { share.textContent = "Copy link to this view"; }, 1200);
+        setTimeout(() => { share.textContent = "Copy a link to this view"; }, 1200);
       });
-      contents.append(el("p", { class: "toc-controls" }, share, copyFormatBox(el)));
-      // UX-254/UX-255: after the heading, not before it. This used to
-      // be `insertBefore(contents, document.body.firstChild)`, which
-      // put 573px of navigation above the run's own name - so the page
-      // opened on a table of contents and the reader scrolled to find
-      // out which build they were looking at. DOM order is the reading
-      // order a screen reader and a `Tab` key follow, so it is fixed
-      // here rather than only in the grid.
-      // `UX-317`: after the actions group, which is now its own block
-      // below the header - so the reading order a screen reader and a
-      // `Tab` key follow is identity, then how to open the timeline,
-      // then the rail, then the report. That is the order this had
-      // before the group moved out of the header, kept deliberately.
-      const heading = document.querySelector("#actions-group")
-        ?? document.querySelector("header");
-      if (heading && typeof heading.after === "function") {
-        heading.after(contents);
-      } else {
-        document.body.insertBefore(contents, document.body.firstChild);
-      }
-      document.body.setAttribute("data-has-toc", "true");
-      foldOnNarrow(contents, document);
-      holdTheHead(document);
-      // `UX-399`: the rail says where the reader is - after it is in
-      // the document, so the observer's first callback marks a link
-      // that is already on screen. A no-op under the shim, which has no
-      // `IntersectionObserver` and no layout to observe.
-      scrollspy(root, contents);
-      // `UX-393`: and a step through that order, in the rail rather
-      // than in a banner - `UX-347`'s budget measures the reading
-      // column, and a sticky bar costs it on every screen. After the
-      // spy, because "next" is read off the mark the spy writes.
-      stepper(root, contents);
-      // `UX-394`: and which run this is, with the store's others one
-      // choice away. Built from `store.json`, which only a served page
-      // has - so an export renders no selector rather than a control
-      // that cannot reach what it offers.
-      runSelector(contents, store, {
-        current: runDisplayName(run) ?? null,
-      });
-      // `UX-397`: **the handoff moves into the sticky rail.**
-      //
-      // Measured on the round-63 export: the button sat at y=137 in
-      // the header of a 9,316 px page, and the decision to open the
-      // trace is almost never made on the first screen - it is made
-      // at a finding, four or five screens down, by which time the
-      // control is 9,000 px behind the reader. `UX-368` put a query
-      // on each finding for exactly that reason; the button that
-      // opens the trace to run it did not follow.
-      //
-      // The whole group moves, not the button: `UX-282`'s rule is
-      // that the fallback is not below the button that fails, and
-      // `UX-317`'s is that a control's explanation lives with the
-      // control. One node, so both hold by construction.
-      //
-      // At the *head* of the rail, not its foot. The rail scrolls on
-      // its own axis (`max-height: 100vh; overflow-y: auto`), so a
-      // control appended after 66 entries is only reachable after
-      // scrolling the rail - measured at 1,697 px below the viewport
-      // with the document scrolled to its end, which is the header's
-      // defect moved one column left. Above the chapters it is in
-      // view on every screen, which is the whole of what the item
-      // asks for.
+      const menu = pageMenu(root, contents, { controls, more: [copyFormatBox(el), see] });
+      const held = menu.children[1];
+      held.prepend(share);
+      // `UX-394`: which run this is, with the store's others one choice away; only a served page has them.
+      runSelector(held, store, { current: runDisplayName(run) ?? null, many: Boolean(run.payloads?.includes("many")) });
+      // `UX-397`: the whole group, so a fallback stays with the button that fails (`UX-282`).
       const handoff = document.getElementById("actions-group");
-      const map = contents.querySelector("ul.chapters");
-      if (handoff && map) {
-        contents.insertBefore(handoff, map);
-      } else if (handoff) {
-        contents.append(handoff);
-      }
+      if (handoff) held.append(handoff);
+      document.getElementById("run-menu").append(menu);
+      document.getElementById("run-goto").append(goTo(contents));
+      // UX-254, `UX-317`: after the header, so the reading order is the build, the tools, the list, the report.
+      const heading = document.querySelector("header");
+      if (typeof heading?.after === "function") heading.after(contents); else document.body.prepend(contents);
+      document.body.setAttribute("data-has-toc", "true");
+      holdTheHead(document);
+      scrollspy(root, contents);
+      stepper(root, contents);
     }
 
     // UX-278: any element the page can name can be inspected.
@@ -1143,7 +916,7 @@ async function boot() {
     // Inspect anchor inside the report, and a pasted `#element-…` on a
     // fresh load or a `hashchange`.
     const elementOptions = {
-      quantity, bounded,
+      quantity, bounded, recipe: offered(run, "recipes"),
       investigate: run.has_timeline
         ? (uid) => investigateButton({ title: `bga: ${uid}`, element: uid },
                                      investigate)
@@ -1194,8 +967,8 @@ async function boot() {
     // with no click at all. What they share is the target.
     const revealAnchor = (id) => {
       if (!id) return null;
-      const node = document.getElementById(id)
-        ?? root.querySelector?.(`[data-section="${id}"]`);
+      const find = () => document.getElementById(id) ?? root.querySelector?.(`[data-section="${id}"]`);
+      const node = find() ?? (fillRows(root), find());
       node?._hydrate?.(); // UX-921: a shell's fragment materialises it.
       const card = node?.hasAttribute?.("data-element");
       if (card) cardBody(node).open = true;
@@ -1209,42 +982,10 @@ async function boot() {
     const fragment = (event) => event?.target?.closest?.("a[href^=\"#\"]")
       ?.getAttribute?.("href");
     // UX-1171: the folds and where the anchor sat, since a scrollY is stale once the folds' estimates settle.
-    // UX-1350: and the line read, as its id'd block and the child path down to it: anchoring holds it still.
-    const mark = (y = Math.max(0, document.querySelector("body > header")?.getBoundingClientRect().bottom ?? 0)) => {
-      for (let i = 1; i < 200; i += 40) { // a gap between blocks names none
-        let node = document.elementFromPoint?.(window.innerWidth / 2, y + i);
-        if (!node?.closest?.("main [id]")) continue;
-        const top = node.getBoundingClientRect().top, path = [];
-        for (; !node.id; node = node.parentElement) path.unshift([...node.parentElement.children].indexOf(node));
-        return { line: node.id, path, lineTop: top };
-      }
-    };
-    const marked = (at) => at?.path?.reduce((node, i) => node?.children[i], document.getElementById(at.line));
-    const here = () => ({ scrollY: window.scrollY, rail: document.querySelector(".toc")?.getAttribute("data-folded"),
-      at: document.getElementById(splitHash(location.hash).anchor)?.getBoundingClientRect().top });
-    // `UX-1208`: where the reader last stopped below the narrow rail, which they climb to the top to open.
-    let read = null;
-    let end = null;
-    let stop = null;
-    window.addEventListener?.("scrollend", () => {
-      // A stop above the last one under the same hash is the climb to the rail, which keeps the place read;
-      // a scrollY grown under a block that moved down is anchoring's, so still the climb (UX-1350).
-      const climbing = read?.[0] === location.hash && end && (window.scrollY < end.scrollY
-        || window.scrollY > end.scrollY && marked(end)?.getBoundingClientRect().top > end.lineTop);
-      end = { ...here(), ...mark() };
-      const place = [location.hash, end, Date.now()];
-      if (document.querySelector(".toc")?.getBoundingClientRect().bottom < 0) [stop, read] = climbing ? [place, read] : [null, place];
-    });
-    // ...unless the reader dwelt there: a wheel's notches lull 600 ms, a reread lasts seconds.
-    window.addEventListener?.("scroll", () => {
-      if (Date.now() - stop?.[2] > 1000) read = stop;
-      stop = null;
-    });
-    const keepPlace = (railed) => {
-      // `UX-1203` follow-up: with no such place, an opened rail's reader is at the anchor.
-      const place = !railed ? here() : read?.[0] === location.hash ? read[1] : { scrollY: window.scrollY, at: null };
-      window.history.replaceState({ ...window.history.state, folds: foldSnapshot(root), sections: controls.shut(), open: openFolds(root), line: null, path: null,
-        chapter: document.querySelector(".toc li[data-chapter][data-current]")?.dataset.chapter, ...place }, "");
+    const keepPlace = () => {
+      window.history.replaceState({ ...window.history.state, folds: foldSnapshot(root), sections: controls.shut(), open: openFolds(root),
+        chapter: document.querySelector(".toc li[data-chapter][data-current]")?.dataset.chapter,
+        scrollY: window.scrollY, at: document.getElementById(splitHash(location.hash).anchor)?.getBoundingClientRect().top }, "");
     };
     // `UX-1203` follow-up: Chrome fires popstate inside a followed fragment link's click; that is no traversal.
     let following = false;
@@ -1260,7 +1001,7 @@ async function boot() {
         setTimeout(() => { following = false; }, 0);
       }
       if (fragment(event)?.length > 1 || chapter || all) {
-        navigate(event.target?.closest?.(".toc"), all);
+        navigate(all);
         if (chapter) {
           const next = joinHash(`chapter-${chapter}`, splitHash(location.hash).query);
           // UX-1178: a press on the entry already current is no new entry.
@@ -1269,15 +1010,14 @@ async function boot() {
       }
     }, true);
     // `UX-1220`: one navigation step, for a press and for the jump box, which has no event target.
-    function navigate(rail, push) {
+    function navigate(push) {
       // Chrome's own restore lands after popstate and overrides it.
       window.history.scrollRestoration = "manual";
-      keepPlace(rail?.getAttribute("data-folded") === "false"
-        && rail.querySelector(".toc-title")?.disabled === false);
+      keepPlace();
       // `UX-1203`: Expand all and Collapse all are one step Back, and Forward restores the entry they made.
       if (push) {
         window.history.pushState(null, "", location.href);
-        setTimeout(() => keepPlace(false), 0);
+        setTimeout(keepPlace, 0);
       }
     }
     document.addEventListener?.("click", (event) => {
@@ -1314,6 +1054,7 @@ async function boot() {
       for (const view of root.querySelectorAll?.("select.preset-view") ?? []) {
         if (view.selectedIndex && !kept.has(`v.${view.dataset.table}`)) { view.selectedIndex = 0; view.dispatchEvent(new Event("change")); }
       }
+      showNamed(document, query);
       for (const table of root.querySelectorAll?.("table[data-table]") ?? []) {
         const box = table.parentNode?.querySelector?.(".table-tools input.table-filter");
         if (box?.value && !kept.has(`f.${table.getAttribute("data-table")}`)) {
@@ -1326,12 +1067,8 @@ async function boot() {
       applyFolds(root, saved.folds);
       if (saved.sections) controls.restore(saved.sections);
       if (saved.open) { shutFolds(root, saved.open); seatCards(root); }
-      if (saved.rail) document.querySelector(".toc")?._fold?.(saved.rail === "true");
-      // `UX-4499`: on a narrow page the rail stands above the report, as long as the chapter it lists.
-      if (saved.chapter) currentChapter(document.querySelector(`.toc li[data-chapter="${saved.chapter}"]`), root);
+      if (saved.chapter) currentChapter(document.querySelector(`.toc li[data-chapter="${saved.chapter}"]`));
       window.scrollTo?.(0, saved.scrollY ?? 0);
-      const read = marked(saved);
-      if (read && !read.closest("[hidden]")) { window.scrollBy?.(0, read.getBoundingClientRect().top - saved.lineTop); return; }
       const at = document.getElementById(splitHash(location.hash).anchor);
       if (saved.at !== undefined && at && !at.closest("[hidden]")) revealAndLand(at, undefined, saved.at);
     });
@@ -1340,6 +1077,7 @@ async function boot() {
       openElement(splitHash(location.hash).anchor);
       revealAnchor(splitHash(location.hash).anchor);
     });
+    showNamed(document, splitHash(location.hash).query);
     openElement(splitHash(location.hash).anchor);
     // A pasted `#confidence` lands on a document whose chapters are
     // folded, and the browser has already tried to scroll before this
@@ -1360,6 +1098,7 @@ async function boot() {
     wireFocusAndMarks(root, document, { payload, store, schema: schemas[store?.schema] });
     applyView(root, splitHash(location.hash).query);
     wireViewState(root, { location, history: window.history });
+    await recipes.route();
   } catch (error) {
     // UX-335: this is the *load* failure - a report that will not parse
     // is not a report, and there is nothing to render around. It is
@@ -1446,11 +1185,7 @@ export function wireFocusAndMarks(root, doc, options = {}) {
       button.setAttribute?.("aria-pressed",
         String(button.getAttribute("data-focus-element") === uid));
     }
-    for (const button of root.querySelectorAll?.("[data-mark-element]") ?? []) {
-      button.setAttribute?.("aria-pressed",
-        String(marks[button.getAttribute("data-mark-element")]
-               === button.getAttribute("data-mark-value")));
-    }
+    for (const mark of root.querySelectorAll?.("select[data-mark-element]") ?? []) mark.value = marks[mark.getAttribute("data-mark-element")] ?? "";
     return investigation;
   };
   // The answer is 25,501 px from the button on a card at 26,550 px,
@@ -1463,20 +1198,20 @@ export function wireFocusAndMarks(root, doc, options = {}) {
     new Event("change", { bubbles: true }));
 
   root.addEventListener?.("click", (event) => {
-    const node = event.target?.closest?.("[data-focus-element],[data-mark-element]");
+    const node = event.target?.closest?.("[data-focus-element]");
     if (!node) return;
     const focusUid = node.getAttribute("data-focus-element");
-    if (focusUid) {
-      applyFocus(root, focusedElement(root) === focusUid ? null : focusUid);
-      reveal();
-      notify();
-      return;
-    }
-    const markUid = node.getAttribute("data-mark-element");
-    const value = node.getAttribute("data-mark-value");
+    applyFocus(root, focusedElement(root) === focusUid ? null : focusUid);
+    reveal();
+    notify();
+  });
+  // `UX-4657`: a mark is one choice of a list, taken back by its first line.
+  root.addEventListener?.("change", (event) => {
+    const markUid = event.target?.getAttribute?.("data-mark-element");
+    if (!markUid) return;
     const marks = readMarks(root);
-    if (marks[markUid] === value) delete marks[markUid];
-    else marks[markUid] = value;
+    if (event.target.value) marks[markUid] = event.target.value;
+    else delete marks[markUid];
     applyMarks(root, marks);
     refresh();
     notify();

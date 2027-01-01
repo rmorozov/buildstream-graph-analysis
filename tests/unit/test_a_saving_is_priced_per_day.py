@@ -58,12 +58,14 @@ def test_a_declared_rate_is_read_with_its_source(tmp_path):
     assert build_rate.agent_hours_per_day(12_000_000, RATE) == 1.0
 
 
-#: Per fix with a Why: is the figure drawn on the row, and in the opened Why.
+#: Per ranked fix: is the figure in sight on landing, and in the opened "Why this order" (`UX-4655`).
 _SHOWN = r"""
-(() => [...document.querySelectorAll('#decision li.action:has(> details.why-ranked)')].map((row) => {
-  row.querySelector("details.why-ranked").open = true;
-  return [":scope > .core-hours", "details .core-hours"].map((one) => row.querySelector(one)?.getClientRects().length > 0);
-}))()
+(() => {
+  const seen = () => [...document.querySelectorAll("#decision li.action")].map((row) => row.querySelector(".core-hours").checkVisibility());
+  const shut = seen();
+  document.querySelector("#decision .plan-why").open = true;
+  return seen().map((open, at) => [shut[at], open]);
+})()
 """
 
 
@@ -173,7 +175,7 @@ def test_the_replayed_delta_is_priced_beside_the_builders_step(rate):
     )
     assert done.returncode == 0, done.stderr[-3000:]
     said = json.loads(done.stdout)
-    assert "replays 40.6 min shorter" in said, said
+    assert "replayed, not measured" in said and "\u221240.6 min" in said.replace("\u00a0", " "), said
     # 2,435.3 s x 300 / 3600 = 202.9 hours: a count, rounded.
     assert ("≈ 203 agent-hours/day (" + SOURCE + ")" in said) == bool(rate), said
 

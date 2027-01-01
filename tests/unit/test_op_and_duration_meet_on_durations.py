@@ -92,10 +92,15 @@ def seen(tmp_path_factory):
     built["older"].write_text(text[: packed.start(1)] + repacked + text[packed.end(1) :], encoding="utf-8")
     with Browser(chrome) as browser:
         seen = {
-            label: {"report": _report_in(page), "page": browser.measure(page.as_uri(), _LOOK, 1440, 900)}
+            label: {
+                "report": _report_in(page),
+                "page": browser.measure(page.as_uri(), pages.every_table(_LOOK), 1440, 900),
+            }
             for label, page in built.items()
         }
-        seen["walk"]["print"] = browser.measure(built["walk"].as_uri(), _PRINT_HEADS, 390, 844, media="print")
+        seen["walk"]["print"] = browser.measure(
+            built["walk"].as_uri(), pages.every_table(_PRINT_HEADS), 390, 844, media="print"
+        )
         return seen
 
 
@@ -245,7 +250,10 @@ def maps(tmp_path_factory):
         {label: pages.export_page(fixture, into / label, f"{label}.html") for label, fixture in pages.FIXTURES.items()}
     )
     with Browser(chrome) as browser:
-        seen = {label: browser.measure(page.as_uri(), _MAP_NAMES, 1440, 900) for label, page in built.items()}
+        seen = {
+            label: browser.measure(page.as_uri(), pages.every_table(_MAP_NAMES), 1440, 900)
+            for label, page in built.items()
+        }
         seen["card"] = browser.measure(built["walk"].as_uri(), _CARD_TITLES, 1440, 900)
         return seen
 

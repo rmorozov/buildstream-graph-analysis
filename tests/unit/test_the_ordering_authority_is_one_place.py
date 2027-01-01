@@ -29,9 +29,11 @@ than a tidy-up that has to be believed.
 import pathlib
 import re
 
+from tests.viewer_source import home
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 APP = REPO / "bga/viewer/app.js"
-CHAPTERS = REPO / "bga/viewer/chapters.js"
+CHAPTERS = home("CHAPTERS")
 
 
 def _boot_body():

@@ -28,11 +28,11 @@ export const SEPARATOR = "~";
 // I want you to look at" and "here is where I got to" are both links.
 import { applyFocus, applyMarks, captureFocusAndMarks, clearFocus, DRIVEN,
          parseMarks } from "./focus.js";
-// UX-318: table focus is view state by the same argument - "look at
-// this table, all of it" is a link somebody pastes into an issue.
 import { applyTableFocus, captureTableFocus } from "./tablefocus.js";
 import { safeStorage } from "./primitives.js";
 import { applyFolds, foldSnapshot } from "./chapters.js";
+// UX-318: table focus is view state by the same argument - "look at
+// this table, all of it" is a link somebody pastes into an issue.
 
 // UX-642: two attributes name one thing. The fixed folds set
 // `data-fold`; every fold `structured.js` builds carries its payload
@@ -103,10 +103,6 @@ export function captureView(root) {
     // UX-1158: a control at its opening value says nothing.
     if (key && select.value !== select.children?.[0]?.value) params.set(`v.${key}`, select.value);
   }
-
-  // `UX-4628`: the element asked about, once it is not the one the page opened on.
-  const ask = root.querySelector?.("input.reach-ask");
-  if (ask && ask.value !== ask.opening) params.set("w", ask.value);
 
   // `UX-372`: who the reader said they are. View state by the same
   // argument as everything else here - "here is the report, read as
@@ -223,10 +219,6 @@ export function applyView(root, query, { dispatch } = {}) {
     applied.push(`v:${key}`);
   }
 
-  const ask = root.querySelector?.("input.reach-ask");
-  const about = params.get("w") ?? ask?.opening;
-  if (ask && ask.value !== about) { ask.value = about; fire(ask, "input"); applied.push("w"); }
-
   // `UX-372`. A reader this run does not offer is not applied, for the
   // reason the view above gives: a link from a run with capacity
   // numbers must not land on a different answer on a run without them.
@@ -265,7 +257,8 @@ export function applyView(root, query, { dispatch } = {}) {
     // `UX-1191`: a link from before the one grammar folds its `t.<column>` thresholds into the box.
     const legacy = [...params].filter(([name]) => name.startsWith(`t.${key}.`))
       .map(([name, value]) => `${name.slice(key.length + 3)} ${value}`);
-    const filter = [params.get(`f.${key}`), ...legacy].filter(Boolean).join(" ");
+    // `UX-4656`: `w`, the element a link from before asked about, is a name in the box of the one table.
+    const filter = [params.get(`f.${key}`) ?? (key === "elements" ? params.get("w") : null), ...legacy].filter(Boolean).join(" ");
     const box = tools?.querySelector?.("input.table-filter");
     if (filter && box) { box.value = filter; fire(box, "input"); applied.push(`f:${key}`); }
     const sort = params.get(`s.${key}`) ?? (ranked && offered && offered.value !== preset ? `${ranked}:descending` : null);
@@ -286,7 +279,7 @@ export function applyView(root, query, { dispatch } = {}) {
     if (at && pager) { pager.setAttribute("data-offset", at); fire(pager, "bga:page"); applied.push(`p:${key}`); }
   }
 
-  if (params.has("ch")) applyFolds(root, params.get("ch").split(","));
+  if (params.has("ch")) applyFolds(root, params.get("ch").split(",").map((id) => (id === "change" ? "elements" : id)));
 
   const open = new Set((params.get("o") ?? "").split(",").filter(Boolean));
   for (const node of root.querySelectorAll?.(FOLDS) ?? []) {

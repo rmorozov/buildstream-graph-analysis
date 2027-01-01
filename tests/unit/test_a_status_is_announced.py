@@ -44,6 +44,9 @@ _OPEN = pages.OPEN_EVERY_DOOR_JS + "  return ['status', 'table'];"
 
 _TYPE = r"""
 (async () => {
+  EVERY_TABLE
+  const asks = document.querySelector("#perfetto-questions > details");
+  if (asks) { asks.open = true; asks.dispatchEvent(new Event("toggle")); }
   const turn = () => new Promise((done) => setTimeout(done, 50));
   const type = async (box, text) => {
     box.value = text;
@@ -71,7 +74,7 @@ _TYPE = r"""
   out.hiddenBadges = document.querySelectorAll(".table-tools .badge[hidden]").length;
   return out;
 })()
-"""
+""".replace("EVERY_TABLE", pages.EVERY_TABLE_JS)
 
 
 @pytest.fixture(scope="module")

@@ -364,10 +364,12 @@ function matchesCompound(node, selector) {
           && node.attrs.id !== part.slice(1)) return false;
     } else if (part.startsWith("[")) {
       const inner = part.slice(1, -1);
-      const [name, raw] = inner.split("=");
-      if (raw === undefined) {
+      const [name, raw] = inner.split(/\^?=/), value = raw?.replace(/^["']|["']$/g, "");
+      if (raw !== undefined && inner.includes("^=")) {
+        if (!String(node.attrs[name] ?? "").startsWith(value) || !(name in node.attrs)) return false;
+      } else if (raw === undefined) {
         if (!(name in node.attrs)) return false;
-      } else if (node.attrs[name] !== raw.replace(/^["']|["']$/g, "")) {
+      } else if (node.attrs[name] !== value) {
         return false;
       }
     } else if (part === "*") {

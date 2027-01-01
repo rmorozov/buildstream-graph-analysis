@@ -30,7 +30,7 @@ const { installDocument } = await import(process.env.BGA_DOM_SHIM);
 const document = installDocument();
 document.getElementById = (id) => document.body.querySelector(`#${id}`);
 
-const sections = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
+const sections = Object.assign({}, await import(process.env.BGA_REPO + "/bga/viewer/sections.js"), await import(process.env.BGA_REPO + "/bga/viewer/findings.js"));
 const { findingAnchor } = await import(process.env.BGA_REPO + "/bga/viewer/primitives.js");
 
 const finding = (i) => ({ id: `f${i}`, severity: "info", title: `Finding ${i}`,

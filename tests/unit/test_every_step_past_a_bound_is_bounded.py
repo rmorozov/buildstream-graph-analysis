@@ -293,22 +293,37 @@ class TestEveryJsonDoorStaysBounded:
         assert not over, f"door(s) drew more than {TEXT_CHARS_MAX} characters: {over}"
 
 
-#: `UX-1188`: the compare chapter's count sentence, and its table filtered to one uid.
+#: One press adds this many: the tables' step, and the lists' of `rows.js`, which must be the same one.
+REVEAL_STEP = 60
+
+
+def test_the_two_steps_are_one_number():
+    for name, constant in (("cells.js", "REVEAL_STEP"), ("rows.js", "STEP")):
+        assert f"const {constant} = {REVEAL_STEP};" in (REPO / "bga/viewer" / name).read_text(encoding="utf-8"), name
+
+
+#: `UX-1188`, `UX-4661`: the compare chapter's count sentence, its list at rest, every list stepped to its end, and one name.
 _COMPARE = r"""
 (() => {
   const section = document.querySelector('[data-section="culprits"]');
-  const table = section?.querySelector("table[data-table=element_deltas]");
-  const mounted = () => [...table.tBodies[0].rows].filter((tr) => !tr.hidden)
-    .map((tr) => tr.getAttribute("data-element"));
-  const rest = table ? mounted() : [];
-  const box = section?.querySelector("input.table-filter");
-  if (box) {
+  const fold = section.querySelector("details");
+  fold.open = true;
+  return new Promise((done) => setTimeout(() => {
+    const names = () => [...section.querySelectorAll(".bar-lines .bar-name a")].map((a) => a.dataset.element);
+    const rest = names(), seen = new Set(), steps = [];
+    for (const view of section.querySelectorAll(".views > button")) {
+      view.click();
+      for (let at = names().length, more; (more = section.querySelector(".more-lines")); at = names().length) {
+        more.click();
+        steps.push(names().length - at);
+      }
+      names().forEach((uid) => seen.add(uid));
+    }
+    const box = section.querySelector("input[type=search]");
     box.value = window.__uid;
     box.dispatchEvent(new Event("input"));
-  }
-  return { counts: section?.querySelector('[data-role="delta-counts"]')?.textContent ?? null,
-           rows: table ? Number(table.getAttribute("data-rows")) : null,
-           rest, filtered: table && box ? mounted() : null };
+    done({ counts: section.querySelector('[data-role="section-answer"]').textContent, rest, seen: seen.size, steps, filtered: names() });
+  }, 100));
 })()
 """
 
@@ -325,31 +340,30 @@ def compare_page(browser, tmp_path_factory):
     deltas = payloads(run)["compare.json"]["element_deltas"]
     last = deltas["rows"][-1]["element_uid"]
     got = browser.measure(page.as_uri(), f"window.__uid = {json.dumps(last)};" + _COMPARE, 1440, 900)
-    return deltas, last, got, browser.measure(page.as_uri(), _CENSUS, 1440, 900)
+    return deltas, last, got
 
 
 @needs_browser
 @pytest.mark.large
 class TestTheCompareChapterCountsWhatMoved:
-    """`UX-1188`: `element_deltas.counts` stated, and every row reachable through the table."""
+    """`UX-1188`: `element_deltas.counts` stated, and every row that moved reachable, a bounded step at a time."""
 
     def test_the_sentence_states_the_payloads_counts(self, compare_page):
-        deltas, _, got, _ = compare_page
+        deltas, _, got = compare_page
         counts = deltas["counts"]
         assert counts["grew"] and counts["shrank"], counts
-        for key in ("grew", "shrank"):
-            assert f"{counts[key]:,} {key}" in (got["counts"] or ""), (key, got["counts"])
-        assert f"of {len(deltas['rows']):,} elements" in got["counts"], got["counts"]
+        for key, said in (("grew", "took longer"), ("shrank", "shorter")):
+            assert f"{counts[key]:,} {said}" in got["counts"], (key, got["counts"])
+        assert f"Of {len(deltas['rows']):,} elements" in got["counts"], got["counts"]
 
-    def test_the_table_holds_every_row_and_opens_bounded(self, compare_page):
-        deltas, _, got, census = compare_page
-        assert got["rows"] == len(deltas["rows"]), got["rows"]
-        table = next(t for t in census["tables"] if t["key"] == "element_deltas")
-        assert len(got["rest"]) > 0 and table["max"] <= MOUNTED_ROWS_MAX, (len(got["rest"]), table)
+    def test_the_lists_hold_every_row_that_moved_and_step_bounded(self, compare_page):
+        deltas, _, got = compare_page
+        assert got["seen"] == len(deltas["rows"]) - deltas["counts"]["unchanged"], got["seen"]
+        assert 0 < len(got["rest"]) <= 10 and max(got["steps"]) <= REVEAL_STEP, (len(got["rest"]), got["steps"])
 
     def test_the_filter_reaches_one_element_past_the_bound(self, compare_page):
-        _, last, got, _ = compare_page
-        assert last not in got["rest"], "the last-ranked row is mounted at rest - the filter proves nothing"
+        _, last, got = compare_page
+        assert last not in got["rest"], "the last-ranked row is drawn at rest - the filter proves nothing"
         assert got["filtered"] == [last], got["filtered"]
 
 
@@ -464,6 +478,10 @@ _GROWN_CENSUS = r"""
   }
   const doors = [...document.querySelectorAll("button.json-toggle")].map(
     (b) => b.getAttribute("data-json-toggle"));
+  // `UX-4658`: the finding with steps, and the rest of what was found on its question, stands in a question's row, and the row's own menu copies it.
+  const cards = [...document.querySelectorAll("article.finding")].filter((n) => n.closest("[data-chapter=time]"));
+  const copied = (n) => [...n.closest("section").querySelectorAll(":scope > .row-menu button")].some((b) => b.textContent === "Copy as JSON");
+  if (cards.length && cards.every(copied)) doors.push("findings");
   return { seen, doors };
 })()
 """
@@ -509,7 +527,7 @@ def grown(browser, tmp_path_factory):
     (snapshot / "analyze.json").write_text(json.dumps(payload))
     page = into / "grown.html"
     export(str(snapshot / "run"), str(page))
-    got = browser.measure(page.as_uri(), _GROWN_CENSUS, 1440, 900)
+    got = browser.measure(page.as_uri(), pages.every_table(_GROWN_CENSUS), 1440, 900)
     return named, markers, got
 
 

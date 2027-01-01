@@ -27,6 +27,7 @@ or a `..` cannot walk out.
 import argparse
 import base64
 import contextlib
+import functools
 import gzip
 import http.server
 import io
@@ -39,7 +40,8 @@ import sys
 import threading
 import urllib.parse
 import webbrowser
-from typing import Optional
+from collections.abc import Iterable
+from typing import Any, Callable, Optional
 
 from bga import plane2 as _plane2_shape
 from bga import scratch as scratch_dirs
@@ -88,8 +90,8 @@ ASSETS = (
     # and the machinery that turns a value into an interrogable
     # table.
     "element.js",
-    "decision.js",
     "format.js",
+    "cells.js",
     "structured.js",
     # UX-194: the Perfetto handoff and the canned-SQL page.
     # `UX-266`: each page's script is a *file*. They were inline
@@ -130,6 +132,10 @@ ASSETS = (
     # which is why the guard over this list now follows every
     # import from each entry module rather than naming three.
     "chapters.js",
+    # `UX-4650`: the parts, their questions and their sections, as data.
+    "outline.js",
+    # `UX-4651`: the shapes every part is drawn in.
+    "rows.js",
     # UX-302: the style guide's §1 dispatch table, and the "view
     # as JSON" toggle that is one of its two deliberate raw-JSON
     # sites. Served as well as inlined: a served page imports
@@ -151,6 +157,20 @@ ASSETS = (
     # `views.js` uses it - which `app.js` could not have provided
     # without the cycle its own note forbids.
     "controls.js",
+    # `UX-4650`: one file for each part of the page, and what bga found.
+    "findings.js",
+    "part_first.js",
+    "part_time.js",
+    "part_machine.js",
+    "part_elements.js",
+    "part_compare.js",
+    "part_trust.js",
+    # `UX-4665`: the page of one recipe, inside the report so a saved file has it too.
+    "recipe.js",
+    # `UX-4663`: the page for all builds, a page of its own that no saved file carries.
+    "many.html",
+    "many_page.js",
+    "perfetto_questions.js",
 )
 # `UX-1127`: the file name comes from this table, never from the request's text.
 _ASSET_NAMES = {name: name for name in ASSETS}
@@ -523,7 +543,7 @@ def analysis_note(run: str, reanalyse: bool = False) -> dict:
     return analysis_source(stored, reanalyse or stored is None)
 
 
-def _offered(documents: dict[str, dict]) -> list[str]:
+def _offered(documents: Iterable[str]) -> list[str]:
     """The payload names the page may load, from the table it will be given.
 
     `UX-334`: keyed by *name* - "compare" - because that is what
@@ -636,6 +656,29 @@ def store_payload(run: str, window: Optional[int] = STORE_WINDOW) -> Optional[di
         return None
 
 
+def later_payloads(run: str, baseline: Optional[str] = None, listing: Optional[dict] = None) -> dict[str, Callable]:
+    """`UX-4661`: what a page may ask for after it is drawn, by url, each with the call that makes it.
+
+    `recipes.json` is this build's own (`UX-4664`); the rest is offered from a file test, a count and a look for git; `year.json` reads the pair's document where there is one.
+    """
+    from bga import other_builds, recipes, run_store
+
+    offered: dict[str, Callable] = {"recipes.json": lambda made: recipes.read(run)}
+    against = baseline or predecessor(run)
+    if against and other_builds.pair_recorded(against, run):
+        offered["cutoff.json"] = lambda made: other_builds.pair(against, run)
+    project = run_store.project_root(os.path.abspath(run))
+    if project is None:
+        return offered
+    if listing and sum(1 for row in listing.get("snapshots") or [] if not row.get("incomplete_reason")) > 1:
+        offered["many.json"] = lambda made, held=listing: other_builds.store(project, held)
+    if other_builds.has_year(project):
+        offered["year.json"] = lambda made: other_builds.year(
+            project, run, other_builds.targets(run), made("cutoff.json") if "cutoff.json" in offered else None
+        )
+    return offered
+
+
 def build_rate_note(run: str) -> Optional[dict]:
     """`UX-1276`: the project's declared build rate for the manifest, so an export prices a saving too."""
     from bga import build_rate
@@ -662,26 +705,37 @@ def store_aggregate_payload(store: Optional[dict]) -> Optional[dict]:
         return None
 
 
-def whatif_answer(run: str, elements, edges=()) -> dict:
-    """`UX-230`/`UX-1357`: a chosen subset or dropped edges, which the payload cannot hold.
+@functools.lru_cache(maxsize=2)
+def _analysed(run: str, written: tuple):
+    """`UX-4664`: the run a trial replays, kept between two trials for as long as none of its files is `written` again."""
+    import pathlib
 
-    `bga.edge_whatif.answer` is the function `bga whatif` calls, over the
+    from bga.analyzer import BuildEfficiencyAnalyzer
+
+    analyzer = BuildEfficiencyAnalyzer()
+    return analyzer, analyzer.analyze(pathlib.Path(run))
+
+
+def _written(run: str) -> tuple:
+    with os.scandir(run) as files:
+        return tuple(sorted((one.name, one.stat().st_mtime_ns, one.stat().st_size) for one in files))
+
+
+def whatif_answer(run: str, elements, edges=(), left=()) -> dict:
+    """`UX-230`/`UX-1357`/`UX-4664`: a chosen subset, dropped edges or less of a kind of work, which the payload cannot hold.
+
+    `bga.edge_whatif.answer_asked` is the function `bga whatif` calls, over the
     same analysis, so the served answer and the command-line answer are
     the same bytes.
     """
-    import pathlib
+    from bga import next_steps, work_kinds
+    from bga.edge_whatif import answer_asked, native_report_beside
 
-    from bga import next_steps
-    from bga.analyzer import BuildEfficiencyAnalyzer
-    from bga.edge_whatif import answer, native_report_beside
-
-    directory = pathlib.Path(run)
-    analyzer = BuildEfficiencyAnalyzer()
-    analyzer.load(directory)
+    analyzer, result = _analysed(run, _written(run))
     known = [element.uid for element in getattr(analyzer.graph, "elements", ())]
-    report = native_report_beside(directory, known) if edges else None
-    result = analyzer.analyze(directory)
-    document = answer(analyzer, result, list(elements), list(edges), report)
+    report = native_report_beside(run, known) if edges or left else None
+    asked = list(elements), list(edges), dict(map(work_kinds.asked, left))
+    document = answer_asked(analyzer, result, asked, report)
     return next_steps.publish(document, next_steps.whatif_steps(document, run, result.run_instance))
 
 
@@ -953,7 +1007,8 @@ EXPORT_BUDGET_B = 8 * 1024 * 1024
 #: UX-4627..4629: 208,000 -> 213,000 - elements by what a fix saves, a box that says what one change rebuilds and a verdict on the machine read 212,699 B.
 #: UX-4630..4632: 213,000 -> 218,000 - why each fix is slow, the CPU by program and where an element's time went read 216,234 B.
 #: UX-4633..4635: 218,000 -> 223,000 - findings in their chapters, the graph drawn and what was checked read 220,854 B.
-PAGE_BUDGET_B = 223_000
+#: UX-4650..4665: 223,000 -> 203,000 - packed styles and one shape a row left the page, the recipe page included, at 193,921 B.
+PAGE_BUDGET_B = 203_000
 # The trace is the one part that can be dropped without losing the
 # report, so it is the one part with its own ceiling.
 #
@@ -1246,6 +1301,8 @@ _MODULE_DECODE = """\
   }
   const bytes = new Uint8Array(view.buffer, 0, 4 * words - short);
 """
+#: `UX-4652`: what paints before the stylesheet is inflated: the page's ground and its font, so nothing flashes.
+_FIRST_STYLE = '<style id="bga-style">:root{color-scheme:light dark;font-family:system-ui,sans-serif}</style>'
 _MODULE_LOADER = """\
 const report = document.getElementById("report");
 if (typeof DecompressionStream !== "function") {
@@ -1254,8 +1311,9 @@ if (typeof DecompressionStream !== "function") {
   report.removeAttribute("aria-busy");
 } else {
   const packed = document.getElementById("@ID@").textContent;
-@DECODE@  const code = await new Response(new Response(bytes).body
-    .pipeThrough(new DecompressionStream("gzip"))).text();
+@DECODE@  const [style, code] = (await new Response(new Response(bytes).body
+    .pipeThrough(new DecompressionStream("gzip"))).text()).split("\\0");
+  document.getElementById("bga-style").textContent = style;
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   try {
     await import(url);
@@ -1270,14 +1328,14 @@ def _viewer_module() -> str:
     return "\n".join(_inline_module(name) for name in _module_order())
 
 
-def _module_blocks(script: str) -> str:
-    """The gzipped module and the loader that runs it.
+def _module_blocks(script: str, style: str) -> str:
+    """The stylesheet and the module in one gzip, and the loader that applies the one and runs the other.
 
     `application/gzip`, not the data blocks' `application/octet-stream`:
     the module is page, and every page/data split reads that type.
     `mtime=0` so one tree exports one page.
     """
-    packed = base64.b85encode(gzip.compress(script.encode("utf-8"), 9, mtime=0)).decode().replace("<", ",")
+    packed = base64.b85encode(gzip.compress(f"{style}\0{script}".encode(), 9, mtime=0)).decode().replace("<", ",")
     return (
         f'<script type="application/gzip" id="{MODULE_BLOCK_ID}">'
         f'{packed}</script>\n'
@@ -1287,6 +1345,15 @@ def _module_blocks(script: str) -> str:
 
 def inflated_module(page: str) -> str:
     """The viewer module an exported `page` runs, inflated - its source."""
+    return _inflated(page)[1]
+
+
+def inflated_style(page: str) -> str:
+    """The stylesheet an exported `page` applies, inflated (`UX-4652`)."""
+    return _inflated(page)[0]
+
+
+def _inflated(page: str) -> list[str]:
     found = re.search(
         rf'<script type="application/gzip" id="{MODULE_BLOCK_ID}">'
         r'([^<]*)</script>',
@@ -1294,7 +1361,7 @@ def inflated_module(page: str) -> str:
     )
     if found is None:
         raise ValueError(f"no {MODULE_BLOCK_ID} block: not an export's page")
-    return gzip.decompress(base64.b85decode(found.group(1).replace(",", "<"))).decode("utf-8")
+    return gzip.decompress(base64.b85decode(found.group(1).replace(",", "<"))).decode("utf-8").split("\0")
 
 
 def _uncommented(text: str):
@@ -1568,7 +1635,7 @@ def _over_a_ceiling(trace: bytes, tracks: Optional[int]) -> Optional[str]:
 
 def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False) -> dict:
     """Write one self-contained file. Returns what went into it."""
-    from bga import run_store
+    from bga import recipes, run_store
 
     # `payloads()` keys documents by the *url* they are served at, so
     # they arrive as "report.json". The inline blocks are keyed by name
@@ -1583,6 +1650,12 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         for name, body in payloads(run, reanalyse=reanalyse, notes=notes).items()
     }
     documents["report"] = named_here(documents["report"], run, elsewhere=True)
+    later = later_payloads(run)
+    for name, cut in (("cutoff", dict), ("recipes", recipes.saved)):
+        # `UX-4662`: one that cannot be read leaves the saved page without what it draws.
+        with contextlib.suppress(Exception):
+            if made := cut(later[f"{name}.json"](None)):
+                documents[name] = made
     # `UX-342`: after the payloads and before the manifest - it has to
     # see what is being embedded, and `_offered` has to see it.
     documents["schemas"] = schemas_payload(documents)
@@ -1734,9 +1807,9 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
             f'<script type="application/json" id="bga-trace">"data:application/gzip;base64,{encoded}"</script>'
         )
 
-    page = page.replace('<link rel="stylesheet" href="style.css">', f"<style>\n{style}\n</style>")
+    page = page.replace('<link rel="stylesheet" href="style.css">', _FIRST_STYLE)
     page = page.replace(
-        '<script type="module" src="app.js"></script>', "\n".join(blocks) + "\n" + _module_blocks(script)
+        '<script type="module" src="app.js"></script>', "\n".join(blocks) + "\n" + _module_blocks(script, style)
     )
     # Nothing may remain that would reach the network from a file:// page.
     page = page.replace(
@@ -1776,6 +1849,28 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     sibling_runs: dict[str, str] = {}
     sibling_documents: dict[str, dict[str, dict]] = {}
     sibling_lock: Optional[threading.Lock] = None
+    # `UX-4661`: per run root, what a page may ask for later, and what was made: a document or why there is none.
+    later: dict[str, dict[str, Callable]] = {}
+    later_made: dict[tuple[str, str], tuple[Optional[dict], str]] = {}
+    later_locks: dict[tuple[str, str], Any] = {}
+    listing: Optional[dict] = None
+
+    def _made(self, root: str, name: str) -> tuple[Optional[dict], str]:
+        """One later document, made once: two tabs asking at once wait for the same one."""
+        key = (root, name)
+        with self.later_locks.setdefault(key, threading.Lock()):
+            if key not in self.later_made:
+                try:
+                    made = self.later[root][name](lambda other: self._made(root, other)[0]), ""
+                except Exception as error:
+                    made = None, str(error)
+                self.later_made[key] = made
+            return self.later_made[key]
+
+    def _root_for(self, raw: str) -> str:
+        """The directory of the run `?run=` names, or this one's (`UX-4653`: a trial asks the build on screen)."""
+        wanted = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query).get("run", [""])[0]
+        return self.sibling_runs.get(wanted) or self.run_root
 
     def _for_run(self, raw: str) -> dict[str, dict]:
         """The documents for the run `?run=` names, or this one's.
@@ -1807,6 +1902,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 for shared in ("store.json", "store-aggregate.json"):
                     if shared in self.documents:
                         built.setdefault(shared, self.documents[shared])
+                self.later[target] = later_payloads(target, listing=self.listing)
                 built.setdefault(
                     "run.json",
                     dict(
@@ -1814,7 +1910,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                         run=os.path.abspath(target),
                         name=os.path.basename(os.path.abspath(target)),
                         command_run=run_named(target),
-                        payloads=_offered(built),
+                        payloads=_offered({**built, **self.later[target]}),
                         # A trace belongs to the snapshot this server was
                         # started on; offering one for a run it is not
                         # serving would be the dead affordance `UX-194`
@@ -1857,6 +1953,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         serving = self._for_run(raw)
         if path in serving:
             return self._json(serving[path])
+        root = self._root_for(raw)
+        if path in self.later.get(root, ()):
+            document, why = self._made(root, path)
+            return self._refuse(422, why) if document is None else self._json(document)
         if path in self.blobs:
             # `UX-194`: already gzipped on disk-in-memory, and served
             # with its own type rather than Content-Encoding, because
@@ -1949,7 +2049,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             # string from a url is not something to hand a path walker.
             return self._refuse(400, "target is too long")
         try:
-            return self._json(blast_answer(self.run_root, target))
+            return self._json(blast_answer(self._root_for(raw), target))
         except Exception as error:
             return self._refuse(422, f"{target}: {error}")
 
@@ -1957,12 +2057,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """UX-230's transport. Same shape as `_blast`: read-only, bounded,
         and it calls the function the CLI calls."""
         query = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query)
-        raw_elements, names = (query.get("elements") or [""])[0], query.get("drop_edge", [])
-        if len(raw_elements) + sum(map(len, names)) > 4096 or len(names) % 2:
+        raw_elements, names, left = (
+            (query.get("elements") or [""])[0],
+            query.get("drop_edge", []),
+            query.get("left", []),
+        )
+        if len(raw_elements) + sum(map(len, names + left)) > 4096 or len(names) % 2:
             return self._refuse(400, "too many elements, or a drop_edge without its SUCC")
         elements = [uid for uid in raw_elements.split(",") if uid.strip()]
         try:
-            return self._json(whatif_answer(self.run_root, elements, list(zip(names[::2], names[1::2]))))
+            return self._json(whatif_answer(self._root_for(raw), elements, list(zip(names[::2], names[1::2])), left))
         except Exception as error:
             return self._refuse(422, str(error))
 
@@ -2157,6 +2261,9 @@ def serve(
         if aggregate is not None:
             documents.setdefault("store-aggregate.json", aggregate)
 
+    listing = documents.get("store-all.json") or store
+    later = later_payloads(run, baseline, listing)
+
     # UX-296: the timeline is *not* built here. Startup asks whether one
     # could exist - a file test - and the first request for the bytes is
     # what renders them, into a file the handler streams. Building it
@@ -2177,7 +2284,7 @@ def serve(
             # red lines in every console on every boot, which is three
             # lines of noise a real error has to be spotted among. The
             # server already knows the answer here; it just never said it.
-            "payloads": _offered(documents),
+            "payloads": _offered({**documents, **later}),
             # `UX-533`: which analysis is behind `report.json` - the stored
             # one this capture published, or this build's.
             "analysis": analysis_note(run, reanalyse),
@@ -2219,7 +2326,7 @@ def serve(
 
     siblings = {
         row["stamp"]: os.path.join(row["path"], RUN_SUBDIR)
-        for row in ((store or {}).get("snapshots") or [])
+        for row in ((listing or {}).get("snapshots") or [])
         if row.get("has_run") and row.get("path")
     }
     handler = type(
@@ -2231,6 +2338,10 @@ def serve(
             "sibling_runs": siblings,
             "sibling_documents": {},
             "sibling_lock": threading.Lock(),
+            "later": {os.path.abspath(run): later},
+            "later_made": {},
+            "later_locks": {},
+            "listing": listing,
             "trace_run": os.path.abspath(run) if offered else None,
             "trace_scratch": scratch_dirs.make("bga-serve-")
             if offered

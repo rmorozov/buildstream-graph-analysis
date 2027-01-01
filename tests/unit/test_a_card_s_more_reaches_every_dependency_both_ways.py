@@ -73,10 +73,6 @@ def _journey(anchor, uid):
         # The page's own inspect link to the card, followed as a reader follows it.
         {"read": f"document.querySelector('a.inspect[href=\"#{anchor}\"]').click()"},
         {"wait": 300},
-        # `UX-4620`: the connections are a fold of the card.
-        {
-            "read": f"document.querySelector('section[data-element=\"{uid}\"] [data-fold=\"element-ties\"] > summary').click()"
-        },
         {"read": f"(() => {{ {more}.focus(); return {more}.getAttribute('aria-label'); }})()"},
         {"key": "Enter"},
         {"wait": 500},
@@ -127,7 +123,7 @@ def _anchor(uid):
 @pytest.mark.parametrize("label", ["golden", "macro_micro", "wide"])
 def test_a_card_s_more_reaches_every_dependency_both_ways(label, request, tmp_path):
     """`depends_on:<uid>` holds every element <uid> blocks and `blocks:<uid>` every one it depends on, past any
-    40-name cap; both "+N more" land there; the not-applied sentence names no undrawn column."""
+    40-name cap; both "and N more" land there; the not-applied sentence names no undrawn column."""
     from tools.bga_view import payloads
 
     run = request.getfixturevalue("wide") if label == "wide" else FIXTURES[label]
@@ -164,12 +160,12 @@ def test_a_card_s_more_reaches_every_dependency_both_ways(label, request, tmp_pa
     if label != "wide":
         return
     assert [(f["text"], f["view"], f["matched"]) for f in follow] == [
-        ("+10 more", "All elements", 50),
-        ("+11 more", "All elements", 51),
+        ("and 38 more", "All elements", 50),
+        ("and 39 more", "All elements", 51),
     ], follow
     # N5: the link's name says what it opens, all 50; N4: Enter leaves focus in the box holding the filter;
     # N3: Back returns the reader's View, Forward the link's.
-    assert named == f"+10 more: all 50 {blocker} blocks, in Elements", named
+    assert named == f"and 38 more: all 50 that need {blocker}, in Elements", named
     assert went == [
         {"view": "All elements", "box": f"depends_on:{blocker}", "matched": 50},
         {"view": "Leaves", "box": None, "matched": -1},

@@ -7,7 +7,7 @@ is `hidden="until-found"`, and a find opens the twin. On the
 1,202-element two-plane run every element a bound left unmounted is a
 Jump hit, a press on one - or on a ranked card's element in a shut
 chapter - opens its card and lands on it, and a bounded element table's
-filter placeholder names Jump.
+filter placeholder says it looks in all of them.
 UX-1196: there the critical path's head-and-tail fold prints all 22 rows
 and no stub at 794 and 390, copies 22 rows and no stub, and its card's
 link lands a folded row in view; `macro_micro`'s 10-row listing sorts.
@@ -145,9 +145,10 @@ _FOLD = r"""
                 rows: rows.filter((tr) => tr.hasAttribute("data-element") && shown(tr)).length,
                 stubs: rows.filter((tr) => tr.classList.contains("fold-row") && shown(tr)).length,
                 buttons: table.querySelectorAll("thead button.th-sort").length };
-  const boxes = [...document.querySelectorAll(".path-box")];
-  out.chain = { total: boxes.length, printed: boxes.filter(shown).length,
-                said: [...document.querySelectorAll("button.path-more")].filter(shown).map((b) => getComputedStyle(b, "::after").content) };
+  // `UX-4658`: the path is bars, the first of them in the page and the rest one press away.
+  const boxes = [...document.querySelectorAll("#critical_path_detail .bar-lines > .bar-line")];
+  out.chain = { total: out.total, printed: boxes.filter(shown).length,
+                said: [...document.querySelectorAll("#critical_path_detail .more-lines")].filter(shown).map((b) => `${b.getAttribute("data-folded")} ${getComputedStyle(b, "::after").content}`) };
   if (!MEDIA_SCREEN) return out;
   const copy = table.parentNode.querySelector(".table-tools .copy-rows");
   out.label = copy.textContent;
@@ -198,13 +199,15 @@ _FOLD_SORT = r"""
   await turn(1300);
   await choose("");
   const all = await read();
-  const strip = [...document.querySelectorAll(".path-box")].map((box) => box.parentNode).find(Boolean);
-  const boxes = () => [...strip.querySelectorAll(".path-box")].filter(drawn).length;
-  const more = [...strip.querySelectorAll("button.path-more")];
-  const chain = { rest: boxes(), more: more.length > 1 && more.every(drawn) };
-  for (const one of more) one.click();
+  const path = document.querySelector("#critical_path_detail");
+  path.querySelector("details").open = true;
   await turn();
-  Object.assign(chain, { opened: boxes(), after: more.some(drawn), total: strip.querySelectorAll(".path-box").length });
+  const boxes = () => [...path.querySelectorAll(".bar-lines > .bar-line")].filter(drawn).length;
+  const more = path.querySelector(".more-lines");
+  const chain = { rest: boxes(), more: drawn(more) };
+  more.click();
+  await turn();
+  Object.assign(chain, { opened: boxes(), after: more.isConnected, total: Number(table.getAttribute("data-rows")) });
   return { bound, top, all, chain };
 })()
 """
@@ -234,21 +237,26 @@ _FOLD_JUMP = r"""
   const link = card?.querySelector('a[data-where="critical_path_detail"]');
   link?.click();
   await turn(1500);
-  const row = document.querySelector(`table[data-table="critical_path_detail"] tr[data-element="${uid}"]`);
+  // `UX-4658`: the link lands on the path's own question, its bars open.
+  const row = document.querySelector("#critical_path_detail");
   const box = row?.getBoundingClientRect();
-  const hit = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  const hit = box && document.elementFromPoint(box.left + box.width / 2, box.top + 12);
   return { link: Boolean(link), hidden: row ? row.hidden : null, top: Math.round(box?.top ?? -1),
            over: hit && !row.contains(hit) ? `${hit.tagName}.${hit.className}` : null,
            head: Math.round(document.querySelector("body > header")?.getBoundingClientRect().bottom ?? 0),
-           height: Math.round(box?.height ?? 0), viewport: innerHeight, hash: decodeURIComponent(location.hash) };
+           height: 24, open: row?.querySelector("details")?.open ?? null, viewport: innerHeight, hash: decodeURIComponent(location.hash) };
 })()
 """
 
 #: N5: Jump to a binary mid-way down by_binary: what sits at its row's centre once landed.
 _BINARY_JUMP = r"""
 (async () => {
-  const rows = [...document.querySelectorAll('table[data-table="by_binary"] tr[data-binary]')];
-  const key = rows[Math.floor(rows.length / 2)]?.getAttribute("data-binary");
+  // `UX-4660`: the table is drawn as the jump lands, so the names are the jump box's own.
+  const names = document.getElementById("jump");
+  names.value = "lognormal-1";
+  names.dispatchEvent(new Event("input", { bubbles: true }));
+  const rows = [...document.querySelectorAll(".jump-hits button[data-jump]")];
+  const key = rows[Math.floor(rows.length / 2)]?.getAttribute("data-jump");
   const jump = document.getElementById("jump");
   jump.value = key;
   jump.dispatchEvent(new Event("input", { bubbles: true }));
@@ -278,7 +286,7 @@ def seen(tmp_path_factory):
     with Browser(find_chrome()) as browser:
         out = {
             label: {
-                "print": browser.measure(uri, _PRINT, 794, 1123, media="print"),
+                "print": browser.measure(uri, pages.every_table(_PRINT), 794, 1123, media="print"),
                 "find": browser.measure(uri, _FIND, 1440, 900),
             }
             for label, uri in uris.items()
@@ -287,15 +295,15 @@ def seen(tmp_path_factory):
         out["big"] = {"jump": browser.measure(uris["big"], _JUMP, 1440, 900)}
         screen, paper = _FOLD.replace("MEDIA_SCREEN", "true"), _FOLD.replace("MEDIA_SCREEN", "false")
         out["fold"] = {
-            "print": browser.measure(uris["big"], paper, 794, 1123, media="print"),
-            "narrow": browser.measure(uris["big"], paper, 390, 844, media="print"),
-            "screen": browser.measure(uris["big"], screen, 1440, 900),
+            "print": browser.measure(uris["big"], pages.every_table(paper), 794, 1123, media="print"),
+            "narrow": browser.measure(uris["big"], pages.every_table(paper), 390, 844, media="print"),
+            "screen": browser.measure(uris["big"], pages.every_table(screen), 1440, 900),
             "jump": browser.measure(uris["big"], _FOLD_JUMP, 1440, 900),
             "jump390": browser.measure(uris["big"], _FOLD_JUMP, 390, 844),
             "binary": browser.measure(heavy.as_uri(), _BINARY_JUMP, 1440, 900),
             "binary390": browser.measure(heavy.as_uri(), _BINARY_JUMP, 390, 844),
-            "short": browser.measure(uris["macro_micro"], screen, 1440, 900),
-            "sort": browser.measure(uris["big"], _FOLD_SORT, 1440, 900),
+            "short": browser.measure(uris["macro_micro"], pages.every_table(screen), 1440, 900),
+            "sort": browser.measure(uris["big"], pages.every_table(_FOLD_SORT), 1440, 900),
         }
         out["hidden"] = {label: browser.measure(uri, _HIDDEN_DRAWN, 1440, 900) for label, uri in uris.items()}
         out["hidden"]["heavy"] = browser.measure(heavy.as_uri(), _HIDDEN_DRAWN, 1440, 900)
@@ -357,7 +365,10 @@ class TestPrintAndFindReachTheContent:
         for media in ("print", "narrow"):
             chain = seen["fold"][media]["chain"]
             assert chain["total"] == 22, (media, chain)
-            assert chain["printed"] == 22 or any("13" in said for said in chain["said"]), (media, chain)
+            assert chain["printed"] == 22 or any("12" in said and "not printed" in said for said in chain["said"]), (
+                media,
+                chain,
+            )
 
     def test_copy_takes_every_row_the_fold_holds_and_never_the_stub(self, seen):
         got = seen["fold"]["screen"]
@@ -375,8 +386,9 @@ class TestPrintAndFindReachTheContent:
 
     def test_the_chain_draws_no_more_once_every_box_is_drawn(self, seen):
         chain = seen["fold"]["sort"]["chain"]
-        # `UX-2924`, `UX-4623`: twelve lines are drawn of this even chain, its elements and their folds.
-        assert chain == {"rest": 12, "more": True, "opened": 22, "after": False, "total": 22}, chain
+        # `UX-4658`: a list of bars opens on its first eight.
+        # The other two took no time, and the row's note counts them.
+        assert chain == {"rest": 8, "more": True, "opened": 20, "after": False, "total": 22}, chain
 
     @pytest.mark.parametrize("label", ["golden", "macro_micro", "two_plane", "big", "heavy"])
     def test_no_hidden_node_is_drawn(self, seen, label):
@@ -384,7 +396,7 @@ class TestPrintAndFindReachTheContent:
 
     def test_a_folded_row_is_a_landing(self, seen):
         got = seen["fold"]["jump"]
-        assert got["link"] and got["hidden"] is False and got["height"] > 0, got
+        assert got["link"] and got["hidden"] is False and got["open"] is True, got
         # Below the sticky header, not under it.
         assert 0 < got["head"] <= got["top"] < got["viewport"] - got["height"], got
 
@@ -402,4 +414,5 @@ class TestPrintAndFindReachTheContent:
     def test_the_bounded_element_table_names_jump(self, seen):
         jump = seen["big"]["jump"]
         assert jump["bounded"] >= 1200, jump
-        assert "Jump" in (jump["placeholder"] or ""), jump
+        # `UX-4656`: the box finds a detached row itself, and says how many it looks in.
+        assert jump["placeholder"].startswith(f"Any of {jump['uids']:,} by name"), jump

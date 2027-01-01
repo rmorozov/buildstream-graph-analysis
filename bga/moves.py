@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from . import schemas
-from .churn import history
+from .churn import Churn, history
 from .coupling import SHARED_FILE
 from .graph.edg import _popcount
 from .move_replay import Reading, Replayer, State
@@ -382,6 +382,7 @@ class Asked:
     floor: float = FLOOR
     costs: Optional[dict] = None
     by: Optional[str] = None  # "time" or "builds"; time where there is any
+    churn: Optional[Churn] = None  # the window, where it is already replayed
 
 
 def read(
@@ -396,7 +397,7 @@ def read(
 
     asked = asked or Asked()
     run_dir, pair = asked.run_dir, asked.pair
-    churn = history(project, since, targets, options, run_dir)
+    churn = asked.churn or history(project, since, targets, options, run_dir)
     names = {element["name"] for element in churn.document["elements"]}
     built = {uid: us for uid, us in run_times(run_dir)[0].items() if uid in names} if run_dir else {}
     cost = churn.document["rebuild_cost"]

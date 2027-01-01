@@ -67,6 +67,12 @@ def report(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
+def asked():
+    """A run whose table of elements is long enough to have a box (`UX-349`), exported."""
+    return pages.two_plane_uri(pages.REVIEW_SHAPE)
+
+
+@pytest.fixture(scope="module")
 def reports(report, tmp_path_factory):
     """`{label: uri}` for both committed fixtures.
 
@@ -359,9 +365,7 @@ class TestTheDocumentEndsWithItsIdentity:
           section.removeAttribute("hidden");
       }
       // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, .finding-row)")) row.open = true;
-      // `UX-4635`: the identity is in the fold of the checks' figures.
-      for (const fold of document.querySelectorAll("[data-section='confidence'] details.figures")) fold.open = true;
+      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, [data-section^='also-'] > .answer-row, .finding-row)")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const box = (name) => {
@@ -371,22 +375,27 @@ class TestTheDocumentEndsWithItsIdentity:
         return {top: r.top + window.scrollY, bottom: r.bottom + window.scrollY};
       };
       const out = {total, vh};
-      // `UX-344`: `document_shape` closes the identity chapter, so it
-      // is part of the group nothing may be drawn below.
-      for (const key of ["summary", "run_instance", "producer",
-                         "document_shape", "findings-change",
+      // `UX-4660`: the checks, what was captured, and the list of every
+      // figure, which holds the summary, the producer and the shape.
+      for (const key of ["confidence", "provenance", "run_instance", "figures",
+                         "also-elements",
                          "headline", "next_steps", "blast"])
         out[key] = box(key);
-      // `UX-4628`: the control is the box the chapter opens on; the full answer is a fold under it.
-      out.blast = box("rebuilds") ?? out.blast;
+      // `UX-4656`: the control is the box over the table of elements; the full answer is under the sources.
+      const ask = document.querySelector('[data-section="elements"] input.table-filter')?.getBoundingClientRect();
+      out.ask = ask ? {top: ask.top + window.scrollY, bottom: ask.bottom + window.scrollY} : null;
+      const chapter = document.querySelector('section.chapter[data-chapter="elements"]');
+      out.chapter = chapter.getBoundingClientRect().top + window.scrollY;
+      const all = [...document.querySelectorAll("main section[data-section]")].map((n) => n.dataset.section);
+      out.between = all.slice(all.indexOf("elements"), all.indexOf("also-elements"))
+        .filter((key) => !chapter.querySelector(`[data-section="${key}"]`));
       // Everything below the identity group, by pixel rather than by
       // DOM order - the two agree on a page laid out in one column,
       // and disagreeing is itself worth knowing.
-      // The last of the group, which `UX-344` made `document_shape`.
-      const last = out["document_shape"] ?? out["producer"];
+      const last = out["figures"];
       out.below = last === null ? [] :
         [...document.querySelectorAll("main section[data-section]")]
-          .filter((n) => !n.dataset.section.startsWith("findings-") && n.dataset.section !== "confidence"  // `UX-4633`: the last chapter's own findings
+          .filter((n) => !n.dataset.section.startsWith("findings-")  // `UX-4633`: the last chapter's own findings
             && n.getBoundingClientRect().bottom + window.scrollY
                          > last.bottom + 1)
           .map((n) => n.dataset.section);
@@ -406,7 +415,7 @@ class TestTheDocumentEndsWithItsIdentity:
         quarter of an eleven-screen page. Fourteen geometry checks
         passed under exactly that mutation before this one existed."""
         out = browser.measure(report, self._WHERE, width, height)
-        assert out["producer"], "producer did not render; nothing measured"
+        assert out["figures"], "the list of every figure did not render; nothing measured"
         assert out["below"] == [], f"{out['below']} are drawn below the identity group at {width}x{height}"
 
     @pytest.mark.parametrize("width,height", VIEWPORTS)
@@ -421,9 +430,9 @@ class TestTheDocumentEndsWithItsIdentity:
         is checked; what it does not do is catch a regression on a
         short run. The clause above does."""
         out = browser.measure(report, self._WHERE, width, height)
-        for key in ("summary", "run_instance", "producer"):
+        for key in ("confidence", "run_instance", "figures"):
             assert out[key], f"{key} did not render; nothing measured"
-        start = out["summary"]["top"] / out["total"]
+        start = out["confidence"]["top"] / out["total"]
         assert start >= 2 / 3, (
             f"the identity group starts at {100 * start:.0f}% of the "
             f"document at {width}x{height}, not in the last third"
@@ -432,71 +441,40 @@ class TestTheDocumentEndsWithItsIdentity:
     @pytest.mark.parametrize("width,height", VIEWPORTS)
     def test_the_identity_blocks_are_adjacent(self, browser, report, width, height):
         """ "Adjacent" as the reader meets it: no gap wider than a
-        quarter-screen between the three of them. The DOM-order guard
+        quarter-screen between two of a pair: what was checked and what it rests on, what was captured and every figure of it (`UX-4660`). The DOM-order guard
         says nothing sits between; this says nothing *looks* like it
         does."""
         out = browser.measure(report, self._WHERE, width, height)
         gaps = [
-            (out["run_instance"]["top"] - out["summary"]["bottom"]) / out["vh"],
-            (out["producer"]["top"] - out["run_instance"]["bottom"]) / out["vh"],
+            (out["provenance"]["top"] - out["confidence"]["bottom"]) / out["vh"],
+            (out["figures"]["top"] - out["run_instance"]["bottom"]) / out["vh"],
         ]
         assert max(gaps) <= 0.25, f"identity blocks {max(gaps):.2f} screens apart at {width}x{height}"
 
     @pytest.mark.parametrize("width,height", VIEWPORTS)
-    def test_the_blast_control_is_above_the_midpoint(self, browser, report, width, height):
-        out = browser.measure(report, self._WHERE, width, height)
-        assert out["blast"], "the export drew no blast block"
-        at = out["blast"]["top"] / out["total"]
-        assert at < 0.5, f"the blast block sits at {100 * at:.0f}% of the document at {width}x{height}"
+    def test_the_control_heads_its_chapter(self, browser, asked, width, height):
+        """`UX-4656`: the question is asked of the table of elements, so its box is what that chapter opens on."""
+        out = browser.measure(asked, self._WHERE, width, height)
+        assert out["ask"], "no box over the table of elements"
+        at = (out["ask"]["bottom"] - out["chapter"]) / out["vh"]
+        assert 0 < at < 0.5, f"the box ends {at:.2f} screens under the head of its chapter at {width}x{height}"
 
     @pytest.mark.parametrize("width,height", VIEWPORTS[:2])
-    def test_the_blast_control_is_within_two_screens_of_the_findings(self, browser, report, width, height):
-        """The acceptance test's second clause, measured from the *end*
-        of `findings` - the scroll a reader actually makes. Top-to-top
-        is 2.96 screens on the 1,202-element run for a reason that is
-        not a defect: `findings` is itself 1.98 screens tall there, so
-        nothing outside it can be within two screens of its top.
+    def test_the_control_is_within_two_screens_of_its_findings(self, browser, asked, width, height):
+        """The acceptance test's second clause: the scroll a reader makes from the box to what was found.
 
-        **The two desktop viewports, not all three.** On the 390x844
-        phone the same page measures 2.16 screens, and the two screens
-        cannot be met by any placement that keeps the diagnosis
-        together: `headline` and `next_steps` reflow to 0.93 and 1.11
-        screens there, so the narrative alone is 2.04. The clause that
-        does hold at every width is the one below - nothing but that
-        narrative separates them.
-
-        ```text
-                     document   findings   headline   next_steps    gap
-        1440x900       11.32       1.12       0.50        0.31      0.92
-        1280x800       12.79       1.26       0.56        0.35      1.03
-         390x844       20.49       1.55       0.93        1.11      2.16
-        ```
+        The two desktop viewports: a phone stacks each row's answer under its question.
         """
-        out = browser.measure(report, self._WHERE, width, height)
-        gap = (
-            abs(out["findings-change"]["top"] - out["blast"]["bottom"]) / out["vh"]
-        )  # `UX-4633`: now under the control
-        assert gap <= 2.0, f"{gap:.2f} screens between the end of the findings and the blast block at {width}x{height}"
+        out = browser.measure(asked, self._WHERE, width, height)
+        assert out["also-elements"], "the run found nothing about its elements; nothing measured"
+        gap = (out["also-elements"]["top"] - out["ask"]["bottom"]) / out["vh"]
+        assert 0 < gap <= 2.0, f"{gap:.2f} screens between the box and what was found at {width}x{height}"
 
     @pytest.mark.parametrize("width,height", VIEWPORTS)
-    def test_only_the_diagnosis_separates_them(self, browser, report, width, height):
-        """The width-independent form of the clause above, and the one
-        that says what "near findings" means: the only thing between the
-        control and its findings is `headline` and `next_steps` - the two
-        blocks that turn the finding into a diagnosis and name
-        `bga blast` as the command to run. A block inserted between them
-        widens this gap beyond what those two occupy, at any width."""
-        out = browser.measure(report, self._WHERE, width, height)
-        gap = out["findings-change"]["top"] - out["blast"]["bottom"]  # `UX-4633`: under the control now
-        # `UX-1146`: `next_steps` is the rail's link into the decision now.
-        narrative = out["headline"]["bottom"] - out["headline"]["top"]
-        # A quarter-screen of slack for the margins between four blocks;
-        # measured at 0.05-0.12 screens across the three viewports.
-        assert gap <= narrative + 0.25 * out["vh"], (
-            f"{(gap - narrative) / out['vh']:.2f} screens beyond the "
-            f"diagnosis between the findings and the blast block at "
-            f"{width}x{height}"
-        )
+    def test_only_its_own_chapter_separates_them(self, browser, asked, width, height):
+        """The width-independent form: no block of another chapter stands between the box and its findings."""
+        out = browser.measure(asked, self._WHERE, width, height)
+        assert out["between"] == [], out["between"]
 
 
 @needs_node
@@ -561,8 +539,8 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
-      // `UX-4484`: a finding's text is in a row that lands shut, and this is the page as it is read.
-      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, .finding-row)")) row.open = true;
+      // `UX-4484`: a finding's text is in a row that lands shut (`UX-4658`: and so is each figure), and this is the page as it is read.
+      for (const row of document.querySelectorAll(".answer-row, .finding-row")) row.open = true;
       const vh = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       const titles = [...document.querySelectorAll("h2.chapter-title")];
@@ -667,7 +645,7 @@ class TestChaptersCostNoHeight:
         for (const section of box.querySelectorAll(":scope > section[data-section]"))
           section.removeAttribute("hidden");
       }
-      for (const row of document.querySelectorAll(":is([data-section^='findings-'] > .answer-row, .finding-row)")) row.open = true;
+      for (const row of document.querySelectorAll(".answer-row, .finding-row")) row.open = true;
       for (let y = 0; y < document.documentElement.scrollHeight;
            y += window.innerHeight) {
         window.scrollTo(0, y);

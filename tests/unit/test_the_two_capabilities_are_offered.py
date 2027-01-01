@@ -38,6 +38,7 @@ from browser import NO_BROWSER, Browser, find_chrome
 from pages import snapshot_copy
 
 from tests.unit.test_the_page_has_a_volume_budget import LANDED_HEIGHT_PX
+from tests.viewer_source import source
 
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
 MACRO = REPO / "tests/fixtures/macro_micro/run"
@@ -51,46 +52,45 @@ _LOOK = """
   for (const box of document.querySelectorAll("section.chapter")) {
     box.setAttribute("data-open", "true");
   }
+  document.querySelector("#perfetto-questions > details")?.dispatchEvent(new Event("toggle"));  // its body is made as it opens
   const vh = window.innerHeight;
   const at = (name) => document.querySelector(
     `main section[data-section="${name}"]`);
   const perfetto = at("perfetto-questions");
   const blast = at("blast");
-  const worked = perfetto?.querySelector("[data-worked]") ?? null;
+  const asks = [...(perfetto?.querySelectorAll("details.question") ?? [])];
   const firstFold = perfetto?.querySelector("details") ?? null;
-  const order = perfetto
-    // The block is itself a row that opens (`UX-4495`); the order is what it holds.
-    ? [...perfetto.querySelectorAll("[data-worked], details:not(.answer-row)")]
-        .map((n) => n.getAttribute("data-worked") ? "worked" : "fold")
-    : [];
   return {
     document: document.documentElement.scrollHeight / vh,
     perfetto: perfetto === null ? null : {
       top: Math.round(perfetto.getBoundingClientRect().top + window.scrollY),
       px: Math.round(perfetto.getBoundingClientRect().height),
-      order,
+      // `UX-4660`: each question's own words, whether it copies while shut, and what it says comes back.
+      asks: asks.map((one) => ({ title: one.querySelector("summary").textContent.trim(), copy: Boolean(one.parentElement.querySelector(":scope > button")),
+        query: one.querySelector("pre code")?.textContent ?? "", returns: one.querySelector('[data-role="answer-shape"]')?.textContent ?? "" })),
       folds: perfetto.querySelectorAll("details:not(.answer-row)").length,
       openFolds: [...perfetto.querySelectorAll("details:not(.answer-row)")]
         .filter((d) => d.open).length,
-      workedQuery: worked?.querySelector("pre code")?.textContent ?? null,
-      workedColumns: [...(worked?.querySelectorAll(
-        '[data-role="answer-shape"] dt') ?? [])].map((n) => n.textContent),
-      copies: worked?.querySelectorAll("button").length ?? 0,
       lead: (perfetto.querySelector("p")?.textContent ?? ""),
     },
     blast: blast === null ? null : {
       top: (blast.getBoundingClientRect().top + window.scrollY) / vh,
       // UX-668: every section wears its reader chip inside the h2; the
       // heading under test is the text without it.
-      heading: [...(blast.querySelector("h2, h3")?.childNodes ?? [])]
+      heading: [...(blast.querySelector("h2, h3, h4")?.childNodes ?? [])]
         .filter((n) => !(n.matches?.("[data-reader-tag]")))
         .map((n) => n.textContent).join("") ?? "",
       command: blast.querySelector("code")?.textContent ?? "",
       copies: blast.querySelectorAll("button").length,
       text: blast.textContent ?? "",
     },
-    rail: [...document.querySelectorAll("nav a")].map(
-      (a) => (a.textContent || "").trim()),
+    // `UX-4654`: the search is the way to a question's parts, so what it says for "rebuild" and "offline" is the navigation.
+    rail: ["rebuild", "offline"].flatMap((word) => {
+      const box = document.getElementById("jump");
+      box.value = word;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return [...document.querySelectorAll(".jump-hits button")].map((one) => (one.textContent || "").trim());
+    }),
   };
 })()
 """
@@ -122,40 +122,40 @@ def pages(tmp_path_factory):
 @pytest.mark.medium
 @pytest.mark.parametrize("label", ["golden", "macro_micro"])
 class TestTheTimelineIsPitchedBeforeItIsCatalogued:
-    def test_a_worked_example_comes_before_any_fold(self, browser, pages, label):
+    def test_a_shut_question_says_what_it_asks_and_copies(self, browser, pages, label):
         """The acceptance's first clause. A library of closed folds says
-        nothing about what is behind them; one query in full says what
-        the reader would get."""
+        nothing about what is behind them; each shut line is its question
+        in words, with the control that copies its query beside it
+        (`UX-4660`)."""
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
         section = out["perfetto"]
         assert section, f"{label}: the page draws no Perfetto section"
-        assert section["order"][:1] == ["worked"], (
-            f"{label}: the section opens with {section['order'][:2]} - the "
-            f"worked example has to come before the library"
-        )
-        assert section["workedQuery"], f"{label}: the example carries no SQL"
-        assert section["copies"] >= 1, f"{label}: the worked query cannot be copied"
+        assert len(section["asks"]) >= 13, section["asks"]
+        assert [
+            one["title"] for one in section["asks"] if not (one["title"].endswith("?") and one["copy"] and one["query"])
+        ] == []
 
-    def test_the_example_says_what_comes_back(self, browser, pages, label):
+    def test_a_question_says_what_comes_back(self, browser, pages, label):
         """What a reader cannot get from SQL they have not run. Declared
         columns, never a sample result - another run's numbers pasted
         into this page would be the lie every other guard here is
         about."""
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
-        columns = out["perfetto"]["workedColumns"]
-        assert len(columns) >= 3, f"{label}: the worked example declares {columns}"
-        query = out["perfetto"]["workedQuery"]
-        for column in columns:
-            assert re.search(rf"\bas {re.escape(column)}\b", query), (
-                f"{label}: `{column}` is not a column this query returns:\n{query}"
-            )
+        declared = [one for one in out["perfetto"]["asks"] if one["returns"]]
+        assert declared, f"{label}: no question says what its query returns"
+        for one in declared:
+            columns = [part.split(",")[0].strip() for part in one["returns"].removeprefix("It returns ").split(";")]
+            assert len(columns) >= 3, f"{label}: {one['title']} declares {columns}"
+            for column in columns:
+                assert re.search(rf"\bas {re.escape(column)}\b", one["query"]), (
+                    f"{label}: `{column}` is not a column this query returns:\n{one['query']}"
+                )
 
     def test_the_library_stays_folded(self, browser, pages, label):
-        """`UX-209`'s four category folds are the library, not the
-        pitch: thirteen queries opened by default is the height this
-        page spent `UX-347` recovering."""
+        """Thirteen queries opened by default is the height this page
+        spent `UX-347` recovering; `UX-4660`: a fold a question."""
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
-        assert out["perfetto"]["folds"] == 4, out["perfetto"]["folds"]
+        assert out["perfetto"]["folds"] == len(out["perfetto"]["asks"]), out["perfetto"]["folds"]
         assert out["perfetto"]["openFolds"] == 0, (
             f"{label}: {out['perfetto']['openFolds']} of the library's folds open by default"
         )
@@ -230,7 +230,7 @@ class TestTheBlastSectionSpellsItsCommand:
 
     def test_the_section_names_the_capability_not_its_absence(self, browser, pages, label):
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
-        assert out["blast"]["heading"].strip().endswith("Blast radius"), out["blast"]["heading"]
+        assert out["blast"]["heading"].startswith("Ask it of one element"), out["blast"]["heading"]
         # `UX-282`'s rule: the served/exported difference is stated
         # inside the section, where a reader meets it.
         assert "server" in out["blast"]["text"], out["blast"]["text"][:200]
@@ -242,10 +242,10 @@ class TestTheBlastSectionSpellsItsCommand:
         out = browser.measure(pages[label]["url"], _LOOK, 1440, 900)
         offline = [entry for entry in out["rail"] if "offline" in entry.lower()]
         assert offline == [], f"{label}: the rail still says {offline}"
-        # `UX-4628`: the box asks the question, and the full answer is a fold under it.
-        assert "What does one element rebuild?" in out["rail"], (
-            f"{label}: the rail entries for this section are {[e for e in out['rail'] if 'rebuild' in e.lower()]}"
-        )
+        # `UX-4656`: the chapter on the elements asks it, and the full answer is under the sources.
+        assert {"Which sources rebuild the most?", "Rebuilds the most"} <= {
+            re.sub(r" \(.*", "", one) for one in out["rail"]
+        }, f"{label}: the rail entries for this section are {[e for e in out['rail'] if 'rebuild' in e.lower()]}"
 
 
 class TestTheLeadQuotesAControlThatExists:
@@ -261,7 +261,7 @@ class TestTheLeadQuotesAControlThatExists:
     """
 
     def test_the_quoted_button_label_is_the_one_the_page_draws(self):
-        questions = (REPO / "bga/viewer/questions.js").read_text(encoding="utf-8")
+        questions = source("renderQuestions")
         page = (REPO / "bga/viewer/index.html").read_text(encoding="utf-8")
         # The source spells the quotation marks as JS escapes, so
         # this reads what a reader will see, not the bytes - and joins

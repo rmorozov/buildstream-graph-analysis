@@ -109,7 +109,7 @@ _READ = r"""
   for (let i = 0; i < 100 && !document.querySelector('[data-section="decision"]'); i++) {
     await new Promise((r) => setTimeout(r, 100));
   }
-  const panel = document.querySelector('[data-section="decision"] li.next-step[data-step="build-it-wider"]');
+  const panel = document.querySelector('[data-section="decision"] .plan-why li[data-step="build-it-wider"]');
   const card = () => document.getElementById("element-slow-bst");
   for (let i = 0; i < 100 && !(card()?.textContent ?? "").includes("granted"); i++) {
     await new Promise((r) => setTimeout(r, 100));

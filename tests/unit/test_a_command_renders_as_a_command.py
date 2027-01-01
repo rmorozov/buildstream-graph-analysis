@@ -11,7 +11,7 @@ cell text: "bga, blast, core.bst, tests/fixtures/macro_micro/run"
 ```
 
 Not monospace, no `code` element, and a comma between every word. The
-same field renders correctly in `decision.js` and `views.js`, which
+same field renders correctly in two other sites, which
 each hand-joined it with a space - so one payload field read as a
 runnable command in two places and as prose in the third.
 
@@ -278,7 +278,7 @@ class TestEverySiteDrawsTheSameCommand:
 class TestOneControlNotThree:
     """The drift this item is really about: three sites, one control."""
 
-    SITES = ("bga/viewer/structured.js", "bga/viewer/decision.js", "bga/viewer/views.js")
+    SITES = ("bga/viewer/structured.js", "bga/viewer/findings.js", "bga/viewer/part_first.js")
 
     def test_every_site_calls_the_shared_control(self):
         for site in self.SITES:
@@ -287,7 +287,7 @@ class TestOneControlNotThree:
 
     def test_the_control_lives_where_every_site_can_reach_it(self):
         """`controls.js` inlines third; `questions.js`, which holds the
-        query library's own copy control, inlines after `decision.js`.
+        query library's own copy control, inlines after the parts.
         A command control living there could not be imported here
         without reordering the export."""
         order = (REPO / "tests/viewer.mjs").read_text(encoding="utf-8")
@@ -295,5 +295,5 @@ class TestOneControlNotThree:
             line.split('viewer/')[1].split('"')[0] for line in order.splitlines() if line.startswith("export * from")
         ]
         assert modules.index("controls.js") < modules.index("structured.js")
-        assert modules.index("controls.js") < modules.index("decision.js")
-        assert modules.index("controls.js") < modules.index("views.js")
+        assert modules.index("controls.js") < modules.index("findings.js")
+        assert modules.index("controls.js") < modules.index("part_first.js")

@@ -57,26 +57,29 @@
  * holds that. */
 :root {
   color-scheme: dark; /* `UX-4623`: the browser's own boxes and lists follow the page. */
-  --fg: #e6e6e6;
-  --muted: #9a9a9a;
-  --line: #333;
-  --bg: #161616;
-  --panel: #1e1e1e;
+  --fg: #fff;
+  --muted: #b9b9be;
+  --line: #3a3a3c;
+  --bg: #000;
+  --panel: #1c1c1e;
   /* text-grade: read, not filled */
-  --warn: #d9a441;
-  --bad: #e06c6c;
-  --good: #6fcf8a;
-  --accent: #8ab4f8;
+  --warn: #f0a93b;
+  --bad: #ff7a72;
+  --good: #5fd07f;
+  --accent: #8fc3ff;
   /* mark-grade: filled, not read */
   --warn-mark: #c5922f;
   --bad-mark: #db6868;
   --good-mark: #4dae6b;
-  --accent-mark: #6c97d9;
+  --accent-mark: #3b9fae;
   /* UX-305: a wash, not a colour - the one surface that sits between
      `--bg` and `--panel`. It was `rgba(127,127,127,0.08)` written into
      a `var()` fallback for a token nothing declared, which is a colour
      with no name and no job (§4.5). */
-  --muted-bg: #232323;
+  /* `UX-4652`: a card stands on the ground, a well stands in a card. */
+  --card: var(--panel);
+  --well: #2c2c2e;
+  --muted-bg: #2c2c2e;
 
   /* UX-316 (styleguide §2a): the **drawing size scale**, the geometry
      half of the §4.5 lesson. Two grades, and no third: an annotation is
@@ -109,7 +112,7 @@
      its own step, so it is never the size class a reader has to
      learn a fifth time. */
   --font-hero: 34px;
-  --font-h1: 21px;
+  --font-h1: 22px;
   --font-h2: 17px;
   --font-body: 15px;
   --font-small: 13px;
@@ -143,12 +146,12 @@ html { font-family: var(--font-sans); }
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --fg: #1a1a1a; --muted: #666; --line: #e2e2e2; --bg: #fff;
-    --panel: #fafafa;
-    --warn: #9a6400; --bad: #aa1111; --good: #176b2c; --accent: #2b5797;
-    --warn-mark: #9a6400; --bad-mark: #aa1111;
-    --good-mark: #176b2c; --accent-mark: #2b5797;
-    --muted-bg: #f2f2f2;
+    --fg: #000; --muted: #48484c; --line: #d1d1d6; --bg: #f2f2f7;
+    --panel: #fff; --well: #f2f2f7;
+    --warn: #7a4b00; --bad: #b3261e; --good: #14662b; --accent: #00479a;
+    --warn-mark: #9a6400; --bad-mark: #b3261e;
+    --good-mark: #176b2c; --accent-mark: #0a6b7c;
+    --muted-bg: #e8e8ed;
   }
 }
 
@@ -160,13 +163,14 @@ html { font-family: var(--font-sans); }
 @media print {
   :root {
     color-scheme: light;
-    --fg: #1a1a1a; --muted: #666; --line: #e2e2e2; --bg: #fff;
-    --panel: #fafafa;
-    --warn: #9a6400; --bad: #aa1111; --good: #176b2c; --accent: #2b5797;
-    --warn-mark: #9a6400; --bad-mark: #aa1111;
-    --good-mark: #176b2c; --accent-mark: #2b5797;
-    --muted-bg: #f2f2f2;
+    --fg: #000; --muted: #48484c; --line: #d1d1d6; --bg: #f2f2f7;
+    --panel: #fff; --well: #f2f2f7;
+    --warn: #7a4b00; --bad: #b3261e; --good: #14662b; --accent: #00479a;
+    --warn-mark: #9a6400; --bad-mark: #b3261e;
+    --good-mark: #176b2c; --accent-mark: #0a6b7c;
+    --muted-bg: #e8e8ed;
   }
+  html, body { background: none; }
   /* The rail is navigation; paper has none (the jump box is an `input`, hidden below). */
   nav.toc, .jump-hits { display: none; }
   /* `UX-2933`: a fold flows on; only its label stays with what follows. */
@@ -218,15 +222,15 @@ input, select, textarea { font: inherit; }
    control otherwise. A class with its own surface (`.table-filter`,
    `#jump`) wins on specificity and is unaffected. */
 select, input[type="text"], input[type="search"] {
-  font: inherit; font-size: var(--font-small); background: var(--panel);
-  color: inherit; border: 1px solid var(--line); border-radius: 3px;
+  font: inherit; font-size: var(--font-small); background: var(--muted-bg);
+  color: inherit; border: 1px solid transparent; border-radius: 8px;
   max-width: 100%;
 }
 button {
   font: inherit; font-size: var(--font-small); line-height: 1.35; cursor: pointer;
   color: var(--fg); background: var(--muted-bg);
-  border: 1px solid var(--line); border-radius: 3px;
-  padding: 0 var(--space-2);
+  border: 1px solid transparent; border-radius: 8px;
+  padding: 0 var(--space-3);
 }
 button:hover { border-color: var(--accent); }
 /* `UX-257`'s focus states stay visible: the ring is the one place a
@@ -253,17 +257,9 @@ button[aria-pressed="true"] {
    beside something it annotates - a fold, a chapter, a JSON door - and
    a surface on it would read as the page's next action. */
 button.collapse, button.fold-more, button.json-toggle, button.twin-toggle,
-button.focus-back, button.expand-table, button.chapter-open, button.toc-title, button.th-sort {
+button.focus-back, button.expand-table, button.chapter-open, button.th-sort {
   background: transparent; color: var(--muted);
 }
-
-/* UX-1027 (styleguide §6e.5): the fifth grade, accent fill - worn by
-   at most one control per chapter, the first published next step's
-   copy control. A chapter with no runnable next step wears none. */
-button.primary {
-  background: var(--accent-mark); color: var(--bg); border-color: var(--accent-mark);
-}
-button.primary:hover { border-color: var(--accent); }
 
 /* UX-254: two panes once there is room for two.
    `.toc` used to be a sticky block *inside* the reading column, which
@@ -276,18 +272,15 @@ button.primary:hover { border-color: var(--accent); }
    is set by app.js only when there is a rail to place, so a page
    without one keeps the single-column measure exactly as it was. */
 body[data-has-toc] {
-  max-width: 84rem;
+  max-width: 86rem;
   display: grid;
   grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
   grid-template-areas:
-    "head head" "acts acts" "warn warn" "rail main" "rail foot";
+    "head head" "warn warn" "rail main" "rail foot";
   align-items: start;
   column-gap: var(--space-8);
 }
 body[data-has-toc] > header { grid-area: head; }
-/* UX-317: its own band under the identity, spanning both panes - the
-   controls are about the whole run, not about the rail or one section. */
-body[data-has-toc] > .actions-group { grid-area: acts; }
 /* `UX-451`: a band of its own, spanning both panes. Without an area
    the auto-placement put it in the **rail's** column - 240px, which
    is the width this item exists to get the refusal out of, and the
@@ -301,42 +294,6 @@ body[data-has-toc] > footer  { grid-area: foot; }
 h1 { font-size: var(--font-h1); margin: 0; }
 /* UX-255: the heading is a band, not a column - it spans both panes
    and stays compact enough to afford staying put. */
-body[data-has-toc] > header {
-  position: sticky; top: 0; z-index: 6; background: var(--bg);
-  border-bottom: 1px solid var(--line);
-  padding: var(--space-1) 0 var(--space-2); margin: 0 0 var(--space-4);
-}
-/* `UX-828` (styleguide §3i): the wordmark, the h1 and the identity
-   line sit on one row where there is width for it - the header's whole
-   budget is 72px, and three stacked blocks at the h1 size alone spend
-   more. `header` itself stays `display: block` (one column of
-   identity, above) - only its own children go inline.
-   `UX-1047`: `#wordmark` is text, not the heading - it drops to
-   `--font-small`, and `#run-name` (the h1) takes the row's `--space-3`
-   gap instead. */
-/* `UX-1047`: `#run-identity` (a `div`, not a `p` - it now holds a
-   heading, which a `p` cannot) is the header's one child for the
-   wordmark, the h1 and the instant, so the block count they cost is
-   one rather than three - `test_the_header_is_identity_and_fits`
-   counts `header.children`, and a fourth reddened it. */
-#run-identity, #run-producer {
-  display: inline-block; vertical-align: middle;
-  margin: 0; font-size: var(--font-small);
-}
-#wordmark {
-  display: inline-block; margin-right: var(--space-3); vertical-align: middle;
-  font-size: var(--font-small);
-}
-/* `UX-1047`: the run's name is data, unbounded in length - a long one
-   must not wrap the h1 onto its own row (measured 93px at 390x844 on
-   a run whose displayed name was 9 characters wider than "run" alone,
-   before the display-name fix; this is the row's own defence,
-   independent of it). One line, truncated, rather than a second. */
-#run-name {
-  display: inline-block; margin: 0 var(--space-3) 0 0; vertical-align: middle;
-  /* `UX-1153`: of the viewport; `UX-1157`: 65vw holds a 16-character name beside the wordmark at 390; 55vw cut it. */
-  max-width: 65vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 /* The height the sticky heading occupies, named once so the rail's
    offset and every anchor's landing clear it by the same amount. A
    jump that lands under the header is the "information overlaps"
@@ -346,8 +303,6 @@ body[data-has-toc] > header {
    and 1024x768, 68px at 390x844 (the identity line wraps) - 3.25rem
    and 4.5rem cover them without landing an anchor under a header that
    is no longer 92-134px tall. */
-body[data-has-toc] { --head: 3.25rem; }
-body[data-has-toc] > nav.toc { top: var(--head); max-height: calc(100vh - var(--head)); }
 body[data-has-toc] main > section, body[data-has-toc] [id], body[data-has-toc] [data-binary] { scroll-margin-top: calc(var(--head) + var(--space-2)); }
 /* UX-1018 (styleguide §6e.1): a chapter (`h2`) outranks its section
    (`h3`), which outranks its block (`h4`) - three levels, not one
@@ -362,7 +317,8 @@ h4 { font-size: var(--font-body); font-weight: 600; margin: var(--space-4) 0 var
    row takes the heading's margins (below), the heading keeps its name. */
 .section-head > h2, .section-head > h3, .chapter-head > h2 { margin: 0; min-width: 0; }
 .muted { color: var(--muted); }
-code, pre, .num { font-family: var(--font-mono); }
+code, pre { font-family: var(--font-mono); }
+.num { font-variant-numeric: tabular-nums; }
 /* `UX-1153`: a header or a sentence beside a number is words, not digits. */
 th.num, .num .description, .num .run-advice { font-family: var(--font-sans); }
 /* `UX-1153` (§1d): a command is one line; it scrolls inside its own box. */
@@ -411,7 +367,7 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
 }
 .finding[data-note-of] { margin-left: var(--space-4); }
 /* `UX-4484`: a finding is a row - severity, title, next step - and its body opens under it. */
-.finding:has(> .finding-row) { border-left: 0; border-top: 1px solid var(--line); margin: 0; padding: 0; }
+.finding:has(> .finding-row) { border-left: 0; border-top: .5px solid var(--line); margin: 0; padding: 0; }
 .finding-row { margin: 0; }
 .finding-row > summary { display: grid; grid-template-columns: 1rem minmax(0, 1fr); padding: var(--space-2) 0; color: var(--fg); }
 .finding-row > summary::before { color: var(--muted); }
@@ -437,7 +393,7 @@ label.copy-as > input { min-width: 0; min-height: 0; margin: 0; }
 }
 /* `UX-4486`, `UX-4620`: an element opens under its row of the table; where its row is not drawn, its card carries its own. */
 section.chapter > section[data-element] { margin: 0; }
-.element-row { margin: 0; border-bottom: 1px solid var(--line); }
+.element-row { margin: 0; border-bottom: .5px solid var(--line); }
 .element-row > summary {
   display: grid; grid-template-columns: 1rem minmax(0, 18rem) 5rem minmax(0, 1fr); gap: 0 var(--space-3);
   align-items: baseline; padding: var(--space-2) 0;
@@ -461,16 +417,18 @@ table[data-table="elements"] td > a.inspect { margin: 0 var(--space-2) 0 0; }
   .element-row > summary > span:empty { display: none; }
   .element-row > :not(summary) { margin-left: var(--space-4); }
   /* A phone's row is the element and what it took, with what stands out under them. */
-  table[data-preset="All elements"] > * > tr { display: flex; flex-wrap: wrap; align-items: baseline; border-bottom: 1px solid var(--line); }
-  table[data-preset="All elements"] > * > tr > * { border: 0; }
-  table[data-preset="All elements"] > * > tr > :first-child { flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 7rem); text-align: left; white-space: normal; overflow-wrap: anywhere; }
-  table[data-preset="All elements"] > * > tr > :nth-child(2) { margin-left: auto; }
-  table[data-preset="All elements"] > thead > tr > :nth-child(n + 3) { display: none; }
-  table[data-preset="All elements"] > tbody > tr > :nth-child(n + 3) { padding-top: 0; font: inherit; font-size: var(--font-small); color: var(--muted); }
-  table[data-preset="All elements"] > tbody > tr > :nth-child(3) { padding-left: var(--space-6); }
-  table[data-preset="All elements"] td[data-column="element_durations"]:nth-child(n + 3)::before { content: "took "; }
-  table[data-preset="All elements"] td[data-column="rebuild_count"]::before { content: "rebuilds "; }
-  table[data-preset="All elements"] > tbody > .card-row > td { flex: 1 0 100%; max-width: 100%; }
+  table[data-labelled] > * > tr { display: flex; flex-wrap: wrap; align-items: baseline; border-bottom: .5px solid var(--line); }
+  table[data-labelled] > * > tr > * { border: 0; }
+  table[data-labelled] > * > tr > :first-child { flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 7rem); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  table[data-labelled] > * > tr > :nth-child(2) { margin-left: auto; }
+  table[data-labelled] > thead > tr > :nth-child(n + 3) { display: none; }
+  table[data-labelled] > tbody > tr > :nth-child(n + 3) { padding-top: 0; font: inherit; font-size: var(--font-small); color: var(--muted); }
+  table[data-labelled] > tbody > tr > :nth-child(3) { padding-left: var(--space-6); }
+  table[data-labelled] td[data-column="element_durations"]:nth-child(n + 3)::before { content: "took "; }
+  table[data-labelled] td[data-column="rebuild_count"]:nth-child(n + 3)::before { content: "rebuilds "; }
+  table[data-labelled] td[data-column="runq_us"]:nth-child(n + 3)::before { content: "waited "; }
+  table[data-labelled] td[data-column="realizable_saving_us"]:nth-child(n + 3)::before { content: "saves "; }
+  table[data-labelled] > tbody > .card-row > td { flex: 1 0 100%; max-width: 100%; }
 }
 /* `UX-4627`: the view, the box, the count and the rest on one line; what is needed less often under it. */
 .preset-table { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
@@ -478,10 +436,10 @@ table[data-table="elements"] td > a.inspect { margin: 0 var(--space-2) 0 0; }
 .preset-table > .preset-bar { padding: var(--space-1) 0; position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .preset-body > :not(.table-tools) { grid-column: 1 / -1; }
 .preset-body > p { margin: var(--space-1) 0; font-size: var(--font-small); }
-table[data-preset="All elements"] { display: table; width: 100%; }
-@media screen and (min-width: 60rem) { table[data-preset="All elements"] td[data-bar] { width: 40%; } }
+table[data-labelled] { display: table; width: 100%; }
+@media screen and (min-width: 60rem) { table[data-labelled] td[data-bar] { width: 40%; } }
 .tools-more { margin-left: auto; }
-td[data-column="realizable_saving_us"] { text-align: right; }
+table[data-labelled] > tbody > tr > td[data-column]:not([data-column="element"]) { text-align: right; }
 .tools-rest { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .tools-rest[hidden] { display: none; }
 .tools-rest > p { flex: 1 0 100%; margin: 0; }
@@ -491,20 +449,6 @@ td[data-column="realizable_saving_us"] { text-align: right; }
   .preset-table .table-filter { width: 6rem; min-width: 0; flex: 1 1 6rem; }
   .preset-table .table-pager button { white-space: nowrap; }
 }
-/* `UX-4628`: one element's reach, answered where it is asked. */
-.asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
-.asked > input { font: inherit; flex: 0 1 24rem; min-width: 0; padding: var(--space-1) var(--space-2); background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 3px; }
-.reach-said { font-size: var(--font-h2); margin: var(--space-3) 0 var(--space-2); overflow-wrap: anywhere; }
-.reach { height: .75rem; max-width: 46rem; background: var(--panel); }
-.reach > span { display: block; height: 100%; width: calc(100% * var(--w, 0)); background: var(--accent-mark); }
-@media print { .reach { display: none; } .reach-said:not([data-element=""])::before { content: "If I change " attr(data-element) ": "; } }
-.reach-of { font-size: var(--font-small); margin: var(--space-1) 0 var(--space-3); }
-.reach-most { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
-.reach-most > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
-.reach-most > li > :nth-child(2) { justify-self: start; overflow-wrap: anywhere; }
-.reach-most > li > :first-child { font-size: var(--font-small); }
-@media (max-width: 60rem) { .reach-most > li { grid-template-columns: minmax(0, 1fr) auto; } .reach-most > li > :first-child { grid-column: 1 / -1; } }
-section.chapter[data-chapter="change"][data-open="true"]:has([data-section="rebuilds"]) > .chapter-answer { display: none; }
 /* `UX-4490`: a block that repeats the drawing above it is one line until it is asked for. */
 section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row { margin: var(--space-1) 0 0; }
@@ -514,22 +458,22 @@ section.chapter > section:has(> .twin-row) { margin: 0; }
 .twin-row > .section-head { margin: 0; }
 .twin-row[open] { margin-bottom: var(--space-4); }
 /* `UX-4495`: a question and its answer on one line, its figures under it. */
-section.chapter > section:not([hidden]):has(> .answer-row) { border-top: 1px solid var(--line); }
-section.chapter > section:not([hidden]):has(> .answer-row):not(:has(+ section > .answer-row)) { border-bottom: 1px solid var(--line); margin-bottom: var(--space-4); }
+section.chapter > section:not([hidden]):has(> .answer-row) { border-top: .5px solid var(--line); }
 section.chapter > :not(section) + section:not([hidden]):has(> .answer-row) { margin-top: var(--space-3); }
 .answer-row { margin: 0; }
 .answer-row > summary { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3);
-  align-items: baseline; padding: var(--space-3) 0; color: var(--fg); }
+  align-items: baseline; padding: var(--space-3) var(--space-8) var(--space-3) 0; color: var(--fg); }
 .answer-row > summary > .section-answer { font-size: var(--font-body); margin: 0; }
 .answer-row > summary::before { content: "\25b8"; color: var(--muted); font-size: var(--font-small); }
 .answer-row[open] > summary::before { content: "\25be"; }
-.answer-row > summary > h3 { font-size: var(--font-small); color: var(--muted); }
+.answer-row > summary h3 { font-size: var(--font-small); font-weight: 400; color: var(--muted); }
 .answer-row > :not(summary) { margin-left: calc(var(--space-4) + var(--space-3)); }
 /* Paper draws no arrow, so its column goes with it. */
 @media print { table[data-table="elements"] td > a.inspect { display: none; } table[data-table="elements"] th { overflow-wrap: normal; word-break: normal; } }
 @media print { .answer-row > summary { display: block; padding: var(--space-1) 0; } .answer-row > :not(summary) { margin-left: 0; } }
 @media screen and (max-width: 60rem) {
-  .answer-row > summary { grid-template-columns: 1rem minmax(0, 1fr); }
+  .answer-row > summary { grid-template-columns: 1rem minmax(0, 1fr); padding-right: 0; }
+  section:has(> .row-menu) > .answer-row > summary { padding-right: var(--space-8); }
   .answer-row > summary > .section-answer { grid-column: 2; }
   .answer-row > :not(summary) { margin-left: 0; }
 }
@@ -580,6 +524,7 @@ details:is([data-fold="element-maps"], [data-fold="element-ties"])[open] { displ
 /* `UX-2941`: the command scrolls, so its button never shrinks under its own words. */
 .finding .step-command button { flex: none; }
 span.query-needs { margin-left: var(--space-2); }
+
 /* UX-1249: Info findings with no step, after the actionable ones. */
 .also-noted { margin: var(--space-3) 0 0; }
 .badge {
@@ -589,7 +534,7 @@ span.query-needs { margin-left: var(--space-2); }
 
 table { border-collapse: collapse; width: 100%; margin: var(--space-2) 0 var(--space-4); }
 th, td {
-  text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line);
+  text-align: left; padding: var(--space-1) var(--space-2); border-bottom: .5px solid var(--line);
   vertical-align: top; overflow-wrap: break-word;
 }
 th { cursor: pointer; user-select: none; white-space: nowrap; }
@@ -635,8 +580,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .draw-axis:not([data-layout]) { height: 3.2em; }
   .draw-tick:nth-child(even) { top: 1.6em; }
   .decomposition .draw-axis, .draw-axis[data-layout] { height: auto; flex-wrap: wrap; }
-  .chapter-head { flex-wrap: wrap; }
-  .chapter-head > h2 { order: 1; flex-basis: 100%; }
 }
 details { margin: var(--space-1) 0; }
 /* `UX-1025` (styleguide §6e.13): one disclosure glyph pair, ▸ closed
@@ -646,78 +589,13 @@ summary { cursor: pointer; color: var(--muted); list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "\25b8\00a0"; }
 details[open] > summary::before { content: "\25be\00a0"; }
-footer { margin-top: calc(var(--space-8) + var(--space-4)); border-top: 1px solid var(--line); padding-top: var(--space-3); font-size: var(--font-small); }
+footer { padding-bottom: calc(var(--space-8) * 2); margin-top: calc(var(--space-8) + var(--space-4)); border-top: .5px solid var(--line); padding-top: var(--space-3); font-size: var(--font-small); }
 
-/* UX-196: the band strip and the store trend. Two SVGs, no library. */
-/* UX-316: both are exhibit grade - the section's whole answer - so
-   both take the container's width and the scale's exhibit height. The
-   band is the composed figure (three lanes); the store diagram is a
-   line over an order. At 5rem the field pass read the store diagram as
-   "unreadable because everything is very small". */
-.band, .trend { width: 100%; display: block; margin: var(--space-2) 0; }
-.trend { height: var(--draw-exhibit-h); }
-.band { height: var(--draw-exhibit-figure-h); }
-/* UX-212: the outline is the channel that survives grayscale; the
-   fill is what it looks like in colour. */
-.observed { fill: var(--line); opacity: .55; stroke: var(--fg); }
-.band-strip { fill: var(--accent-mark); opacity: .28; stroke: var(--fg); }
-.baseline-dot { fill: var(--muted); }
-.candidate { stroke: var(--fg); stroke-width: .7; }
-.band[data-disputed="true"] .candidate { stroke: var(--warn-mark); stroke-width: 1.1; }
-.trend-line { stroke: var(--muted); stroke-width: .5; }
-/* UX-234: the median-p95 band the store's own distribution defines,
-   behind the points rather than over them. */
-.trend-band { fill: var(--accent-mark); opacity: .12; }
-.trend-median { stroke: var(--accent-mark); stroke-width: .3; stroke-dasharray: 2 2; }
-.trend-point { fill: var(--accent-mark); stroke: var(--fg); }
-.trend-point.aliased { fill: var(--good-mark); }
-.trend-point.incomplete { fill: var(--bad-mark); }
 [data-role="blast-form"] { display: flex; gap: var(--space-2); margin: var(--space-2) 0; }
 [data-role="blast-form"] input { flex: 1 1 auto; padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--line); border-radius: 3px;
-  background: var(--bg); color: var(--fg); }
+  border: 1px solid transparent; border-radius: 8px;
+  background: var(--muted-bg); color: var(--fg); }
 
-/* UX-199: navigation. Everything here is chrome around the report -
-   nothing changes a number or hides a finding. */
-.toc {
-  position: sticky; top: 0; z-index: 5; background: var(--panel);
-  border-bottom: 1px solid var(--line); padding: var(--space-2) 0 var(--space-3);
-  margin: 0 0 var(--space-4);
-}
-/* In the rail, the chrome stops being a band across the top: it is a
-   column that scrolls on its own axis, so a run with four thousand
-   elements makes the rail scroll rather than the report start lower. */
-body[data-has-toc] > .toc {
-  border-bottom: none; background: none;
-  padding: var(--space-1) var(--space-1) var(--space-3) 0; margin: 0;
-  max-height: 100vh; overflow-y: auto; overscroll-behavior: contain;
-}
-.toc-title { display: block; width: 100%; text-align: left; margin: 0 0 var(--space-1); }
-.toc-title:disabled { cursor: default; }
-/* `UX-1153`: where the rail cannot fold its title is a heading, not a control. */
-.toc-title:disabled, .toc-title:disabled:hover { border-color: transparent; }
-/* `UX-4485`: and wide, the jump box says what the rail is. */
-@media (min-width: 60.01rem) { .toc-title { display: none; } }
-.toc ul {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4);
-}
-/* One link per line in the rail. Wrapped links read as a paragraph of
-   element names, which is what made the contents look like content. */
-body[data-has-toc] > .toc ul { display: block; }
-body[data-has-toc] > .toc li { margin: 0 0; }
-body[data-has-toc] > .toc a {
-  display: block; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* `UX-667` (styleguide §3h.3, §3a.3): the one group that grows with the
-   run used to be bounded by a scrollbox nested inside the rail's own
-   scroll - the shape §3a.3 already abolished for tables. Disclosure by
-   chapter is what bounds it now: `investigate`'s entries are behind the
-   `elements` chapter's fold like every other chapter's, so there is
-   nothing left for a second scroll container to do. */
-.toc a { font-size: var(--font-small); text-decoration: none; }
-.toc a:hover, .toc a:focus { text-decoration: underline; }
 /* UX-391: what the task uid says besides the element name. Muted and
    small - it is a qualifier on a name, not a second name. */
 .task-qualifier { font-size: var(--font-small); font-weight: normal; }
@@ -727,27 +605,8 @@ body[data-has-toc] > .toc a {
    reader can tell "the analysis found none" from "this version does not
    compute it", which is the whole item. No tone: §4's emphasis budget
    is for findings, and an empty section is the absence of one. */
-.toc a[data-empty]::after { content: " \2014 none"; color: var(--muted); }
 p.empty-population { margin: var(--space-1) 0 0; color: var(--muted); max-width: 62ch; }
 
-/* UX-399: where the reader is. Weight and a marker rather than a tone -
-   §4's emphasis budget is spent on findings, and "you are here" is
-   orientation, not severity. The marker is what carries it where color
-   is unavailable (print, forced-colors, a monochrome screen). */
-/* One "you are here" across the rail: the chapter row and its section link. */
-button.toc-chapter-open[aria-current="location"],
-.toc a[data-current] { font-weight: 600; color: var(--fg); }
-/* The mark sits in room every link reserves, inside the link, so the rail's overflow never clips it. */
-.toc a[data-toc] { position: relative; padding-left: var(--space-4); }
-/* Each entry is as wide as its bold self, so marking it current re-packs no row of the narrow rail. */
-.toc a[data-toc]:not([data-empty])::after {
-  content: attr(title); display: block; height: 0; visibility: hidden; font-weight: 600;
-}
-.toc a[data-current]::before { content: "\25b8"; position: absolute; left: 0; }
-/* `UX-1203`: the rail's tools at one size, each on one line. */
-.toc-controls { margin: var(--space-2) 0 0; display: flex; flex-wrap: wrap; align-items: center;
-                gap: var(--space-2); font-size: var(--font-small); }
-.toc-controls button { background: transparent; color: var(--muted); }
 /* `UX-436`: it had `border: none`, which is the same "no resting
    appearance" this item is about, one scale down - a control inside a
    heading is still a control. */
@@ -762,13 +621,6 @@ button.th-sort:hover { text-decoration: underline; }
 .section-head > button.collapse { margin-right: 0; }
 button.collapse:hover { color: var(--fg); }
 
-#jump { font: inherit; font-size: var(--font-small); margin-top: var(--space-2);
-        padding: var(--space-1) var(--space-2); width: min(22rem, 100%);
-        border: 1px solid var(--line); border-radius: 3px;
-        background: var(--bg); color: var(--fg); }
-.jump-hits { list-style: none; margin: var(--space-1) 0 0; padding: 0;
-             display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.jump-none { font-size: var(--font-small); margin: var(--space-1) 0 0; }
 /* UX-1176: an empty live region stays in the tree and takes no room. */
 .badge:empty, .jump-none:empty { position: absolute; margin: 0; }
 
@@ -777,12 +629,15 @@ button.collapse:hover { color: var(--fg); }
    height: `.chapter` adds one heading per chapter and no padding, which
    is the whole argument Direction 13 makes against a fixed-height
    grid. */
-section.chapter { margin: var(--space-5) 0 0; }
+section.chapter { margin: var(--space-3) 0 0; padding: var(--space-1) var(--space-4) var(--space-4); border-radius: 12px; background: var(--card);
+  /* What stands in a card is on the card: its ground is the card's, its wells are the ground's. */
+  --bg: var(--card); --panel: var(--well); }
 section.chapter:first-of-type { margin-top: 0; }
+/* `UX-4652`: on a phone the page's gutter pays for the card's, so what is read keeps its width. */
+@media (max-width: 40rem) { body { padding-inline: var(--space-3); } section.chapter { padding-inline: var(--space-3); } }
 /* `UX-1044`: the fold control sits at the head's right edge, first line. */
 .chapter-head {
   margin: 0; padding-top: var(--space-2);
-  border-top: 2px solid var(--line);
   display: flex; align-items: baseline; gap: var(--space-2);
 }
 /* Inside a chapter the sections need less air between them than they
@@ -838,31 +693,31 @@ section.chapter > section[data-section]:not([hidden], [data-element]) {
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
 }
+/* `UX-4658`: a shut row is one line; at 600px each, a landing among them moved as they were drawn. */
+section.chapter > section[data-section]:not([hidden], [data-element]):has(> .answer-row:not([open])) { contain-intrinsic-size: auto 3rem; }
 p.chapter-answer {
   margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--font-body);
   max-width: 62ch;
 }
 button.chapter-open { margin-left: auto; flex: none; white-space: nowrap; }
+/* On a phone the question has the whole row, and its fold the one over it. */
+@media screen and (max-width: 40rem) { .chapter-head { flex-wrap: wrap; } .chapter-head > h2 { order: 1; flex-basis: 100%; } section.chapter[data-open="false"] > .chapter-head > h2 { order: 0; } }
 /* `UX-4623`: a shut chapter is one row - its question, and what this run answers. */
 @media screen {
-  section.chapter[data-open="false"] { margin: 0; border-top: 1px solid var(--line); padding: var(--space-3) 0; cursor: pointer;
+  section.chapter[data-open="false"] { padding: var(--space-3) var(--space-4); cursor: pointer;
     display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3); align-items: baseline; }
   section.chapter[data-open="false"] > .chapter-head { display: contents; }
   /* Its hidden sections are found and landed on in place, so they keep the page's width. */
   section.chapter[data-open="false"] > section { grid-column: 1 / -1; }
   section.chapter[data-open="false"] > .chapter-head > h2 { grid-column: 2; font-size: var(--font-body); }
-  section.chapter[data-open="false"] > .chapter-head > button { grid-column: 1; grid-row: 1; border-color: transparent; background: transparent; padding: 0 var(--space-2); margin-left: calc(var(--space-2) * -1); justify-self: start; }
+  section.chapter[data-open="false"] > .chapter-head > button { grid-column: 1; grid-row: 1; border-color: transparent; background: transparent; padding: 0 var(--space-3); margin-left: calc(var(--space-3) * -1); justify-self: start; }
   section.chapter[data-open="false"] > .chapter-findings { grid-column: 3; }
   section.chapter[data-open="false"] > p.chapter-answer { grid-column: 3; margin: 0; max-width: none; color: var(--fg); }
 }
 @media screen and (max-width: 60rem) {
   section.chapter[data-open="false"] { grid-template-columns: 1rem minmax(0, 1fr); }
-  section.chapter[data-open="false"] > .chapter-head > h2 { order: 0; }
   section.chapter[data-open="false"] > .chapter-findings { grid-column: 2; }
   section.chapter[data-open="false"] > p.chapter-answer { grid-column: 2; color: var(--muted); }
-}
-button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
-  color: var(--fg); border-color: var(--fg);
 }
 /* Paper has no interaction at all, so a folded chapter would print as
    a heading over nothing. Everything opens for print - the fold is a
@@ -883,7 +738,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   /* `UX-1154`/`UX-1161`: paper has no click - every fold prints open with no marker, no control or its label prints, code wraps, every description prints; a fold count stays, it says what is not printed. */
   ::details-content { content-visibility: visible; }
   summary::before { content: none !important; }
-  button:not(.fold-more):not(.th-sort), input, select, label { display: none !important; }
+  button:not(.fold-more, .more-lines, .th-sort), input, select, label { display: none !important; }
   /* A sortable header's label is its button's text: the box goes, the text prints plain, no glyph. */
   button.th-sort { display: contents !important; }
   button.th-sort::after { content: none !important; }
@@ -898,14 +753,13 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   table.twin-table { display: table !important; }
   /* `UX-1179`: a fold prints once; a held-back count is text. */
   details.long-text > summary, pre.query[hidden] { display: none !important; }
-  button.fold-more { font-size: 0; border: 0; background: none; padding: 0; min-height: 0; }
-  button.fold-more::after { content: attr(data-folded) " more " attr(data-noun) ", not printed"; font-size: var(--font-small); }
+  button:is(.fold-more, .more-lines) { font-size: 0; border: 0; background: none; padding: 0; min-height: 0; }
+  button:is(.fold-more, .more-lines)::after { content: attr(data-folded) " more " attr(data-noun) ", not printed"; font-size: var(--font-small); }
   .badge[data-filter]::after { content: " - filter: " attr(data-filter); }
   /* `UX-1196`: a head-and-tail fold's middle is in the document, so it prints and its stub does not. */
   tr[data-fold-middle] { display: table-row !important; }
   tr.fold-row { display: none !important; }
-  /* `UX-1210`: the chain's folded boxes print; its More button does not. */
-  .path-box[hidden] { display: grid !important; }
+
   /* `UX-2933`: a card's short pairs stand two abreast on a sheet. */
   @media (min-width: 40rem) {
     #decision dl.pairs, section[data-element] dl.pairs { grid-template-columns: repeat(2, minmax(0, 11rem) minmax(0, 1fr)); }
@@ -913,7 +767,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   }
   [data-print="held"] { display: none !important; }
   /* `UX-4482`: a mark made of a background is a mark on paper too. */
-  .lane-mark, .saving-bar > span, .path-track > span, .finding-row .title > .badge::before { print-color-adjust: exact; }
+  .lane-mark, .finding-row .title > .badge::before { print-color-adjust: exact; }
   .finding-row > summary, .element-row > summary { display: block; }
   .element-row > summary > span { margin-left: var(--space-3); }
   /* The path is a section of its own on paper; its table here would push the runbook off the second sheet. */
@@ -921,7 +775,7 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   /* `UX-4624`: so would the tables behind the fixes, whose rows say them. */
   .plan-why > section { display: none; }
   /* Under a plan, what an element measured prints once, on its card, and a finding once, below. */
-  .plan ~ .plan-why :is(.why-facts, .why-finding, .why-shared) { display: none; }
+  .decision-fix:has(> .plan) > .plan-why :is(.why-facts, .why-finding, .why-shared) { display: none; }
 }
 @media screen { .print-only { display: none; } }
 
@@ -933,18 +787,6 @@ section[data-jumped="true"], [data-jumped="true"] {
   outline: 2px solid var(--accent); outline-offset: 3px;
 }
 
-/* UX-203: the trend's dots, coloured by the verdict rather than by
-   nothing. */
-.trend-point.verdict-regressed { fill: var(--bad-mark); }
-.trend-point.verdict-improved { fill: var(--good-mark); }
-/* UX-214: `within_band` was a sixth value that existed only in the
-   store's own classifier. One vocabulary now, so the two kinds a
-   band can produce beside improved/regressed are styled by their
-   published names. */
-.trend-point.verdict-no_significant_change { fill: var(--muted); }
-.trend-point.verdict-within_observed_range { fill: var(--muted); }
-.trend-point.verdict-different_work, .trend-point.verdict-host_speed { fill: var(--muted); }
-
 /* UX-202: the overview waterfall. Bars are a reading of published
    numbers - the printed value beside each is the field itself. */
 /* `UX-1153`: the bar is capped so a value stays within reach of its label. */
@@ -954,26 +796,15 @@ section[data-jumped="true"], [data-jumped="true"] {
 .split > span:first-child { background: var(--accent-mark); }
 .split-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); font-size: var(--font-small); }
 /* `UX-4631`, `UX-4632`: programs by the CPU they took, one a row. */
-.programs { list-style: none; margin: var(--space-3) 0; padding: 0; }
-.programs > li { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 3.5rem 5.5rem 13rem; gap: 0 var(--space-3); align-items: center; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
-.programs .program { overflow-wrap: anywhere; }
-.programs .muted { font-size: var(--font-small); }
-.programs .num { text-align: right; font-family: var(--font-sans); }
-.element-row .programs { margin: 0; }
-.element-row .programs > li { border: 0; padding: var(--space-1) 0; grid-template-columns: minmax(0, 13rem) minmax(4rem, 1fr) 3.5rem 5.5rem 5rem; }
-.element-row .programs > li > :last-child { text-align: right; }
 .element-row .split { height: 1rem; margin-bottom: 0; }
 .split-ends { display: flex; justify-content: space-between; max-width: none; font-size: var(--font-small); margin: 0 0 var(--space-3); }
 [data-role="what-ran"] > p { margin: var(--space-2) 0 var(--space-1); }
 [data-role="what-ran"] > [data-more] { font-size: var(--font-small); }
 .facts { font-size: var(--font-small); margin: var(--space-3) 0; }
 @media (max-width: 60rem) {
-  .programs > li, .element-row .programs > li { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .programs > li > .reach { grid-row: 2; grid-column: 1 / -1; margin: var(--space-1) 0; }
-  .programs > li > :last-child, .element-row .programs > li > :last-child { grid-column: 1 / -1; text-align: left; }
 }
 /* `UX-4634`: the graph by level, the built part of each in the bar, the critical path under it. */
-.levels { background: var(--panel); border-radius: 4px; padding: var(--space-4); margin: var(--space-3) 0; }
+.levels { background: var(--panel); border-radius: 10px; padding: var(--space-4); margin: var(--space-3) 0; }
 .levels-plot { display: flex; height: calc(var(--draw-exhibit-h) + 1rem); }
 .levels-plot > span { flex: 1 1 0; min-width: 0; border-right: 1px solid var(--panel); print-color-adjust: exact;
   background: linear-gradient(var(--accent-mark) 0 0) bottom 1rem left / 100% calc(var(--built) * var(--draw-exhibit-h)) no-repeat,
@@ -985,17 +816,12 @@ section[data-jumped="true"], [data-jumped="true"] {
 .levels-key > [data-kind="built"]::before { background: var(--accent-mark); }
 .levels-key > [data-kind="path"]::before { background: var(--fg); }
 /* `UX-4635`: what was checked, one a row. */
-.checks { list-style: none; margin: var(--space-3) 0 0; padding: 0; border-bottom: 1px solid var(--line); }
-.checks > li { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); align-items: baseline; }
+.checks { list-style: none; margin: var(--space-3) 0 0; padding: 0; border-bottom: .5px solid var(--line); }
+.checks > li { display: grid; grid-template-columns: 1rem minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: .5px solid var(--line); align-items: baseline; }
 .checks > li > .mark::before { content: "\2713"; color: var(--good); }
 .checks > li[data-good="false"] > .mark::before { content: "!"; color: var(--warn); }
-.captured { padding: var(--space-2) 0 0; margin: 0 0 var(--space-3); font-size: var(--font-small); }
 @media (max-width: 60rem) { .checks > li { grid-template-columns: 1rem minmax(0, 1fr); } .checks > li > :last-child { grid-column: 2; } }
-.histogram { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 var(--space-2); max-width: 44rem; margin: var(--space-3) 0; }
-.histogram > div { display: flex; flex-direction: column; justify-content: end; align-items: center; text-align: center; font-size: var(--font-small); }
-.histogram-bar { width: 100%; height: calc(var(--w) * var(--draw-exhibit-h)); min-height: 1px; background: var(--accent-mark); }
-.histogram .muted { min-height: 2.6em; }
-@media (max-width: 60rem) { .histogram .muted { min-height: 4.2em; } }
+
 .wf-row { display: grid; grid-template-columns: 13rem minmax(0, 30rem) 6rem;
           align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
 .wf-label { font-size: var(--font-small); }
@@ -1004,7 +830,7 @@ section[data-jumped="true"], [data-jumped="true"] {
 .wf-fill { display: block; height: 100%; background: var(--accent-mark);
            opacity: .55; }
 .wf-value { text-align: right; font-size: var(--font-small); }
-section[data-section="evidence"] .verdict { margin: var(--space-2) 0 var(--space-3); }
+
 @media (max-width: 60rem) {
   .wf-row { grid-template-columns: 1fr 4.5rem; }
   .wf-track { display: none; }
@@ -1039,27 +865,6 @@ input.table-filter { max-width: 100%; }
   body[data-has-toc] {
     display: block; max-width: 62rem;
   }
-  body[data-has-toc] > .toc {
-    border-right: none; border-bottom: 1px solid var(--line);
-    padding: var(--space-2) 0 var(--space-3); margin: 0 0 var(--space-4);
-    max-height: 60vh;
-  }
-  /* `UX-1145`: a folded rail is a bar and scrolls away - header and rail stuck 168 of 844 px; an opened one stays. */
-  body[data-has-toc] > .toc[data-folded="true"] { position: static; }
-  body[data-has-toc] > .toc ul { display: flex; }
-  /* One line each, as in the column: a bold entry wider than the rail ellipses rather than wrapping. */
-  body[data-has-toc] > .toc a { display: inline-block; max-width: 100%; vertical-align: bottom; }
-  /* `UX-397`: the handoff stays when the rail folds. A folded rail
-     hides its map, which is the point on a phone; hiding the control
-     that opens the trace would make the move a loss for the reader
-     with the least screen, and `UX-282`'s fallback travels inside the
-     same node. */
-  body[data-has-toc] > .toc[data-folded="true"]
-      > :not(.toc-title):not(.actions-group) {
-    display: none;
-  }
-  .toc-title::after { content: " \25be"; color: var(--muted); }
-  .toc[data-folded="true"] .toc-title::after { content: " \25b8"; }
 }
 
 /* UX-204: the investigate button and the paste it leaves behind. */
@@ -1076,8 +881,8 @@ h3.category { letter-spacing: .04em;
 .table-tools { display: flex; align-items: center; gap: var(--space-2);
                margin: var(--space-2) 0 var(--space-1); flex-wrap: wrap; }
 .table-filter { font: inherit; font-size: var(--font-small); padding: var(--space-1) var(--space-2);
-                background: var(--panel); color: inherit;
-                border: 1px solid var(--line); border-radius: 3px;
+                background: var(--muted-bg); color: inherit;
+                border: 1px solid transparent; border-radius: 8px;
                 /* `min-width: 12rem` flat pushed a 390px page to 436px; `max-width` yields. */
                 width: 12rem; min-width: min(12rem, 100%); max-width: 100%; /* UX-1350: not its font's 20ch */ }
 .table-tools .badge { font-size: var(--font-small); color: var(--muted); }
@@ -1108,27 +913,6 @@ h3.category { letter-spacing: .04em;
 .table-filter.unparsed { border-color: var(--bad); border-style: dashed; }
 .filter-unread { font-size: var(--font-small); }
 
-/* UX-206: the chain, drawn. A list with widths - flex-grow carries the
-   published share, so nothing here is a layout algorithm. */
-.path-strip { margin: var(--space-2) 0; }
-.path-box, button.path-more { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5rem 10rem; gap: 0 var(--space-3);
-  align-items: center; padding: var(--space-1) 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none;
-  width: 100%; text-align: left; font: inherit; color: var(--fg); text-decoration: none; }
-/* A row that shows more is the page's one dashed kind of control (§6d), its edge drawn clear and its line as the rows' own. */
-button.path-more { color: var(--muted); font-size: var(--font-small); padding: 0 var(--space-2); margin: 0 calc(var(--space-2) * -1); width: calc(100% + 2 * var(--space-2));
-  min-height: 2.1rem; border: 1px dashed transparent; border-radius: 3px; background: linear-gradient(var(--line), var(--line)) var(--space-2) 0 / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
-button.path-more > :first-child::before { content: "\25b8\00a0"; }
-.path-box > .path-name { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
-.path-track { position: relative; height: .75rem; }
-.path-track > span { position: absolute; top: 0; bottom: 0; left: var(--from); width: var(--w); min-width: 2px; background: var(--accent-mark); }
-.path-more > .path-track > span { background: var(--muted); }
-.path-time { text-align: right; }
-.path-worth { font-size: var(--font-small); color: var(--muted); }
-@media (max-width: 60rem) {
-  .path-box, button.path-more { grid-template-columns: minmax(0, 1fr) auto; }
-  .path-track { grid-column: 1 / -1; grid-row: 2; margin: var(--space-1) 0; }
-  .path-worth { grid-column: 1 / -1; }
-}
 
 /* And the blast answer as an indented hierarchy - padding is the
    published depth. */
@@ -1142,72 +926,14 @@ button.path-more > :first-child::before { content: "\25b8\00a0"; }
         background: var(--panel); border: 1px solid var(--line);
         color: var(--muted); }
 
-/* UX-207: the decision, above everything that justifies it. `UX-4483`: open on the page, in two columns under the picture. */
-.decision { margin-bottom: var(--space-6); }
-.build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); margin-top: var(--space-3); }
-.build-facts > p { margin: 0; }
-.build-facts > .build-length { font-size: var(--font-hero); font-weight: 600; line-height: 1.2; }
-.decision .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; }
-.decision .section-head { margin-top: var(--space-6); }
-.decision > h3, .decision > h4 { margin-top: var(--space-6); }
-.decision > h4 { align-self: end; margin-bottom: var(--space-2); }
-/* `UX-4494`: one list, a fix or a step a row: name, saving bar and saving, then why and the command to copy. */
-.decision .actions { margin: 0; padding: 0; list-style: none; }
-.decision .actions > li { padding: var(--space-2) 0; border-top: 1px solid var(--line); display: grid; align-items: baseline;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: var(--space-1) var(--space-5); }
-.decision .actions > li > :is(a, [data-field="step"]) { grid-column: 1; justify-self: start; }
-.decision .actions .worth { color: var(--muted); font-size: var(--font-small); }
-.decision .actions > li > .worth { grid-column: 1 / 3; font-family: var(--font-sans); }
-.decision .actions > li > :is(a, [data-field="step"]) + .worth { grid-column: 3; grid-row: 1; justify-self: end; color: var(--fg); }
-.saving-bar { grid-column: 2; grid-row: 1; align-self: center; height: .5rem; position: relative; background: var(--panel); }
-.saving-bar > span { position: absolute; top: 0; bottom: 0; left: 0; background: var(--line); }
-.saving-bar > span + span { background: var(--accent-mark); }
-.decision .actions > li > .copy-step { grid-column: 3; grid-row: 2; justify-self: end; }
-.decision-fix > p { margin: var(--space-2) 0; }
-.decision-fix > [data-role="run-word"] { font-size: var(--font-small); }
-.decision .actions > li:not(:has(> :is(.from, a, [data-field="step"]))) > .copy-step { grid-row: 1; }
-.decision .actions .why { font-size: var(--font-small); margin: 0; }
-.decision .actions > li > .why { grid-column: 1 / 3; }
-.decision .actions > li > .from { grid-column: 1 / -1; }
-.decision .actions > li > details { grid-column: 1 / -1; }
-@media screen and (min-width: 40rem) { .decision .actions > li:not(:has(> .why)) > details { grid-column: 1 / 3; grid-row: 2; } }
-.decision .actions details > .next-command { display: block; margin: var(--space-1) 0; }
-@media screen and (max-width: 40rem) {
-  .decision .actions > li { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); }
-  .decision .actions > li > :is(a, [data-field="step"]) + .worth { grid-column: 2; }
-  .saving-bar, .decision .actions > li > :is(.worth, .why) { grid-column: 1 / -1; grid-row: auto; }
-  .decision .actions > li > .copy-step { grid-column: 1 / -1; grid-row: auto; justify-self: start; }
-}
-/* UX-372: the reader says who they are, and gets their own lever.
-   UX-668: the control moved into the header's identity line, so this
-   is inline now rather than a block above the panel. */
-.reader-picker { font-size: var(--font-small); margin-left: var(--space-2); }
-.reader-lead { border-left: 2px solid var(--accent); padding-left: var(--space-2);
-               margin: 0 0 var(--space-2); }
-.reader-lead p { margin: var(--space-1) 0; }
 /* UX-643: the tag a promoted section wears. Empty until a role is
    chosen, and `:empty` is what keeps UX-305's budget - the mark is on
    the sections one reader owns, never on all of them. Ink and a border,
    not a fill: five categories is past what colour carries alone. */
-.reader-tag:empty { display: none; }
-.reader-tag {
-  margin-left: var(--space-2); font-size: var(--font-small); font-weight: normal;
-  letter-spacing: .04em; color: var(--muted);
-  vertical-align: middle;
-  /* `UX-1043`, `UX-1145`: a flex item of the head beside the JSON toggle -
-     it shrinks to its longest reader's chip and no further; the title shrinks past that. */
-  min-width: min-content;
-}
-/* `UX-1145`: a reader's chip is one line; the tag breaks between readers. */
-.reader-chip { white-space: nowrap; }
+.reader-tag { display: none; }
 /* UX-668 (styleguide §4 rule 7): a reader is a shape, not a hue - §4.2's
    accent marks promotion on a border, the one channel §4.3 reserves. */
 section[data-promoted] { border-left: 3px solid var(--accent); }
-.status-line { margin: var(--space-1) 0 var(--space-2); font-size: var(--font-small); }
-.evidence-detail > summary { cursor: pointer; font-size: var(--font-small);
-                             color: var(--muted); }
-.overview-tail > summary, .overview-relation > summary { cursor: pointer; font-size: var(--font-small);
-                           color: var(--muted); margin-top: var(--space-1); }
 
 /* UX-208 / UX-209: investigation affordances, and the rail. */
 .inspect { margin-left: var(--space-1); text-decoration: none; opacity: .55; margin-block: calc(var(--space-1) * -1); }
@@ -1231,13 +957,14 @@ dd td.num { white-space: nowrap; }
 .query-element > p { flex-basis: 100%; margin: var(--space-1) 0 0; }
 /* UX-1204: wide enough for its placeholder in its own font, never past its column. */
 .query-element > input { min-width: min(32ch, 100%); }
-.top-n { font: inherit; font-size: var(--font-small); background: var(--panel);
-         color: inherit; border: 1px solid var(--line); border-radius: 3px;
+.top-n { font: inherit; font-size: var(--font-small); background: var(--muted-bg);
+         color: inherit; border: 1px solid transparent; border-radius: 8px;
          max-width: 100%; }
 /* UX-674: unstyled, this `<select>` and its `<option>`s compute
    Chromium's own menu size (13.3333px) rather than inheriting - the
    type-scale guard is what found it, not a visual read. */
 .preset-view, .preset-view option { font-size: var(--font-small); }
+@media (max-width: 60rem) { .preset-bar > .preset-view { max-width: calc(100% - 3.5rem); } }
 .blast-chips { margin: var(--space-1) 0; display: flex; gap: var(--space-1);
                align-items: baseline; flex-wrap: wrap; }
 .chip { font: inherit; font-size: var(--font-small); padding: 0 var(--space-2);
@@ -1245,91 +972,10 @@ dd td.num { white-space: nowrap; }
         border-radius: 10px; cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
 
-/* Styleguide §3h: every chapter, and only the sections of the chapter the
-   reader is in (`data-current`, moved by `nav.js`'s scrollspy and row
-   press). No `overflow-y` here: disclosure, not a scrollbox, bounds it. */
-.toc .chapters { list-style: none; margin: 0; padding: 0; }
-.toc .chapters > li { margin: var(--space-2) 0 0; }
-.toc .chapters > li:not([data-current]) > .sections { display: none; }
-/* §6d's "quiet" grade (transparent, solid, 3px) - the same full
-   appearance `button.chapter-open` already draws (`test_every_control_
-   has_a_resting_appearance.py` counts the whole look, not only the
-   three fields the grade is keyed on, so `font-size` and `padding`
-   stay the base button's). Only layout is this rule's own - it is not
-   a measured field. */
-button.toc-chapter-open {
-  display: flex; align-items: baseline; gap: var(--space-2); width: 100%; text-align: left; border-color: transparent;
-  background: transparent; color: var(--muted);
-}
-.toc-name { flex: 1; min-width: 0; color: var(--fg); padding-left: var(--space-3); text-indent: calc(var(--space-3) * -1); }
-/* `UX-4485`: counts in one column at the right edge. */
-.toc-count { color: var(--muted); font-weight: 400; }
-.toc .chapters > li { flex-basis: 100%; }
-.toc .sections { margin-left: var(--space-3); border-left: 1px solid var(--line); }
-.toc .sections a:not([data-current]) { color: var(--muted); }
-button.toc-chapter-open:hover { color: var(--fg); }
-.question-group > summary { cursor: pointer;
-                            color: var(--muted); font-size: var(--font-small);
-                            margin-top: var(--space-2); }
-
-/* UX-219: the horizon as a bar sequence. The width is the only thing
-   the drawing computes, and it is one division of two published
-   durations - `--w` is set inline from the payload. */
-ol.horizon { list-style: none; margin: 0; padding: 0; }
-.horizon-step {
-  display: grid;
-  grid-template-columns: auto minmax(0, 19rem) minmax(0, 1fr) 6rem auto;
-  gap: 0 var(--space-3);
-  align-items: center;
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--line);
-}
-.horizon-step > input { margin: 0; }
-.horizon-label { min-width: 0; overflow-wrap: anywhere; }
-.why-slow { display: block; font-size: var(--font-small); }
-.horizon-track { background: var(--panel); }
-.horizon-bar {
-  display: block;
-  height: 0.75rem;
-  width: var(--w, 0%);
-  min-width: 1px;
-  /* UX-305: a bar is a *fill*, so it wears the mark grade. This read
-     `var(--accent, #4a7ebb)` and the fallback hid it from UX-304's
-     guard - which is the argument against colour-valued fallbacks in
-     one line. */
-  background: var(--accent-mark);
-  border-radius: 2px;
-}
-.horizon-value { font-variant-numeric: tabular-nums; text-align: right; }
-.horizon-step > .worth { grid-column: 3 / 5; color: var(--muted); font-size: var(--font-small); }
-.horizon-step > .copy-step { grid-column: -2; }
-.horizon-step[data-out="true"] > :is(.horizon-track, .horizon-value) { opacity: 0.3; }
-.plan > p { margin: var(--space-2) 0; }
-.plan > .muted { font-size: var(--font-small); }
-@media screen and (max-width: 40rem) {
-  .horizon-step { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .horizon-value { grid-row: 1; grid-column: 3; }
-  .horizon-step > :is(.horizon-track, .worth, .copy-step) { grid-column: 2 / -1; }
-  .horizon-track { margin: var(--space-1) 0; }
-  .horizon-step > .copy-step { justify-self: start; }
-}
-/* A box, a button and a marker print none, so their columns go. */
+/* A marker prints none, so its column goes. */
 @media print {
   .topic > summary { grid-template-columns: 5rem minmax(0, 11rem) minmax(0, 1fr) auto; }
-  .horizon-step { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 6rem; }
-  .horizon-step > .worth { grid-column: 2 / -1; }
-  .horizon-bar { print-color-adjust: exact; }
 }
-/* `UX-4624`: the one dependency worth asking about, above the fixes. */
-.ask { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--space-3); align-items: center;
-  background: var(--panel); border-left: 3px solid var(--accent); padding: var(--space-3); margin: var(--space-2) 0 var(--space-4); }
-.ask > p { margin: 0; overflow-wrap: anywhere; }
-.ask > p + .worth { white-space: nowrap; font-family: var(--font-sans); }
-.ask code { font: inherit; }
-.ask > .muted { grid-column: 1; font-size: var(--font-small); }
-@media screen and (max-width: 40rem) { .ask { grid-template-columns: minmax(0, 1fr) auto; } .ask > .copy-step { grid-row: 3; grid-column: 1; justify-self: start; margin-top: var(--space-2); } .ask > .muted { grid-column: 1 / -1; } }
-.whatif-answer { margin-top: var(--space-2); }
-
 /* UX-222: focus dims, never removes. The reader has to be able to see
    what they are not looking at, and the document underneath stays
    byte-identical so Ctrl-F and the export remain honest. */
@@ -1365,14 +1011,6 @@ section[data-section][data-unfocused="true"] > :is(h3, .section-head, .element-r
 .element-history { display: flex; align-items: center; gap: var(--space-2); }
 .spark-point[data-on-path="false"] { fill-opacity: 0.45; }
 .history-sentence { font-size: var(--font-small); }
-
-/* UX-223: the palette's groups and its keyboard cursor. */
-.palette-group {
-  font-size: var(--font-small); letter-spacing: 0.08em; opacity: 0.6;
-  padding: var(--space-1) var(--space-1) 0; list-style: none;
-}
-.palette-facts { opacity: 0.7; font-size: var(--font-small); margin-left: var(--space-2); }
-.jump-hits li[data-active="true"] > button { outline: 2px solid var(--accent); }
 
 /* UX-267: a small object reads as one line of `name value` pairs, so
    there is nothing to click. Without the separator, measured:
@@ -1425,14 +1063,11 @@ main .map-table { display: block; }
    counted. One row, spanning the table, holding one control that says
    how many and out of how many. */
 tr.fold-row td { text-align: center; padding: var(--space-1) 0; }
-/* `UX-436`: the **reveal** grade. Dashed rather than solid, because
-   these two show more of what is already on the page rather than
-   acting on it - and there are exactly two, so it is a grade rather
-   than one control's exception. */
-button.fold-more, .path-more {
-  background: transparent; color: var(--muted); border-style: dashed;
+/* `UX-4652`: the **text** grade, blue and with no ground: it shows more of
+   what is here, or copies one line. */
+button.fold-more, .more-lines, .fix-line .copy-text {
+  background-color: transparent; color: var(--accent);
 }
-button.fold-more:hover { color: var(--fg); }
 
 /* UX-317 (styleguide §2b.3): **a described value shows its
    affordance.** The `?` is the door; the sentence opens beside the
@@ -1497,54 +1132,6 @@ details.long-text .full-text { white-space: pre-wrap; margin: var(--space-2) 0 0
 /* `UX-1152`: open, the fold shows its text once - the preview goes, and the label says so. */
 details.long-text:not([open]) > summary > .long-text-less,
 details.long-text[open] > summary > :is(.long-text-head, .long-text-more) { display: none; }
-
-/* UX-271: the rail nests one level. Indented, quieter than its parent,
-   and collapsed to nothing when the section it belongs to is not the
-   one being read - so 30+ sections do not become 200 rail entries. */
-.toc .toc-sub {
-  list-style: none;
-  margin: var(--space-1) 0 var(--space-1) var(--space-6);
-  padding: 0;
-  font-size: var(--font-small);
-}
-.toc .toc-sub a { color: var(--muted); }
-.toc .toc-sub .toc-more { color: var(--muted); font-style: italic; }
-
-/* UX-272: identity left, actions right - one row where there is width
-   for it.
-   Measured before: the header stacks four block elements and is
-   92-184px, which is 0.1-0.2 screens of a 13-15 screen document. It is
-   sticky (`UX-255`), so every pixel is paid on every screen rather
-   than once, and that - not the document's length - is the argument
-   for tidying it. The vertical space is in the sections; `UX-267` and
-   `UX-268` are where it lives. */
-/* UX-317 (styleguide §2b.2): **the header carries identity only.** The
-   two-column grid this rule used to declare existed to stand the
-   actions beside the name; the actions have their own band now, so the
-   header is three lines of identity and nothing else, at every width.
-   That is the vertical height the field pass called precious - paid on
-   every screen, because the header is sticky. */
-body[data-has-toc] > header { display: block; }
-/* Below `UX-254`'s breakpoint the sticky heading is taller, and
-   `--head` is what every anchor's `scroll-margin-top` reads. Leaving it
-   at the wide value would land a jump under the heading at exactly the
-   width where there is least room to recover.
-   `UX-828`: re-measured at 68px, the identity line wrapped, with the
-   path and the version line gone. */
-@media (max-width: 60rem) {
-  body[data-has-toc] { --head: 4.5rem; }
-  /* `UX-2927`: two rows whatever they hold - the name, then the instant and the reader. */
-  body[data-has-toc] > header { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); padding: 0; line-height: 1.2; }
-  #run-identity { display: contents; }
-  #wordmark { margin: 0; }
-  #run-name { flex: 1 0 calc(100% - 3rem); max-width: calc(100% - 3rem); margin: 0; }
-  #run-instant { white-space: nowrap; }
-  #run-producer { flex: 1 1 8rem; min-width: 0; }
-  .reader-picker { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
-  .reader-picker label { white-space: nowrap; }
-  .reader-picker select { flex: 1 1 0; min-width: 0; }
-  .reader-picker [data-role="reader-question"], .reader-picker [data-role="reader-sep"] { display: none; }
-}
 
 /* UX-281: the way home, on every satellite page. Small and quiet - it
    is navigation, not the page's subject - and above the heading, so it
@@ -1652,6 +1239,7 @@ section[data-empty="true"] :is(h3, p.empty-population) { font-size: var(--font-s
   .section-head > .describe { grid-area: 1 / 3; margin-left: 0; }
   section[data-empty="true"] > .section-head { flex: 1 1 100%; }
   .section-head > .json-toggle { grid-area: 1 / 4; margin-left: 0; }
+  .section-head > button { padding-inline: var(--space-1); }
   .section-head > .reader-tag { grid-area: 2 / 2 / 3 / 5; justify-self: start; margin-left: 0; }
 }
 button.json-toggle:hover { color: var(--fg); }
@@ -1660,7 +1248,7 @@ button.json-toggle:hover { color: var(--fg); }
   max-height: 24rem; overflow: auto;
   font-size: var(--font-small); line-height: 1.4;
   background: var(--panel);
-  border: 1px solid var(--line); border-radius: 3px; padding: var(--space-2);
+  border: 1px solid transparent; border-radius: 8px; padding: var(--space-2);
   white-space: pre-wrap; word-break: break-word;
 }
 
@@ -1748,7 +1336,7 @@ table:has(+ button.more-rows) { margin-bottom: 0; }
 .series.exhibit .spark-point[data-mark="configured"] { stroke: var(--fg); stroke-width: 10px; }
 
 /* `UX-4482` (§2d): lanes - a label beside each, one axis under all. */
-.lanes { background: var(--panel); border-radius: 4px; padding: var(--space-4); margin: var(--space-4) 0 0; }
+.lanes { background: var(--panel); border-radius: 10px; padding: var(--space-4); margin: var(--space-4) 0 0; }
 .lanes-plot { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: center; }
 .lane-label { font-size: var(--font-small); }
 .lane-label > .muted { display: block; }
@@ -1867,54 +1455,311 @@ p.run-advice {
   max-width: 62ch;
 }
 
-/* `UX-393`: the rail's own step controls. In the rail, not a banner:
-   `UX-347`'s distance budget measures the reading column, and a
-   sticky bar costs it on every screen. */
-.toc-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-3) 0 var(--space-2); }
-/* `UX-667`: one row of three, not the wrap the default button font
-   gave three in a 208px column ("41px two-line buttons", round 90's
-   design review). `white-space` is not one of the fields
-   `test_every_control_has_a_resting_appearance.py` holds to four
-   combinations - font-size and padding are, so those stay the
-   standing grade's own rather than drifting into a fifth. */
-.toc-steps button { flex: 1; white-space: nowrap; }
-/* `UX-536`: the two accelerators, said where the controls they drive
-   are. Muted and last, so it reads as a note rather than a fourth
-   control. On its own row (`UX-1164`). */
-.toc-keys { flex: 0 0 100%; color: var(--muted); font-size: var(--font-small); white-space: nowrap; }
-/* `UX-1153`: a key cap, so "[ ]" does not read as an empty checkbox. */
-.toc-keys kbd {
-  font-family: var(--font-mono); border: 1px solid var(--line);
-  border-radius: 3px; padding: 0 var(--space-1);
-}
-
-/* `UX-397`: the Perfetto handoff, in the rail rather than in a header
-   row that scrolls away unused. Narrow, so it wraps rather than
-   widening the rail (`UX-254`'s reading width). */
-.toc .actions-group {
-  margin: var(--space-3) 0 0;
-  border-top: 1px solid var(--line);
-  padding-top: var(--space-2);
-}
-.toc .actions-group p { margin: var(--space-1) 0; }
-.toc .actions-group button { width: 100%; }
-
-/* `UX-394`: which run this report is of, and the store's others one
-   choice away. In the rail beside the handoff, so the two controls
-   that leave this page sit together. */
-.run-picker { margin: var(--space-2) 0 var(--space-2); }
-/* UX-674: an unstyled `<option>` computes its own UA menu size
-   (13.3333px in Chromium) rather than inheriting - a fifth value the
-   type-scale guard would otherwise never see coming from CSS at all. */
-.run-picker select, .run-picker option { font-size: var(--font-small); }
-.run-picker select { width: 100%; margin-top: var(--space-1); }
-.run-picker button { margin-top: var(--space-1); margin-right: var(--space-1); }
-
 /* `UX-1252`: "save trace" is one line; `UX-2935`: a gap parts it from its neighbour, which a wrap cannot strand. */
 #actions-fallback, #actions-download { white-space: nowrap; margin-right: var(--space-2); }
 #actions-fallback > a, #actions-download > a { display: inline; }
 dl.pairs > dt[data-none] + dd > .description { display: block; margin: var(--space-1) 0 0; }
 dl.pairs > dt[data-none] + dd > .description::before { content: attr(data-label) ": "; }
 /* `UX-4622`: the parts of a question stand under it, a step in. */
-.answer-row > section, section.chapter > section > section:has(> .answer-row) { border-top: 1px solid var(--line); }
+.answer-row > section, section.chapter > section > section:has(> .answer-row) { border-top: .5px solid var(--line); }
 .answer-row .answer-row { margin: 0; }
+
+/* `UX-4651`: the shapes of `rows.js`, which every part is drawn in. */
+section:has(> .row-menu) { position: relative; }
+.grade { display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); border-radius: 50%; background: var(--accent-mark); print-color-adjust: exact; }
+/* The shape says it too: a triangle, a diamond, a dot. */
+.answer-row .grade:is([data-grade="critical"], [data-grade="high"]) { background: var(--bad-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.answer-row .grade:is([data-grade="warning"], [data-grade="medium"]) { background: var(--warn-mark); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.row-menu { position: absolute; top: var(--space-2); right: 0; margin: 0; }
+.row-menu > summary { display: grid; place-items: center; border-radius: 8px; }
+.row-menu > summary::before, .row-menu[open] > summary::before { content: none; }
+.row-menu[open] > summary, .row-menu > summary:hover { background: var(--muted-bg); color: var(--fg); }
+.menu-list { position: absolute; right: 0; z-index: 4; display: grid; min-width: 14rem; padding: var(--space-1); border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+.menu-list > button { background: transparent; color: var(--muted); text-align: left; min-height: max(2rem, var(--hit-min)); }
+.menu-list > button:hover { background: var(--muted-bg); }
+.track { position: relative; display: block; height: .6rem; border-radius: 5px; background: var(--well); overflow: hidden; }
+.track > span { position: absolute; top: 0; bottom: 0; left: calc(100% * var(--from)); width: calc(100% * var(--w)); background: var(--accent-mark); print-color-adjust: exact; }
+:is(.track > span, .key-mark)[data-tone="rest"] { background: var(--muted); opacity: .6; }
+:is(.track > span, .key-mark)[data-tone="warn"] { background: var(--warn-mark); }
+:is(.track > span, .key-mark)[data-tone="bad"] { background: var(--bad-mark); }
+.bar-lines, .fix-lines { list-style: none; margin: var(--space-2) 0; padding: 0; }
+.bar-line { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5.5rem 7rem; gap: 0 var(--space-3); align-items: center; padding: var(--space-2) 0; border-top: .5px solid var(--line); }
+.bar-line:first-child { border-top: 0; }
+.bar-name, .fix-name { overflow-wrap: anywhere; }
+:is(.bar-name, .fix-name) > small { font-size: var(--font-small); color: var(--muted); }
+.fix-name > small { display: block; }
+.fix-name > p { margin: 0; }
+.bar-value, .bar-aside, .fix-saves, .fix-then { text-align: right; }
+.bar-aside, .fix-then, .bar-head { font-size: var(--font-small); color: var(--muted); }
+.bar-head > :nth-child(n + 3) { text-align: right; }
+.fix-line { display: grid; grid-template-columns: 1.5rem minmax(0, 17rem) minmax(0, 1fr) 6rem 7rem auto; gap: 0 var(--space-3); align-items: center; padding: var(--space-2) 0; border-top: .5px solid var(--line); }
+.views { display: inline-flex; flex-wrap: wrap; gap: 0; padding: var(--space-1); border-radius: 10px; background: var(--well); }
+.views > button { background: transparent; color: var(--muted); }
+.views > button[aria-pressed="true"] { color: var(--fg); background: var(--card); border-color: transparent; box-shadow: none; font-weight: 600; }
+.key { font-size: var(--font-small); color: var(--muted); margin-right: var(--space-4); }
+.key-mark { display: inline-block; width: .6rem; height: .6rem; margin-right: var(--space-2); border-radius: 2px; background: var(--accent-mark); print-color-adjust: exact; }
+.note { font-size: var(--font-small); color: var(--muted); margin: var(--space-2) 0; }
+@media screen and (max-width: 60rem) {
+  .bar-line { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .bar-head > :nth-child(2) { display: none; }
+  .bar-line > .track { grid-column: 1 / -1; grid-row: 2; margin-top: var(--space-1); }
+  .fix-line { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+  .fix-line > .track { grid-column: 2 / -1; grid-row: 3; margin-top: var(--space-1); }
+  .fix-line > .fix-then { grid-column: 2; grid-row: 2; text-align: left; }
+  .fix-line > .copy-text { grid-column: 3; grid-row: 2; }
+}
+@media print {
+  .row-menu, .views, section.chapter[data-chapter="decide"] > .chapter-head { display: none; }
+  /* Every fix is printed, on a line that needs no box to tick and no button. */
+  .fix-card > .fix-line, .fix-card .fix-lines > .fix-line { grid-template-columns: 0 minmax(0, 14rem) minmax(0, 1fr) 5rem 6rem; padding: var(--space-1) 0; }
+  .fix-card > .more-lines { display: none; }
+  .fix-line { break-inside: avoid; }
+  .fix-line:not(:has(> :is(.track, .fix-then))) > .fix-name { grid-column: 2 / -1; }
+}
+
+/* == the first screen: `part_first.js` == */
+/* `UX-4654`: the header - which build, then find, who first, the rest behind one button. */
+body[data-has-toc] { --head: 3.25rem; --head-full: 3.25rem; }
+body[data-has-toc] > header {
+  position: sticky; top: calc(var(--head) - var(--head-full)); z-index: 6; display: flex; align-items: center; gap: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(20px) saturate(1.8);
+  border-bottom: .5px solid var(--line); padding: var(--space-2) 0; margin: 0 0 var(--space-4);
+}
+#run-identity { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; flex: 1; }
+/* A name is as long as its owner made it: one line, cut, and whole in its title. */
+#run-name { font-size: var(--font-h1); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#run-instant { font-size: var(--font-small); white-space: nowrap; }
+#run-tools { display: flex; align-items: center; gap: var(--space-3); }
+#run-search { position: relative; }
+#run-goto { display: none; }
+#run-producer { margin: 0; order: -1; font-size: var(--font-small); color: var(--muted); }
+#run-search { order: -2; }
+.reader-picker { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.reader-picker select, #go-to { font-size: var(--font-small); min-width: 0; }
+#run-menu > .row-menu { position: relative; top: 0; }
+#run-menu > .row-menu > summary { min-width: max(2.5rem, var(--hit-min)); min-height: max(2rem, var(--hit-min)); background: var(--muted-bg); }
+#run-menu .menu-list { min-width: 18rem; max-height: calc(100vh - var(--head-full) - var(--space-4)); overflow-y: auto; }
+.menu-list > :is(.copy-as, .toc-keys, .run-picker, .actions-group) { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--font-small); }
+.menu-list > :is(.run-picker, .actions-group, .toc-keys) { border-top: .5px solid var(--line); }
+.menu-list .actions-group > p { margin: 0; }
+.toc-keys { color: var(--muted); }
+.toc-keys kbd { font-family: var(--font-mono); border: 1px solid var(--line); border-radius: 3px; padding: 0 var(--space-1); }
+.run-picker :is(select, option) { font-size: var(--font-small); }
+.run-picker select { width: 100%; margin: var(--space-1) 0; }
+#jump { font: inherit; font-size: var(--font-small); padding: var(--space-1) var(--space-3); width: 18rem; max-width: 100%;
+  border: 1px solid transparent; border-radius: 8px; background: var(--muted-bg); color: var(--fg); }
+.jump-hits, .jump-none { position: absolute; top: 100%; left: 0; z-index: 4; width: max(100%, 24rem); max-width: calc(100vw - var(--space-8)); margin: var(--space-1) 0 0;
+  list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.jump-hits { padding: var(--space-1); max-height: 70vh; overflow-y: auto; }
+.jump-hits:empty { display: none; }
+.jump-none { padding: var(--space-2) var(--space-3); font-size: var(--font-small); }
+.jump-none:empty { border: 0; padding: 0; }
+.jump-hits button { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.jump-hits :is(li[data-active="true"] > button, button:hover) { background: var(--muted-bg); }
+.jump-hits li[data-active="true"] > button { outline: 2px solid var(--accent); }
+.palette-group { font-size: var(--font-small); color: var(--muted); padding: var(--space-2) var(--space-3) 0; }
+.palette-facts { color: var(--muted); white-space: nowrap; }
+/* The side list: the questions, and where the reader is. */
+.toc { position: sticky; top: calc(var(--head) + var(--space-4)); max-height: calc(100vh - var(--head) - var(--space-4)); overflow-y: auto; }
+.toc .chapters { list-style: none; margin: 0; padding: 0; }
+button.toc-chapter-open { width: 100%; text-align: left; background: transparent; color: var(--muted); min-height: max(2rem, var(--hit-min)); margin: 0 0 var(--space-1); }
+button.toc-chapter-open:hover, button.toc-chapter-open[aria-current="location"] { background: var(--muted-bg); }
+button.toc-chapter-open[aria-current="location"] { color: var(--fg); font-weight: 600; }
+@media (max-width: 60rem) {
+  body[data-has-toc] > header { flex-wrap: wrap; }
+  body[data-has-toc] > .toc, #run-instant { display: none; }
+  #run-identity { flex: 1 0 100%; }
+  /* The row that scrolls away has room for two lines of a name. */
+  #run-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  /* For whom, then the row that stays: where to go, find, the rest. The search takes the room while it is typed in. */
+  #run-tools { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem auto; flex: 1; gap: var(--space-2); }
+  #run-tools:has(#jump:focus) { grid-template-columns: 5rem minmax(0, 1fr) auto; }
+  #run-goto { display: block; }
+  #run-goto, #run-search, #run-menu { grid-row: 2; order: 0; }
+  #run-goto { grid-column: 1; }
+  #run-search { grid-column: 2; position: static; }
+  #run-menu { grid-column: 3; }
+  #run-producer { grid-area: 1 / 1 / 2 / 4; }
+  #jump { text-overflow: ellipsis; }
+  #jump, #go-to { width: 100%; }
+  .reader-picker select { flex: 1; }
+  .jump-hits, .jump-none { width: 100%; max-width: none; }
+}
+
+/* `UX-4655`: the length is the heading, so the chapter's own is for a screen reader, and the screen stands on the page. */
+/* UX-4654: going to the first question is going to the top of the page, whatever stands over it. */
+body[data-has-toc] section.chapter[data-chapter="decide"] { scroll-margin-top: calc(var(--head-full) + var(--space-8) + var(--space-4)); }
+section.chapter[data-chapter="decide"] { --bg: inherit; --panel: inherit; background: none; padding: 0; }
+section.chapter[data-chapter="decide"] > .chapter-head { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.build-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }
+.build-facts > p { margin: 0; }
+.build-facts > .build-length { font-size: var(--font-hero); font-weight: 600; line-height: 1.2; }
+.decision .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; max-width: 46rem; }
+.decision h3 { margin: 0; }
+.decision > :is(h3, .section-head) { margin: var(--space-6) 0 var(--space-2); }
+.decision .lane { background: var(--well); border-radius: 5px; }
+.decision .lanes, .fix-card { background: var(--card); border-radius: 12px; }
+.fix-card { padding: var(--space-2) var(--space-4); margin: var(--space-2) 0; }
+.fix-card > .fix-lines { margin: 0; }
+.fix-card > .fix-head { border-top: 0; padding-bottom: 0; font-size: var(--font-small); color: var(--muted); text-align: right; }
+.fix-card > :is(:first-child, .fix-head + .fix-lines) > .fix-line:first-child { border-top: 0; }
+.fix-line { grid-template-columns: 1.5rem minmax(0, 17rem) minmax(0, 1fr) 7rem 7rem 4.5rem; }
+.fix-line .copy-text { justify-self: end; }
+.copy-by-hand { grid-column: 1 / -1; overflow-wrap: anywhere; user-select: all; }
+/* A step with no saving has the bar's room for its words. */
+@media screen {
+  .fix-line:has(> .fix-saves:empty):not(:has(> .track)) > .fix-name { grid-column: 2 / -2; }
+  .fix-line:has(> .fix-saves:empty):not(:has(> .track)) > .fix-name ~ span:empty { display: none; }
+}
+.fix-name > a { text-decoration: none; }
+.fix-name code { font: inherit; }
+.fix-line > :last-child { text-align: right; }
+.fix-line input { margin: 0; }
+.fix-saves, .fix-then { font-variant-numeric: tabular-nums; }
+.fix-line > .track > [data-tone="rest"] { background: var(--accent-mark); opacity: .5; }
+.fix-line[data-out="true"] > :is(.track, .fix-saves, .fix-then) { opacity: .4; }
+.fix-lines:not([data-short]) + .more-lines { display: none; }
+.whatif-answer { margin: var(--space-2) 0; }
+.lane-mark { cursor: pointer; }
+.lane-end { fill: var(--bad-mark); }
+.plan-why .actions { list-style: none; margin: 0; padding: 0; }
+.plan-why .actions > li { padding: var(--space-2) 0; border-top: .5px solid var(--line); }
+.plan-why .actions .next-command { display: block; margin: var(--space-1) 0; }
+.plan-why :is(.worth, .why) { font-size: var(--font-small); color: var(--muted); margin: 0 0 0 var(--space-3); font-family: var(--font-sans); }
+.plan-why p.why { margin-left: 0; }
+.reader-lead { background: var(--card); border-radius: 12px; padding: var(--space-3) var(--space-4); margin: var(--space-3) 0; }
+.reader-lead p { margin: var(--space-1) 0; }
+@media screen and (min-width: 60rem) { .fix-card > .more-lines { display: none; } }
+@media screen and (max-width: 60rem) {
+  .fix-line { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+  .fix-line > :last-child { grid-column: 3; grid-row: 2; }
+  .fix-card > .fix-head, [data-short] > [data-past] { display: none; }
+}
+
+/* == the elements: `part_elements.js` == */
+.preset-table { grid-template-columns: minmax(0, 1fr); }
+.preset-table .table-filter { width: 26rem; }
+table[data-table="elements"] td.num { white-space: nowrap; }
+@media screen and (min-width: 60.01rem) {
+  .answer-row > article.finding { margin-left: calc(var(--space-4) + var(--space-3)); }
+  /* The list beside the buttons is an arrow: what it says is pressed. */
+  .preset-bar:has(> .views) { display: flex; align-items: center; gap: var(--space-2); }
+  .views ~ .preset-label { display: none; }
+  .views ~ .preset-view { width: 1.75rem; padding: 0 0 0 var(--space-4); text-overflow: clip; }
+}
+/* `UX-4657`: an opened element: what became of it, then what ran beside what a change to it does. */
+.element-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3) var(--space-6); }
+.element-sides p { margin: var(--space-2) 0 0; }
+.element-sides > :only-child { grid-column: 1 / -1; }
+.element-sides .bar-line { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 4.5rem 3.5rem; }
+.names { font-size: var(--font-small); }
+.names > a { display: inline-block; margin-right: var(--space-3); text-decoration: none; overflow-wrap: anywhere; }
+.element-controls { flex-wrap: wrap; align-items: center; }
+.element-controls > * { background: var(--muted-bg); color: var(--fg); padding: 0 var(--space-3); }
+.card-row { --well: var(--line); --muted-bg: var(--line); }
+@media screen and (max-width: 60rem) { .element-sides { grid-template-columns: minmax(0, 1fr); } .element-sides .bar-line { grid-template-columns: minmax(0, 1fr) auto auto; } }
+.bar-name > a { text-decoration: none; }
+.bar-name code { font: inherit; }
+[data-section="blast"] > .section-head { display: block; }
+@media screen and (max-width: 60rem) { .preset-bar > .views { display: none; } .preset-table .table-filter { flex: 1 1 100%; } }
+/* A shut row is one line, so it is laid out: 600px kept for each made a page of rows stand many screens taller. */
+section.chapter > section[data-section]:not([hidden]):has(> .answer-row:not([open])) { content-visibility: visible; }
+
+/* == time, machine and trust: `part_time.js`, `part_machine.js`, `part_trust.js` == */
+:is(.statements, .figures) { list-style: none; margin: var(--space-2) 0; padding: 0; }
+.statements > li { padding: var(--space-2) 0; border-top: .5px solid var(--line); }
+.statements > li > [data-raw] { display: block; font-size: var(--font-small); color: var(--muted); }
+.statements > li > small { display: block; font-size: var(--font-small); color: var(--muted); overflow-wrap: anywhere; }
+.figures > li { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) minmax(4rem, max-content) auto; gap: 0 var(--space-3); align-items: baseline; padding: var(--space-1) 0; border-top: .5px solid var(--line); overflow-wrap: anywhere; }
+.figures > li[hidden] { display: none; }
+.figures .table-filter { width: 13rem; }
+.figures > li > small, .figures > li > span > small { font-size: var(--font-small); color: var(--muted); }
+.figures > li > .num { max-width: 32rem; text-align: right; }
+.figures > li > :nth-child(n + 4):not(button) { grid-column: 1 / -1; min-width: 0; overflow-x: auto; }
+.figures section :is(h2, h3) { font-size: var(--font-body); margin: var(--space-3) 0 var(--space-2); }
+@media print { .figures :is(td, th) { padding: var(--space-1); } }
+@media print and (max-width: 30rem) { .figures table :is(td, th) { padding-inline: calc(var(--space-1) / 2); } }
+@media screen and (max-width: 60rem) {
+  .figures > li { grid-template-columns: minmax(5rem, 1fr) fit-content(65%); }
+  .figures > li:has(> button) { grid-template-columns: minmax(5rem, 1fr) auto auto; }
+  .figures > li > .muted { grid-column: 1 / -1; font-size: var(--font-small); }
+}
+@media screen and (max-width: 60rem) {
+  .bar-name > a { font-size: var(--font-small); }
+  .bar-head > :nth-child(2) { display: none; }
+}
+@media screen and (max-width: 18rem) { .bar-line > .bar-name { grid-column: 1 / -1; } .bar-line > .track { grid-row: auto; } }
+.asks { list-style: none; margin: var(--space-2) 0 var(--space-4); padding: 0; }
+.asks > li { position: relative; border-top: .5px solid var(--line); }
+.asks summary { cursor: pointer; padding: var(--space-3) 0; max-width: calc(100% - 7rem); }
+.asks > li > .copy-sql { position: absolute; top: var(--space-4); right: 0; margin: 0; }
+
+/* == builds beside this one: `part_compare.js`, `many_page.js` == */
+.answer-row > summary > .section-head { display: flex; flex-wrap: wrap; margin: 0; }
+.many-first > h2 { margin: 0; font-size: var(--font-hero); }
+.fleet { margin: var(--space-4) 0; }
+#builds .card, #builds > section:has(> .answer-row) { background: var(--card); padding: 0 var(--space-4); }
+#builds .card { border-radius: 12px; padding-block: var(--space-3); margin: var(--space-3) 0; }
+#builds > section > .answer-row { margin: 0; }
+#builds > section > .answer-row[open] { padding-bottom: var(--space-3); }
+#builds > section:has(> .answer-row) + section { border-top: .5px solid var(--line); }
+#builds > .many-first + section { border-radius: 12px 12px 0 0; }
+#builds > section:has(> .answer-row):last-child { border-radius: 0 0 12px 12px; }
+:is(#builds, [data-part="compare"]) .bar-name > small { display: block; }
+.view-line { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
+.view-line > input { flex: 1 1 12rem; min-width: 0; }
+.dots { position: relative; display: block; height: 1.2rem; border-bottom: 1px solid var(--line); }
+.dots > span { position: absolute; left: calc(96% * var(--at)); }
+.dot { top: .3rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent-mark); opacity: .6; print-color-adjust: exact; }
+@media screen and (max-width: 60rem) { .bar-line > .dots { grid-column: 1 / -1; grid-row: 2; } }
+.dots-middle { top: 0; bottom: 0; width: 2px; background: var(--fg); }
+
+/* == one recipe: `recipe.js` == */
+body[data-page="recipe"] > :is(.toc, footer, #report) { display: none; }
+body[data-page="recipe"] #run-goto { visibility: hidden; }
+#recipe { grid-column: 1 / -1; width: 100%; max-width: 62rem; justify-self: center; }
+#recipe h2 { margin: var(--space-4) 0 0; overflow-wrap: anywhere; outline: none; }
+#recipe h3 { margin: 0 0 var(--space-2); }
+#recipe section { background: var(--card); border-radius: 12px; padding: var(--space-3) var(--space-4); margin: var(--space-4) 0; }
+#recipe section > h3 + .note { margin-top: 0; }
+#recipe .diagnosis { font-size: var(--font-h2); margin: var(--space-2) 0; max-width: 46rem; }
+.recipe-choose { display: flex; gap: var(--space-2); margin: var(--space-2) 0; }
+.recipe-choose > input { flex: 1; min-width: 0; }
+.recipe-when .bar-line { grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5.5rem; }
+.trial-command, .trial-command > code { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.names > li > a { text-decoration: none; }
+.trial-command > button { margin-left: var(--space-2); }
+.recipe-when > .bar-line { border-top: 0; padding: 0; }
+#recipe .ends { display: flex; justify-content: space-between; max-width: none; margin: 0; font-size: var(--font-small); color: var(--muted); }
+.track > [data-tone="usual"] { width: 2px; background: var(--fg); }
+.work-lines[data-tried] > .bar-line { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 5rem 3rem 13rem; }
+.work-left { display: flex; align-items: center; gap: var(--space-2); }
+.work-left > input { flex: 1; min-width: 0; min-height: var(--hit-min); accent-color: var(--accent); }
+.work-left > small { width: 4.5rem; font-size: var(--font-small); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.recipe-trial { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-6); }
+.recipe-trial > p { grid-column: 1 / -1; margin: var(--space-2) 0 0; }
+.recipe-trial > div > p { margin: 0; }
+.trial-length { font-size: var(--font-h1); font-weight: 600; font-variant-numeric: tabular-nums; }
+#recipe ul.names { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+.names button { background: none; color: var(--accent); padding: 0 var(--space-2); min-width: max(1.5rem, var(--hit-min)); }
+.names li:has([aria-pressed="true"]) > a { text-decoration: line-through; color: var(--muted); }
+.recipe-map { position: relative; height: 18rem; margin: var(--space-6) var(--space-4) var(--space-7) var(--space-2); border-bottom: 1px solid var(--line); cursor: pointer; }
+.recipe-map > * { position: absolute; left: calc(100% * var(--x)); bottom: calc(100% * var(--y)); white-space: nowrap; font-size: var(--font-small); }
+.map-dot { width: .6rem; height: .6rem; transform: translate(-50%, 50%); border-radius: 50%; background: var(--muted); opacity: .75; print-color-adjust: exact; }
+.map-dot[data-tone="time"] { background: var(--accent-mark); }
+.map-dot[data-tone="this"], .key-mark[data-tone="this"] { background: var(--fg); opacity: 1; }
+.map-dot[data-tone="this"] { width: 1rem; height: 1rem; z-index: 1; }
+.map-name { margin-left: var(--space-3); transform: translateY(50%); color: var(--muted); pointer-events: none; }
+.map-name[data-end] { transform: translate(calc(-100% - var(--space-6)), 50%); }
+.map-name[data-this] { color: var(--fg); font-weight: 600; }
+.map-tick { transform: translate(-50%, 125%); color: var(--muted); }
+.map-top { left: 0; bottom: 100%; color: var(--muted); }
+@media screen and (max-width: 60rem) {
+  .work-lines[data-tried] > .bar-line { grid-template-columns: minmax(0, 1fr) auto 3rem; }
+  .bar-line > .work-left { grid-column: 1 / -1; grid-row: 3; }
+  .map-name:not([data-this]) { display: none; }
+  .recipe-when .bar-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .recipe-when > .bar-line > :first-child { display: none; }
+  #recipe .ends { grid-column: 1 / -1; }
+}
+@media print { .recipe-choose, .work-left, #recipe .view-line, .names button { display: none; } }

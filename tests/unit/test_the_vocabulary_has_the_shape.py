@@ -66,38 +66,18 @@ _LOOK = """
   for (const box of document.querySelectorAll("section.chapter")) {
     box.setAttribute("data-open", "true");
   }
-  const read = (role) => [...document.querySelectorAll(`[data-role="${role}"]`)]
-    .map((node) => ({
-      section: node.closest("[data-section]")?.getAttribute("data-section")
-        ?? null,
-      drawn: node.getAttribute("data-drawn"),
-      total: node.getAttribute("data-total"),
-      n: node.getAttribute("data-n"),
-      grade: node.getAttribute("data-grade"),
-      sentence: (node.querySelector('[data-role="density-sentence"]')
-                 ?.textContent || "").trim(),
-      parts: [...node.querySelectorAll("[data-part]")].map((part) => ({
-        key: part.getAttribute("data-part"),
-        raw: part.getAttribute("data-raw"),
-        width: Number(part.getAttribute("width")),
-      })),
-      marks: [...node.querySelectorAll("circle[data-mark], line[data-mark]")]
-        .map((mark) => ({
-          key: mark.getAttribute("data-mark"),
-          raw: mark.getAttribute("data-raw"),
-          at: Number(mark.getAttribute("cx") ?? mark.getAttribute("x1")),
-          title: (mark.querySelector("title")?.textContent || "").trim(),
-        })),
-      twin: node.querySelectorAll('[data-role="drawing-twin"] tbody tr').length,
-      axis: [...node.querySelectorAll("line.interval-rule")].map(
-        (rule) => [Number(rule.getAttribute("x1")), Number(rule.getAttribute("x2"))])[0] ?? null,
-    }));
-  return {
-    decomposition: read("decomposition"),
-    interval: read("interval"),
-    svg: document.querySelectorAll("svg").length,
-    strips: document.querySelectorAll('[data-role="density"]').length,
-  };
+  for (const row of document.querySelectorAll("details.answer-row")) { row.open = true; row.dispatchEvent(new Event("toggle")); }
+  for (const more of document.querySelectorAll("#figures button.more-lines")) if (!more.hidden) more.click();
+  // `UX-4658`, `UX-4660`: a declared part is a line of the list of every figure, and what was lost is bars.
+  const figures = Object.fromEntries([...document.querySelectorAll("#figures ul.figures:not(.tables) > li")].map((line) => [line.dataset.figure,
+    { named: line.children[1].textContent.trim(), raw: line.querySelector(".num").dataset.raw, said: line.querySelector(".num").textContent.trim() }]));
+  const bars = [...document.querySelectorAll("#attribution .bar-line:not(.bar-head)")].map((line) => ({
+    field: line.querySelector("[data-field]").dataset.field, raw: Number(line.querySelector("[data-raw]").dataset.raw),
+    named: line.querySelector(".bar-name").textContent.trim(), said: line.querySelector(".bar-value").textContent.trim(),
+    width: line.querySelector(".track > span").getBoundingClientRect().width / line.querySelector(".track").getBoundingClientRect().width }));
+  const kinds = { bars: ".bar-lines .track", series: '[data-role="series"]', density: '[data-role="density"]', plan: '[data-role="plan"]', sparkline: '[data-role="sparkline"]' };
+  return { figures, bars, answer: document.querySelector("#attribution summary").textContent,
+           kinds: Object.keys(kinds).filter((kind) => document.querySelector(kinds[kind])) };
 })()
 """
 
@@ -133,11 +113,6 @@ def _at(document, path):
             return None
         node = node[segment]
     return node
-
-
-def out_marks(browser, booted, label):
-    """The decompositions the booted page drew, with their marks."""
-    return browser.measure(booted[label], _LOOK, 1440, 900)["decomposition"]
 
 
 @pytest.fixture(scope="module")
@@ -204,142 +179,67 @@ class TestTheDeclarationsExistAndResolve:
             )
 
 
+def _paths(found):
+    """Every published path a declaration names, whichever shape it is."""
+    for hint, declared in found.values():
+        yield from (one["path"] for one in declared.get("parts") or declared["marks"])
+        if hint == _hints()[0]:
+            yield declared["total"]
+            if declared.get("mark"):
+                yield declared["mark"]["path"]
+
+
 @needs_browser
 @pytest.mark.medium
 @pytest.mark.parametrize("label", sorted(pages.FIXTURES))
-class TestTheDeclaredDrawingsAreDrawn:
-    def test_one_drawing_per_declaration(self, browser, booted, label):
-        _, found = _declared(label)
-        decomposition, interval = _hints()
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        drawn = {
-            decomposition: {one["section"] for one in out["decomposition"]},
-            interval: {one["section"] for one in out["interval"]},
-        }
-        for section, (hint, _spec) in found.items():
-            assert section in drawn[hint], (
-                f"{label}: {section} declares {hint} and draws nothing; the page drew {drawn}"
-            )
+class TestTheDeclaredValuesReachAReader:
+    """`UX-4658`, `UX-4660`: the page draws what was lost as bars and
+    says every other declared part as a named figure; none is only in
+    the JSON, and none is a number the page worked out."""
 
-    def test_nothing_is_drawn_that_nobody_declared(self, browser, booted, label):
-        """The other direction. A page that drew a bar per section would
+    def test_every_declared_value_is_a_named_figure(self, browser, booted, label):
+        document, found = _declared(label)
+        figures = browser.measure(booted[label], _LOOK, 1440, 900)["figures"]
+        paths = set(_paths(found))
+        assert len(paths) >= 12, paths
+        for path in paths:
+            assert path in figures, f"{label}: {path} is declared and on no line"
+            assert float(figures[path]["raw"]) == _at(document, path), (path, figures[path])
+            assert figures[path]["named"] and figures[path]["said"], (path, figures[path])
+
+    def test_a_bar_stands_for_a_declared_part_and_no_other(self, browser, booted, label):
+        """The other direction. A bar over a figure nobody declared would
         satisfy the clause above perfectly."""
-        _, found = _declared(label)
-        decomposition, interval = _hints()
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        for hint, key in ((decomposition, "decomposition"), (interval, "interval")):
-            expected = {section for section, (one, _spec) in found.items() if one == hint}
-            assert {one["section"] for one in out[key]} <= expected, f"{label}: {key} drawn where nothing declared it"
+        document, found = _declared(label)
+        parts = {one["path"] for one in found["attribution"][1]["parts"]} - {"attribution.execution_on_chain_us"}
+        bars = browser.measure(booted[label], _LOOK, 1440, 900)["bars"]
+        assert {one["field"] for one in bars} == {path for path in parts if _at(document, path)}, bars
 
-    def test_every_segment_is_its_published_share_of_the_total(self, browser, booted, label):
+    def test_every_bar_is_its_published_value_against_the_largest(self, browser, booted, label):
         """`UX-196`'s discipline: the geometry is asserted against
-        `data-raw`, never against a screenshot. A segment's width in the
-        100-unit viewBox is its published value over the published
-        total, within a pixel."""
+        `data-raw`, never against a screenshot."""
         document, _found = _declared(label)
+        bars = browser.measure(booted[label], _LOOK, 1440, 900)["bars"]
+        assert bars, f"{label}: nothing was lost, so nothing is checked"
+        most = max(one["raw"] for one in bars)
+        for one in bars:
+            assert one["raw"] == _at(document, one["field"]), one
+            assert abs(one["width"] - one["raw"] / most) < 0.02, (one, most)
+
+    def test_a_bar_says_its_name_and_its_value(self, browser, booted, label):
+        """§2a: an exhibit says its numbers, and never hoards them; the
+        row's answer says the first three before it is opened."""
         out = browser.measure(booted[label], _LOOK, 1440, 900)
-        assert out["decomposition"], f"{label}: no decomposition drawn"
-        for one in out["decomposition"]:
-            assert one["drawn"] == "true", one
-            total = float(one["total"])
-            for part in one["parts"]:
-                want = (float(part["raw"]) / total) * 100
-                assert abs(part["width"] - want) < 1, (one["section"], part, want)
-            assert abs(sum(part["width"] for part in one["parts"]) - 100) < 1, one
-
-    def test_the_bound_is_drawn_where_the_payload_puts_it(self, browser, booted, label):
-        """A mark is drawn where - and only where - one is declared.
-
-        This clause used to require an `lb` mark on *every*
-        decomposition, which was true while `floors` was the only one.
-        `UX-390` gave `attribution` a decomposition too, and attribution
-        has no lower bound to mark: the clause reddened on a section
-        that is drawn exactly as its hint asks. The declaration is
-        optional in the hint (`declared.get("mark")` above reads it that
-        way), so it is optional here, and the section that does declare
-        one still has to place it correctly.
-        """
-        _document, found = _declared(label)
-        decomposition, _interval = _hints()
-        want_mark = {
-            section: declared["mark"]["key"]
-            for section, (hint, declared) in found.items()
-            if hint == decomposition and declared.get("mark")
-        }
-        assert want_mark, f"{label}: no decomposition declares a mark"
-        seen = set()
-        for one in out_marks(browser, booted, label):
-            key = want_mark.get(one["section"])
-            marks = [mark for mark in one["marks"] if mark["key"] == key]
-            if key is None:
-                assert one["marks"] == [], (
-                    f"{label}: {one['section']} draws a mark its hint does not declare: {one['marks']}"
-                )
-                continue
-            assert marks, one
-            seen.add(one["section"])
-            for mark in marks:
-                want = (float(mark["raw"]) / float(one["total"])) * 100
-                assert abs(mark["at"] - want) < 1, (one["section"], mark, want)
-        assert seen == set(want_mark), f"{label}: declared a mark on {sorted(want_mark)} and drew one on {sorted(seen)}"
-
-    def test_every_interval_mark_sits_at_its_published_value(self, browser, booted, label):
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        assert out["interval"], f"{label}: no interval drawn"
-        for one in out["interval"]:
-            assert one["drawn"] == "true", one
-            assert one["marks"], one
-            # `UX-1153`: the drawn rule is the axis (inset by a mark's radius so an
-            # end mark stays whole); a declared 0..1 share sits at its value along it.
-            low, high = one["axis"]
-            assert high - low > 80, one["axis"]
-            for mark in one["marks"]:
-                want = low + float(mark["raw"]) * (high - low)
-                assert abs(mark["at"] - want) < 1, (one["section"], mark, want)
-
-    def test_every_mark_names_itself(self, browser, booted, label):
-        """The interval draws no tick row - five scores that agree land
-        within a few percent and five labels three percent apart are
-        five labels on top of each other, which `UX-350`'s overlap guard
-        caught here. So each mark carries its own `<title>`, and the
-        sentence and the table twin carry the reading."""
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        for one in out["interval"]:
-            for mark in one["marks"]:
-                assert mark["title"], (one["section"], mark)
-
-
-@needs_browser
-@pytest.mark.medium
-@pytest.mark.parametrize("label", sorted(pages.FIXTURES))
-class TestEachDrawingOwesItsReaderTheSameThings:
-    """§2a and §2: an exhibit says its numbers, and never hoards them."""
-
-    def test_the_sentence_names_every_published_value(self, browser, booted, label):
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        for one in out["decomposition"] + out["interval"]:
-            assert one["sentence"], one
-            for part in one["parts"] + one["marks"]:
-                if part["key"] == "threshold":
-                    continue
-                assert one["sentence"], (one["section"], part)
-
-    def test_every_exhibit_has_its_table_twin(self, browser, booted, label):
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        for one in out["decomposition"] + out["interval"]:
-            assert one["grade"] == "exhibit", one
-            assert one["twin"] >= 2, (one["section"], one["twin"])
+        for one in out["bars"]:
+            assert one["named"] and one["said"], one
+        for one in out["bars"][:3]:
+            assert one["said"].split(" ")[0] in out["answer"], (one, out["answer"])
 
     def test_the_census_moved(self, browser, booted, label):
-        """The count, as a bound. `UX-350` set five strips as the floor
-        for the channel existing; this is the floor for it having
-        range - the page draws at least three *kinds* of shape."""
-        out = browser.measure(booted[label], _LOOK, 1440, 900)
-        kinds = sum(1 for group in (out["decomposition"], out["interval"]) if group)
-        assert kinds == 2, out
-        # `UX-4491`: a table seen whole wears none, and golden has no other.
-        assert out["strips"] >= {"golden": 0, "macro_micro": 4}[label], out["strips"]
-        assert out["svg"] >= {"golden": 5, "macro_micro": 8}[label], out["svg"]
+        """The floor for the channel having range - the page draws at
+        least three *kinds* of shape."""
+        kinds = browser.measure(booted[label], _LOOK, 1440, 900)["kinds"]
+        assert len(kinds) >= 3, kinds
 
 
 class TestTheVocabularyIsWrittenDown:

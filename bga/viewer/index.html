@@ -14,34 +14,19 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- UX-317 (styleguide §2b.2): the header carries **identity only** -
-     what this run is, within a stated vertical budget. Three lines,
-     and `tests/unit/test_apparatus_in_its_place.py` holds them: the
-     save-the-trace sentence used to render here, two blocks above the
-     control it explains, and it "occupies precious vertical height"
-     before the reader has seen a single number.
-     UX-828 (styleguide §3i): at most 72px. The wordmark is the brand,
-     never overwritten, and never the page's heading; the alias and
-     start instant are the run's identity, beside the reader picker
-     `UX-668` wires into `#run-producer`. The absolute path left for
-     `run_instance` (`UX-285`) and the h1's `title`; the version line
-     left for the footer.
-     UX-1047 (styleguide §6e.1): the outline's one `h1` is the run,
-     not the product - `#wordmark` is text, not a heading. It is
-     `#run-identity`'s first child rather than the header's own, so
-     splitting it out of the old `h1#wordmark` cost no block:
-     `test_apparatus_in_its_place.py`'s budget counts the header's own
-     children, three still. -->
+<!-- `UX-4654`: which build this is, then the page's tools: find, who it answers first, go to (a phone's side list) and the rest
+     behind one button. `app.js` fills the slots; the footer names the tool. -->
 <header>
-  <div id="run-identity" class="muted">
-    <span id="wordmark">bga</span>
+  <div id="run-identity">
     <h1 id="run-name"></h1>
-    <span id="run-instant"></span>
+    <span id="run-instant" class="muted"></span>
   </div>
-  <!-- UX-668 (styleguide §4 rule 7): the reader picker's home. Hidden
-       until `decision.js` has two readers to offer - `UX-194`'s
-       dead-control rule. -->
-  <p id="run-producer" class="muted" hidden></p>
+  <div id="run-tools">
+    <div id="run-search" role="search"></div>
+    <div id="run-menu"></div>
+    <div id="run-goto"></div>
+    <p id="run-producer" hidden></p>
+  </div>
 </header>
 <!-- UX-828: the path is data for the h1's `title`, never shown -
      `run_instance.run_dir` (styleguide §3i) is where a reader reads it. -->
@@ -91,8 +76,7 @@
 <!-- `UX-451`: **the refusal is not written into the rail's column.**
 
      `#handoff` above is the hand-off's status line, and `app.js` moves
-     `#actions-group` into the 240px sticky rail at boot - where the
-     group measures 208px. Two of the states it can carry are refusals
+     `#actions-group` into the header's menu at boot, a column as narrow. Two of the states it can carry are refusals
      of ~300 characters (Perfetto's connect-src, or a thrown error),
      and 300 characters in a 204px column is twenty lines. Measured on
      `with_timeline`, served, with the refusal forced:

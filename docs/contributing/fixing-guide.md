@@ -253,6 +253,7 @@ bga/coupling.py        the ties that carry a change too far, each priced by cutt
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
 bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/moves.py           the ranked list of graph changes: candidates by reading, the greedy pick, the cutoff ceiling
+bga/other_builds.py    what the page asks for about other builds: the pair, the store, the year (UX-4662)
 bga/move_replay.py     the churn window replayed over a graph with some of those changes made
 bga/interface_churn.py how often a source repository's interface files change, and its version stamps
 bga/correlate.py       the two planes joined on element uid
@@ -261,6 +262,8 @@ bga/slot_memory.py     how many jobs fit in the host's memory, from a capture's 
 bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/work_kinds.py      the --left replay: programs as kinds of work, and less of one (UX-4664)
+bga/recipes.py         what the page of one recipe reads (UX-4664)
 bga/split_whatif.py    the --split question: one element as interface and implementation, priced both ways
 bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
@@ -369,7 +372,7 @@ step, no framework:
 
 ```text
 bga/viewer/app.js      boots the page, loads the documents, wires everything
-bga/viewer/views.js    the renderers; imports drawings, controls, primitives
+bga/viewer/views.js    what several parts draw with
                        (derived: `dev_js_deps.py --graph`, never read off)
 bga/viewer/nav.js      table of contents, jump box, command palette
 bga/viewer/focus.js    focus and marks (UX-222/225/228)
@@ -390,7 +393,16 @@ bga/viewer/controls.js   a form control the browser can name: label, id, name,
                          so the Issues panel is readable (UX-334)
 bga/viewer/element.js    the element object - one element, everything known
                          about it; split out of views.js (UX-337)
-bga/viewer/decision.js   the decision panel, UX-207's first screen (UX-337)
+bga/viewer/outline.js    the parts of the page, their questions and sections, as data
+bga/viewer/part_first.js, bga/viewer/part_time.js, bga/viewer/part_machine.js,
+bga/viewer/part_elements.js, bga/viewer/part_compare.js, bga/viewer/part_trust.js, bga/viewer/recipe.js
+                         one file for each part of the page
+bga/viewer/many.html, bga/viewer/many_page.js
+                         the page for all builds of a project (UX-4663)
+bga/viewer/findings.js   its findings, and the verdict
+bga/viewer/perfetto_questions.js  the query library drawn
+bga/viewer/cells.js      what a column is, and a small value inside a cell
+bga/viewer/rows.js       the shapes every part of the page is drawn in
 bga/viewer/structured.js a value becomes a table, and the table becomes
                          interrogable: filters, sort, Top-N, folds (UX-337)
 bga/viewer/pairs.js      a map as a pair list, and the element signals as one
@@ -754,6 +766,7 @@ tests/bst_claims.json      each BuildStream behaviour claim in bga/, where it is
 tests/bst_examples_clock.json  the jobs API's bst-examples spans `--fetch` read;
                            ci.yml's clock line is derived from it (UX-941)
 tests/dom_shim.mjs         the one DOM every viewer guard runs on (UX-264)
+tests/viewer_source.py     the module that declares a name, for a guard that reads source
 tests/viewer.mjs           the viewer's exports as one namespace, so a guard names a symbol not a module (UX-337)
 tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
 tests/cdp_wire.mjs         cdp.mjs's reply path and settle loop, driven by a fake target (UX-2010)

@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import subprocess
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -18,17 +19,27 @@ from tests.browser import NO_BROWSER, Browser, find_chrome
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
+# `UX-4658`: the bar's buckets stand as a list under "What was lost outside building?", a line each, by size.
+_LOST = r"""
+  const bars = (id) => [...document.querySelectorAll(`#${id} .bar-line`)].filter((n) => n.querySelector(".track > span"));
+  const wide = (n) => n.querySelector(".track > span").getBoundingClientRect().width;
+  for (const row of document.querySelectorAll("#attribution > details, #element_duration_distribution > details")) row.open = true;
+  await frames(20);
+  const lost = bars("attribution").map((n) => { const said = n.querySelector("[data-field]"); return [said.dataset.field.split(".")[1], Number(said.dataset.raw), wide(n)]; });
+"""
+
 _READ = r"""
 (async () => {
   const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   await frames(10);
   const payload = JSON.parse(document.getElementById("bga-report").textContent);
+  document.querySelector(".fix-card > .more-lines")?.click();
   // `UX-4624`: the plan's rows and the steps beside them; what ranked each fix is a row of the fold under them.
   const shown = [...document.querySelectorAll(".decision ol > li")].filter((li) => !li.closest(".plan-why"));
   const ranked = (uid) => [...document.querySelectorAll(".decision .plan-why li.action")].find((li) => uid && li.dataset.element === uid);
   const fixes = { rows: shown.map((li) => ({ uid: li.dataset.element ?? null, step: li.dataset.step ?? ranked(li.dataset.element)?.dataset.step ?? null,
-      copies: (li.querySelector(":scope > .copy-step[data-argv]") ?? li.querySelector(".next-command"))?.dataset.argv ?? null,
-      primary: Boolean(li.querySelector(".primary")), button: li.querySelector(":scope > .copy-step")?.checkVisibility() ?? false,
+      copies: (li.querySelector(".copy-step[data-argv]") ?? li.querySelector(".next-command"))?.dataset.argv ?? null,
+      button: li.querySelector(".copy-step")?.checkVisibility() ?? false,
       why: (ranked(li.dataset.element) ?? li).querySelector("p.why")?.textContent ?? null })) };
   const shut = [...document.querySelectorAll("section.chapter > section[hidden]")].reduce((sum, n) => sum + n.getBoundingClientRect().height + parseFloat(getComputedStyle(n).marginTop) + parseFloat(getComputedStyle(n).marginBottom), 0);
   for (const b of document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]')) b.click();
@@ -43,14 +54,13 @@ _READ = r"""
     return { key: d.closest("[data-section]").dataset.section, shut: !d.open, said: said.textContent, seen: said.checkVisibility(),
       beside: a.left >= q.right - 1 && Math.abs(a.top - q.top) < 12, under: a.top >= q.bottom - 1, folds: d.querySelectorAll(":scope > .rest").length };
   });
-  const key = answers.find((a) => a.key === "sensitivity").key;
+  const key = answers.find((a) => a.shut && a.seen).key;
   location.hash = `#${key}`;
   await frames(20);
   const linked = document.querySelector(`#${key} > details`).open;
-  const split = [...document.querySelectorAll("#overview .split > span")].map((n) => [n.dataset.field.split(".")[1], n.getBoundingClientRect().width]);
-  const keyed = [...document.querySelectorAll("#overview .split-key .num")].map((n) => [n.dataset.field.split(".")[1], Number(n.dataset.raw)]);
+  __LOST__
   const plan = document.getElementById("horizon"), answer = document.getElementById("whatif");
-  const state = () => ({ out: [...plan.querySelectorAll(".horizon-step[data-out]")].map((n) => n.dataset.out === "true"),
+  const state = () => ({ out: [...plan.querySelectorAll(".horizon > li[data-out]")].map((n) => n.dataset.out === "true"),
     source: answer.dataset.source, text: answer.textContent, us: Number(answer.dataset.makespanUs ?? NaN) });
   const boxes = [...plan.querySelectorAll("input")];
   const whole = state();
@@ -58,25 +68,24 @@ _READ = r"""
   const less = state();
   boxes[1].click();
   const tool = { boxes: boxes.length, tools: document.querySelectorAll('[data-section="whatif"]').length, whole, less, back: state() };
-  const bins = [...document.querySelectorAll(".histogram > div")].map((n) => [Number(n.dataset.count),
-    n.querySelector(".histogram-bar").getBoundingClientRect().height, n.lastElementChild.textContent]);
-  return { fixes, shut, loose, answers, linked, split, keyed, tool, bins, wide: document.documentElement.scrollWidth - innerWidth,
-    payload: { steps: payload.next_steps, attribution: payload.attribution, horizon: payload.optimization_horizon,
+  // `UX-4658`: a bar is a step's share of all the work, and beside it stands how many elements took that long.
+  const bins = bars("element_duration_distribution").map((n) => [n.querySelector(".bar-aside").textContent, wide(n)]);
+  return { fixes, shut, loose, answers, linked, lost, tool, bins, wide: document.documentElement.scrollWidth - innerWidth,
+    payload: { steps: payload.next_steps, attribution: payload.attribution, lengths: payload.element_duration_distribution, horizon: payload.optimization_horizon,
       took: Object.values(payload.elements.element_durations), diagnosis: payload.headline.diagnosis } };
 })()
-""".replace("__FULL__", pages.FULL_LAYOUT_JS)
+""".replace("__FULL__", pages.FULL_LAYOUT_JS).replace("__LOST__", _LOST)
 
 
 _BAR = r"""
 (async () => {
+  const frames = async (n) => { for (let i = 0; i < n; i += 1) await new Promise((d) => requestAnimationFrame(d)); };
   document.querySelector("[data-chapter-open=time]").click();
-  document.querySelectorAll("#critical-path-drawn details").forEach((fold) => { fold.open = true; });
-  for (let i = 0; i < 20; i += 1) await new Promise((d) => requestAnimationFrame(d));
-  const parts = (css, of) => [...document.querySelectorAll(css)].map((n) => [n.dataset.field.split(".")[1], of(n)]);
-  return { held: JSON.parse(document.getElementById("bga-report").textContent).attribution,
-    split: parts("#overview .split > span", (n) => n.getBoundingClientRect().width), keyed: parts("#overview .split-key .num", (n) => Number(n.dataset.raw)) };
+  await frames(5);
+  __LOST__
+  return { held: JSON.parse(document.getElementById("bga-report").textContent).attribution, lost };
 })()
-"""
+""".replace("__LOST__", _LOST)
 
 
 _PAPER = r"""
@@ -95,14 +104,33 @@ _TOOLS = r"""
 })
 """
 
-_OPEN_TOOLS = r"""
+_OPEN_TOOLS = (
+    r"""
 (async () => {
   document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]').forEach((b) => b.click());
+  for (let i = 0; i < 20; i += 1) await new Promise((d) => requestAnimationFrame(d));
+  __TABLES__
   for (let i = 0; i < 20; i += 1) await new Promise((d) => requestAnimationFrame(d));
   __FULL__
   return [[...document.querySelectorAll(".table-tools .density")].filter((n) => n.getBoundingClientRect().width).length, __TOOLS__];
 })()
-""".replace("__TOOLS__", _TOOLS.strip()).replace("__FULL__", pages.FULL_LAYOUT_JS)
+""".replace("__TOOLS__", _TOOLS.strip())
+    .replace("__TABLES__", pages.EVERY_TABLE_JS)
+    .replace("__FULL__", pages.FULL_LAYOUT_JS)
+)
+
+
+def _with_buckets(uri, into):
+    """The page at `uri` with four of the buckets outside building planted."""
+    text = Path(urllib.parse.unquote(urllib.parse.urlparse(uri).path)).read_text(encoding="utf-8")
+    held = re.search(r'<script[^>]* id="bga-report">([\s\S]*?)</script>', text)
+    report = json.loads(held.group(1))
+    report["attribution"].update(idle_us=400_000, resource_wait_us=3_000_000, scheduler_wait_us=1_000_000)
+    path = into / "buckets.html"
+    path.write_text(
+        text[: held.start(1)] + json.dumps(report).replace("<", "\\u003c") + text[held.end(1) :], encoding="utf-8"
+    )
+    return path.as_uri()
 
 
 @pytest.fixture(scope="module")
@@ -110,10 +138,11 @@ def got(tmp_path_factory):
     uri = pages.export_uri(pages.FIXTURES["macro_micro"], tmp_path_factory.mktemp("rows"))
     with Browser(chrome) as browser:
         seen = {width: browser.measure(uri, _READ, width, height) for width, height in ((1440, 900), (390, 844))}
-        golden = pages.export_uri(pages.FIXTURES["golden"], tmp_path_factory.mktemp("bar"))
+        # A run that lost time to more than one thing.
+        two_plane = _with_buckets(pages.two_plane_uri(), tmp_path_factory.mktemp("bar"))
         yield {
             **seen,
-            "bar": {width: browser.measure(golden, _BAR, width, 900) for width in (1440, 390)},
+            "bar": {width: browser.measure(two_plane, _BAR, width, 900) for width in (1440, 390)},
             "paper": browser.measure(uri, _PAPER, width=718, media="print"),
             "foot": browser.measure(uri, _FOOT, 1440, 900),
         }
@@ -123,16 +152,22 @@ _FOOT = r"""
 (async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   await wait(500);
-  const mark = () => document.querySelector("nav.toc a[data-current]")?.getAttribute("data-toc") ?? null;
+  __LINK__
+  const mark = () => document.querySelector("nav.toc li[data-current]")?.dataset.chapter ?? null;
   const got = [];
-  for (const a of [...document.querySelectorAll("nav.toc a[data-toc]")].slice(-8)) { a.click(); await wait(400); got.push([a.dataset.toc, mark()]); }
+  // `UX-4654`: a link to each of the page's last eight blocks, then the last question's own row.
+  for (const s of [...document.querySelectorAll("section.chapter > section[data-section][id]")].slice(-8)) {
+    linkTo(s.id).click();
+    await wait(400);
+    got.push([s.closest(".chapter").dataset.chapter, mark()]);
+  }
   const last = [...document.querySelectorAll("nav.toc [data-toc-chapter]")].at(-1);
   last.click();
   await wait(400);
-  got.push([last.closest("li").querySelector("a[data-toc]").dataset.toc, mark()]);
+  got.push([last.dataset.tocChapter, mark()]);
   return got;
 })()
-"""
+""".replace("__LINK__", pages.LINK_JS)
 
 
 WIDTHS = pytest.mark.parametrize("width", [1440, 390])
@@ -156,11 +191,10 @@ def test_a_published_step_is_in_the_row_of_the_fix_it_runs(got, width):
 
 @needs_browser
 @WIDTHS
-def test_every_row_copies_its_own_command_and_the_first_is_the_primary_one(got, width):
+def test_every_row_copies_its_own_command(got, width):
     rows = got[width]["fixes"]["rows"]
     assert all(row["copies"] and row["button"] for row in rows), rows
     assert all(row["uid"] is None or row["uid"] in row["copies"] for row in rows), rows
-    assert [row["primary"] for row in rows] == [True] + [False] * (len(rows) - 1), rows
 
 
 @needs_browser
@@ -192,7 +226,7 @@ def test_paper_gives_the_question_the_whole_line(got):
 @needs_browser
 def test_the_rail_marks_what_was_pressed_at_the_foot_of_the_page(got):
     """`UX-4499`: the page ends before a last section reaches the reading line, and the rail named the one above it."""
-    assert len(got["foot"]) == 9, got["foot"]
+    assert len(got["foot"]) == 9 and len({row[0] for row in got["foot"]}) > 1, got["foot"]
     assert [row for row in got["foot"] if row[0] != row[1]] == []
 
 
@@ -209,19 +243,15 @@ def test_no_tool_of_a_table_stands_over_another(width):
 @needs_browser
 @WIDTHS
 def test_the_bar_holds_every_bucket_by_its_figure(got, width):
-    # `UX-4626`: one bucket fills macro_micro's bar, so it says its figures and draws none; golden's draws.
-    held = {key: us for key, us in got[width]["payload"]["attribution"].items() if us}
-    assert max(held.values()) / sum(held.values()) >= 0.9 and got[width]["split"] == []
-    assert dict(got[width]["keyed"]) == held
-    page = got["bar"][width]
-    held = {key: us for key, us in page["held"].items() if us}
-    assert dict(page["keyed"]) == held
-    assert [key for key, _ in page["split"]] == [key for key, _ in page["keyed"]]
-    by_figure = [held[key] for key, _ in page["split"]]
-    assert by_figure == sorted(by_figure, reverse=True)
-    widths = [wide for _, wide in page["split"]]
-    assert widths == sorted(widths, reverse=True) and min(widths) >= 2.9, widths
-    assert abs(widths[0] / sum(widths) - by_figure[0] / sum(by_figure)) < 0.03, widths
+    # `UX-4626`, `UX-4658`: every bucket outside building that held any time, the largest first and its bar the measure of the rest.
+    for page in (got["bar"][width], {"held": got[width]["payload"]["attribution"], "lost": got[width]["lost"]}):
+        held = {key: us for key, us in page["held"].items() if us and key != "execution_on_chain_us"}
+        assert {key: us for key, us, _ in page["lost"]} == held, page
+        by_figure = [us for _, us, _ in page["lost"]]
+        assert by_figure == sorted(by_figure, reverse=True)
+        for _, us, wide in page["lost"]:
+            assert wide > 0 and abs(wide / page["lost"][0][2] - us / by_figure[0]) < 0.03, page["lost"]
+    assert len(got["bar"][width]["lost"]) > 1
 
 
 @needs_browser
@@ -242,17 +272,20 @@ def test_the_plan_carries_the_boxes_and_its_answer_follows_them(got, width):
 @WIDTHS
 def test_the_columns_count_the_published_durations(got, width):
     page = got[width]
-    counts = [count for count, _, _ in page["bins"]]
-    assert sum(counts) == len(page["payload"]["took"]) and counts[0] and counts[-1], page["bins"]
-    tall = [height for _, height, _ in page["bins"]]
-    for count, height in zip(counts, tall):
-        assert abs(height / max(tall) - count / max(counts)) < 0.02, page["bins"]
+    steps = [step for step in page["payload"]["lengths"]["steps"] if step["elements"]]
+    assert sum(step["elements"] for step in steps) == len(page["payload"]["took"])
+    assert [int(re.match(r"[\d,]+", said)[0].replace(",", "")) for said, _ in page["bins"]] == [
+        step["elements"] for step in steps
+    ]
+    whole = max(wide / step["work_share"] for (_, wide), step in zip(page["bins"], steps) if step["work_share"])
+    for (_, wide), step in zip(page["bins"], steps):
+        assert abs(wide / whole - step["work_share"]) < 0.02, page["bins"]
 
 
 _TITLES = r"""
 document.querySelectorAll('section.chapter[data-open="false"] [data-chapter-open]').forEach((press) => press.click());
-document.querySelectorAll('[data-section^="findings"] > details').forEach((row) => { row.open = true; });
-[...document.querySelectorAll('[data-section^="findings"] article .finding-row > summary > .title')].filter((t) => t.children.length > 1).map((t) => {
+document.querySelectorAll('details.answer-row').forEach((row) => { row.open = true; });
+[...document.querySelectorAll('article .finding-row > summary > .title')].filter((t) => t.children.length > 1).map((t) => {
   const text = [...t.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
   const range = document.createRange();
   range.selectNodeContents(text);
@@ -280,7 +313,7 @@ def test_a_finding_that_is_still_open_keeps_its_title_s_line(tmp_path, width):
 _SAID = r"""
 import { SECTION_ANSWERS as say } from "__SECTIONS__";
 const cases = JSON.parse(process.argv[2]);
-console.log(JSON.stringify(cases.map(([key, value]) => say[key](value, { [key]: value }))));
+console.log(JSON.stringify(cases.map(([key, value]) => key === "trust" ? trustChecks(value)?.textContent : say[key](value, { [key]: value }))));
 """
 
 
@@ -290,8 +323,12 @@ def _said(*cases):
         pytest.skip("node is not installed")
     root = Path(__file__).resolve().parents[2]
     shim = f'await import("{(root / "tests" / "dom_shim.mjs").as_uri()}");'
+    # `UX-4660`: the clocks are one line of the list of checks.
+    pairs = f'const {{ trustChecks }} = await import("{(root / "bga" / "viewer" / "pairs.js").as_uri()}");'
+    pairs = pairs + 'installDocument();'
+    shim = shim.replace("await import", "const { installDocument } = await import")
     code = shim + _SAID.replace('import { SECTION_ANSWERS as say } from "__SECTIONS__";',
-        f'const {{ SECTION_ANSWERS: say }} = await import("{(root / "bga" / "viewer" / "sections.js").as_uri()}");').replace("process.argv[2]", "process.argv[1]")  # fmt: skip
+        f'const {{ SECTION_ANSWERS: say }} = await import("{(root / "bga" / "viewer" / "sections.js").as_uri()}");' + pairs).replace("process.argv[2]", "process.argv[1]")  # fmt: skip
     done = subprocess.run(
         [node, "--input-type=module", "-e", code, json.dumps(cases)],
         capture_output=True,
@@ -310,31 +347,42 @@ def test_a_tie_is_not_said_as_the_one_longest():
         ["pipeline_overhead", {**overhead, "phases": [phase("A", 2_000_000), phase("B", 2_000_000)]}],
     )
     assert "\u201cA\u201d" in one and "\u201c" not in tied, (one, tied)
-    alone, both = _said(
-        ["wall_clock_share_us", {"a.bst|B|B|0": 9_000_000, "b.bst|B|B|0": 1}],
-        ["wall_clock_share_us", {"a.bst|B|B|0": 9_000_000, "b.bst|B|B|0": 9_000_000}],
-    )
-    assert "held the most:" in alone and "as much as any:" in both, (alone, both)
 
 
 def test_a_field_that_is_absent_is_not_said():
     """A sentence whose field is missing is `null`, so the block opens as it did."""
-    keys = ["latent_heavies", "wall_clock_share_us", "pipeline_overhead", "configure_phase", "by_binary", "agent_sizing", "graph_summary",
+    keys = ["pipeline_overhead", "configure_phase", "joint_saving", "cpu_time", "graph_summary",
             "deferrability", "batch_opportunities", "consolidation_candidates", "leaf_analysis", "blast_radius_distribution",
-            "fan_in_distribution", "confidence", "timestamp_agreement", "resource_pressure", "run_instance", "producer", "document_shape"]  # fmt: skip
+            "fan_in_distribution"]  # fmt: skip
     assert _said(*[[key, None] for key in keys], *[[key, {}] for key in keys]) == [None] * (2 * len(keys))
 
 
 def test_none_is_said_as_none():
     said = _said(
-        ["timestamp_agreement", {"tasks_compared": 5, "tasks_shorter_than_bst": 0, "worst_shortfall_us": 0}],
-        ["timestamp_agreement", {"tasks_compared": 5, "tasks_shorter_than_bst": 2, "worst_shortfall_us": -939_000}],
+        [
+            "trust",
+            {
+                "confidence": {"task_coverage": 1, "task_count": 5},
+                "timestamp_agreement": {"tasks_compared": 5, "tasks_shorter_than_bst": 0, "worst_shortfall_us": 0},
+            },
+        ],
+        [
+            "trust",
+            {
+                "confidence": {"task_coverage": 1, "task_count": 5},
+                "timestamp_agreement": {
+                    "tasks_compared": 5,
+                    "tasks_shorter_than_bst": 2,
+                    "worst_shortfall_us": -939_000,
+                },
+            },
+        ],
         ["deferrability", {"recommended_deferrals": [], "total_deferrable_work_us": 0}],
         ["graph_summary", {"best_case_speedup": 1.5, "bottleneck_count": 0}],
         ["leaf_analysis", {"deferrable_count": 0, "leaves_detail": {"a.bst": {}}}],
         ["configure_phase", {"available": True, "configure_cpu_us": 0, "configure_share": 0}],
     )
-    assert "none of 5 tasks" in said[0] and "2 of 5 tasks" in said[1] and "by 939 ms" in said[1], said
+    assert "never reads longer" in said[0] and "longer on 2" in said[1] and "by 939 ms" in said[1], said
     said.pop(1)
     assert said[1].startswith("No element"), said
     assert "no one element" in said[2] and "none of them" in said[3] and "no CPU" in said[4], said

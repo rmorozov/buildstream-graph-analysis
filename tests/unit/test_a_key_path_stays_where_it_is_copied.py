@@ -132,7 +132,7 @@ _READ = (
   // A wrap inside a chain name, not after its `/`.
   const inside = [];
   let wrapped = 0;
-  document.querySelectorAll('.path-name').forEach((name) => {
+  document.querySelectorAll('#critical_path_detail .bar-name a code').forEach((name) => {
     let last = null;
     let before = '';
     for (const t of [...name.childNodes].filter((c) => c.nodeType === 3)) {
@@ -161,7 +161,9 @@ def read(request, tmp_path_factory):
     else:
         uri = pages.export_uri(pages.FIXTURES[request.param], tmp)
     with Browser(chrome) as opened:
-        return request.param, {width: opened.measure(uri, _READ, width=width, height=900) for width in (1440, 390, 240)}
+        return request.param, {
+            width: opened.measure(uri, _READ, width=width, height=900) for width in (1440, 390, 240, 200, 160)
+        }
 
 
 def _reader_text(out):
@@ -207,7 +209,7 @@ def test_no_block_or_name_holds_ascii_residue(read):
 @needs_browser
 def test_a_chain_name_wraps_at_a_separator(read):
     label, by_width = read
-    assert label != "two_plane" or by_width[240]["wrapped"] > 0, "no chain name wraps: the guard reads nothing"
+    assert label != "two_plane" or by_width[160]["wrapped"] > 0, "no chain name wraps: the guard reads nothing"
     for width, out in by_width.items():
         assert out["inside"] == [], (label, width, out["inside"])
 

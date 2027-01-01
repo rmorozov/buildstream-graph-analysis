@@ -34,9 +34,10 @@ _MEASURE = r"""
     const t = term.getBoundingClientRect().width, v = value.getBoundingClientRect().width;
     if (v < t - 0.5) narrow.push([term.textContent.trim().slice(0, 30), Math.round(t), Math.round(v)]);
   }
-  const chips = [...document.querySelectorAll(".reader-tag > .reader-chip")].filter(shown);
-  const tall = chips.filter((c) => c.getBoundingClientRect().height > %(line)d)
-    .map((c) => [c.textContent.trim(), Math.round(c.getBoundingClientRect().height)]);
+  // `UX-4655`: a reader is one option of "Show first for", in the header; a name cut there is not read.
+  const picker = document.querySelector('select[data-role="reader"]');
+  const readers = [...(picker?.options ?? [])].map((one) => one.textContent.trim());
+  const tall = picker && picker.getBoundingClientRect().height > %(line)d + 8 ? [readers[0]] : [];
   window.scrollTo(0, 3000);
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   let pinned = 0;
@@ -46,10 +47,10 @@ _MEASURE = r"""
     if (cs.position !== "sticky" && cs.position !== "fixed") continue;
     const r = n.getBoundingClientRect();
     if (!r.height || r.bottom <= 0 || Math.abs(r.top - (parseFloat(cs.top) || 0)) > 1) continue;
-    pinned += r.height;
-    pins.push([n.tagName.toLowerCase() + (n.className ? "." + n.className : ""), Math.round(r.height)]);
+    pinned += r.bottom - Math.max(0, r.top);
+    pins.push([n.tagName.toLowerCase() + (n.className ? "." + n.className : ""), Math.round(r.bottom - Math.max(0, r.top))]);
   }
-  return { pairs, narrow, chips: chips.length, tall, pinned, pins, scrolled: window.scrollY };
+  return { pairs, narrow, readers, tall, pinned, pins, scrolled: window.scrollY };
 })()
 """.replace("%(line)d", str(ONE_LINE))
 
@@ -77,11 +78,11 @@ class TestTheCompactClass:
     def test_no_value_is_narrower_than_its_term(self, measured):
         assert not measured["narrow"], measured
 
-    def test_a_reader_chip_is_one_line(self, measured):
+    def test_the_reader_control_is_one_line(self, measured):
         assert not measured["tall"], measured
 
     def test_sticky_chrome_is_under_its_share(self, measured):
         assert measured["pinned"] < CHROME_SHARE * HEIGHT, measured
 
-    def test_each_reader_is_its_own_chip(self, measured):
-        assert measured["chips"] > 0, measured
+    def test_each_reader_is_its_own_choice(self, measured):
+        assert len(measured["readers"]) > 2 and len(set(measured["readers"])) == len(measured["readers"]), measured

@@ -16,7 +16,7 @@ The timing job was red for another reason: it ran the suite without the cgroup t
 ## Checks
 
 - **3 of 3 mutations red**, in the tasks' Outcomes.
-- **The report is the same to the byte** on 16 real captures, and 75 sets of dropped edges are priced the same.
+- **The report is the same to the byte** on 16 real captures, and 75 sets of dropped edges are priced the same; the captures, the seed and the sums are in `UX-4671`'s Outcome.
 - **Not shown:** the timing job itself. It runs daily.
 
 ## Agents

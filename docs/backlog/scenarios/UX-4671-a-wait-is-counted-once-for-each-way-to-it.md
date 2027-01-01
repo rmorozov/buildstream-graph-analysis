@@ -35,9 +35,12 @@ On graphs at random the closure of the edges is that of the rule followed by han
 
 ## Outcome (round 381, 2027-01-01) — 🟢 Done
 
-**Premise:** held. One machine, one run a cell but for the first line:
+**Premise:** held. One machine, one run a cell but for the first line; before is `2597e6e99`, with it `fbcb7fc47`, each run with `PYTHONPATH` at its tree:
 
 ```text
+$ python3 -m bga.cli gen-synthetic RUN --seed 1 --layers 20 --width 200     # 400 for 8,000
+$ /usr/bin/time -f %e python3 -m bga.cli analyze RUN --format json
+$ /usr/bin/time -f %e python3 -m bga.cli view --export page.html RUN
                                          before UX-4561   with it           now
 analyze, 4,000 elements                  8.8, 8.9 s       13.6, 14.1 s      8.8, 9.0 s
 analyze, 8,000 elements                  25.6 s           47.1 s            27.1 s
@@ -47,6 +50,34 @@ waits, 4,000 elements                    11,396           46,628            12,1
 ```
 
 Nothing else moves: `bga analyze --diagnostics --format json` is the same to the byte on 16 real captures, and 75 sets of dropped edges, 25 on each of three runs, are priced the same by `bga whatif` and by `bga correlate`. On the synthetic run of 1,202 elements only the serial chains differ: an implied edge ended a chain where nothing else joined it.
+
+`before` is `fbcb7fc47`, `now` this change; `2a2675bb`, `255c7c61`, `efeb09ef` are the arms of round 358, `798668ba` the build of round 352, the named ones round 360's.
+
+```text
+$ PYTHONPATH=<tree> python3 -m bga.cli analyze <capture> --format json --diagnostics | md5sum
+capture                     before        now
+798668ba                    2aaa66cdf400  2aaa66cdf400
+255c7c61_arms_1-4x8         ed0ebdb37ee8  ed0ebdb37ee8
+255c7c61_arms_2-4x8+pool    06db05852e59  06db05852e59
+255c7c61_arms_3-4x4         f65a67f0b37a  f65a67f0b37a
+2a2675bb_arms_1-4x8         68964b253d2f  68964b253d2f
+2a2675bb_arms_2-4x8+pool    7ac906ed88a7  7ac906ed88a7
+2a2675bb_arms_3-4x4         d734fc23297a  d734fc23297a
+efeb09ef_arms_1-4x8         a28fe5209d27  a28fe5209d27
+efeb09ef_arms_2-4x8+pool    c6bf47a28010  c6bf47a28010
+efeb09ef_arms_3-4x4         eaf8883f9d7c  eaf8883f9d7c
+above-libxml2-pool          39d86b89fbe1  39d86b89fbe1
+above-libxml2               8a65483b7109  8a65483b7109
+giants-llvm                 96537bba34d3  96537bba34d3
+giants-mixed                5a04c5dcf55a  5a04c5dcf55a
+giants-rust                 7d24ffc10b5a  7d24ffc10b5a
+the-rest                    54148683d271  54148683d271
+
+$ PYTHONPATH=<tree> python3 drops.py <scale> <the-rest> <2a2675bb arm 1> | md5sum      # 75 lines each
+before eff039d3f1f091d902332d5b90fffb7f     now eff039d3f1f091d902332d5b90fffb7f
+```
+
+`<scale>` is the 1,202-element synthetic run. `drops.py` takes the sorted edges that are not `runtime` and, with `random.Random(1)`, 25 times `r.sample(edges, r.choice((1, 1, 3)))`; it prints `edge_whatif.project(graph, replay_scheduler, sample)` and `correlate.project_without_edges(tasks, run_context, sample, graph.dependencies)` as JSON.
 
 ### Mutations verified red and reverted (2)
 

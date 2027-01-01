@@ -6,9 +6,10 @@
 
 ## Motivation
 
-Every test passes and the job is red:
+Every test passes and the job is red, in job 164561796404 of the daily run:
 
 ```text
+$ gh api repos/<owner>/<repo>/actions/jobs/164561796404/logs | grep 'tests skipped\|passed,'
 75 tests skipped for one reason ('no delegated cgroup2 with cgroup.kill here') - more than the 73 this suite allows it (65 measured + 8 headroom)
 32248 passed, 340 skipped
 ```

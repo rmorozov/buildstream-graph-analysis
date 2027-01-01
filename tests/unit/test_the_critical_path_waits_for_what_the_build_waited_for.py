@@ -4,6 +4,7 @@ Of round 360's five elements on a path longer than their build, two had run at t
 """
 
 import json
+import random
 
 import pytest
 
@@ -246,3 +247,47 @@ def test_an_edge_off_the_path_that_saves_nothing_is_not_named():
     ]
     graph = _graph(edges, BUILT)
     assert find_restructuring_findings(ANALYSIS, UNREAD, _tasks(graph, BUILT), CONTEXT, graph.dependencies) == []
+
+
+def test_a_wait_that_another_one_implies_has_no_edge_of_its_own():
+    """UX-4671: `lib` runs with a chain of thirty; `app` waits for its last, which waited for the others."""
+    chain = [f"r{n}.bst" for n in range(30)]
+    edges = [(a, b, "build", False) for a, b in zip(chain, chain[1:])]
+    edges += [(uid, "lib.bst", "runtime", None) for uid in chain] + [("lib.bst", "app.bst", "build", False)]
+    assert [gate for gate in _gates(edges, {}) if gate[1] == "app.bst"] == [
+        ("lib.bst", "app.bst"),
+        ("r29.bst", "app.bst"),
+    ]
+
+
+def _closure(pairs):
+    before = {}
+    for a, b in pairs:
+        before.setdefault(b, set()).add(a)
+
+    def reach(uid, seen):
+        for one in before.get(uid, ()):
+            if one not in seen:
+                seen.add(one)
+                reach(one, seen)
+        return seen
+
+    return {(a, b) for b in before for a in reach(b, set())}
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_what_is_waited_for_is_the_rule_followed_by_hand(seed):
+    """On a graph at random the edges say what `_buildable` does, with one dropped too, and none that is added is implied."""
+    rng = random.Random(seed)
+    names = [f"e{n:02}.bst" for n in range(14)]
+    kinds = (("build", False), ("build", True), ("runtime", None))
+    edges = [(a, b, *rng.choice(kinds)) for i, b in enumerate(names) for a in names[:i] if rng.random() < 0.3]
+    gone = rng.choice(edges)
+    for held in (edges, [edge for edge in edges if edge is not gone]):
+        runs_with = _closure([(a, b) for a, b, kind, also in held if kind == "runtime" or also])
+        build = {(a, b) for a, b, kind, _also in held if kind == "build"}
+        rule = build | {(a, c) for a, b in runs_with for d, c in build if b == d}
+        gates = set(_gates(held, {}))
+        assert _closure(gates) == _closure(rule)
+        for a, b in gates - build:
+            assert (a, b) not in _closure(gates - {(a, b)}), "an added edge that another path implies"

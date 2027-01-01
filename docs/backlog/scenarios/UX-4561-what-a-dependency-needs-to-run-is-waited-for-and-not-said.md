@@ -76,4 +76,4 @@ An unread build edge was looked at only with both its ends on the path. Now an e
 
 ### Deviation from the Required Fix
 
-The shape of the graph, its depth and levels, still reads build edges alone. One older fixture put a 25 s runtime need beside a consumer that started at 19 s, which BuildStream cannot do; its later tasks now start when that need ends, with the same figures asserted.
+The shape of the graph, its depth and levels, still reads build edges alone. One older fixture put a 25 s runtime need beside a consumer that started at 19 s, which BuildStream cannot do; its later tasks now start when that need ends, with the same figures asserted. A serial chain can now run through a runtime need; the guard of `UX-830` reads the graph of waits, as the chains do.

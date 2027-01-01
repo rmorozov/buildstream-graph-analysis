@@ -118,7 +118,11 @@ def _through_the_cached(
             unsure |= perhaps[pred]
         for other in _members(unsure & ~found & ~held, uids):  # not recorded: the clock says whether it waited
             found |= bit[other] if ran[other].finish_us <= how.start_us else 0
-        added += [DependencyEdge(other, uid, "build") for other in _members(found & ~held, uids)]
+        later = _members(found & ~held, uids)
+        implied = 0  # UX-4671: what one of them waited for itself needs no edge of its own
+        for other in later:
+            implied |= waited_for[other]
+        added += [DependencyEdge(other, uid, "build") for other in later if not bit[other] & implied]
         waited_for[uid] = held | found
     return added
 

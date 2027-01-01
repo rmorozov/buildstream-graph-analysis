@@ -43,7 +43,8 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Test (with a timing report)
-        run: make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+        # UX-4672: in a cgroup the runner owns, as ci.yml runs it, or the lab's 75 cgroup cells skip.
+        run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
 
       - name: What the last scheduled run found over the tier gate
         if: always()

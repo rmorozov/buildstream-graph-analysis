@@ -138,6 +138,8 @@ next cut would be (`UX-1078`).
   and the time it did not explain is less by as much. The path, the floors, the slack and the savings of an old capture can change. An unread dependency that holds the path back so is named with what it saves.
 - **What a fix of an element saves is one figure on the page** (`UX-4670`). Where the builders set the length, an element's card and its recipe's page read the critical path, and could say "saves nothing now" of the first fix on the first screen.
   The column of the critical path that said "Fixing it saves" says "Fixing it shortens the path by".
+- **On 8 to 15 cores `bga analyze` proposes `--jobserver auto`** (`UX-4525`) where its replay asks for two builders or more and the critical path's `max-jobs` fills the cores. It proposed `off`, and three real changes on 8 took
+  6% and 5% less time with the pool, and 1% more. On 4 cores, and for one wide element alone, it stays `off`. Only the text report says it.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 refusal/v1 release-trend/v1 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

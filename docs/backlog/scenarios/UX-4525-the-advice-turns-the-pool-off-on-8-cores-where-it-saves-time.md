@@ -1,8 +1,9 @@
 # UX-4525: the advice turns the pool off on 8 cores, where it saves time
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-4524`, round 370 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-4524`, round 370 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_builders_line_sizes_by_host_regime.py`
+**Raises:** `bga/cli.py` `bga/correlate.py` - a third case of the line, with its reading.
 
 ## Motivation
 
@@ -36,3 +37,36 @@ Hosts of 16 cores and more, and the pool's own size.
 ## Acceptance Test
 
 On the three `4x8` captures of round 370 the proposed approach has `--jobserver auto`, or says that the pool read 6% faster to 1% slower there. On round 364's captures it stays off.
+
+## Decision (round 380, 2026-12-31)
+
+The owner chose to fix it before the next release. The small host ends at a core count: from 8 to 15 cores a chain that can fill them is `crowded` where the replay asks for two builders or more, and the pool is proposed at that count. The run's own wait for a core does not tell the two apart: the 4-core captures, where the pool saved nothing, waited as well. Nothing was read at 5 to 7 cores or at 16 and more with so wide a chain, so they keep `off`.
+
+## Outcome (round 380, 2026-12-31) — 🟢 Done
+
+**Premise:** held: three of three `4x8` captures printed `--jobserver off`.
+
+```text
+$ bga analyze RUN | grep '^Builders:'       before                         after
+255c7c61, 4x8, 8 cores                      4 with --jobserver off         4 with --jobserver auto, max-jobs 8
+2a2675bb, 4x8, 8 cores                      3 with --jobserver off         3 with --jobserver auto, max-jobs 8
+efeb09ef, 4x8, 8 cores                      3 with --jobserver off         3 with --jobserver auto, max-jobs 8
+round 360, the-rest, 4 cores                4 with --jobserver off         4 with --jobserver off, max-jobs 4
+```
+
+The auto row quotes the reading of 8 CPUs: "three real changes on 8 usable CPUs, at 4 builders, took 6% and 5% less time with it, and 1% more". Where one builder is proposed there, it quotes one wide element alone: 33.4 s off, 34.7 s auto.
+
+### Mutations verified red and reverted (6)
+
+| # | mutation | reddened |
+|---|---|---|
+| C1 | no host is crowded | `test_a_pool_is_proposed_where_elements_crowd_eight_to_fifteen_cores` and two others |
+| C2 | 4 cores are crowded too | the same, and three of `UX-1368` |
+| C3 | 16 cores are crowded too | the same |
+| C4 | one builder is a crowd | the same, and `test_one_element_alone_on_eight_cores_quotes_its_own_reading` |
+| C5 | the 4-vCPU reading is quoted at 8 | `test_one_element_alone_on_eight_cores_quotes_its_own_reading` |
+| C6 | the pool is sized as on a host with idle cores | `test_the_crowded_lines_quote_the_reading_of_eight_cores` |
+
+### Deviation from the Required Fix
+
+None. The readings are at 4 builders and two of the three proposals are 3: at 3 with the pool nothing was built.

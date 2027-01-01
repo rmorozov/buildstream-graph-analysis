@@ -323,5 +323,65 @@
   "file": "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",
   "sha": "eb0b996beaff7ceff60b677fef92301c6992d0dc",
   "round": 378
+ },
+ {
+  "file": "tests/unit/test_a_key_column_matches_exactly.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_a_page_says_each_thing_once.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_a_rail_click_lands_on_its_section.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_pointer_travel_is_a_budget.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_compact_page_fits_its_width.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_guards_measure_the_page.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_journey_has_an_answer_key.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_order_the_page_has.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_page_answers_what_to_fix_and_change.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_page_has_geometry.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_rail_takes_a_step.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
+ },
+ {
+  "file": "tests/unit/test_the_viewer_renders_the_schema.py",
+  "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
+  "round": 379
  }
 ]

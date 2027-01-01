@@ -383,5 +383,10 @@
   "file": "tests/unit/test_the_viewer_renders_the_schema.py",
   "sha": "2597e6e9935742f03c6c63590ac0afed4251f635",
   "round": 379
+ },
+ {
+  "file": "tests/unit/test_a_card_label_is_its_column_title.py",
+  "sha": "fbcb7fc47072bd9b06b1a2a0bbccfd35b1e5078a",
+  "round": 380
  }
 ]

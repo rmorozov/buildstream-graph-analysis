@@ -622,7 +622,8 @@ class BuildEfficiencyAnalyzer:
             # refusing without evidence.
             cut = self.run_context.cut_elements if self.run_context else []
             queue = self.run_context.build_queue if self.run_context else {}
-            counts = [queue.get('processed'), queue.get('skipped'), queue.get('failed'), len(cut)]
+            counts = [queue.get('processed'), queue.get('skipped'), queue.get('failed')]
+            counts.append(len(cut) if 'cut' in queue else 0)  # UX-4683: without the key `skipped` holds them
             recorded = all(isinstance(value, int) for value in counts)
             self.violations.append(
                 {

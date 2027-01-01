@@ -189,7 +189,7 @@ class RunContext:
     # them may be presented as a known-good run on that basis.
     build_outcome: Optional[dict] = None
     # UX-55: BuildStream's own closing Pipeline Summary, keyed by queue -
-    # `{"build": {"processed": int, "skipped": int, "failed": int}, ...}`.
+    # `{"build": {"processed": int, "skipped": int, "failed": int}, ...}`, and `cut` after a stop (UX-4683).
     # Another additive run-context/v9 extension. `skipped` is the count
     # of elements that were already cached, and it is the only thing in a
     # capture that distinguishes the two CI scenarios this tool serves: a

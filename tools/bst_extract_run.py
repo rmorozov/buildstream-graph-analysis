@@ -183,7 +183,7 @@ def _less_the_cut(queues: dict, cut: int) -> dict:
     build = queues.get("build") or {}
     if not cut or not isinstance(build.get("skipped"), int):
         return queues
-    return {**queues, "build": {**build, "skipped": max(0, build["skipped"] - cut)}}
+    return {**queues, "build": {**build, "skipped": max(0, build["skipped"] - cut), "cut": cut}}
 
 
 def _git_consistency_note(project_dir: str):

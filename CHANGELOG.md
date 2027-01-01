@@ -174,7 +174,7 @@ flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold 
   The column of the critical path that said "Fixing it saves" says "Fixing it shortens the path by".
 - **What a fix saves is said as the most it can save** (`UX-4493`), in `bga analyze` and `bga correlate` as on the page: "fixing it saves up to 5.9 min". The figures are the same.
 - **A stopped build has no cached element that it did not have** (`UX-4683`). BuildStream counts an element that a stop ended as skipped, and `bga` read that as cached: "2 already cached" with an empty cache.
-  A run extracted before keeps its counts; `bga extract` on its log writes them anew.
+  A run extracted before keeps its counts; `bga extract` on its log writes them anew, with the stopped elements under a key of their own, `queue_summary.build.cut`.
 - **The critical path of a build that did not reach its target is its work, not idle time** (`UX-4682`), and `bga snapshot` no longer says of such a build that it could not run.
 - **On 8 to 15 cores `bga analyze` proposes `--jobserver auto`** (`UX-4525`) where its replay asks for two builders or more and the critical path's `max-jobs` fills the cores. It proposed `off`, and three real changes on 8 took
   6% and 5% less time with the pool, and 1% more. On 4 cores, and for one wide element alone, it stays `off`. Only the text report says it.

@@ -25,13 +25,17 @@ Review 79: the documents still described the page that round 379 replaced. 22 se
 
 `bga analyze` and `bga correlate` say "saves up to" (`UX-4493`), as the page does.
 
+## The outside review
+
+One finding, true: the scheduled count of a stopped build that was extracted before held the stopped elements twice. Fixed on top of the cut (`UX-4683`).
+
 ## The release
 
 The Unreleased section stands under "In detail"; the head is new. `TestEveryVersionedReleaseIsTagged` is red until the tag `v0.12.0`, which is the owner's. It goes on the branch's last commit.
 
 ## Checks
 
-- **18 of 18 mutations red**, in the tasks' Outcomes.
+- **19 of 19 mutations red**, in the tasks' Outcomes.
 - 45 captures of real projects keep their attribution; 4,000 elements take the same time as on main.
 - **Not shown:** the Perfetto handoff, as the walk had no network.
 

@@ -5,6 +5,7 @@
 **Guard:** `tests/unit/test_a_stopped_build_is_not_a_failed_one.py`
 
 **Raises:** `tools/bst_extract_run.py`: the count without the cut elements.
+**Raises:** `bga/disclosure.py`: the new key is a known one.
 
 ## Motivation
 
@@ -27,7 +28,7 @@ track: judgement
 
 ## Required Fix
 
-The extraction takes the elements in `cut_elements` off the build queue's `skipped`, and the scheduled count holds them.
+The extraction takes the elements in `cut_elements` off the build queue's `skipped` and counts them under a key of their own, `cut`; the scheduled count holds them once.
 
 ## Out of Scope
 
@@ -43,18 +44,19 @@ A log whose summary says `skipped 2` with one element cut short gives 1 cached, 
 
 ```text
 before   {'processed': 4, 'skipped': 2, 'failed': 0}   4 built, 2 already cached
-after    {'processed': 4, 'skipped': 0, 'failed': 0}   4 built
+after    {'processed': 4, 'skipped': 0, 'failed': 0, 'cut': 2}   4 built
 ```
 
-The cache finding is gone with it. The log of the failed build (6 built, 1 failed) and of a finished one (3 built, 4 cached) give the counts that they gave.
+The cache finding is gone with it. A run without the key still has them in `skipped`, and its 6 scheduled elements stay 6; the outside review of the release found them counted twice, as 8. The log of the failed build (6 built, 1 failed) and of a finished one (3 built, 4 cached) give the counts that they gave.
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
 | M1 | the count as BuildStream wrote it | two cut elements with one cached, and one with none |
 | M2 | no floor at 0 | a log whose summary counts no skipped: -1 |
-| M3 | the cut elements are not among the scheduled | `test_the_cut_are_among_the_scheduled`: 5 for 6 |
+| M3 | the cut elements are not among the scheduled | `test_the_cut_are_scheduled_once[now]`: 5 for 6 |
+| M4 | they are added to a run without the key too | `test_the_cut_are_scheduled_once[before]`: 7 for 6 |
 
 ### Deviation from the Required Fix
 

@@ -240,14 +240,9 @@ def compute_ready_times(
     a new behavior, the same fallback root elements already used.
 
     Gating also only applies to `build`-type edges (P4-11, Part 5.1/32.2):
-    a `runtime`-only dependency's product is only needed at *runtime*,
-    not staged before the successor's build starts - per BuildStream's
-    own semantics, "an element's runtime dependencies are not available
-    to the element at build time." A `runtime`-only edge therefore does
-    not gate the successor's BUILD readiness at all, same as having no
-    edge for readiness purposes (it still counts fully for structural
-    analysis - reachability, blast radius, leaf/deferrability, Part
-    24/25 - which reads `graph.dependencies` directly, unfiltered).
+    an element's own `runtime`-only dependency is not staged before its
+    build starts. A build dependency's is, and the caller hands that in as
+    a `build` edge, from `gating_dependencies` (UX-4561).
 
     Args:
         normalized_spans: Output from normalize_timestamps
@@ -304,10 +299,9 @@ def validate_ordering(
     whenever a TRACK/FETCH task legitimately started before the
     dependency's build finished, which is normal, not an ordering bug.
 
-    Only `build`-type edges are checked (P4-11) - a `runtime`-only
-    dependency's BUILD is not required to finish before the successor's
-    BUILD starts (see compute_ready_times), so it would be a false
-    positive to flag that as an ordering violation.
+    Only `build`-type edges are checked (P4-11): an element's own
+    `runtime`-only dependency need not finish before its BUILD starts
+    (see compute_ready_times).
 
     After quantization, small negative gaps should disappear.
     Large negative gaps indicate ordering violations.
@@ -402,10 +396,8 @@ def clamp_task_starts(
     # replay's readiness gating, which can under-schedule the replay
     # makespan T_C below the certified LB, violating I2 (P1-26).
     #
-    # Only build-gating edges are included (P4-11) - a runtime-only
-    # dependency doesn't need to be staged before the successor's build
-    # starts (see compute_ready_times's identical filter), so replay
-    # must not gate the successor's readiness on it either.
+    # Only build-gating edges are included (P4-11): see
+    # compute_ready_times's identical filter.
     # `UX-481`: the task that put each element's artifact here, which is
     # its BUILD where it was built and its PULL where it was pulled -
     # see `_ARTIFACT_TASK_KINDS`. This was keyed on BUILD alone, so a

@@ -31,8 +31,7 @@ class ElementDependencyGraph:
     """
 
     def __init__(self, G=None, predecessors=None, successors=None, G_full=None, G_waits=None):
-        # UX-52: `G` is the *gating* graph - `runtime`-only edges removed,
-        # because they do not constrain build scheduling. `G_full` keeps
+        # UX-52: `G` is the graph of build edges, the project's own shape. `G_full` keeps
         # every edge, for the reachability questions that must count a
         # runtime edge just as much as a build one. See build_edg.
         self.G = G
@@ -49,11 +48,10 @@ def build_edg(graph):
     different ones and `build_element_graph`'s own docstring already says
     so:
 
-    - the *gating* graph excludes `runtime`-only edges, since a runtime
-      dependency's product "is not available to the element at build
-      time" and therefore does not constrain build scheduling. Everything
-      that models scheduling - critical path, depth, level decomposition,
-      choke points, slack, the improvement ranking - must use it.
+    - the graph of build edges, for the project's shape: depth, level
+      decomposition, choke points. An element's own runtime dependency
+      does not hold its build back; what a build dependency needs at run
+      time does, and `build_waiting_graph` has it (UX-4561).
     - the *full* graph keeps every edge, for reachability questions
       (leaf/deferrability, Part 24/25) which must count a runtime edge.
 

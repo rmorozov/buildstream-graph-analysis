@@ -16,7 +16,7 @@
 import { CARD_ROW, elementsDrawn, ownBody, plural } from "./tables.js";
 import { READER_LABELS, TERMS, attachBlockDoor, describedTerm, el, findingLink, title } from "./format.js";
 import { filterSection } from "./structured.js";
-import { elementStandsOut, programIs } from "./pairs.js";
+import { elementStandsOut, pathSavingTitle, programIs, savingSentence } from "./pairs.js";
 import { barList, copyText } from "./rows.js";
 import { joinHash } from "./viewstate.js";
 import { duration, elementAnchor, plainValue, svg } from "./primitives.js";
@@ -218,6 +218,7 @@ function joinDetail(record, entry) {
 
 const coresOf = (payload) => payload?.run_instance?.host_manifest?.cpu_count ?? null;
 const byGrade = (one, two) => GRADES.indexOf(one.severity) - GRADES.indexOf(two.severity);
+const ofTheRun = (payload, uid) => ({ cores: coresOf(payload), saving: (read, built) => savingSentence(payload, uid, read, built) });
 export function elementFacts(payload) {
   const facts = new Map();
   const touch = (uid) => {
@@ -248,7 +249,7 @@ export function elementFacts(payload) {
           // source declaration rather than written per field, so a new
           // entry in SOURCES is still one line.
           record.rows.push({
-            label: label ?? title(field, kind), value, kind, field, help,
+            label: typeof label === "function" ? label(payload) : label ?? title(field, kind), value, kind, field, help,
             path: `${array}[${idKey}=${entry[idKey]}].${field}`,
           });
         }
@@ -266,7 +267,7 @@ export function elementFacts(payload) {
     }
   }
   for (const row of payload?.binary_cost ?? []) facts.get(row.element)?.binaries.push(row);
-  for (const record of facts.values()) record.cores = coresOf(payload);
+  for (const record of facts.values()) Object.assign(record, ofTheRun(payload, record.element));
   return facts;
 }
 
@@ -397,7 +398,7 @@ export function elementFactsFor(payload, uid) {
   const known = elementFacts(payload).get(uid);
   const record = known ?? { element: uid, rows: [], findings: [],
                             entering: [], advice: [], evidence: [],
-                            lists: [], onDemand: true, cores: coresOf(payload),
+                            lists: [], onDemand: true, ...ofTheRun(payload, uid),
                             binaries: (payload?.binary_cost ?? []).filter((row) => row.element === uid) };
   record.rows.push(...mapRows(payload, uid, new Set(record.rows.map((row) => row.field))));
   record.lists = listsFor(payload, uid, record.lists);
@@ -472,11 +473,12 @@ export function ensureElementSection(payload, root, uid, options = {}) {
 const SOURCES = [
   ["headline.top_actions", "element_uid", [
     ["saving_us", "Worth fixing", "duration_us"],
+    ["replayed_delta_us", "Worth fixing", "duration_us"],
     ["downstream_count", null, "count"]]],
   ["critical_path_detail", "element_uid", [
     ["share_of_path", null, "share"],
     ["duration_us", null, "duration_us"],
-    ["realizable_saving_us", "A fix saves, alone", "duration_us"],
+    ["realizable_saving_us", pathSavingTitle, "duration_us"],
     ["element_kind", null, null]]],
   ["optimization_horizon", "element_uid", [
     ["makespan_after_us", null, "duration_us"]]],
@@ -622,7 +624,7 @@ const shown = (row, format) => (typeof row.value === "number" ? format(row.value
 //: How many programs a card draws.
 const PROGRAMS_SHOWN = 4;
 // `UX-4621`: the figures a reader decides by, first in the fold.
-const KEY_FIGURES = ["share_of_path", "saving_us", "makespan_after_us", "cores_busy", "cpu_us", "peak_rss_bytes", "rebuild_count",
+const KEY_FIGURES = ["share_of_path", "saving_us", "replayed_delta_us", "makespan_after_us", "cores_busy", "cpu_us", "peak_rss_bytes", "rebuild_count",
   "slack", "weighted_duration_us", "downstream_count", "unweighted_depth"];
 function pairList(rows, format) {
   const doors = [];
@@ -726,7 +728,6 @@ function elementSection(record, places, investigate, format, bounded = null) {
   const advised = bounded?.("recommendations", advice.map(({ severity, text }) => ({ severity, text })));
   const full = split && record.advice?.find((one) => one.id === "starved-for-a-core");
   const took = record.rows.find((one) => one.field === "duration_us") ?? record.maps?.find((one) => one.field === "element_durations") ?? record.rows.find((one) => one.field === "element_durations");
-  const saves = read("saving_us") ?? read("realizable_saving_us");
   // `UX-4657`: what became of it and what a fix would give, in one line at the head.
   section.append(el("p", { "data-role": "verdict", "data-advice": full?.id, "data-severity": full?.severity }, [
     // The path gives an element taken from the cache no time.
@@ -734,7 +735,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
       : split ? `${not > 0 ? `${format(of, "count")} of its ${format(of + not, "count")} processes` : "It"} ran for ${format(ran, "duration_us")} of CPU and waited ${format(waited, "duration_us")} for a free core.`
         : `It took ${shown(took, format)}.`,
     full ? "It needs less work or more cores, not a new recipe." : null,
-    saves > 0 ? `Made faster, it saves up to ${format(saves, "duration_us")}.` : took?.value > 0 && read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null,
+    record.saving?.(read, took?.value > 0),
   ].filter(Boolean).join(" ")));
   if (split) {
     const bar = el("div", { class: "split", "aria-hidden": "true" }, el("span"), el("span"));

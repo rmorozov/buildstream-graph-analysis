@@ -1,4 +1,4 @@
-"""UX-4468: a cached element does not join what it was made from to what was built on top of it.
+"""UX-4468, UX-4561: what a build waited for is what the path runs through, a dependency's runtime needs among it.
 
 Of round 360's five elements on a path longer than their build, two had run at the same time with one in the cache between.
 """
@@ -9,7 +9,7 @@ import pytest
 
 from bga import edge_whatif
 from bga.analyzer import BuildEfficiencyAnalyzer
-from bga.correlate import project_without_edges
+from bga.correlate import find_restructuring_findings, project_without_edges
 from bga.graph.edg import compute_critical_path
 from bga.graph.waits import gating_dependencies, what_ran
 from bga.ingest.models import DependencyEdge, Element, Graph, RunContext, TaskKey, TaskKind, TaskSpan, Trace
@@ -190,3 +190,59 @@ def test_a_second_analysis_of_one_graph_reads_its_own_trace(tmp_path):
     analyzer.trace.spans = [span for span in analyzer.trace.spans if span.task_key.element_uid != "lib.bst"]
     analyzer.normalize()
     assert not {dep.predecessor for dep in gating_dependencies(analyzer.graph)} & {"lib.bst"}
+
+
+BUILT = {"rt.bst": (BUILD, 0, 60), "lib.bst": (BUILD, 0, 10), "app.bst": (BUILD, 60, 90)}
+
+
+@pytest.mark.parametrize("ran", (BUILT, {}), ids=("a trace", "no trace"))
+def test_what_a_built_dependency_runs_with_is_waited_for(ran):
+    """UX-4561: `app` builds on `lib`, and `lib` runs with `rt`, which ended last."""
+    graph = _graph([("rt.bst", "lib.bst", "runtime", None), ("lib.bst", "app.bst", "build", False)], ran)
+    length, path = compute_critical_path(graph, {"rt.bst": 60_000_000, "lib.bst": 10_000_000, "app.bst": 30_000_000})
+    assert (length, path) == (90_000_000, ["rt.bst", "app.bst"])
+    assert sorted((dep.predecessor, dep.successor) for dep in gating_dependencies(graph)) == [
+        ("lib.bst", "app.bst"),
+        ("rt.bst", "app.bst"),
+    ]
+
+
+def test_a_chain_of_runtime_needs_is_waited_for_to_its_end():
+    edges = [
+        ("low.bst", "rt.bst", "runtime", None),
+        ("rt.bst", "lib.bst", "runtime", None),
+        ("lib.bst", "app.bst", "build", False),
+    ]
+    gates = _gates(edges, {**BUILT, "low.bst": (BUILD, 0, 50)})
+    assert ("low.bst", "app.bst") in gates and ("low.bst", "rt.bst") not in gates
+
+
+def test_a_built_dependencys_need_that_is_not_recorded_goes_by_the_clock():
+    """A capture from before `also_runtime`: `app` waited for `old` where it started after it, not where they ran together."""
+    edges = [("old.bst", "lib.bst", "build", None), ("lib.bst", "app.bst", "build", False)]
+    ran = {"old.bst": (BUILD, 0, 60), "lib.bst": (BUILD, 60, 70), "app.bst": (BUILD, 70, 90)}
+    assert _gates(edges, ran) == [("lib.bst", "app.bst"), ("old.bst", "lib.bst")], "`lib` holds `app` already"
+
+
+ANALYSIS = {
+    "critical_path_detail": [{"element_uid": "rt.bst"}, {"element_uid": "app.bst"}],
+    "elements": {"slack": {"rt.bst": 0, "lib.bst": 50_000_000, "app.bst": 0}},
+}
+UNREAD = {"declared_vs_used": {"unused_candidates": [{"element": "app.bst", "dependency": "lib.bst"}]}}
+
+
+def test_an_unread_edge_that_holds_the_path_back_through_a_runtime_need_is_named():
+    """`lib` is off the path and `rt` is on it: `app` read neither, so without `lib` it starts at once."""
+    graph = _graph([("rt.bst", "lib.bst", "runtime", None), ("lib.bst", "app.bst", "build", False)], BUILT)
+    (found,) = find_restructuring_findings(ANALYSIS, UNREAD, _tasks(graph, BUILT), CONTEXT, graph.dependencies)
+    assert found["edges"] == [["lib.bst", "app.bst"]] and found["projection"]["saving_us"] == 30_000_000
+
+
+def test_an_edge_off_the_path_that_saves_nothing_is_not_named():
+    edges = [
+        ("rt.bst", "lib.bst", "runtime", None),
+        ("lib.bst", "app.bst", "build", False),
+        ("rt.bst", "app.bst", "build", False),
+    ]
+    graph = _graph(edges, BUILT)
+    assert find_restructuring_findings(ANALYSIS, UNREAD, _tasks(graph, BUILT), CONTEXT, graph.dependencies) == []

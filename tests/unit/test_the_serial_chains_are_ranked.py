@@ -82,7 +82,7 @@ def _graph_for(run):
     published in the payload, so a walk is checked against the same
     graph the analyzer built it from."""
     _, graph, _ = load_all(pathlib.Path(run))
-    return build_edg(graph).G
+    return build_edg(graph).G_waits  # UX-4561: a runtime need of a dependency is a hop too
 
 
 def _assert_ranked(chains, graph):

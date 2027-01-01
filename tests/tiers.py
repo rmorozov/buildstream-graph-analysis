@@ -807,6 +807,8 @@ MEDIUM = (
     "tests/unit/test_a_page_hands_over_what_it_holds.py",  # 2.7s
     # `UX-4665`: seven pages of one toy build. Alone, -n 0: 5.5s.
     "tests/unit/test_a_recipe_has_a_page_of_its_own.py",  # 5.5s
+    # `UX-4670`: one small build, exported and opened. Alone, -n 0: 1.2s.
+    "tests/unit/test_a_fix_saves_one_figure_on_the_page.py",  # 1.2s
     # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.
     "tests/unit/test_the_compare_step_says_how_it_judges.py",  # 2.2s
     "tests/unit/test_a_blast_is_what_the_cache_keys_say.py",  # 2.7s

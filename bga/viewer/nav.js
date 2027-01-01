@@ -624,7 +624,7 @@ export function paletteFacts(payload, uid) {
   return {
     duration_us: duration,
     share_of_path: detail?.share_of_path ?? null,
-    saving_us: action?.saving_us ?? null,
+    saving_us: action?.saving_us ?? action?.replayed_delta_us ?? null,
   };
 }
 

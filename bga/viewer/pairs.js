@@ -128,7 +128,7 @@ export function elementSignalTable(elements, node, join = null,
     .filter((name) => name !== "element" && name !== SAVES);
   const hint = {
     [COLUMNS]: [{ key: "element", title: "Element" },
-                ...saves?.size ? [{ key: SAVES, title: "A fix saves, alone", quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
+                ...saves?.size ? [{ key: SAVES, title: ALONE, quantity: "duration_us", description: CEILING, absent: (row) => (UNPRICED.has(row) ? "not priced" : null) }] : [],
                 ...columns.map((name) => {
                   // `UX-835`: no blanket "count" here - `mapTable`'s
                   // record branch above already learned this default
@@ -164,9 +164,26 @@ const TITLES = { element_durations: "Took", runq_us: "Waited for a core" };
 //: `UX-4627`: rows of the path past the ones `bga` prices (`REALIZABLE_SAVING_CANDIDATES`): what a fix saves is not known, which is not none.
 const UNPRICED = new WeakSet();
 
+/** `UX-4670`: whether the critical path sets the length of the build. Elsewhere what a fix takes off the path is not what it takes off the build. */
+const chainSetsIt = (payload) => payload?.headline?.diagnosis === "chain_bound";
+
+const ALONE = "A fix saves, alone";
+/** What a card calls the saving of the path: the table's own title where the path is the build, else what it is. */
+export const pathSavingTitle = (payload) => (chainSetsIt(payload) ? ALONE : "Fixing it shortens the path by");
+
+/** `UX-4670`: what fixing one element takes off the build, in the one sentence its card and its page both say: the first screen's figure, the path's only
+ * where the path sets the length, else that it was not priced. */
+export function savingSentence(payload, uid, read, built = true) {
+  const chain = chainSetsIt(payload), saves = read("saving_us") ?? read("replayed_delta_us") ?? (chain ? read("realizable_saving_us") : undefined);
+  if (saves > 0) return `Made faster, it saves up to ${quantity(saves, "duration_us")}.`;
+  if (!built) return null;
+  if (!chain) return `What a fix of it saves was not priced: bga whatif RUN --element ${uid} replays one.`;
+  return read("observed_critical") === false ? "It is off the critical path, so making it faster saves nothing now." : null;
+}
+
 /** `UX-4627`: what fixing each element takes off the build, `null` where it was not priced; empty where the critical path does not set its length. */
 function elementSaves(payload) {
-  const path = payload?.headline?.diagnosis === "chain_bound" ? payload.critical_path_detail ?? [] : [];
+  const path = chainSetsIt(payload) ? payload?.critical_path_detail ?? [] : [];
   if (!path.some((one) => one[SAVES] > 0)) return new Map();
   return new Map(path.filter((one) => one.duration_us > 0).map((one) => [one.element_uid, one[SAVES] ?? null]));
 }
@@ -182,8 +199,8 @@ export function elementStandsOut(payload) {
   const path = payload?.critical_path_detail ?? [];
   // A saving under a hundredth of the path stands out from nothing.
   const least = path.reduce((sum, one) => sum + (one.duration_us ?? 0), 0) / 100;
-  for (const [uid, us] of [...(payload?.headline?.top_actions ?? []).map((one) => [one.element_uid, one.saving_us]),
-    ...path.map((one) => [one.element_uid, one.realizable_saving_us])]) {
+  for (const [uid, us] of [...(payload?.headline?.top_actions ?? []).map((one) => [one.element_uid, one.saving_us ?? one.replayed_delta_us]),
+    ...chainSetsIt(payload) ? path.map((one) => [one.element_uid, one.realizable_saving_us]) : []]) {
     if (us > 0 && us >= least && !said.has(uid)) add(uid, `saves up to ${quantity(us, "duration_us")}`);
   }
   for (const { element, recommendations } of payload?.element_join ?? []) {

@@ -109,8 +109,16 @@ def _behind_a_runtime_dependency(root, seconds=25):
     (root / "run/graph.json").write_text(json.dumps(graph), encoding="utf-8")
     trace = json.loads((root / "run/trace.json").read_text(encoding="utf-8"))
     span = {"task_key": "rt.bst|BUILD|BUILD|0", "dur_us": seconds * S, "resources": ["PROCESS"]}
-    trace["spans"].append({**span, "ts_us": min(one["ts_us"] for one in trace["spans"])})
+    began = min(one["ts_us"] for one in trace["spans"])
+    (core,) = (one["ts_us"] + one["dur_us"] for one in trace["spans"] if one["task_key"].startswith("core.bst|BUILD"))
+    late = began + seconds * S - core
+    for one in trace["spans"]:
+        one["ts_us"] += late if one["ts_us"] >= core else 0
+    trace["spans"].append({**span, "ts_us": began})
     (root / "run/trace.json").write_text(json.dumps(trace), encoding="utf-8")
+    context = json.loads((root / "run/run-context.json").read_text(encoding="utf-8"))
+    context["wall_clock"]["end_us"] += late
+    (root / "run/run-context.json").write_text(json.dumps(context), encoding="utf-8")
     return str(root / "run")
 
 

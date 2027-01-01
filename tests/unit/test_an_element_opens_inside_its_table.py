@@ -129,7 +129,11 @@ def payload(uri):
 def got():
     uri = pages.two_plane_uri(pages.REVIEW_SHAPE)
     said = payload(uri)
-    kept = {"path": said["critical_path_detail"], "took": said["elements"]["element_durations"]}
+    kept = {
+        "path": said["critical_path_detail"],
+        "took": said["elements"]["element_durations"],
+        "head": said["headline"],
+    }
     with Browser(chrome) as browser:
         yield {
             width: {**browser.measure(uri, _READ, width, height), "payload": kept}
@@ -178,16 +182,20 @@ class TestAnElementOpensInsideItsTable:
         assert 2 <= len(got[width]["figures"]) <= 6, got[width]["figures"]
 
     def test_a_card_says_what_fixing_it_saves_or_that_it_is_off_the_path(self, got, width):
-        """`UX-4627`: the table has its own column for it now; the card's row keeps the sentence."""
+        """`UX-4627`: the table has its own column for it now; the card's row keeps the sentence.
+
+        `UX-4670`: the path does not set this run's length and no fix is priced, so the path's savings are not said
+        (`test_a_fix_saves_one_figure_on_the_page.py` has the priced ones).
+        """
         seen = got[width]
         path = [row["element_uid"] for row in seen["payload"]["path"]]
         least = sum(row["duration_us"] for row in seen["payload"]["path"]) / 100
-        worth = {row["element_uid"]: row.get("realizable_saving_us") or 0 for row in seen["payload"]["path"]}
-        assert sum(us >= least for us in worth.values()) > 3 and len(seen["stands"]) > 10, worth
+        head = seen["payload"]["head"]
+        on_path = [row.get("realizable_saving_us") or 0 for row in seen["payload"]["path"]]
+        assert head["diagnosis"] == "scheduler_bound" and len(seen["stands"]) > 10, head
+        assert sum(us >= least for us in on_path) > 3, on_path
         for uid, said in seen["stands"].items():
-            saves = f"Saves up to {shown.duration(worth.get(uid, 0))}"
-            first = said.split(" · ")[0]
-            assert (first == saves) if worth.get(uid, 0) >= least else ("aves up to" not in said), (uid, said)
+            assert "aves up to" not in said, (uid, said)
             assert "ff the critical path" not in said or (uid not in path and seen["payload"]["took"][uid] >= least), (
                 uid,
                 said,

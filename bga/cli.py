@@ -1137,8 +1137,8 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
                 f"  No builders count proposed: no step gains {knee_gain:.0%} - "
                 f"{_replay_reading(walls, contention['builders'], contention)}"
             )
-    elif recommendation.get('jobserver') == 'off':
-        lines = _builders_off_lines(recommendation)
+    elif recommendation.get('regime') in _BECAUSE:
+        lines = _builders_replayed_lines(recommendation)
     else:
         # UX-1363: this run's replay is the evidence; the safe-cap rule is another fixture's, labelled so.
         walls, knee = recommendation['sweep_walls_us'], recommendation['sweep_knee']
@@ -1182,14 +1182,18 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
     return lines
 
 
-#: UX-1368: why a regime that proposes `--jobserver off` does, by regime.
-_OFF_BECAUSE = {
+#: UX-1368: why a regime whose builders come from the replay proposes its jobserver mode, by regime.
+_BECAUSE = {
+    'crowded': "{host} cores, no more than the critical path's max-jobs={chain}, so elements that build at the same time "
+    "crowd them, and one pool holds their jobs to the cores",
     'small': "a small host: {host} cores, no more than the critical path's max-jobs={chain}, so the chain alone "
     "fills them and --jobserver auto has no idle cores to lend",
     'serial': "a serial chain: the critical path builds at max-jobs=1, so --jobserver auto has no width to give it",
 }
 #: UX-1368: the reading each regime's auto row stands on, never this run's.
 _AUTO_READ = {
+    'crowded': "three real changes on 8 usable CPUs, at 4 builders, took 6% and 5% less time with it, and 1% more",
+    'alone': "one wide element at 8 jobs on 8 CPUs read 33.4 s off, 34.7 s auto",
     'small': "a 4-vCPU (2-core SMT) auto pair read 235 s -> 233 s, -1%, inside noise",
     'serial': "a serial chain of -j1 elements read 30.25 s off, 30.46 s auto",
     'fat': "read on 13-mixed-graph, 16 Graviton cores: 143.6 s -> 118.3 s, not on this run",
@@ -1270,25 +1274,27 @@ def _durations_held(recommendation: dict) -> str:
     return "durations held fixed"
 
 
-def _builders_off_lines(recommendation: dict) -> list[str]:
-    """UX-1368: builders and max-jobs with the jobserver off, from this run's replay."""
+def _builders_replayed_lines(recommendation: dict) -> list[str]:
+    """UX-1368: builders and max-jobs from this run's replay, where no core is idle for a pool to lend."""
     walls, knee, builders = recommendation['sweep_walls_us'], recommendation['sweep_knee'], recommendation['builders']
     at = _replay_wall(walls, builders)
     gain = (at - min(walls)) / at if at else 0.0
-    why = _OFF_BECAUSE[recommendation['regime']].format(
+    why = _BECAUSE[recommendation['regime']].format(
         host=recommendation['host_cpu_count'], chain=recommendation['critical_path_max_jobs']
     )
     tail = f"; more builders buy {gain:.1%} on the replay, which does not model their contention" if gain else ""
     if recommendation['builders_source'] != 'capacity':
         tail += f"; builders from the {recommendation['builders_source']}"
     return [
-        f"Builders: {builders} with --jobserver off, max-jobs {recommendation['max_jobs']} - {why}; "
+        f"Builders: {builders} with --jobserver {recommendation['jobserver']}, max-jobs {recommendation['max_jobs']} - {why}; "
         f"{_replay_reading(walls, builders, recommendation.get('sweep_contention'))}, its knee at {knee}{tail}"
     ]
 
 
 def _approach_lines(recommendation: dict) -> list[str]:
     """UX-1368: one row per approach, its flags and replay wall, and the reading it stands on."""
+    from bga.correlate import CROWDED_HOST_CPUS
+
     host, chain, regime = (
         recommendation['host_cpu_count'],
         recommendation['critical_path_max_jobs'],
@@ -1303,14 +1309,20 @@ def _approach_lines(recommendation: dict) -> list[str]:
             continue
         flags = f"--builders {count} --max-jobs {jobs}" + ("" if mode in ('off', None) else f" --jobserver {mode}")
         if name == 'off':
-            note = "proposed" if approach['proposed'] else f"the chain stays at {jobs} of {host} cores"
+            note = (
+                "proposed"
+                if approach['proposed']
+                else "elements crowd the cores"
+                if regime == 'crowded'
+                else f"the chain stays at {jobs} of {host} cores"
+            )
         elif name == 'auto':
             note = (
                 ("proposed; " if approach['proposed'] else "")
-                + _AUTO_READ[regime]
+                + _AUTO_READ['alone' if regime == 'small' and host in CROWDED_HOST_CPUS else regime]
                 + (
                     ""
-                    if regime == 'fat'
+                    if regime in ('fat', 'crowded')
                     else f"; builders = {host} cores less the chain's {chain}, at least two ready chains"
                 )
             )

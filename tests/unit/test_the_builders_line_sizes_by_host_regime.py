@@ -191,3 +191,50 @@ def test_an_off_headline_past_the_sweep_claims_no_wall_or_gain():
     assert lines[0].startswith("Builders: 48 with --jobserver off, max-jobs 64 - a small host"), lines[0]
     assert "this run's replay stops at 32 builders, so 48 is not swept, its knee at 32" in lines[0]
     assert "more builders buy" not in lines[0]
+
+
+# UX-4525: on 8 to 15 cores that the chain alone can fill, a pool pays where two or more elements crowd them.
+EIGHT = ([656_000_000, 420_000_000, 380_000_000, 375_000_000] + [374_000_000] * 12, 3)
+
+
+@pytest.mark.parametrize(
+    ("host", "chain", "capacity", "regime", "mode"),
+    [
+        (8, 8, 3, "crowded", "auto"),
+        (15, 16, 2, "crowded", "auto"),
+        (8, 8, 1, "small", "off"),
+        (7, 8, 3, "small", "off"),
+        (16, 16, 3, "small", "off"),
+        (4, 4, 3, "small", "off"),
+        (8, 1, 3, "serial", "off"),
+        (8, 4, 3, "fat", "auto"),
+    ],
+)
+def test_a_pool_is_proposed_where_elements_crowd_eight_to_fifteen_cores(host, chain, capacity, regime, mode):
+    sized = _sized(17, host, chain, EIGHT, (4, chain), capacity=capacity)
+    assert (sized["regime"], sized["jobserver"]) == (regime, mode)
+    assert [a["name"] for a in sized["approaches"] if a["proposed"]] == [mode]
+
+
+def test_the_crowded_lines_quote_the_reading_of_eight_cores():
+    lines = _builder_pool_text_lines(_sized(17, 8, 8, EIGHT, (4, 8), capacity=3))
+    assert lines[0].startswith(
+        "Builders: 3 with --jobserver auto, max-jobs 8 - 8 cores, no more than the critical path's"
+    )
+    (auto,) = [line for line in lines if line.startswith("    auto: ")]
+    assert auto.startswith(
+        "    auto: --builders 3 --max-jobs 8 --jobserver auto - 6.3 min; proposed; three real changes on 8"
+    )
+    (off,) = [line for line in lines if line.startswith("    off: ")]
+    assert "proposed" not in off and off.endswith("elements crowd the cores")
+
+
+def test_one_element_alone_on_eight_cores_quotes_its_own_reading():
+    lines = _builder_pool_text_lines(_sized(17, 8, 8, EIGHT, (4, 8), capacity=1))
+    (auto,) = [line for line in lines if line.startswith("    auto: ")]
+    assert "one wide element at 8 jobs on 8 CPUs read 33.4 s off, 34.7 s auto" in auto and "4-vCPU" not in auto
+
+
+def test_a_crowded_host_where_nothing_fits_proposes_nothing():
+    sized = _sized(17, 8, 8, EIGHT, (4, 8), capacity=ZERO)
+    assert (sized["builders"], sized["jobserver"]) == (None, None)

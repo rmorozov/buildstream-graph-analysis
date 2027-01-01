@@ -948,10 +948,9 @@ class BuildEfficiencyAnalyzer:
         # the wait.
         #
         # Only build-gating edges are included (P4-11, same filter as
-        # compute_ready_times/clamp_task_starts) - a runtime-only
-        # dependency's BUILD finishing has no causal bearing on when the
-        # successor's own work can start, so it must not become a
-        # responsible predecessor in the blame chain either.
+        # compute_ready_times/clamp_task_starts) - an element's own runtime-only
+        # dependency has no bearing on when its work can start; a build
+        # dependency's has (UX-4561).
         build_task_by_element: dict[str, str] = {}
         tasks_by_element: dict[str, list[str]] = defaultdict(list)
         for task in self.normalized_tasks:

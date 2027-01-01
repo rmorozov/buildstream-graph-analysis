@@ -94,9 +94,11 @@ with the pool or without it, and `--max-jobs 1` took 21% to 88% longer
 **On 8 cores, turn the pool on for a build of many elements** (`UX-4524`). Three real changes took 5% and 6% less time
 with it, and 1% more, against bst's own 4 builders with 8 jobs. It also ends the choice of `max-jobs`: without the pool,
 4 jobs in place of 8 took 2% and 1% less time in two changes and 17% more in the third, and with it 4 and 8 took the
-same. `bga analyze` still proposes `--jobserver off` there (`UX-4525`).
+same. `bga analyze` proposes `--jobserver auto` on 8 to 15 cores that the chain alone can fill, where its replay
+asks for two builders or more (`UX-4525`). A build of one wide element gains nothing from the pool there
+(33.4 s without, 34.7 s with), and it keeps `--jobserver off`.
 
-On a small host and a serial chain, `bga analyze` proposes `--jobserver off`,
+On any other small host and on a serial chain, `bga analyze` proposes `--jobserver off`,
 `max-jobs` at most the cores, and the builders its capacity
 recommendation reads off this run's replay. It prints every approach
 beside the proposed one: off, auto at the cap, BuildStream's defaults

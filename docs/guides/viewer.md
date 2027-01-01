@@ -314,7 +314,9 @@ in the main one.
 Where the critical path sets the build's length, the rows stand by what
 *Fixing it saves* at most, and a line under them says how many built elements
 save nothing. An element past the 64 that `bga` prices says *not priced*.
-Where it does not, they stand by what they took (`UX-4627`).
+Where it does not, they stand by what they took (`UX-4627`), and an opened
+element says what the first screen does of a fix, or that none was priced
+(`UX-4670`).
 **⋯** holds Copy, the number of rows and what the box reads.
 
 ### The shape of the graph (`UX-4634`)

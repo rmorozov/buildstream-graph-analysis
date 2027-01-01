@@ -821,10 +821,7 @@ class DiagnosticsAnalyzer:
         # "probability of being on the critical (gating) path under
         # duration perturbation" (Part 26), the same critical-path
         # concept compute_critical_path/compute_slack use (Part 14.1) -
-        # a runtime-only edge doesn't gate build scheduling, so including
-        # it here would make this Monte-Carlo path disagree with the
-        # analyzer's own single observed critical path over what "the
-        # critical path" even means.
+        # read off the same edges, so that the two name one path.
         predecessors, successors, in_degree = build_waiting_graph(self.graph)
 
         # Part 41.2's other half - "only durations and dynamic

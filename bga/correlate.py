@@ -682,20 +682,37 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
     return view
 
 
+def _runs_with_the_path(on_path: set, dependencies) -> set:
+    """The elements that need one of `on_path` at run time, at any depth: a build that waits for one waits for it (`UX-4561`)."""
+    needed_by: dict[str, list[str]] = {}
+    for edge in dependencies or ():
+        if edge.dependency_type == "runtime" or getattr(edge, "also_runtime", None):
+            needed_by.setdefault(edge.predecessor, []).append(edge.successor)
+    found, left = set(), list(on_path)
+    while left:
+        for uid in needed_by.get(left.pop(), ()):
+            if uid not in found:
+                found.add(uid)
+                left.append(uid)
+    return found
+
+
 # UX-82: an unread edge is only worth restructuring around if it is
-# holding the build up. Both endpoints on the critical path is the
+# holding the build up. An end on the critical path, and a start that is
+# on it or runs with one of it, is the
 # cheapest honest filter - the projection below then tells the truth
 # about what removing them is actually worth, so this bound only has to
 # be *permissive enough*, not exact.
-def _unread_gating_edges(analysis: dict, native_report: dict) -> list[tuple]:
+def _unread_gating_edges(analysis: dict, native_report: dict, dependencies=None) -> list[tuple]:
     """`(predecessor, successor)` build edges measured never-read that
-    also sit on the critical path.
+    also sit on the critical path, or make an element of it wait for one.
 
     The producer reports `{element, dependency}` where `element` is the
     consumer, so the graph edge runs `dependency -> element`.
     """
     declared = native_report.get("declared_vs_used") or {}
     on_path = set(schemas.critical_path_uids(analysis))
+    gating = on_path | _runs_with_the_path(on_path, dependencies)
     known = _declared_elements(analysis)
     edges = []
     for entry in declared.get("unused_candidates") or []:
@@ -704,7 +721,7 @@ def _unread_gating_edges(analysis: dict, native_report: dict) -> list[tuple]:
             continue
         if known and (predecessor not in known or successor not in known):
             continue
-        if predecessor in on_path and successor in on_path:
+        if predecessor in gating and successor in on_path:
             edges.append((predecessor, successor))
     return sorted(set(edges))
 
@@ -2148,6 +2165,11 @@ def with_own_sweep(recommendation: dict, sweep: Optional[tuple]) -> dict:
 BST_DEFAULT_BUILDERS = 4
 
 
+#: UX-4525: cores the chain alone can fill, where several elements at once crowd them and a pool was read to pay
+#: (UX-4524, 8 CPUs: 6% faster to 1% slower). On 4 it saved nothing (UX-4520); 5 to 7, and 16 and more, are not read.
+CROWDED_HOST_CPUS = range(8, 16)
+
+
 def host_regime(host_cpu_count: Optional[int], chain_max_jobs: Optional[int]) -> Optional[str]:
     """UX-1368: `small` when the chain's own width fills the host, `serial` for a `-j1` chain, else `fat`."""
     if not host_cpu_count or not chain_max_jobs:
@@ -2206,7 +2228,8 @@ def size_by_regime(
 
     `configured` is `(builders, max-jobs, jobserver label)` as run. Only a fat host (cores above a
     wide chain's max-jobs) has idle cores for `--jobserver auto` to lend; elsewhere builders come
-    from `capacity` (the capacity recommendation), else the replay knee, with the jobserver off. A
+    from `capacity` (the capacity recommendation), else the replay knee, with the jobserver off, or on
+    where two or more elements crowd `CROWDED_HOST_CPUS` (`crowded`, UX-4525). A
     capacity of 0 (nothing fits) proposes nothing; a count past the sweep has no replay wall.
     """
     walls, knee, host = (
@@ -2221,17 +2244,20 @@ def size_by_regime(
     fits = capacity.get('recommended_builders')
     source = 'capacity' if fits is not None else ('knee, capacity withheld' if 'withheld' in capacity else 'knee')
     default_jobs = min(host, BST_MAX_JOBS_CEILING)
+    replayed = min(knee if fits is None else fits, host)
+    if regime == 'small' and host in CROWDED_HOST_CPUS and replayed > 1:
+        regime = 'crowded'
     approaches = [
         {
             'name': 'off',
-            'builders': min(knee if fits is None else fits, host),
+            'builders': replayed,
             'max_jobs': min(max_jobs or default_jobs, host),
             'jobserver': 'off',
         },
         {
             'name': 'auto',
-            'builders': recommendation['safe_builder_cap'],
-            'max_jobs': max_jobs or default_jobs,
+            'builders': replayed if regime == 'crowded' else recommendation['safe_builder_cap'],
+            'max_jobs': min(max_jobs or default_jobs, host) if regime == 'crowded' else max_jobs or default_jobs,
             'jobserver': 'auto',
         },
         {'name': 'defaults', 'builders': BST_DEFAULT_BUILDERS, 'max_jobs': default_jobs, 'jobserver': 'off'},
@@ -2239,7 +2265,7 @@ def size_by_regime(
     seen = {(a['builders'], a['max_jobs'], a['jobserver']) for a in approaches}
     if builders and max_jobs and (builders, max_jobs, mode) not in seen:
         approaches.insert(2, {'name': 'configured', 'builders': builders, 'max_jobs': max_jobs, 'jobserver': mode})
-    proposed = None if fits == 0 else ('auto' if regime == 'fat' else 'off')
+    proposed = None if fits == 0 else ('auto' if regime in ('fat', 'crowded') else 'off')
     for approach in approaches:
         count = approach['builders']
         approach['replay_wall_us'] = walls[count - 1] if count and count <= len(walls) else None
@@ -2249,7 +2275,7 @@ def size_by_regime(
     sized.update(
         builders=chosen['builders'], max_jobs=chosen['max_jobs'], configured=configured, builders_source=source
     )
-    if proposed != 'auto':
+    if regime != 'fat' or proposed is None:
         sized['graph_only_knee'] = None
     if fits == 0:
         sized['refused'] = capacity.get('verdict') or "the capacity recommendation finds no builders count that fits"
@@ -3469,13 +3495,16 @@ def find_restructuring_findings(
     reason to look at the group at all, which five separate rows at the
     bottom of a list did not provide.
     """
-    edges = _unread_gating_edges(analysis, native_report)
+    edges = _unread_gating_edges(analysis, native_report, dependencies)
     if not edges:
         return []
     findings = []
+    on_path = set(schemas.critical_path_uids(analysis))
     for group in _connected_edge_groups(edges):
         elements = sorted({uid for edge in group for uid in edge})
         projection = project_without_edges(tasks, run_context, group, dependencies)
+        if not (projection or {}).get('saving_us') and not on_path.issuperset(elements):
+            continue  # UX-4561: an edge off the path is named for what it saves only
         findings.append(
             {
                 'id': 'unread-gating-chain',

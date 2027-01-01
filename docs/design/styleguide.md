@@ -2212,6 +2212,10 @@ keeps its own bound: whole at 80, folded in its middle past that.
 `?` and `{ }` at its right edge, with no border until they are pointed at
 or focused. A section with nothing to say is one line.
 
+**What a fix saves is one figure wherever it is said** (`UX-4670`): the first
+screen's. A figure of the critical path says that it is one, and a fix that
+was not priced says so.
+
 ## 3p. A chapter is questions with their answers (round 368)
 
 Measured on the same build with every chapter open: 17,327 px at 1440 and
@@ -2797,7 +2801,7 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3k | `test_a_findings_element_list_is_bounded.py`, `test_every_step_past_a_bound_is_bounded.py`, `test_a_pager_continues_the_view.py`, `test_a_population_key_is_declared.py`, `test_a_fold_label_reads_as_its_cell.py`, `test_a_blast_answer_opens_one_page_of_elements.py`, `test_a_new_control_class_lands_declared.py` | `UX-1032`'s census, at the 4,002-element run; `UX-1028`/`UX-1029`/`UX-1030` closed the three violations it found |
 | §3m | `test_a_finding_is_a_row.py` | `UX-4484` |
 | §3n | `test_an_element_card_is_a_row.py` | `UX-4486`, `UX-4488` |
-| §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py` | `UX-4490`, `UX-4491`, `UX-4492` |
+| §3o | `test_a_page_says_each_thing_once.py`, `test_a_new_control_class_lands_declared.py`, `test_a_fix_saves_one_figure_on_the_page.py` | `UX-4490`, `UX-4491`, `UX-4492`, `UX-4670` |
 | §3p | `test_a_chapter_is_questions_and_answers.py` | `UX-4494`, `UX-4495`, `UX-4496` |
 | §3q | `test_an_element_opens_inside_its_table.py` | `UX-4620`, `UX-4621`, `UX-4622`, `UX-4623` |
 | §3r | `test_the_page_opens_on_one_plan.py` | `UX-4624`, `UX-4625`, `UX-4626` |

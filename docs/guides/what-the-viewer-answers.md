@@ -132,7 +132,7 @@ answers are not:
 - **"What changed since last time?"** — the elements that moved, what
   was rebuilt for nothing, the usual range and the builds beside this
   one, which read the runs *around* this one.
-- **"Show me that other run"** — the rail's run picker. `bga view` is
+- **"Show me that other run"** — the run picker in the **⋯** menu. `bga view` is
   started on one snapshot and serves any snapshot in that project's
   store, so moving between them is a click and not a restart. The
   stamp is in the URL (`?run=20260101T000000Z`), which means a run is a
@@ -150,7 +150,7 @@ artifact rather than of the page.
 
 | control | draws | reaches |
 |---|---|---|
-| the rail's run picker | the last **12** snapshots (`STORE_WINDOW`) | the whole store — "show all N" fetches `store-all.json`, and a box takes the stamp of any run |
+| the run picker | the last **12** snapshots (`STORE_WINDOW`) | the whole store — "show all N" fetches `store-all.json`, and a box takes the stamp of any run |
 | the questions page's element box | the first **8** uids matching what you typed (`PICKER_SHOWN`) | every element of the run — the count is in the sentence beside it |
 
 The element box is a search, not a menu: it was a `<select>` with one

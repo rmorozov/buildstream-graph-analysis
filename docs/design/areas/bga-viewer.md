@@ -21,7 +21,7 @@ how it is *read*, and the shape is deliberately small.
   **which snapshot the whole page is of**. The server is started on one
   run and serves any run in that project's store, building its
   documents on demand; the stamp is the state, so a run is a link. The
-  rail draws a picker only where there is a choice - two or more runs -
+  header's menu draws a picker only where there is a choice - two or more runs -
   and an export, which has no store, renders none.
 - **Startup computes nothing large** (`UX-296`, Direction 15's first
   rule: *capture computes, view serves*). Nothing on the path to the
@@ -85,7 +85,7 @@ how it is *read*, and the shape is deliberately small.
   and takes its order from it, `where` tests a column the element
   records carry. Nothing computes a membership the payload does not
   have, which is why `UX-288` came first. The preset travels in
-  `UX-211`'s fragment and is named in the rail, so a view is a link.
+  `UX-211`'s fragment and is offered over the table, so a view is a link.
   `PRESET_COLUMNS_MAX` bounds a view at eight columns and the schema
   validator refuses a wider one: a table that needs more than that to
   answer one question is not a view of the data, it is the data.

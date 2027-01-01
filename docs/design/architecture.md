@@ -244,9 +244,8 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   viewer rather than the schema because twelve of the forty-eight
   sections are built by the page and published by no contract;
   `bga:rail` is the fallback, so a payload key added later lands in
-  the chapter its rail already names. The rail lists the chapters and
-  nests the sections under them, which is the same grouping the
-  document has. Grouping cost no height: 18.51 screens to 18.10 on the
+  the chapter its rail already names. The side list is one button a
+  chapter, and the header's search finds the sections (`UX-4654`). Grouping cost no height: 18.51 screens to 18.10 on the
   1,202-element run, because the chapter boundary carries separation
   the sections no longer need between them. Padding every section to
   one screen was refused on the measurement that it adds 31.3 screens
@@ -453,6 +452,13 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2027-01-01 (after `UX-4673`, review 79), covering one sentence
+of the chapter paragraph and this entry: the side list is one button a
+chapter and the header's search finds the sections (`UX-4654`). No contract id moves.
+`bga/viewer/` holds **35 modules** (`git ls-files -- 'bga/viewer/*.js' | wc -l`). The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **67 top-level properties**) and `bga.contracts.ids()`: **35 emitted ids**.
 
 Updated 2026-12-31 (after `UX-4665`), covering two counts in the chapter
 paragraph and this entry: how builds changed over time is a page of its

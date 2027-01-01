@@ -54,7 +54,7 @@ listed under its topic as `§6e.N`; since round 142 every one is binding.
 | | §3k | every population opens at a named bound, and the step past it is bounded too | binding |
 | **Navigation** | §3b | any section is at most two interactions from the rail | binding |
 | | §3c | every chapter question is within reach of the top; chapters fold; total height is §3e's bound | binding |
-| | §3h | the rail leads with its jump box, then every chapter with its count at the right edge, and only the sections of the chapter the reader is in; its tools stand under the map | binding |
+| | §3h | the side list is the page's questions, one button each, and nothing else; search and every tool stand in the header (`UX-4654`) | binding |
 | | §3m | a finding opens as one row: severity, title, next step; its body opens under it | binding |
 | | §3n | an element opens as one row, and a block of figures folds under the sentence that answers its question | binding |
 | | §3o | a repeat is one line under what it repeats, a table opens on ten rows with the sorted column drawn, and a section's head is one quiet row | binding |
@@ -1947,6 +1947,9 @@ reader's own distance budget on itself, and "you are here" never comes
 into view. A source list is grouped, discloses, and has one selection -
 this rail had the groups and the mark and no disclosure.
 
+Since `UX-4654` the side list is one button a chapter, with no counts and no
+sections; the jump box and the tools are in the header. Until then:
+
 **The rail shows every chapter, and only the sections of the chapter
 the reader is in; the rail row goes to its chapter, and the fold is the
 document's.** `data-current` on one `li[data-chapter]` follows the
@@ -2549,7 +2552,7 @@ the census runs at the largest class.
 | a list inside a sentence (finding text, a chapter's answer) | the top few by name, the rest as a count | the section or table the sentence cites | the analyzer's sentences |
 | evidence, overview | `EVIDENCE_SHOWN`, `OVERVIEW_SHOWN` | not measured here | `sections.js`, `primitives.js`; the culprits are table rows (`UX-1188`) |
 | history series | `HISTORY_POINTS_MAX` points | none: the window is the answer | `element.js` |
-| rail | the sections of the chapter the reader is in (§3h) | the next chapter | §3h |
+| side list | one button a chapter (`UX-4654`) | none: a page has at most six | §3h |
 | Perfetto element picker | `PICKER_SHOWN` hits | the search box | `questions.js` |
 | labeled fold, "view as JSON" | closed | a `JSON_DOOR_CHAR_CAP`-character prefix, the rest as a copy (`UX-1030`) | §1, `rawjson.js` |
 
